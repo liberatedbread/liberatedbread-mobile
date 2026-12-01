@@ -15,6 +15,20 @@
 // FLUTTER_TARGET in ios/Flutter/Generated.xcconfig, written by
 // `flutter build ios --config-only -t integration_test/<suite>.dart`.
 @import XCTest;
+@import UIKit;
 @import integration_test;
+
+// Keep the phone awake for the whole run: a passcode phone that auto-locks
+// mid-suite suspends the app and the remaining Dart tests time out. The
+// bundle is loaded into the app under test, so this is the app's own timer.
+@interface RunnerTestsKeepAwake : NSObject
+@end
+@implementation RunnerTestsKeepAwake
++ (void)load {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
+  });
+}
+@end
 
 INTEGRATION_TEST_IOS_RUNNER(RunnerTests)
