@@ -216,10 +216,9 @@ const Map<String, String> _notPerformed = {
       'passive listener as 2021/http, applying the declared `json:type` '
       'match before anything is emitted.',
   '161/binary':
-      'brother-embroidery-lan.yaml. An SNMP query to the directed subnet '
-      'broadcast: the spec gives neither the request bytes nor a concrete '
-      'address, and its identity fields are `binary:` names with no layout, '
-      'so neither the datagram nor the reply reader can be written from it.',
+      'brother-embroidery-lan.yaml. An SNMP query whose request id changes per '
+      'datagram, so the spec gives no fixed bytes, and it declares no identity '
+      'mapping: it says a dedicated SNMP reader is required.',
   '20002/binary':
       'tplink-tapo-klap.yaml. The declared packet is a synthetic-key test '
       'vector; the spec says a live client generates its own RSA-2048 key '
