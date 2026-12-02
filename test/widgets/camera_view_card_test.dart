@@ -107,6 +107,97 @@ void main() {
     await disposeCard(tester);
   });
 
+  // A camera whose only streams are ones nothing here can present (WebRTC
+  // needs per-vendor signalling no spec states) says so, rather than drawing
+  // nothing — as though the app had not noticed the device was a camera.
+  // RTSP, RTSPS, HLS and MJPEG get a surface of their own: see
+  // camera_stream_kinds_test.dart.
+  for (final (transports, message) in [
+    (['webrtc'], 'This camera’s stream type (WebRTC) isn’t supported yet.'),
+    (['onvif'], 'This camera’s stream type (ONVIF) isn’t supported yet.'),
+    (
+      ['webrtc', 'webrtc', 'onvif'],
+      'This camera’s stream types (WebRTC, ONVIF) aren’t supported yet.',
+    ),
+  ]) {
+    testWidgets('a camera with only $transports says so, in words', (
+      tester,
+    ) async {
+      final feed = StreamController<Uint8List>.broadcast();
+      addTearDown(feed.close);
+      await pump(
+        tester,
+        camera: CameraDto(
+          streams: [
+            for (final transport in transports)
+              CameraStreamDto(
+                transport: transport,
+                urlTemplate: 'http://{address}/live',
+              ),
+          ],
+        ),
+        feed: feed,
+      );
+      await tester.pump();
+
+      expect(find.text('Camera'), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
+      // A sentence, not a picture that is never coming: no black frame, no
+      // spinner, and nothing subscribed to a feed.
+      expect(find.byType(AspectRatio), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(feed.hasListener, isFalse);
+      // Nothing failed, so it is not drawn as an error.
+      final scheme = Theme.of(tester.element(find.text(message))).colorScheme;
+      expect(
+        tester.widget<Text>(find.text(message)).style?.color,
+        isNot(scheme.error),
+      );
+      await disposeCard(tester);
+    });
+  }
+
+  testWidgets('a pollable stream beside an RTSP one is the one shown', (
+    tester,
+  ) async {
+    final feed = StreamController<Uint8List>.broadcast();
+    addTearDown(feed.close);
+    await pump(
+      tester,
+      camera: CameraDto(
+        streams: [
+          const CameraStreamDto(
+            transport: 'rtsp',
+            urlTemplate: 'rtsp://{address}/live',
+          ),
+          ..._pollCamera.streams,
+        ],
+      ),
+      feed: feed,
+    );
+    await tester.pump();
+
+    expect(find.textContaining('supported yet'), findsNothing);
+    expect(find.byType(AspectRatio), findsOneWidget);
+    await disposeCard(tester);
+  });
+
+  testWidgets('a camera block with no streams still renders nothing', (
+    tester,
+  ) async {
+    final feed = StreamController<Uint8List>.broadcast();
+    addTearDown(feed.close);
+    await pump(
+      tester,
+      camera: const CameraDto(streams: []),
+      feed: feed,
+    );
+    await tester.pump();
+
+    expect(find.text('Camera'), findsNothing);
+    await disposeCard(tester);
+  });
+
   testWidgets('a camera stream renders its frames', (tester) async {
     final feed = StreamController<Uint8List>.broadcast();
     addTearDown(feed.close);

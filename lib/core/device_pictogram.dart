@@ -126,6 +126,10 @@ abstract final class DevicePictogram {
     'blind-motor': Icons.blinds_outlined,
 
     // Climate and kitchen.
+    // Material has no ceiling fan; three blades on a hub is the nearest.
+    'ceiling-fan': Icons.wind_power_outlined,
+    // A Bluetooth camera-shutter button: the aperture it trips.
+    'shutter-remote': Icons.camera_outlined,
     'air-conditioner': Icons.ac_unit_outlined,
     // Not `air`, which is the climate category's own glyph: a purifier would
     // gain nothing over its category.

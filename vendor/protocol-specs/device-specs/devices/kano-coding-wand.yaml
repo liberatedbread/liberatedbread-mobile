@@ -776,14 +776,15 @@ remaining_unknowns:
   - "Whether a factory reset exists and whether magnetometer calibration persists across a battery change."
 
 helpful_urls:
-  - title: "Kano Harry Potter Coding Kit — coding wand build book (PDF, vendor-hosted)"
-    url: "https://kanome-cms-media-production.kano.me/media/components/0d36bf7b-2968-4af6-8e04-dc5267ffd8f6.pdf"
+  - title: "Kano Harry Potter Coding Kit — coding wand build book (PDF, Internet Archive)"
+    url: "https://web.archive.org/web/20201001083109/https://static.kano.me/assets/images/product-page/coding-wand/download-block/hpcw-book-EN.pdf?_ga=2.12195188.1377117649.1536009159-622327754.1534089831"
     kind: "manual"
     description: >
-      The 2018 build book packed with the Harry Potter Kano Coding Kit
-      (part 18G8041-01A): battery fitting, the wake button, the Bluetooth
-      LED's flashing/steady meaning and the WA2-WA5 help codes. The only
-      model the kit shipped; still served from Kano's CMS in 2026-10.
+      Archived vendor-hosted 2018 build book packed with the Harry Potter
+      Kano Coding Kit (part 18G8041-01A): battery fitting, the wake button,
+      the Bluetooth LED's flashing/steady meaning and the WA2-WA5 help codes.
+      The former Kano CMS hostname no longer resolves; this complete 56-page
+      capture preserves the guide for the only wand model the kit shipped.
   - title: "@kano/devices-sdk 1.0.1 (npm) — Kano's own wand SDK, MIT"
     url: "https://www.npmjs.com/package/@kano/devices-sdk"
     kind: "implementation"

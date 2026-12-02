@@ -116,9 +116,20 @@ class NetworkDevice {
     this.ssdpTargets = const [],
     this.answeredLanProtocols = const [],
     this.server,
+    this.ssdpUdn,
     this.txt = const {},
     this.pictogram,
   });
+
+  /// The UPnP device UUID from an SSDP reply's `USN` header
+  /// (`uuid:2f402f80-da50-11e1-9b23-001788102201`), when one was heard.
+  ///
+  /// Most UPnP stacks write the hardware address into the UUID's last twelve
+  /// digits, which on iOS — no ARP table, no neighbour cache — is the only
+  /// hardware address a host on the network ever shows this app. The spec
+  /// matcher compares it against the address blocks a spec declares; see
+  /// [hardwareAddressHint] for when it may be shown to the registry.
+  final String? ssdpUdn;
 
   /// Where to send control traffic: the SSDP `LOCATION` port when this device
   /// answered SSDP, else whatever the one advertised service claimed.
@@ -176,6 +187,22 @@ class NetworkDevice {
     return null;
   }
 
+  /// The address to ask the IEEE registry about: [advertisedMac], else the
+  /// node field of a time-based UPnP UUID.
+  ///
+  /// Only a version-1 UUID, and only with the multicast bit clear. RFC 4122
+  /// defines that node as the generating host's MAC, and requires the bit set
+  /// when it is random instead — so those twelve digits are an address by
+  /// specification, not by habit. A UUID of any other version may end in
+  /// anything, and naming a company from it would be the confident lie
+  /// [advertisedMac] refuses to tell about HomeKit's `id`.
+  String? get hardwareAddressHint {
+    final direct = advertisedMac;
+    if (direct != null) return direct;
+    final node = upnpTimeBasedNode(ssdpUdn);
+    return node == null ? null : _colonize(node);
+  }
+
   static String _colonize(String hex) => [
     for (var i = 0; i < hex.length; i += 2) hex.substring(i, i + 2),
   ].join(':');
@@ -203,6 +230,7 @@ class NetworkDevice {
       ...other.answeredLanProtocols,
     }.toList(),
     server: server ?? other.server,
+    ssdpUdn: ssdpUdn ?? other.ssdpUdn,
     txt: {...other.txt, ...txt},
     pictogram: pictogram ?? other.pictogram,
     sources: {...sources, ...other.sources},
@@ -242,12 +270,40 @@ class NetworkDevice {
       other.ssdpPort == ssdpPort &&
       other.ssdpDescriptionPath == ssdpDescriptionPath &&
       other.server == server &&
+      other.ssdpUdn == ssdpUdn &&
       setEquals(other.sources, sources) &&
       listEquals(other.serviceTypes, serviceTypes) &&
       listEquals(other.ssdpTargets, ssdpTargets) &&
       listEquals(other.answeredLanProtocols, answeredLanProtocols) &&
       other.pictogram == pictogram &&
       mapEquals(other.txt, txt);
+}
+
+final RegExp _uuid = RegExp(
+  r'^(?:uuid:)?([0-9a-f]{8})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{12})$',
+  caseSensitive: false,
+);
+
+/// The device UUID out of an SSDP `USN` header: `uuid:…` up to the `::` that
+/// introduces the search target. Null for a header that carries no UUID
+/// (`uuid:Upnp-BasicDevice-1_0-…` is common, and is not one).
+String? upnpUdnFromUsn(String? usn) {
+  if (usn == null) return null;
+  final udn = usn.split('::').first.trim();
+  return _uuid.hasMatch(udn) ? udn : null;
+}
+
+/// The node field of a version-1 (time-based) UPnP UUID with the multicast
+/// bit clear, as twelve upper-case hex digits — the generating host's MAC by
+/// RFC 4122. Null for any other UUID.
+String? upnpTimeBasedNode(String? udn) {
+  if (udn == null) return null;
+  final m = _uuid.firstMatch(udn.trim());
+  if (m == null) return null;
+  if (!m.group(3)!.startsWith('1')) return null;
+  final node = m.group(5)!.toUpperCase();
+  final firstOctet = int.parse(node.substring(0, 2), radix: 16);
+  return firstOctet.isOdd ? null : node;
 }
 
 final RegExp _localSuffix = RegExp(r'\.local\.?$');

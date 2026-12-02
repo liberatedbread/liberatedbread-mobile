@@ -29,6 +29,21 @@ class BlePermissionDeniedException implements UserFacingException {
         'nearby-devices/location) access to scan for devices.',
   ]);
 
+  /// The wording for an iPhone, iPad or Mac, where the default text's
+  /// "on Android, nearby-devices/location" names permissions that do not
+  /// exist and the only place the switch lives is this app's page in
+  /// Settings — the system asks once and never again.
+  const BlePermissionDeniedException.apple()
+    : message =
+          'Bluetooth permission is turned off for Liberated Bread. Turn on '
+          'Bluetooth for it in Settings, then scan again.';
+
+  /// The wording for the platform the denial happened on.
+  factory BlePermissionDeniedException.forPlatform({required bool isApple}) =>
+      isApple
+      ? const BlePermissionDeniedException.apple()
+      : const BlePermissionDeniedException();
+
   @override
   String toString() => message;
 }
@@ -141,8 +156,97 @@ class BleCharacteristicSilentException implements UserFacingException {
         'the device advertises it.',
   ]);
 
+  /// The silent characteristic also notifies or indicates.
+  ///
+  /// Found on a WalkingPad (2026-11-30): `0xFE01` declares `read` beside
+  /// `notify` and only ever speaks through the second. Pairing advice is
+  /// wrong for it — nothing the user does makes the read answer — so this
+  /// says what is actually true of the value.
+  const BleCharacteristicSilentException.notifies()
+    : message =
+          "This value isn't readable; it updates by notification. "
+          'It will appear when the device next sends it.';
+
   @override
   String toString() => message;
+}
+
+/// A [BleService] whose reads can be given longer than the default to
+/// answer.
+///
+/// A separate capability, not a parameter on [BleService.readCharacteristic],
+/// because most services (the mock, the fakes) answer at once and have no
+/// wait to tune. Callers go through [BleReadWithin.readCharacteristicWithin],
+/// which falls back to an ordinary read on a service without it.
+abstract interface class BleTimedReader implements BleService {
+  /// [BleService.readCharacteristic], waiting up to [timeout] for the
+  /// device to answer before it is reported silent.
+  Future<List<int>> readCharacteristicWithin(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    Duration timeout,
+  );
+}
+
+/// The RSSI of a device that is known to be present but was not heard
+/// advertising, so no signal strength was measured — 127 is what the
+/// Bluetooth HCI itself uses for "RSSI not available". Carried by the
+/// devices [BleSystemDevices.systemDevices] returns. Positive, which no
+/// measured BLE RSSI is, so `rssi == rssiUnavailable` cannot collide with a
+/// real reading; a UI should show such a device as present with no signal
+/// reading rather than as five full bars.
+const int rssiUnavailable = 127;
+
+/// A [BleService] that can list peripherals already connected to this
+/// phone by something else — the vendor's own app, Health, the system.
+///
+/// Such a peripheral usually stops advertising, so a scan never sees it and
+/// the device a person is holding is simply missing from Nearby. Apple
+/// platforms will name the ones exposing given services
+/// (`retrieveConnectedPeripherals(withServices:)`); they will not list them
+/// all, which is why the caller passes the catalogue's service UUIDs.
+///
+/// A capability rather than a member of [BleService] for the reason
+/// [BleConnectCanceller] gives: only one stack has it.
+abstract interface class BleSystemDevices implements BleService {
+  /// Peripherals connected to the system that expose any of [serviceUuids].
+  ///
+  /// Each comes back as a scan-shaped [IoTDevice] with
+  /// `rssi == rssiUnavailable`, connectable, stamped now, and with no
+  /// advertisement fields: there was no advertisement. Connecting to one
+  /// is an ordinary `connect` — the system shares the existing link. Empty
+  /// off Apple platforms, for an empty [serviceUuids], and on any failure:
+  /// this only ever adds rows to a scan, so it must not be able to fail one.
+  ///
+  /// Call it once Bluetooth is authorized and on (alongside a scan), not
+  /// before: asking earlier raises the permission prompt out of context.
+  Future<List<IoTDevice>> systemDevices(List<String> serviceUuids);
+}
+
+extension BleReadWithin on BleService {
+  /// Read a characteristic that is known to be slow to answer.
+  ///
+  /// The ordinary read gives up after a few seconds
+  /// (`RealBleService.readTimeout`) so a characteristic that never answers
+  /// does not hold a screen on a spinner; this is for the caller that has a
+  /// reason to wait longer.
+  Future<List<int>> readCharacteristicWithin(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    Duration timeout,
+  ) {
+    final self = this;
+    return self is BleTimedReader
+        ? self.readCharacteristicWithin(
+            deviceId,
+            serviceUuid,
+            charUuid,
+            timeout,
+          )
+        : readCharacteristic(deviceId, serviceUuid, charUuid);
+  }
 }
 
 /// The link dropped while an operation was in flight.
@@ -178,14 +282,22 @@ class BleLinkDroppedException implements UserFacingException {
 /// cannot be opened at any distance until the device advertises again and the
 /// system re-registers it — so the useful instruction is "make sure it is
 /// powered on and in range, then scan", not "move closer".
+///
+/// The other way to get here is a new phone. The saved-devices list is
+/// restored from an iCloud backup, but the identifiers in it were minted by
+/// the OLD phone's CoreBluetooth and mean nothing to this one (decided
+/// 2026-12-01: the rows are kept, and say this when opened). The wording
+/// covers both: what is true either way is that THIS phone has not heard the
+/// device, and that a scan from the Nearby tab is what links it.
 class BleDeviceUnheardException implements UserFacingException {
   @override
   final String message;
   const BleDeviceUnheardException([
     this.message =
-        'This device has not been seen since Bluetooth last '
-        'restarted, so it cannot be reconnected directly. Make sure it is '
-        'powered on and in range, then scan for it again.',
+        'This phone hasn\'t seen this device yet — it was saved on another '
+        'phone, or Bluetooth has restarted since. Make sure it is powered '
+        'on and in range, then scan for it on the Nearby tab to link it '
+        'again.',
   ]);
 
   @override

@@ -507,6 +507,56 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Adaprox Fingerbot / Fingerbot Plus (BLE)",
+    "path": "device-specs/devices/adaprox-fingerbot.yaml",
+    "protocol": "ble",
+    "category": "switch",
+    "manufacturer": "Adaprox",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Fingerbot",
+      "Fingerbot Plus",
+      "ADFB0301",
+      "Tuya BLE Fingerbot"
+    ],
+    "protocol_handler": "tuya_ble",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "redphx/poc-tuya-ble-fingerbot",
+        "url": "https://github.com/redphx/poc-tuya-ble-fingerbot",
+        "kind": "implementation",
+        "description": "Reported protocol-3 Fingerbot transport and DP101/DP2 actuation proof of concept; not hardware verification by this project."
+      },
+      {
+        "title": "PlusPlus-ua/python-tuya-ble",
+        "url": "https://github.com/PlusPlus-ua/python-tuya-ble",
+        "kind": "implementation",
+        "description": "Independent maintained implementation used to cross-check the v3 envelope, CRC, fragmentation and session derivation."
+      },
+      {
+        "title": "timlaing/ha_tuya_ble product descriptors",
+        "url": "https://github.com/timlaing/ha_tuya_ble/tree/main/custom_components/tuya_ble/device_descriptors",
+        "kind": "implementation",
+        "description": "Per-product Fingerbot descriptors, including original 0.1-second and Plus whole-second sustain scaling."
+      },
+      {
+        "title": "PlusPlus-ua/ha_tuya_ble issue #9 — ltak7e1p DP listing",
+        "url": "https://github.com/PlusPlus-ua/ha_tuya_ble/issues/9",
+        "kind": "forum",
+        "description": "Owner-reported original-Fingerbot DP list, including DP111 timer and DP112-115 week programs."
+      },
+      {
+        "title": "Adaprox Fingerbot Plus loop-program guide",
+        "url": "https://www.adaprox.io/blogs/articles/set-up-a-loop-program-for-fingerbot-plus",
+        "kind": "vendor_support",
+        "description": "Vendor guide establishing that loop programming is a Plus feature; no wire representation is verified by this link."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "AdMore Light Bar Pro",
     "path": "device-specs/devices/admore-light-bar.yaml",
     "protocol": "ble",
@@ -553,6 +603,46 @@
         "url": "https://www.airthings.com/hubfs/Website/Manuals/Wave%20Plus/Wave-Plus-manual-ENG.pdf?hsLang=en-ca",
         "kind": "manual",
         "description": "Vendor manual for the Wave Plus. Confirms the family has no reset control and that pairing is an in-app step.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "ALLPOWERS R600 (hardware 0.3, read-only)",
+    "path": "device-specs/devices/allpowers-r600.yaml",
+    "protocol": "ble",
+    "category": "energy",
+    "manufacturer": "ALLPOWERS",
+    "manufacturer_status": "active",
+    "aliases": [
+      "AP-SS-005-Pro"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "dedalodaelus/home-assistant-allpowers-ble",
+        "url": "https://github.com/dedalodaelus/home-assistant-allpowers-ble/tree/2fc2570630c8f6d7229c533060bdd3afef7a33da",
+        "kind": "implementation",
+        "description": "Pinned R600 protocol, revision checks and stream/codec tests used for this read-only profile."
+      },
+      {
+        "title": "R0b0To/allpowers-companion",
+        "url": "https://github.com/R0b0To/allpowers-companion/tree/c19ba2c692cfdae8590fa14fd0b77ec90005f5da",
+        "kind": "implementation",
+        "description": "Independent R2500 V2 client cited only as a compatibility boundary, not as R600 evidence."
+      },
+      {
+        "title": "mattgorle/allpowers-ble",
+        "url": "https://github.com/mattgorle/allpowers-ble/tree/a63cd36e568757bae5dcee30efb10edad8cf22ac",
+        "kind": "implementation",
+        "description": "Independent R600/R1500 LITE bridge; demonstrates that R1500 LITE fields differ."
+      },
+      {
+        "title": "ALLPOWERS R600 / AP-SS-005-Pro user manual (PDF)",
+        "url": "https://cdn.shopify.com/s/files/1/0443/1223/2089/files/AP-R600-User_Manuals-2023-01-10_compressed.pdf?v=1678773110",
+        "kind": "manual",
+        "description": "Vendor-hosted manual for the R600 / AP-SS-005-Pro; verified as a complete PDF response on 2026-11-17."
       }
     ],
     "schema_version": "2020-12"
@@ -874,6 +964,131 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Anova Precision Cooker Mini",
+    "path": "device-specs/devices/anova-precision-cooker-mini.yaml",
+    "protocol": "ble",
+    "category": "appliance",
+    "manufacturer": "Anova Applied Electronics",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Anova Culinary",
+        "package": "com.anovaculinary.android",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=com.anovaculinary.android",
+        "notes": "Version 3.6.6 (versionCode 2127) was checked statically in the November 15 follow-up. Its React Native bundle contains all seven UUIDs in this spec and lacks the conflicting 96c3 clock spelling. That is UUID evidence only, not a claim that this app version was driven against a Mini."
+      }
+    ],
+    "protocol_handler": "anova_mini_base64_json",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Anova developer docs: Precision Cooker Mini overview",
+        "url": "https://developer.anovaculinary.com/docs/devices/mini/overview",
+        "kind": "protocol_writeup",
+        "description": "Model-specific GATT map, JSON/Base64 transport, host pairing and UTC clock workflow."
+      },
+      {
+        "title": "Anova developer docs: Mini BLE communication protocol",
+        "url": "https://developer.anovaculinary.com/docs/devices/mini/ble-protocol",
+        "kind": "protocol_writeup",
+        "description": "Encoding and connection guidance; carries the conflicting 96c3 clock spelling recorded in this spec."
+      },
+      {
+        "title": "Anova developer docs: Mini available commands",
+        "url": "https://developer.anovaculinary.com/docs/devices/mini/commands",
+        "kind": "protocol_writeup",
+        "description": "Setpoint, unit, start/stop, clock and response/error examples."
+      },
+      {
+        "title": "anova-culinary/developer-project-mini (MIT)",
+        "url": "https://github.com/anova-culinary/developer-project-mini",
+        "kind": "implementation",
+        "description": "Official Python/Bleak reference client at the pinned revision used for this spec; no hardware test is implied."
+      },
+      {
+        "title": "Anova Precision Cooker Mini Quickstart Guides",
+        "url": "https://support.anovaculinary.com/hc/en-us/articles/32668242410765-Anova-Precision-Cooker-Mini-Quickstart-Guides",
+        "kind": "vendor_support",
+        "description": "Official regional-guide landing page. The research recovered metadata but no complete manual, so this is not the basis for operating limits."
+      },
+      {
+        "title": "Anova Precision Cooker original Bluetooth spec",
+        "url": "https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/anova-precision-cooker.yaml",
+        "kind": "protocol_writeup",
+        "description": "The different original-cooker CR-terminated ASCII protocol; not interchangeable with this Mini profile."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Anova Precision Cooker Nano",
+    "path": "device-specs/devices/anova-precision-cooker-nano.yaml",
+    "protocol": "ble",
+    "category": "appliance",
+    "manufacturer": "Anova Applied Electronics",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Anova Culinary",
+        "package": "com.anovaculinary.android",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=com.anovaculinary.android",
+        "notes": "Version 3.6.6 (versionCode 2127) was checked statically in the November 15 follow-up. Its React Native bundle contains all four Nano UUIDs in this spec. That corroborates identifiers only; the COBS/proto2 mapping comes from Anova's official Nano source, not from this string check."
+      }
+    ],
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Anova developer docs: Precision Cooker Nano overview",
+        "url": "https://developer.anovaculinary.com/docs/devices/nano/overview",
+        "kind": "protocol_writeup",
+        "description": "Model-specific service roles, COBS framing and transport overview."
+      },
+      {
+        "title": "Anova developer docs: Nano BLE communication protocol",
+        "url": "https://developer.anovaculinary.com/docs/devices/nano/ble-protocol",
+        "kind": "protocol_writeup",
+        "description": "UUIDs, RX/ASYNC subscriptions, delimiter, TX chunks and response aggregation guidance."
+      },
+      {
+        "title": "Anova developer docs: Nano implementation example",
+        "url": "https://developer.anovaculinary.com/docs/devices/nano/implementation-example",
+        "kind": "protocol_writeup",
+        "description": "Identifies the official MIT reference client whose executable schema takes precedence over conflicting web tables."
+      },
+      {
+        "title": "anova-culinary/developer-project-nano (MIT)",
+        "url": "https://github.com/anova-culinary/developer-project-nano",
+        "kind": "implementation",
+        "description": "Official Python/Bleak client, actual proto2 schema and generated bindings at the pinned revision used here."
+      },
+      {
+        "title": "Anova Precision Cooker Nano Quick Start Guide",
+        "url": "https://support.anovaculinary.com/hc/en-us/articles/360003905251-The-Anova-Precision-Cooker-Nano-Quick-Start-Guide",
+        "kind": "vendor_support",
+        "description": "Official guide landing page; the research did not acquire a complete manual, so no limits or reset procedure are inferred."
+      },
+      {
+        "title": "neilpa/circulate issue 7: Anova Nano support",
+        "url": "https://github.com/neilpa/circulate/issues/7",
+        "kind": "forum",
+        "description": "Third-party Nano capture and model-separation evidence; not a substitute for validating this source-derived opcode map."
+      },
+      {
+        "title": "Anova Precision Cooker original Bluetooth spec",
+        "url": "https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/anova-precision-cooker.yaml",
+        "kind": "protocol_writeup",
+        "description": "The different original-cooker CR-terminated ASCII protocol; not interchangeable with this Nano profile."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Anova Precision Cooker (original, Bluetooth: 800 W Bluetooth and 900 W Bluetooth + Wi-Fi)",
     "path": "device-specs/devices/anova-precision-cooker.yaml",
     "protocol": "ble",
@@ -978,6 +1193,50 @@
         "url": "https://arstechnica.com/gadgets/2024/08/smart-sous-vide-cooker-to-start-charging-2-month-for-10-year-old-companion-app/",
         "kind": "other",
         "description": "The 2024 subscription change and the original Bluetooth-removal plan that prompted the community clients."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "ANT Smart BMS (legacy and 2021+ BLE)",
+    "path": "device-specs/devices/ant-smart-bms.yaml",
+    "protocol": "ble",
+    "category": "energy",
+    "manufacturer": "Shenzhen ANT (Zhuofeng)",
+    "manufacturer_status": "active",
+    "protocol_handler": "ant_bms_generationed",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "ANT legacy asynchronous serial/Bluetooth protocol (four-page PDF, pinned)",
+        "url": "https://github.com/syssi/esphome-ant-bms/blob/f93196ecd7917ad138300bdee0390732ec61eabb/docs/ANT_communication_protocol_EN.1.pdf",
+        "kind": "manual",
+        "description": "Legacy Smart 7S-32S / BMS-12 / BMS-24 protocol: six-byte status request, exact 140-byte response, field offsets and additive checksum; not for 2021+ boards."
+      },
+      {
+        "title": "ANT official app/download center",
+        "url": "https://download.antbms.com/",
+        "kind": "vendor_support",
+        "description": "Official ANT BMS and ANT BMS V2 downloads; legacy Play listing is gone, so the remaining official distribution matters for preservation."
+      },
+      {
+        "title": "patman15/aiobmsble",
+        "url": "https://github.com/patman15/aiobmsble/tree/eb3fe1488eceeb25eadffbf2d40b24c9facd371b",
+        "kind": "implementation",
+        "description": "Pinned separate legacy and 2021+ decoders with recorded frames, authentication and malformed-input cases."
+      },
+      {
+        "title": "syssi/esphome-ant-bms",
+        "url": "https://github.com/syssi/esphome-ant-bms/tree/f93196ecd7917ad138300bdee0390732ec61eabb",
+        "kind": "implementation",
+        "description": "Pinned exact model list, legacy protocol PDF, new dynamic decoder and capture history."
+      },
+      {
+        "title": "fl4p/batmon-ha",
+        "url": "https://github.com/fl4p/batmon-ha/tree/af401fa12414e16fcdf02ac71019c60587abfb8c",
+        "kind": "implementation",
+        "description": "Third protocol implementation and sign/length cross-check; its two-byte length prose is explicitly not followed."
       }
     ],
     "schema_version": "2020-12"
@@ -1331,10 +1590,89 @@
         "description": "The FTPS (990) file access (gcode/3mf, timelapse, logs)."
       },
       {
+        "title": "Bambu Lab — printer network ports",
+        "url": "https://wiki.bambulab.com/en/general/printer-network-ports",
+        "kind": "vendor_support",
+        "description": "Official port table: SSDP discovery on 1990/2021 and LAN-mode MQTT over TLS on 8883."
+      },
+      {
+        "title": "ClusterM/open-bamboo-networking — SSDP discovery",
+        "url": "https://github.com/ClusterM/open-bamboo-networking/blob/master/research/06.01-ssdp.md",
+        "description": "Public current-firmware NOTIFY and M-SEARCH evidence, including the 2021 socket, USN serial and DevName fields."
+      },
+      {
         "title": "Bambu Lab Wiki",
         "url": "https://wiki.bambulab.com/en/home",
         "kind": "vendor_support",
         "description": "Vendor documentation hub. The factory-reset path and what it clears differ across the X1, P1 and A1 lines.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Espruino Bangle.js 1 and 2",
+    "path": "device-specs/devices/banglejs-watches.yaml",
+    "protocol": "ble",
+    "category": "wearable",
+    "manufacturer": "Espruino / Pur3 Ltd",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Bangle.js Gadgetbridge",
+        "package": "com.espruino.gadgetbridge.banglejs",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://f-droid.org/en/packages/com.espruino.gadgetbridge.banglejs/",
+        "notes": "Optional HTTPS relay/intents are disabled until explicitly configured; not needed for local sync."
+      },
+      {
+        "name": "Gadgetbridge",
+        "package": "nodomain.freeyourgadget.gadgetbridge",
+        "role": "alternative",
+        "platform": "android",
+        "url": "https://f-droid.org/en/packages/nodomain.freeyourgadget.gadgetbridge/",
+        "notes": "No-Internet-permission alternative for the common local JSON interface."
+      },
+      {
+        "name": "Bangle.js App Loader and Web IDE",
+        "role": "alternative",
+        "platform": "cross_platform",
+        "url": "https://banglejs.com/apps",
+        "notes": "Web Bluetooth app/file install and programmable REPL; advanced and optional."
+      }
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Bangle.js 1 official board and recovery guide",
+        "url": "https://www.espruino.com/Bangle.js",
+        "kind": "vendor_support",
+        "description": "Hardware scope, buttons, Clean Boot, Recovery Factory Reset and pairing deletion for Bangle.js 1."
+      },
+      {
+        "title": "Bangle.js 2 official board and recovery guide",
+        "url": "https://www.espruino.com/Bangle.js2",
+        "kind": "vendor_support",
+        "description": "Bangle.js 2 hardware, one-button recovery, BLE-only App Loader update and Web Bluetooth caveat."
+      },
+      {
+        "title": "Official Bangle.js Gadgetbridge protocol guide",
+        "url": "https://www.espruino.com/Gadgetbridge",
+        "kind": "protocol_writeup",
+        "description": "NUS JSON/GB framing, common message fields and optional Internet/intents permissions."
+      },
+      {
+        "title": "Espruino Nordic UART guide",
+        "url": "https://www.espruino.com/BLE+UART",
+        "kind": "protocol_writeup",
+        "description": "NUS UUIDs, RX/TX roles and active scan-response discovery."
+      },
+      {
+        "title": "Bangle.js App Loader",
+        "url": "https://banglejs.com/apps",
+        "kind": "implementation",
+        "description": "Public Web Bluetooth app/file installer; advanced optional surface, cache bundles for offline use."
       }
     ],
     "schema_version": "2020-12"
@@ -1954,6 +2292,44 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Blackmagic Cinema Cameras with Bluetooth",
+    "path": "device-specs/devices/blackmagic-cinema-cameras.yaml",
+    "protocol": "ble",
+    "category": "camera",
+    "manufacturer": "Blackmagic Design",
+    "manufacturer_status": "active",
+    "protocol_handler": "blackmagic_ccu_aligned",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Blackmagic Camera Control developer protocol, August 2025 (PDF)",
+        "url": "https://documents.blackmagicdesign.com/DeveloperManuals/BlackmagicCameraControl.pdf?_v=1539929000000",
+        "kind": "manual",
+        "description": "Official developer manual for the shared Camera Control protocol and all Blackmagic Bluetooth bodies: GATT, six-digit bonding, eight-byte commands, types, alignment and examples."
+      },
+      {
+        "title": "Blackmagic Pocket Cinema Camera installation and operation manual, March 2025 (PDF)",
+        "url": "https://documents.blackmagicdesign.com/UserManuals/BlackmagicPocketCinemaCameraManual.pdf",
+        "kind": "manual",
+        "description": "Official multilingual manual for Pocket Cinema Camera bodies, including the current 4K, 6K G2 and 6K Pro Bluetooth menus and model-specific operating limits."
+      },
+      {
+        "title": "coral/blackmagic-camera-control",
+        "url": "https://github.com/coral/blackmagic-camera-control/tree/46cb0fa63e2e8fb83116efccebfcb4f9b66be630",
+        "kind": "implementation",
+        "description": "Pinned Rust BLE client used to cross-check service discovery and command serialization."
+      },
+      {
+        "title": "coral/blackmagic-camera-protocol",
+        "url": "https://github.com/coral/blackmagic-camera-protocol/tree/21125e3b52ee30030452e571d8e4e215df44bbe4",
+        "kind": "implementation",
+        "description": "Pinned community parameter map; older than the official 2025 manual and not a universal version gate."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "BLE Fingertip Pulse Oximeter (SP001 / \"F7\")",
     "path": "device-specs/devices/ble-pulse-oximeter.yaml",
     "protocol": "ble",
@@ -2144,6 +2520,48 @@
         "url": "https://us.bluedriver.com/products/bluedriver-pro-scan-tool-next-gen",
         "kind": "vendor_support",
         "description": "Vendor product page for the Next-Gen scanner, which the vendor says is always Bluetooth LE. Whether it speaks exactly the stack in this spec is not established.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "BlueMaestro Tempo Disc Environmental Sensors",
+    "path": "device-specs/devices/bluemaestro-tempo-disc.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Blue Maestro",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "environmental"
+    ],
+    "companion_apps": [
+      {
+        "name": "bmLogger",
+        "package": "com.bluemaestro.bmLogger",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Not required for passive monitoring. App-generated comparison vectors came from 13.8.4 and a historical decoder, not the separately reviewed 13.8.7.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Bluetooth-Devices/bluemaestro-ble",
+        "url": "https://github.com/Bluetooth-Devices/bluemaestro-ble",
+        "kind": "implementation",
+        "description": "Maintained passive parser and the public/synthetic fixtures used by this spec."
+      },
+      {
+        "title": "Home Assistant BlueMaestro integration",
+        "url": "https://www.home-assistant.io/integrations/bluemaestro/",
+        "description": "Local-discovery implementation; its official model list is narrower than the parser's version table."
+      },
+      {
+        "title": "Blue Maestro",
+        "url": "https://bluemaestro.com",
+        "description": "Vendor product overview; no model-specific manual was verified for this spec."
       }
     ],
     "schema_version": "2020-12"
@@ -2720,6 +3138,75 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Brother My Stitch Monitor Embroidery Machines",
+    "path": "device-specs/devices/brother-embroidery-lan.yaml",
+    "protocol": "wifi",
+    "category": "tool",
+    "manufacturer": "Brother Industries, Ltd.",
+    "manufacturer_status": "active",
+    "aliases": [
+      "My Stitch Monitor",
+      "Aveneer EV1-LE"
+    ],
+    "companion_apps": [
+      {
+        "name": "Brother My Stitch Monitor",
+        "package": "com.brother.ph.brmystitchmonitor",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=com.brother.ph.brmystitchmonitor",
+        "notes": "Android 2.1.5 (34) and the earliest preserved 1.0.0 release were reviewed statically. Their discovery and monitoring behavior is reported here without copying the vendor client's unsafe TLS policy.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Brother My Stitch Monitor compatible models",
+        "url": "https://support.brother.com/g/s/hf/mobileapp_info/mystitchmonitor/msm_en.html",
+        "kind": "vendor_support",
+        "description": "Official compatibility list used for the family-level variant roster and Upgrade Kit I caveats."
+      },
+      {
+        "title": "Brother PR1060W product page",
+        "url": "https://www.brother-usa.com/p/sewing-embroidery/PR1060W",
+        "kind": "vendor_support",
+        "description": "Official product evidence that PR1060W supports My Stitch Monitor despite its omission from the global app list."
+      },
+      {
+        "title": "Brother EV1/EV1LE operation manual (PDF)",
+        "url": "https://download.brother.com/welcome/doch103008/ev1om05usas_en.pdf",
+        "kind": "manual",
+        "description": "Official EV1 and EV1LE guide; Wireless LAN Connection on page 32 and network-settings reset on page 26."
+      },
+      {
+        "title": "Brother PR1055X/PR1060W operation manual (PDF)",
+        "url": "https://download.brother.com/welcome/doch101931/884t15-16_om03_en.pdf",
+        "kind": "manual",
+        "description": "Official PR1055X and PR1060W guide covering wireless setup, monitoring and Reset network operations."
+      },
+      {
+        "title": "Brother PR1060W addendum to operation manual (PDF)",
+        "url": "https://download.brother.com/welcome/doch103087/884t16_ma01_en.pdf",
+        "kind": "manual",
+        "description": "Official PR1060W addendum; page 13 gives Reset to Default for saved data, customized settings and network information."
+      },
+      {
+        "title": "Brother Luminaire XP3 embroidery operation manual (PDF)",
+        "url": "https://download.brother.com/welcome/doch102491/xp3_omemb01usca_en.pdf",
+        "kind": "manual",
+        "description": "Official XP3 embroidery guide including My Stitch Monitor on page 56."
+      },
+      {
+        "title": "Brother Innov-is XP1 Upgrade Kit I operation manual (PDF)",
+        "url": "https://download.brother.com/welcome/doch101746/xpugk1_om02en.pdf",
+        "kind": "manual",
+        "description": "Official XP1 Upgrade Kit I guide with the Monitoring App entry, supporting the base-model upgrade caveat."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Brother P-touch Cube label printers (PT-P300BT, PT-P710BT)",
     "path": "device-specs/devices/brother-ptouch-cube.yaml",
     "protocol": "bluetooth_classic",
@@ -2977,6 +3464,164 @@
         "url": "https://source.android.com/docs/core/connect/bluetooth/verifying_debugging",
         "kind": "other",
         "description": "How an owner can capture SDP/RFCOMM evidence to move regional and uncertain facts from reported to confirmed without sharing unit identifiers."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Casambi Classic BLE lighting networks (protocols 5–9)",
+    "path": "device-specs/devices/casambi-classic-ble.yaml",
+    "protocol": "ble",
+    "category": "light",
+    "manufacturer": "Casambi Technologies Oy",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "light",
+      "other"
+    ],
+    "aliases": [
+      "Casambi Classic",
+      "Classic Casambi mesh",
+      "Casambi Ready Classic"
+    ],
+    "companion_apps": [
+      {
+        "name": "Casambi",
+        "package": "casambi.ambi",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Still contains the full Classic path in the reviewed release; used for authorized provisioning and ownership operations."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "hellqvio86/casambi-classic-ble (pinned full-session client)",
+        "url": "https://github.com/hellqvio86/casambi-classic-ble/tree/98ebe25bd95897c24ee471c5f011dfaf62ecda12",
+        "kind": "implementation",
+        "description": "Classic protocols 5–9, CMAC/session/operation implementation and relevant public golden fixtures; direct API is outside this spec."
+      },
+      {
+        "title": "hellqvio86/casambi-classic-bt-hass (pinned Home Assistant integration)",
+        "url": "https://github.com/hellqvio86/casambi-classic-bt-hass/tree/428b192a6d051bb8c836f3279337e91595a24c7f",
+        "kind": "implementation",
+        "description": "Classic Home Assistant integration and JSON warm-cache/offline boundary; no live interoperability is claimed."
+      },
+      {
+        "title": "Casambi Classic and Evolution support article",
+        "url": "https://support.casambi.com/support/solutions/articles/12000068796-what-is-classic-and-evolution-",
+        "kind": "vendor_support",
+        "description": "Vendor explanation of network generations; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi app user guide (February 2026)",
+        "url": "https://support.casambi.com/helpdesk/attachments/12179447849",
+        "kind": "manual",
+        "description": "Official 101-page Casambi network/app guide covering Classic and Evolution setup, sharing and unpairing; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi operation and maintenance manual (Classic network ownership)",
+        "url": "https://support.casambi.com/helpdesk/attachments/12159158129",
+        "kind": "manual",
+        "description": "January 2025 network handover/replacement guide, including Not shared network risks; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi CBU-PWM4 four-channel dimmer datasheet (Classic hardware example)",
+        "url": "https://7177595.fs1.hubspotusercontent-na1.net/hubfs/7177595/Data%20sheets/CBU_PWM4_Data-Sheet_EU_EN_2_0.pdf",
+        "kind": "manual",
+        "description": "Vendor CBU-PWM4 installation/data sheet for a model named in public Classic client evidence; hardware manual, not wire-protocol proof. HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi troubleshooting paired devices",
+        "url": "https://support.casambi.com/support/solutions/articles/12000096173-troubleshooting-paired-devices",
+        "kind": "vendor_support",
+        "description": "Official app-guided foreign-fixture recovery, not an offline reset algorithm; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Public Board fixture 1 control definition",
+        "url": "https://api.casambi.com/fixture/1",
+        "kind": "protocol_writeup",
+        "description": "Anonymous public one-byte dimmer layout used in the independent direct-state vector; HTTP 200 verified 2026-11-18."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Casambi Evolution BLE lighting networks (protocols 10–11)",
+    "path": "device-specs/devices/casambi-evolution-ble.yaml",
+    "protocol": "ble",
+    "category": "light",
+    "manufacturer": "Casambi Technologies Oy",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "light",
+      "other"
+    ],
+    "aliases": [
+      "Casambi Evolution",
+      "Casambi EVO",
+      "Casambi Ready Evolution"
+    ],
+    "companion_apps": [
+      {
+        "name": "Casambi",
+        "package": "casambi.ambi",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Used for authorized first-time cloud provisioning and fixture ownership operations; steady-state BLE control can use a complete warm cache."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "lkempf/casambi-bt 0.3.2 (pinned Evolution client)",
+        "url": "https://github.com/lkempf/casambi-bt/tree/ec23769ab3459abf8ba5f332267900964319d03e",
+        "kind": "implementation",
+        "description": "Python BLE implementation used to corroborate protocols 10–11, ECDH/CTR/CMAC, invocations, state and warm-cache behavior."
+      },
+      {
+        "title": "lian/esp32-casambi (pinned protocol-10 client)",
+        "url": "https://github.com/lian/esp32-casambi/tree/2903401ee7bd61ec4c3c697e29178c5d4b1683a2",
+        "kind": "implementation",
+        "description": "Second Evolution implementation and reduced-cache boundary; not a universal provisioner or Classic client."
+      },
+      {
+        "title": "Casambi Classic and Evolution support article",
+        "url": "https://support.casambi.com/support/solutions/articles/12000068796-what-is-classic-and-evolution-",
+        "kind": "vendor_support",
+        "description": "Vendor explanation of the two network generations; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi operation and maintenance manual (network ownership and recovery)",
+        "url": "https://support.casambi.com/helpdesk/attachments/12159158129",
+        "kind": "manual",
+        "description": "January 2025 manual for Casambi networks, including Not shared network fragility, replacement and handover; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi CBU-DCS DALI Gateway datasheet (Evolution fixture example)",
+        "url": "https://f.hubspotusercontent40.net/hubfs/7177595/Data%20sheets/English/CBU_DCS_Data-Sheet_EU_EN_2_0_24092021.pdf",
+        "kind": "manual",
+        "description": "Vendor datasheet for the CBU-DCS model whose public fixture 9000 layout is used in state vectors; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi troubleshooting paired devices",
+        "url": "https://support.casambi.com/support/solutions/articles/12000096173-troubleshooting-paired-devices",
+        "kind": "vendor_support",
+        "description": "Official app-guided foreign-fixture recovery; does not establish arbitrary power cycling as a reset. HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Casambi Evolution upgrade and rollback boundary",
+        "url": "https://support.casambi.com/support/solutions/articles/12000074083-upgrade-to-evolution-firmware",
+        "kind": "vendor_support",
+        "description": "Official upgrade guidance and per-device rollback requirements; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Public CBU-DCS fixture 9000 control definition",
+        "url": "https://api.casambi.com/fixture/9000",
+        "kind": "protocol_writeup",
+        "description": "Anonymous public fixture metadata used for the independent Evolution state vector; HTTP 200 verified 2026-11-18."
       }
     ],
     "schema_version": "2020-12"
@@ -3252,6 +3897,48 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Combustion Predictive Thermometer (Probe V1 / V2+)",
+    "path": "device-specs/devices/combustion-predictive-thermometer.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Combustion Inc.",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "temperature"
+    ],
+    "protocol_handler": "combustion_probe_uart",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Combustion Predictive Probe BLE specification (DRAFT, pinned)",
+        "url": "https://github.com/combustion-inc/combustion-documentation/blob/89f2f24d1563b5279dee8b1ef23bac2beeddca85/probe_ble_specification.rst",
+        "kind": "protocol_writeup",
+        "description": "Vendor publication for Probe advertising, 94/100-byte status, packed sensors/prediction/alarms, UART messages and CRC."
+      },
+      {
+        "title": "Combustion MeatNet Node BLE specification (DRAFT, pinned)",
+        "url": "https://github.com/combustion-inc/combustion-documentation/blob/89f2f24d1563b5279dee8b1ef23bac2beeddca85/meatnet_node_ble_specification.rst",
+        "kind": "protocol_writeup",
+        "description": "Defines the separate node envelope and product types; included to prevent merging Probe and MeatNet framing."
+      },
+      {
+        "title": "legrego/homeassistant-combustion",
+        "url": "https://github.com/legrego/homeassistant-combustion/tree/1e6764dd38b9b36ee0caea92d7c07611fde731f6",
+        "kind": "implementation",
+        "description": "Pinned local-BLE integration used to cross-check advertisement and 13-bit sensor decoding."
+      },
+      {
+        "title": "Combustion vendor FAQ",
+        "url": "https://combustion.inc/pages/faq",
+        "kind": "vendor_support",
+        "description": "Official product support and operating guidance for the Predictive Thermometer family."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Concept2 Performance Monitor 5 (PM5)",
     "path": "device-specs/devices/concept2-pm5.yaml",
     "protocol": "ble",
@@ -3293,6 +3980,153 @@
         "url": "https://github.com/UpDryTwist/coolledx-driver",
         "kind": "implementation",
         "description": "There is no vendor and no manual: these signs are unbranded AliExpress hardware sold to work with the CoolLED1248 app. This driver is the documentation.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Cricut Legacy USB Cutters (stock firmware, query only)",
+    "path": "device-specs/devices/cricut-legacy-usb.yaml",
+    "protocol": "uart",
+    "category": "tool",
+    "manufacturer": "Cricut, Inc. (formerly Provo Craft & Novelty)",
+    "manufacturer_status": "unsupported",
+    "aliases": [
+      "Cricut Personal Electronic Cutter",
+      "Cricut Create",
+      "Cricut Expression",
+      "Cricut Cake",
+      "Cricut Cake Mini"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "vangdfang/libcutter legacy serial implementation",
+        "url": "https://github.com/vangdfang/libcutter",
+        "kind": "implementation",
+        "description": "LGPL-2.1 source for the five-byte command writer, model IDs, 200000-baud caveat, 404-units-per-inch scale and reported firmware table."
+      },
+      {
+        "title": "Geremia/licut legacy query examples",
+        "url": "https://github.com/Geremia/licut",
+        "kind": "implementation",
+        "description": "Source-available alpha Cake tool and exact four response vectors. No license grant found; facts only, no code or embedded keys copied."
+      },
+      {
+        "title": "christianmeurer/cricut-re-toolkit",
+        "url": "https://github.com/christianmeurer/cricut-re-toolkit",
+        "kind": "implementation",
+        "description": "MIT toolkit documenting the conflicting 198347-baud legacy serial value; treated as unresolved evidence, not a silent correction."
+      },
+      {
+        "title": "Cricut Personal Electronic Cutter user manual (PDF)",
+        "url": "https://d2e2oszluhwxlw.cloudfront.net/help/manuals/cricut-personal-electronic-cutter-user-manual.pdf",
+        "kind": "manual",
+        "description": "Official Personal manual; page 9 documents physical Reset All restoring factory defaults."
+      },
+      {
+        "title": "Cricut Create user manual (PDF)",
+        "url": "https://d2e2oszluhwxlw.cloudfront.net/help/manuals/cricut-create-user-manual.pdf",
+        "kind": "manual",
+        "description": "Official Create manual; page 12 documents Reset All and the no-green-backlight indicator."
+      },
+      {
+        "title": "Cricut Expression user manual (PDF)",
+        "url": "https://d2e2oszluhwxlw.cloudfront.net/help/manuals/cricut-expression-user-manual.pdf",
+        "kind": "manual",
+        "description": "Official Expression manual; page 13 documents physical Reset All and default panel settings."
+      },
+      {
+        "title": "Cricut Cake user manual (PDF)",
+        "url": "https://d2e2oszluhwxlw.cloudfront.net/help/manuals/cricut-cake-user-manual.pdf",
+        "kind": "manual",
+        "description": "Official Cake manual; page 13 documents physical Reset All and the no-green-backlight indicator."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Danalock V3 (DMI BLE)",
+    "path": "device-specs/devices/danalock-v3-ble.yaml",
+    "protocol": "ble",
+    "category": "lock",
+    "manufacturer": "Danalock / Salto Home Solution ApS (formerly Poly-Control)",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Danalock V3-BT",
+      "Danalock V3-BTZE",
+      "Danalock V3-BTZU",
+      "Danalock V3-BTZB",
+      "Danalock V3-BTZBE",
+      "Danalock V3 HomeKit"
+    ],
+    "companion_apps": [
+      {
+        "name": "Danalock",
+        "package": "com.danalock.wormhole",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Enrollment, credential issuance/renewal and vendor operation. A cached unexpired AFI token can later be used offline by a dedicated client."
+      },
+      {
+        "name": "Keaper",
+        "package": "com.danalock.v3",
+        "role": "alternative",
+        "platform": "android",
+        "notes": "Companion for locks already set up; not an independent offline enrollment route."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "pydanalock-ble 0.10.0 (pinned)",
+        "url": "https://github.com/buggy-shep/pydanalock-ble/tree/ec3bec0c2da580c08d69d33bc923063222db60cf",
+        "kind": "implementation",
+        "description": "Public DMI frame/RPD/TLS/AFI/broadcast implementation and synthetic fixtures. Its optional TLS validation is not sufficient by itself for this spec's mandatory profile."
+      },
+      {
+        "title": "Danalock BLE Home Assistant integration 0.10.0 (pinned)",
+        "url": "https://github.com/buggy-shep/danalock-ble-ha-integration/tree/9d12d7f1f961c4ac36d6417e6dbee15d838d6ce2",
+        "kind": "implementation",
+        "description": "Community integration; author live evidence is BTZE-only. Current device-key persistence and insecure TLS limitations are documented rather than copied."
+      },
+      {
+        "title": "Salto Danalock general information and DFU guidance",
+        "url": "https://support.saltosystems.com/danalock/danalock/general-information/",
+        "kind": "vendor_support",
+        "description": "Official serial-location, firmware and pinhole-button information; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Salto Danalock click-command installation guide 226565",
+        "url": "https://support.saltosystems.com/installation-guides/226565.pdf",
+        "kind": "manual",
+        "description": "Official V3 pinhole/click installation guide covering reset/calibration controls; HTTP 200 verified 2026-11-18. Not represented as a complete protocol manual."
+      },
+      {
+        "title": "Official Danalock Bluetooth variant guidance",
+        "url": "https://support.saltosystems.com/danalock/danalock/bluetooth/",
+        "kind": "vendor_support",
+        "description": "BT/BTZE/BTZU/BTZB/HomeKit scope and dual-mode firmware boundary."
+      },
+      {
+        "title": "Official Danalock Z-Wave and Zigbee local routes",
+        "url": "https://support.saltosystems.com/danalock/danalock/zwave/",
+        "kind": "vendor_support",
+        "description": "Z-Wave enrollment/app-first boundary; the sibling /zigbee/ page covers app-less Zigbee and BTZB versus BTZBE."
+      },
+      {
+        "title": "Z-Wave JS Danalock V3-BTZE configuration (pinned)",
+        "url": "https://github.com/zwave-js/node-zwave-js/blob/b00e8e35ad67b3f2b6ac53bee74c38709782d154/packages/config/config/devices/0x010e/danalock_v3-btze.json",
+        "kind": "implementation",
+        "description": "Independent Z-Wave survival-route identifiers; not a DMI BLE implementation."
+      },
+      {
+        "title": "Zigbee2MQTT Danalock V3-BTZB/BTZBE converter (pinned)",
+        "url": "https://github.com/Koenkk/zigbee-herdsman-converters/blob/89ab46f435273bee930cec78e2f2d050e6fa5af8/src/devices/danalock.ts",
+        "kind": "implementation",
+        "description": "Independent Zigbee lock/state/battery/PIN/action/OTA route; no extra unimplemented spec is added here."
       }
     ],
     "schema_version": "2020-12"
@@ -3520,6 +4354,32 @@
         "url": "https://www.dyson.com/content/dam/dyson/maintenance/user-guides/en_anz/air-treatment/ANZ_Pure_Cool_Tower_OPMAN.pdf",
         "kind": "manual",
         "description": "Vendor manual for the tower form factor this spec's exemplar belongs to.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Easee Charge Max (local BLE)",
+    "path": "device-specs/devices/easee-charge-max.yaml",
+    "protocol": "ble",
+    "category": "energy",
+    "manufacturer": "Easee AS",
+    "manufacturer_status": "active",
+    "protocol_handler": "easee_charge_max_session",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "parrel/easee-ble",
+        "url": "https://github.com/parrel/easee-ble/tree/bec7b061fc8199cd150dbb8bbce5ed5112145ede",
+        "kind": "implementation",
+        "description": "Pinned sans-I/O EC-JPAKE/AES-GCM client, protobuf and command maps, plus captured-byte/reference vectors."
+      },
+      {
+        "title": "parrel/ha-easee-ble",
+        "url": "https://github.com/parrel/ha-easee-ble/tree/9973cec92660ecd791a9809eb06361bd5b535f1b",
+        "kind": "implementation",
+        "description": "Pinned Charge Max integration: setup, one-connection and proxy caveats, bounded controls and state readback."
       }
     ],
     "schema_version": "2020-12"
@@ -4113,11 +4973,11 @@
     "schema_version": "2020-12"
   },
   {
-    "name": "Electric Unicycles (King Song / Gotway-Begode / Veteran) — WheelLog",
+    "name": "Electric Unicycles (King Song / Gotway-Begode / Veteran / Ninebot Z) — WheelLog",
     "path": "device-specs/devices/euc-wheellog-ble.yaml",
     "protocol": "ble",
     "category": "vehicle",
-    "manufacturer": "King Song, Gotway/Begode, Veteran/Leaperkim (community-decoded)",
+    "manufacturer": "King Song, Gotway/Begode, Veteran/Leaperkim, Ninebot (community-decoded)",
     "manufacturer_status": "active",
     "openness": "undocumented",
     "testing_status": "untested",
@@ -4372,6 +5232,12 @@
     "testing_status": "untested",
     "helpful_urls": [
       {
+        "title": "RamSet/eyefi-recovery — firmware-specific key recovery",
+        "url": "https://github.com/RamSet/eyefi-recovery",
+        "kind": "implementation",
+        "description": "Source of the reported direct-query/dump matrix for X2 5.0018/5.0019/ 5.2010/5.2011 and Mobi Pro 5.3008, the 4.5166 static-only boundary, mailbox recreation and the RSPC=0xffffffff reseed fix. Its live-hardware results are upstream reports, not this project's verification.\n"
+      },
+      {
         "title": "Eye-Fi Mobi quick guide (Spanish PDF, Internet Archive)",
         "url": "https://archive.org/download/manualzilla-id-6177979/6177979.pdf",
         "kind": "manual",
@@ -4424,6 +5290,92 @@
         "url": "https://www.far-driver.com/download/",
         "kind": "vendor_support",
         "description": "Vendor index. Note the vendor gates some downloads behind a password obtained from sales.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "FC SmartHome / Fingerchip BLE Locks",
+    "path": "device-specs/devices/fc-smarthome-lock.yaml",
+    "protocol": "ble",
+    "category": "lock",
+    "manufacturer": "Shenzhen Fingerchip / Fingercrystal",
+    "manufacturer_status": "active",
+    "aliases": [
+      "FC SmartHome",
+      "Fingerchip",
+      "Fingercrystal",
+      "Yi-Lock",
+      "eApartment",
+      "L5-WIFI-QINGKE"
+    ],
+    "companion_apps": [
+      {
+        "name": "FC SmartHome",
+        "package": "com.fingercrystal.smarthome",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Cloud device record supplies the initial bluetoothKey and deviceBindUserId. Later BLE sessions can be local."
+      },
+      {
+        "name": "Yi-Lock",
+        "package": "com.fingercrystal.xiaoyi",
+        "role": "variant",
+        "platform": "android",
+        "notes": "Sibling app identity only; credential/model cross-compatibility is not asserted."
+      },
+      {
+        "name": "eApartment",
+        "package": "com.fingercrystal.apartment",
+        "role": "variant",
+        "platform": "android",
+        "notes": "Sibling app identity only; no independent protocol or owner-export route is claimed."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "FC SmartHome public local client and protocol tests (pinned)",
+        "url": "https://github.com/JuanmanDev/fc-smart-home-assistant/tree/e2f66d547e40fd4cfb9544f52bbc8eb98a5ac21c",
+        "kind": "implementation",
+        "description": "Only located end-to-end FC implementation: v1/v2 framing, handshake, users/history, wake handling and offline golden tests. Its L5 live results remain third-party evidence."
+      },
+      {
+        "title": "FC SmartHome app user manual (E202Pro depicted)",
+        "url": "https://m.media-amazon.com/images/I/A1m9Nhsf74L.pdf",
+        "kind": "manual",
+        "description": "Official app-flow manual covering account/admin setup, 2.4 GHz Wi-Fi, 4+# wake and destructive factory settings; model depicted is E202Pro, not the community-tested L5. HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "FC SmartHome Home Assistant origin discussion",
+        "url": "https://community.home-assistant.io/t/custom-integration-fc-smarthome-fingerchip-fingercrystal-yi-lock-eapartment-full-reverse-engineering-hacs-release/1025721",
+        "kind": "forum",
+        "description": "Community origin for the public local client; pinned source/tests, rather than forum recollection, are the protocol basis."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Felicita Arc",
+    "path": "device-specs/devices/felicita-arc.yaml",
+    "protocol": "ble",
+    "category": "scale",
+    "manufacturer": "Felicita Coffee",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "other"
+    ],
+    "protocol_handler": "felicita_arc_v1",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "tadelv/reaprime (pinned Felicita Arc implementation)",
+        "url": "https://github.com/tadelv/reaprime/tree/b4acf861051607464976c6c237add448604bb681",
+        "kind": "implementation",
+        "description": "Open Arc driver, defensive plugin, 18-byte parser and tare/timer commands used by this spec."
       }
     ],
     "schema_version": "2020-12"
@@ -4545,6 +5497,52 @@
         "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
         "kind": "standard",
         "description": "Company identifiers list; 0x03B6 is Mattel."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Flic 2 and Flic Duo",
+    "path": "device-specs/devices/flic-2-duo.yaml",
+    "protocol": "ble",
+    "category": "switch",
+    "manufacturer": "Shortcut Labs AB",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Flic",
+        "package": "io.flic.app",
+        "role": "primary",
+        "platform": "cross_platform",
+        "notes": "The consumer app's first pairing requires an account and Internet. A third-party client using this published protocol does not."
+      }
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Official Flic 2 Protocol Specification",
+        "url": "https://github.com/50ButtonsEach/flic2-documentation/wiki/Flic-2-Protocol-Specification",
+        "kind": "protocol_writeup",
+        "description": "Vendor-published base protocol used for advertising, framing, pairing, signatures and reliable events."
+      },
+      {
+        "title": "Official Flic Duo Protocol Specification",
+        "url": "https://github.com/50ButtonsEach/flic2-documentation/wiki/Flic-Duo-Protocol-Specification",
+        "kind": "protocol_writeup",
+        "description": "Vendor-published Duo extension used for dual-button events, gestures, accelerometer and push-twist."
+      },
+      {
+        "title": "Official flic2lib-android",
+        "url": "https://github.com/50ButtonsEach/flic2lib-android",
+        "kind": "implementation",
+        "description": "Official SDK used to cross-check Chaskey vectors and Duo event-counter behavior."
+      },
+      {
+        "title": "Flic setup and account FAQ",
+        "url": "https://flic.io/start",
+        "kind": "vendor_support",
+        "description": "Consumer-app account/Internet requirement, one-central guidance and hub-specific limitations; not a dependency of the published third-party BLE protocol."
       }
     ],
     "schema_version": "2020-12"
@@ -5200,7 +6198,7 @@
       {
         "title": "Home Assistant Govee lights local integration",
         "url": "https://www.home-assistant.io/integrations/govee_light_local/",
-        "description": "HA core LAN-API integration; the H6001 supports Govee's local Wi-Fi API alongside the BLE protocol documented here."
+        "description": "Context for other Govee models with the local Wi-Fi LAN API. The H6001 is BLE-only and does not support that API; use the BLE protocol documented here."
       },
       {
         "title": "Govee H6001 LED bulb user manual (Internet Archive)",
@@ -5639,6 +6637,155 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "HomeWizard Wi-Fi Energy Socket",
+    "path": "device-specs/devices/homewizard-energy-socket.yaml",
+    "protocol": "wifi",
+    "category": "energy",
+    "manufacturer": "HomeWizard",
+    "manufacturer_status": "active",
+    "aliases": [
+      "HWE-SKT",
+      "HWE-SKT-21",
+      "HomeWizard Energy Socket"
+    ],
+    "companion_apps": [
+      {
+        "name": "HomeWizard Energy",
+        "package": "nl.homewizard.android.energy",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=nl.homewizard.android.energy",
+        "notes": "Official Wi-Fi setup and Local API toggle; not the older nl.homewizard.android hub app."
+      },
+      {
+        "name": "HomeWizard Energy",
+        "role": "primary",
+        "platform": "ios",
+        "url": "https://apps.apple.com/app/homewizard-energy/id1492427207",
+        "notes": "App Store ID 1492427207, linked by the vendor product page."
+      }
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "HomeWizard local API compatibility",
+        "url": "https://api-documentation.homewizard.com/docs/introduction#devices",
+        "description": "Official table: Energy Socket supports v1; v2 is planned and not a supported target for this spec."
+      },
+      {
+        "title": "HomeWizard API getting started",
+        "url": "https://api-documentation.homewizard.com/docs/getting-started",
+        "description": "Official app setup, Local API toggle and >=500 ms polling guidance."
+      },
+      {
+        "title": "HomeWizard mDNS discovery",
+        "url": "https://api-documentation.homewizard.com/docs/discovery",
+        "description": "Official v1 _hwenergy service and TXT fields; Socket v2 is marked in development."
+      },
+      {
+        "title": "HomeWizard v1 measurement",
+        "url": "https://api-documentation.homewizard.com/docs/v1/measurement",
+        "description": "Exact common Socket and HWE-SKT-21 fields, units and kWh totals."
+      },
+      {
+        "title": "HomeWizard v1 Energy Socket state",
+        "url": "https://api-documentation.homewizard.com/docs/v1/state",
+        "description": "Actual power_on, switch_lock and 0-255 brightness. GET is used here; upstream PUT is deliberately excluded."
+      },
+      {
+        "title": "HomeWizard v1 system",
+        "url": "https://api-documentation.homewizard.com/docs/v1/system",
+        "description": "cloud_enabled and the app/update consequences of disabling cloud; GET-only in this spec."
+      },
+      {
+        "title": "HomeWizard Energy Socket product page",
+        "url": "https://www.homewizard.com/energy-socket/?default=true",
+        "description": "Hardware ratings, protections and official Energy app links. No first-party PDF manual was found, so no manual link is asserted."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "HomeWizard P1 Meter",
+    "path": "device-specs/devices/homewizard-p1-meter.yaml",
+    "protocol": "wifi",
+    "category": "energy",
+    "manufacturer": "HomeWizard",
+    "manufacturer_status": "active",
+    "aliases": [
+      "HWE-P1",
+      "HomeWizard Wi-Fi P1 Meter"
+    ],
+    "companion_apps": [
+      {
+        "name": "HomeWizard Energy",
+        "package": "nl.homewizard.android.energy",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=nl.homewizard.android.energy",
+        "notes": "Official Wi-Fi setup and v1 Local API toggle; do not substitute the older nl.homewizard.android hub app."
+      },
+      {
+        "name": "HomeWizard Energy",
+        "role": "primary",
+        "platform": "ios",
+        "url": "https://apps.apple.com/app/homewizard-energy/id1492427207",
+        "notes": "App Store ID 1492427207, linked by the vendor product page."
+      }
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "HomeWizard local API compatibility",
+        "url": "https://api-documentation.homewizard.com/docs/introduction#devices",
+        "description": "Official table: P1 HWE-P1 supports v1 and v2 from API 2.3.0; support is product-specific."
+      },
+      {
+        "title": "HomeWizard API getting started",
+        "url": "https://api-documentation.homewizard.com/docs/getting-started",
+        "description": "Official app setup, v1 enablement, v2 token flow and >=500 ms polling guidance."
+      },
+      {
+        "title": "HomeWizard mDNS discovery",
+        "url": "https://api-documentation.homewizard.com/docs/discovery",
+        "description": "Exact v1/v2 service types, ports and TXT identity fields."
+      },
+      {
+        "title": "HomeWizard API versioning",
+        "url": "https://api-documentation.homewizard.com/docs/versioning",
+        "description": "Semantic versions, X-Api-Version major selection and why v1-over-HTTPS is rejected."
+      },
+      {
+        "title": "HomeWizard v1 P1 measurement",
+        "url": "https://api-documentation.homewizard.com/docs/v1/measurement",
+        "description": "Official optional v1 fields, kWh totals, montly misspelling, external meters and Socket distinctions."
+      },
+      {
+        "title": "HomeWizard v2 P1 measurement",
+        "url": "https://api-documentation.homewizard.com/docs/v2/measurement",
+        "description": "Official optional v2 fields, aliases, units and timezone-free timestamps."
+      },
+      {
+        "title": "HomeWizard v2 authorization and certificate validation",
+        "url": "https://api-documentation.homewizard.com/docs/v2/authorization",
+        "description": "Exact 30-second P1 button flow, name/token regexes and appliance/p1dongle/<serial> hostname."
+      },
+      {
+        "title": "HomeWizard public local API CA",
+        "url": "https://api-documentation.homewizard.com/homewizard-ca-cert.pem",
+        "description": "Public HomeWizard Appliance Access CA for chain validation; not a private key. Fingerprint recorded in protocol_details.tls."
+      },
+      {
+        "title": "HomeWizard P1 Meter product page",
+        "url": "https://www.homewizard.com/shop/wi-fi-p1-meter/",
+        "description": "Hardware and official Energy app links. No suitable first-party PDF manual was found, so no manual link is asserted."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Hörmann BiSecur Gateway",
     "path": "device-specs/devices/hormann-bisecur-gateway.yaml",
     "protocol": "lan",
@@ -5906,6 +7053,50 @@
         "url": "https://apps.apple.com/us/app/humsienk-smart-bms/id6741700213",
         "kind": "other",
         "description": "The vendor app's iOS build."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Hunter NODE-BT (two-station core)",
+    "path": "device-specs/devices/hunter-node-bt.yaml",
+    "protocol": "ble",
+    "category": "irrigation",
+    "manufacturer": "Hunter Industries",
+    "manufacturer_status": "active",
+    "protocol_handler": "hunter_node_bt_json_nus",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Hunter NODE-BT product and model page",
+        "url": "https://www.hunterindustries.com/irrigation-product/controllers/node-bt",
+        "kind": "vendor_support",
+        "description": "Official NODE-BT-100/100-LS/100-VALVE/200/400 model list and Bluetooth 5.0 BLE specifications."
+      },
+      {
+        "title": "Hunter NODE-BT installation and app support",
+        "url": "https://hunter.direct/nodebthelp",
+        "kind": "vendor_support",
+        "description": "Official connection, offline schedule, manual operation, clock, sensor and firmware-update guidance."
+      },
+      {
+        "title": "Hunter US catalog, NODE-BT models on catalog page 116 (PDF)",
+        "url": "https://d7.hunterindustries.com/sites/default/files/Hunter_Catalog_US.pdf",
+        "kind": "manual",
+        "description": "Official 2021 Hunter catalog covering NODE-BT-100, 100-LS, 100-VALVE, 200 and 400, valve assemblies and Bluetooth specifications."
+      },
+      {
+        "title": "jpmeijers/home-assistant-hunter-node-bt",
+        "url": "https://github.com/jpmeijers/home-assistant-hunter-node-bt/tree/2d5460d1218c642c4dc169f42af22f67d5554bac",
+        "kind": "implementation",
+        "description": "Primary two-station protocol, fixtures, timed operations and the combined schedule-write defect."
+      },
+      {
+        "title": "filipejrcorreia/hunter-node-bt",
+        "url": "https://github.com/filipejrcorreia/hunter-node-bt/tree/bc24f23119bc1642e723ae000b7029b854d60117",
+        "kind": "implementation",
+        "description": "Independent NODE-BT client and schedule/settings implementation."
       }
     ],
     "schema_version": "2020-12"
@@ -7117,6 +8308,49 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "June Intelligent Oven (Project July, second generation)",
+    "path": "device-specs/devices/june-oven-project-july.yaml",
+    "protocol": "wifi",
+    "category": "appliance",
+    "manufacturer": "June Life, Inc.; replacement firmware by Project July",
+    "manufacturer_status": "shutdown",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Project July installer 0.9.1 and release notes",
+        "url": "https://github.com/prj-july/installer",
+        "description": "Physical second-gen Tegra/APX installer, June Local server, certificates, backup/restore, wireless-update design and the withdrawn-0.9.0 warning. Use 0.9.1 only."
+      },
+      {
+        "title": "Project July setup guide",
+        "url": "https://project-july.org/setup/",
+        "description": "Official physical installation, Connect by IP/name, certificate handling and recovery guidance. No physical step was replayed for this spec."
+      },
+      {
+        "title": "Project July Home Assistant integration",
+        "url": "https://github.com/prj-july/ha-june-oven",
+        "description": "Maintained local pairing, endpoint normalization, status/cook handling, camera and plan-race tests."
+      },
+      {
+        "title": "Project July mobile app",
+        "url": "https://github.com/prj-july/project-july-app",
+        "description": "MIT mobile client and offline protocol tests for local pairing, signed cook commands, modes and media."
+      },
+      {
+        "title": "mvanhorn/printing-press-library — original June conformance vectors",
+        "url": "https://github.com/mvanhorn/printing-press-library",
+        "description": "The unchanged stock synthetic vectors for Ed25519/BLAKE2b frames, SRP-6a, Damm and secretbox. These remain the signature test oracle; July adds no replacement vector set."
+      },
+      {
+        "title": "Stock June Intelligent Oven protocol",
+        "url": "https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/june-oven.yaml",
+        "description": "Separate stock-firmware cloud dependency and original signed protocol. July does not make that stock firmware local."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "June Intelligent Oven",
     "path": "device-specs/devices/june-oven.yaml",
     "protocol": "wifi",
@@ -7126,6 +8360,11 @@
     "openness": "undocumented",
     "testing_status": "untested",
     "helpful_urls": [
+      {
+        "title": "Project July installer and June Local",
+        "url": "https://github.com/prj-july/installer",
+        "description": "Separate replacement-firmware local-control path for supported second-generation Tegra/APX ovens. Use installer 0.9.1 only; see june-oven-project-july.yaml and its update/reset warnings."
+      },
       {
         "title": "keithah/homebridge-june-oven",
         "url": "https://github.com/keithah/homebridge-june-oven",
@@ -7186,10 +8425,10 @@
     "testing_status": "untested",
     "helpful_urls": [
       {
-        "title": "Kano Harry Potter Coding Kit — coding wand build book (PDF, vendor-hosted)",
-        "url": "https://kanome-cms-media-production.kano.me/media/components/0d36bf7b-2968-4af6-8e04-dc5267ffd8f6.pdf",
+        "title": "Kano Harry Potter Coding Kit — coding wand build book (PDF, Internet Archive)",
+        "url": "https://web.archive.org/web/20201001083109/https://static.kano.me/assets/images/product-page/coding-wand/download-block/hpcw-book-EN.pdf?_ga=2.12195188.1377117649.1536009159-622327754.1534089831",
         "kind": "manual",
-        "description": "The 2018 build book packed with the Harry Potter Kano Coding Kit (part 18G8041-01A): battery fitting, the wake button, the Bluetooth LED's flashing/steady meaning and the WA2-WA5 help codes. The only model the kit shipped; still served from Kano's CMS in 2026-10.\n"
+        "description": "Archived vendor-hosted 2018 build book packed with the Harry Potter Kano Coding Kit (part 18G8041-01A): battery fitting, the wake button, the Bluetooth LED's flashing/steady meaning and the WA2-WA5 help codes. The former Kano CMS hostname no longer resolves; this complete 56-page capture preserves the guide for the only wand model the kit shipped.\n"
       },
       {
         "title": "@kano/devices-sdk 1.0.1 (npm) — Kano's own wand SDK, MIT",
@@ -7525,6 +8764,59 @@
         "url": "https://s7d5.scene7.com/is/content/BDHHI/Kwikset/Website%20Content/Kevo/KwiksetKevo_InstallationUserGuide.pdf",
         "kind": "manual",
         "description": "First-generation guide, whose reset differs from the 2nd generation.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "LeakSmart Zigbee Water Valve",
+    "path": "device-specs/devices/leaksmart-valve-zigbee.yaml",
+    "protocol": "zigbee",
+    "category": "irrigation",
+    "manufacturer": "Waxman Consumer Products Group",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "leakSMART automatic shut-off valve",
+      "LeakSmart 8811100",
+      "LeakSmart 8815000",
+      "Waxman Smart Valve"
+    ],
+    "companion_apps": [
+      {
+        "name": "LeakSmart",
+        "package": "com.waxman.mobile.volansys",
+        "role": "historical",
+        "platform": "android",
+        "notes": "Hub 3.0 app. It manages the hub/cloud, not the valve's Zigbee link; the cloud is dead and no app route is required by this spec."
+      },
+      {
+        "name": "LeakSmart Classic",
+        "package": "com.waxman.mobile",
+        "role": "historical",
+        "platform": "android",
+        "notes": "Hub 2.0 app. Like the newer app, it supplies no phone-direct Zigbee control surface."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Arcus/Iris Waxman valve drivers (pinned)",
+        "url": "https://github.com/arcus-smart-home/arcusplatform/tree/a02ad0e9274896806b7d0108ee3644396f3780ad/platform/arcus-containers/driver-services/src/main/resources",
+        "kind": "implementation",
+        "description": "Official-partner Zigbee drivers: exact fingerprints, On/Off polarity, reporting, five-press reset, alerts/events, Poll Control and OTA scope."
+      },
+      {
+        "title": "Hubitat LeakSmart water-valve driver (pinned)",
+        "url": "https://github.com/tmastersmart/hubitat-code/blob/93edf029ff0886a15b33c808fd732043cddfadfb/leaksmart-water-valve.groovy",
+        "kind": "implementation",
+        "description": "Independent driver corroborating commands and event IDs, and warning that a CLOSED report can coexist with a seized valve."
+      },
+      {
+        "title": "LeakSmart 8811100 / 8815000 valve installation and operation manual",
+        "url": "https://hdsupplysolutions.com/wcsstore/ExtendedSitesCatalogAssetStore/product/fm/additional/30/306995_InstallationGuide-PDF.pdf",
+        "kind": "manual",
+        "description": "Distributor-hosted vendor manual for valve models 8811100/8815000, including installation, power and five-press reset/join; HTTP 200 verified 2026-11-18."
       }
     ],
     "schema_version": "2020-12"
@@ -8162,6 +9454,12 @@
     "testing_detail": "minimally-verified",
     "helpful_urls": [
       {
+        "title": "Lutron Caséta Wireless Advanced Installation Guide 0301710 (official PDF)",
+        "url": "https://assets.lutron.com/a/documents/0301710_caseta_advanced_instructions.pdf",
+        "kind": "manual",
+        "description": "Official Caséta advanced installation guide, including Pico remote pairing/removal and device factory-reset procedures used when installing, rebinding or resetting Pico controls. Verified to resolve 2026-11-18.\n"
+      },
+      {
         "title": "Home Assistant Lutron Caséta integration",
         "url": "https://www.home-assistant.io/integrations/lutron_caseta/",
         "description": "HA core integration over the Smart Bridge LEAP/LAP protocol documented here."
@@ -8453,6 +9751,46 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Meross Wi-Fi Plugs, Switches and MSG100 Garage Opener",
+    "path": "device-specs/devices/meross-wifi-appliances.yaml",
+    "protocol": "wifi",
+    "category": "switch",
+    "manufacturer": "Meross / Chengdu Meross Technology",
+    "manufacturer_status": "active",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "meross_lan local integration",
+        "url": "https://github.com/krahabb/meross_lan",
+        "description": "Maintained Home Assistant implementation for signed/encrypted local Meross messages."
+      },
+      {
+        "title": "MerossIot protocol and client",
+        "url": "https://github.com/albertogeniola/MerossIot",
+        "description": "Python client and protocol cross-check, including bound Encrypt.Suite key derivation."
+      },
+      {
+        "title": "Custom-Meross-Pairer at 29cb6c6",
+        "url": "https://github.com/albertogeniola/Custom-Meross-Pairer/tree/29cb6c64c07875c48ba1de1a32e7f4b30b543a01",
+        "description": "Legacy setup-AP owner-selected MQTT/Config.Key provisioning; not a key-recovery tool."
+      },
+      {
+        "title": "Meross MSS110 Smart Wi-Fi Plug Mini user guide (PDF)",
+        "url": "https://d386u2e9lj99mt.cloudfront.net/public/staticfile/1688528473196/8122798.pdf",
+        "kind": "manual",
+        "description": "Official MSS110 US/JP plug setup and safety guide for the ToggleX-covered family."
+      },
+      {
+        "title": "Meross MSG100(US) garage door opener user guide (PDF)",
+        "url": "https://d386u2e9lj99mt.cloudfront.net/public/staticfile/1688608956001/6946162.pdf",
+        "kind": "manual",
+        "description": "Official MSG100 installation, setup and garage-safety instructions for channel-0 GarageDoor.State."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Midea Air Conditioner / Dehumidifier (LAN)",
     "path": "device-specs/devices/midea-ac-lan.yaml",
     "protocol": "wifi",
@@ -8601,6 +9939,106 @@
         "url": "https://getslacker.com/products/slacker",
         "kind": "vendor_support",
         "description": "Vendor page; the full PDF user guide and video guides are distributed through Motool's own service app rather than as a public download.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "MyKronoz ZeTime",
+    "path": "device-specs/devices/mykronoz-zetime.yaml",
+    "protocol": "ble",
+    "category": "wearable",
+    "manufacturer": "MyKronoz",
+    "manufacturer_status": "unsupported",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Gadgetbridge ZeTime protocol analysis",
+        "url": "https://gadgetbridge.org/internals/specifics/zetime-protocol/",
+        "kind": "protocol_writeup",
+        "description": "Public envelope, subject and payload layouts used for this spec."
+      },
+      {
+        "title": "Gadgetbridge ZeTime model and setup notes",
+        "url": "https://gadgetbridge.org/gadgets/wearables/mykronoz/",
+        "kind": "vendor_support",
+        "description": "Pair-free support, initial install/calibration modes and firmware-update limitation for ZeTime."
+      },
+      {
+        "title": "BretzelCoder/ZeTimeConnect",
+        "url": "https://github.com/BretzelCoder/ZeTimeConnect/tree/22f34c8948e48200904a36bd19d414fdf6bbbd76",
+        "kind": "implementation",
+        "description": "MIT Python/bleak client; hardware-checked discovery/serial/time on one 2017-firmware watch, with 16 offline protocol tests."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Nabaztag/tag (ServerlessNabaztag replacement firmware)",
+    "path": "device-specs/devices/nabaztag-tag-serverless.yaml",
+    "protocol": "wifi",
+    "category": "robot",
+    "manufacturer": "Violet / Mindscape (hardware); ServerlessNabaztag project (replacement firmware)",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "Nabaztag",
+      "Nabaztag:tag",
+      "Serverless Nabaztag"
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "ServerlessNabaztag replacement firmware",
+        "url": "https://github.com/andreax79/ServerlessNabaztag",
+        "description": "Firmware, setup instructions, resource files, and optional relay documentation."
+      },
+      {
+        "title": "Serverless Nabaztag OpenAPI 1.1.0",
+        "url": "https://github.com/andreax79/ServerlessNabaztag/blob/63e654955aadffeff82786d03d345cd6e910d230/vl/api/openapi.yaml",
+        "description": "Authoritative source for every route and schema transcribed in this spec."
+      },
+      {
+        "title": "Serverless Nabaztag Swagger UI",
+        "url": "https://andreax79.github.io/ServerlessNabaztag/vl/api/",
+        "description": "Interactive documentation for the rabbit-local API; target the rabbit, not this documentation host, when sending commands."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "NeuroSky MindWave Mobile (original)",
+    "path": "device-specs/devices/neurosky-mindwave.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "health",
+    "manufacturer": "NeuroSky, Inc.",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "health",
+      "other"
+    ],
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "ThinkGear Serial Stream Guide",
+        "url": "https://developer.neurosky.com/docs/doku.php?id=thinkgear_communications_protocol",
+        "kind": "protocol_writeup",
+        "description": "Official sync/length/checksum/DataRow specification and firmware-command warnings."
+      },
+      {
+        "title": "NeuroSky MindWave Mobile XG9MW3 user guide (2011, PDF)",
+        "url": "https://fccid.co/api/files/s1/xg9mw3_usersmanual_1546394_1c11233670.pdf",
+        "kind": "manual",
+        "description": "Original Mobile guide covering pairing, PIN 0000, serial/COM use, three-host memory and pairing-memory reset; not Mobile 2."
+      },
+      {
+        "title": "robintibor/python-mindwave-mobile",
+        "url": "https://github.com/robintibor/python-mindwave-mobile",
+        "kind": "implementation",
+        "description": "Independent MIT RFCOMM client and ThinkGear parser for the original Mobile."
       }
     ],
     "schema_version": "2020-12"
@@ -8909,6 +10347,45 @@
         "url": "https://www.scantool.net/scantool/downloads/263/mxp_qsg_ios.pdf",
         "kind": "manual",
         "description": "Vendor quick start, including the pairing behaviour this spec's family notes describe.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Oclean BLE Smart Toothbrushes",
+    "path": "device-specs/devices/oclean-toothbrushes.yaml",
+    "protocol": "ble",
+    "category": "personal_care",
+    "manufacturer": "Oclean / Zhuhai Ice Bear Smart Home Technology (brand relationship per public integration notice)",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Oclean Care +",
+        "package": "com.yunding.noopsychebrushforeign",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Not required for the documented core local sync. Close it during polling to avoid subscription conflicts and session-buffer races."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "deniskie/ha-oclean-integration",
+        "url": "https://github.com/deniskie/ha-oclean-integration",
+        "kind": "implementation",
+        "description": "Current local client, model-support matrix, protocol reference and hardware-derived parser tests."
+      },
+      {
+        "title": "Oclean Home Assistant community discussion",
+        "url": "https://community.home-assistant.io/t/custom-integration-oclean-toothbrush/989627",
+        "kind": "forum",
+        "description": "Deployment reports and model-specific limitations for the public integration."
+      },
+      {
+        "title": "Oclean Care + on Google Play",
+        "url": "https://play.google.com/store/apps/details?id=com.yunding.noopsychebrushforeign",
+        "description": "Current companion listing; not required for the documented core local sync."
       }
     ],
     "schema_version": "2020-12"
@@ -9243,6 +10720,38 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Ozobot Evo (current native RPC, read-only memory/watchers)",
+    "path": "device-specs/devices/ozobot-evo.yaml",
+    "protocol": "ble",
+    "category": "robot",
+    "manufacturer": "Ozobot / Ozo Edu Inc.",
+    "manufacturer_status": "active",
+    "protocol_handler": "ozobot_evo_native_rpc",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Official ozobot/python-libraries (pinned)",
+        "url": "https://github.com/ozobot/python-libraries/tree/9c09f5e8137bdffb6a93068b26d5a71420e67984",
+        "kind": "implementation",
+        "description": "Current official native Evo driver, generated RPC, advertisements, memory map, watchers and long-RPC implementation."
+      },
+      {
+        "title": "Official Ari & Evo Python SDK documentation",
+        "url": "https://docs.ozobot.com/python/linefollower/index.html",
+        "kind": "protocol_writeup",
+        "description": "Public SDK documentation for direct native memory access and sensor watchers."
+      },
+      {
+        "title": "raphaelbink/raspberry-pi-ozobot-evo (legacy, pinned)",
+        "url": "https://github.com/raphaelbink/raspberry-pi-ozobot-evo/tree/5de09556efa06565c7941bcec285840e76a391a1",
+        "kind": "implementation",
+        "description": "Independent legacy endpoint and changing-address evidence only; no commands are inherited from it."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Panasonic Viera Network Remote Control",
     "path": "device-specs/devices/panasonic-viera.yaml",
     "protocol": "wifi",
@@ -9377,6 +10886,12 @@
     "openness": "open_by_design",
     "testing_status": "untested",
     "helpful_urls": [
+      {
+        "title": "Core Devices PebbleOS Bluetooth identifiers and PPoGATT",
+        "url": "https://github.com/coredevices/PebbleOS/blob/main/include/pbl/bluetooth/pebble_bt.h",
+        "kind": "implementation",
+        "description": "Open-source Pebble-base UUID constants, forward/watch-hosted V1/reversed V2 service and characteristic assignments."
+      },
       {
         "title": "libpebble2 — Pebble Protocol + transports",
         "url": "https://libpebble2.readthedocs.io/en/latest/protocol/",
@@ -9596,6 +11111,97 @@
         "title": "PFF open-source notice",
         "url": "https://piaggiofastforward.com/opensource",
         "description": "Vendor package notices, not a Mini firmware source tree or downloadable image."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "PicoBrew PicoStill (direct read-only telemetry)",
+    "path": "device-specs/devices/picobrew-picostill.yaml",
+    "protocol": "wifi",
+    "category": "appliance",
+    "manufacturer": "PicoBrew Inc.",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "PicoStill"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "picobrew_pico community replacement server",
+        "url": "https://github.com/chiefwigms/picobrew_pico",
+        "description": "Source of the direct /data poller and replacement-server role analysis; not an appliance-local control API reference."
+      },
+      {
+        "title": "Direct PicoStill polling implementation",
+        "url": "https://github.com/chiefwigms/picobrew_pico/blob/36acae3003845b72568ef5f7d6cf168acb6f9b69/app/main/still_polling.py",
+        "description": "Open-source polling client from which the nine-field route and parser are derived."
+      },
+      {
+        "title": "PicoStill replacement-server routes",
+        "url": "https://github.com/chiefwigms/picobrew_pico/blob/36acae3003845b72568ef5f7d6cf168acb6f9b69/app/main/routes_picostill_api.py",
+        "description": "Shows that firmware routes belong to the replacement server, not to the PicoStill's direct /data surface."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Pine64 PineTime (InfiniTime 1.16.0)",
+    "path": "device-specs/devices/pinetime-infinitime.yaml",
+    "protocol": "ble",
+    "category": "wearable",
+    "manufacturer": "Pine Store Limited (PINE64)",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Gadgetbridge",
+        "package": "nodomain.freeyourgadget.gadgetbridge",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://f-droid.org/en/packages/nodomain.freeyourgadget.gadgetbridge/",
+        "notes": "Account-free local companion; PineTime is listed pair-free. Step history/sleep are not claimed."
+      },
+      {
+        "name": "InfiniLink",
+        "role": "alternative",
+        "platform": "ios",
+        "url": "https://github.com/InfiniTimeOrg/InfiniLink",
+        "notes": "Independent iOS companion; no feature-parity claim is made here."
+      }
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "InfiniTime 1.16 BLE protocol overview",
+        "url": "https://github.com/InfiniTimeOrg/InfiniTime/blob/9ad16304f5fd526b781a760cf1313813d232645e/doc/ble.md",
+        "kind": "protocol_writeup",
+        "description": "Pinned service UUIDs, companion CTS/ANS roles, ANS/music formats and nine-step legacy DFU."
+      },
+      {
+        "title": "InfiniTime 1.16 Simple Weather Service",
+        "url": "https://github.com/InfiniTimeOrg/InfiniTime/blob/9ad16304f5fd526b781a760cf1313813d232645e/doc/SimpleWeatherService.md",
+        "kind": "protocol_writeup",
+        "description": "Current/forecast type-version layouts, temperatures, icons and sun-time sentinels."
+      },
+      {
+        "title": "InfiniTime 1.16 BLE FS",
+        "url": "https://github.com/InfiniTimeOrg/InfiniTime/blob/9ad16304f5fd526b781a760cf1313813d232645e/doc/BLEFS.md",
+        "kind": "protocol_writeup",
+        "description": "Read/write/delete/mkdir/list/move packets and signed LittleFS status deviation."
+      },
+      {
+        "title": "PineTime quick-start guide (official PDF)",
+        "url": "https://wiki.pine64.org/wiki/Special:Redirect/file/PineTime_Quick_Start_Guide.pdf",
+        "kind": "manual",
+        "description": "Official PineTime quick-start for the sealed watch; protocol scope here additionally requires InfiniTime 1.16.0."
+      },
+      {
+        "title": "Gadgetbridge PineTime support notes",
+        "url": "https://gadgetbridge.org/gadgets/wearables/pine64/",
+        "kind": "implementation",
+        "description": "Pair-free local companion and step/sleep support limitations."
       }
     ],
     "schema_version": "2020-12"
@@ -10132,6 +11738,42 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Remootio 2 / 3 garage-door controller (WebSocket API v3)",
+    "path": "device-specs/devices/remootio-garage-door.yaml",
+    "protocol": "wifi",
+    "category": "motor",
+    "manufacturer": "Remootio / Assemblabs Ltd.",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Remootio 3",
+      "Remootio 2",
+      "Assemblabs Remootio"
+    ],
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Official Remootio WebSocket API v3 specification (pinned)",
+        "url": "https://github.com/remootio/remootio-api-documentation/blob/d5f3cdd1f51711571065f363081db4295ec76f58/websocket_api_v3_specification.md",
+        "kind": "protocol_writeup",
+        "description": "Vendor documentation for API versioning, mDNS, encrypted frames, sessions, QUERY and advanced actions."
+      },
+      {
+        "title": "ivgg-me/aioremootio (pinned Python LAN client)",
+        "url": "https://github.com/ivgg-me/aioremootio/tree/7bf2b4856fe7494d52b2d048e06725504cb366f4",
+        "kind": "implementation",
+        "description": "Independent local WebSocket client corroborating the AES-CBC/HMAC envelope and connection lifecycle."
+      },
+      {
+        "title": "Remootio 3 installation and user manual",
+        "url": "https://www.remootio.com/blogs/tutorials/remootio-3-installation-manual",
+        "kind": "manual",
+        "description": "Current vendor manual for Remootio 3, including phone-direct BLE setup, Wi-Fi LED outcomes and the reset-button location; HTTP 200 verified 2026-11-17."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Renogy BT-1 / BT-2 Solar Charge Controllers",
     "path": "device-specs/devices/renogy-bt-ble.yaml",
     "protocol": "ble",
@@ -10151,6 +11793,43 @@
         "url": "https://www.manualslib.com/manual/2278484/Renogy-Bt-2.html",
         "kind": "manual",
         "description": "Vendor manual for the BT-2. Confirms the module is a transparent RJ45-to-BLE bridge with no state of its own, which is why this spec's factory reset says there is nothing to reset.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "RENPHO R-Q002 N exercise bike (read-only)",
+    "path": "device-specs/devices/renpho-r-q002-n.yaml",
+    "protocol": "ble",
+    "category": "fitness",
+    "manufacturer": "RENPHO / Joicom corporation",
+    "manufacturer_status": "active",
+    "aliases": [
+      "RENPHO R-Q002N",
+      "RENPHO AI-powered exercise bike R-Q002 N"
+    ],
+    "protocol_handler": "renpho_rq002n_ftms",
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "testing_detail": "capture-verified",
+    "helpful_urls": [
+      {
+        "title": "QZ issue 2401: RENPHO R-Q002 N public capture",
+        "url": "https://github.com/cagnulein/qdomyos-zwift/issues/2401",
+        "kind": "other",
+        "description": "Public HCI capture establishing this model's FTMS dialect and Cycling Power Service."
+      },
+      {
+        "title": "QZ renphobike implementation (pinned)",
+        "url": "https://github.com/cagnulein/qdomyos-zwift/tree/afd4f90db35ed7ee29c76a6c19b84de4cf558922/src/devices/renphobike",
+        "kind": "implementation",
+        "description": "Source of the R-Q002 resistance /2 profile, field order and conditional CSC handling."
+      },
+      {
+        "title": "Bluetooth SIG Fitness Machine Service 1.0",
+        "url": "https://www.bluetooth.com/specifications/specs/fitness-machine-service-1-0/",
+        "kind": "protocol_writeup",
+        "description": "Published standard underlying the read-only FTMS fields; the shared FTMS reference spec is unchanged."
       }
     ],
     "schema_version": "2020-12"
@@ -10728,6 +12407,54 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "SensorBlue ThermoBeacon Hygrometers",
+    "path": "device-specs/devices/sensorblue-thermobeacon.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "SensorBlue / SEVEN-LIKE (OEM relationship not fully established)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "environmental"
+    ],
+    "aliases": [
+      "ThermoBeacon",
+      "SensorBlue WS03",
+      "SensorBlue WS07",
+      "SensorBlue WS08"
+    ],
+    "companion_apps": [
+      {
+        "name": "Sensor Blue",
+        "package": "com.beyondtel.sensorblue",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Not required for passive monitoring. The reviewed Play metadata was 3.8.2 while the separately acquired binary was 3.8.3; they are not treated as identical.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Bluetooth-Devices/thermobeacon-ble",
+        "url": "https://github.com/Bluetooth-Devices/thermobeacon-ble",
+        "kind": "implementation",
+        "description": "Maintained passive parser and sanitized vectors used by this spec."
+      },
+      {
+        "title": "Home Assistant ThermoBeacon integration",
+        "url": "https://www.home-assistant.io/integrations/thermobeacon/",
+        "description": "Local discovery and the WS03/WS07/WS08 retail-name list; it does not establish the numeric-ID mapping."
+      },
+      {
+        "title": "Sensor Blue on Google Play",
+        "url": "https://play.google.com/store/apps/details?id=com.beyondtel.sensorblue",
+        "description": "Companion listing; not needed for passive local monitoring."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "SensorPush HT1 / HTP.xw",
     "path": "device-specs/devices/sensorpush-ht1-htpxw.yaml",
     "protocol": "ble",
@@ -10781,7 +12508,7 @@
     "helpful_urls": [
       {
         "title": "CANDY HOUSE — SesameOS3 Bluetooth protocol",
-        "url": "https://github.com/CANDY-HOUSE/API_document/blob/master/SesameOS3/bluetooth.md",
+        "url": "https://github.com/CANDY-HOUSE/API_document/blob/master/docs/en/SesameOS3/bluetooth.md",
         "description": "The official published protocol: advertisement, GATT UUIDs, segment framing, item codes, ECDH/AES-CCM crypto."
       },
       {
@@ -11093,6 +12820,121 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "SOMA Smart Shades 2 / Tilt 2 / Smart Shades 3",
+    "path": "device-specs/devices/soma-smart-shades.yaml",
+    "protocol": "ble",
+    "category": "motor",
+    "manufacturer": "Wazombi Labs OÜ",
+    "manufacturer_status": "active",
+    "companion_apps": [
+      {
+        "name": "Smart Shades",
+        "package": "com.wazombi.RISE",
+        "role": "primary",
+        "platform": "cross_platform",
+        "notes": "Not required by the open direct-BLE clients. Travel-limit calibration is not reimplemented here."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "SOMA community protocol documents",
+        "url": "https://github.com/rzuppur/smart-shades-documentation",
+        "kind": "protocol_writeup",
+        "description": "V2/V3 advertisement, GATT and core command references."
+      },
+      {
+        "title": "vanderkley/soma-shades",
+        "url": "https://github.com/vanderkley/soma-shades",
+        "kind": "implementation",
+        "description": "Maintained V2/Tilt 2 client and protocol tests."
+      },
+      {
+        "title": "pete-jorgensen/soma-ble",
+        "url": "https://github.com/pete-jorgensen/soma-ble",
+        "kind": "implementation",
+        "description": "V3 client, frame vectors and the cross-generation reset warning."
+      },
+      {
+        "title": "SOMA Smart Shades 3 installation guide",
+        "url": "https://www.somasmarthome.com/install-guide/ss3",
+        "kind": "vendor_support",
+        "description": "Vendor's current SS3 physical installation and app-setup guide; not a BLE protocol reference."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Somfy TaHoma Developer Mode Gateway",
+    "path": "device-specs/devices/somfy-tahoma-developer-mode.yaml",
+    "protocol": "wifi",
+    "category": "hub",
+    "manufacturer": "Somfy",
+    "manufacturer_status": "active",
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Official Somfy TaHoma Developer Mode",
+        "url": "https://github.com/Somfy-Developer/Somfy-TaHoma-Developer-Mode/tree/3eae7a51ba55eee28649319942239aab7b139eb7",
+        "description": "Activation, owner tokens, _kizboxdev discovery, TLS root, polling limits and supported-gateway exclusions."
+      },
+      {
+        "title": "Official local OpenAPI at 3eae7a51",
+        "url": "https://github.com/Somfy-Developer/Somfy-TaHoma-Developer-Mode/blob/3eae7a51ba55eee28649319942239aab7b139eb7/docs/openapi.yaml",
+        "description": "Normative request/response schemas for API, setup, events and executions."
+      },
+      {
+        "title": "Overkiz Root CA (PEM)",
+        "url": "https://ca.overkiz.com/overkiz-root-ca-2048.crt",
+        "description": "Published trust anchor for local gateway TLS; use instead of disabling verification."
+      },
+      {
+        "title": "TaHoma Switch installation guide (PDF)",
+        "url": "https://asset.somfy.com/Document/105bf554-3ac5-4646-8288-4151f5a43c5c_TaHoma_switch_installation_guide_EN.pdf",
+        "kind": "manual",
+        "description": "Official TaHoma Switch installation and secured 2.4 GHz Wi-Fi/app setup guide."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Sonoff / eWeLink LAN Relays",
+    "path": "device-specs/devices/sonoff-ewelink-lan.yaml",
+    "protocol": "wifi",
+    "category": "switch",
+    "manufacturer": "ITEAD / Shenzhen Sonoff Technologies",
+    "manufacturer_status": "active",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "ITEAD SONOFF DIY MODE protocol v1.4/v2.0",
+        "url": "https://github.com/itead/Sonoff_Devices_DIY_Tools",
+        "description": "Official DIY documentation, limited to Basic R3/RFR3/Mini; do not confuse with stock encrypted LAN."
+      },
+      {
+        "title": "AlexxIT SonoffLAN",
+        "url": "https://github.com/AlexxIT/SonoffLAN",
+        "description": "Maintained stock/DIY client reference and documented bounded setup-AP devicekey source."
+      },
+      {
+        "title": "SONOFF BASICR2/RFR2 Wi-Fi Smart Switch user manual (FCC PDF)",
+        "url": "https://fccid.co/api/files/s1/2apn5basicr2_usersmanual_4642809_0c68b950d2.pdf",
+        "kind": "manual",
+        "description": "Official BASICR2/RFR2 manual with the five-second factory reset and Wi-Fi network-change instructions."
+      },
+      {
+        "title": "SONOFF MINIR3 quick guide (PDF)",
+        "url": "https://cdn.shopify.com/s/files/1/0742/9963/8001/files/Quick_Guide_MINIR3_V1.3.pdf?v=1758190969",
+        "kind": "manual",
+        "description": "Vendor MINIR3 setup/safety guide; DIY protocol support comes separately from ITEAD's DIY document."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Sony Bravia IRCC-IP / REST API",
     "path": "device-specs/devices/sony-bravia.yaml",
     "protocol": "wifi",
@@ -11210,6 +13052,75 @@
         "url": "https://www.spider-farmer.com/user-manual-download-center/",
         "kind": "vendor_support",
         "description": "Vendor index for the rest of the range.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Sportstech F15 / F31 treadmill (read-only)",
+    "path": "device-specs/devices/sportstech-f15-f31.yaml",
+    "protocol": "ble",
+    "category": "fitness",
+    "manufacturer": "Sportstech",
+    "manufacturer_status": "active",
+    "protocol_handler": "sportstech_f15_f31",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "testing_detail": "capture-verified",
+    "helpful_urls": [
+      {
+        "title": "syssi/esphome-treadmill-f15 (pinned implementation and capture)",
+        "url": "https://github.com/syssi/esphome-treadmill-f15/tree/6e1617c1e505433ecb4c52ba9c99eff3097bcc22",
+        "kind": "implementation",
+        "description": "F15/F31 local decoder, public capture, XOR framing, full/short status fixtures and tests."
+      },
+      {
+        "title": "QZ Sportstech rower (separate protocol boundary)",
+        "url": "https://github.com/cagnulein/qdomyos-zwift/tree/afd4f90db35ed7ee29c76a6c19b84de4cf558922/src/devices/sportstechrower",
+        "kind": "implementation",
+        "description": "Evidence that other Sportstech equipment uses different 20-byte telemetry and is not covered here."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Spotify Car Thing (Bridgething custom firmware/daemon)",
+    "path": "device-specs/devices/spotify-car-thing-bridgething.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "display",
+    "manufacturer": "Spotify (hardware); Bridgething project (replacement daemon)",
+    "manufacturer_status": "unsupported",
+    "category_hierarchy": [
+      "display",
+      "screen"
+    ],
+    "aliases": [
+      "Car Thing",
+      "superbird",
+      "Bridgething"
+    ],
+    "openness": "open_by_design",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Bridgething custom firmware/daemon",
+        "url": "https://github.com/JoeyEamigh/bridgething",
+        "description": "Replacement project and installation entry point; required before anything in this spec exists on a Car Thing."
+      },
+      {
+        "title": "Bridgething wire protocol",
+        "url": "https://github.com/JoeyEamigh/bridgething/blob/3f313b655ebd0aea74d194c1349a56a1c13490be/docs/protocol.md",
+        "description": "Authoritative DEAD v2 framing, envelopes, transports, limits, and error behavior."
+      },
+      {
+        "title": "Bridgething golden protocol fixtures",
+        "url": "https://github.com/JoeyEamigh/bridgething/blob/3f313b655ebd0aea74d194c1349a56a1c13490be/crates/lib/fixtures/golden.json",
+        "description": "Source of the standard-library test vectors in this spec."
+      },
+      {
+        "title": "Stock webapp gateway contract",
+        "url": "https://github.com/JoeyEamigh/bridgething/blob/3f313b655ebd0aea74d194c1349a56a1c13490be/docs/stock-webapp-gateway-contract.md",
+        "description": "Explains the port-8890 translation boundary and required modern gateway operations."
       }
     ],
     "schema_version": "2020-12"
@@ -11546,6 +13457,30 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "ThermoWorks BlueDOT (read-only)",
+    "path": "device-specs/devices/thermoworks-bluedot.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "ThermoWorks, Inc",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "temperature"
+    ],
+    "protocol_handler": "thermoworks_bluedot_v1",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "jamesshannon/thermoworks-ha (pinned BlueDOT integration)",
+        "url": "https://github.com/jamesshannon/thermoworks-ha/tree/c235a525f883cc22b0a8e1bd7ee626d077316443",
+        "kind": "implementation",
+        "description": "BlueDOT-only local BLE integration and parser tests used for the exact 20-byte layout and read-only session."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "TiVo DVRs and Minis (Series 3 and later) — Network Remote",
     "path": "device-specs/devices/tivo-network-remote.yaml",
     "protocol": "lan",
@@ -11638,6 +13573,36 @@
         "url": "https://www.tp-link.com/us/support/download/hs100/",
         "kind": "vendor_support",
         "description": "Vendor download page, including firmware — worth checking before flashing anything.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "TP-Link Tapo and KLAP-era Kasa Smart Plugs",
+    "path": "device-specs/devices/tplink-tapo-klap.yaml",
+    "protocol": "wifi",
+    "category": "switch",
+    "manufacturer": "TP-Link",
+    "manufacturer_status": "active",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "python-kasa KLAP transport and discovery",
+        "url": "https://github.com/python-kasa/python-kasa",
+        "description": "Maintained reference implementation used for cross-checking; recommended for real clients."
+      },
+      {
+        "title": "Tapo P110(US) v1.0/1.6 user guide (PDF)",
+        "url": "https://static.tp-link.com/upload/manual/2024/202402/20240226/Tapo%20P110(US)1.0&1.6_UG_V1.pdf",
+        "kind": "manual",
+        "description": "Vendor P110 guide covering setup, the 5-second Wi-Fi reset, 10-second factory reset and plug safety."
+      },
+      {
+        "title": "Tapo App Guide for Smart Plugs",
+        "url": "https://static.tp-link.com/upload/manual/2026/202607/20260731/1910013675_Tapo%20App%20Guide%20for%20Plugs_V1.pdf",
+        "kind": "manual",
+        "description": "Vendor guide for P110/P110M/P115 plug features; explains energy capabilities without specifying LAN units."
       }
     ],
     "schema_version": "2020-12"
@@ -11872,9 +13837,21 @@
         "description": "Local BLE integration with cloud-fetched keys; per-product DP maps for gvygg3m8, ojzlzzsw and tv6peegl (the DP tables above).\n"
       },
       {
-        "title": "haraldapp/SGS01BTHome — custom BTHome firmware for the SGS01",
+        "title": "haraldapp/SGS01BTHome — SGS01 and SGS01B replacement firmware",
         "url": "https://github.com/haraldapp/SGS01BTHome",
-        "description": "Full replacement firmware (BTHome v2, GATT config, OTA) plus the hardware teardown: BT3L/TLSR8250, SWS pads, factory data above 0x70000. The no-Tuya-at-all path. Does not support the 2026 SGS01B revision.\n"
+        "description": "BTHome replacement firmware and hardware notes: SGS01 BT3L and SGS01B BTU, both TLSR8250 with SWS pads and factory data above 0x70000. The SGS01B path is specifically the V1.1Pre2 development image, not a production-ready release; check its BTU and battery-wire precautions.\n"
+      },
+      {
+        "title": "TuyaOS BLE pairing — protocol-4 GATT endpoints",
+        "url": "https://developer.tuya.com/en/docs/iot-device-dev/robot_ble_distribution_network?id=Kd93nvlhfoqp6",
+        "kind": "vendor_support",
+        "description": "Official TuyaOS service 0xFD50 and its 128-bit write/notify UUIDs, kept separate from the protocol <=3 0x1910/0x2B11/0x2B10 mapping.\n"
+      },
+      {
+        "title": "ha_tuya_ble SGS01B gpkyrocn descriptor",
+        "url": "https://github.com/timlaing/ha_tuya_ble/blob/main/custom_components/tuya_ble/device_descriptors/zwjcy_gpkyrocn.yaml",
+        "kind": "implementation",
+        "description": "Community per-model DP descriptor for SGS01B-JR product gpkyrocn; reported only, not replayed by this project.\n"
       },
       {
         "title": "ble_monitor issue #1161 — SGS01 cannot be passive",
@@ -12163,6 +14140,41 @@
         "url": "https://valetudo.cloud/pages/installation/roborock/",
         "kind": "vendor_support",
         "description": "Per-model install paths and exploit chains for the Roborock family.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "VanMoof S3 / X3 (legacy 6acc55 BLE profile)",
+    "path": "device-specs/devices/vanmoof-s3-x3.yaml",
+    "protocol": "ble",
+    "category": "vehicle",
+    "manufacturer": "VanMoof",
+    "manufacturer_status": "active",
+    "aliases": [
+      "VanMoof S3",
+      "VanMoof X3"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "VanMoof S3 & X3 user manual (FCC exhibit, PDF)",
+        "url": "https://fccid.co/api/files/s1/2awdq_vm_es3_sec_a_usersmanual_5127900_86012cac9b.pdf",
+        "kind": "manual",
+        "description": "The 25-page S3/X3 owner manual for the exact models in this spec; reviewed locally and link checked before inclusion. It does not document the BLE cipher."
+      },
+      {
+        "title": "pymoof S3/X3 client (pinned)",
+        "url": "https://github.com/quantsini/pymoof/tree/b77518cd4dc813905802f14364c461b31ac88356",
+        "kind": "implementation",
+        "description": "Public Python source for the legacy GATT map, AES-128-ECB authentication, telemetry and bounded command bodies."
+      },
+      {
+        "title": "VanMoofKit (pinned)",
+        "url": "https://github.com/SvenTiigi/VanMoofKit/tree/d258b2575115f11ccfcfbcb8ecf6dd3c740c30fc",
+        "kind": "implementation",
+        "description": "Public Swift client and owner-key exporter; independent cross-check for field widths, enums and post-write reads."
       }
     ],
     "schema_version": "2020-12"
@@ -12671,6 +14683,101 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Withings Body Smart (WBS13) and Body Comp (WBS12) — local BLE",
+    "path": "device-specs/devices/withings-body-smart-comp-ble.yaml",
+    "protocol": "ble",
+    "category": "scale",
+    "manufacturer": "Withings",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "health",
+      "body_composition"
+    ],
+    "aliases": [
+      "Withings Body Smart",
+      "Withings Body Comp",
+      "WBS13",
+      "WBS12"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Withings Body Smart and Body Comp user manual (FCC exhibit, PDF)",
+        "url": "https://fccid.co/api/files/s1/xnawbs13_usersmanual_6451828_a55b101ab1.pdf",
+        "kind": "manual",
+        "description": "The 100-page Body Comp / Body Smart product-guide exhibit for the two products covered here; HTTP 200 application/pdf verified 2026-11-18."
+      },
+      {
+        "title": "Withings Body Smart product guide (vendor PDF)",
+        "url": "https://media.withings.com/kits/guides/2023/body-smart/AW_IFU_WBS13_ALL_INT_K_.pdf",
+        "kind": "manual",
+        "description": "Vendor-hosted WBS13 Body Smart guide for owner setup and controls; HTTP 200 application/pdf verified 2026-11-18. WBS12 owners should use the joint FCC guide above."
+      },
+      {
+        "title": "withings-local protocol notes (pinned)",
+        "url": "https://github.com/pierosavi/withings-local/blob/52cfaa1f9157972373d34ce3021dbcd481c2f907/docs/protocol.md",
+        "kind": "protocol_writeup",
+        "description": "Public WPP framing, authentication, measurement, model and non-destructive lifecycle notes."
+      },
+      {
+        "title": "withings-local read-only client (pinned)",
+        "url": "https://github.com/pierosavi/withings-local/tree/52cfaa1f9157972373d34ce3021dbcd481c2f907/src/withings_wpp",
+        "kind": "implementation",
+        "description": "Pinned MIT codec/auth/measures/devices implementation and tests underlying this reported spec."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Withings Body / Nokia Body (WBS06) — incoming Bluetooth Classic",
+    "path": "device-specs/devices/withings-body-wbs06-classic.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "scale",
+    "manufacturer": "Withings (Nokia branding on earlier units)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "health",
+      "other"
+    ],
+    "aliases": [
+      "Withings Body",
+      "Nokia Body",
+      "WBS06"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Withings WBS06 Digital Wi-Fi Smart Scale user manual",
+        "url": "https://manuals.plus/withings/withings-wbs06-digital-wi-fi-smart-scale-user-manual",
+        "kind": "manual",
+        "description": "Exact WBS06 owner manual covering Body/Nokia Body setup and controls; HTTP 403 browser-blocked when checked 2026-11-18, retained rather than misreported as dead."
+      },
+      {
+        "title": "withings-local WBS06 Classic guide (pinned)",
+        "url": "https://github.com/pierosavi/withings-local/blob/52cfaa1f9157972373d34ce3021dbcd481c2f907/docs/wbs06.md",
+        "kind": "protocol_writeup",
+        "description": "Incoming BlueZ listener, Just Works pairing, FragFsm/WPP lifecycle, weight/time/battery scope and upstream one-scale evidence."
+      },
+      {
+        "title": "withings-local BlueZ RFCOMM listener (pinned)",
+        "url": "https://github.com/pierosavi/withings-local/blob/52cfaa1f9157972373d34ce3021dbcd481c2f907/custom_components/withings_local/rfcomm.py",
+        "kind": "implementation",
+        "description": "Native Profile1 server registration, accepted-socket routing, BlueZ restart/release recovery and cleanup."
+      },
+      {
+        "title": "withings-local shared WPP codec and authentication (pinned)",
+        "url": "https://github.com/pierosavi/withings-local/tree/52cfaa1f9157972373d34ce3021dbcd481c2f907/src/withings_wpp",
+        "kind": "implementation",
+        "description": "Read-only WPP framing, mutual SHA-1, stored-measurement parsing, exponent scaling and FragFsm client."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "WiZ Wi-Fi Lights (bulbs, strips, plugs)",
     "path": "device-specs/devices/wiz-wifi-light.yaml",
     "protocol": "wifi",
@@ -12790,15 +14897,266 @@
     "testing_status": "untested",
     "helpful_urls": [
       {
-        "title": "mrlt8/docker-wyze-bridge",
-        "url": "https://github.com/mrlt8/docker-wyze-bridge",
-        "description": "Community bridge: exposes Wyze cameras as local RTSP/RTMP/HLS/WebRTC; needs a Wyze API Key/ID."
+        "title": "mrlt8/docker-wyze-bridge supported cameras and setup",
+        "url": "https://github.com/mrlt8/docker-wyze-bridge/blob/bf893749b748f142199c9bce14fac44f8a661d6e/README.md#supported-cameras",
+        "kind": "implementation",
+        "description": "Pinned community bridge documentation for the exact supported TUTK models, cloud API requirement and stream setup."
       },
       {
-        "title": "Wyze: factory reset for Cam v1/v2/v3 and Pan v1 (Internet Archive)",
-        "url": "https://web.archive.org/web/20260109203023/https://support.wyze.com/hc/en-us/articles/360031484511-How-to-factory-reset-your-Wyze-Cam-v1-v2-v3-or-Pan-v1",
+        "title": "docker-wyze-bridge Authentication",
+        "url": "https://github.com/mrlt8/docker-wyze-bridge/wiki/Authentication",
+        "kind": "implementation",
+        "description": "Default WB_AUTH/WB_API credentials, credentialed and anonymous STREAM_AUTH grants, and the whole-stream default-anonymous configuration."
+      },
+      {
+        "title": "docker-wyze-bridge Network Connection Modes",
+        "url": "https://github.com/mrlt8/docker-wyze-bridge/wiki/Network-Connection-Modes",
+        "kind": "implementation",
+        "description": "LAN preference, P2P/relay fallback and NET_MODE=LAN."
+      },
+      {
+        "title": "Wyze factory reset for Cam v1/v2/v3 and Pan v1",
+        "url": "https://support.wyze.com/hc/en-us/articles/360031484511-How-to-factory-reset-your-Wyze-Cam-v1-v2-v3-or-Pan-v1",
         "kind": "vendor_support",
-        "description": "Source for the 3-5 second setup mode versus 10 second factory reset in this spec. Archived because Wyze's live support site refuses automated requests.\n"
+        "description": "Vendor reset timing and LED outcomes for exactly the four camera products covered by device.setup.factory_reset."
+      },
+      {
+        "title": "Wyze Cam v1 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21796837791515-Wyze-Cam-v1-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for Wyze Cam v1."
+      },
+      {
+        "title": "Wyze Cam v2 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21798296894747-Wyze-Cam-v2-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for Wyze Cam v2."
+      },
+      {
+        "title": "Wyze Cam v3 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21798609077019-Wyze-Cam-v3-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for the standalone Wyze Cam v3."
+      },
+      {
+        "title": "Wyze Cam Pan v1 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21800851505179-Wyze-Cam-Pan-v1-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for Wyze Cam Pan v1."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Wyze Cam (legacy official RTSP firmware)",
+    "path": "device-specs/devices/wyze-legacy-rtsp.yaml",
+    "protocol": "wifi",
+    "category": "camera",
+    "manufacturer": "Wyze Labs",
+    "manufacturer_status": "active",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Wyze Cam RTSP official support article",
+        "url": "https://support.wyze.com/hc/en-us/articles/360026245231-Wyze-Cam-RTSP",
+        "kind": "vendor_support",
+        "description": "Official separate-branch warning, microSD instructions, per-camera RTSP credentials and Generate URL flow."
+      },
+      {
+        "title": "How to flash Wyze Cam firmware manually",
+        "url": "https://support.wyze.com/hc/en-us/articles/360031490871-How-to-flash-your-Wyze-Cam-firmware-manually",
+        "kind": "vendor_support",
+        "description": "Official advanced microSD route and exact filenames for Cam v2, standalone Cam v3 and Pan v1."
+      },
+      {
+        "title": "Official Cam v2 RTSP 4.28.4.49 archive",
+        "url": "https://download.wyzecam.com/firmware/rtsp/demo_v2_rtsp_4.28.4.49.bin.zip",
+        "kind": "other",
+        "description": "Official ZIP; SHA-256 5aaa61d522ab7d0edcddcd8a67da94de12338ddb3eb1e63fc67166e3f61ba084. Inner demo_v2_rtsp_4.28.4.49.bin SHA-256 ec1355746aab26ff581a3a12dec55c31b9c2e7259013a106d58281be170fc1c8."
+      },
+      {
+        "title": "Official standalone Cam v3 RTSP 4.61.0.1 archive",
+        "url": "https://download.wyzecam.com/firmware/rtsp/demo_v3_RTSP_4.61.0.1.zip",
+        "kind": "other",
+        "description": "Official ZIP; SHA-256 1668cfb1ca4f68b7773bcc14d5a5084771e1fbea6c757cd73e47698278f434e3. Inner demo_wcv3.bin SHA-256 5e3e31f8e709e3b682000c047b9ca29d05bc0b02a5320bfbf32de6fdacbb2715."
+      },
+      {
+        "title": "Official Cam Pan v1 RTSP 4.29.4.49 archive",
+        "url": "https://download.wyzecam.com/firmware/rtsp/demo_Pan_rtsp_4.29.4.49.bin.zip",
+        "kind": "other",
+        "description": "Official ZIP; SHA-256 a7b3cfa8a5dd823bdb634ee50bd64e3db048358b6bbf34ff0b0c58fae82902b2. Inner demo_Pan_rtsp_4.29.4.49.bin SHA-256 ea920b3d49e9fb9ee67c0a0af54dab9ab70919875e18f5fab26beb600b2a60d4."
+      },
+      {
+        "title": "Official Cam v2/Pan v1 RTSP release announcement",
+        "url": "https://forums.wyze.com/t/flashing-rtsp-firmware-not-working/143972/5",
+        "kind": "forum",
+        "description": "Wyze staff announcement identifying the 4.28.4.49 and 4.29.4.49 packages and their official download links."
+      },
+      {
+        "title": "Official standalone Cam v3 RTSP beta announcement",
+        "url": "https://forums.wyze.com/t/beta-testing-for-wyze-cam-v3-rtsp-firmware-now-available/196922",
+        "kind": "forum",
+        "description": "Vendor beta thread distinguishing archive package 4.61.0.1 from app-reported installed version 4.61.0.3 for legacy standalone Cam v3; not the separate 2025 Cam v3/Pan v3 beta."
+      },
+      {
+        "title": "Wyze Cam v2 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21798296894747-Wyze-Cam-v2-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for Wyze Cam v2."
+      },
+      {
+        "title": "Wyze Cam v3 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21798609077019-Wyze-Cam-v3-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for the standalone Wyze Cam v3."
+      },
+      {
+        "title": "Wyze Cam Pan v1 Quick Start Guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/21800851505179-Wyze-Cam-Pan-v1-Quick-Start-Guide",
+        "kind": "manual",
+        "description": "Vendor-hosted quick-start guide specifically for Wyze Cam Pan v1."
+      },
+      {
+        "title": "Wyze factory reset for the matching camera products",
+        "url": "https://support.wyze.com/hc/en-us/articles/360031484511-How-to-factory-reset-your-Wyze-Cam-v1-v2-v3-or-Pan-v1",
+        "kind": "vendor_support",
+        "description": "Vendor reset timing used only for Cam v2, standalone Cam v3 and Pan v1 in this spec; Cam v1's different hold is excluded with the model."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Wyze Lock Bolt v1 (WLCKB1)",
+    "path": "device-specs/devices/wyze-lock-bolt.yaml",
+    "protocol": "ble",
+    "category": "lock",
+    "manufacturer": "Wyze Labs",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Wyze Lock Bolt",
+      "WLCKB1",
+      "XFPL106",
+      "YD_BT1"
+    ],
+    "distributors": [
+      {
+        "name": "Wyze Labs",
+        "role": "brand",
+        "notes": "Retail brand and account/cloud operator."
+      },
+      {
+        "name": "Lockin / Yunding",
+        "role": "oem",
+        "notes": "Protocol and hardware platform partner named by the v1 quick-start guide; not an assertion that other Lockin products are compatible."
+      }
+    ],
+    "companion_apps": [
+      {
+        "name": "Wyze",
+        "package": "com.hualai",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Initial v1 provisioning and cloud-backed owner credential source. Not needed for later BLE sessions after export."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Wyze Lock Bolt Local public integration (pinned)",
+        "url": "https://github.com/willdatrill2007/Wyze-Lock-Bolt-Local/tree/1f128cbea748c17a17a52e76457314ac366aaf1b",
+        "kind": "implementation",
+        "description": "Public local BLE integration used for the final CRC/L1/L2, status-marker and legacy session cross-check. Its one-time cloud credential boundary is not account-free provisioning."
+      },
+      {
+        "title": "Wyze Bolt Wi-Fi Bridge ESP32 protocol notes (pinned)",
+        "url": "https://github.com/tpawley2001/Wyze-Bolt-WiFi-Bridge-ESP32/tree/c212299aa104802f9a6c147a39c609d859226a48",
+        "kind": "implementation",
+        "description": "Independent battery decode and transport notes; also documents weak-radio/proxy considerations and the separate keypad boundary."
+      },
+      {
+        "title": "Wyze Lock Bolt v1 WLCKB1 quick-start guide",
+        "url": "https://support.wyze.com/hc/article_attachments/22783653833755",
+        "kind": "manual",
+        "description": "Official v1 guide identifying model WLCKB1, four-AA power, BLE 5.0, setup and status lights; HTTP 200 verified 2026-11-18."
+      },
+      {
+        "title": "Official Wyze Lock Bolt v1 setup guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/7851773368091-Wyze-Lock-Bolt-Setup-Guide",
+        "kind": "vendor_support",
+        "description": "Initial Internet/Bluetooth setup and the physical P-button indication. Cached from the official help-center API during research."
+      },
+      {
+        "title": "Official Wyze Lock Bolt v1 factory-reset guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/5335456919963-How-do-I-factory-reset-Wyze-Lock-Bolt",
+        "kind": "vendor_support",
+        "description": "Delete Device reset in Bluetooth range and the warning against power-cycling during pairing."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Wyze Bulb Color / Light Strip (encrypted LAN)",
+    "path": "device-specs/devices/wyze-mesh-light-lan.yaml",
+    "protocol": "wifi",
+    "category": "light",
+    "manufacturer": "Wyze Labs",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "light",
+      "led"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "SecKatie/wyzeapy local request and encryption implementation",
+        "url": "https://github.com/SecKatie/wyzeapy/tree/907056956508d230149e63d67c21a1253e788058",
+        "kind": "implementation",
+        "description": "Pinned public implementation used for the compact request, AES-CBC, constant-0x05 padding and outer encoding."
+      },
+      {
+        "title": "SecKatie/ha-wyzeapi light property handling",
+        "url": "https://github.com/SecKatie/ha-wyzeapi/tree/1a553da0d327d2714f1d0bf6a5c1e359ebd160f9",
+        "kind": "implementation",
+        "description": "Pinned property ranges and P1508 mode combinations."
+      },
+      {
+        "title": "Wyze local API encoding discussion",
+        "url": "https://forums.wyze.com/t/wyze-local-api-encoding-changes/206479",
+        "kind": "forum",
+        "description": "Community evidence for port 88, encrypted characteristics and cloud-issued enr; later posts also warn that other models differ."
+      },
+      {
+        "title": "Wyze developer API Key and API ID",
+        "url": "https://support.wyze.com/hc/en-us/articles/16129834216731",
+        "kind": "vendor_support",
+        "description": "Vendor instructions for the developer credentials needed for authorized cloud inventory and state polling."
+      },
+      {
+        "title": "Wyze Bulb Color setup guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/360056417672-Wyze-Bulb-Color-Setup-Guide",
+        "kind": "vendor_support",
+        "description": "Vendor BLE/2.4 GHz onboarding and the Bulb Color model's three off/on setup cycles and timing."
+      },
+      {
+        "title": "Wyze Bulb Color factory-reset guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/360056503852-How-to-factory-reset-your-Wyze-Bulb-Color",
+        "kind": "vendor_support",
+        "description": "Vendor reset guide specifically for Bulb Color, using three off/on cycles and slow pulsing as the indicator."
+      },
+      {
+        "title": "Wyze Light Strip setup guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/4403317155483-Wyze-Light-Strip-and-Pro-Setup-Guide",
+        "kind": "vendor_support",
+        "description": "Vendor onboarding for Light Strip; this spec selects only HL_LSL and does not include the Pro model also covered by the article."
+      },
+      {
+        "title": "Wyze Light Strip connectivity and factory-reset guide",
+        "url": "https://support.wyze.com/hc/en-us/articles/4405395483163-Wyze-Light-Strip-Connectivity-Troubleshooting",
+        "kind": "vendor_support",
+        "description": "Vendor reset guide specifically used here for the original Light Strip: hold the controller button at least seven seconds until pulsing."
       }
     ],
     "schema_version": "2020-12"
@@ -13185,6 +15543,7 @@
       "light",
       "led"
     ],
+    "protocol_handler": "yeelight_lan",
     "openness": "documented_api",
     "testing_status": "untested",
     "helpful_urls": [
@@ -13342,6 +15701,67 @@
         "url": "https://thespoon.tech/whirlpool-lays-off-entire-team-for-cooking-and-recipe-app-yummly/",
         "kind": "other",
         "description": "Industry report of the April 2024 layoffs that preceded the shutdown, noting the thermometer was still on sale at the time."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "YUNMAI Mini / SE / X / Mini 2S",
+    "path": "device-specs/devices/yunmai-scales.yaml",
+    "protocol": "ble",
+    "category": "scale",
+    "manufacturer": "YUNMAI",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "health",
+      "body_composition"
+    ],
+    "companion_apps": [
+      {
+        "name": "openScale",
+        "package": "com.health.openscale",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://f-droid.org/packages/com.health.openscale/",
+        "notes": "Account-free local measurement/storage; body-composition values are estimates, not medical measurements."
+      },
+      {
+        "name": "YUNMAI",
+        "package": "com.yunmai.scaleen",
+        "role": "historical",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=com.yunmai.scaleen",
+        "notes": "Vendor app 3.10 was analyzed only for corroboration; its account/cloud features and broad model list are outside this spec."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "testing_detail": "capture-verified",
+    "helpful_urls": [
+      {
+        "title": "openScale PR1287: connected checksum-less variant evidence",
+        "url": "https://github.com/oliexdev/openScale/pull/1287",
+        "kind": "implementation",
+        "description": "Records connected variants that omit the final checksum byte; kept unresolved here because no sanitized checksum-less vector/model mapping is available."
+      },
+      {
+        "title": "openScale local-first scale client",
+        "url": "https://github.com/oliexdev/openScale/tree/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1",
+        "kind": "implementation",
+        "description": "Pinned GPL implementation and tests for both Yunmai transports; account-free local storage."
+      },
+      {
+        "title": "openScale Yunmai Mini / SE connected handler",
+        "url": "https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/YunmaiHandler.kt",
+        "kind": "implementation",
+        "description": "Connected names, XOR requests, version-bounded final layouts and target-user checks."
+      },
+      {
+        "title": "openScale Yunmai X / Mini 2S broadcast handler and tests",
+        "url": "https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/YunmaiXHandler.kt",
+        "kind": "implementation",
+        "description": "Broadcast signature/checksum/address-echo parser and final rearming; sanitized M1827CH fixture is cited in evidence."
       }
     ],
     "schema_version": "2020-12"

@@ -3,10 +3,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
+import '../../core/value_format.dart';
 import '../../providers/spec_codec_provider.dart';
 import '../../services/spec_codec.dart';
 import '../confirm_dialog.dart';
@@ -216,7 +218,35 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       ScaffoldMessenger.maybeOf(
         context,
       )?.showSnackBar(SnackBar(content: Text(text)));
+      // Said aloud as well: the status line swaps silently and a snackbar
+      // is a live region only on Android, so with VoiceOver a refused
+      // command sounded exactly like one that worked.
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          text,
+          Directionality.of(context),
+          assertiveness: Assertiveness.assertive,
+        ),
+      );
     }
+  }
+
+  /// A fan speed or cover position as the user reads it: "40%" on the usual
+  /// 0..100 scale, and "3 of 6" on a device that counts steps instead — a
+  /// percent sign there would state a quantity the device never deals in.
+  static String _levelText(double value, double max) =>
+      max == 100 ? '${value.round()}%' : '${value.round()} of ${max.round()}';
+
+  /// Stops for a fan or cover slider. Only a short scale gets them (a fan
+  /// with six speeds lands on a speed, never between two). A 0..100 scale
+  /// stays continuous: with a hundred stops a screen reader's one-swipe
+  /// adjustment moves a single percent, and every swipe is a write to the
+  /// device — a continuous slider steps a tenth of the range instead. The
+  /// value is rounded on release either way.
+  static int? _levelDivisions(double min, double max) {
+    final stops = divisionsFor(min, max);
+    return stops != null && stops <= 20 ? stops : null;
   }
 
   @override
@@ -244,7 +274,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       'button' => _buttonRow(),
       'select' => _selectBody(value),
       'fan' => _fanBody(value, text),
-      'cover' => _coverBody(value),
+      'cover' => _coverBody(value, text),
       // A platform routed here without a builder claims nothing, so every
       // action it resolved is drawn below rather than nowhere.
       _ => _unclaimed(const {}),
@@ -280,13 +310,16 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.entity.name,
-                      style: text.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        widget.entity.name,
+                        style: text.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     _stateLine(value, scheme, text),
@@ -395,13 +428,30 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
                 ),
             ],
           ),
+        // The number the thumb stands for, in words: the bare slider gave
+        // no value, no unit and no scale, so "about a third" was the most
+        // anyone could read off it. No figure until a speed is known —
+        // the thumb's resting place at the low end is not a reading.
+        if (percentage != null && max > min)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              speed == null
+                  ? 'Speed'
+                  : 'Speed: ${_levelText(speed.clamp(min, max), max)}',
+              style: text.bodyMedium,
+            ),
+          ),
         if (percentage != null && max > min)
           Slider(
-            semanticFormatterCallback: (v) =>
-                '${widget.entity.name} ${v.round()}',
+            semanticFormatterCallback: (v) => speed == null
+                ? '${widget.entity.name}, speed not set'
+                : '${widget.entity.name}, speed ${_levelText(v, max)}',
             value: (speed ?? min).clamp(min, max),
             min: min,
             max: max,
+            divisions: _levelDivisions(min, max),
+            label: _levelText((speed ?? min).clamp(min, max), max),
             onChanged: busy ? null : (v) => setState(() => _dragging = v),
             onChangeEnd: busy
                 ? null
@@ -463,7 +513,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
     );
   }
 
-  Widget _coverBody(EntityLiveValue? value) {
+  Widget _coverBody(EntityLiveValue? value, TextTheme text) {
     final open = _action('open_cover');
     final close = _action('close_cover');
     final stop = _action('stop_cover');
@@ -505,9 +555,23 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
         // The slider claims to show where the cover is, so it is earned only
         // by a live position; the motions above promise nothing.
         if (position != null && positionValue != null && max > min)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Position: '
+              '${_levelText((_dragging ?? positionValue).clamp(min, max), max)}',
+              style: text.bodyMedium,
+            ),
+          ),
+        if (position != null && positionValue != null && max > min)
           Slider(
             semanticFormatterCallback: (v) =>
-                '${widget.entity.name} ${v.round()}',
+                '${widget.entity.name}, position ${_levelText(v, max)}',
+            divisions: _levelDivisions(min, max),
+            label: _levelText(
+              (_dragging ?? positionValue).clamp(min, max),
+              max,
+            ),
             // The thumb follows the finger while it is down — `(_) {}` kept
             // it pinned at the reported position, so the user could not see
             // which position a release would drive the motor to. Once
@@ -569,7 +633,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
     }
     return switch (value.status) {
       EntityValueStatus.unavailable => Text(
-        'State not decodable yet (no format block in the spec).',
+        "This state can't be shown yet.",
         style: style,
       ),
       EntityValueStatus.loading => Text('Reading...', style: style),

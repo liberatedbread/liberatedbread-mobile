@@ -9,9 +9,9 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lifx_network_entities`, `list_network_instances_with_spec`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Resolve a `device_reported` panel's REAL width/height from its BLE
@@ -243,6 +243,32 @@ Future<YeelightReplyDto> yeelightDecodeReply({
   requestJson: requestJson,
   line: line,
 );
+
+/// Render one handler-less LAN command (see `protocol::plain_lan`): a WiZ
+/// bulb's JSON datagram, a TiVo's text line. Refused for anything whose
+/// framing or encryption the spec leaves unstated.
+Future<PlainLanRequestDto> renderNetworkPlainCommand({
+  required String specYaml,
+  required String commandName,
+  required Map<String, String> values,
+}) => RustLib.instance.api.crateApiDeviceApiRenderNetworkPlainCommand(
+  specYaml: specYaml,
+  commandName: commandName,
+  values: values,
+);
+
+/// Render the request that polls a handler-less state command.
+Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
+  required String specYaml,
+  required String stateCommand,
+}) => RustLib.instance.api.crateApiDeviceApiRenderNetworkPlainStateRequest(
+  specYaml: specYaml,
+  stateCommand: stateCommand,
+);
+
+/// Read one datagram back from a JSON-datagram device.
+Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload}) =>
+    RustLib.instance.api.crateApiDeviceApiPlainLanDecodeReply(payload: payload);
 
 /// Render one LimitlessLED command to its complete timed sequence: zone
 /// addressing, repeats and pacing included. `values` may carry `zone` (1-4)
@@ -2309,6 +2335,19 @@ class DeviceSpecDto {
   final List<String> platformFallbackTypes;
   final List<ServiceDto> services;
 
+  /// The spec's `local_access.status`, as written: `native` (the device can
+  /// be driven locally as shipped), `bridge_hardware` /
+  /// `replacement_hardware` (only with extra or swapped hardware), or
+  /// `none_known` — no local path exists and this app cannot control it,
+  /// which a UI should say BEFORE someone adopts or buys one. `None` when
+  /// the spec makes no statement (most BLE specs: being here is the
+  /// statement). Carried raw so a status added upstream still crosses.
+  final String? localAccessStatus;
+
+  /// The spec's own sentence or two on what that status means for this
+  /// device — what works, what does not, what it would take.
+  final String? localAccessSummary;
+
   /// Named consumer-side protocol handler (`daniao_ddp`, `rabbit_air`,
   /// `roomba_mqtt`, …), when the spec declares one. Surfaced so Dart can
   /// select a spec by the handler it implements instead of matching
@@ -2367,6 +2406,8 @@ class DeviceSpecDto {
     required this.txtMatchGroups,
     required this.platformFallbackTypes,
     required this.services,
+    this.localAccessStatus,
+    this.localAccessSummary,
     this.protocolHandler,
     required this.entities,
     required this.hiddenEntityNames,
@@ -2403,6 +2444,8 @@ class DeviceSpecDto {
       txtMatchGroups.hashCode ^
       platformFallbackTypes.hashCode ^
       services.hashCode ^
+      localAccessStatus.hashCode ^
+      localAccessSummary.hashCode ^
       protocolHandler.hashCode ^
       entities.hashCode ^
       hiddenEntityNames.hashCode ^
@@ -2441,6 +2484,8 @@ class DeviceSpecDto {
           txtMatchGroups == other.txtMatchGroups &&
           platformFallbackTypes == other.platformFallbackTypes &&
           services == other.services &&
+          localAccessStatus == other.localAccessStatus &&
+          localAccessSummary == other.localAccessSummary &&
           protocolHandler == other.protocolHandler &&
           entities == other.entities &&
           hiddenEntityNames == other.hiddenEntityNames &&
@@ -2671,6 +2716,21 @@ class EntityDto {
   final double? setpointMax;
   final double? setpointStep;
 
+  /// The request this reading has to be ASKED for, on a request/response
+  /// device: the spec's `commands: {poll: ...}` or a BLE `state_command`.
+  /// Write it (role `poll`, a fixed command, no parameters) once the
+  /// subscription to [`Self::state_characteristic`] is up, and the reply
+  /// arrives there as a notification. `None` for the ordinary case — a
+  /// characteristic that can simply be read or that streams unprompted —
+  /// and for any request this crate will not send unattended; see
+  /// [`bindings::resolve_state_poll`]. Never listed in [`Self::actions`]:
+  /// it is not a control and no card may draw it as one.
+  ///
+  /// A UI should send it sparingly (on open, and when the user asks):
+  /// Blue Connect's poll powers a pool probe for an 8-second measurement
+  /// off a battery nobody can change.
+  final EntityActionDto? poll;
+
   const EntityDto({
     required this.name,
     required this.variants,
@@ -2698,6 +2758,7 @@ class EntityDto {
     this.setpointMin,
     this.setpointMax,
     this.setpointStep,
+    this.poll,
   });
 
   @override
@@ -2727,7 +2788,8 @@ class EntityDto {
       actions.hashCode ^
       setpointMin.hashCode ^
       setpointMax.hashCode ^
-      setpointStep.hashCode;
+      setpointStep.hashCode ^
+      poll.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2759,7 +2821,8 @@ class EntityDto {
           actions == other.actions &&
           setpointMin == other.setpointMin &&
           setpointMax == other.setpointMax &&
-          setpointStep == other.setpointStep;
+          setpointStep == other.setpointStep &&
+          poll == other.poll;
 }
 
 /// The bytes that set a `number`/`climate` entity to a value, and where to
@@ -3950,6 +4013,18 @@ class NetworkDeviceDto {
   /// about who made the device.
   final String? mac;
 
+  /// The UPnP device UUID out of an SSDP reply's `USN` header
+  /// (`uuid:2f402f80-da50-11e1-9b23-001788102201`), when one was heard.
+  ///
+  /// Kept apart from [`mac`](Self::mac) because it is not one: most UPnP
+  /// stacks write the hardware address into the UUID's last twelve digits,
+  /// but nothing obliges them to, so a registry lookup on it could name a
+  /// company from random bits. What it is good for is the narrower
+  /// question the matcher asks — "does this end in an OUI THIS SPEC
+  /// declared" — where a coincidence is one in sixteen million, and where
+  /// on iOS it is the only hardware address a host ever shows the app.
+  final String? ssdpUdn;
+
   const NetworkDeviceDto({
     required this.name,
     this.hostname,
@@ -3959,6 +4034,7 @@ class NetworkDeviceDto {
     this.port,
     required this.txt,
     this.mac,
+    this.ssdpUdn,
   });
 
   @override
@@ -3970,7 +4046,8 @@ class NetworkDeviceDto {
       answeredLanProtocols.hashCode ^
       port.hashCode ^
       txt.hashCode ^
-      mac.hashCode;
+      mac.hashCode ^
+      ssdpUdn.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3984,7 +4061,8 @@ class NetworkDeviceDto {
           answeredLanProtocols == other.answeredLanProtocols &&
           port == other.port &&
           txt == other.txt &&
-          mac == other.mac;
+          mac == other.mac &&
+          ssdpUdn == other.ssdpUdn;
 }
 
 /// A spec-declared control or reading on a network device: what to draw,
@@ -4694,6 +4772,67 @@ class ParameterDto {
           auto == other.auto &&
           source == other.source &&
           userSettable == other.userSettable;
+}
+
+/// What one datagram back from a JSON-datagram device means.
+class PlainLanReplyDto {
+  /// False for bytes that are not a JSON object: keep waiting.
+  final bool isReply;
+
+  /// The device's own refusal, when it sent one.
+  final String? errorMessage;
+
+  /// The reply flattened to the dotted paths a `state_mapping` names.
+  final Map<String, String> fields;
+
+  const PlainLanReplyDto({
+    required this.isReply,
+    this.errorMessage,
+    required this.fields,
+  });
+
+  @override
+  int get hashCode =>
+      isReply.hashCode ^ errorMessage.hashCode ^ fields.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlainLanReplyDto &&
+          runtimeType == other.runtimeType &&
+          isReply == other.isReply &&
+          errorMessage == other.errorMessage &&
+          fields == other.fields;
+}
+
+/// A rendered request for a device that needs no framing: the bytes to send,
+/// complete, and how.
+class PlainLanRequestDto {
+  /// `plain_udp_json` (one datagram, a JSON reply expected) or
+  /// `plain_tcp_text` (one line down a socket, terminator included).
+  final String transport;
+  final Uint8List payload;
+
+  /// The port the spec says this protocol listens on.
+  final int port;
+
+  const PlainLanRequestDto({
+    required this.transport,
+    required this.payload,
+    required this.port,
+  });
+
+  @override
+  int get hashCode => transport.hashCode ^ payload.hashCode ^ port.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlainLanRequestDto &&
+          runtimeType == other.runtimeType &&
+          transport == other.transport &&
+          payload == other.payload &&
+          port == other.port;
 }
 
 /// The framed writes that set a looping playlist of stored effects — the
@@ -5586,6 +5725,18 @@ class SoftApProfileDto {
   /// Documented port first, then the probe list, deduplicated in order.
   final Uint16List ports;
 
+  /// Where the setup AP's own passphrase comes from, in the spec's words
+  /// ("Compile-time default wled1234"). Absent when the spec does not say.
+  final String? passphraseSource;
+
+  /// How the home network's passphrase is protected on its way to the
+  /// device (`softap.credential_encryption.algorithm`). `none` means the
+  /// spec says it crosses in the clear; absent means the spec is silent.
+  final String? credentialEncryption;
+
+  /// The spec's own account of that protection, or the lack of it.
+  final String? credentialEncryptionNotes;
+
   const SoftApProfileDto({
     required this.specName,
     this.category,
@@ -5595,6 +5746,9 @@ class SoftApProfileDto {
     this.openNetwork,
     this.gatewayIp,
     required this.ports,
+    this.passphraseSource,
+    this.credentialEncryption,
+    this.credentialEncryptionNotes,
   });
 
   @override
@@ -5606,7 +5760,10 @@ class SoftApProfileDto {
       ssidExamples.hashCode ^
       openNetwork.hashCode ^
       gatewayIp.hashCode ^
-      ports.hashCode;
+      ports.hashCode ^
+      passphraseSource.hashCode ^
+      credentialEncryption.hashCode ^
+      credentialEncryptionNotes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5620,7 +5777,10 @@ class SoftApProfileDto {
           ssidExamples == other.ssidExamples &&
           openNetwork == other.openNetwork &&
           gatewayIp == other.gatewayIp &&
-          ports == other.ports;
+          ports == other.ports &&
+          passphraseSource == other.passphraseSource &&
+          credentialEncryption == other.credentialEncryption &&
+          credentialEncryptionNotes == other.credentialEncryptionNotes;
 }
 
 /// The identifying fields of a spec, without the services, characteristics and

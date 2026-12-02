@@ -162,6 +162,16 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   String? _error;
   StreamSubscription<List<int>>? _notifySub;
 
+  /// The device let the last read time out without an answer.
+  ///
+  /// Such a characteristic costs the read's whole timeout every time it is
+  /// asked, and the re-read after each command in its service would ask
+  /// again on every button press — a spinner for seconds, then the same
+  /// message. So the automatic re-read stops asking once it has gone
+  /// unanswered; the refresh button still asks, and a read that is
+  /// answered clears this.
+  bool _readUnanswered = false;
+
   /// Arrival order of the bytes being decoded, stamped when they arrive.
   /// Decodes run concurrently on FRB's worker pool, so a seed read's decode
   /// could finish after a later notification's and put the older reading
@@ -247,8 +257,10 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         widget.serviceUuid,
         widget.specChar.uuid,
       );
+      _readUnanswered = false;
       await _decodeAndSet(bytes, ++_arrivalSeq);
     } catch (e) {
+      if (e is BleCharacteristicSilentException) _readUnanswered = true;
       // A late failure must not hide a newer live reading behind 'Error:'.
       if (mounted && _appliedSeq > issuedAt) {
         setState(() => _loading = false);
@@ -314,7 +326,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         serviceWriteKey(widget.deviceId, widget.serviceUuid),
       ),
       (_, _) {
-        if (widget.canRead) _read();
+        if (widget.canRead && !_readUnanswered) _read();
       },
     );
     return ListTile(

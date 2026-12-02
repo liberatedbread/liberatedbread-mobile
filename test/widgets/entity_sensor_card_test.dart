@@ -289,7 +289,8 @@ void main() {
     await tester.pumpWidget(_wrap(entity, _codecReturning(0)));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('cannot be decoded'), findsOneWidget);
+    expect(find.text("This reading can't be shown yet."), findsOneWidget);
+    expect(find.textContaining('spec'), findsNothing);
   });
 
   testWidgets('applies a scale declared on the format field', (tester) async {
@@ -510,7 +511,24 @@ void main() {
       expect(find.text('Bq/m³'), findsOneWidget);
       expect(find.text('Good'), findsOneWidget);
       // The live-updates affordance survives the compact layout.
-      expect(find.byIcon(Icons.bolt), findsOneWidget);
+      // A sync mark, not a lightning bolt: beside a battery that read as
+      // "charging".
+      expect(find.byIcon(Icons.sync), findsOneWidget);
+      expect(find.byIcon(Icons.bolt), findsNothing);
     });
+  });
+
+  testWidgets('the card title is a heading for a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_wrap(_tempEntity(), _codecReturning(87)));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(find.text(_tempEntity().name)),
+      isSemantics(isHeader: true),
+    );
+    handle.dispose();
   });
 }

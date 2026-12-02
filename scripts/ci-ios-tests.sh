@@ -73,6 +73,18 @@ set -uo pipefail
 # Relative paths below are the repo's, not the caller's.
 cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || exit 1
 
+# The same Flutter the other iOS scripts use. CI has it on PATH already; a
+# laptop that installed it with scripts/setup.sh has it only here, and without
+# this the run mode died with `flutter: command not found` — exit 127, after
+# erasing the simulator and spending a retry on a failure no retry can fix.
+#
+# Only as a fallback, never in front: the flutter already on PATH is the one
+# the caller chose — CI's pinned SDK, or the selftest's stub.
+FLUTTER_HOME="${FLUTTER_HOME:-$HOME/.flutter-sdk}"
+if ! command -v flutter >/dev/null 2>&1 && [ -d "$FLUTTER_HOME/bin" ]; then
+  export PATH="$PATH:$FLUTTER_HOME/bin:$HOME/.cargo/bin"
+fi
+
 # ci_all_test.dart, NOT the integration_test directory: every file handed to
 # `flutter test` on a device is its own kernel compile + Xcode build + install
 # + launch cycle, ~2 minutes each on this runner with every cache warm. The
@@ -364,6 +376,12 @@ resolve_timeouts() {
 }
 
 run_mode() {
+  # Before anything is booted or erased: a missing tool fails every attempt
+  # the same way, so it is not something to retry against a fresh simulator.
+  if ! command -v flutter >/dev/null 2>&1; then
+    warn "flutter is not on PATH and not at ${FLUTTER_HOME}/bin (set FLUTTER_HOME, or run ./scripts/setup.sh)."
+    exit 127
+  fi
   resolve_timeouts
   : "${IOS_SIMULATOR_ATTEMPT_TIMEOUT:?could not be resolved from the environment or ci.yml}"
   : "${IOS_SIMULATOR_BOOT_TIMEOUT:?could not be resolved from the environment or ci.yml}"

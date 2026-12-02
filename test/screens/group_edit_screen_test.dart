@@ -121,7 +121,7 @@ void main() {
     expect(find.text('Old name'), findsOneWidget);
     final bulbRowCheckbox = tester.widget<Checkbox>(
       find.descendant(
-        of: find.widgetWithText(InkWell, 'Bulb').first,
+        of: find.widgetWithText(CheckboxListTile, 'Bulb'),
         matching: find.byType(Checkbox),
       ),
     );
@@ -308,6 +308,33 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(GroupEditScreen), findsOneWidget);
     expect(find.text('Could not delete this group.'), findsOneWidget);
+  });
+
+  testWidgets('a device row is one named checkbox to a screen reader', (
+    tester,
+  ) async {
+    // It used to be two stops: the row, then a checkbox with no name.
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_wrap());
+    await tester.pump();
+
+    expect(find.byType(CheckboxListTile), findsWidgets);
+    final row = tester.getSemantics(
+      find.widgetWithText(CheckboxListTile, 'Bulb'),
+    );
+    expect(
+      row,
+      isSemantics(hasCheckedState: true, isChecked: false, hasTapAction: true),
+    );
+    expect(row.getSemanticsData().label, contains('Bulb'));
+
+    await tester.tap(find.text('Bulb'));
+    await tester.pump();
+    expect(
+      tester.getSemantics(find.widgetWithText(CheckboxListTile, 'Bulb')),
+      isSemantics(hasCheckedState: true, isChecked: true),
+    );
+    handle.dispose();
   });
 }
 

@@ -564,6 +564,23 @@ void main() {
     },
   );
 
+  testWidgets('a probe iOS blocked at the Local Network gate says so and '
+      'offers Settings', (tester) async {
+    client.configError = HubLocalNetworkDeniedException();
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Local Network'), findsOneWidget);
+    expect(find.textContaining('Could not reach the bridge'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Open Settings'), findsOneWidget);
+
+    // Allowed, then Refresh: the error and its button both go.
+    client.configError = null;
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Settings'), findsNothing);
+  });
+
   testWidgets('a failed probe can be retried from the app bar', (tester) async {
     // Refresh used to be built only when paired, so a transient failure on
     // the very first probe left no way to try again from this screen.
@@ -571,6 +588,7 @@ void main() {
     await tester.pumpWidget(wrap());
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not reach the bridge'), findsOneWidget);
+    expect(find.text('Open Settings'), findsNothing);
 
     client.configError = null;
     await tester.tap(find.byTooltip('Refresh'));

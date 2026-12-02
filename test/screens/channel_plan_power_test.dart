@@ -58,7 +58,7 @@ Future<ProviderContainer> _pump(
         (ref) async => InMemorySettingsStore(),
       ),
       planExportServiceProvider.overrideWithValue(_UnusedExportService()),
-      fileShareProvider.overrideWithValue((file) async {}),
+      fileShareProvider.overrideWithValue((file, {origin}) async {}),
     ],
   );
   addTearDown(container.dispose);

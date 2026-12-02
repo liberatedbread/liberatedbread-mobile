@@ -268,8 +268,16 @@ void main() {
     );
     expect(
       suite,
-      contains("Platform.environment['SIMULATOR_DEVICE_NAME']"),
+      contains("Platform.resolvedExecutable.contains('/CoreSimulator/')"),
       reason: 'the Simulator is the one place the wipe is harmless',
+    );
+    // An app launched by `flutter test` does not see CoreSimulator's
+    // SIMULATOR_* variables, so a check on them calls every Simulator a
+    // phone: the suite skipped everywhere and had no iOS coverage at all.
+    expect(
+      suite,
+      isNot(contains('SIMULATOR_DEVICE_NAME')),
+      reason: 'invisible to a flutter-test launch; the suite never runs',
     );
     expect(
       suite,

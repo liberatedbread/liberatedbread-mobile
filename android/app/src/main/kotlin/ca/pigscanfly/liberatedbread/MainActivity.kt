@@ -91,6 +91,12 @@ class MainActivity : FlutterActivity() {
      * The shared or opened file's bytes, type and name, or null for an intent
      * that is not a share. Copied now, while the URI permission the sharing
      * app granted is still live; it lapses when this activity goes.
+     *
+     * A file that is too big or cannot be read comes back as an error payload
+     * (`error`: "too_large" or "unreadable", plus `name`, and no `bytes`),
+     * the same one ios/Runner/AppDelegate.swift sends, which Dart turns into
+     * a message. Returning null for those opened the app on a blank screen:
+     * the user picked this app in the share sheet and nothing happened.
      */
     private fun readShare(intent: Intent?): Map<String, Any?>? {
         intent ?: return null
@@ -116,25 +122,33 @@ class MainActivity : FlutterActivity() {
                     val n = input.read(buffer)
                     if (n < 0) break
                     total += n
-                    if (total > limit) return null
+                    if (total > limit) return failure("too_large", uri)
                     out.write(buffer, 0, n)
                 }
                 out.toByteArray()
-            } ?: return null
+            } ?: return failure("unreadable", uri)
+            if (bytes.isEmpty()) return failure("unreadable", uri)
             mapOf(
                 "bytes" to bytes,
                 "mime" to (intent.type ?: contentResolver.getType(uri)),
                 "name" to displayName(uri),
             )
         } catch (e: Exception) {
-            null
+            failure("unreadable", uri)
         } catch (e: OutOfMemoryError) {
             // A share near the size limit is several copies of itself on
             // the way to Dart, and this is a bare thread: uncaught, a large
             // scan on a small heap takes the whole app down.
-            null
+            failure("too_large", uri)
         }
     }
+
+    /**
+     * The payload for a file that could not be handed over. No `bytes` key:
+     * that absence, with `error` present, is how Dart tells it from a file.
+     */
+    private fun failure(reason: String, uri: Uri): Map<String, Any?> =
+        mapOf("error" to reason, "name" to displayName(uri))
 
     private fun displayName(uri: Uri): String? = try {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)

@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 /// Pure view — the screen owns state, sending and read-back. Two rules from
 /// the spec's data shape live here as behaviour:
 ///
-///  * an unknown reading renders as "State unknown" with the switch showing
-///    off-but-enabled, never a fabricated state;
+///  * an unknown reading renders as "State unknown" beside an On and an Off
+///    button, never a switch: a switch has to show a position, and the only
+///    one it could show is Off — a fabricated state for a light that may be
+///    on;
 ///  * the slider commits on `onChangeEnd`, not per pixel of drag, with the
 ///    dragged value held locally until the next reading arrives — one write
 ///    per gesture is what keeps a bridge that throttles chatty clients
@@ -78,6 +80,7 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final isOn = widget.isOn;
+    final onToggle = widget.onToggle;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -99,10 +102,16 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        widget.label,
-                        style: text.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
+                      // A heading, so a screen reader can jump light to
+                      // light down a bridge's long list.
+                      Semantics(
+                        container: true,
+                        header: true,
+                        child: Text(
+                          widget.label,
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       if (isOn == null)
@@ -116,8 +125,31 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                     height: 24,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                else
-                  Switch(value: isOn ?? false, onChanged: widget.onToggle),
+                else if (isOn == null) ...[
+                  // On first, as everywhere else in the app.
+                  FilledButton.tonal(
+                    onPressed: onToggle == null ? null : () => onToggle(true),
+                    child: Text(
+                      'On',
+                      semanticsLabel: 'Turn on ${widget.label}',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: onToggle == null ? null : () => onToggle(false),
+                    child: Text(
+                      'Off',
+                      semanticsLabel: 'Turn off ${widget.label}',
+                    ),
+                  ),
+                ] else
+                  // Named, or a screen reader says only "switch, on" — of
+                  // which light, in a list of twenty, it does not say.
+                  Semantics(
+                    container: true,
+                    label: widget.label,
+                    child: Switch(value: isOn, onChanged: onToggle),
+                  ),
               ],
             ),
             if (widget.onBrightness != null) ...[
@@ -132,7 +164,7 @@ class _HubChildLightCardState extends State<HubChildLightCard> {
                   Expanded(
                     child: Slider(
                       semanticFormatterCallback: (v) =>
-                          'Brightness ${v.round()}',
+                          '${widget.label} brightness ${v.round()}',
                       min: widget.brightnessMin,
                       max: widget.brightnessMax,
                       value: _sliderValue,

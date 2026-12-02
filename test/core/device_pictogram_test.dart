@@ -14,6 +14,9 @@ void main() {
       expect(DevicePictogram.iconFor('router'), Icons.router_outlined);
       expect(DevicePictogram.iconFor('ip-camera'), Icons.videocam_outlined);
       expect(DevicePictogram.iconFor('nas'), Icons.storage_outlined);
+      // big-ass-fans-i6 and ab-shutter-3: both fell to the category icon.
+      expect(DevicePictogram.iconFor('ceiling-fan'), Icons.wind_power_outlined);
+      expect(DevicePictogram.iconFor('shutter-remote'), Icons.camera_outlined);
       expect(
         DevicePictogram.iconFor('game-console'),
         Icons.sports_esports_outlined,

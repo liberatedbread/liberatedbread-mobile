@@ -61,7 +61,9 @@ UserFacingException? adapterStateError(BluetoothAdapterState state) {
     case BluetoothAdapterState.on:
       return null;
     case BluetoothAdapterState.unauthorized:
-      return const BlePermissionDeniedException();
+      // Only Apple platforms report a denial this way (Android's arrives
+      // through requestPermissions), so this is always their wording.
+      return const BlePermissionDeniedException.apple();
     case BluetoothAdapterState.off:
     case BluetoothAdapterState.turningOff:
     case BluetoothAdapterState.turningOn:
@@ -552,7 +554,9 @@ class RealBleService
         BleService,
         BleAuthorizationWatcher,
         BleConnectCanceller,
-        BlePacketWriter {
+        BlePacketWriter,
+        BleTimedReader,
+        BleSystemDevices {
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   final Map<String, List<BluetoothService>> _servicesCache = {};
 
@@ -770,7 +774,9 @@ class RealBleService
           // so the UI can render permission-specific guidance + recovery
           // instead of a generic empty state.
           Log.ble.warning('scan refused: Bluetooth permission not granted');
-          controller.addError(const BlePermissionDeniedException());
+          controller.addError(
+            BlePermissionDeniedException.forPlatform(isApple: isApple),
+          );
           await closeIfOpen();
           return;
         }
@@ -1677,11 +1683,208 @@ class RealBleService
   }
 
   @override
+  Future<List<IoTDevice>> systemDevices(List<String> serviceUuids) async {
+    if (!isApple) return const [];
+    final services = <Guid>[];
+    for (final uuid in serviceUuids) {
+      try {
+        services.add(Guid(uuid));
+      } on Object {
+        // A spec's malformed UUID costs that one filter, not the lookup.
+        Log.ble.debug('system devices: skipping unparseable UUID "$uuid"');
+      }
+    }
+    if (services.isEmpty) return const [];
+    try {
+      final devices = await FlutterBluePlus.systemDevices(services);
+      final now = DateTime.now();
+      final found = [
+        for (final device in devices)
+          IoTDevice(
+            id: device.remoteId.str,
+            name: device.platformName,
+            rssi: rssiUnavailable,
+            isConnectable: true,
+            discoveredAt: now,
+          ),
+      ];
+      if (found.isNotEmpty) {
+        Log.ble.info(
+          '${found.length} device(s) already connected to this phone match '
+          'the catalogue',
+        );
+      }
+      return found;
+    } on Object catch (e) {
+      Log.ble.warning('could not list system-connected devices', error: e);
+      return const [];
+    }
+  }
+
+  /// How long a read waits for the device before it is reported silent
+  /// ([BleCharacteristicSilentException]).
+  ///
+  /// flutter_blue_plus's own default is 15 s. A WalkingPad characteristic
+  /// that declares `read` and never answers (2026-11-30) therefore held
+  /// every tile reading it on a spinner for 15 s, and a pass over the
+  /// device's readable characteristics for 15 s per silent one. A healthy
+  /// read answers within a connection interval or two — the same session
+  /// measured ~70 ms each — so a few seconds is already generous. A caller
+  /// with a reason to wait longer uses [readCharacteristicWithin].
+  ///
+  /// Whole seconds, because that is the plugin's resolution.
+  @visibleForTesting
+  Duration readTimeout = defaultReadTimeout;
+
+  static const Duration defaultReadTimeout = Duration(seconds: 4);
+
+  /// How long, once per connection, an unanswered read is still waited on
+  /// in case the system pairing prompt is what is holding it up.
+  ///
+  /// On Apple platforms the first read of a protected characteristic on an
+  /// unbonded link is not refused: CoreBluetooth raises its own "Bluetooth
+  /// Pairing Request" alert and holds the read until the person answers it.
+  /// [readTimeout] is far shorter than reading an alert and tapping Pair
+  /// takes, so the read was reported silent — "the device did not answer" —
+  /// while the alert asking the question was still on screen, and the
+  /// answer, when it came, went nowhere.
+  ///
+  /// The plugin's timeout does not cancel the request, so the answer still
+  /// arrives; this is how long [readCharacteristic] goes on listening for
+  /// it. Long enough to read the alert and type a passkey.
+  ///
+  /// One window per connection, opened by the first read to go unanswered
+  /// and shared by any others that time out inside it: a device that really
+  /// is silent costs this once, not once per characteristic, and a pass over
+  /// its readable characteristics is otherwise bounded by [readTimeout]
+  /// each as before. A characteristic that also notifies gets none of it —
+  /// that is the WalkingPad shape [readTimeout] was shortened for, whose
+  /// value arrives by notification and whose pairing, if it needs one, is
+  /// raised by the subscription. Nor does a caller that named its own wait
+  /// ([readCharacteristicWithin]).
+  @visibleForTesting
+  Duration pairingPromptAllowance = defaultPairingPromptAllowance;
+
+  static const Duration defaultPairingPromptAllowance = Duration(seconds: 30);
+
+  /// When each device's pairing-prompt window ([pairingPromptAllowance])
+  /// closes. Set by the first unanswered read of a connection, dropped when
+  /// the link turns over.
+  final Map<String, DateTime> _pairingPromptDeadline = {};
+
+  @override
   Future<List<int>> readCharacteristic(
     String deviceId,
     String serviceUuid,
     String charUuid,
-  ) => _pairingAware(deviceId, () async {
+  ) => _readReportingSilence(
+    deviceId,
+    serviceUuid,
+    charUuid,
+    readTimeout,
+    awaitPairingPrompt: true,
+  );
+
+  @override
+  Future<List<int>> readCharacteristicWithin(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    Duration timeout,
+  ) => _readReportingSilence(
+    deviceId,
+    serviceUuid,
+    charUuid,
+    timeout,
+    awaitPairingPrompt: false,
+  );
+
+  Future<List<int>> _readReportingSilence(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    Duration timeout, {
+    required bool awaitPairingPrompt,
+  }) async {
+    // The characteristic, for the wording of a read it never answers and
+    // for listening on after one. Null until the lookup has found it.
+    BluetoothCharacteristic? found;
+    try {
+      return await _readWithin(
+        deviceId,
+        serviceUuid,
+        charUuid,
+        timeout,
+        onFound: (char) => found = char,
+      );
+    } on BleCharacteristicSilentException {
+      final char = found;
+      final notifies =
+          char != null && (char.properties.notify || char.properties.indicate);
+      if (notifies) {
+        throw const BleCharacteristicSilentException.notifies();
+      }
+      if (awaitPairingPrompt && char != null) {
+        final late = await _answerAfterPairingPrompt(deviceId, char);
+        if (late != null) return late;
+      }
+      rethrow;
+    }
+  }
+
+  /// The answer to a read that outlived its timeout, if it arrives inside
+  /// this connection's pairing-prompt window — see [pairingPromptAllowance].
+  /// Null when the window is spent, runs out, or the link drops first.
+  Future<List<int>?> _answerAfterPairingPrompt(
+    String deviceId,
+    BluetoothCharacteristic char,
+  ) async {
+    if (!isApple) return null;
+    final now = DateTime.now();
+    final deadline = _pairingPromptDeadline.putIfAbsent(
+      deviceId,
+      () => now.add(pairingPromptAllowance),
+    );
+    final left = deadline.difference(now);
+    if (left <= Duration.zero) return null;
+    Log.ble.info(
+      '$deviceId has not answered a read; waiting up to ${left.inSeconds}s '
+      'in case the system pairing prompt is up',
+    );
+    final answered = Completer<List<int>?>();
+    void finish(List<int>? value) {
+      if (!answered.isCompleted) answered.complete(value);
+    }
+
+    final value = char.onValueReceived.listen(
+      finish,
+      onError: (Object _) => finish(null),
+      onDone: () => finish(null),
+    );
+    final link = char.device.connectionState.listen((state) {
+      if (state == BluetoothConnectionState.disconnected) finish(null);
+    }, onError: (Object _) => finish(null));
+    final window = Timer(left, () => finish(null));
+    try {
+      final late = await answered.future;
+      if (late != null) {
+        Log.ble.info('$deviceId answered the read after the wait');
+      }
+      return late;
+    } finally {
+      window.cancel();
+      unawaited(value.cancel());
+      unawaited(link.cancel());
+    }
+  }
+
+  Future<List<int>> _readWithin(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    Duration timeout, {
+    required void Function(BluetoothCharacteristic char) onFound,
+  }) => _pairingAware(deviceId, () async {
     // The LOOKUP is inside the classifier, not before it. It was outside,
     // and the lookup is where service discovery happens — so a device that
     // hung up between one operation and the next failed here, upstream of
@@ -1690,7 +1893,9 @@ class RealBleService
     // drops the link after refusing a read (the case above), which makes the
     // very next call take exactly this path.
     final char = await _findCharacteristic(deviceId, serviceUuid, charUuid);
-    return char.read();
+    onFound(char);
+    final seconds = (timeout.inMilliseconds / 1000).ceil();
+    return char.read(timeout: seconds < 1 ? 1 : seconds);
   });
 
   @override
@@ -2131,6 +2336,8 @@ class RealBleService
   /// one's pushes.
   void _expireNotifyShares(String deviceId) {
     final prefix = '$deviceId|';
+    // A new link is a new chance to be asked to pair.
+    _pairingPromptDeadline.remove(deviceId);
     _recentNotifications.removeWhere((key, _) => key.startsWith(prefix));
     _notifyShares.removeWhere((key, share) {
       if (!key.startsWith(prefix)) return false;

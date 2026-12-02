@@ -367,6 +367,54 @@ void main() {
       },
     );
 
+    test('a skipped spec carries the validator\'s own error as its reason, '
+        'and `skipped` lists every file left out', () async {
+      final service = _service(
+        tempDir,
+        (request) async {
+          final path = request.url.path;
+          if (path.endsWith('pack.json')) {
+            return http.Response(
+              _manifestJson(specs: ['good.yaml', 'bad.yaml', 'gone.yaml']),
+              200,
+            );
+          }
+          if (path.endsWith('good.yaml')) {
+            return http.Response('device_name: Good', 200);
+          }
+          if (path.endsWith('gone.yaml')) return http.Response('', 404);
+          return http.Response('INVALID not a spec', 200);
+        },
+        specValidator: (yaml) async {
+          if (yaml.contains('INVALID')) {
+            throw Exception('unknown field `type_widths`\n  at line 12');
+          }
+          return true;
+        },
+      );
+
+      final ok = await service.install(_manifestUrl) as InstallOk;
+      expect(ok.pack.specCount, 1);
+      expect(ok.skipped, hasLength(ok.partialFailures.length));
+      expect(ok.skipped.map((s) => s.file), ['bad.yaml', 'gone.yaml']);
+      expect(
+        ok.skipped.first.reason,
+        'not a valid device spec: unknown field `type_widths` at line 12',
+      );
+      expect(ok.skipped.last.reason, isNotEmpty);
+    });
+
+    test('validatorErrorText unwraps, folds and caps', () {
+      expect(
+        SpecPackService.validatorErrorText('AnyhowException(bad yaml\n here)'),
+        'bad yaml here',
+      );
+      expect(SpecPackService.validatorErrorText('plain'), 'plain');
+      final long = SpecPackService.validatorErrorText('x' * 1000);
+      expect(long.length, 240);
+      expect(long, endsWith('…'));
+    });
+
     test(
       'an install with only invalid specs fails (records no pack)',
       () async {

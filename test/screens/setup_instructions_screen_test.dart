@@ -467,4 +467,23 @@ void main() {
       expect(find.text('Pair from the app'), findsOneWidget);
     });
   });
+
+  testWidgets('section titles are headings for a screen reader', (
+    tester,
+  ) async {
+    // Without them the rotor's Headings mode has nothing to step through on
+    // what is one of the longest screens in the app.
+    final handle = tester.ensureSemantics();
+    await _pump(tester, _full);
+
+    expect(
+      tester.getSemantics(find.text('Overview')),
+      isSemantics(isHeader: true, label: 'Overview'),
+    );
+    expect(
+      tester.getSemantics(find.text('If it won’t connect')),
+      isSemantics(isHeader: true),
+    );
+    handle.dispose();
+  });
 }

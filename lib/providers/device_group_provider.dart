@@ -10,6 +10,7 @@ import '../services/saved_designs_store.dart';
 import '../services/panel_resolution_cache.dart';
 import '../services/device_group_store.dart';
 import '../services/group_runner.dart';
+import '../services/health_history_store.dart';
 import '../services/hub_credential_store.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
@@ -89,6 +90,12 @@ class DeviceGroupsNotifier extends StateNotifier<List<DeviceGroup>> {
     state = await _store.remove(id);
   }
 
+  /// Hand [oldId]'s place in every group to [newId] — see
+  /// [DeviceGroupStore.replaceDevice].
+  Future<void> replaceDevice(String oldId, String newId) async {
+    state = await _store.replaceDevice(oldId, newId);
+  }
+
   /// Drop a forgotten device from every group, so its membership cannot
   /// resurrect when the same device is saved again later.
   Future<void> pruneDevice(String deviceId) async {
@@ -166,6 +173,121 @@ Future<void> forgetDevice({
   // off BlueZ — no RSSI, no BlueZ pairing — across Remove and re-save, with
   // nothing in the app able to route it back.
   await directAtt?.forget(deviceId);
+}
+
+/// Move a saved BLE device to a new identifier, with everything filed under
+/// the old one.
+///
+/// A CoreBluetooth identifier belongs to one phone: a saved row restored from
+/// an iCloud backup, or one the OS has since re-minted an identifier for,
+/// names a peripheral this phone has never heard. Re-linking finds the device
+/// on air and gives the row its new identifier — and a row is more than its
+/// line in the list. Everything keyed by a BLE device id is enumerated here,
+/// the same set [forgetDevice] clears plus the health history it leaves:
+///
+/// - the saved record itself (name, category, matched spec);
+/// - group memberships, each at its place in the group's order;
+/// - the spec the user picked for it;
+/// - LED designs saved against it, and its remembered panel size;
+/// - health measurements recorded from it;
+/// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one.
+///
+/// The order is the crash-safe one: every write under [newId] lands before
+/// anything under [oldId] is removed, so dying half-way leaves the old row
+/// whole (and a partial new one), never a device in neither place. Groups go
+/// before the saved record for [forgetDevice]'s reason.
+///
+/// Returns whether a secret was carried over. The keychain does not travel
+/// in a backup to another phone, so after a restore there is none to carry:
+/// the caller tells the user a device that needs its key must be set up
+/// again.
+Future<({bool secretMoved})> relinkDevice({
+  required SavedDevicesNotifier savedDevices,
+  required DeviceGroupsNotifier groups,
+  required String oldId,
+  required String newId,
+  String? newName,
+  DateTime? now,
+  RabbitAirKeyStore? rabbitAir,
+  DirectAttRouter? directAtt,
+  SpecChoicesNotifier? specChoices,
+  Map<String, String> specChoiceMap = const {},
+  SavedDesignsStore? savedDesigns,
+  PanelResolutionCache? panelResolutions,
+  HealthHistoryStore? healthHistory,
+}) async {
+  if (oldId == newId) return (secretMoved: false);
+  final old = savedDevices.byId(oldId);
+  final existing = savedDevices.byId(newId);
+
+  // Preferences first: nothing reads them until the row exists.
+  final choice = specChoiceMap[oldId];
+  if (choice != null && specChoiceMap[newId] == null) {
+    await specChoices?.choose(newId, choice);
+  }
+  if (savedDesigns != null) {
+    final mine = savedDesigns.load(oldId);
+    if (mine.isNotEmpty) {
+      final theirs = savedDesigns.load(newId);
+      final seen = {for (final d in theirs) d.contentHash};
+      await savedDesigns.replaceAll(newId, [
+        ...theirs,
+        for (final d in mine)
+          if (seen.add(d.contentHash)) d,
+      ]);
+    }
+  }
+  if (panelResolutions != null) {
+    final panel = panelResolutions.get(oldId);
+    if (panel != null && panelResolutions.get(newId) == null) {
+      await panelResolutions.set(newId, panel.width, panel.height);
+    }
+  }
+  if (healthHistory != null) {
+    final history = healthHistory.load(oldId);
+    if (!history.isEmpty && healthHistory.load(newId).isEmpty) {
+      await healthHistory.save(newId, history);
+    }
+  }
+  var secretMoved = false;
+  if (rabbitAir != null) {
+    String? key;
+    try {
+      key = await rabbitAir.userKey('ble-$oldId');
+    } on Object {
+      key = null;
+    }
+    if (key != null && key.isNotEmpty) {
+      await rabbitAir.saveUserKey('ble-$newId', key);
+      secretMoved = true;
+    }
+  }
+
+  // The row: the old record's identity under the new id. A row the new id
+  // already has (the user connected afresh) keeps its own match, which was
+  // made against the device as it is now.
+  await savedDevices.save(
+    SavedDevice(
+      id: newId,
+      name: (newName != null && newName.isNotEmpty)
+          ? newName
+          : (existing?.name ?? old?.name ?? ''),
+      lastSeen: now ?? DateTime.now(),
+      category: existing?.category ?? old?.category,
+      specKey: existing?.specKey ?? old?.specKey,
+    ),
+  );
+  await groups.replaceDevice(oldId, newId);
+
+  // Only now does the old identifier lose anything.
+  await savedDevices.remove(oldId);
+  await specChoices?.clear(oldId);
+  await savedDesigns?.clear(oldId);
+  await panelResolutions?.forget(oldId);
+  await healthHistory?.clear(oldId);
+  await rabbitAir?.forget('ble-$oldId');
+  await directAtt?.forget(oldId);
+  return (secretMoved: secretMoved);
 }
 
 /// [forgetDevice]'s network sibling, with the same crash-safe order. The

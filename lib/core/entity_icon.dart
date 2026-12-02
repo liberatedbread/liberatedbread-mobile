@@ -59,6 +59,28 @@ IconData? _byDeviceClass(String? deviceClass, IconData? fallback) =>
       'volatile_organic_compounds_parts' => Icons.science_outlined,
       'pm1' || 'pm25' || 'pm10' => Icons.grain,
       'illuminance' => Icons.light_mode_outlined,
+      // Electrical and motion readings — an e-bike, a battery monitor or a
+      // power station is made of little else, and every one of them drew
+      // the anonymous sensor glyph, so a screen of eight readings was eight
+      // copies of one picture.
+      'voltage' => Icons.electric_bolt_outlined,
+      'current' => Icons.electric_meter_outlined,
+      'power' || 'apparent_power' || 'reactive_power' => Icons.power_outlined,
+      'energy' || 'energy_storage' => Icons.energy_savings_leaf_outlined,
+      'frequency' => Icons.graphic_eq,
+      'duration' => Icons.timer_outlined,
+      'timestamp' || 'date' => Icons.schedule,
+      'distance' => Icons.straighten,
+      'speed' || 'wind_speed' => Icons.speed,
+      'weight' => Icons.scale_outlined,
+      'volume' || 'water' || 'volume_storage' => Icons.water_outlined,
+      'gas' => Icons.gas_meter_outlined,
+      'carbon_monoxide' => Icons.warning_amber_rounded,
+      'ph' => Icons.science_outlined,
+      'data_size' || 'data_rate' => Icons.sd_storage_outlined,
+      'sound_pressure' => Icons.volume_up_outlined,
+      'blood_pressure' || 'heart_rate' => Icons.monitor_heart_outlined,
+      'battery_charging' => Icons.battery_charging_full,
       _ => fallback,
     };
 

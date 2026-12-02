@@ -1,9 +1,9 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
@@ -40,6 +40,14 @@ class _FakeLifxClient extends LifxControlClient {
     Duration timeout = const Duration(seconds: 1),
     int retries = 2,
   }) async => null;
+}
+
+/// A client whose every send fails, as with the phone off the network.
+class _DeafLifxClient extends _FakeLifxClient {
+  @override
+  Future<void> send(String host, Uint8List packet, {int sends = 2}) async {
+    throw StateError('no route');
+  }
 }
 
 NetworkActionDto _action(String role, {List<String> params = const []}) =>
@@ -102,6 +110,16 @@ Widget _wrap(
   ),
 );
 
+/// The card's power control as it stands: the Switch once a position is
+/// known, the On button while it is not (a card that knows nothing draws no
+/// Switch, because a Switch has to claim one).
+Finder _power() {
+  final toggle = find.byType(Switch);
+  return toggle.evaluate().isEmpty
+      ? find.widgetWithText(FilledButton, 'On')
+      : toggle;
+}
+
 void main() {
   testWidgets('power toggle renders turn_on then turn_off over UDP', (
     tester,
@@ -111,13 +129,13 @@ void main() {
     await tester.pumpWidget(_wrap(_lightEntity(), codec, client));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
     expect(codec.renderLifxCalls.last.action, 'turn_on');
     expect(codec.renderLifxCalls.last.targetMac, 'd0:73:d5:aa:bb:cc');
     expect(client.sent.single.host, '192.168.1.44');
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
     expect(codec.renderLifxCalls.last.action, 'turn_off');
     expect(client.sent.length, 2);
@@ -131,8 +149,7 @@ void main() {
     await tester.pumpWidget(_wrap(_lightEntity(), codec, client));
     await tester.pumpAndSettle();
 
-    // The swatches are the only InkWells on a whole-strip light; tap the first.
-    await tester.tap(find.byType(InkWell).first);
+    await tester.tap(find.byType(SwatchButton).first);
     await tester.pumpAndSettle();
 
     final call = codec.renderLifxCalls.last;
@@ -215,7 +232,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
 
       expect(sent.single.$1, 'light_on');
@@ -500,7 +517,7 @@ void main() {
       ], initialOn: true);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
 
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
 
       expect(sent, ['turn_off']);
@@ -528,7 +545,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, [generic('turn_on'), generic('turn_off')]);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
     });
@@ -614,6 +631,28 @@ void main() {
       expect(sent.single.$2, {'rgb': '16711680'});
     });
 
+    testWidgets('the shared grid marks no colour until one is known', (
+      tester,
+    ) async {
+      // Fails on the card's own Wrap: it compared against a field that
+      // starts at white, so every Wi-Fi light opened with white ticked —
+      // a selection nobody made and no light reported. The BLE card's grid
+      // marks what was read or picked, and now this one is the same grid.
+      await pump(tester, kYeelightTransport, [
+        wired('turn_on', kYeelightTransport),
+        wired('turn_off', kYeelightTransport),
+        wired('set_color', kYeelightTransport, ['rgb'], 16777215),
+      ]);
+      expect(find.byType(LightSwatchGrid), findsOneWidget);
+      bool selected(int argb) =>
+          tester.widget<SwatchButton>(swatch(argb)).selected;
+      expect(selected(0xFFFFFFFF), isFalse);
+      await tester.tap(swatch(0xFFFF0000));
+      await tester.pumpAndSettle();
+      expect(selected(0xFFFF0000), isTrue);
+      expect(selected(0xFFFFFFFF), isFalse);
+    });
+
     testWidgets('a bridge sends the hue byte, and offers no white', (
       tester,
     ) async {
@@ -638,7 +677,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(swatch(0xFFFF0000));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(sent[0].$2, {'hue': '${0xB0}', 'zone': '3'});
       // The colour carried the zone's ON, so the switch's next press is Off.
@@ -660,7 +699,7 @@ void main() {
         wired('turn_on', kLimitlessledTransport),
         wired('turn_off', kLimitlessledTransport),
       ]);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(find.text('On (sent)'), findsOneWidget);
     });
@@ -768,9 +807,9 @@ void main() {
     ];
 
     Future<void> switchOff(WidgetTester tester) async {
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(find.text('Off (sent)'), findsOneWidget);
     }
@@ -808,7 +847,7 @@ void main() {
       await tester.tap(swatch(0xFFFF0000));
       await tester.pumpAndSettle();
       expect(find.text('Off (sent)'), findsOneWidget);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
       expect(
         find.text('Off (sent)'),
@@ -823,7 +862,7 @@ void main() {
     }
 
     Future<void> flip(WidgetTester tester) async {
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
     }
 
@@ -918,7 +957,11 @@ void main() {
         await pick(tester, 'all');
         expect(find.text('Zones differ'), findsOneWidget);
         await pick(tester, '1');
-        expect(find.text('Ready'), findsOneWidget, reason: 'told nothing yet');
+        expect(
+          find.text('State unknown'),
+          findsOneWidget,
+          reason: 'told nothing yet',
+        );
       });
 
       testWidgets('a zone\'s colour turns on that zone and no other', (
@@ -990,12 +1033,12 @@ void main() {
     testWidgets('a light with no zones keeps its one switch', (tester) async {
       final sent = await pump(tester, kYeelightTransport, cube());
       expect(find.byKey(const Key('bridge-zone-all')), findsNothing);
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
-      expect(find.text('On'), findsOneWidget);
-      await tester.tap(find.byType(Switch));
+      expect(find.text('On (sent)'), findsOneWidget);
+      await tester.tap(_power());
       await tester.pumpAndSettle();
-      expect(find.text('Off'), findsOneWidget);
+      expect(find.text('Off (sent)'), findsOneWidget);
       expect(find.text('Zones differ'), findsNothing);
       expect(find.byKey(const Key('bridge-all-on')), findsNothing);
       expect(sent.map((s) => s.$2), everyElement(isEmpty));
@@ -1005,14 +1048,14 @@ void main() {
       tester,
     ) async {
       await pump(tester, kYeelightTransport, cube());
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      await tester.tap(_power());
       await tester.pumpAndSettle();
-      expect(find.text('Off'), findsOneWidget);
+      expect(find.text('Off (sent)'), findsOneWidget);
       await tester.tap(swatch(0xFFFF0000));
       await tester.pumpAndSettle();
-      expect(find.text('Off'), findsOneWidget);
+      expect(find.text('Off (sent)'), findsOneWidget);
     });
 
     testWidgets('no rows for a unit that did not say it takes them', (
@@ -1124,7 +1167,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('unclaimed-action:turn_on')));
       await tester.pumpAndSettle();
       expect(sent, ['turn_on']);
-      expect(find.text('On'), findsOneWidget);
+      expect(find.text('On (sent)'), findsOneWidget);
     });
 
     testWidgets('a light that draws everything has no unclaimed row', (
@@ -1138,6 +1181,95 @@ void main() {
       expect(find.byType(SwatchButton), findsNWidgets(16));
       expect(find.byType(UnclaimedActions), findsNothing);
     });
+  });
+
+  // Old code: `Switch(value: shownOn ?? false)` — a lamp nobody has heard
+  // from, drawn Off, and "Ready" beside it as though that were a state.
+  testWidgets('a light with no reading offers On and Off, not a toggle', (
+    tester,
+  ) async {
+    final codec = FakeSpecCodec();
+    await tester.pumpWidget(_wrap(_lightEntity(), codec, _FakeLifxClient()));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('State unknown'), findsOneWidget);
+    final on = find.widgetWithText(FilledButton, 'On');
+    final off = find.widgetWithText(OutlinedButton, 'Off');
+    expect(tester.getCenter(on).dx, lessThan(tester.getCenter(off).dx));
+
+    await tester.tap(off);
+    await tester.pumpAndSettle();
+    expect(codec.renderLifxCalls.last.action, 'turn_off');
+    // A position is known now (the one just sent), so the toggle is earned.
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(find.widgetWithText(FilledButton, 'On'), findsNothing);
+  });
+
+  testWidgets('a screen reader hears whose switch, buttons and card it is', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    const name = 'LIFX Z Multizone Strip';
+    await tester.pumpWidget(
+      _wrap(_lightEntity(), FakeSpecCodec(), _FakeLifxClient()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(find.text(name)),
+      isSemantics(label: name, isHeader: true),
+    );
+    expect(find.bySemanticsLabel('Turn on $name'), findsOneWidget);
+    expect(find.bySemanticsLabel('Turn off $name'), findsOneWidget);
+
+    await tester.tap(_power());
+    await tester.pumpAndSettle();
+    // Old code: a bare Switch — "switch, on", with nothing saying of what.
+    expect(
+      tester.getSemantics(
+        find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == name,
+        ),
+      ),
+      isSemantics(label: name, hasToggledState: true, isToggled: true),
+    );
+    handle.dispose();
+  });
+
+  // Old code: the status line turned red and nothing was said, so a refused
+  // command sounded exactly like one that worked.
+  testWidgets('a command the light did not take is announced', (tester) async {
+    final said = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockDecodedMessageHandler<dynamic>(
+      SystemChannels.accessibility,
+      (message) async {
+        final event = message as Map<Object?, Object?>;
+        if (event['type'] == 'announce') {
+          final data = event['data']! as Map<Object?, Object?>;
+          said.add(data['message']! as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<dynamic>(
+        SystemChannels.accessibility,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(_lightEntity(), FakeSpecCodec(), _DeafLifxClient()),
+    );
+    await tester.pumpAndSettle();
+    expect(said, isEmpty);
+
+    await tester.tap(_power());
+    await tester.pumpAndSettle();
+
+    expect(said, hasLength(1));
+    expect(find.text(said.single), findsOneWidget);
   });
 
   testWidgets('a long light name wraps instead of being cut at larger text', (

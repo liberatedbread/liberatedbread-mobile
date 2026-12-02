@@ -42,6 +42,18 @@ pub struct SoftApProfile {
     pub gateway_ip: Option<String>,
     /// The documented port, then the probe list, deduplicated in order.
     pub ports: Vec<u16>,
+    /// `softap.passphrase_source` — where the setup AP's own passphrase comes
+    /// from ("Compile-time default wled1234", "printed on the sticker"). The
+    /// spec's prose, for a person about to join that network; `None` when the
+    /// spec does not say.
+    pub passphrase_source: Option<String>,
+    /// `softap.credential_encryption.algorithm` — how the HOME network's
+    /// passphrase is protected on its way to the device. `none` is a
+    /// statement, not an absence: the spec says it crosses in the clear, and
+    /// a client walking someone through this route owes them that sentence.
+    pub credential_encryption: Option<String>,
+    /// `softap.credential_encryption.notes`, the spec's own account of that.
+    pub credential_encryption_notes: Option<String>,
 }
 
 impl SoftApProfile {
@@ -167,9 +179,26 @@ fn profiles_for_spec(spec: &DeviceSpec) -> Vec<SoftApProfile> {
                     .and_then(|g| g.as_str())
                     .map(str::to_string),
                 ports,
+                passphrase_source: softap_text(softap, &["passphrase_source"]),
+                credential_encryption: softap_text(softap, &["credential_encryption", "algorithm"]),
+                credential_encryption_notes: softap_text(
+                    softap,
+                    &["credential_encryption", "notes"],
+                ),
             })
         })
         .collect()
+}
+
+/// A string under the method's `softap` block at `path`, trimmed; `None` when
+/// any key on the way is missing, the value is not a string, or it is blank.
+fn softap_text(softap: Option<&serde_yaml::Value>, path: &[&str]) -> Option<String> {
+    let mut node = softap?;
+    for key in path {
+        node = node.get(*key)?;
+    }
+    let text = node.as_str()?.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 // ── BLE provisioning profiles ───────────────────────────────────────────────
@@ -1000,6 +1029,55 @@ device:
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].ssid_prefix, "STRIP");
         assert!(profiles[0].ports.is_empty());
+    }
+
+    #[test]
+    fn the_setup_networks_own_passphrase_and_the_handover_protection_cross() {
+        let yaml = r#"
+device:
+  name: "Test Strip"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  category: "light"
+  setup:
+    methods:
+      - type: "softap_http"
+        softap:
+          ssid_prefix: "STRIP-AP"
+          open_network: false
+          passphrase_source: >
+            Compile-time default "strip1234".
+          gateway_ip: "4.3.2.1"
+          port: 80
+          credential_encryption:
+            algorithm: "none"
+            notes: "Sent as a plain HTTP form field."
+      - type: "softap_http"
+        softap:
+          ssid_prefix: "OTHER"
+          passphrase_source: "   "
+          credential_encryption:
+            notes: 7
+"#;
+        let spec = spec(yaml);
+        let profiles = soft_ap_profiles([&spec]);
+        assert_eq!(profiles.len(), 2);
+        assert_eq!(
+            profiles[0].passphrase_source.as_deref(),
+            Some(r#"Compile-time default "strip1234"."#),
+            "trimmed, the folded scalar's newline gone"
+        );
+        assert_eq!(profiles[0].credential_encryption.as_deref(), Some("none"));
+        assert_eq!(
+            profiles[0].credential_encryption_notes.as_deref(),
+            Some("Sent as a plain HTTP form field.")
+        );
+        // Silence is not a statement: blank, missing and mistyped all read
+        // as "the spec does not say", never as "unencrypted".
+        assert_eq!(profiles[1].passphrase_source, None);
+        assert_eq!(profiles[1].credential_encryption, None);
+        assert_eq!(profiles[1].credential_encryption_notes, None);
     }
 
     #[test]

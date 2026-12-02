@@ -1,12 +1,16 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/group_actions.dart';
 import '../core/log.dart';
 import '../core/unit_display.dart';
+import '../core/value_format.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
@@ -74,6 +78,15 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   bool _touchedColor = false;
   bool _seeded = false;
 
+  /// The effect last picked here, as the value the command takes. Null until
+  /// the user picks one: no spec reports which effect is running, so the
+  /// picker opens on its hint rather than on a first entry nobody chose.
+  double? _effectValue;
+
+  /// Positions of the effect command's other knobs (a speed, say), by
+  /// parameter name. Each starts at its declared minimum, shown beside it.
+  final Map<String, double> _effectExtras = {};
+
   EntityActionDto? get _turnOn => _action('turn_on');
   EntityActionDto? get _turnOff => _action('turn_off');
   EntityActionDto? get _setBrightness => _action('set_brightness');
@@ -84,15 +97,142 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
 
   /// The roles above: the ones this card is responsible for presenting,
   /// whether or not a given device resolved them. A light also resolves
-  /// `toggle` and `set_effect`, which no lookup here asks for — so before
-  /// [UnclaimedActions] a spec could bind either, have Rust resolve it, and
+  /// `toggle`, which no lookup here asks for — so before
+  /// [UnclaimedActions] a spec could bind it, have Rust resolve it, and
   /// have it reach no pixel and no report.
   static const _claimedRoles = <String>{
     'turn_on',
     'turn_off',
     'set_brightness',
     'set_color',
+    'set_effect',
   };
+
+  /// [_claimedRoles] less what this build could not draw. `set_effect` is
+  /// claimed only when [_effect] found a picker for it: an effect command
+  /// whose value has no declared choices or bounds stays with
+  /// [UnclaimedActions], which names it instead of guessing a control.
+  Set<String> get _drawnRoles => _effect != null
+      ? _claimedRoles
+      : _claimedRoles.difference({'set_effect'});
+
+  /// Parameters this card already supplies from its own controls.
+  static const _cardParams = {'brightness', 'level', 'red', 'green', 'blue'};
+
+  /// Names a spec gives the parameter that picks the effect. Only a
+  /// tie-break: a parameter with declared choices wins over any name.
+  static const _effectParamNames = {
+    'effect',
+    'effect_id',
+    'effect_index',
+    'mode',
+    'mode_id',
+    'pattern',
+    'animation',
+    'scene',
+    'program',
+    'index',
+  };
+
+  /// The most numbered entries a picker lists. A byte-wide effect id is the
+  /// catalogue's widest; past that a list is no longer a choice.
+  static const _maxNumberedEffects = 256;
+
+  /// The spec's parameter table for [action]'s command, or null when the
+  /// spec is not to hand or does not name it.
+  List<ParameterDto>? _parametersOf(EntityActionDto action) {
+    final spec = widget.spec;
+    final commandName = action.commandName;
+    if (spec == null || commandName == null) return null;
+    final service = findServiceForUuid(spec, action.serviceUuid);
+    final char = service == null
+        ? null
+        : findCharForUuid(service, action.characteristicUuid);
+    return char?.commands
+        .where((c) => c.name == commandName)
+        .firstOrNull
+        ?.parameters;
+  }
+
+  /// The `set_effect` action as something that can be drawn: which
+  /// parameter picks the effect, the choices it offers, and the command's
+  /// other knobs. Null when there is no such action or no honest picker for
+  /// it — every remaining parameter must be bounded, since a control
+  /// invented without knowing the value's shape is a dead control.
+  ///
+  /// The choices are the spec's own `allowed` values under its `labels`
+  /// where it declares them, and otherwise the declared range, numbered.
+  ({
+    EntityActionDto action,
+    String param,
+    List<({double value, String label})> choices,
+    List<ParameterDto> extras,
+  })?
+  get _effect {
+    final action = _action('set_effect');
+    if (action == null) return null;
+    final parameters = _parametersOf(action);
+    if (parameters == null) return null;
+    // The knobs the user owns and nothing else fills: not the card's own
+    // (colour, brightness), not a transport role, not one with a default.
+    final open = [
+      for (final name in action.userParams)
+        if (!_cardParams.contains(name))
+          ...parameters.where(
+            (p) => p.name == name && p.userSettable && p.default_ == null,
+          ),
+    ];
+    if (open.isEmpty) return null;
+    final picker =
+        open.where((p) => p.allowed?.isNotEmpty ?? false).firstOrNull ??
+        open.where((p) => _effectParamNames.contains(p.name)).firstOrNull ??
+        open.first;
+    final choices = _effectChoices(picker);
+    if (choices == null) return null;
+    final extras = [
+      for (final p in open)
+        if (!identical(p, picker)) p,
+    ];
+    for (final p in extras) {
+      final (min, max) = (p.min, p.max);
+      if (min == null || max == null || max <= min) return null;
+      if (p.scale != null || p.valueOffset != null) return null;
+    }
+    return (
+      action: action,
+      param: picker.name,
+      choices: choices,
+      extras: extras,
+    );
+  }
+
+  static List<({double value, String label})>? _effectChoices(ParameterDto p) {
+    // The picker sends the raw value; a scaled parameter's choices would be
+    // numbers the wire never sees.
+    if (p.scale != null || p.valueOffset != null) return null;
+    final allowed = p.allowed;
+    if (allowed != null && allowed.isNotEmpty) {
+      final labels = p.labels;
+      return [
+        for (var i = 0; i < allowed.length; i++)
+          (
+            value: allowed[i].toDouble(),
+            label: labels != null && i < labels.length
+                ? humanizeName(labels[i])
+                : 'Effect ${allowed[i]}',
+          ),
+      ];
+    }
+    final (min, max) = (p.min, p.max);
+    final integer =
+        p.valueType.startsWith('uint') || p.valueType.startsWith('int');
+    if (!integer || min == null || max == null || max < min) return null;
+    if (max - min >= _maxNumberedEffects) return null;
+    return [
+      for (var v = min.round(); v <= max.round(); v++)
+        (value: v.toDouble(), label: 'Effect $v'),
+    ];
+  }
 
   /// Every resolved action in the shape [UnclaimedActions] reads. A role that
   /// takes a user parameter gets named there rather than drawn, since a
@@ -107,7 +247,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// role is claimed must keep the exact layout it had, and a leading
   /// `SizedBox` in front of an empty widget is still 8 pixels.
   bool get _hasUnclaimed =>
-      widget.entity.actions.any((a) => !_claimedRoles.contains(a.role));
+      widget.entity.actions.any((a) => !_drawnRoles.contains(a.role));
 
   /// Whether a brightness slider makes sense: either a dedicated brightness
   /// command resolved, or the color command carries a brightness parameter
@@ -126,19 +266,11 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// unitless brightness while its typed card said a bare 40, and left
   /// idotmatrix's 5..100 without one.
   String? get _brightnessUnit {
-    final spec = widget.spec;
     final action = _setBrightness ?? _setColor;
-    final commandName = action?.commandName;
-    if (spec == null || action == null || commandName == null) return null;
-    final service = findServiceForUuid(spec, action.serviceUuid);
-    final char = service == null
-        ? null
-        : findCharForUuid(service, action.characteristicUuid);
-    final command = char?.commands
-        .where((c) => c.name == commandName)
-        .firstOrNull;
-    final param = command?.parameters
-        .where((p) => p.name == 'brightness' || p.name == 'level')
+    if (action == null) return null;
+    final parameters = _parametersOf(action);
+    final param = parameters
+        ?.where((p) => p.name == 'brightness' || p.name == 'level')
         .where((p) => action.userParams.contains(p.name))
         .firstOrNull;
     // The unit describes the DISPLAY value (raw * scale + offset), and the
@@ -153,7 +285,21 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
 
   String _brightnessLabel(double v) {
     final unit = _brightnessUnit;
-    return unit == null ? '${v.round()}' : '${v.round()} $unit';
+    if (unit == null) return '${v.round()}';
+    // "80%", not "80 %": a percent sign sits against its number. Other
+    // units keep their space.
+    return unit == '%' ? '${v.round()}%' : '${v.round()} $unit';
+  }
+
+  /// The swatch to mark as current: the colour the device reported or the
+  /// user last picked, matched to the nearest preset. A strip rarely reports
+  /// exactly a preset's RGB, and with exact equality the row showed no
+  /// selection at all for a light that was plainly red. Null when no colour
+  /// is known, or when none of the presets is close enough to be called it.
+  Color? get _selectedSwatch {
+    final color = _color;
+    if (color == null) return null;
+    return nearestLightSwatch(color);
   }
 
   double get _effectiveBrightness =>
@@ -173,6 +319,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     final color = _color ?? lightSwatches.first;
     final values = <String, double>{};
     for (final p in action.userParams) {
+      // The effect picker supplies its own; see [_sendEffect].
+      if (action.role == 'set_effect' && !_cardParams.contains(p)) continue;
       final value = switch (p) {
         'brightness' || 'level' => _effectiveBrightness.roundToDouble(),
         'red' => color.r * 255.0,
@@ -192,7 +340,27 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     return values;
   }
 
-  Future<void> _send(EntityActionDto action, {bool? assumeOn}) async {
+  /// Send the effect command with the picked effect and the positions of
+  /// its other knobs. Nothing goes out before an effect has been picked: a
+  /// speed slider moved first has no effect to apply to.
+  void _sendEffect() {
+    final effect = _effect;
+    final value = _effectValue;
+    if (effect == null || value == null) return;
+    _send(
+      effect.action,
+      extra: {
+        effect.param: value,
+        for (final p in effect.extras) p.name: _effectExtras[p.name] ?? p.min!,
+      },
+    );
+  }
+
+  Future<void> _send(
+    EntityActionDto action, {
+    bool? assumeOn,
+    Map<String, double> extra = const {},
+  }) async {
     // Only a setpoint action can be a direct write with no command behind it;
     // a light role always names one. Guarding rather than asserting keeps a
     // malformed remote spec from crashing the panel.
@@ -213,7 +381,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
-        params: action.withFixed(_paramsFor(action)),
+        params: action.withFixed({..._paramsFor(action), ...extra}),
       );
       // Through the shared writer, so the readings in this service re-read.
       await writeServiceCommand(
@@ -241,10 +409,23 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         _sending = false;
         _sendingRole = null;
         _errorText = text;
+        // A power command that failed leaves the position unknown again.
+        if (assumeOn != null) _assumedOn = null;
       });
       ScaffoldMessenger.maybeOf(
         context,
       )?.showSnackBar(SnackBar(content: Text(text)));
+      // Said aloud as well: the status line swaps silently and a snackbar
+      // is a live region only on Android, so with VoiceOver a refused
+      // command sounded exactly like one that worked.
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          text,
+          Directionality.of(context),
+          assertiveness: Assertiveness.assertive,
+        ),
+      );
     }
   }
 
@@ -376,13 +557,16 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.entity.name,
-                      style: text.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        widget.entity.name,
+                        style: text.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     _statusLine(value, shownOn, scheme, text),
@@ -390,14 +574,19 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 ),
               ),
               if (hasToggle && shownOn != null)
-                Switch(
-                  value: shownOn,
-                  onChanged: _sending
-                      ? null
-                      : (on) {
-                          _assumedBaseline = value?.decoded;
-                          _send(on ? turnOn : turnOff, assumeOn: on);
-                        },
+                // Named: a bare Switch is announced as "On, switch button"
+                // with nothing to say which light it belongs to.
+                Semantics(
+                  label: widget.entity.name,
+                  child: Switch(
+                    value: shownOn,
+                    onChanged: _sending
+                        ? null
+                        : (on) {
+                            _assumedBaseline = value?.decoded;
+                            _send(on ? turnOn : turnOff, assumeOn: on);
+                          },
+                  ),
                 ),
             ],
           ),
@@ -436,7 +625,10 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
             Row(
               children: [
                 Icon(
-                  Icons.brightness_6,
+                  // A sun, which is what brightness looks like everywhere
+                  // else on the phone; the half-shaded disc read as
+                  // "contrast" or "dark mode".
+                  Icons.wb_sunny_outlined,
                   size: 18,
                   color: scheme.onSurfaceVariant,
                 ),
@@ -473,31 +665,102 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
           ],
           if (_setColor != null) ...[
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            LightSwatchGrid(
+              selected: _selectedSwatch,
+              enabled: !_sending,
+              onPick: (swatch) {
+                setState(() {
+                  _touchedColor = true;
+                  _color = swatch;
+                });
+                _send(_setColor!);
+              },
+            ),
+          ],
+          if (_effect case final effect?) ...[
+            const SizedBox(height: 8),
+            Row(
               children: [
-                for (final swatch in lightSwatches)
-                  SwatchButton(
-                    color: swatch,
-                    selected: _color == swatch,
-                    enabled: !_sending,
-                    onTap: () {
-                      setState(() {
-                        _touchedColor = true;
-                        _color = swatch;
-                      });
-                      _send(_setColor!);
-                    },
+                Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 18,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButton<double>(
+                    key: const ValueKey('light-effect-picker'),
+                    isExpanded: true,
+                    hint: const Text('Choose an effect'),
+                    value: effect.choices.any((c) => c.value == _effectValue)
+                        ? _effectValue
+                        : null,
+                    items: [
+                      for (final choice in effect.choices)
+                        DropdownMenuItem(
+                          value: choice.value,
+                          child: Text(
+                            choice.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: _sending
+                        ? null
+                        : (picked) {
+                            if (picked == null) return;
+                            setState(() => _effectValue = picked);
+                            _sendEffect();
+                          },
                   ),
+                ),
               ],
             ),
+            for (final p in effect.extras)
+              Row(
+                children: [
+                  SizedBox(
+                    width: 30,
+                    child: Icon(
+                      Icons.tune,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      key: ValueKey('light-effect-param:${p.name}'),
+                      semanticFormatterCallback: (v) =>
+                          '${humanizeName(p.name)} ${v.round()}',
+                      min: p.min!,
+                      max: p.max!,
+                      value: (_effectExtras[p.name] ?? p.min!).clamp(
+                        p.min!,
+                        p.max!,
+                      ),
+                      onChanged: _sending
+                          ? null
+                          : (v) => setState(
+                              () => _effectExtras[p.name] = v.roundToDouble(),
+                            ),
+                      onChangeEnd: _sending ? null : (_) => _sendEffect(),
+                    ),
+                  ),
+                  Text(
+                    '${humanizeName(p.name)} '
+                    '${(_effectExtras[p.name] ?? p.min!).round()}',
+                    style: text.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
           ],
           if (_hasUnclaimed) ...[
             const SizedBox(height: 8),
             UnclaimedActions(
               actions: _resolvedActions,
-              claimed: _claimedRoles,
+              claimed: _drawnRoles,
               onSend: _sendRole,
               sendingRole: _sendingRole,
               enabled: !_sending,
@@ -526,8 +789,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
     // Lights commonly have no readable state at all (most strips are
     // write-only); a working blind control is normal, so only a live decode
     // earns a state line.
+    // The exception is a position this card sent itself: the switch now
+    // shows it, so the line says whose word that is.
     if (value == null || value.status != EntityValueStatus.live) {
-      return Text('Ready', style: style);
+      return Text(switch (_assumedOn) {
+        true => 'On (sent)',
+        false => 'Off (sent)',
+        null => 'Ready',
+      }, style: style);
     }
     return Text(switch (shownOn) {
       true => _assumedOn != null ? 'On (sent)' : 'On',

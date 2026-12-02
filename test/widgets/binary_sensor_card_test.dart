@@ -137,7 +137,8 @@ void main() {
     await tester.pumpWidget(_wrap(entity, _codecReturning(0)));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('cannot be decoded'), findsOneWidget);
+    expect(find.text("This state can't be shown yet."), findsOneWidget);
+    expect(find.textContaining('spec'), findsNothing);
   });
 
   group('a lock-state sensor', () {
@@ -218,7 +219,143 @@ void main() {
       expect(find.text('On'), findsNothing);
       expect(find.text('Unlocked'), findsNothing);
       expect(find.byIcon(Icons.check_circle), findsNothing);
-      expect(find.textContaining('names no value field'), findsOneWidget);
+      expect(find.textContaining("can't tell which"), findsOneWidget);
+      expect(find.textContaining('spec'), findsNothing);
     });
+  });
+
+  group('binarySensorWording', () {
+    test('hazards read Detected / Clear, and on is an alarm', () {
+      // The finding: gas and CO sensors read 'On' under a green check.
+      for (final c in ['gas', 'carbon_monoxide', 'co', 'smoke']) {
+        final w = binarySensorWording(c);
+        expect(w.on, 'Detected', reason: c);
+        expect(w.off, 'Clear', reason: c);
+        expect(w.onIsAlarm, isTrue, reason: c);
+      }
+    });
+
+    test('every class whose on is the bad state is an alarm', () {
+      for (final c in [
+        'moisture',
+        'safety',
+        'problem',
+        'tamper',
+        'vibration',
+        'heat',
+        'cold',
+        'battery',
+        'lock',
+      ]) {
+        expect(binarySensorWording(c).onIsAlarm, isTrue, reason: c);
+      }
+      expect(binarySensorWording('battery').on, 'Low');
+      expect(binarySensorWording('battery').off, 'Normal');
+      expect(binarySensorWording('moisture').on, 'Wet');
+      expect(binarySensorWording('safety').on, 'Unsafe');
+      expect(binarySensorWording('lock').on, 'Unlocked');
+    });
+
+    test('openings read Open / Closed without alarm', () {
+      for (final c in ['door', 'opening', 'window', 'garage_door']) {
+        final w = binarySensorWording(c);
+        expect((w.on, w.off), ('Open', 'Closed'), reason: c);
+        expect(w.onTone, BinarySensorTone.neutral, reason: c);
+      }
+    });
+
+    test('motion, occupancy and presence read Detected / Clear', () {
+      for (final c in ['motion', 'occupancy', 'presence']) {
+        final w = binarySensorWording(c);
+        expect((w.on, w.off), ('Detected', 'Clear'), reason: c);
+        expect(w.onIsAlarm, isFalse, reason: c);
+      }
+    });
+
+    test('an unknown or absent class reads plain On / Off', () {
+      for (final c in [null, '', 'enum', 'something_from_2027']) {
+        final w = binarySensorWording(c);
+        expect((w.on, w.off), ('On', 'Off'), reason: '$c');
+        expect(w.onTone, BinarySensorTone.positive, reason: '$c');
+      }
+      // Case and stray whitespace are not a different class.
+      expect(binarySensorWording(' Gas ').onIsAlarm, isTrue);
+      expect(binarySensorWording('gas').label(isOn: false), 'Clear');
+    });
+  });
+
+  group('an alarm sensor', () {
+    testWidgets('gas detected is a warning in the error colour, never a '
+        'green check', (tester) async {
+      await tester.pumpWidget(
+        _wrap(_chargingEntity(deviceClass: 'gas'), _codecReturning(1)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Detected'), findsOneWidget);
+      expect(find.text('On'), findsNothing);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      final icon = tester.widget<Icon>(
+        find.byIcon(Icons.warning_amber_rounded),
+      );
+      final scheme = Theme.of(
+        tester.element(find.byType(BinarySensorCard)),
+      ).colorScheme;
+      expect(icon.color, scheme.error);
+      expect(
+        tester.widget<Text>(find.text('Detected')).style?.color,
+        scheme.error,
+      );
+    });
+
+    testWidgets('gas clear is quiet', (tester) async {
+      await tester.pumpWidget(
+        _wrap(_chargingEntity(deviceClass: 'gas'), _codecReturning(0)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Clear'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+    });
+
+    testWidgets('a battery sensor that is on reads Low with a warning', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(_chargingEntity(deviceClass: 'battery'), _codecReturning(1)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Low'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+    });
+  });
+
+  testWidgets('an open door reads Open with neither a check nor a warning', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(_chargingEntity(deviceClass: 'door'), _codecReturning(1)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle), findsNothing);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+  });
+
+  testWidgets('the card title is a heading for a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_wrap(_chargingEntity(), _codecReturning(1)));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(find.text('Charging Base')),
+      isSemantics(label: 'Charging Base', isHeader: true),
+    );
+    handle.dispose();
   });
 }

@@ -12,6 +12,7 @@ import '../providers/classic_printer_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/classic_spp_service.dart';
+import '../services/external_accessory_spp_service.dart';
 
 class ClassicPrinterSetupPanel extends ConsumerStatefulWidget {
   final IoTDevice device;
@@ -123,7 +124,7 @@ class _ClassicPrinterSetupPanelState
         _error = friendlyErrorText(
           e,
           context: 'Classic printer setup ${widget.device.id}',
-          fallback: 'Could not verify the printer over Bluetooth SPP.',
+          fallback: 'Could not verify the printer over Bluetooth.',
         );
       });
     } finally {
@@ -135,6 +136,10 @@ class _ClassicPrinterSetupPanelState
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final status = _status;
+    // On iOS the same panel drives the printer as a certified accessory:
+    // there is no SPP socket and no pairing step the app performs.
+    final certified =
+        ref.watch(classicSppServiceProvider) is ExternalAccessorySppService;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
       children: [
@@ -147,9 +152,14 @@ class _ClassicPrinterSetupPanelState
         ),
         const SizedBox(height: 12),
         Text(
-          'This printer has no BLE GATT interface. Pairing opens its Serial '
-          'Port Profile instead; verification asks for its media and error '
-          'status without printing anything.',
+          certified
+              ? 'This printer uses Bluetooth Classic, which iPhones open '
+                    'only to Apple-certified accessories — and this one is. '
+                    'Checking asks for its tape and error status without '
+                    'printing anything.'
+              : 'This printer has no BLE GATT interface. Pairing opens its '
+                    'Serial Port Profile instead; verification asks for its '
+                    'media and error status without printing anything.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             color: scheme.onSurfaceVariant,
@@ -188,7 +198,9 @@ class _ClassicPrinterSetupPanelState
                     Expanded(
                       child: Text(
                         status.ready
-                            ? 'Ready over Bluetooth SPP'
+                            ? (certified
+                                  ? 'Ready over Bluetooth'
+                                  : 'Ready over Bluetooth SPP')
                             : 'Connected, but the printer needs attention',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
@@ -220,10 +232,12 @@ class _ClassicPrinterSetupPanelState
               : const Icon(Icons.bluetooth_connected),
           label: Text(
             _busy
-                ? 'Pairing and checking SPP…'
+                ? (certified
+                      ? 'Checking the printer…'
+                      : 'Pairing and checking SPP…')
                 : status == null
-                ? 'Pair & verify'
-                : 'Verify again',
+                ? (certified ? 'Connect & check' : 'Pair & verify')
+                : (certified ? 'Check again' : 'Verify again'),
           ),
         ),
       ],

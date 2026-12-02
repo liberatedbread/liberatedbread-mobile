@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../core/local_network.dart';
 import '../models/ha_sensor.dart';
 import 'ha_api_client.dart';
 
@@ -169,17 +170,26 @@ class HttpHaApiClient implements HaApiClient {
     _throwForStatus(response);
   }
 
+  /// A connect failure as the exception the caller shows: the Local Network
+  /// gate when that is what stopped it, "could not reach" otherwise.
+  static HaNetworkException _unreachable(Uri url, Object error, String detail) {
+    if (localNetworkDeniedText(error, host: url.host) != null) {
+      return const HaLocalNetworkDeniedException();
+    }
+    return HaNetworkException('Could not reach ${url.host}: $detail');
+  }
+
   Future<http.Response> _get(Uri url, String token) async {
     try {
       return await _client
           .get(url, headers: {'Authorization': 'Bearer $token'})
           .timeout(_timeout);
     } on SocketException catch (e) {
-      throw HaNetworkException('Could not reach ${url.host}: ${e.message}');
+      throw _unreachable(url, e, e.message);
     } on TimeoutException {
       throw HaNetworkException('Connection to ${url.host} timed out');
     } on http.ClientException catch (e) {
-      throw HaNetworkException('Could not reach ${url.host}: ${e.message}');
+      throw _unreachable(url, e, e.message);
     }
   }
 
@@ -205,11 +215,11 @@ class HttpHaApiClient implements HaApiClient {
           .post(url, headers: headers, body: body)
           .timeout(_timeout);
     } on SocketException catch (e) {
-      throw HaNetworkException('Could not reach ${url.host}: ${e.message}');
+      throw _unreachable(url, e, e.message);
     } on TimeoutException {
       throw HaNetworkException('Connection to ${url.host} timed out');
     } on http.ClientException catch (e) {
-      throw HaNetworkException('Could not reach ${url.host}: ${e.message}');
+      throw _unreachable(url, e, e.message);
     }
   }
 

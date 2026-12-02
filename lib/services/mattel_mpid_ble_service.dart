@@ -106,7 +106,9 @@ class MattelMpidBleService
         BleService,
         BleAuthorizationWatcher,
         BleConnectCanceller,
-        BlePacketWriter {
+        BlePacketWriter,
+        BleTimedReader,
+        BleSystemDevices {
   final BleService inner;
   final MpidCodec codec;
 
@@ -292,6 +294,22 @@ class MattelMpidBleService
     String serviceUuid,
     String charUuid,
   ) => inner.readCharacteristic(deviceId, serviceUuid, charUuid);
+
+  @override
+  Future<List<int>> readCharacteristicWithin(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    Duration timeout,
+  ) => inner.readCharacteristicWithin(deviceId, serviceUuid, charUuid, timeout);
+
+  @override
+  Future<List<IoTDevice>> systemDevices(List<String> serviceUuids) async {
+    final lister = inner;
+    return lister is BleSystemDevices
+        ? lister.systemDevices(serviceUuids)
+        : const [];
+  }
 
   @override
   Future<int> mtu(String deviceId) => inner.mtu(deviceId);

@@ -472,6 +472,9 @@ void main() {
             ],
             sensors: [],
           ),
+          stored: {
+            1: AcInfinityStoredDto(port: 1, offLevel: 2, onLevelRaw: 30),
+          },
         ),
       );
       await tester.pump();
@@ -479,6 +482,13 @@ void main() {
       expect(find.text('No probe'), findsOneWidget);
       expect(find.text('heater'), findsOneWidget);
       expect(find.text('Nothing'), findsOneWidget);
+      // The saved levels in plain words: this row read "Stored ON byte" /
+      // "0x1e".
+      expect(find.text('Saved off level'), findsOneWidget);
+      expect(find.text('Saved on setting (as reported)'), findsOneWidget);
+      expect(find.text('30'), findsOneWidget);
+      expect(find.textContaining('0x'), findsNothing);
+      expect(find.textContaining('byte'), findsNothing);
       _expectNoControls(tester);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();

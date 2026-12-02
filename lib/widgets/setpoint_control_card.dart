@@ -297,13 +297,16 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            widget.entity.name,
-                            style: text.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              widget.entity.name,
+                              style: text.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         if (widget.entity.canNotify)
@@ -337,7 +340,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
               child: Text(
                 'Accepts ${_fmt(range.min)}–${_fmt(range.max)}'
                 '${_unit == null ? '' : ' $_unit'}, '
-                'but this spec does not describe how to set it yet.',
+                "but the app can't set it yet.",
                 style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
@@ -514,12 +517,16 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
           ],
         ),
         Slider(
-          semanticFormatterCallback: (v) => '${widget.entity.name} ${_fmt(v)}',
+          // With the unit: "Thermostat 21.5" leaves a listener to guess
+          // whether that is Celsius, Fahrenheit or a percentage.
+          semanticFormatterCallback: (v) =>
+              '${widget.entity.name} ${_fmt(v)}'
+              '${_unit == null ? '' : ' $_unit'}',
+          label: '${_fmt(clamped)}${_unit == null ? '' : ' $_unit'}',
           min: min,
           max: max,
           divisions: divisions,
           value: clamped,
-          label: _fmt(clamped),
           onChanged: _sending
               ? null
               : (v) => setState(() {

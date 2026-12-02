@@ -90,6 +90,9 @@ const Map<String, String> _performed = {
       'because the spec gives it in prose; the framed reply read in the '
       'popled dialect through the Rust core (_runCatalogueProbes). Only '
       'answered on the panel\'s own "YS…" access point.',
+  '9988/json':
+      'Meross discovery probe, answered on :9989 and read with the json '
+      'dialect (_runCatalogueProbes)',
   '31415/unspecified':
       'SenseME `<ALL;DEVICE;ID;GET>`, reply read with the field dialect '
       'through the Rust core (_runCatalogueProbes)',
@@ -201,6 +204,31 @@ const Map<String, String> _notPerformed = {
       'decodes 6666 as plaintext and 6667 as AES, per the generic spec and '
       'every published client. One of the two specs is wrong; until that is '
       'settled upstream, a gas sensor beaconing AES on 6666 is dropped.',
+  '2021/http':
+      'bambu-lab-lan.yaml. The printer announces itself with an unsolicited '
+      'SSDP-style NOTIFY to :2021 and no probe is sent. The catalogue runner '
+      'only sends probes: it has no bound passive listener that applies a '
+      'spec\'s `response_match` to arriving datagrams and reads `header:` '
+      'fields. The printer is still reachable by address.',
+  '50222/json':
+      'weatherflow-tempest-udp.yaml. Passive as well: the hub broadcasts '
+      'observations to :50222 and nothing is asked. Needs the same bound '
+      'passive listener as 2021/http, applying the declared `json:type` '
+      'match before anything is emitted.',
+  '161/binary':
+      'brother-embroidery-lan.yaml. An SNMP query whose request id changes per '
+      'datagram, so the spec gives no fixed bytes, and it declares no identity '
+      'mapping: it says a dedicated SNMP reader is required.',
+  '20002/binary':
+      'tplink-tapo-klap.yaml. The declared packet is a synthetic-key test '
+      'vector; the spec says a live client generates its own RSA-2048 key '
+      'and recomputes length, serial and CRC, and that the reply needs a '
+      'dedicated TDP codec (16-byte header, CRC32, then JSON) before any '
+      'field can be read. No identity mapping is declared, so the catalogue '
+      'runner does not send it.',
+  '20004/binary':
+      'tplink-tapo-klap.yaml, the parallel port for battery devices. Same '
+      'TDP codec as 20002/binary.',
   '10008/unspecified':
       'aqara-hub.yaml. A multicast "whois"/"iam" exchange: send plaintext JSON '
       'to the group 230.0.0.1:10008 carrying this host\'s IP and a listen '

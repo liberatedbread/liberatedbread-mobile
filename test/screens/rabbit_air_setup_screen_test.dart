@@ -13,11 +13,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
+import 'package:liberated_bread_mobile/providers/app_settings_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/rabbit_air_setup_screen.dart';
+import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_key_store.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_provision_service.dart';
@@ -135,15 +137,17 @@ void main() {
     services: const [],
   );
 
-  Widget wrap({IoTDevice? preselected}) => ProviderScope(
-    overrides: [
-      bleServiceProvider.overrideWithValue(ble),
-      rabbitAirProvisionServiceProvider.overrideWithValue(service),
-      specCodecProvider.overrideWithValue(codec),
-      deviceSpecsProvider.overrideWith((ref) => {'rabbit.yaml': 'r-yaml'}),
-    ],
-    child: MaterialApp(home: RabbitAirSetupScreen(device: preselected)),
-  );
+  Widget wrap({IoTDevice? preselected, List<Override> extra = const []}) =>
+      ProviderScope(
+        overrides: [
+          ...extra,
+          bleServiceProvider.overrideWithValue(ble),
+          rabbitAirProvisionServiceProvider.overrideWithValue(service),
+          specCodecProvider.overrideWithValue(codec),
+          deviceSpecsProvider.overrideWith((ref) => {'rabbit.yaml': 'r-yaml'}),
+        ],
+        child: MaterialApp(home: RabbitAirSetupScreen(device: preselected)),
+      );
 
   setUp(() {
     service = _FakeProvisionService();
@@ -176,6 +180,70 @@ void main() {
 
     expect(find.text('RabbitAirSetup-789A'), findsOneWidget);
     expect(find.text('SomeOtherGadget'), findsNothing);
+  });
+
+  testWidgets('a refused Bluetooth permission is worded for the platform, '
+      'offers Settings, and scans again on return', (tester) async {
+    ble.scanError = const BlePermissionDeniedException.apple();
+    var opened = 0;
+    await tester.pumpWidget(
+      wrap(
+        extra: [
+          appSettingsOpenerProvider.overrideWithValue(() async => opened++),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find the purifier'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bluetooth access is needed'), findsOneWidget);
+    expect(find.textContaining('in Settings'), findsOneWidget);
+    // Not the Android permission names, on a phone that has neither.
+    expect(find.textContaining('Android'), findsNothing);
+    expect(find.textContaining('nearby-devices'), findsNothing);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pump();
+    expect(opened, 1);
+
+    // Allowed in Settings; back to the app.
+    ble.scanError = null;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open Settings'), findsNothing);
+    expect(find.text('RabbitAirSetup-789A'), findsOneWidget);
+  });
+
+  testWidgets('the scan stops when the app leaves the foreground and '
+      'resumes with it', (tester) async {
+    // A scan still in flight when the app is backgrounded.
+    ble = FakeBleService(
+      devicesToEmit: [setupDevice],
+      scanStepDelay: const Duration(seconds: 5),
+    );
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Find the purifier'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    final stopsBefore = ble.stopScanCount;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(ble.stopScanCount, stopsBefore, reason: 'an alert is not a pause');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(ble.stopScanCount, stopsBefore + 1);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('RabbitAirSetup-789A'), findsOneWidget);
   });
 
   testWidgets('the full flow: pick a device, pick a network, password, done', (

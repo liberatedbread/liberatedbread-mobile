@@ -255,7 +255,14 @@ class _Section extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: text.titleMedium),
+            // A heading for VoiceOver's rotor, not only a larger font. Its
+            // own node: without `container` the flag merged into the card,
+            // and the whole card — every row of it — read as one heading.
+            Semantics(
+              header: true,
+              container: true,
+              child: Text(title, style: text.titleMedium),
+            ),
             const SizedBox(height: 8),
             for (final (label, value) in rows)
               Padding(

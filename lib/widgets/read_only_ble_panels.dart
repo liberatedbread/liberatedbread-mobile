@@ -399,12 +399,13 @@ class _AcInfinityPanelState
     if (port.loadType != null) ('Load', port.loadType!),
     if (port.fault == true) ('Fault', 'Reported'),
     if (port.overcurrent == true) ('Overcurrent', 'Reported'),
-    if (stored?.offLevel != null) ('Stored OFF level', '${stored!.offLevel}'),
+    if (stored?.offLevel != null) ('Saved off level', '${stored!.offLevel}'),
+    // The number as the controller reports it. Newer controllers pack two
+    // levels into it and which kind this one is is not known here, so it is
+    // labelled as reported rather than called a level — but in plain
+    // decimal, not as "Stored ON byte 0x1e".
     if (stored?.onLevelRaw != null)
-      (
-        'Stored ON byte',
-        '0x${stored!.onLevelRaw!.toRadixString(16).padLeft(2, '0')}',
-      ),
+      ('Saved on setting (as reported)', '${stored!.onLevelRaw}'),
   ];
 
   String _hundredths(int? value, String unit) =>

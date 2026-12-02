@@ -208,19 +208,24 @@ void main() {
       );
 
       await tester.tap(find.text('ACME_Living_Room'));
-      await _pumpUntil(
-        tester,
-        find.text('0000180f-0000-1000-8000-00805f9b34fb'),
+      // Discovery mapped the GATT tree into the UI. The service card's title
+      // is "Battery Service" rather than a bare "Service" — the
+      // well-known-UUID lookup succeeding, which it cannot do when discovery
+      // reports the short-form spelling. Scoped to the service card, because
+      // the same name is also a badge on the scan row behind this route; and
+      // offstage included, because once the spec matches the raw services
+      // sit under the closed "Advanced" row. A named service no longer
+      // prints its UUID beneath the name.
+      final batteryCard = find.descendant(
+        of: find.byType(ExpansionTile, skipOffstage: false),
+        matching: find.text('Battery Service', skipOffstage: false),
       );
-
-      // Discovery mapped the GATT tree into the UI. The service card's subtitle
-      // is the exact UUID, and its title is "Battery Service" rather than a
-      // bare "Service" — the well-known-UUID lookup succeeding, which it cannot
-      // do when discovery reports the short-form spelling. Counted with
-      // findsWidgets because the same name is also a badge on the scan row
-      // behind this route.
-      expect(find.text('0000180f-0000-1000-8000-00805f9b34fb'), findsOneWidget);
-      expect(find.text('Battery Service'), findsWidgets);
+      await _pumpUntil(tester, batteryCard);
+      expect(batteryCard, findsOneWidget);
+      expect(
+        find.text('0000180f-0000-1000-8000-00805f9b34fb', skipOffstage: false),
+        findsNothing,
+      );
     });
   });
 
@@ -244,6 +249,18 @@ void main() {
       await tester.tap(find.byType(FloatingActionButton));
       await _pumpUntil(tester, find.text('ACME_Living_Room'));
       await tester.tap(find.text('ACME_Living_Room'));
+      // The light card draws the Control Service's commands, so once the
+      // spec matches the service moves under the closed "Advanced" row with
+      // the rest of the raw tree. The row appearing IS the match landing.
+      final advanced = find.byKey(const ValueKey('advanced-services'));
+      await _pumpUntil(tester, advanced);
+      expect(
+        find.text('Control Service'),
+        findsNothing,
+        reason: 'raw services are not on a matched device\'s first screen',
+      );
+      await tester.ensureVisible(advanced);
+      await tester.tap(advanced);
       await _pumpUntil(tester, find.text('Control Service'));
 
       // Both labels come from the example bulb spec in the vendored

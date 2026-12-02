@@ -3,6 +3,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
@@ -90,6 +91,29 @@ Widget _wrap(
   ),
 );
 
+/// Every screen-reader announcement the widgets under test send, in order.
+List<String> _captureAnnouncements(WidgetTester tester) {
+  final spoken = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
+    SystemChannels.accessibility,
+    (message) async {
+      final map = (message as Map).cast<String, dynamic>();
+      if (map['type'] == 'announce') {
+        spoken.add((map['data'] as Map)['message'] as String);
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+          SystemChannels.accessibility,
+          null,
+        ),
+  );
+  return spoken;
+}
+
 void main() {
   testWidgets('a switch sent from the card re-reads the Status in the same '
       'service', (tester) async {
@@ -166,6 +190,17 @@ void main() {
       expect(ble.writes, hasLength(1));
       expect(ble.writes.single.charUuid, _cmdChar);
       expect(ble.writes.single.value, [0x33, 0x01]);
+
+      // Once a command has been taken the card shows it, as its own word
+      // rather than the plug's: it used to stay on the two buttons and
+      // "commands send blind" for ever.
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(find.text('On (sent)'), findsOneWidget);
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(codec.encodeCalls.last.commandName, 'turn_off');
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(find.text('Off (sent)'), findsOneWidget);
     },
   );
 
@@ -487,5 +522,194 @@ void main() {
 
     expect(ble.writes, isEmpty, reason: 'nothing must be written on failure');
     expect(find.byType(SnackBar), findsOneWidget);
+  });
+
+  group('a switch whose position is not known', () {
+    // Readable in principle, but this read says nothing about on or off:
+    // the state field the entity names is not in what came back.
+    EntityDto entity() => EntityDto(
+      options: const [],
+      name: 'Night Mode',
+      platform: 'switch',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: true,
+      isOnField: 'not_in_this_frame',
+      onWhenNonzero: true,
+      actions: [
+        _fixedAction('turn_on', 'enable'),
+        _fixedAction('turn_off', 'disable'),
+      ],
+      variants: const [],
+    );
+    FakeSpecCodec codec() => FakeSpecCodec(
+      decoded: const [
+        DecodedValueDto(
+          name: 'something_else',
+          valueType: 'uint',
+          display: '7',
+          uintValue: 7,
+        ),
+      ],
+      encoded: Uint8List.fromList([0x01]),
+    );
+    FakeBleService ble() => FakeBleService(
+      readValues: const {
+        _stateChar: [7],
+      },
+    );
+
+    testWidgets('offers On then Off instead of a switch drawn as Off', (
+      tester,
+    ) async {
+      // Old code: `Switch(value: shownOn ?? false)` — an unread switch shown
+      // as Off.
+      await tester.pumpWidget(
+        _wrap(entity(), codec: codec(), ble: ble(), stateServiceUuid: 's'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('State unknown'), findsOneWidget);
+      final on = find.widgetWithText(OutlinedButton, 'On');
+      final off = find.widgetWithText(OutlinedButton, 'Off');
+      expect(on, findsOneWidget);
+      expect(off, findsOneWidget);
+      expect(
+        tester.getCenter(on).dx,
+        lessThan(tester.getCenter(off).dx),
+        reason: 'On comes first, everywhere',
+      );
+    });
+
+    testWidgets('On sends turn_on', (tester) async {
+      final c = codec();
+      await tester.pumpWidget(
+        _wrap(entity(), codec: c, ble: ble(), stateServiceUuid: 's'),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'On'));
+      await tester.pumpAndSettle();
+      expect(c.encodeCalls.single.commandName, 'enable');
+    });
+  });
+
+  testWidgets('the toggle carries the switch\'s name for a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final entity = EntityDto(
+      options: const [],
+      name: 'Temperature Control',
+      platform: 'switch',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: true,
+      valueField: 'target_temp_raw',
+      onWhenNonzero: true,
+      actions: [
+        _fixedAction('turn_on', 'enable'),
+        _fixedAction('turn_off', 'disable'),
+      ],
+      variants: const [],
+    );
+    final codec = FakeSpecCodec(
+      decoded: const [
+        DecodedValueDto(
+          name: 'target_temp_raw',
+          valueType: 'uint',
+          display: '5320',
+          uintValue: 5320,
+        ),
+      ],
+    );
+    final ble = FakeBleService(
+      readValues: const {
+        _stateChar: [0xC8, 0x14],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(entity, codec: codec, ble: ble, stateServiceUuid: 's'),
+    );
+    await tester.pumpAndSettle();
+
+    // Old code: a bare Switch — "On, switch button", of what?
+    expect(
+      tester.getSemantics(find.byType(Switch)),
+      isSemantics(
+        label: 'Temperature Control',
+        hasToggledState: true,
+        isToggled: true,
+      ),
+    );
+    expect(
+      tester.getSemantics(find.text('Temperature Control')),
+      isSemantics(isHeader: true),
+    );
+    handle.dispose();
+  });
+
+  testWidgets('a refused command is announced, not only drawn', (tester) async {
+    final spoken = _captureAnnouncements(tester);
+    final entity = EntityDto(
+      options: const [],
+      name: 'Plug Outlet',
+      platform: 'switch',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _fixedAction('turn_on', 'turn_on'),
+        _fixedAction('turn_off', 'turn_off'),
+      ],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encodeError: StateError('bad param')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(spoken, isEmpty);
+
+    await tester.tap(find.text('On'));
+    await tester.pumpAndSettle();
+
+    expect(spoken, hasLength(1));
+    // The same words the status line now shows.
+    expect(find.text(spoken.single), findsWidgets);
+  });
+
+  testWidgets('an undecodable state is said in plain words', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Boost',
+      platform: 'switch',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        _fixedAction('turn_on', 'turn_on'),
+        _fixedAction('turn_off', 'turn_off'),
+      ],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(),
+        ble: FakeBleService(),
+        stateServiceUuid: 's',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("This state can't be shown yet."), findsOneWidget);
+    expect(find.textContaining('format block'), findsNothing);
+    expect(find.textContaining('spec'), findsNothing);
   });
 }

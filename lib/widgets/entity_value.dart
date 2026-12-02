@@ -9,8 +9,10 @@ import '../core/entity_live_value.dart';
 import '../core/error_text.dart';
 import '../core/hex.dart';
 import '../providers/ble_provider.dart';
+import '../providers/entity_poll_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
+import '../services/ble_service.dart' show BleReadyNotificationStream;
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart' show serviceWritesProvider, serviceWriteKey;
 
@@ -31,7 +33,11 @@ export '../core/entity_live_value.dart' show EntityLiveValue, EntityValueStatus;
 ///   overwrites the last good value — the device screen's connection watcher
 ///   owns surfacing disconnects;
 /// - an entity with no decodable state reports [EntityValueStatus.unavailable]
-///   immediately and touches no BLE at all.
+///   immediately and touches no BLE at all;
+/// - a reading the device has to be ASKED for ([EntityDto.poll]) is asked for
+///   once the subscription its reply arrives on is up — and again after a
+///   command lands in the service, never on a clock (see
+///   [EntityPollCoordinator]).
 class EntityValueBuilder extends ConsumerStatefulWidget {
   final String deviceId;
 
@@ -80,6 +86,15 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
   /// re-read, which a notify-only characteristic would only fail.
   bool? _stateReadable;
 
+  /// Ends the wait on a poll nothing answered. Without it a request the
+  /// device ignored (asleep, wrong generation, out of range mid-write) left
+  /// "Reading..." on screen for as long as the screen stayed open.
+  Timer? _pollTimeout;
+
+  /// How long a polled reading may stay in `loading` after its request went
+  /// out. Blue Connect samples for about eight seconds before it answers.
+  static const _pollAnswerWindow = Duration(seconds: 15);
+
   @override
   void initState() {
     super.initState();
@@ -108,11 +123,16 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
         old.entity.name == widget.entity.name &&
         old.entity.stateCharacteristic == widget.entity.stateCharacteristic &&
         old.entity.canNotify == widget.entity.canNotify &&
-        old.entity.hasFormat == widget.entity.hasFormat) {
+        old.entity.hasFormat == widget.entity.hasFormat &&
+        old.entity.poll?.commandName == widget.entity.poll?.commandName &&
+        old.entity.poll?.characteristicUuid ==
+            widget.entity.poll?.characteristicUuid) {
       return;
     }
     unawaited(_notifySub?.cancel());
     _notifySub = null;
+    _pollTimeout?.cancel();
+    _pollTimeout = null;
     setState(_start);
   }
 
@@ -137,7 +157,70 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
       status: EntityValueStatus.loading,
     );
     unawaited(_seed(stateChar, generation));
-    if (widget.entity.canNotify) _subscribe(stateChar, generation);
+    final subscribed = widget.entity.canNotify
+        ? _subscribe(stateChar, generation)
+        : Future<void>.value();
+    if (widget.entity.poll != null) {
+      // Not before the subscription is up: the reply is a notification, and
+      // one sent to a characteristic nobody has enabled yet is simply lost.
+      unawaited(subscribed.then((_) => _poll(stateChar, generation)));
+    }
+  }
+
+  /// Ask the device for this reading. See [EntityDto.poll].
+  ///
+  /// A failed request is the card's error only while it has nothing to show:
+  /// once a reading is on screen, a refresh that did not go out leaves it
+  /// there rather than replacing a good value with a complaint.
+  Future<void> _poll(String stateChar, int generation) async {
+    final poll = widget.entity.poll;
+    if (poll == null || !mounted || generation != _generation) return;
+    try {
+      await ref
+          .read(entityPollProvider)
+          .request(
+            deviceId: widget.deviceId,
+            specYaml: widget.specYaml,
+            poll: poll,
+          );
+    } catch (e) {
+      if (!mounted || generation != _generation) return;
+      if (_value.status != EntityValueStatus.loading) return;
+      setState(() {
+        _value = EntityLiveValue(
+          entity: widget.entity,
+          status: EntityValueStatus.error,
+          error: friendlyErrorText(
+            e,
+            context: 'send ${poll.commandName}',
+            fallback: 'Could not ask the device for this value.',
+          ),
+        );
+      });
+      return;
+    }
+    if (!mounted || generation != _generation) return;
+    if (!widget.entity.canNotify) {
+      // Nothing streams the answer, so it is collected: the device parks it
+      // in the characteristic for the next read.
+      if (_stateReadable != false) {
+        await _read(stateChar, generation, afterWrite: true);
+      }
+      return;
+    }
+    if (_value.status != EntityValueStatus.loading) return;
+    _pollTimeout?.cancel();
+    _pollTimeout = Timer(_pollAnswerWindow, () {
+      if (!mounted || generation != _generation) return;
+      if (_value.status != EntityValueStatus.loading) return;
+      setState(() {
+        _value = EntityLiveValue(
+          entity: widget.entity,
+          status: EntityValueStatus.error,
+          error: 'The device did not answer.',
+        );
+      });
+    });
   }
 
   /// Read once to seed the card — unless discovery says the characteristic
@@ -182,6 +265,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
   @override
   void dispose() {
     unawaited(_notifySub?.cancel());
+    _pollTimeout?.cancel();
     super.dispose();
   }
 
@@ -224,46 +308,57 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     }
   }
 
-  void _subscribe(String stateChar, int generation) {
-    _notifySub = ref
+  /// Open the notify subscription. The future completes when the platform
+  /// reports the subscription set up (or failed to: the failure itself goes
+  /// to the stream's error handler below), and at once for a stack that
+  /// cannot say.
+  Future<void> _subscribe(String stateChar, int generation) {
+    final stream = ref
         .read(bleServiceProvider)
-        .subscribeCharacteristic(widget.deviceId, widget.serviceUuid, stateChar)
-        .listen(
-          (bytes) => unawaited(
-            _decodeAndSet(
-              stateChar,
-              bytes,
-              generation,
-              ++_arrivalSeq,
-            ).catchError((Object _) {}),
-          ),
-          onError: (Object error) {
-            // A dropped notify stream leaves the last value on screen; the
-            // connection-state watcher on the device screen owns surfacing the
-            // disconnect, so this must not overwrite a good reading with an
-            // error. But a subscription that fails before ANY value arrived is
-            // a different statement — for a notify-only characteristic the seed
-            // read was skipped, making this failure the card's only signal
-            // ("pair this device" on a refused CCCD write), and swallowing it
-            // would leave a spinner forever.
-            if (!mounted ||
-                generation != _generation ||
-                _value.status != EntityValueStatus.loading) {
-              return;
-            }
-            setState(() {
-              _value = EntityLiveValue(
-                entity: widget.entity,
-                status: EntityValueStatus.error,
-                error: friendlyErrorText(
-                  error,
-                  context: 'subscribe $stateChar',
-                  fallback: 'Could not read this value.',
-                ),
-              );
-            });
-          },
+        .subscribeCharacteristic(
+          widget.deviceId,
+          widget.serviceUuid,
+          stateChar,
         );
+    _notifySub = stream.listen(
+      (bytes) => unawaited(
+        _decodeAndSet(
+          stateChar,
+          bytes,
+          generation,
+          ++_arrivalSeq,
+        ).catchError((Object _) {}),
+      ),
+      onError: (Object error) {
+        // A dropped notify stream leaves the last value on screen; the
+        // connection-state watcher on the device screen owns surfacing the
+        // disconnect, so this must not overwrite a good reading with an
+        // error. But a subscription that fails before ANY value arrived is
+        // a different statement — for a notify-only characteristic the seed
+        // read was skipped, making this failure the card's only signal
+        // ("pair this device" on a refused CCCD write), and swallowing it
+        // would leave a spinner forever.
+        if (!mounted ||
+            generation != _generation ||
+            _value.status != EntityValueStatus.loading) {
+          return;
+        }
+        setState(() {
+          _value = EntityLiveValue(
+            entity: widget.entity,
+            status: EntityValueStatus.error,
+            error: friendlyErrorText(
+              error,
+              context: 'subscribe $stateChar',
+              fallback: 'Could not read this value.',
+            ),
+          );
+        });
+      },
+    );
+    return stream is BleReadyNotificationStream
+        ? stream.ready
+        : Future<void>.value();
   }
 
   Future<void> _decodeAndSet(
@@ -308,6 +403,8 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     // Older bytes than what is on screen; see [_arrivalSeq].
     if (seq < _appliedSeq) return;
     _appliedSeq = seq;
+    _pollTimeout?.cancel();
+    _pollTimeout = null;
     setState(() {
       _value = EntityLiveValue(
         entity: widget.entity,
@@ -332,6 +429,12 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
       (_, _) {
         final stateChar = widget.entity.stateCharacteristic;
         if (stateChar == null || !widget.entity.hasFormat) return;
+        // A polled reading hears about the change by asking again; the
+        // request reads it back itself where nothing streams the answer.
+        if (widget.entity.poll != null) {
+          unawaited(_poll(stateChar, _generation));
+          return;
+        }
         if (_stateReadable == false) return;
         unawaited(_read(stateChar, _generation, afterWrite: true));
       },

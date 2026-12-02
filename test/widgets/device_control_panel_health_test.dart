@@ -129,10 +129,14 @@ void main() {
       expect(find.byType(HealthMeasurementPanel), findsOneWidget);
       expect(find.byType(TypedCharacteristicWidget), findsNothing);
       expect(ble.liveSubscriberCount[_measurement], 1);
+      // The service card that says so is under "Advanced" with the rest of
+      // the raw tree: mounted, out of sight.
+      expect(find.text('Shown in the measurement panel above.'), findsNothing);
       expect(
-        find.text('Shown in the measurement panel above.'),
+        find.text('Shown in the measurement panel above.', skipOffstage: false),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('advanced-services')), findsOneWidget);
       expect(find.textContaining('Systolic Pressure'), findsNothing);
 
       notify.add([

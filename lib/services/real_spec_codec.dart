@@ -609,6 +609,30 @@ class RealSpecCodec implements SpecCodec {
   }) => rust.yeelightDecodeReply(requestJson: requestJson, line: line);
 
   @override
+  Future<PlainLanRequestDto> renderNetworkPlainCommand({
+    required String specYaml,
+    required String commandName,
+    required Map<String, String> values,
+  }) => rust.renderNetworkPlainCommand(
+    specYaml: specYaml,
+    commandName: commandName,
+    values: values,
+  );
+
+  @override
+  Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
+    required String specYaml,
+    required String stateCommand,
+  }) => rust.renderNetworkPlainStateRequest(
+    specYaml: specYaml,
+    stateCommand: stateCommand,
+  );
+
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload}) =>
+      rust.plainLanDecodeReply(payload: payload);
+
+  @override
   Future<List<LimitlessledFrameDto>> renderNetworkLimitlessledCommand({
     required String specYaml,
     required String commandName,

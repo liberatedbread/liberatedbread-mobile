@@ -110,7 +110,12 @@ void main() {
           isNull,
           reason: '$width pt at ${scale}x overflowed',
         );
-        expect(find.text(_addressDetail), findsOneWidget);
+        // Beside the subtitle after a separator, or — at an accessibility
+        // text size, where the two do not fit on a line — under it.
+        expect(
+          find.text(scale > 1.5 ? _address : _addressDetail),
+          findsOneWidget,
+        );
       }
     }
   });
@@ -126,12 +131,38 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(_paragraph(tester, _addressDetail).didExceedMaxLines, isTrue);
+    // On its own line under the subtitle at this size, with two lines to
+    // itself: whatever still does not fit ends in an ellipsis inside the row.
+    expect(find.text(_addressDetail), findsNothing);
+    expect(tester.widget<Text>(find.text(_address)).maxLines, 2);
+    expect(
+      tester.widget<Text>(find.text(_address)).overflow,
+      TextOverflow.ellipsis,
+    );
     final tile = tester.getRect(find.byType(DeviceListTile));
     expect(
-      tester.getRect(find.text(_addressDetail)).right,
+      tester.getRect(find.text(_address)).right,
       lessThanOrEqualTo(tile.right),
     );
+    expect(
+      tester.getRect(find.text('mDNS + SSDP')).bottom,
+      lessThanOrEqualTo(tester.getRect(find.text(_address)).top),
+    );
+  });
+
+  testWidgets('a signal reading is whole at the largest text size', (
+    tester,
+  ) async {
+    // Beside the subtitle it came out as "-43 d…".
+    await _pump(
+      tester,
+      width: 390,
+      textScale: 3.1,
+      subtitle: 'Good signal',
+      detail: '-43 dBm',
+    );
+    expect(tester.takeException(), isNull);
+    expect(_paragraph(tester, '-43 dBm').didExceedMaxLines, isFalse);
   });
 
   testWidgets('at a comfortable width neither text is cut', (tester) async {
@@ -391,5 +422,68 @@ void main() {
         );
       }
     }
+  });
+
+  group('the signal meter, to a screen reader', () {
+    testWidgets('says its band when the row does not', (tester) async {
+      // Four undecorated boxes are nothing at all to VoiceOver.
+      final handle = tester.ensureSemantics();
+      await _pump(tester, width: 400, subtitle: 'Not connectable', rssi: -55);
+
+      expect(find.bySemanticsLabel('Strong signal'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('follows the band the caller holds, not the raw reading', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        width: 400,
+        subtitle: 'Not connectable',
+        rssi: -55,
+        signalBand: 2,
+      );
+
+      expect(find.bySemanticsLabel('Fair signal'), findsOneWidget);
+      expect(find.bySemanticsLabel('Strong signal'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('stays quiet when the subtitle already says it', (
+      tester,
+    ) async {
+      // Once is enough: "Strong signal, Strong signal" is noise.
+      final handle = tester.ensureSemantics();
+      await _pump(tester, width: 400, subtitle: 'Strong signal', rssi: -55);
+
+      final spoken = tester
+          .getSemantics(find.byType(DeviceListTile))
+          .getSemanticsData()
+          .label;
+      expect('Strong signal'.allMatches(spoken), hasLength(1), reason: spoken);
+      handle.dispose();
+    });
+  });
+
+  testWidgets('forget is a named bin, not a bare cross', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DeviceListTile(
+            title: 'Probe One',
+            subtitle: 'Saved',
+            detail: 'Just now',
+            onTap: () {},
+            onForget: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byTooltip('Forget Probe One'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    expect(find.byIcon(Icons.close), findsNothing);
   });
 }

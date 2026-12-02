@@ -96,6 +96,80 @@ void main() {
     expect(lifx.profile.methodType, 'softap_udp');
   });
 
+  /// `softap_udp` is a transport, not a protocol. Every one of these specs
+  /// declares it, and each speaks datagrams of its own: mapping the method
+  /// type alone offered them all "Set up Wi-Fi" and then sent LIFX
+  /// access-point packets at an Aqara hub.
+  test('a softap_udp spec that is not LIFX is not adoptable', () async {
+    if (!rustReady) {
+      markTestSkipped('Rust lib not loaded');
+      return;
+    }
+    final codec = RealSpecCodec();
+    final others = <({DeviceSpecDto spec, String yaml})>[];
+    for (final file in const [
+      'aqara-hub.yaml',
+      'rabbit-air-purifier.yaml',
+      'sengled-wifi-bulb.yaml',
+      'led-shop-sp108e.yaml',
+      'led-space.yaml',
+    ]) {
+      final yaml = await rootBundle.loadString(
+        'vendor/protocol-specs/device-specs/devices/$file',
+      );
+      expect(yaml, contains('softap_udp'), reason: '$file is the fixture');
+      others.add((yaml: yaml, spec: await codec.loadDeviceSpec(yaml)));
+    }
+    final container = ProviderContainer(
+      overrides: [
+        specCodecProvider.overrideWithValue(codec),
+        specCatalogueProvider.overrideWith(
+          (ref) async => FallbackSpecCatalogue.fromParsed(
+            ref.watch(specCodecProvider),
+            [...parsed, ...others],
+          ),
+        ),
+        wifiNetworkScannerProvider.overrideWithValue(_FakeScanner(const [])),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final devices = await container.read(adoptableDevicesProvider.future);
+    expect(
+      [for (final d in devices) d.family],
+      unorderedEquals([AdoptFamily.wemo, AdoptFamily.lifx]),
+      reason: 'only Wemo and LIFX have a conversation the app can drive',
+    );
+    expect([
+      for (final d in devices) d.profile.ssidPrefix,
+    ], unorderedEquals(['Wemo.', 'LIFX']));
+  });
+
+  test('the method type alone never selects the LIFX conversation', () {
+    expect(
+      AdoptFamily.fromMethodType('softap_udp', protocolHandler: null),
+      isNull,
+    );
+    expect(
+      AdoptFamily.fromMethodType(
+        'softap_udp',
+        protocolHandler: 'rabbit_air_lan',
+      ),
+      isNull,
+    );
+    expect(
+      AdoptFamily.fromMethodType(
+        'softap_udp',
+        protocolHandler: AdoptFamily.lifxProtocolHandler,
+      ),
+      AdoptFamily.lifx,
+    );
+    expect(
+      AdoptFamily.fromMethodType('softap_soap', protocolHandler: null),
+      AdoptFamily.wemo,
+    );
+  });
+
   /// The join's shadowing rule is insertion order, the same rule
   /// [specEntriesByKey] encodes for key lookups: remote pack specs load
   /// after bundled ones, so a pack carrying a corrected copy of a bundled

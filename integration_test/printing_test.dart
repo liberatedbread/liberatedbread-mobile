@@ -426,6 +426,75 @@ Future<void> _settle(WidgetTester tester, {int rounds = 20}) async {
   }
 }
 
+/// Scrolls the composer to its Print button and waits until it is enabled.
+///
+/// The button is live only once the preview has rendered: a 150 ms debounce,
+/// a `Picture.toImage`, the mono conversion through the Rust core, and an
+/// image decode — real work on real threads, which no number of pumped
+/// frames is guaranteed to outlast. Tapping a button that is still disabled
+/// does nothing at all, and that is how both composer flows failed on a
+/// physical iPhone: twenty seconds of silence after the tap, no log line,
+/// and nothing to say the print was never asked for. Wait for the thing the
+/// tap needs, and when it never comes say so, with whatever the screen is
+/// showing instead.
+/// `tester.enterText`, in a form that also lands on a phone.
+///
+/// The integration binding leaves the real keyboard connected
+/// (`registerTestTextInput` is false), so `enterText` delivers its edit with
+/// the client id -1. The framework lets -1 through in debug builds only: the
+/// device lane runs in profile (see scripts/run-ios-device-tests.sh), where
+/// the edit was dropped without a word, the label stayed empty and Print
+/// stayed disabled — for as long as this file has existed. Registering the
+/// test text input before the field takes focus gives the edit the field's
+/// real client id, in every build mode.
+Future<void> _enterText(WidgetTester tester, Finder field, String text) async {
+  if (!tester.testTextInput.isRegistered) {
+    tester.testTextInput.register();
+    addTearDown(tester.testTextInput.unregister);
+  }
+  await tester.enterText(field, text);
+  final entered = tester
+      .widget<EditableText>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      )
+      .controller
+      .text;
+  expect(entered, text, reason: 'the text did not reach the field');
+}
+
+Future<void> _scrollToEnabledPrint(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await _settle(tester);
+  await _scrollTo(tester, find.text('Print'));
+  final button = find.ancestor(
+    of: find.text('Print'),
+    matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+  );
+  bool enabled() =>
+      button.evaluate().isNotEmpty &&
+      tester.widget<ButtonStyleButton>(button.first).onPressed != null;
+  for (var i = 0; i < 300 && !enabled(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+  }
+  if (!enabled()) {
+    final onScreen = [
+      for (final e in find.byType(Text).evaluate())
+        (e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText(),
+    ].whereType<String>().join(' | ');
+    fail(
+      'the Print button never became enabled in 30 s: the label preview did '
+      'not finish rendering. On screen: $onScreen',
+    );
+  }
+  // The keyboard's dismissal resizes the scaffold; the button must be where
+  // the tap will land.
+  await tester.ensureVisible(button.first);
+  await tester.pump();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -471,12 +540,14 @@ void main() {
       expect(find.textContaining('62mm continuous'), findsOneWidget);
 
       await _scrollTo(tester, find.byKey(const ValueKey('label-line-0')));
-      await tester.enterText(
+      await _enterText(
+        tester,
         find.byKey(const ValueKey('label-line-0')),
         'Hello',
       );
       await _scrollTo(tester, find.byKey(const ValueKey('label-qr')));
-      await tester.enterText(
+      await _enterText(
+        tester,
         find.byKey(const ValueKey('label-qr')),
         'https://liberatedbread.example/p/1',
       );
@@ -485,11 +556,8 @@ void main() {
       await _screenshot(tester, 'brother-composer');
       final job = printer.nextJob;
       // The composer is a lazy ListView: scroll until its Print button is
-      // built, then tap it.
-      FocusManager.instance.primaryFocus?.unfocus();
-      await _settle(tester);
-      await _scrollTo(tester, find.text('Print'));
-      await tester.pump();
+      // built and live, then tap it.
+      await _scrollToEnabledPrint(tester);
       await tester.tap(find.text('Print'));
       final bytes = await job.timeout(const Duration(seconds: 20));
       await _settle(tester, rounds: 5);
@@ -590,16 +658,14 @@ void main() {
       expect(find.textContaining("hasn't been tried"), findsOneWidget);
 
       await _scrollTo(tester, find.byKey(const ValueKey('label-line-0')));
-      await tester.enterText(
+      await _enterText(
+        tester,
         find.byKey(const ValueKey('label-line-0')),
         'Spices',
       );
       await _settle(tester);
       await _screenshot(tester, 'niimbot-composer');
-      FocusManager.instance.primaryFocus?.unfocus();
-      await _settle(tester);
-      await _scrollTo(tester, find.text('Print'));
-      await tester.pump();
+      await _scrollToEnabledPrint(tester);
       await tester.tap(find.text('Print'));
       for (
         var i = 0;

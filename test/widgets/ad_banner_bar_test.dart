@@ -120,4 +120,38 @@ void main() {
     expect(find.text('AD'), findsNothing);
     await tester.pumpAndSettle();
   });
+
+  testWidgets('the bar does not grow all the way with the system text size', (
+    tester,
+  ) async {
+    // At accessibility XXXL it took a seventh of the screen to show
+    // "Cloud-de…". It is a promotion over the real content, so it is capped.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(_wrap(opened: []));
+    await tester.pumpAndSettle();
+
+    final message = find.text(AdBanner.fallback.message);
+    expect(
+      MediaQuery.textScalerOf(tester.element(message)).scale(10),
+      closeTo(10 * adBannerMaxTextScale, 0.01),
+    );
+    expect(
+      MediaQuery.textScalerOf(
+        tester.element(find.text(AdBanner.fallback.cta)),
+      ).scale(10),
+      closeTo(10 * adBannerMaxTextScale, 0.01),
+    );
+    // The whole label still reaches a screen reader.
+    expect(
+      find.bySemanticsLabel(
+        '${AdBanner.fallback.message} — ${AdBanner.fallback.cta}',
+      ),
+      findsOneWidget,
+    );
+  });
 }

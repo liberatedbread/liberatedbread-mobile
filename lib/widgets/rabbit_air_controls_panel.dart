@@ -424,7 +424,9 @@ class RabbitAirControlsPanelState
                 if (isOn == null)
                   Text(
                     'State unknown',
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
               ],
             ),
@@ -435,9 +437,30 @@ class RabbitAirControlsPanelState
               height: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          else
+          else if (isOn == null) ...[
+            // Not a Switch: `isOn ?? false` drew a purifier nobody had heard
+            // from as Off, one flip away from sending the opposite of what
+            // was meant. Two buttons promise nothing about where it is now.
+            OutlinedButton(
+              onPressed: turnOn == null
+                  ? null
+                  : () => unawaited(_send(entity, turnOn)),
+              child: const Text('On'),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: turnOff == null
+                  ? null
+                  : () => unawaited(_send(entity, turnOff)),
+              child: const Text('Off'),
+            ),
+          ] else
+            // No name of its own: the Card around this row is one semantics
+            // node, so the entity's name above is already what a screen
+            // reader says with the switch (pinned by a test — a label here
+            // would say it twice).
             Switch(
-              value: isOn ?? false,
+              value: isOn,
               onChanged: (turnOn == null || turnOff == null)
                   ? null
                   : (wantOn) =>
@@ -640,7 +663,11 @@ class RabbitAirReadingCard extends StatelessWidget {
     final value = switch (reading?.kind) {
       null => 'Unknown',
       NetworkReadingKind.option => reading!.label ?? reading!.raw,
-      NetworkReadingKind.onOff => (reading!.isOn ?? false) ? 'On' : 'Off',
+      NetworkReadingKind.onOff => switch (reading!.isOn) {
+        true => 'On',
+        false => 'Off',
+        null => 'Unknown',
+      },
       _ => '${reading!.raw}${unit == null ? '' : ' $unit'}',
     };
     return Card(

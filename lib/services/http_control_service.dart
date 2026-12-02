@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import 'spec_codec.dart' show HttpRequestDto;
 import 'tls_trust.dart';
@@ -332,7 +333,14 @@ class HttpControlClient {
       // naming the only recovery there is, never shown, for the exact failure
       // it was written for — and a raw platform exception went to the UI.
       throw _tlsFailure(host);
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      // First, the one cause that is the phone's own doing: package:http
+      // wraps a failed connect in a ClientException that still carries the
+      // socket's errno, and errno 65 on iOS is the Local Network gate — not
+      // a device that is off, and not something a rescan fixes.
+      if (localNetworkDeniedText(e, host: host) != null) {
+        throw const ControlLocalNetworkDeniedException();
+      }
       // A refused certificate arrives here looking exactly like a device that
       // is switched off: `badCertificateCallback` returns a bool, so the
       // handshake failure carries no reason. Asking the policy which it was is
@@ -485,6 +493,20 @@ class ControlUnreachableException implements UserFacingException {
   String get message =>
       'The device is not reachable. It may be off or '
       'have a new address — try scanning again.';
+}
+
+/// The request never left the phone: iOS's Local Network gate is closed, or
+/// its first-use prompt has not been answered.
+///
+/// A [ControlUnreachableException] — every caller that treats "unreachable"
+/// specially (a poll that backs off, a card that greys out) is right to
+/// treat this the same — with the message that names the actual fix, and a
+/// [LocalNetworkDenial] so a screen can offer Settings beside it.
+class ControlLocalNetworkDeniedException extends ControlUnreachableException
+    implements LocalNetworkDenial {
+  const ControlLocalNetworkDeniedException();
+  @override
+  String get message => localNetworkDeniedMessage;
 }
 
 /// The device presented a different certificate than the one it was pinned to.

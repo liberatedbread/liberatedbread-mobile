@@ -307,7 +307,17 @@ pub fn read_entity(
     returned: &BTreeMap<String, String>,
 ) -> Option<EntityReading> {
     let field = entity.value_field()?;
-    let raw = returned.get(field)?;
+    // The primary path, else the one an older or newer firmware answers
+    // under, with the scale that makes it the same reading. The fallback is
+    // consulted only when the primary is absent: a reply carrying both is
+    // read as the spec's first choice.
+    let (field, raw, fallback_scale) = match returned.get(field) {
+        Some(raw) => (field, raw, 1.0),
+        None => {
+            let (path, scale) = entity.value_fallback()?;
+            (path, returned.get(path)?, scale)
+        }
+    };
 
     // A returned value may pack several fields into one string. Only the spec
     // knows: `GetBinaryState` answers `1` on one firmware and
@@ -348,7 +358,7 @@ pub fn read_entity(
         // the BLE path applies, so a reading means the same thing whichever
         // transport carried it.
         Some(number) => Some(EntityReading::Number(
-            number * entity.value_scale().unwrap_or(1.0),
+            number * fallback_scale * entity.value_scale().unwrap_or(1.0),
         )),
         None => Some(EntityReading::Text(raw.to_string())),
     }

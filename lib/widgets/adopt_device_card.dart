@@ -83,7 +83,7 @@ class _AdoptDeviceCardState extends ConsumerState<AdoptDeviceCard>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Adopt a new Wi-Fi device',
+                      'Set up a new Wi-Fi device',
                       style: text.titleMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                         color: isNearby ? scheme.onSecondaryContainer : null,
@@ -94,7 +94,8 @@ class _AdoptDeviceCardState extends ConsumerState<AdoptDeviceCard>
                       isNearby
                           ? 'A "${nearby.profile.ssidPrefix}…" setup network is '
                                 'in range — tap to set it up'
-                          : 'Set up a reset Wemo or LIFX device on your Wi-Fi',
+                          : 'Wemo and LIFX set up in the app, with step-by-step '
+                                'guides for other devices',
                       style: text.bodySmall?.copyWith(
                         color: isNearby
                             ? scheme.onSecondaryContainer

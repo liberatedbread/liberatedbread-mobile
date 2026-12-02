@@ -46,9 +46,12 @@ void main() {
     await tester.pumpWidget(_wrap(nearby: null, onTap: () {}));
     await tester.pump(); // let the stream deliver
 
-    expect(find.text('Adopt a new Wi-Fi device'), findsOneWidget);
+    expect(find.text('Set up a new Wi-Fi device'), findsOneWidget);
     expect(
-      find.text('Set up a reset Wemo or LIFX device on your Wi-Fi'),
+      find.text(
+        'Wemo and LIFX set up in the app, with step-by-step guides for '
+        'other devices',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('in range'), findsNothing);

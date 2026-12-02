@@ -65,6 +65,20 @@ Future<Widget> _wrap(
   );
 }
 
+const _advancedRow = ValueKey('advanced-services');
+
+/// Open (or close) the "Advanced" row a matched device's raw Bluetooth
+/// services sit under.
+Future<void> _toggleAdvanced(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.byKey(_advancedRow),
+    100,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.tap(find.byKey(_advancedRow));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('empty services renders the empty message', (tester) async {
     await tester.pumpWidget(
@@ -116,6 +130,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('unmatched-device-header')), findsOne);
+    // Raw is all an unmatched device has, so nothing is tucked away.
+    expect(find.byKey(_advancedRow), findsNothing);
     await tester.scrollUntilVisible(find.text('Generic Access'), 100);
     expect(find.byType(Card, skipOffstage: false), findsNWidgets(3));
     expect(
@@ -153,6 +169,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Service'), findsOneWidget);
+    // With no name to give it, the UUID is the one thing known about it.
+    expect(find.text('6e400001-b5a3-f393-e0a9-e50e24dcca9e'), findsOneWidget);
   });
 
   testWidgets('two instances of one service UUID each get their own card', (
@@ -453,6 +471,11 @@ void main() {
     expect(find.text('Control Service'), findsOneWidget);
     expect(find.byType(TypedCharacteristicWidget), findsOneWidget);
     expect(find.text('Power on'), findsWidgets);
+    // No card above draws these commands, so they ARE this device's
+    // controls: on the main surface, not behind "Advanced".
+    expect(find.byKey(_advancedRow), findsNothing);
+    // A named service is its name; the 128-bit UUID under it is gone.
+    expect(find.text(svcUuid), findsNothing);
   });
 
   testWidgets(
@@ -1049,11 +1072,14 @@ void main() {
         expect(find.text('Humidity'), findsOneWidget);
 
         // This is a sensor device with its readings on screen, so the GATT
-        // plumbing folds: the service card is still there, its characteristics
-        // one tap away rather than dominating the first screen.
-        expect(find.text('Air Service'), findsOneWidget);
+        // plumbing is out of the way: under "Advanced", and folded there.
+        expect(find.text('Air Service'), findsNothing);
         expect(find.byType(RawCharacteristicWidget), findsNothing);
         expect(find.byType(TypedCharacteristicWidget), findsNothing);
+
+        await _toggleAdvanced(tester);
+        expect(find.text('Air Service'), findsOneWidget);
+        expect(find.byType(RawCharacteristicWidget), findsNothing);
 
         await tester.tap(find.text('Air Service'));
         await tester.pumpAndSettle();
@@ -1132,9 +1158,8 @@ void main() {
       );
     });
 
-    testWidgets('a non-sensor device keeps its service cards open', (
-      tester,
-    ) async {
+    testWidgets('a non-sensor device\'s raw services open unfolded under '
+        'Advanced', (tester) async {
       await tester.pumpWidget(
         await _wrap(
           const DeviceControlPanel(
@@ -1149,9 +1174,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Same readings, but the device is not a sensor — its controls likely
-      // live in the service cards, so they stay expanded as before.
+      // Same readings, but the device is not a sensor. Nothing in the spec
+      // describes this service's characteristics, so they are raw hex and
+      // sit under "Advanced" — closed until asked for. This used to be four
+      // open hex tiles under a light's readings.
       expect(find.byType(EntitySensorCard), findsNWidgets(3));
+      expect(find.byType(RawCharacteristicWidget), findsNothing);
+
+      // Opened, they are not folded a second time: one characteristic here
+      // is not an on-screen reading, and a second tap would bury it.
+      await _toggleAdvanced(tester);
       expect(find.byType(RawCharacteristicWidget), findsNWidgets(4));
     });
 
@@ -1262,6 +1294,159 @@ void main() {
 
     expect(find.text('Acme Corp'), findsOneWidget);
     expect(find.byIcon(unknownDeviceIcon), findsOneWidget);
+  });
+
+  // iOS test pass, 2026-11-30: a matched light showed UUID-titled cards with
+  // a "Write hex" field open under its controls, and "Power on" / "Power
+  // off" again under the bulb's own switch.
+  group('advanced section', () {
+    testWidgets('commands a control card already sends move under Advanced', (
+      tester,
+    ) async {
+      await _pumpCategorySpec(
+        tester,
+        _categorySpec(category: 'light', entities: [_switchEntity('Power')]),
+      );
+
+      expect(find.byType(SwitchControlCard), findsOneWidget);
+      // The switch sends `lock` and `unlock`; the service's command cards
+      // for the same two are not drawn a second time under it.
+      expect(find.byKey(_advancedRow), findsOneWidget);
+      expect(find.text('Command service'), findsNothing);
+      expect(find.byType(TypedCharacteristicWidget), findsNothing);
+      expect(
+        find.byType(TypedCharacteristicWidget, skipOffstage: false),
+        findsOneWidget,
+      );
+      expect(find.textContaining('1 raw Bluetooth service'), findsOneWidget);
+
+      await _toggleAdvanced(tester);
+      expect(find.text('Command service'), findsOneWidget);
+
+      // And closes again.
+      await _toggleAdvanced(tester);
+      expect(find.text('Command service'), findsNothing);
+    });
+
+    testWidgets('a command no card sends keeps its service on the main '
+        'surface', (tester) async {
+      // Only turn_on is bound, so `unlock` has no card: folding the service
+      // away would hide the one place it can be sent from.
+      final half = _switchEntity('Power');
+      await _pumpCategorySpec(
+        tester,
+        _categorySpec(
+          category: 'light',
+          entities: [
+            EntityDto(
+              options: const [],
+              name: half.name,
+              platform: 'switch',
+              canNotify: false,
+              hasFormat: false,
+              onWhenNonzero: false,
+              actions: [half.actions.first],
+              variants: const [],
+            ),
+          ],
+        ),
+      );
+
+      expect(find.byType(SwitchControlCard), findsOneWidget);
+      expect(find.byKey(_advancedRow), findsNothing);
+      expect(find.text('Command service'), findsOneWidget);
+      expect(find.byType(TypedCharacteristicWidget), findsOneWidget);
+    });
+
+    testWidgets('opening and closing Advanced never tears a subscription '
+        'down', (tester) async {
+      // The cards under the row are hidden, not unbuilt: a characteristic
+      // widget's dispose turns notifications off on the peripheral for
+      // every listener, the cards above included.
+      const notifySvc = '0000aaa0-0000-1000-8000-00805f9b34fb';
+      const notifyChar = '0000aaa1-0000-1000-8000-00805f9b34fb';
+      final notify = StreamController<List<int>>.broadcast();
+      addTearDown(notify.close);
+      final ble = FakeBleService(notifyStream: notify.stream);
+      final spec = _categorySpec(
+        category: 'light',
+        entities: [_switchEntity('Power')],
+      );
+      await tester.pumpWidget(
+        await _wrap(
+          const DeviceControlPanel(
+            deviceId: '01',
+            deviceName: 'ACME_Device',
+            services: [
+              BleDiscoveredService(
+                uuid: _catSvcUuid,
+                characteristics: [
+                  BleDiscoveredCharacteristic(
+                    uuid: _catCharUuid,
+                    canRead: false,
+                    canWrite: true,
+                    canNotify: false,
+                  ),
+                ],
+              ),
+              BleDiscoveredService(
+                uuid: notifySvc,
+                characteristics: [
+                  BleDiscoveredCharacteristic(
+                    uuid: notifyChar,
+                    canRead: false,
+                    canWrite: true,
+                    canNotify: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          ble: ble,
+          codec: FakeSpecCodec(
+            spec: spec,
+            matches: [
+              MatchResult(
+                spec: spec,
+                matchedByNamePrefix: true,
+                matchedServiceUuids: const [_catSvcUuid],
+                confidence: MatchConfidence.strong,
+              ),
+            ],
+          ),
+          specs: const {'category.yaml': 'yaml'},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The raw service the spec says nothing about is under Advanced, with
+      // its hex write field out of reach until asked for.
+      expect(find.textContaining('2 raw Bluetooth services'), findsOneWidget);
+      expect(find.text('Write hex'), findsNothing);
+      expect(ble.subscriptions, hasLength(1));
+
+      await _toggleAdvanced(tester);
+      expect(find.text('Write hex'), findsOneWidget);
+      await _toggleAdvanced(tester);
+      expect(find.text('Write hex'), findsNothing);
+      await _toggleAdvanced(tester);
+
+      expect(ble.subscriptions, hasLength(1));
+      expect(ble.cancelledSubscriptions, isEmpty);
+    });
+
+    testWidgets('the section titles are headings', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpCategorySpec(
+        tester,
+        _categorySpec(category: 'light', entities: [_switchEntity('Power')]),
+      );
+      expect(
+        tester.getSemantics(find.text('Controls')),
+        isSemantics(isHeader: true),
+      );
+      handle.dispose();
+    });
   });
 
   // The panel decides isLock and isPrinter from the matched spec's category
@@ -1497,14 +1682,21 @@ void main() {
       );
       expect(find.text('Bulb'), findsOneWidget);
       // The light's Control Service repeated the card's verbs as generic
-      // command cards. Folded, not removed: still mounted, one tap away.
-      expect(find.text('Control Service'), findsOneWidget);
+      // command cards, and the Battery Service is raw hex. Both are under
+      // "Advanced": not removed, still mounted.
+      expect(find.text('Control Service'), findsNothing);
       expect(find.byType(TypedCharacteristicWidget), findsNothing);
       expect(
         find.byType(TypedCharacteristicWidget, skipOffstage: false),
         findsOneWidget,
       );
-      // A service the light does not bind keeps its card open.
+      expect(find.byType(RawCharacteristicWidget), findsNothing);
+
+      await _toggleAdvanced(tester);
+      // Inside, the service the light card draws is folded; the one it
+      // does not bind is open.
+      expect(find.text('Control Service'), findsOneWidget);
+      expect(find.byType(TypedCharacteristicWidget), findsNothing);
       expect(find.byType(RawCharacteristicWidget), findsOneWidget);
 
       await tester.tap(find.text('Control Service'));
@@ -1540,9 +1732,12 @@ void main() {
       );
 
       expect(find.byType(EntitySensorCard), findsOneWidget);
+      await _toggleAdvanced(tester);
       expect(find.text('Battery Service'), findsOneWidget);
       expect(find.byType(RawCharacteristicWidget), findsNothing);
 
+      await tester.ensureVisible(find.text('Battery Service'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Battery Service'));
       await tester.pumpAndSettle();
       expect(find.byType(RawCharacteristicWidget), findsOneWidget);
@@ -1606,6 +1801,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(sliderValue(), 0);
 
+      // The raw services are what there is to scroll through.
+      await _toggleAdvanced(tester);
       await tester.drag(find.byType(ListView), const Offset(0, -6000));
       await tester.pumpAndSettle();
       expect(find.byType(Slider), findsNothing);

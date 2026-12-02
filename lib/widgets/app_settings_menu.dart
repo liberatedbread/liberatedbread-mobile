@@ -1,0 +1,73 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+//
+// The app's own settings and reference screens, as one labelled menu that
+// every top-level tab puts in its app bar.
+
+import 'package:flutter/material.dart';
+
+import '../screens/about_screen.dart';
+import '../screens/diagnostics_screen.dart';
+import '../screens/ha_settings_screen.dart';
+import '../screens/spec_pack_settings_screen.dart';
+
+/// Where the app-wide screens live.
+enum AppSettingsDestination {
+  homeAssistant(Icons.home_outlined, 'Home Assistant'),
+  specPacks(Icons.extension_outlined, 'Device Spec Packs'),
+  diagnostics(Icons.bug_report_outlined, 'Diagnostics'),
+  about(Icons.info_outline, 'About');
+
+  final IconData icon;
+
+  /// The menu entry, which is also the title of the screen it opens.
+  final String label;
+
+  const AppSettingsDestination(this.icon, this.label);
+
+  Widget _screen() => switch (this) {
+    homeAssistant => const HaSettingsScreen(),
+    specPacks => const SpecPackSettingsScreen(),
+    diagnostics => const DiagnosticsScreen(),
+    // Privacy policy, disclaimer, licences: the Terms gate shows them once
+    // and never again, and App Review wants the privacy policy reachable
+    // from inside the app.
+    about => const AboutScreen(),
+  };
+}
+
+/// The overflow menu for the screens that belong to the app rather than to
+/// any one tab: Home Assistant, device definition packs, diagnostics, About.
+///
+/// These used to hang off the Nearby tab alone — and Home Assistant as a bare
+/// house icon, which reads as "Home" — so someone who only ever used the
+/// Wi-Fi tab had no way to find them. Every tab's app bar carries this now,
+/// and every entry says what it is in words.
+class AppSettingsMenuButton extends StatelessWidget {
+  const AppSettingsMenuButton({super.key});
+
+  /// The button's tooltip and VoiceOver name.
+  static const String tooltip = 'More';
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<AppSettingsDestination>(
+      tooltip: tooltip,
+      onSelected: (item) => Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => item._screen()),
+      ),
+      itemBuilder: (_) => [
+        for (final item in AppSettingsDestination.values)
+          PopupMenuItem(
+            value: item,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(item.icon),
+              title: Text(item.label),
+            ),
+          ),
+      ],
+    );
+  }
+}

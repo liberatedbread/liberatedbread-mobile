@@ -4,9 +4,9 @@ import 'serial_port_service.dart';
 
 /// The serial service on a platform that has none.
 ///
-/// Says so rather than failing: the USB tab still appears everywhere, and on
-/// a platform like this it explains why a cable cannot be used and what can
-/// be used instead.
+/// Says so rather than failing: the shell leaves the USB tab out where
+/// [availability] is unsupported, and the Radio tab uses the reason here to
+/// explain why a cable cannot be used and what can be used instead.
 class UnsupportedSerialPortService implements SerialPortService {
   final String reason;
 

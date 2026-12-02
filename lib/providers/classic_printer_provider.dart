@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/iot_device.dart';
 import '../services/classic_spp_service.dart';
+import '../services/external_accessory_spp_service.dart';
 import '../services/spec_codec.dart';
 import 'device_spec_match_provider.dart';
 import 'saved_device_provider.dart';
@@ -104,3 +105,45 @@ final classicPrinterProfileProvider = Provider.autoDispose
 final classicSppServiceProvider = Provider<ClassicSppService>(
   (ref) => ClassicSppService.system(),
 );
+
+/// Apple-certified accessories the phone is connected to that this build can
+/// drive — the only Bluetooth Classic an iPhone app is given. Empty off iOS.
+///
+/// Not cached: an accessory connects and drops with its power button, and
+/// the list is asked for when a screen that shows it is opened or refreshed.
+final externalAccessoriesProvider =
+    FutureProvider.autoDispose<List<ExternalAccessory>>((ref) async {
+      final service = ref.watch(classicSppServiceProvider);
+      if (service is! ExternalAccessorySppService) return const [];
+      return service.accessories();
+    });
+
+/// The Classic printer spec for an accessory the catalogue's own matching
+/// could not name: its handler read off the model family in its name
+/// (`PT-…` a P-touch, `QL-…` a QL), which is how Brother names every unit.
+///
+/// Only a fallback, and only for an accessory iOS has already said speaks
+/// Brother's protocol string — the catalogue's match, or a spec the user
+/// saved, always comes first.
+ClassicPrinterProfile? classicProfileForAccessoryName(
+  String name,
+  List<CatalogueSpec> specs,
+) {
+  final upper = name.trim().toUpperCase();
+  final handler = upper.startsWith('PT-')
+      ? brotherPtHandler
+      : upper.startsWith('QL-')
+      ? brotherQlHandler
+      : null;
+  if (handler == null) return null;
+  for (final entry in specEntriesByKey(specs).values) {
+    if (entry.protocolHandler == handler && entry.gattServiceUuids.isEmpty) {
+      return ClassicPrinterProfile(
+        specYaml: entry.yaml,
+        specKey: specKeyOf(entry.deviceName, entry.manufacturer),
+        protocolHandler: handler,
+      );
+    }
+  }
+  return null;
+}

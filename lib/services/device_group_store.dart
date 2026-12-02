@@ -124,6 +124,31 @@ class DeviceGroupStore {
     return groups;
   }
 
+  /// Put [newId] where [oldId] was in every group, returning the new list.
+  ///
+  /// The device was re-linked under a new identifier: the member keeps its
+  /// place in each group's order. A group that already holds [newId] (the
+  /// user connected to the device afresh and grouped that row too) just loses
+  /// [oldId], so no group ends up listing one device twice.
+  Future<List<DeviceGroup>> replaceDevice(String oldId, String newId) async {
+    final groups = [
+      for (final group in load())
+        group.deviceIds.contains(oldId)
+            ? group.copyWith(
+                deviceIds: [
+                  for (final id in group.deviceIds)
+                    if (id != oldId)
+                      id
+                    else if (!group.deviceIds.contains(newId))
+                      newId,
+                ],
+              )
+            : group,
+    ];
+    await _write(groups);
+    return groups;
+  }
+
   Future<void> _write(List<DeviceGroup> groups) =>
       savePrefsJsonList(_prefs, _key, groups, (g) => g.toJson());
 }

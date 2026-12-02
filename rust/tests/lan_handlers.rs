@@ -52,6 +52,7 @@ fn answered(token: &str) -> NetworkDeviceDto {
         port: None,
         txt: HashMap::new(),
         mac: None,
+        ssdp_udn: None,
     }
 }
 
@@ -85,12 +86,22 @@ fn the_cube_lamp_surfaces_its_controls_on_its_own_transport() {
 }
 
 #[test]
-fn the_spec_the_handler_is_not_declared_on_stays_dark() {
-    // yeelight-wifi.yaml describes the same protocol and names no handler
-    // (SPECS_TO_FIX.md S-29), so nothing here may guess that it applies.
-    let surface = network_entities_for_device(spec_yaml("yeelight-wifi.yaml"), vec![]).unwrap();
-    assert!(surface.entities.is_empty());
-    assert!(!surface.hidden_names.is_empty());
+fn the_plain_bulb_spec_surfaces_its_controls_too() {
+    // yeelight-wifi.yaml names the handler and binds its state since upstream
+    // #127 (it named neither before, and every bulb was identify-only).
+    let light = only_light("yeelight-wifi.yaml");
+    assert_eq!(light.state_command, "get_state");
+    assert_eq!(light.transport.as_deref(), Some("yeelight_lan"));
+    for role in [
+        "turn_on",
+        "turn_off",
+        "set_brightness",
+        "set_color",
+        "set_color_temperature",
+    ] {
+        assert!(roles(&light).contains(&role), "{role}: {:?}", roles(&light));
+    }
+    assert!(light.actions.iter().all(|a| a.transport == "yeelight_lan"));
 }
 
 /// The whole round trip the screen's poll runs, against the reply SPECS_TO_FIX

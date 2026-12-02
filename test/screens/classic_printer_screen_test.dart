@@ -31,7 +31,7 @@ const _ready = BrotherQlStatusDto(
 );
 
 class _Codec extends FakeSpecCodec {
-  _Codec()
+  _Codec({bool matches = true})
     : super(
         specByYaml: {
           'ql': DeviceSpecDto(
@@ -58,19 +58,21 @@ class _Codec extends FakeSpecCodec {
             protocolHandler: 'brother_ql_raster',
           ),
         },
-        scanMatches: (_) => [
-          ScanMatch(
-            specIndex: 0,
-            deviceName: 'Brother QL-1110NWB Label Printer',
-            manufacturer: 'Brother Industries',
-            confidence: MatchConfidence.strong,
-            matchedByNamePrefix: true,
-            matchedServiceUuids: const [],
-            matchedCompanyIds: Uint16List(0),
-            matchedMacPrefix: null,
-            matchedServiceTypes: const [],
-          ),
-        ],
+        scanMatches: (_) => !matches
+            ? const []
+            : [
+                ScanMatch(
+                  specIndex: 0,
+                  deviceName: 'Brother QL-1110NWB Label Printer',
+                  manufacturer: 'Brother Industries',
+                  confidence: MatchConfidence.strong,
+                  matchedByNamePrefix: true,
+                  matchedServiceUuids: const [],
+                  matchedCompanyIds: Uint16List(0),
+                  matchedMacPrefix: null,
+                  matchedServiceTypes: const [],
+                ),
+              ],
       );
 
   @override
@@ -112,6 +114,87 @@ class _Spp implements ClassicSppService {
 }
 
 void main() {
+  for (final named in [true, false]) {
+    testWidgets(
+      'an Apple-certified accessory opens as the Classic printer it '
+      'is, never over GATT (${named ? 'named by the catalogue' : 'by its model family'})',
+      (tester) async {
+        // What the iPhone path hands the screen: an `ea:` id, no scan behind
+        // it, and a catalogue nobody has warmed. With `named` false the
+        // catalogue's matcher places nothing, and the QL- in the name does.
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final ble = FakeBleService();
+        final spp = _Spp();
+        final device = IoTDevice(
+          id: 'ea:SERIAL1',
+          name: 'QL-1110NWB0000',
+          rssi: 0,
+          isConnectable: true,
+          discoveredAt: DateTime(2026),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              bleServiceProvider.overrideWithValue(ble),
+              classicSppServiceProvider.overrideWithValue(spp),
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              specCodecProvider.overrideWithValue(_Codec(matches: named)),
+              deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+            ],
+            child: MaterialApp(home: DeviceScreen(device: device)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Bluetooth Classic printer'), findsOneWidget);
+        expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
+
+        await tester.tap(find.text('Pair & verify'));
+        await tester.pumpAndSettle();
+        expect(spp.pairCalls, 1);
+        expect(spp.requestCalls, 1);
+      },
+    );
+  }
+
+  testWidgets('an accessory that is no printer this app knows says so, and '
+      'Retry does not try GATT', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final ble = FakeBleService();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(ble),
+          classicSppServiceProvider.overrideWithValue(_Spp()),
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          specCodecProvider.overrideWithValue(_Codec(matches: false)),
+          deviceSpecsProvider.overrideWith((ref) => {'ql.yaml': 'ql'}),
+        ],
+        child: MaterialApp(
+          home: DeviceScreen(
+            device: IoTDevice(
+              id: 'ea:SERIAL2',
+              name: 'Some Dongle',
+              rssi: 0,
+              isConnectable: true,
+              discoveredAt: DateTime(2026),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('not a printer this app knows how to drive'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
+  });
+
   testWidgets('a known Classic QL skips GATT and verifies over SPP', (
     tester,
   ) async {

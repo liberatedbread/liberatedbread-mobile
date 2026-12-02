@@ -104,7 +104,11 @@ UdpProbeDto _probe({
   required String address,
   required int port,
   int? listenPort,
-  List<UdpIdentityFieldDto> stableKeys = const [],
+  // A probe whose reply names no stable key is never sent, so every fixture
+  // carries one unless a test asks otherwise.
+  List<UdpIdentityFieldDto> stableKeys = const [
+    UdpIdentityFieldDto(dialect: 'json', path: 'mac', name: 'mac'),
+  ],
   List<String> lanProtocols = const [],
 }) => UdpProbeDto(
   specKey: specKey,

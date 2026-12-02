@@ -140,7 +140,7 @@ fn every_command_with_an_example_renders_it_byte_for_byte() {
         let Some(published) = command.example_body.as_deref() else {
             continue;
         };
-        let request = http::render_command(name, command, &paired)
+        let request = http::render_command(&spec, name, command, &paired)
             .unwrap_or_else(|e| panic!("{name} renders: {e}"));
         // The spec publishes the exact bytes; the renderer must reproduce
         // them. This is the assertion that fails when a spec edit breaks the
@@ -164,6 +164,7 @@ fn light_writes_address_the_credentialed_child_path() {
         .expect("the light resolves a brightness slider");
 
     let request = http::render_command(
+        &spec,
         action.command_name,
         action.command,
         &values(&[("username", "testuser"), ("id", "2"), ("bri", "128")]),

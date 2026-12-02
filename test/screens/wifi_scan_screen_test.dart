@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liberated_bread_mobile/widgets/adopt_device_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -221,10 +222,20 @@ void main() {
 
     // Every row a strong match, so the header does not hedge.
     expect(find.text('Supported'), findsOneWidget);
-    expect(find.text('Other devices'), findsOneWidget);
     expect(find.text('Hue Bridge'), findsOneWidget);
+    // The list is lazy and the cards above it are as tall as their wording:
+    // bring the second section into the built range rather than assuming
+    // the first screen holds it.
+    await tester.scrollUntilVisible(
+      find.text('Other devices'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Other devices'), findsOneWidget);
 
-    final promoted = tester.getTopLeft(find.text('Philips Hue')).dy;
+    final promoted = tester
+        .getTopLeft(find.text('Philips Hue', skipOffstage: false))
+        .dy;
     final otherHeader = tester.getTopLeft(find.text('Other devices')).dy;
     expect(promoted, lessThan(otherHeader));
   });
@@ -461,6 +472,64 @@ void main() {
       // foundation debug override leaks out of a test.
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets('coming back to the app after the Local Network hint scans '
+      'again, once', (tester) async {
+    final service = _FakeNetworkScanService(
+      error: const LocalNetworkDeniedException(),
+    );
+    await tester.pumpWidget(_wrap(service));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing answered'), findsOneWidget);
+    final before = service.extraTargetsPerScan.length;
+
+    // Out to Settings and back.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(service.extraTargetsPerScan.length, before);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(service.extraTargetsPerScan.length, before + 1);
+    expect(find.text('Nothing answered'), findsOneWidget);
+  });
+
+  testWidgets('coming back to the app does not rescan a list that has '
+      'results, or one never scanned', (tester) async {
+    final service = _FakeNetworkScanService();
+    await tester.pumpWidget(_wrap(service));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(service.extraTargetsPerScan, isEmpty);
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(service.extraTargetsPerScan, hasLength(1));
+  });
+
+  testWidgets('there is one way into device setup, not two', (tester) async {
+    await tester.pumpWidget(_wrap(_FakeNetworkScanService()));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdoptDeviceCard), findsOneWidget);
+    expect(find.byIcon(Icons.add_circle_outline), findsNothing);
+    // The app bar's one action is the settings menu every tab carries; no
+    // second route into setup sits beside it.
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('More'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Set up a device'), findsNothing);
   });
 
   testWidgets('an empty scan offers a retry, not a dead end', (tester) async {
@@ -704,6 +773,62 @@ void main() {
     expect(find.byIcon(Icons.router_outlined), findsNothing);
   });
 
+  testWidgets('a generic UPnP responder is a plain row saying what it is', (
+    tester,
+  ) async {
+    // What every router and every television answers. No spec may claim
+    // either on those targets alone, so the row says the one true thing
+    // they told us — and whose hardware it is, from the address block the
+    // UPnP UUID ends in.
+    NetworkDevice upnp(String host, List<String> targets, {String? udn}) =>
+        NetworkDevice(
+          host: host,
+          name: '',
+          ssdpTargets: targets,
+          ssdpUdn: udn,
+          sources: const {NetworkDiscoverySource.ssdp},
+          discoveredAt: DateTime(2026),
+        );
+    final service = _FakeNetworkScanService(
+      devices: [
+        upnp('192.168.1.1', const [
+          'uuid:2f402f80-da50-11e1-9b23-001788102201',
+          'upnp:rootdevice',
+          'urn:schemas-upnp-org:device:InternetGatewayDevice:1',
+        ], udn: 'uuid:2f402f80-da50-11e1-9b23-001788102201'),
+        upnp('192.168.1.60', const [
+          'upnp:rootdevice',
+          'urn:schemas-upnp-org:device:MediaRenderer:1',
+          'urn:dial-multiscreen-org:service:dial:1',
+        ]),
+      ],
+    );
+    final asked = <NetworkDeviceDto>[];
+    await tester.pumpWidget(
+      _wrap(
+        service,
+        matchFor: (dto) {
+          asked.add(dto);
+          return const [];
+        },
+      ),
+    );
+
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Philips Lighting · Router'), findsOneWidget);
+    expect(find.text('TV or streaming device'), findsOneWidget);
+    expect(find.byIcon(Icons.router_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.tv_outlined), findsOneWidget);
+    // Never the raw UUID, and never a product name.
+    expect(find.textContaining('uuid:'), findsNothing);
+    // The matcher is handed the UUID as what it is, not as a MAC.
+    final router = asked.firstWhere((d) => d.ssdpUdn != null);
+    expect(router.ssdpUdn, 'uuid:2f402f80-da50-11e1-9b23-001788102201');
+    expect(router.mac, isNull);
+  });
+
   testWidgets('an unmatched host keeps the router glyph, not the BLE one', (
     tester,
   ) async {
@@ -787,6 +912,10 @@ void main() {
       expect(find.byKey(const Key('localthings-suggestion')), findsOneWidget);
       expect(find.text('Take your Samsung appliances local'), findsOneWidget);
 
+      // Scrolled to first: a tap at a button below the fold lands on
+      // nothing, and how far down it sits is the cards above it.
+      await tester.ensureVisible(find.text('Get LocalThings'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Get LocalThings'));
       await tester.pumpAndSettle();
       expect(opened.single.host, 'my.home-assistant.io');
@@ -794,6 +923,8 @@ void main() {
 
       // Nobody could say whether it is installed, so the add flow is offered
       // too — at the instance the scan found, not via the hosted redirect.
+      await tester.ensureVisible(find.text('Already installed? Add one'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Already installed? Add one'));
       await tester.pumpAndSettle();
       expect(
