@@ -954,11 +954,15 @@ entities:
     name: "WLED"
     features: ["brightness", "rgb", "effect", "transition"]
     state_topic: "/json/state"
+    # Paths are from the root of what `state_topic` returns. GET /json/state
+    # is the state object alone (`on`, `bri`, `seg`, ... at the root), not the
+    # GET /json envelope that nests it under `state`, so no path here starts
+    # `state.`. `is_on` is a JSON boolean and needs no on_value.
     state_mapping:
-      "on": "state.on"
-      brightness: "state.bri"
-      rgb: "state.seg[0].col[0]"
-      effect: "state.seg[0].fx"
+      is_on: "on"
+      brightness: "bri"
+      rgb: "seg[0].col[0]"
+      effect: "seg[0].fx"
     commands:
       turn_on: "turn_on"
       turn_off: "turn_off"
@@ -971,13 +975,14 @@ entities:
     device_class: "running"
     state_topic: "/json/state"
     state_mapping:
-      state: "state.live"
+      value: "live"
   - platform: "sensor"
     name: "Uptime"
     unit: "s"
     state_topic: "/json/info"
+    # GET /json/info answers the info object alone: `uptime` is at its root.
     state_mapping:
-      state: "info.uptime"
+      value: "uptime"
 
 helpful_urls:
   - title: "Home Assistant WLED integration"

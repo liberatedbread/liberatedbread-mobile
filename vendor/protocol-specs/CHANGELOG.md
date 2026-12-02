@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Consumer-reported spec gaps (liberatedbread-mobile SPECS_TO_FIX, December
+  2026).** WLED's entities map state from the root of the reply they poll
+  (`is_on: "on"`, `brightness: "bri"`, `value: "live"` / `"uptime"`) instead of
+  the `GET /json` envelope, and the schema's `state_mapping` text says which
+  root a path is measured from. Credential parameters on Easee Charge Max,
+  Meross Wi-Fi appliances, Somfy TaHoma Developer Mode and Sonoff eWeLink LAN
+  say where a person finds the value; Meross `owner_config_key` names its
+  typed-in key `replacement_account_key` so it no longer collides with the
+  stored `account_key` credential. The legacy Mi-Light bridge declares the
+  `lan_protocols` token its probe answers are matched by; SenseME states its
+  `listen_port`. AUTOBABA's resource chunk count is little-endian as measured
+  on hardware. FOREO Peach 2's client read-back instruction moved out of the
+  user-facing `advanced_reason`. Shining Glasses no longer claims Magic
+  Display's key; the Shining Mask and Glasses docs agree with their YAML on
+  colour order and the ANIM/IMAG spellings.
 - **Independent review: VanMoof unlock and Withings attribution.** VanMoof
   unlock now follows VanMoofKit's explicit `awaitingUnlock` command `0x02`,
   with bounded polling that accepts transitional 2 but requires eventual 0;

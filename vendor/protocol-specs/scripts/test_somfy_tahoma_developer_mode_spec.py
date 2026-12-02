@@ -264,6 +264,9 @@ def test_identify_only_tls_bearer_and_documentary_command_contract():
         else:
             assert command["headers"] == {"Authorization": "Bearer {owner_token}"}, name
             parameter = command["parameters"]["owner_token"]
+            # A credential a person types in says where they find it.
+            description = parameter.pop("description")
+            assert "Developer Mode" in description, name
             assert parameter == {
                 "type": "string",
                 "required": True,

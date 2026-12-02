@@ -341,9 +341,9 @@ commands:
     body: '{}'
     body_transform: "stock_envelope and stock_crypto when TXT encrypt is true; data remains a string in plaintext stock mode."
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
-      devicekey: { type: "string", required: true, source: "credential:devicekey" }
-      self_apikey: { type: "string", required: true, source: "credential:self_apikey" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
+      devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
+      self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
     returns:
       - {name: "error", type: "integer"}
       - {name: "seq", type: "integer"}
@@ -357,9 +357,9 @@ commands:
     body: '{"switch":"on"}'
     body_transform: "stock_envelope and stock_crypto; never use the DIY object envelope."
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
-      devicekey: { type: "string", required: true, source: "credential:devicekey" }
-      self_apikey: { type: "string", required: true, source: "credential:self_apikey" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
+      devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
+      self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
     advanced: true
     advanced_reason: "Attended mains relay write: confirms the intended stock device and load before energizing it, then reconcile actual state/TXT."
     verification: "reported"
@@ -371,9 +371,9 @@ commands:
     body: '{"switch":"off"}'
     body_transform: "stock_envelope and stock_crypto; never use the DIY object envelope."
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
-      devicekey: { type: "string", required: true, source: "credential:devicekey" }
-      self_apikey: { type: "string", required: true, source: "credential:self_apikey" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
+      devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
+      self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
     advanced: true
     advanced_reason: "Attended mains relay write: removing power can interrupt the attached appliance; confirm identity and read back state."
     verification: "reported"
@@ -385,9 +385,9 @@ commands:
     body: '{"switches":[{"switch":"{state}","outlet":{outlet}}]}'
     body_transform: "stock_envelope and stock_crypto; outlet is an integer, not a string."
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
-      devicekey: { type: "string", required: true, source: "credential:devicekey" }
-      self_apikey: { type: "string", required: true, source: "credential:self_apikey" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
+      devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
+      self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
       state: { type: "string", required: true, values: { "on": "energize", "off": "de-energize" } }
       outlet: { type: "integer", required: true, min: 0, max: 31, description: "Zero-based channel index from the device template." }
     advanced: true
@@ -401,9 +401,9 @@ commands:
     body: '{"startup":"{startup}"}'
     body_transform: "stock_envelope and stock_crypto."
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
-      devicekey: { type: "string", required: true, source: "credential:devicekey" }
-      self_apikey: { type: "string", required: true, source: "credential:self_apikey" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
+      devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
+      self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
       startup: { type: "string", required: true, values: { "on": "on after power recovery", "off": "off after power recovery", "stay": "restore prior state" } }
     advanced: true
     advanced_reason: "Changes what the mains load does after a later power cut; on/stay can energize it without anyone present."
@@ -416,9 +416,9 @@ commands:
     body: '{"pulse":"{pulse}","pulseWidth":{pulse_width}}'
     body_transform: "stock_envelope and stock_crypto; stock per-UIID limits may be narrower than DIY."
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
-      devicekey: { type: "string", required: true, source: "credential:devicekey" }
-      self_apikey: { type: "string", required: true, source: "credential:self_apikey" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
+      devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
+      self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
       pulse: { type: "string", required: true, values: { "on": "enable inching", "off": "disable inching" } }
       pulse_width: { type: "integer", required: true, min: 500, max: 36000000, unit: "ms", description: "DIY-documented range, multiples of 500; verify stock UIID limits." }
     advanced: true
@@ -431,7 +431,7 @@ commands:
     path: "/zeroconf/switch"
     body: '{"deviceid":"{deviceid}","data":{"switch":"on"}}'
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
     advanced: true
     advanced_reason: "Attended mains relay write on a verified type=diy_plug device; do not route stock devices to this command."
     verification: "reported"
@@ -442,7 +442,7 @@ commands:
     path: "/zeroconf/switch"
     body: '{"deviceid":"{deviceid}","data":{"switch":"off"}}'
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
     advanced: true
     advanced_reason: "Attended mains relay write on a verified type=diy_plug device; confirm the attached load before removing power."
     verification: "reported"
@@ -453,7 +453,7 @@ commands:
     path: "/zeroconf/ota_unlock"
     body: '{"deviceid":"{deviceid}","data":{}}'
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
     advanced: true
     advanced_reason: "Starts the firmware-update workflow and may contact a vendor unlock service. Do not continue unless the exact image/model/recovery plan is verified."
     verification: "reported"
@@ -464,7 +464,7 @@ commands:
     path: "/zeroconf/ota_flash"
     body: '{"deviceid":"{deviceid}","data":{"downloadUrl":"{download_url}","sha256sum":"{sha256}"}}'
     parameters:
-      deviceid: { type: "string", required: true, source: "credential:deviceid" }
+      deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
       download_url: { type: "string", required: true, description: "HTTP URL whose server supports Range." }
       sha256: { type: "string", required: true, description: "Lowercase SHA-256 of the exact intended image." }
     advanced: true

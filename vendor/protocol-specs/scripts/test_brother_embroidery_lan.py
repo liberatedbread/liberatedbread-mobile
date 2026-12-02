@@ -522,14 +522,15 @@ def test_family_is_not_an_ev1_model_id_matcher_and_pp1_stays_separate(spec):
     assert "PP1E" not in names
     assert "CX1" not in names
     assert all("identification" not in entry for entry in variants)
-    match = spec["device"]["discovery"]["methods"][0]["udp_broadcast"]["response_match"]
-    assert match == [
-        {
-            "source": "binary:hr_device_descr",
-            "match": "exact",
-            "value": "brother sewing",
-        }
-    ]
+    # The reply is BER-encoded SNMP, which no generic `<dialect>:<key>` source
+    # can address, so the discovery block declares no generic mapping; the
+    # exact-description rule lives in the notes and in snmp_discovery.
+    method = spec["device"]["discovery"]["methods"][0]
+    probe = method["udp_broadcast"]
+    assert "response_match" not in probe
+    assert "identity_mapping" not in probe
+    assert "probe_hex" not in probe
+    assert "brother sewing" in method["notes"]
     targets = spec["protocol_details"]["snmp_discovery"]["ordered_targets"]
     assert targets[0]["target"].startswith("Each active IPv4 interface")
     assert targets[1]["target"] == "255.255.255.255"
