@@ -27,42 +27,12 @@ below.
 
 ## Found 2026-12-01, adding plain UDP-JSON and TCP-line senders
 
-- wiz-wifi-light declares `get_state` (getPilot) and `set_rgb` and binds
-  neither, so the light opens on "state unknown" with no colour. **Fix
-  pushed upstream** as PR #128 (`state_command`, `is_on: result.state`,
-  `brightness: result.dimming`, `set_color` role); delete once merged and
-  the subtree is refreshed.
 - led-shop-sp108e and magic-home write command bodies as spaced hex
   ("38 00 00 00 aa 83") and the schema never says a spaced-hex `body` is
   bytes, so the app refuses them rather than send the text. SP108E also
   binds on and off to one toggle command.
 - haiku-senseme: every command needs a `target` learned from an earlier
   reply. Give it `default: "ALL"`, or define a `source: state:` parameter.
-
-## Found 2026-11-30, installing the default spec pack on an iPhone
-
-Not in the vendored subtree yet (it is newer than c98b21bb): the file comes
-from upstream `main` through the default pack, and the app skips it.
-
-- blackmagic-cinema-cameras `set_legacy_gain.parameters.gain` is `type:
-  "int8"` with `allowed: [1, 2, 4, 8, 16, 32, 64, 128]`. 128 does not fit an
-  int8 (-128..=127), so the parser rejects the whole spec ("lists allowed
-  value 128, outside its effective bounds") and every install of the default
-  pack is one device family short. The manual's 128x is the byte 0x80:
-  declare the parameter `uint8`, or drop the 128 choice. Upstream's own
-  validation should catch an `allowed`/`default` outside the type's range,
-  as the app's does. **Fix pushed upstream** as branch
-  `blackmagic-legacy-gain-uint8` (uint8, plus that check in
-  `validate_specs.py`); delete this entry once it merges.
-- yeelight-wifi names no `protocol_handler`, binds no `state_command` and
-  leaves its declared `set_rgb` / `set_color_temp` commands off the entity
-  (S-29, item 2, below). The app speaks the framing
-  (`rust/src/protocol/yeelight.rs`, handler `yeelight_lan`) but cannot tell
-  from the file that it applies, so every Yeelight bulb, strip and ceiling
-  light is identify-only. **Fix pushed upstream** as branch
-  `yeelight-wifi-handler-and-state` (handler, `state_command: get_state`
-  with the cube lamp's mapping, `set_color` / `set_color_temperature`
-  roles); delete this entry once it merges and the subtree is refreshed.
 
 ## Found 2026-11-14, wiring the FOREO Peach 2 Pro-mode switch
 
@@ -1374,8 +1344,8 @@ file that it applies.
    so these read as written. Or, if names are preferred, let the schema state
    that a command's `result` array lines up with its `returns`, and that a
    mapping path may name a `returns` entry.
-2. yeelight-wifi: bind `state_command: "get_state"` and the same mapping, and
-   declare `protocol_handler: "yeelight_lan"` as the cube lamp does.
+2. Delivered: yeelight-wifi binds `get_state` and names `yeelight_lan`
+   (upstream #127).
 3. Minor, while there: the catalogue spells the white-point role two ways,
    Elgato's `color_temperature` and Yeelight's `color_temp`. The app reads
    both; the schema's role list names neither.
@@ -1416,15 +1386,6 @@ port is unauthenticated "once LAN control is on"; `setup.notes` and the cloud
 drivers connecting directly. yeelight-wifi says flatly that the port does not
 answer until it is on. The app takes the cautious reading and names the toggle
 when a connection fails. Settle it upstream once a cube has been asked.
-
-### yeelight-wifi names no handler, so plain bulbs stay dark (S-29 fix 2)
-
-Still open, and it now has a visible consequence: the handler works, and the one
-thing keeping a bulb's own spec from using it is that field. A bulb that answers
-`wifi_bulb` is meanwhile offered the cube spec first, on catalogue order, because
-the `yeelight-ssdp` token cannot tell them apart and nothing executes the cube's
-`response_match` on the `support` header. The app reads that header only to
-decide whether to draw per-row colour.
 
 ### limitlessled-milight-bridge: the hue byte's range is stated two ways
 

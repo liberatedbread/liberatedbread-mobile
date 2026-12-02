@@ -1834,7 +1834,14 @@ class RealNetworkScanService implements NetworkScanService {
     if (loaded == null) return TransportOutcome.skipped;
     final probes = loaded
         .where(
-          (p) => p.probe.isNotEmpty && !_probesWithTheirOwnTransport(p.specKey),
+          (p) =>
+              p.probe.isNotEmpty &&
+              // A probe whose reply names no stable key can identify nothing
+              // (tplink-tapo-klap says its framed reply needs a codec of its
+              // own), and a reply that identifies nothing is dropped below:
+              // sending it would be a broadcast for no possible result.
+              p.stableKeys.isNotEmpty &&
+              !_probesWithTheirOwnTransport(p.specKey),
         )
         .toList();
     if (probes.isEmpty) return TransportOutcome.skipped;

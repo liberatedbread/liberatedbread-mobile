@@ -336,7 +336,13 @@ fn vendored_specs_resolve_expected_control_actions() {
         .expect("elk-bledom declares an LED Strip light");
     assert_eq!(
         roles(strip),
-        vec!["turn_on", "turn_off", "set_brightness", "set_color"]
+        vec![
+            "turn_on",
+            "turn_off",
+            "set_brightness",
+            "set_color",
+            "set_effect"
+        ]
     );
     let brightness = strip
         .actions
@@ -1802,10 +1808,10 @@ fn vendored_idotmatrix_spec_is_encodable_with_its_declared_bounds() {
 
     // And the real spec encodes: frame 0 = enter_diy_mode + the framed
     // upload, every write on the 0xFA02 Write Data characteristic, inside
-    // the 0xFA02 service.
+    // the 0x00FA service the spec now places it under.
     let plan = encode_image_frame(yaml, 16, 16, vec![0x20; 16 * 16 * 3], 0, 509)
         .expect("the vendored idotmatrix spec must encode a framed image");
-    assert_eq!(plan.service_uuid, "0000fa02-0000-1000-8000-00805f9b34fb");
+    assert_eq!(plan.service_uuid, "000000fa-0000-1000-8000-00805f9b34fb");
     assert!(plan.writes.len() >= 2, "opener + at least one framed slice");
     assert!(plan
         .writes
@@ -3504,14 +3510,14 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
         }
     }
 
-    // The four the gate was written for, named so a regression reads as "the
+    // The three the gate was written for (yeelight-wifi.yaml was the fourth,
+    // until upstream #127 named its `yeelight_lan` handler), named so a regression reads as "the
     // Yeelight is mis-sending again" rather than as an abstract invariant.
     // Zero sendable actions each: every command they declare is tcp-json, and
     // none of them says how it is framed. An entity that still names a
     // `state_command` survives as a reading, which is the existing rule for a
     // stateful entity that resolves no action and is not this test's business.
     for file in [
-        "yeelight-wifi.yaml",
         "tuya-wifi-gas-sensor.yaml",
         "roborock-local.yaml",
         "smarter-ikettle.yaml",
@@ -4092,7 +4098,8 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
         network_entities_for_device(yaml, Vec::new()).expect("surface resolves")
     };
 
-    for file in ["tuya-wifi-gas-sensor.yaml", "yeelight-wifi.yaml"] {
+    // yeelight-wifi.yaml was here until upstream #127 named its handler.
+    for file in ["tuya-wifi-gas-sensor.yaml"] {
         let resolved = surface(file);
         assert!(
             resolved.entities.is_empty(),
@@ -4643,7 +4650,10 @@ fn every_declared_udp_probe_parses() {
                     // port is only a hypothesis, so this is a research backlog,
                     // not a probe that can be synthesized from the YAML.
                     const PAYLOAD_ONLY_IN_PROSE: &[&str] = &["aqara-hub.yaml", "led-space.yaml"];
-                    const PAYLOAD_UNDOCUMENTED: &[&str] = &["furbo-dog-camera.yaml"];
+                    // The Brother embroidery machines answer an SNMP query the
+                    // spec names without giving its bytes.
+                    const PAYLOAD_UNDOCUMENTED: &[&str] =
+                        &["furbo-dog-camera.yaml", "brother-embroidery-lan.yaml"];
                     assert!(
                         speaks_first
                             || PAYLOAD_ONLY_IN_PROSE.contains(&path.as_str())
@@ -4849,6 +4859,10 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     let mut would_send: Vec<String> = probes
         .iter()
         .filter(|p| !p.probe.is_empty())
+        // A reply that names no stable key identifies nothing, so the scan
+        // does not send for it: tplink-tapo-klap declares its packet as a test
+        // vector and says its framed reply needs a codec of its own.
+        .filter(|p| !p.stable_keys.is_empty())
         .filter(|p| {
             !matches!(
                 p.spec_key.as_str(),
@@ -4873,6 +4887,7 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
             "led-space.yaml:9090",
             "limitlessled-milight-bridge.yaml:48899",
             "limitlessled-milight-bridge.yaml:48899",
+            "meross-wifi-appliances.yaml:9988",
             "sengled-wifi-bulb.yaml:9080",
         ]
     );

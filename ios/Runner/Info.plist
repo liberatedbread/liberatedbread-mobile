@@ -83,13 +83,17 @@
 		<string>_elg._tcp</string>
 		<string>_enphase-envoy._tcp</string>
 		<string>_esphomelib._tcp</string>
+		<string>_ewelink._tcp</string>
 		<string>_googlecast._tcp</string>
 		<string>_hap._tcp</string>
 		<string>_home-assistant._tcp</string>
+		<string>_homewizard._tcp</string>
 		<string>_http._tcp</string>
 		<string>_hue._tcp</string>
+		<string>_hwenergy._tcp</string>
 		<string>_ipp._tcp</string>
 		<string>_ipps._tcp</string>
+		<string>_kizboxdev._tcp</string>
 		<string>_leap._tcp</string>
 		<string>_lutron._tcp</string>
 		<string>_matter._tcp</string>
@@ -103,6 +107,7 @@
 		<string>_printer._tcp</string>
 		<string>_rabbitair._udp</string>
 		<string>_raop._tcp</string>
+		<string>_remootio._tcp</string>
 		<string>_services._dns-sd._udp</string>
 		<string>_slimprotocol._tcp</string>
 		<string>_smartthings-hedge._tcp</string>
