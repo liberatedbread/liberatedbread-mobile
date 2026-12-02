@@ -238,6 +238,11 @@ device:
       client. Onboarding itself (Xiaomi SmartConfig) is setup method
       'smartconfig'. Segment the network if that open port matters.
 
+# Whose framing this spec's `tcp-json` is: CRLF-terminated plaintext JSON on
+# port 55443, the same handler yeelight-cube-lamp.yaml names. Without it a
+# consumer cannot tell these commands from TP-Link's enciphered `tcp-json`.
+protocol_handler: "yeelight_lan"
+
 # The Yeelight LAN protocol. Bespoke material lives under `protocol_details`,
 # the schema's namespace for single-spec protocol blocks (the schema's top
 # level is closed).
@@ -311,10 +316,26 @@ entities:
   - platform: "light"
     name: "Yeelight"
     features: ["brightness", "rgb", "color_temp"]
+    # The reply to get_prop is positional: {"id":1,"result":["on","100",...]}
+    # lines up with the request's own params and names nothing. The paths
+    # below name the property as it was requested, as yeelight-cube-lamp.yaml
+    # does; a consumer zips the result onto the request's order. Every element
+    # is a JSON string, "" meaning unavailable rather than zero.
+    state_command: "get_state"
+    state_mapping:
+      is_on: "power"
+      on_value: "on"
+      brightness: "bright"
+      color_rgb: "rgb"
+      color_temp: "ct"
     commands:
       turn_on: "turn_on"
       turn_off: "turn_off"
       set_brightness: "set_brightness"
+      # Canonical role spellings, as on the cube lamp: the commands keep their
+      # own names. set_color takes one packed 0xRRGGBB integer.
+      set_color: "set_rgb"
+      set_color_temperature: "set_color_temp"
 
 helpful_urls:
   - title: "Yeelight WiFi Light Inter-Operation Specification (vendor PDF)"

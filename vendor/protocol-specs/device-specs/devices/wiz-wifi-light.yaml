@@ -239,10 +239,21 @@ entities:
   - platform: "light"
     name: "WiZ Light"
     features: ["brightness", "rgb"]
+    # getPilot answers {"method":"getPilot","env":"pro","result":{"mac":...,
+    # "rssi":...,"state":true,"sceneId":0,"dimming":100,...}}: `state` is a
+    # JSON boolean and `dimming` the same 10-100 percent set_brightness takes.
+    state_command: "get_state"
+    state_mapping:
+      is_on: "result.state"
+      on_value: true
+      brightness: "result.dimming"
     commands:
       turn_on: "turn_on"
       turn_off: "turn_off"
       set_brightness: "set_brightness"
+      # Canonical role spelling; the command keeps its own name. It takes
+      # three 0-255 channels (red, green, blue).
+      set_color: "set_rgb"
 
 helpful_urls:
   - title: "sbidy/pywizlight"

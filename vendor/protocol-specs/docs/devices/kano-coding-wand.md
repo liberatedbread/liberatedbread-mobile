@@ -108,7 +108,7 @@ spec.
 
 ## References
 
-- [Kano Harry Potter Coding Kit build book (PDF, vendor CMS)](https://kanome-cms-media-production.kano.me/media/components/0d36bf7b-2968-4af6-8e04-dc5267ffd8f6.pdf)
+- [Kano Harry Potter Coding Kit build book (PDF, archived vendor guide)](https://web.archive.org/web/20201001083109/https://static.kano.me/assets/images/product-page/coding-wand/download-block/hpcw-book-EN.pdf?_ga=2.12195188.1377117649.1536009159-622327754.1534089831)
 - [@kano/devices-sdk on npm (Kano Computing, MIT)](https://www.npmjs.com/package/@kano/devices-sdk)
 - [GammaGames/kano_wand](https://github.com/GammaGames/kano_wand)
 - [Kano Wand Hack (Hackaday.io)](https://hackaday.io/project/161832-kano-wand-hack)
