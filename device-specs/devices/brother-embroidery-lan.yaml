@@ -72,21 +72,21 @@ device:
       - type: "udp_broadcast"
         udp_broadcast:
           port: 161
-          broadcast_address: "directed subnet broadcast"
           passive_ok: false
           response_format: "binary"
-          identity_mapping:
-            stable_keys:
-              - source: "binary:machine_id"
-              - source: "binary:mac"
-            display:
-              source: "binary:name"
-          response_match:
-            - source: "binary:hr_device_descr"
-              match: "exact"
-              value: "brother sewing"
         verification: "reported"
+        # No generic identity_mapping / response_match and no probe_hex: the
+        # reply is a BER-encoded SNMPv1 GetResponse, which no `<dialect>:<key>`
+        # source can address, and the request carries a fresh request ID per
+        # datagram, so no fixed hex stands for it. A dedicated SNMP reader is
+        # required; protocol_details.snmp_discovery states the request, the
+        # ordered targets (directed subnet broadcast first, then
+        # 255.255.255.255) and the required response.
         notes: >
+          A generic udp_broadcast reader cannot run this probe: it needs an
+          SNMPv1 codec. The identity it yields is the machine-id (from /info)
+          and the MAC and name (from SNMP); the one admission rule is the
+          exact host-resources description below.
           Use SNMPv1 GET on UDP 161 with community public and a fresh request
           ID for every newly encoded datagram. Probe the directed subnet
           broadcast first, then make one limited-broadcast attempt to

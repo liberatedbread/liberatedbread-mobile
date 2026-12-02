@@ -56,8 +56,8 @@ See [Shining Mask](shining-mask.md) for full command table — protocol is ident
 |---------|----------------|-------------|
 | Set brightness | `[0x06, 'L','I',0x47,0x48,'T', level]` | Set LED brightness |
 | Set speed | `[0x06, 'S','P','E','E',0x44, speed]` | Set scroll/animation speed |
-| Select animation | `[0x05, 'A',0x35,'I',0x34, index]` | Play built-in animation |
-| Select image | `[0x05, 'I',0x34,'A',0x47, index]` | Show built-in image |
+| Select animation | `[0x05, 'A','N','I','M', index]` | Play built-in animation |
+| Select image | `[0x05, 'I','M','A','G', index]` | Show built-in image |
 | Set FG color | `[0x06, 'F','C', flag, R, G, B]` | Set text foreground color |
 | Set BG color | `[0x06, 'B','C', flag, R, G, B]` | Set text background color |
 | Enter DIY mode | `[0x06, 'S',0x34,'V','E','W', 1]` | Single-frame DIY drawing |

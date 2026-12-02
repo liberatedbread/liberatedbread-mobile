@@ -52,7 +52,7 @@ def signed_message(namespace: str, method: str, payload: dict, *, message_id: st
 def render_template(text: str, parameters: dict) -> str:
     for name, value in parameters.items():
         text = text.replace("{" + name + "}", str(value))
-    assert all("{" + name + "}" not in text for name in ("user_id", "account_key", "mqtt_host", "device_uuid"))
+    assert all("{" + name + "}" not in text for name in ("user_id", "account_key", "replacement_account_key", "mqtt_host", "device_uuid"))
     return text
 
 
@@ -139,9 +139,14 @@ def test_config_key_is_owner_selected_reprovision_not_recovery():
     command = SPEC["commands"]["owner_config_key"]
     values = {
         "user_id": "123456",
-        "account_key": "0123456789abcdef0123456789abcdef",
+        "replacement_account_key": "0123456789abcdef0123456789abcdef",
         "mqtt_host": "broker.example.internal",
     }
+    # The typed-in key is named apart from the stored `account_key`
+    # credential the signed commands read, so a credential store cannot
+    # answer for it.
+    assert "account_key" not in command["parameters"]
+    assert "source" not in command["parameters"]["replacement_account_key"]
     payload = json.loads(render_template(command["body"], values))
     assert payload == {
         "key": {
@@ -158,7 +163,7 @@ def test_config_key_is_owner_selected_reprovision_not_recovery():
     }
     assert command["namespace"] == "Appliance.Config.Key"
     assert command["advanced"] is True
-    assert "not recovered stock material" in command["parameters"]["account_key"]["description"]
+    assert "not recovered stock material" in command["parameters"]["replacement_account_key"]["description"]
     methods = SPEC["device"]["setup"]["methods"]
     assert "owner-selected Config.Key" in methods[0]["name"]
     assert "legacy" in methods[0]["description"]

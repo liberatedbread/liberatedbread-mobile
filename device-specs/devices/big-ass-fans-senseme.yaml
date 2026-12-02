@@ -151,6 +151,8 @@ device:
       - type: "udp_broadcast"
         udp_broadcast:
           port: 31415
+          # Send from, and listen on, local UDP 31415 (see notes).
+          listen_port: 31415
           broadcast_address: "255.255.255.255"
           # ASCII "<ALL;DEVICE;ID;GET>", 19 bytes, no terminator.
           probe_hex: "3c414c4c3b4445564943453b49443b4745543e"

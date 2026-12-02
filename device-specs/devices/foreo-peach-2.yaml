@@ -429,11 +429,14 @@ services:
               client with no account wrote it to a PEACH2 F.REV.K, got the
               usual 01 acknowledgement, read back 06, and still read 06 after
               reconnecting. The stock app writes Basic back on its next
-              connect if it considers the subscription inactive.
+              connect if it considers the subscription inactive. A client
+              should read the mode back with get_removal_mode after writing
+              it (that instruction is for the client, so it lives here and
+              not in advanced_reason, which is shown to the person).
             value: [0x0A, 0xD0, 0x06]
             verification: "confirmed"
             advanced: true
-            advanced_reason: "Switches an IPL device to its higher-output Pro removal mode, which unlocks boost intensities above the Basic range on the handset. Pro is for non-sensitive body areas and experienced users; read the mode back with get_removal_mode, patch-test, and match the handset intensity to your skin tone per the vendor manual."
+            advanced_reason: "Switches an IPL device to its higher-output Pro removal mode, which unlocks boost intensities above the Basic range on the handset. Pro is for non-sensitive body areas and experienced users; patch-test, and match the handset intensity to your skin tone per the vendor manual."
           get_removal_mode:
             description: "Read removal mode; a read-back value >= 6 means Pro. Basic returned 01 in the capture and the replay; Pro returned 06 in the replay."
             value: [0x0B, 0xD0]

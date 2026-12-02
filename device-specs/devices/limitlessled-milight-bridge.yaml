@@ -51,6 +51,11 @@ device:
     # is a weak signal; the strong signal is the discovery reply string below.
     ssid_prefix: "milight"
     default_port: 8899
+    # The token a bridge that answered the udp_broadcast probe below is
+    # matched back by. The probe and the token are two halves of one fact;
+    # it is spelled as the protocol_handler is, which is the name consumers
+    # were already standing in for it.
+    lan_protocols: ["limitlessled_legacy_8899"]
 
   discovery:
     methods:

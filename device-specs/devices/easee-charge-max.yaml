@@ -326,6 +326,7 @@ commands:
         type: "string"
         source: "credential:serial"
         required: true
+        description: "The Charge Max serial, which the owner records locally at setup along with the PIN printed on the charger's label; sent as sn in State/Config polls."
     verification: "reported"
   poll_config:
     description: "Encrypted CONFIG poll for enable state, charger/circuit/cable maxima, Bluetooth mode and firmware. Read before current controls."

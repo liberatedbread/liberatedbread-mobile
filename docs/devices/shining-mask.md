@@ -43,8 +43,8 @@ Format: `[length] [ASCII command name] [arguments...] [padding]`
 | SPEED | `06 53504545 44 VV` | Set animation speed |
 | IMAG | `05 494D4147 VV` | Show built-in image (0x00-0x69) |
 | ANIM | `05 414E494D VV` | Play built-in animation (0x00-0x45) |
-| FC | `06 4643 01 RR BB GG` | Set foreground color (R,B,G order) |
-| BC | `06 4243 01 RR BB GG` | Set background color (R,B,G order) |
+| FC | `06 4643 01 RR GG BB` | Set foreground color (R,G,B order) |
+| BC | `06 4243 01 RR GG BB` | Set background color (R,G,B order) |
 
 ### Image Upload Protocol
 

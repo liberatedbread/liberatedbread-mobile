@@ -320,8 +320,8 @@ commands:
     http_method: "GET"
     body_transform: "Wrap in the signed Meross envelope; System.All is exempt from Encrypt.Suite."
     parameters:
-      account_key: { type: "string", required: true, source: "credential:account_key" }
-      device_uuid: { type: "string", required: true, source: "credential:device_uuid" }
+      account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
+      device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
     returns:
       - {name: "all.system.hardware.macAddress", type: "string"}
       - {name: "all.digest.togglex", type: "array", description: "Per-channel onoff 0/1 when present."}
@@ -337,8 +337,8 @@ commands:
     http_method: "SET"
     body_transform: "Signed envelope; Encrypt.Suite AES-256-CBC when advertised."
     parameters:
-      account_key: { type: "string", required: true, source: "credential:account_key" }
-      device_uuid: { type: "string", required: true, source: "credential:device_uuid" }
+      account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
+      device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
     advanced: true
     advanced_reason: "Attended mains relay write: onoff=1 can energize equipment. Confirm the channel and attached load, then read back System.All."
     verification: "reported"
@@ -352,8 +352,8 @@ commands:
     http_method: "SET"
     body_transform: "Signed envelope; Encrypt.Suite AES-256-CBC when advertised."
     parameters:
-      account_key: { type: "string", required: true, source: "credential:account_key" }
-      device_uuid: { type: "string", required: true, source: "credential:device_uuid" }
+      account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
+      device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
     advanced: true
     advanced_reason: "Attended mains relay write: removing power may interrupt equipment or its shutdown sequence. Confirm the load and read back System.All."
     verification: "reported"
@@ -367,8 +367,8 @@ commands:
     http_method: "GET"
     body_transform: "Signed envelope; Encrypt.Suite AES-256-CBC when advertised."
     parameters:
-      account_key: { type: "string", required: true, source: "credential:account_key" }
-      device_uuid: { type: "string", required: true, source: "credential:device_uuid" }
+      account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
+      device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
     returns:
       - {name: "state.channel", type: "integer"}
       - {name: "state.open", type: "integer", description: "0 closed / 1 open when reported; not a safety verdict."}
@@ -383,8 +383,8 @@ commands:
     http_method: "SET"
     body_transform: "Signed envelope; Encrypt.Suite AES-256-CBC when advertised."
     parameters:
-      account_key: { type: "string", required: true, source: "credential:account_key" }
-      device_uuid: { type: "string", required: true, source: "credential:device_uuid" }
+      account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
+      device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
     advanced: true
     advanced_reason: "The door may open immediately and remain unattended. Confirm identity, location and obstructions; monitor actual contact state to completion."
     verification: "reported"
@@ -398,8 +398,8 @@ commands:
     http_method: "SET"
     body_transform: "Signed envelope; Encrypt.Suite AES-256-CBC when advertised."
     parameters:
-      account_key: { type: "string", required: true, source: "credential:account_key" }
-      device_uuid: { type: "string", required: true, source: "credential:device_uuid" }
+      account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
+      device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
     advanced: true
     advanced_reason: "The door can close onto a person, animal or vehicle without line of sight. Keep the opening clear and watched until physically closed; the contact sensor is not an interlock."
     verification: "reported"
@@ -408,13 +408,16 @@ commands:
     transport: "http"
     method: "POST"
     path: "/config"
-    body: '{"key":{"userId":"{user_id}","key":"{account_key}","gateway":{"host":"{mqtt_host}","port":443,"secondHost":"{mqtt_host}","secondPort":443,"redirect":0}}}'
+    body: '{"key":{"userId":"{user_id}","key":"{replacement_account_key}","gateway":{"host":"{mqtt_host}","port":443,"secondHost":"{mqtt_host}","secondPort":443,"redirect":0}}}'
     namespace: "Appliance.Config.Key"
     http_method: "SET"
     body_transform: "Signed legacy setup-AP envelope; do not send on an unknown Encrypt.Suite/ECDHE setup flow."
     parameters:
       user_id: { type: "string", required: true, description: "Owner-selected replacement user ID." }
-      account_key: { type: "string", required: true, description: "Owner-selected replacement shared key, not recovered stock material." }
+      # Named apart from the stored credential `account_key` the signed
+      # commands read: this is the NEW key the owner is choosing, typed in for
+      # this one write, and a credential store must not answer for it.
+      replacement_account_key: { type: "string", required: true, description: "Owner-selected replacement shared key, not recovered stock material." }
       mqtt_host: { type: "string", required: true, description: "Owner-controlled broker hostname compatible with this firmware's transport/TLS expectations." }
     advanced: true
     advanced_reason: "Rebinds account and MQTT configuration on the physical appliance and invalidates clients using the old key. Use only on the supported legacy setup AP after recording recovery details."

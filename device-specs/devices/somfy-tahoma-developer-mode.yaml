@@ -344,7 +344,7 @@ commands:
     path: "/enduser-mobile-web/1/enduserAPI/setup"
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     verification: "reported"
   read_devices:
     description: "Documentary bearer request for deviceURL, label, controllable and current states; no generic cover resolver is implied."
@@ -353,7 +353,7 @@ commands:
     path: "/enduser-mobile-web/1/enduserAPI/setup/devices"
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     returns:
       - {name: "deviceURL", type: "string"}
       - {name: "label", type: "string"}
@@ -368,7 +368,7 @@ commands:
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
       device_url: { type: "string", required: true, source: "instance:deviceURL", description: "DeviceURL from setup/devices, URL-encoded for the path." }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     returns:
       - {name: "name", type: "string"}
       - {name: "type", type: "integer"}
@@ -381,7 +381,7 @@ commands:
     path: "/enduser-mobile-web/1/enduserAPI/events/register"
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     returns: [{name: "id", type: "string", description: "ListenerId, usually a UUID-shaped string."}]
     verification: "reported"
   fetch_events:
@@ -392,7 +392,7 @@ commands:
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
       listener_id: { type: "string", required: true, description: "Runtime id returned by register_listener, not an owner credential." }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     returns:
       - {name: "name", type: "string"}
       - {name: "deviceURL", type: "string"}
@@ -406,7 +406,7 @@ commands:
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
       listener_id: { type: "string", required: true, description: "Runtime id returned by register_listener." }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     verification: "reported"
   cover_open:
     description: "Documentary attended open command; a future advanced network-action handler must confirm identity, direction and clearance before sending."
@@ -417,7 +417,7 @@ commands:
     body: '{"label":"Attended cover open","actions":[{"deviceURL":"{device_url}","commands":[{"name":"open","parameters":[]}]}]}'
     parameters:
       device_url: { type: "string", required: true, source: "instance:deviceURL" }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     advanced: true
     advanced_reason: "Moves a real cover. Confirm the device, direction and clear travel path; keep stop available and monitor to completion. This is future dedicated-handler behavior, not a current generic control."
     verification: "reported"
@@ -430,7 +430,7 @@ commands:
     body: '{"label":"Attended cover close","actions":[{"deviceURL":"{device_url}","commands":[{"name":"close","parameters":[]}]}]}'
     parameters:
       device_url: { type: "string", required: true, source: "instance:deviceURL" }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     advanced: true
     advanced_reason: "Moves a real cover and can trap an obstruction. Watch the full travel path and monitor actual state; execId is not completion. This is future dedicated-handler behavior, not a current generic control."
     verification: "reported"
@@ -443,7 +443,7 @@ commands:
     body: '{"label":"Stop cover","actions":[{"deviceURL":"{device_url}","commands":[{"name":"stop","parameters":[]}]}]}'
     parameters:
       device_url: { type: "string", required: true, source: "instance:deviceURL" }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     verification: "reported"
   list_executions:
     description: "Documentary bearer request for currently running local API action groups."
@@ -452,7 +452,7 @@ commands:
     path: "/enduser-mobile-web/1/enduserAPI/exec/current"
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     verification: "reported"
   get_execution:
     description: "Documentary bearer request for one current local execution by execId."
@@ -462,7 +462,7 @@ commands:
     headers: { Authorization: "Bearer {owner_token}" }
     parameters:
       execution_id: { type: "string", required: true, description: "execId returned by exec/apply." }
-      owner_token: { type: "string", required: true, source: "credential:owner_token" }
+      owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     verification: "reported"
 
 local_access:

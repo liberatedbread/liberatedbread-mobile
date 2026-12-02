@@ -312,7 +312,10 @@ protocol_details:
     resource_framing:
       normal_resource_chunk_bytes: 960
       max_tlv_bytes: 997
-      resource_chunk_count: "big-endian uint16"
+      # Measured 2026-11-08 on a YS525C110340 (firmware V2.8.8#V01, 64x64): a
+      # four-chunk upload was accepted and shown with the count sent as
+      # `04 00`. This read "big-endian uint16" before that measurement.
+      resource_chunk_count: "little-endian uint16"
       transport_initial_write_bytes: 180
       note: "Logical resource chunks are not GATT writes; larger MTU-dependent paths exist."
   brightness_write:
