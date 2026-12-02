@@ -4099,7 +4099,8 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
     };
 
     // yeelight-wifi.yaml was here until upstream #127 named its handler.
-    for file in ["tuya-wifi-gas-sensor.yaml"] {
+    {
+        let file = "tuya-wifi-gas-sensor.yaml";
         let resolved = surface(file);
         assert!(
             resolved.entities.is_empty(),
