@@ -7,6 +7,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/constants.dart';
@@ -14,6 +15,8 @@ import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/ble_pairing_guide_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
+import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart'
+    show specCatalogueProvider;
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
@@ -27,8 +30,10 @@ import 'package:liberated_bread_mobile/screens/radio_device_screen.dart';
 import 'package:liberated_bread_mobile/screens/scan_screen.dart';
 import 'package:liberated_bread_mobile/services/baofeng_ble_programmer.dart'
     show baofengUartService;
+import 'package:liberated_bread_mobile/widgets/app_settings_menu.dart';
 import 'package:liberated_bread_mobile/widgets/device_list_tile.dart';
 import 'package:liberated_bread_mobile/widgets/pair_new_device_card.dart';
+import 'package:liberated_bread_mobile/widgets/radar_scanner.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -337,6 +342,10 @@ void main() {
 
       final card = find.byType(PairNewDeviceCard);
       await tester.scrollUntilVisible(card, 200);
+      // All the way on: with the radar compact the card's top edge is
+      // already showing under two results, and a tap goes to its centre.
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
       expect(find.text('Pairing a new device'), findsOneWidget);
       // Below every found row: it answers the question left once the
       // results have not shown the device.
@@ -1223,6 +1232,42 @@ void main() {
 
       expect(find.text('Likely supported'), findsOneWidget);
       expect(find.text('Supported'), findsNothing);
+      // The header has said "likely" for the whole group; the row does not
+      // say it a second time.
+      expect(find.text('Example Smart Bulb'), findsOneWidget);
+      expect(find.text('Likely Example Smart Bulb'), findsNothing);
+    });
+
+    testWidgets('a likely row beside a certain one keeps its own hedge', (
+      tester,
+    ) async {
+      // In a mixed group "Likely" on the row is what tells the guess from
+      // the certainty next to it, so there it stays.
+      final fake = FakeBleService(
+        devicesToEmit: [
+          _device('01', name: 'ACME_Bulb'),
+          _device('02', name: 'ACME_Maybe'),
+        ],
+      );
+      await tester.pumpWidget(
+        wrapWithCatalogue(
+          fake,
+          matchFor: (name) => [
+            _scanMatch(
+              name == 'ACME_Bulb'
+                  ? MatchConfidence.strong
+                  : MatchConfidence.likely,
+            ),
+          ],
+        ),
+      );
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Likely supported'), findsOneWidget);
+      expect(find.text('Example Smart Bulb'), findsOneWidget);
+      expect(find.text('Likely Example Smart Bulb'), findsOneWidget);
     });
 
     testWidgets('an OUI-only match is a hint, not a supported-device claim', (
@@ -1333,7 +1378,7 @@ void main() {
     expect(find.byType(FloatingActionButton), findsNothing);
   });
 
-  testWidgets('Home Assistant button opens its screen', (tester) async {
+  testWidgets('Home Assistant is a labelled entry in the menu', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -1346,21 +1391,24 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byTooltip('Home Assistant'));
+    await tester.tap(find.byTooltip(AppSettingsMenuButton.tooltip));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Home Assistant'));
     await tester.pumpAndSettle();
 
     expect(find.byType(HaSettingsScreen), findsOneWidget);
   });
 
-  testWidgets('the app bar keeps one icon and folds the rest into a menu', (
+  testWidgets('the app bar folds every app-wide screen into one menu', (
     tester,
   ) async {
-    // Four icons used to cut the title down to "Liberated ...". Home
-    // Assistant keeps its own button, and not a gear: it is not the app's
-    // settings.
+    // Four icons used to cut the title down to "Liberated ...", and the one
+    // that survived on its own — a bare house for Home Assistant — read as
+    // "Home". Everything is in the menu now, each entry with its name.
     await tester.pumpWidget(_wrap(FakeBleService()));
     final appBar = find.byType(AppBar);
     for (final folded in [
+      Icons.home_outlined,
       Icons.extension_outlined,
       Icons.bug_report_outlined,
       Icons.info_outline,
@@ -1371,10 +1419,10 @@ void main() {
         findsNothing,
       );
     }
-    expect(find.byTooltip('Home Assistant'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('More'));
+    await tester.tap(find.byTooltip(AppSettingsMenuButton.tooltip));
     await tester.pumpAndSettle();
+    expect(find.text('Home Assistant'), findsOneWidget);
     expect(find.text('Device Spec Packs'), findsOneWidget);
     expect(find.text('Diagnostics'), findsOneWidget);
     expect(find.text('About'), findsOneWidget);
@@ -1723,11 +1771,12 @@ void main() {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
 
-    // Scoped to the list: the docked ad bar legitimately carries a chevron of
-    // its own.
+    // Scoped to the row: the docked ad bar and the pairing-guide card under
+    // the results legitimately carry chevrons of their own.
+    expect(find.byType(DeviceListTile), findsOneWidget);
     expect(
       find.descendant(
-        of: find.byType(ListView),
+        of: find.byType(DeviceListTile),
         matching: find.byIcon(Icons.chevron_right),
       ),
       findsNothing,
@@ -1848,4 +1897,372 @@ void main() {
       );
     });
   });
+
+  test('a badge loses the hedge its header already carries', () {
+    expect(unhedgedBadge('Likely Ember Mug'), 'Ember Mug');
+    expect(unhedgedBadge('Likely supported TV'), 'TV');
+    expect(unhedgedBadge('Likely supported light'), 'Light');
+    // Nothing left to say under a header that reads exactly this.
+    expect(unhedgedBadge('Likely supported'), isNull);
+    expect(unhedgedBadge('Ember Mug'), 'Ember Mug');
+    expect(unhedgedBadge('Possibly Xiaomi'), 'Possibly Xiaomi');
+    expect(unhedgedBadge(null), isNull);
+  });
+
+  group('room for the results', () {
+    testWidgets('the radar is the hero until something is found', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_wrap(FakeBleService()));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(FittedBox).first).width, 208);
+    });
+
+    testWidgets('the radar shrinks once there are devices to list', (
+      tester,
+    ) async {
+      // At full size the radar and headline left a card and a half on a
+      // phone screen, and none at the largest text sizes.
+      final fake = FakeBleService(
+        devicesToEmit: [
+          _device('01', name: 'ACME_A'),
+          _device('02', name: 'ACME_B'),
+        ],
+      );
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pumpAndSettle();
+
+      final radar = find.ancestor(
+        of: find.byType(RadarScanner),
+        matching: find.byType(FittedBox),
+      );
+      expect(tester.getSize(radar).width, 72);
+      // The first result starts well up the default 800x600 surface; under
+      // the full-size radar its row began 164 px lower, at the bottom edge.
+      expect(tester.getTopLeft(find.text('ACME_A')).dy, lessThan(400));
+    });
+
+    testWidgets('results are on the first screen at the largest text size', (
+      tester,
+    ) async {
+      // An iPhone-sized surface at accessibility XXXL (about 3.1x).
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final fake = FakeBleService(
+        devicesToEmit: [
+          _device('01', name: 'ACME_A'),
+          _device('02', name: 'ACME_B'),
+        ],
+      );
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pumpAndSettle();
+
+      // The headline is the largest type on the screen already; it stops
+      // growing at 1.5x rather than becoming two 70-point lines.
+      final headline = find.text('2 devices found');
+      expect(
+        MediaQuery.textScalerOf(tester.element(headline)).scale(10),
+        closeTo(15, 0.01),
+      );
+      // Two lines of the test font at most; unclamped it ran to four.
+      expect(tester.getSize(headline).height, lessThan(100));
+      // …and a device row is hit-testable without scrolling.
+      expect(find.text('ACME_A').hitTestable(), findsOneWidget);
+      // The stop button sits over neither the headline nor the hint under
+      // it; at full size the hint ran down the screen and under the button.
+      final fab = tester.getRect(find.byType(FloatingActionButton));
+      expect(fab.overlaps(tester.getRect(headline)), isFalse);
+      expect(
+        fab.overlaps(
+          tester.getRect(find.textContaining('Tap a device to connect')),
+        ),
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('devices another app holds', () {
+    const padService = '0000fe00-0000-1000-8000-00805f9b34fb';
+
+    IoTDevice held(String id, String name) => IoTDevice(
+      id: id,
+      name: name,
+      rssi: rssiUnavailable,
+      isConnectable: true,
+      discoveredAt: clock.now(),
+    );
+
+    Widget wrap(FakeBleService fake) => ProviderScope(
+      overrides: [
+        bleServiceProvider.overrideWithValue(fake),
+        sharedPreferencesProvider.overrideWithValue(_prefs),
+        specCatalogueProvider.overrideWith(
+          (ref) async => _OneSpecCatalogue('WalkingPad', padService),
+        ),
+      ],
+      child: const MaterialApp(home: ScanScreen()),
+    );
+
+    testWidgets('are listed as connected to the phone, with no signal '
+        'reading, and open like any other row', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final fake = _SystemFake(
+        connected: [held('PAD-UUID', 'KS-Pad')],
+        devicesToEmit: [_device('01', name: 'ACME_A')],
+      );
+      await tester.pumpWidget(wrap(fake));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Connected to this iPhone'), findsOneWidget);
+      final row = find.byKey(const ValueKey('connected-elsewhere-PAD-UUID'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.text('KS-Pad')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('In use by another app')),
+        findsOneWidget,
+      );
+      // Named by the service the system found it by: nothing advertised.
+      expect(
+        find.descendant(of: row, matching: find.text('WalkingPad')),
+        findsOneWidget,
+      );
+      // No meter, no dBm and no dangling separator: nothing was measured.
+      expect(
+        find.descendant(of: row, matching: find.textContaining('dBm')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: row, matching: find.textContaining('·')),
+        findsNothing,
+      );
+      // It counts as found, beside the one the scan heard.
+      expect(find.text('2 devices found'), findsOneWidget);
+
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(DeviceScreen), findsOneWidget);
+      expect(fake.connectedIds, contains('PAD-UUID'));
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('one the scan also hears keeps its scanned row only', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final fake = _SystemFake(
+        connected: [held('01', 'ACME_A')],
+        devicesToEmit: [_device('01', name: 'ACME_A')],
+      );
+      await tester.pumpWidget(wrap(fake));
+      await tester.pumpAndSettle();
+
+      expect(find.text('ACME_A'), findsOneWidget);
+      expect(find.textContaining('Connected to this'), findsNothing);
+      expect(find.text('1 device found'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('alone, they are still a list: no empty state, and the '
+        'hint says why a held device goes missing', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final fake = _SystemFake(connected: [held('PAD-UUID', 'KS-Pad')]);
+      await tester.pumpWidget(wrap(fake));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 device found'), findsOneWidget);
+      // The default 800x600 test surface is tablet-sized.
+      expect(find.text('Connected to this iPad'), findsOneWidget);
+      expect(find.text('Scan again'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('connected-elsewhere-hint')),
+        findsOneWidget,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    testWidgets('a stack that cannot list them shows neither the section '
+        'nor the hint', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await tester.pumpWidget(
+        wrap(FakeBleService(devicesToEmit: [_device('01', name: 'ACME_A')])),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Connected to this'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('connected-elsewhere-hint')),
+        findsNothing,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+  });
+
+  group('spoken status', () {
+    /// Everything the screen asks the platform to announce.
+    List<String> listen(WidgetTester tester) {
+      final said = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<
+        dynamic
+      >(SystemChannels.accessibility, (message) async {
+        final map = message as Map<Object?, Object?>;
+        if (map['type'] == 'announce') {
+          said.add((map['data'] as Map<Object?, Object?>)['message'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockDecodedMessageHandler<dynamic>(
+              SystemChannels.accessibility,
+              null,
+            ),
+      );
+      return said;
+    }
+
+    testWidgets('a failed scan is announced, with what to do', (tester) async {
+      final said = listen(tester);
+      await tester.pumpWidget(
+        _wrap(FakeBleService(scanError: StateError('boom'))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(said, hasLength(1));
+      expect(said.single, startsWith('Scan failed. '));
+      expect(said.single, contains('Scanning failed'));
+    });
+
+    testWidgets('the first result and the end of the scan are announced, '
+        'not every count in between', (tester) async {
+      final said = listen(tester);
+      final fake = FakeBleService(
+        devicesToEmit: [
+          _device('01', name: 'ACME_A'),
+          _device('02', name: 'ACME_B'),
+          _device('03', name: 'ACME_C'),
+        ],
+      );
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pumpAndSettle();
+
+      expect(said, ['1 device found', '3 devices found']);
+    });
+
+    testWidgets('an empty scan says so', (tester) async {
+      final said = listen(tester);
+      await tester.pumpWidget(_wrap(FakeBleService()));
+      await tester.pumpAndSettle();
+
+      expect(said, ['No devices found']);
+    });
+
+    testWidgets('stopping the scan is announced', (tester) async {
+      final said = listen(tester);
+      final fake = FakeBleService(
+        devicesToEmit: [_device('01', name: 'ACME_A')],
+        scanHold: Completer<void>(),
+      );
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pump(const Duration(milliseconds: 50));
+      said.clear();
+
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pump();
+
+      expect(said, ['Scanning stopped. 1 device found']);
+    });
+
+    testWidgets('the same failure is not repeated on every retry', (
+      tester,
+    ) async {
+      final said = listen(tester);
+      await tester.pumpWidget(
+        _wrap(FakeBleService(scanError: StateError('boom'))),
+      );
+      await tester.pumpAndSettle();
+      expect(said, hasLength(1));
+
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(said, hasLength(1), reason: 'same words, seconds apart');
+
+      // Long enough later it is news again.
+      await tester.pump(const Duration(seconds: 31));
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(said, hasLength(2));
+    });
+
+    testWidgets('a tab nobody is on says nothing', (tester) async {
+      final said = listen(tester);
+      final fake = FakeBleService(scanError: StateError('boom'));
+      await tester.pumpWidget(_wrapActive(fake, active: true));
+      await tester.pumpAndSettle();
+      said.clear();
+      await tester.pump(const Duration(seconds: 31));
+
+      await tester.pumpWidget(_wrapActive(fake, active: false));
+      await tester.pumpAndSettle();
+
+      expect(said, isEmpty);
+    });
+  });
+}
+
+/// A stack that can name the devices the phone is already connected to.
+class _SystemFake extends FakeBleService implements BleSystemDevices {
+  final List<IoTDevice> connected;
+  _SystemFake({required this.connected, super.devicesToEmit});
+
+  @override
+  Future<List<IoTDevice>> systemDevices(List<String> serviceUuids) async =>
+      connected;
+}
+
+/// A catalogue of one spec declaring one GATT service — all the
+/// connected-devices lookup reads of it.
+class _OneSpecCatalogue implements SpecCatalogue {
+  @override
+  final List<CatalogueSpec> specs;
+
+  _OneSpecCatalogue(String name, String service)
+    : specs = [
+        CatalogueSpec(
+          index: 0,
+          key: '$name.yaml',
+          yaml: '',
+          identity: SpecIdentityDto(
+            deviceName: name,
+            manufacturer: 'Test',
+            localNamePrefixes: const [],
+            localNames: const [],
+            serviceUuids: const [],
+            companyIds: Uint16List(0),
+            macPrefixes: const [],
+            mdnsServiceTypes: const [],
+            ssdpSearchTargets: const [],
+            lanProtocols: const [],
+            nameMatchers: const [],
+            txtMatchGroups: const [],
+            platformFallbackTypes: const [],
+          ),
+          protocolHandler: null,
+          gattServiceUuids: [service],
+        ),
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

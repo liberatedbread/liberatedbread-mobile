@@ -7,6 +7,7 @@
 // plug in later without touching the UI.
 
 import '../core/ha_url.dart';
+import '../core/local_network.dart';
 import '../models/ha_sensor.dart';
 
 /// Result of a successful mobile_app device registration.
@@ -67,6 +68,7 @@ String friendlyHaMessage(HaApiException e, {required HaUrlKind? urlKind}) {
     HaNotFoundException() =>
       'That address does not look like a Home '
           'Assistant server (mobile_app API not found).',
+    HaLocalNetworkDeniedException() => e.message,
     HaNetworkException() => switch (urlKind) {
       HaUrlKind.publicHttp || HaUrlKind.publicHttps =>
         'Could not reach the server. Check the address and port, and that '
@@ -100,6 +102,16 @@ class HaNotFoundException extends HaApiException {
 /// Could not reach the server at all (DNS, refused, timeout).
 class HaNetworkException extends HaApiException {
   const HaNetworkException(super.message);
+}
+
+/// The request never left the phone: iOS's Local Network gate is closed (or
+/// its first-use prompt is still up — which is exactly when a first connect
+/// to a Home Assistant on the LAN happens). A [HaNetworkException] so every
+/// retry path treats it as one, and a [LocalNetworkDenial] so the screen can
+/// offer Settings instead of "check the address".
+class HaLocalNetworkDeniedException extends HaNetworkException
+    implements LocalNetworkDenial {
+  const HaLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }
 
 /// Any other non-success HTTP response.

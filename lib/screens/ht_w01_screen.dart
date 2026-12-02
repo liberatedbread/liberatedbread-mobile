@@ -168,6 +168,9 @@ class _HtW01ScreenState extends ConsumerState<HtW01Screen> {
       appBar: AppBar(title: Text(widget.device.displayName)),
       body: SafeArea(
         child: ListView(
+          // The emissivity field's number pad has no Return key on iOS;
+          // scrolling the page puts it away (as does a tap outside it).
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
           children: [
             Text(

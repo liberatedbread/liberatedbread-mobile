@@ -8,7 +8,8 @@
 
 import 'package:flutter/material.dart';
 
-import '../core/find_device.dart' show maxSignalBars, signalBands, signalBars;
+import '../core/find_device.dart'
+    show maxSignalBars, signalBands, signalBars, signalLabel;
 
 /// The subtitle with the trailing detail (signal, last-seen, host:port).
 ///
@@ -27,6 +28,33 @@ class _SubtitleAndDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    // At an accessibility text size the two do not fit side by side: the
+    // reading came out as "-43 d…". One under the other, each whole.
+    if (MediaQuery.textScalerOf(context).scale(1) > 1.5) {
+      final style = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (subtitle.isNotEmpty)
+            Text(
+              subtitle,
+              style: style,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          if (detail.isNotEmpty)
+            Text(
+              detail,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: style?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) => Row(
         children: [
@@ -38,19 +66,22 @@ class _SubtitleAndDetail extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-            child: Text(
-              '  ·  $detail',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                // Tabular figures stop the row jittering as values update.
-                fontFeatures: const [FontFeature.tabularFigures()],
+          // A row with nothing specific to add (a device the system named
+          // rather than one a scan measured) has no separator to hang it on.
+          if (detail.isNotEmpty)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: Text(
+                '  ·  $detail',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  // Tabular figures stop the row jittering as values update.
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -281,7 +312,13 @@ class DeviceListTile extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                             color: tint,
                           ),
-                          maxLines: 1,
+                          // "ACME_L…" at an accessibility text size told
+                          // nobody which device the row was: a second line
+                          // there costs less than the name.
+                          maxLines:
+                              MediaQuery.textScalerOf(context).scale(1) > 1.5
+                              ? 2
+                              : 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         if (badge != null)
@@ -311,6 +348,12 @@ class DeviceListTile extends StatelessWidget {
                           _SignalBars(
                             filled: signalBand ?? signalBars(rssi!),
                             color: scheme.secondary,
+                            // Said once: a row whose subtitle already is
+                            // the band's words needs no second reading of
+                            // them from the meter.
+                            spoken:
+                                subtitle !=
+                                signalLabel(signalBand ?? signalBars(rssi!)),
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -353,9 +396,11 @@ class DeviceListTile extends StatelessWidget {
                   onPressed: onConfigure,
                 ),
               if (onForget != null)
+                // A bin, not a cross: at the end of a row a cross reads as
+                // "dismiss this", and what it does is delete the record.
                 IconButton(
-                  icon: const Icon(Icons.close),
-                  iconSize: 18,
+                  icon: const Icon(Icons.delete_outline),
+                  iconSize: 20,
                   tooltip: 'Forget $title',
                   onPressed: onForget,
                 )
@@ -418,10 +463,30 @@ class _SignalBars extends StatelessWidget {
   final int filled;
   final Color color;
 
-  const _SignalBars({required this.filled, required this.color});
+  /// Whether the meter says its band to a screen reader. The bars are four
+  /// undecorated boxes, which to VoiceOver is nothing at all — so a row that
+  /// does not also spell the band out in text had no signal reading.
+  final bool spoken;
+
+  const _SignalBars({
+    required this.filled,
+    required this.color,
+    this.spoken = true,
+  });
 
   @override
   Widget build(BuildContext context) {
+    if (!spoken) return ExcludeSemantics(child: _bars());
+    return Semantics(
+      label: signalLabel(filled),
+      // One thing to say, not four boxes to visit.
+      container: true,
+      excludeSemantics: true,
+      child: _bars(),
+    );
+  }
+
+  Widget _bars() {
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,

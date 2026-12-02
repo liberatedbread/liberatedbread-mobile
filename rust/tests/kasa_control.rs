@@ -212,15 +212,15 @@ fn an_emeter_reply_decodes_to_the_sensor_readings() {
 }
 
 #[test]
-fn a_milli_unit_reply_is_not_guessed_into_si() {
+fn a_milli_unit_reply_reads_through_the_specs_declared_fallback() {
     use liberated_bread_core::api::device_api::read_network_entity;
 
     // HS110 hardware v1 reports voltage_mv/current_ma/power_mw/total_wh in
-    // milli-units. The spec's state_mapping names the SI fields only, and the
-    // decoder has no alternate-field vocabulary — so such a reply reads as
-    // unknown, never as millivolts mislabeled "V". Normalizing (rename +
-    // divide by 1000, as python-kasa does) would be a spec-schema feature
-    // (e.g. state_mapping.scale over a renamed field), not a client guess.
+    // milli-units. Reading those as the SI value was never this client's to
+    // guess, and for a long time such a reply read as unknown. The spec now
+    // says it in data — `state_mapping.value_fallback: {path, scale}` — so
+    // the reading is the fallback path times the spec's own scale, and
+    // nothing here knows what a millivolt is.
     let returned: HashMap<String, String> = [
         ("emeter.get_realtime.voltage_mv", "120352"),
         ("emeter.get_realtime.current_ma", "501"),
@@ -231,14 +231,32 @@ fn a_milli_unit_reply_is_not_guessed_into_si() {
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
 
-    for entity in ["Voltage", "Current", "Power", "Total Consumption"] {
-        assert!(
-            read_network_entity(spec_yaml(), entity.to_string(), returned.clone())
-                .expect("decode succeeds")
-                .is_none(),
-            "{entity}: a milli-unit field must not read as the SI value"
-        );
+    for (entity, number) in [
+        ("Voltage", 120.352),
+        ("Current", 0.501),
+        ("Power", 60.22),
+        ("Total Consumption", 12.34),
+    ] {
+        let reading = read_network_entity(spec_yaml(), entity.to_string(), returned.clone())
+            .expect("decode succeeds")
+            .unwrap_or_else(|| panic!("{entity}: the spec declares where v1 reports it"));
+        let got = reading.number.expect("a number");
+        assert!((got - number).abs() < 1e-9, "{entity}: {got} != {number}");
     }
+
+    // A field the spec does NOT name stays unread: the fallback is the
+    // spec's declaration, not a rule about names ending in `_mv`.
+    let unnamed: HashMap<String, String> = [(
+        "emeter.get_realtime.voltage_uv".to_string(),
+        "120352000".to_string(),
+    )]
+    .into_iter()
+    .collect();
+    assert!(
+        read_network_entity(spec_yaml(), "Voltage".to_string(), unnamed)
+            .expect("decode succeeds")
+            .is_none()
+    );
 }
 
 #[test]

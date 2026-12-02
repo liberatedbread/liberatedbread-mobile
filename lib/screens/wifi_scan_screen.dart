@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
 
+import '../core/upnp_device_class.dart';
 import '../core/device_pictogram.dart';
 import '../core/error_text.dart';
 import '../core/localthings.dart';
@@ -15,6 +15,7 @@ import '../core/log.dart';
 import '../core/vendor_names.dart';
 import '../core/web_link.dart';
 import '../models/network_device.dart';
+import '../providers/app_settings_provider.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/three_d_printer_icon.dart';
 import '../providers/device_description_provider.dart';
@@ -28,6 +29,7 @@ import '../services/network_scan_service.dart';
 import '../services/number_registry.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/app_settings_menu.dart';
 import '../widgets/adopt_device_card.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/localthings_suggestion_card.dart';
@@ -47,7 +49,8 @@ class WifiScanScreen extends ConsumerStatefulWidget {
   ConsumerState<WifiScanScreen> createState() => _WifiScanScreenState();
 }
 
-class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
+class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
+    with WidgetsBindingObserver {
   final Map<String, NetworkDevice> _found = {};
   bool _isScanning = false;
   bool _hasScanned = false;
@@ -79,6 +82,23 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
   void initState() {
     super.initState();
     _service = ref.read(networkScanServiceProvider);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// Scan again when the app comes back and the last scan ended on the
+  /// "nothing answered — check Local Network in Settings" hint.
+  ///
+  /// That hint sends the user out of the app (the Open settings button, or
+  /// the system's own Local Network prompt, which also takes the app out of
+  /// `resumed` while it is up). Coming back used to land on the same empty
+  /// screen with the same advice, as if flipping the switch had done
+  /// nothing, until they thought to tap Scan again. One scan per return: a
+  /// scan that ends empty again just shows the hint again and waits.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_localNetworkHint == null || _isScanning) return;
+    unawaited(_startScan());
   }
 
   Future<void> _startScan() async {
@@ -176,6 +196,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_scanSub?.cancel());
     unawaited(_service.stopScan().catchError((Object _) {}));
     super.dispose();
@@ -226,19 +247,11 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
 
     return Scaffold(
       backgroundColor: scheme.surface,
+      // No app-bar shortcut to setup: the card below is the one way in. A
+      // second entry point with its own icon read as a second feature.
       appBar: AppBar(
         title: const Text('Wi-Fi devices'),
-        actions: [
-          IconButton(
-            tooltip: 'Adopt a new Wi-Fi device',
-            icon: const Icon(Icons.add_circle_outline),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const AdoptDeviceScreen(),
-              ),
-            ),
-          ),
-        ],
+        actions: const [AppSettingsMenuButton()],
       ),
       body: SafeArea(
         child: ListView(
@@ -277,7 +290,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            // The adoption entry point lives above the scan results and stays
+            // The setup entry point lives above the scan results and stays
             // put across every scan state: a user with a just-reset device is
             // here to set it up, not to scan, and that device is invisible to
             // the scan below until they do. Its icon spins when the OS can see a
@@ -318,9 +331,8 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
                 const SizedBox(height: 8),
                 Center(
                   child: TextButton.icon(
-                    onPressed: () => unawaited(
-                      openAppSettings().catchError((Object _) => false),
-                    ),
+                    onPressed: () =>
+                        unawaited(ref.read(appSettingsOpenerProvider)()),
                     icon: const Icon(Icons.settings, size: 18),
                     label: const Text('Open settings'),
                   ),
@@ -410,7 +422,10 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
     // the block: "Espressif radio", never "Espressif Inc." as though it made
     // the plug.
     final rawVendor = registry.maybeWhen(
-      data: (r) => r.vendorForMac(device.advertisedMac),
+      // The UPnP UUID's node stands in where no record carried an address:
+      // it is what turns "a router" into "a NETGEAR router" on a phone that
+      // can see no MAC any other way.
+      data: (r) => r.vendorForMac(device.hardwareAddressHint),
       orElse: () => null,
     );
     final vendor = rawVendor == null
@@ -463,6 +478,9 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
       icon:
           DevicePictogram.iconFor(device.pictogram) ??
           entry.guess?.iconOr(Icons.router_outlined) ??
+          // No spec claimed it: draw what it said it is, not a router for
+          // every television on the link.
+          UpnpDeviceClass.of(device.ssdpTargets)?.icon ??
           Icons.router_outlined,
       iconWidget: switch (customToken) {
         'power-strip' => PowerStripIcon(
@@ -674,8 +692,14 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen> {
       // The service type is the most human-legible thing an unmatched device
       // offers: "_ipp._tcp" is a printer, and saying so beats saying nothing.
       ...device.serviceTypes.take(2).map(_prettyServiceType),
+      // An SSDP-only host: the standard class it announced, in words. The
+      // raw first target was whichever reply landed first — as often a bare
+      // `uuid:…` as anything — and for a target outside the UPnP vocabulary
+      // (a vendor's own, which no installed spec claims) the target itself
+      // is still the best there is.
       if (device.serviceTypes.isEmpty && device.ssdpTargets.isNotEmpty)
-        device.ssdpTargets.first,
+        UpnpDeviceClass.of(device.ssdpTargets)?.label ??
+            device.ssdpTargets.first,
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }

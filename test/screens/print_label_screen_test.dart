@@ -229,6 +229,29 @@ void main() {
     expect(job.rgb.any((b) => b == 0), isTrue);
   });
 
+  testWidgets('the photo brightness slider names itself to a screen reader', (
+    tester,
+  ) async {
+    // The default read the thumb as a bare percentage of the track.
+    await _pump(tester, _RecordingTarget(), photos: _FakePhotos(null));
+    await tester.tap(find.text('Photo'));
+    await tester.pump();
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(
+      slider.semanticFormatterCallback!(slider.min),
+      'Photo brightness, 0 percent',
+    );
+    expect(
+      slider.semanticFormatterCallback!(128),
+      'Photo brightness, 50 percent',
+    );
+    expect(
+      slider.semanticFormatterCallback!(slider.max),
+      'Photo brightness, 100 percent',
+    );
+    await _settleRender(tester);
+  });
+
   testWidgets('photo mode cannot print until a photo is chosen', (
     tester,
   ) async {

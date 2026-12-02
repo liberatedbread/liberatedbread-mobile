@@ -1092,6 +1092,10 @@ void main() {
         await ble.disconnect(id);
       }
     },
+    // Declared, not just marked from inside: a test that returns early is
+    // reported to XCTest as PASSED, and a run with no peripheral then reads
+    // as hardware verified.
+    skip: _liveBleName.isEmpty && !_liveBleAny,
   );
 
   testWidgets(
@@ -1409,6 +1413,10 @@ void main() {
         await ble.disconnect(id);
       }
     },
+    // Declared, not just marked from inside: a test that returns early is
+    // reported to XCTest as PASSED, and a run with no peripheral then reads
+    // as hardware verified.
+    skip: _liveBleName != _ldmName,
   );
 
   testWidgets(
@@ -1611,6 +1619,10 @@ void main() {
             'weird" — reproduced:\n${regressions.join('\n')}',
       );
     },
+    // Declared, not just marked from inside: a test that returns early is
+    // reported to XCTest as PASSED, and a run with no peripheral then reads
+    // as hardware verified.
+    skip: _liveBleSequence.trim().isEmpty,
   );
 
   // LAST — see the header.

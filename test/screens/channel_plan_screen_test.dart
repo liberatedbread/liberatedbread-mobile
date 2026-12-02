@@ -71,9 +71,12 @@ Map<String, Object> _seed({
 class _Harness {
   final _RecordingExportService exporter;
   final List<ExportedFile> shared;
+
+  /// The share-sheet anchor each share was given.
+  final List<Rect?> origins;
   final ProviderContainer container;
 
-  _Harness(this.exporter, this.shared, this.container);
+  _Harness(this.exporter, this.shared, this.origins, this.container);
 }
 
 Future<_Harness> _pump(
@@ -82,11 +85,13 @@ Future<_Harness> _pump(
   Object? exportError,
   double textScale = 1,
   bool behindLauncher = false,
+  bool shareSheet = false,
 }) async {
   SharedPreferences.setMockInitialValues(prefs);
   final sharedPrefs = await SharedPreferences.getInstance();
   final exporter = _RecordingExportService()..error = exportError;
   final shared = <ExportedFile>[];
+  final origins = <Rect?>[];
 
   final container = ProviderContainer(
     overrides: [
@@ -95,7 +100,11 @@ Future<_Harness> _pump(
         (ref) async => InMemorySettingsStore(),
       ),
       planExportServiceProvider.overrideWithValue(exporter),
-      fileShareProvider.overrideWithValue((file) async => shared.add(file)),
+      fileShareProvider.overrideWithValue((file, {origin}) async {
+        shared.add(file);
+        origins.add(origin);
+      }),
+      if (shareSheet) hasShareSheetProvider.overrideWithValue(true),
     ],
   );
   addTearDown(container.dispose);
@@ -129,7 +138,7 @@ Future<_Harness> _pump(
     ),
   );
   await tester.pumpAndSettle();
-  return _Harness(exporter, shared, container);
+  return _Harness(exporter, shared, origins, container);
 }
 
 void main() {
@@ -857,6 +866,76 @@ void main() {
       );
       expect(find.textContaining('Nearby'), findsOneWidget);
       expect(find.textContaining('USB tab'), findsOneWidget);
+    });
+  });
+
+  group('export hands the share sheet an anchor', () {
+    // An iPad shows the sheet as a popover and refuses to without one: the
+    // export used to end in "Could not export this plan." on every iPad.
+    testWidgets('the Export button\'s own rectangle, on a wide bar', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1024, 1366);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final harness = await _pump(
+        tester,
+        prefs: _seed(name: 'Weekend'),
+        shareSheet: true,
+      );
+
+      final button = find.byTooltip('Export as CHIRP CSV');
+      final expected = tester.getRect(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+
+      expect(harness.shared, hasLength(1));
+      // The control's tap target: its visible rectangle plus the padding
+      // that brings it up to 48 pt.
+      expect(
+        harness.origins.single!.inflate(0.5).contains(expected.topLeft),
+        isTrue,
+      );
+      expect(
+        harness.origins.single!.inflate(0.5).contains(expected.bottomRight),
+        isTrue,
+      );
+      expect(harness.origins.single!.longestSide, lessThanOrEqualTo(64));
+      expect(harness.origins.single!.isEmpty, isFalse);
+    });
+
+    testWidgets('the overflow menu\'s rectangle, on a compact bar', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final harness = await _pump(
+        tester,
+        prefs: _seed(name: 'Connecticut weekend'),
+        shareSheet: true,
+      );
+
+      final menu = find.byTooltip('More plan actions');
+      final expected = tester.getRect(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export as CHIRP CSV'));
+      await tester.pumpAndSettle();
+
+      expect(harness.shared, hasLength(1));
+      // The control's tap target: its visible rectangle plus the padding
+      // that brings it up to 48 pt.
+      expect(
+        harness.origins.single!.inflate(0.5).contains(expected.topLeft),
+        isTrue,
+      );
+      expect(
+        harness.origins.single!.inflate(0.5).contains(expected.bottomRight),
+        isTrue,
+      );
+      expect(harness.origins.single!.longestSide, lessThanOrEqualTo(64));
+      expect(harness.origins.single!.isEmpty, isFalse);
     });
   });
 

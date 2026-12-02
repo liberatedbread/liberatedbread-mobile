@@ -179,12 +179,20 @@ class ShareInListener extends ConsumerStatefulWidget {
 
 class _ShareInListenerState extends ConsumerState<ShareInListener> {
   StreamSubscription<SharedFile>? _subscription;
+  StreamSubscription<ShareInFailure>? _failures;
 
   @override
   void initState() {
     super.initState();
     final service = ref.read(shareInServiceProvider);
     _subscription = service.incoming.listen(_open);
+    // Before initialShare is asked: a launch share that failed is reported
+    // on this stream, and must find a listener.
+    _failures = service.failures.listen(_explain);
+    final failed = service.takeWaitingFailure();
+    if (failed != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _explain(failed));
+    }
     final waiting = service.takeWaiting();
     if (waiting != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _open(waiting));
@@ -207,9 +215,19 @@ class _ShareInListenerState extends ConsumerState<ShareInListener> {
     );
   }
 
+  /// A file that was shared and could not be taken: the app was opened for
+  /// it, so say why nothing followed.
+  void _explain(ShareInFailure failure) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(failure.message)));
+  }
+
   @override
   void dispose() {
     unawaited(_subscription?.cancel());
+    unawaited(_failures?.cancel());
     super.dispose();
   }
 

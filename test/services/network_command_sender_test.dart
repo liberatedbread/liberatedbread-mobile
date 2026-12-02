@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/http_control_service.dart';
 import 'package:liberated_bread_mobile/services/kasa_control_service.dart';
 import 'package:liberated_bread_mobile/services/limitlessled_control_service.dart';
 import 'package:liberated_bread_mobile/services/philips_air_control_service.dart';
+import 'package:liberated_bread_mobile/services/plain_lan_control_service.dart';
 import 'package:liberated_bread_mobile/services/yeelight_control_service.dart';
 import 'package:liberated_bread_mobile/services/mqtt_session.dart';
 import 'package:liberated_bread_mobile/services/ws_control_service.dart';
@@ -46,6 +47,20 @@ NetworkActionDto action(
   credentials: const [],
   instanceParams: const [],
 );
+
+class _RecordingPlainLan extends PlainLanControlClient {
+  _RecordingPlainLan(super.codec);
+  final sent = <({String host, PlainLanRequestDto request})>[];
+
+  @override
+  Future<Map<String, String>> send(
+    String host,
+    PlainLanRequestDto request,
+  ) async {
+    sent.add((host: host, request: request));
+    return const {};
+  }
+}
 
 class _RecordingYeelight extends YeelightControlClient {
   _RecordingYeelight(super.codec);
@@ -625,6 +640,61 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('a handler-less action is rendered and sent as its body', () async {
+      final yeelight = _RecordingYeelight(codec);
+      final limitlessled = _RecordingLimitlessled();
+      final plain = _RecordingPlainLan(codec);
+      final sender = NetworkCommandSender(
+        host: '192.0.2.9',
+        discoveredControlPort: 7000,
+        devicePort: 7000,
+        ssdpTargets: const [],
+        specYaml: 'yaml',
+        codec: codec,
+        http: HttpControlClient(
+          httpClient: MockClient((request) async => fail('no HTTP here')),
+        ),
+        soap: SoapControlClient(
+          httpClient: MockClient((request) async => fail('no SOAP here')),
+        ),
+        kasa: KasaControlClient(
+          codec,
+          exchange: (host, port, request, timeout) async =>
+              fail('Kasa\'s cipher must not reach a WiZ bulb'),
+        ),
+        rabbitAir: RabbitAirControlClient(codec),
+        ecp2: Ecp2ControlService(
+          connector: (host, port) async =>
+              throw const Ecp2Exception('no ECP2 in this test'),
+        ),
+        yeelight: yeelight,
+        limitlessled: limitlessled,
+        plainLan: plain,
+      );
+      for (final transport in const ['plain_udp_json', 'plain_tcp_text']) {
+        await sender.sendAction(
+          action('set_brightness', 'set_brightness', transport: transport),
+          {'level': '40'},
+        );
+        expect(
+          NetworkCommandSender.isIndependentTransport(
+            action('x', 'x', transport: transport),
+          ),
+          isTrue,
+        );
+      }
+      expect(codec.renderNetworkPlainCommandCalls, hasLength(2));
+      expect(
+        codec.renderNetworkPlainCommandCalls.first.values,
+        containsPair('level', '40'),
+      );
+      // The request's own port (the spec's), never the one discovery saw.
+      expect(plain.sent.map((s) => s.request.port), everyElement(38899));
+      expect(plain.sent.map((s) => s.host), everyElement('192.0.2.9'));
+      expect(yeelight.sent, isEmpty);
+      expect(limitlessled.sent, isEmpty);
     });
 
     test('a Yeelight action goes down its own socket', () async {

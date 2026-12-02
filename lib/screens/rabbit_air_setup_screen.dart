@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/error_text.dart';
 import '../models/iot_device.dart';
 import '../providers/adopt_provider.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/network_control_provider.dart';
+import '../services/ble_service.dart' show BlePermissionDeniedException;
 import '../services/rabbit_air_provision_service.dart';
 import '../widgets/device_list_tile.dart';
 
@@ -43,10 +45,19 @@ class RabbitAirSetupScreen extends ConsumerStatefulWidget {
 
 enum _Stage { intro, scanning, working, pickNetwork, failed, done }
 
-class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
+class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen>
+    with WidgetsBindingObserver {
   _Stage _stage = _Stage.intro;
   String _busyLabel = '';
   String? _error;
+
+  /// The scan failed because Bluetooth access is refused: Settings is the
+  /// way out, and coming back from there is worth another scan.
+  bool _scanPermissionDenied = false;
+
+  /// The scan was stopped because the app left the foreground, so it
+  /// should pick up again on return.
+  bool _scanPausedByLifecycle = false;
 
   final Map<String, IoTDevice> _found = {};
   bool _scanEnded = false;
@@ -74,6 +85,7 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
     // Read once up front: ref is off-limits by dispose() time.
     _service = ref.read(rabbitAirProvisionServiceProvider);
     _provisionSub = _service.states.listen(_onProvisionState);
+    WidgetsBinding.instance.addObserver(this);
     final device = widget.device;
     if (device != null) {
       // Preselected by the BLE device screen: no intro, no scan — begin.
@@ -83,6 +95,7 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_scanSub?.cancel() ?? Future<void>.value());
     unawaited(_provisionSub?.cancel() ?? Future<void>.value());
     // Leaving mid-conversation drops the BLE link; the purifier simply stays
@@ -139,6 +152,37 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
     });
   }
 
+  /// Stop scanning while the app is in the background, and pick it up on
+  /// return.
+  ///
+  /// The scan here is a setup step someone is watching, not a monitor: left
+  /// running behind a locked phone or another app it only spends the radio
+  /// (and iOS suspends it anyway, leaving the spinner turning over nothing).
+  /// Coming back also re-runs a scan that Bluetooth permission refused —
+  /// the usual reason to have left was to go and allow it.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_stage != _Stage.scanning) return;
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        if (_scanEnded) return;
+        unawaited(_scanSub?.cancel() ?? Future<void>.value());
+        _scanSub = null;
+        unawaited(ref.read(bleServiceProvider).stopScan());
+        setState(() {
+          _scanEnded = true;
+          _scanPausedByLifecycle = true;
+        });
+      case AppLifecycleState.resumed:
+        if (_scanPausedByLifecycle || _scanPermissionDenied) _startScan();
+      case AppLifecycleState.inactive:
+        // A system alert or the app switcher: still on screen.
+        break;
+    }
+  }
+
   Future<void> _begin(IoTDevice device) async {
     // Fire-and-forget teardown of the scan, the repo's cancel idiom: awaiting
     // the subscription's cancel here would stall the begin behind it.
@@ -187,6 +231,8 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
       _found.clear();
       _scanEnded = false;
       _error = null;
+      _scanPermissionDenied = false;
+      _scanPausedByLifecycle = false;
     });
     _scanSub = ref
         .read(bleServiceProvider)
@@ -203,6 +249,7 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
             if (!mounted) return;
             setState(() {
               _scanEnded = true;
+              _scanPermissionDenied = e is BlePermissionDeniedException;
               _error = friendlyErrorText(
                 e,
                 context: 'rabbit air setup scan',
@@ -333,7 +380,9 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
           const SizedBox(height: 24),
         ],
         Text(
-          devices.isEmpty
+          _scanPermissionDenied
+              ? 'Bluetooth access is needed'
+              : devices.isEmpty
               ? (_scanEnded
                     ? 'No purifier in setup mode answered.'
                     : 'Looking for a purifier in setup mode...')
@@ -347,6 +396,16 @@ class _RabbitAirSetupScreenState extends ConsumerState<RabbitAirSetupScreen> {
             _error!,
             textAlign: TextAlign.center,
             style: text.bodyMedium?.copyWith(color: scheme.error),
+          ),
+        ],
+        if (_scanPermissionDenied) ...[
+          const SizedBox(height: 12),
+          Center(
+            child: FilledButton.icon(
+              onPressed: () => ref.read(appSettingsOpenerProvider)(),
+              icon: const Icon(Icons.settings),
+              label: const Text('Open Settings'),
+            ),
           ),
         ],
         const SizedBox(height: 16),

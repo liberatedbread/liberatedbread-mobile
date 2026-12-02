@@ -107,6 +107,43 @@ void main() {
     return seen;
   }
 
+  group('devices already connected to the phone', () {
+    const padService = '0000fe00-0000-1000-8000-00805f9b34fb';
+
+    setUp(() {
+      ble.systemConnected.addAll([
+        (id: 'PAD-0001', name: 'WalkingPad', services: [padService]),
+        (id: 'BUDS-0002', name: 'Earbuds', services: ['180f']),
+      ]);
+    });
+
+    test('on an Apple platform, the ones exposing an asked-for service '
+        'come back as present with no signal reading', () async {
+      service.isApple = true;
+
+      final found = await service.systemDevices(['FE00', 'not a uuid']);
+
+      expect(found.map((d) => d.id), ['PAD-0001']);
+      final pad = found.single;
+      expect(pad.name, 'WalkingPad');
+      expect(pad.rssi, rssiUnavailable);
+      expect(pad.isConnectable, isTrue);
+      expect(pad.serviceUuids, isEmpty);
+      // The unparseable entry cost only itself.
+      expect(ble.lastSystemDevicesFilter, hasLength(1));
+    });
+
+    test('elsewhere, and with nothing to ask about, the system is not '
+        'asked', () async {
+      service.isApple = false;
+      expect(await service.systemDevices([padService]), isEmpty);
+      service.isApple = true;
+      expect(await service.systemDevices(const []), isEmpty);
+      expect(await service.systemDevices(['nonsense']), isEmpty);
+      expect(ble.lastSystemDevicesFilter, isNull);
+    });
+  });
+
   group('scan', () {
     test(
       'reports an advertising peripheral with its name, rssi and id',
@@ -1513,6 +1550,217 @@ void main() {
         ),
         throwsA(isA<Exception>()),
       );
+    });
+
+    test('a read the device never answers gives up after readTimeout, '
+        'not the plugin\'s 15 s', () async {
+      ble
+              .peripheral(_bulbId)!
+              .characteristic(EmulatedUuids.batteryLevel)!
+              .silentRead =
+          true;
+      expect(RealBleService.defaultReadTimeout, const Duration(seconds: 4));
+      service.readTimeout = const Duration(seconds: 1);
+      // Off Apple platforms nothing holds a read behind a pairing alert, so
+      // there is nothing further to wait for.
+      service.isApple = false;
+
+      final clock = Stopwatch()..start();
+      Object? error;
+      try {
+        await service.readCharacteristic(
+          _bulbId,
+          EmulatedUuids.batteryService,
+          EmulatedUuids.batteryLevel,
+        );
+      } catch (e) {
+        error = e;
+      }
+      expect(error, isA<BleCharacteristicSilentException>());
+      expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+      // The wording for a characteristic with no notify to fall back on
+      // still offers pairing as the likely cause.
+      expect(
+        const BleCharacteristicSilentException().message,
+        contains('paired'),
+      );
+    });
+
+    test('a silent read of a characteristic that notifies says the value '
+        'arrives by notification', () async {
+      ble
+              .peripheral(_bulbId)!
+              .characteristic(EmulatedUuids.controlState)!
+              .silentRead =
+          true;
+      service.readTimeout = const Duration(seconds: 1);
+
+      await expectLater(
+        service.readCharacteristic(
+          _bulbId,
+          EmulatedUuids.controlService,
+          EmulatedUuids.controlState,
+        ),
+        throwsA(
+          isA<BleCharacteristicSilentException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('updates by notification'), isNot(contains('pair'))),
+          ),
+        ),
+      );
+    });
+
+    group('a read held behind the iPhone pairing alert', () {
+      // CoreBluetooth answers the first read of a protected characteristic
+      // only once the person has tapped Pair, which takes longer than
+      // readTimeout. The read is not cancelled by the plugin's timeout, so
+      // the answer still arrives.
+      //
+      // A lock, not the bulb: its one characteristic is read-only. One that
+      // also notifies is the WalkingPad shape, reported at once (below).
+      const lockId = 'AA:BB:CC:00:00:77';
+      setUp(() async {
+        ble.add(
+          EmulatedPeripheral(
+            id: lockId,
+            name: 'Lock',
+            services: [
+              EmulatedService(
+                uuid: EmulatedUuids.batteryService,
+                characteristics: [
+                  EmulatedCharacteristic(
+                    uuid: EmulatedUuids.batteryLevel,
+                    value: [77],
+                    canRead: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+        await service.connect(lockId);
+      });
+
+      EmulatedCharacteristic level() =>
+          ble.peripheral(lockId)!.characteristic(EmulatedUuids.batteryLevel)!;
+
+      Future<List<int>> read() => service.readCharacteristic(
+        lockId,
+        EmulatedUuids.batteryService,
+        EmulatedUuids.batteryLevel,
+      );
+
+      test('is waited for, and its answer returned', () async {
+        service.isApple = true;
+        service.readTimeout = const Duration(seconds: 1);
+        service.pairingPromptAllowance = const Duration(seconds: 5);
+        level().readAnswerDelay = const Duration(milliseconds: 1800);
+
+        final clock = Stopwatch()..start();
+        expect(await read(), [77]);
+        expect(clock.elapsed, greaterThan(const Duration(seconds: 1)));
+        expect(clock.elapsed, lessThan(const Duration(seconds: 4)));
+      });
+
+      test('a device that never answers costs the wait once per connection, '
+          'not once per read', () async {
+        service.isApple = true;
+        service.readTimeout = const Duration(seconds: 1);
+        service.pairingPromptAllowance = const Duration(seconds: 2);
+        level().silentRead = true;
+
+        final first = Stopwatch()..start();
+        await expectLater(
+          read(),
+          throwsA(isA<BleCharacteristicSilentException>()),
+        );
+        expect(first.elapsed, greaterThan(const Duration(milliseconds: 2500)));
+
+        // The window is spent: the next silent read is readTimeout again.
+        final second = Stopwatch()..start();
+        await expectLater(
+          read(),
+          throwsA(isA<BleCharacteristicSilentException>()),
+        );
+        expect(second.elapsed, lessThan(const Duration(milliseconds: 2500)));
+
+        // A new link is a new chance to be asked.
+        await service.disconnect(lockId);
+        await service.connect(lockId);
+        final third = Stopwatch()..start();
+        await expectLater(
+          read(),
+          throwsA(isA<BleCharacteristicSilentException>()),
+        );
+        expect(third.elapsed, greaterThan(const Duration(milliseconds: 2500)));
+      }, timeout: const Timeout(Duration(seconds: 60)));
+
+      test('a caller that named its own wait gets exactly that', () async {
+        service.isApple = true;
+        service.readTimeout = const Duration(seconds: 1);
+        service.pairingPromptAllowance = const Duration(seconds: 10);
+        level().silentRead = true;
+
+        final clock = Stopwatch()..start();
+        await expectLater(
+          service.readCharacteristicWithin(
+            lockId,
+            EmulatedUuids.batteryService,
+            EmulatedUuids.batteryLevel,
+            const Duration(seconds: 1),
+          ),
+          throwsA(isA<BleCharacteristicSilentException>()),
+        );
+        expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+      });
+
+      test('a characteristic that notifies is reported at once: its value '
+          'comes by notification', () async {
+        service.isApple = true;
+        service.readTimeout = const Duration(seconds: 1);
+        service.pairingPromptAllowance = const Duration(seconds: 10);
+        ble
+                .peripheral(_bulbId)!
+                .characteristic(EmulatedUuids.controlState)!
+                .silentRead =
+            true;
+
+        final clock = Stopwatch()..start();
+        await expectLater(
+          service.readCharacteristic(
+            _bulbId,
+            EmulatedUuids.controlService,
+            EmulatedUuids.controlState,
+          ),
+          throwsA(isA<BleCharacteristicSilentException>()),
+        );
+        expect(clock.elapsed, lessThan(const Duration(seconds: 3)));
+      });
+    });
+
+    test('readCharacteristicWithin lets a caller wait longer than the '
+        'default', () async {
+      final level = ble
+          .peripheral(_bulbId)!
+          .characteristic(EmulatedUuids.batteryLevel)!;
+      level.silentRead = true;
+      service.readTimeout = const Duration(seconds: 1);
+
+      final BleService asInterface = service;
+      var failed = false;
+      final read = asInterface
+          .readCharacteristicWithin(
+            _bulbId,
+            EmulatedUuids.batteryService,
+            EmulatedUuids.batteryLevel,
+            const Duration(seconds: 3),
+          )
+          .then<void>((_) {}, onError: (Object _) => failed = true);
+      await Future<void>.delayed(const Duration(milliseconds: 1600));
+      expect(failed, isFalse, reason: 'still waiting past the 1 s default');
+      await read;
+      expect(failed, isTrue);
     });
 
     test('surfaces a write the peripheral refuses', () async {

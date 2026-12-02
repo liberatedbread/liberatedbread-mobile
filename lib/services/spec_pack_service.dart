@@ -234,6 +234,14 @@ class InstallOk extends InstallResult {
   final SpecPack pack;
   final List<SpecDownloadFailure> partialFailures;
   const InstallOk(this.pack, {this.partialFailures = const []});
+
+  /// Every file the install left out, with why — [partialFailures] in the
+  /// shape a screen lists them in. The reason for a spec the codec refused
+  /// carries the codec's own message ("not a valid device spec: unknown
+  /// field …"), so the summary can say more than a count.
+  List<({String file, String reason})> get skipped => [
+    for (final f in partialFailures) (file: f.specFile, reason: f.reason),
+  ];
 }
 
 class InstallFailed extends InstallResult {
@@ -728,14 +736,24 @@ class SpecPackService {
         // is "installed" and reported as success, yet silently skipped later.
         if (_validateSpec != null) {
           bool valid;
+          // What the codec said was wrong with it, when the validator
+          // throws rather than answering false — the one thing that tells
+          // a pack author (or a user reporting it) WHY a file was left out.
+          String? detail;
           try {
             valid = await _validateSpec(text);
-          } catch (_) {
+          } catch (e) {
             valid = false;
+            detail = validatorErrorText(e);
           }
           if (!valid) {
             failures.add(
-              SpecDownloadFailure(specFile, 'not a valid device spec'),
+              SpecDownloadFailure(
+                specFile,
+                detail == null || detail.isEmpty
+                    ? 'not a valid device spec'
+                    : 'not a valid device spec: $detail',
+              ),
             );
             continue;
           }
@@ -812,6 +830,27 @@ class SpecPackService {
       '${pack.specCount} spec(s) cached',
     );
     return InstallOk(pack, partialFailures: failures);
+  }
+
+  /// A validator's thrown error as one short line for
+  /// [SpecDownloadFailure.reason]: the wrapper a bridge exception prints
+  /// around its message is dropped, whitespace is folded (a YAML parse
+  /// error spans lines), and the result is capped — it is shown in the
+  /// install summary and logged beside up to two others.
+  @visibleForTesting
+  static String validatorErrorText(Object error) {
+    var text = '$error';
+    final wrapped = RegExp(
+      r'^[A-Za-z_]*Exception\((.*)\)$',
+      dotAll: true,
+    ).firstMatch(text.trim());
+    if (wrapped != null) text = wrapped.group(1)!;
+    text = text
+        .replaceFirst(RegExp(r'^(Exception|Error):\s*'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    const cap = 240;
+    return text.length > cap ? '${text.substring(0, cap - 1)}…' : text;
   }
 
   /// The first few [failures] as one line, for a log that must stay scannable.

@@ -182,6 +182,15 @@ class EmulatedCharacteristic {
   /// Answered instead of an ack when set.
   EmulatedGattError? writeError;
 
+  /// When true a read is accepted and then never answered — the WalkingPad
+  /// characteristic that declares `read` and only speaks by notification.
+  bool silentRead = false;
+
+  /// When set, a read is accepted and answered only this long afterwards —
+  /// an iPhone holding the read behind its pairing alert until the person
+  /// taps Pair, which outlives the central's own read timeout.
+  Duration? readAnswerDelay;
+
   /// Called after each accepted write, with the peripheral it belongs to.
   ///
   /// Recording writes is enough for a device that only listens. It is not
@@ -829,6 +838,8 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     // may emit from here on. Cancelling covers the timers; the generation
     // covers a microtask already queued and a call resuming from an await.
     _cancelPending();
+    systemConnected.clear();
+    lastSystemDevicesFilter = null;
     for (final peripheral in _peripherals.values) {
       if (peripheral._connected) {
         _setConnectionState(
@@ -1124,10 +1135,30 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     BmBluetoothAdapterStateRequest request,
   ) async => BmBluetoothAdapterState(adapterState: _adapterState);
 
+  /// Peripherals something else on the "phone" already holds a link to,
+  /// each with the services it exposes: what `getSystemDevices` answers
+  /// from, filtered the way CoreBluetooth filters. Cleared by [reset].
+  final List<({String id, String name, List<String> services})>
+  systemConnected = [];
+
+  /// The service filter of the last `getSystemDevices` call.
+  List<Guid>? lastSystemDevicesFilter;
+
   @override
-  Future<BmDevicesList> getSystemDevices(
-    BmSystemDevicesRequest request,
-  ) async => BmDevicesList(devices: const []);
+  Future<BmDevicesList> getSystemDevices(BmSystemDevicesRequest request) async {
+    lastSystemDevicesFilter = request.withServices;
+    final wanted = {for (final g in request.withServices) g.str128};
+    return BmDevicesList(
+      devices: [
+        for (final d in systemConnected)
+          if (d.services.any((s) => wanted.contains(Guid(s).str128)))
+            BmBluetoothDevice(
+              remoteId: DeviceIdentifier(d.id),
+              platformName: d.name,
+            ),
+      ],
+    );
+  }
 
   @override
   Future<BmDevicesList> getBondedDevices(
@@ -1354,7 +1385,13 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     platformCalls.add('read:${Guid(char.uuid).str128}');
 
     final failure = peripheral._pairingBarrier ?? char.readError;
-    _later(() {
+    if (char.silentRead) return true;
+    final delay = char.readAnswerDelay;
+    void Function(void Function()) schedule = _later;
+    if (delay != null) {
+      schedule = (answer) => Timer(delay, answer);
+    }
+    schedule(() {
       if (_charReceivedController.isClosed) return;
       _charReceivedController.add(
         BmCharacteristicData(

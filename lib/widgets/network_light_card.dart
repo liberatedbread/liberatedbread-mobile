@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/color_names.dart';
@@ -109,6 +110,11 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
   /// Local control positions, seeded from the first live read; after the user
   /// touches a control their position wins.
   Color _color = lightSwatches.first;
+
+  /// Whether [_color] is the light's colour — read from it, or picked here —
+  /// rather than the white the field starts at. Until then no swatch is
+  /// marked: a light of unknown colour is not "white, selected".
+  bool _colorKnown = false;
   double _brightness = 255;
 
   /// Null until a reading or a drag says what it is. It used to start at an
@@ -483,6 +489,12 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
           if (power != null) _recordBridgePower(sentZone, power);
         } else {
           _reseedFromPoll(delivered ? assumeOn : null);
+          // A power command that was not delivered, on a light with no
+          // reading to fall back on: the position is unknown again, not
+          // whatever an earlier send had left assumed.
+          if (!delivered && assumeOn != null && widget.initialOn == null) {
+            _assumedOn = null;
+          }
         }
         if (delivered && action == 'set_color') {
           _rowColors.fillRange(0, _rowColors.length, sentColor);
@@ -500,6 +512,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
         _sendingRole = null;
         _errorText = text;
       });
+      _announceError(text);
     }
   }
 
@@ -561,15 +574,17 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
       });
     } catch (e) {
       if (!mounted) return;
+      final text = friendlyErrorText(
+        e,
+        context: 'send ${action.role}',
+        fallback: 'The light did not accept that command.',
+      );
       setState(() {
         _sending = false;
         _sendingRole = null;
-        _errorText = friendlyErrorText(
-          e,
-          context: 'send ${action.role}',
-          fallback: 'The light did not accept that command.',
-        );
+        _errorText = text;
       });
+      _announceError(text);
     }
   }
 
@@ -589,6 +604,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
       setState(() {
         _assumedOn = state.powerOn;
         _color = Color.fromARGB(255, state.red, state.green, state.blue);
+        _colorKnown = true;
         _brightness = state.brightness.toDouble();
         if (state.kelvin > 0) _colorTemperature = state.kelvin.toDouble();
         _seeded = true;
@@ -675,16 +691,22 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        widget.entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                      // A heading, so a screen reader can jump from one
+                      // control card to the next.
+                      Semantics(
+                        container: true,
+                        header: true,
+                        child: Text(
+                          widget.entity.name,
+                          style: text.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 2),
-                      _statusLine(shownOn, scheme, text),
+                      _statusLine(shownOn, scheme, text, hasToggle: hasToggle),
                     ],
                   ),
                 ),
@@ -703,19 +725,57 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                         : () => _send('turn_off', const {}, assumeOn: false),
                     child: const Text('All off'),
                   ),
-                ] else if (hasToggle)
-                  Switch(
-                    value: shownOn ?? false,
-                    onChanged: _sending
-                        ? null
-                        : (on) => _send(
-                            on ? 'turn_on' : 'turn_off',
-                            const {},
-                            assumeOn: on,
-                          ),
+                ] else if (hasToggle && shownOn != null)
+                  // Named, or a screen reader says only "switch, on".
+                  Semantics(
+                    container: true,
+                    label: widget.entity.name,
+                    child: Switch(
+                      value: shownOn,
+                      onChanged: _sending
+                          ? null
+                          : (on) => _send(
+                              on ? 'turn_on' : 'turn_off',
+                              const {},
+                              assumeOn: on,
+                            ),
+                    ),
                   ),
               ],
             ),
+            // Nothing has said whether the light is on, and a Switch has to
+            // show a position: the only one it could show is Off, on a lamp
+            // that may be lit. Two buttons say what they send and claim
+            // nothing. On first, as elsewhere. On their own row: beside the
+            // name they left it a few characters' width on a small phone.
+            if (hasToggle && !_bridgeZonesDiffer && shownOn == null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: _sending
+                          ? null
+                          : () => _send('turn_on', const {}, assumeOn: true),
+                      child: Text(
+                        'On',
+                        semanticsLabel: 'Turn on ${widget.entity.name}',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: _sending
+                          ? null
+                          : () => _send('turn_off', const {}, assumeOn: false),
+                      child: Text(
+                        'Off',
+                        semanticsLabel: 'Turn off ${widget.entity.name}',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (_hasBrightness) ...[
               const SizedBox(height: 8),
               Row(
@@ -832,21 +892,21 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
             ],
             if (_carriesColor(_setColor) || _zonesReachable) ...[
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final swatch in _swatches)
-                    SwatchButton(
-                      color: swatch,
-                      selected: _color == swatch,
-                      enabled: !_sending,
-                      onTap: () {
-                        setState(() => _color = swatch);
-                        _applyColor();
-                      },
-                    ),
-                ],
+              // The grid the BLE light card draws: even rows, the current
+              // colour marked by nearness rather than exact RGB.
+              LightSwatchGrid(
+                swatches: _swatches,
+                selected: _colorKnown
+                    ? nearestLightSwatch(_color, swatches: _swatches)
+                    : null,
+                enabled: !_sending,
+                onPick: (swatch) {
+                  setState(() {
+                    _color = swatch;
+                    _colorKnown = true;
+                  });
+                  _applyColor();
+                },
               ),
             ],
             if (hasUnclaimed) ...[
@@ -1013,7 +1073,25 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     );
   }
 
-  Widget _statusLine(bool? shownOn, ColorScheme scheme, TextTheme text) {
+  /// Say a failed command aloud. The status line it lands in changes
+  /// silently for a screen reader, whose focus is on the control that was
+  /// just used — so a refused command sounded exactly like one that worked.
+  void _announceError(String message) {
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      ),
+    );
+  }
+
+  Widget _statusLine(
+    bool? shownOn,
+    ColorScheme scheme,
+    TextTheme text, {
+    required bool hasToggle,
+  }) {
     final style = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     if (_sending) return Text('Sending...', style: style);
     if (_errorText != null) {
@@ -1025,13 +1103,19 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     if (_bridgeZonesDiffer) return Text('Zones differ', style: style);
     // Write-only: what the switch shows is what was sent, and a bridge cannot
     // say whether a bulb took it.
-    if (widget.isLimitlessled && shownOn != null) {
+    // The same for any light the screen has no reading for: the position
+    // is this card's own last command, and "On" alone would pass it off as
+    // something the light said.
+    final unread = !widget.isLifx && widget.initialOn == null;
+    if ((widget.isLimitlessled || unread) && shownOn != null) {
       return Text(shownOn ? 'On (sent)' : 'Off (sent)', style: style);
     }
     return Text(switch (shownOn) {
       true => 'On',
       false => 'Off',
-      null => 'Ready',
+      // With a power control, "Ready" beside it read as a state; it is the
+      // absence of one.
+      null => hasToggle ? 'State unknown' : 'Ready',
     }, style: style);
   }
 }

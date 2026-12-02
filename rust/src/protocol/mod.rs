@@ -39,6 +39,7 @@ pub mod niimbot;
 pub mod orba_midi;
 pub mod pax;
 pub mod philips_air;
+pub mod plain_lan;
 pub mod popled;
 pub mod popled_udp;
 pub mod profiles;

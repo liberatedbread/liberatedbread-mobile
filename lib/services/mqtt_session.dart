@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import 'spec_codec.dart';
 import 'tls_trust.dart';
@@ -78,6 +79,12 @@ class MqttConnectionException implements UserFacingException {
 
   @override
   String toString() => message;
+}
+
+/// The socket never opened because iOS's Local Network gate is closed.
+class MqttLocalNetworkDeniedException extends MqttConnectionException
+    implements LocalNetworkDenial {
+  const MqttLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }
 
 /// The broker answered CONNACK with a refusal.
@@ -259,6 +266,9 @@ Future<MqttSocket> _translated(
       handshakeFailed: true,
     );
   } on SocketException catch (e) {
+    if (localNetworkDeniedText(e, host: host) != null) {
+      throw const MqttLocalNetworkDeniedException();
+    }
     throw MqttConnectionException('Could not reach $host:$port — ${e.message}');
   } on TimeoutException {
     throw MqttConnectionException(
@@ -275,6 +285,9 @@ Future<MqttSocket> plainConnect(String host, int port, Duration timeout) async {
     final socket = await Socket.connect(host, port, timeout: timeout);
     return SocketAdapter(socket);
   } on SocketException catch (e) {
+    if (localNetworkDeniedText(e, host: host) != null) {
+      throw const MqttLocalNetworkDeniedException();
+    }
     throw MqttConnectionException('Could not reach $host:$port — ${e.message}');
   } on TimeoutException {
     throw MqttConnectionException(

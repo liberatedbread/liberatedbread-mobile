@@ -52,6 +52,7 @@ fn answered(token: &str) -> NetworkDeviceDto {
         port: None,
         txt: HashMap::new(),
         mac: None,
+        ssdp_udn: None,
     }
 }
 

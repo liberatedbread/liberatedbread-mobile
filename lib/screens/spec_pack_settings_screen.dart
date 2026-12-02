@@ -3,12 +3,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/constants.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/spec_pack_provider.dart';
 import '../services/spec_pack_service.dart';
 import '../core/error_text.dart';
 
-/// Install and manage downloadable device-spec packs.
+/// Install and manage downloadable packs of device definitions.
 ///
 /// Shows the (editable, validated) manifest URL, an Install/Refresh action with
 /// loading + success/error states, and the list of installed packs with a
@@ -27,7 +28,7 @@ class _SpecPackSettingsScreenState
   bool _seeded = false;
   bool _busy = false;
   String? _errorMessage;
-  String? _successMessage;
+  _Outcome? _success;
 
   @override
   void dispose() {
@@ -56,10 +57,24 @@ class _SpecPackSettingsScreenState
       appBar: AppBar(
         title: const Text('Device Spec Packs'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined),
-            tooltip: 'Clear all packs',
-            onPressed: _busy || !hasPacks ? null : _confirmClearAll,
+          // A menu entry with its name on it, not an icon: the sweep-bin up
+          // here looked like the bin on each pack's row, and what it does —
+          // remove every pack — is the one thing on this screen nobody
+          // should reach by guessing at a glyph.
+          PopupMenuButton<bool>(
+            tooltip: 'Pack options',
+            onSelected: (_) => _confirmClearAll(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: true,
+                enabled: !_busy && hasPacks,
+                child: const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.delete_sweep_outlined),
+                  title: Text('Clear all packs'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -70,13 +85,10 @@ class _SpecPackSettingsScreenState
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            const Text(
-              'Install a pack of device specs from a URL so new device support '
-              'arrives without an app update. The URL points at a JSON manifest '
-              'listing the spec files to download. A pack can also replace a '
-              'built-in device definition, including how the app connects to '
-              'that device; the install result names any it replaced.',
-            ),
+            // Folded away: at a large text size the explanation filled the
+            // first screen and the one control this screen has — the field
+            // below — started under the fold.
+            const _AboutPacks(),
             const SizedBox(height: 16),
             TextField(
               controller: _urlController,
@@ -85,7 +97,7 @@ class _SpecPackSettingsScreenState
               autocorrect: false,
               onChanged: (_) => setState(() {
                 _errorMessage = null;
-                _successMessage = null;
+                _success = null;
               }),
               decoration: const InputDecoration(
                 labelText: 'Pack manifest URL',
@@ -94,27 +106,41 @@ class _SpecPackSettingsScreenState
               ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _install,
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.download),
-                    label: Text(_busy ? 'Installing...' : 'Install / Refresh'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
+            Builder(
+              builder: (context) {
+                final install = FilledButton.icon(
+                  onPressed: _busy ? null : _install,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.download),
+                  label: Text(_busy ? 'Installing...' : 'Install / Refresh'),
+                );
+                final reset = TextButton(
                   onPressed: _busy ? null : _resetUrl,
                   child: const Text('Reset URL'),
-                ),
-              ],
+                );
+                // Side by side, "Reset URL" keeps its width and the install
+                // button gets what is left: at the largest text sizes that
+                // was four letters a line ("Inst / all / / Refr / esh"). Past
+                // this scale each button takes the full width.
+                if (MediaQuery.textScalerOf(context).scale(1) > 1.5) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [install, const SizedBox(height: 4), reset],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: install),
+                    const SizedBox(width: 8),
+                    reset,
+                  ],
+                );
+              },
             ),
             if (_errorMessage != null)
               Padding(
@@ -124,13 +150,10 @@ class _SpecPackSettingsScreenState
                   style: TextStyle(color: scheme.error),
                 ),
               ),
-            if (_successMessage != null)
+            if (_success != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  _successMessage!,
-                  style: TextStyle(color: scheme.tertiary),
-                ),
+                child: _OutcomeCard(outcome: _success!),
               ),
             const Divider(height: 32),
             Text(
@@ -176,16 +199,19 @@ class _SpecPackSettingsScreenState
             for (final pack in packs)
               Card(
                 child: ListTile(
-                  title: Text('${pack.name}  ·  v${pack.version}'),
-                  // "installed", not "updated": the stamp is also a first
-                  // install's. Allowed to wrap, but only at the " · ": each
-                  // half is held together with non-breaking spaces, so the
-                  // date is never cut off ("203 specs · installed 2026-0…")
-                  // nor split from its word.
+                  // The name alone: with the version on the same line and
+                  // two buttons beside it, a pack's name broke mid-word.
+                  title: Text(pack.name),
+                  // Two facts, two lines, each held together with
+                  // non-breaking spaces — so neither wraps as "1 spec ·" /
+                  // "installed …" nor is cut off ("installed 2026-0…").
+                  // "Installed", not "updated": the stamp is also a first
+                  // install's.
+                  isThreeLine: true,
                   subtitle: Text(
-                    '${pack.specCount}\u00a0'
-                    '${pack.specCount == 1 ? 'spec' : 'specs'} · '
-                    'installed\u00a0${_formatDate(pack.installedAt)}',
+                    'v${pack.version} · ${_definitions(pack.specCount, nbsp: true)}'
+                    '\n'
+                    'Installed\u00a0${_formatDate(pack.installedAt)}',
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -216,7 +242,7 @@ class _SpecPackSettingsScreenState
     if (problem != null) {
       setState(() {
         _errorMessage = problem.message;
-        _successMessage = null;
+        _success = null;
       });
       return;
     }
@@ -225,7 +251,7 @@ class _SpecPackSettingsScreenState
     setState(() {
       _busy = true;
       _errorMessage = null;
-      _successMessage = null;
+      _success = null;
     });
     try {
       // Persist the URL so it survives even if the download fails.
@@ -243,10 +269,10 @@ class _SpecPackSettingsScreenState
       switch (result) {
         case InstallOk(:final pack, :final partialFailures):
           setState(
-            () => _successMessage = _okMessage(
+            () => _success = _okOutcome(
               'Installed',
               pack,
-              partialFailures.length,
+              partialFailures,
               shadowed,
             ),
           );
@@ -276,7 +302,7 @@ class _SpecPackSettingsScreenState
     setState(() {
       if (url != null) _urlController.text = url;
       _errorMessage = null;
-      _successMessage = null;
+      _success = null;
     });
   }
 
@@ -286,7 +312,7 @@ class _SpecPackSettingsScreenState
     setState(() {
       _busy = true;
       _errorMessage = null;
-      _successMessage = null;
+      _success = null;
     });
     try {
       try {
@@ -295,7 +321,7 @@ class _SpecPackSettingsScreenState
         _invalidatePacks(container);
       }
       if (!mounted) return;
-      setState(() => _successMessage = 'Removed "${pack.name}".');
+      setState(() => _success = _Outcome('Removed "${pack.name}".'));
     } catch (e) {
       if (mounted) {
         setState(
@@ -327,7 +353,7 @@ class _SpecPackSettingsScreenState
             ? 'This pack has no source URL to update from.'
             : 'This pack cannot be updated from its saved address. '
                   '${problem.message}';
-        _successMessage = null;
+        _success = null;
       });
       return;
     }
@@ -336,7 +362,7 @@ class _SpecPackSettingsScreenState
     setState(() {
       _busy = true;
       _errorMessage = null;
-      _successMessage = null;
+      _success = null;
     });
     try {
       final InstallResult result;
@@ -350,10 +376,10 @@ class _SpecPackSettingsScreenState
       switch (result) {
         case InstallOk(:final pack, :final partialFailures):
           setState(
-            () => _successMessage = _okMessage(
+            () => _success = _okOutcome(
               'Updated',
               pack,
-              partialFailures.length,
+              partialFailures,
               shadowed,
             ),
           );
@@ -380,9 +406,12 @@ class _SpecPackSettingsScreenState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Clear all packs?'),
+        // "This phone": everywhere else on this screen a device is the
+        // gadget a definition describes.
         content: const Text(
-          'This removes every downloaded spec pack from this device. Bundled '
-          'device specs are unaffected. You can reinstall from the URL later.',
+          'This removes every downloaded device definition pack from this '
+          'phone. The device definitions built into the app are unaffected. '
+          'You can reinstall from the URL later.',
         ),
         actions: [
           TextButton(
@@ -409,7 +438,7 @@ class _SpecPackSettingsScreenState
     setState(() {
       _busy = true;
       _errorMessage = null;
-      _successMessage = null;
+      _success = null;
     });
     try {
       try {
@@ -430,11 +459,11 @@ class _SpecPackSettingsScreenState
       if (!mounted) return;
       setState(() {
         if (remaining.isEmpty) {
-          _successMessage = 'Cleared all installed packs.';
+          _success = const _Outcome('Cleared all installed packs.');
           _errorMessage = null;
           return;
         }
-        _successMessage = null;
+        _success = null;
         _errorMessage = remaining.length == 1
             ? 'Could not remove "${remaining.single.name}". It is still '
                   'installed.'
@@ -486,27 +515,51 @@ class _SpecPackSettingsScreenState
     }
   }
 
-  static String _okMessage(
+  /// "1 device definition", "12 device definitions".
+  static String _definitions(int count, {bool nbsp = false}) {
+    final words = 'device definition${count == 1 ? '' : 's'}';
+    return nbsp
+        ? '$count\u00a0${words.replaceAll(' ', '\u00a0')}'
+        : '$count $words';
+  }
+
+  static _Outcome _okOutcome(
     String verb,
     SpecPack pack,
-    int skipped,
+    List<SpecDownloadFailure> skipped,
     List<String> shadowed,
   ) {
-    final parts = [
-      '$verb "${pack.name}" v${pack.version} (${pack.specCount} '
-          '${pack.specCount == 1 ? 'spec' : 'specs'}).',
-      if (skipped > 0) '$skipped file(s) were skipped.',
-      if (shadowed.isNotEmpty && shadowed.length <= _shadowedNamedMax)
-        'It replaces the built-in definition'
-            '${shadowed.length == 1 ? '' : 's'} for: ${shadowed.join(', ')}.',
-      // The default pack replaces every built-in (203 of them), and naming
-      // each was a screenful of text under the button.
-      if (shadowed.length > _shadowedNamedMax)
-        'It replaces the built-in definitions for ${shadowed.length} '
-            'devices, among them '
-            '${shadowed.take(_shadowedNamedShown).join(', ')}.',
-    ];
-    return parts.join(' ');
+    // The app's own catalogue, fetched fresh. It "replaces" every built-in
+    // definition by design — that is what an update is — and saying so in
+    // the words used for a third-party pack overriding a built-in read like
+    // a warning about the pack the app itself points at.
+    final isDefault = pack.sourceUrl == AppConstants.defaultSpecPackUrl;
+    final String? replaced;
+    if (shadowed.isEmpty) {
+      replaced = null;
+    } else if (isDefault) {
+      replaced =
+          'This is the app\'s own catalogue: the built-in '
+          '${shadowed.length == 1 ? 'definition for 1 device is' : 'definitions for ${shadowed.length} devices are'} '
+          'now the latest published.';
+    } else if (shadowed.length <= _shadowedNamedMax) {
+      replaced =
+          'It replaces the built-in definition'
+          '${shadowed.length == 1 ? '' : 's'} for: ${shadowed.join(', ')}.';
+    } else {
+      // Naming each of a couple of hundred was a screenful of text under
+      // the button.
+      replaced =
+          'It replaces the built-in definitions for ${shadowed.length} '
+          'devices, among them '
+          '${shadowed.take(_shadowedNamedShown).join(', ')}.';
+    }
+    return _Outcome(
+      '$verb "${pack.name}" v${pack.version} '
+      '(${_definitions(pack.specCount)}).',
+      detail: replaced,
+      skipped: skipped,
+    );
   }
 
   /// Most replaced built-ins an install result names one by one, and how
@@ -526,7 +579,7 @@ class _SpecPackSettingsScreenState
       SpecPackErrorKind.http =>
         'The server rejected the request (${error.message}).',
       SpecPackErrorKind.malformedManifest =>
-        'That URL did not return a valid spec-pack manifest.',
+        'That URL did not return a valid pack manifest.',
       // The service's message says what was too big (the manifest, or how
       // many specs it lists).
       SpecPackErrorKind.tooLarge =>
@@ -543,5 +596,147 @@ class _SpecPackSettingsScreenState
     final local = dt.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
     return '${local.year}-${two(local.month)}-${two(local.day)}';
+  }
+}
+
+/// What the last action did, for the card under the buttons.
+@immutable
+class _Outcome {
+  final String headline;
+
+  /// A second sentence: which built-in definitions a pack replaced.
+  final String? detail;
+
+  /// Files the install left out, each with the reason it gave.
+  final List<SpecDownloadFailure> skipped;
+
+  const _Outcome(this.headline, {this.detail, this.skipped = const []});
+}
+
+/// The result of an install, update or removal.
+///
+/// A card in the ordinary text colour with a tick, rather than a paragraph
+/// of green: the accent green on the page background was hard to read, and
+/// a default-pack install wrote a wall of it. Skipped files are listed by
+/// name with their reasons — "1 file(s) were skipped" told nobody which, or
+/// whether it mattered.
+class _OutcomeCard extends StatelessWidget {
+  final _Outcome outcome;
+
+  const _OutcomeCard({required this.outcome});
+
+  /// Most skipped files listed one by one; a pack that lost more than this
+  /// has a count for the rest (and the Diagnostics log has every one).
+  static const _skippedShown = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final skipped = outcome.skipped;
+    final more = skipped.length - _skippedShown;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            skipped.isEmpty ? Icons.check_circle_outline : Icons.error_outline,
+            size: 20,
+            color: skipped.isEmpty ? scheme.tertiary : scheme.error,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: DefaultTextStyle.merge(
+              style: text.bodyMedium?.copyWith(color: scheme.onSurface),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(outcome.headline),
+                  if (outcome.detail != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      outcome.detail!,
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                  if (skipped.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      skipped.length == 1
+                          ? '1 file was skipped:'
+                          : '${skipped.length} files were skipped:',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    for (final failure in skipped.take(_skippedShown))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          failure.reason.trim().isEmpty
+                              ? failure.specFile
+                              : '${failure.specFile}: '
+                                    '${failure.reason.trim()}',
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (more > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '…and $more more. Diagnostics lists them all.',
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What a pack is, folded behind its own heading.
+class _AboutPacks extends StatelessWidget {
+  const _AboutPacks();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        leading: Icon(Icons.info_outline),
+        // Short: at the largest text size a longer heading ran to four
+        // lines and pushed the URL field, the one control here, down.
+        title: Text('About packs'),
+        shape: Border(),
+        collapsedShape: Border(),
+        childrenPadding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+        expandedAlignment: Alignment.centerLeft,
+        children: [
+          Text(
+            'A pack is a set of device definitions installed from a URL, so '
+            'support for new devices arrives without an app update. The URL '
+            'points at a JSON manifest listing the definition files to '
+            'download. A pack can also replace a built-in device '
+            'definition, including how the app connects to that device; '
+            'the install result names any it replaced.',
+          ),
+        ],
+      ),
+    );
   }
 }

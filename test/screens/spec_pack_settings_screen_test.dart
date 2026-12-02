@@ -43,6 +43,27 @@ Widget _wrap(
   child: const MaterialApp(home: SpecPackSettingsScreen()),
 );
 
+Future<void> _openPackMenu(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Pack options'));
+  await tester.pumpAndSettle();
+}
+
+PopupMenuItem<bool> _clearAllItem(WidgetTester tester) =>
+    tester.widget<PopupMenuItem<bool>>(
+      find.ancestor(
+        of: find.text('Clear all packs'),
+        matching: find.byType(PopupMenuItem<bool>),
+      ),
+    );
+
+/// Opens the app-bar menu and chooses "Clear all packs", leaving its
+/// confirmation dialog up.
+Future<void> _tapClearAll(WidgetTester tester) async {
+  await _openPackMenu(tester);
+  await tester.tap(find.text('Clear all packs'));
+  await tester.pumpAndSettle();
+}
+
 /// Holds [install] open until [gate] completes, and counts catalogue reads,
 /// so a test can leave the screen mid-download and see what happens after.
 class _GatedService extends FakeSpecPackService {
@@ -80,7 +101,10 @@ void main() {
 
     expect(find.textContaining('Demo Pack'), findsOneWidget);
     expect(find.textContaining('v3.1.0'), findsOneWidget);
-    expect(find.textContaining('1\u00a0spec'), findsOneWidget);
+    expect(
+      find.textContaining('1\u00a0device\u00a0definition'),
+      findsOneWidget,
+    );
   });
 
   // "updated" was wrong on a first install, and the hh:mm wrapped onto a
@@ -93,8 +117,15 @@ void main() {
     await tester.pumpWidget(_wrap(FakeSpecPackService(packs: [_pack()])));
     await tester.pumpAndSettle();
 
+    // The name has the title to itself (beside two buttons it used to break
+    // mid-word with the version on the same line), and the subtitle is two
+    // facts on two lines, each unbreakable — never "1 spec ·" / "installed".
+    expect(find.text('Demo Pack'), findsOneWidget);
     const nbsp = '\u00a0';
-    final subtitle = find.text('1${nbsp}spec · installed${nbsp}2026-07-11');
+    final subtitle = find.text(
+      'v3.1.0 · 1${nbsp}device${nbsp}definition\n'
+      'Installed${nbsp}2026-07-11',
+    );
     expect(subtitle, findsOneWidget);
     final text = tester.widget<Text>(subtitle);
     expect(text.maxLines, isNull);
@@ -108,14 +139,103 @@ void main() {
     await tester.pumpWidget(_wrap(FakeSpecPackService()));
     await tester.pumpAndSettle();
 
-    IconButton clearAll() => tester.widget<IconButton>(
-      find.widgetWithIcon(IconButton, Icons.delete_sweep_outlined),
-    );
-    expect(clearAll().onPressed, isNull);
+    await _openPackMenu(tester);
+    expect(_clearAllItem(tester).enabled, isFalse);
+    // Dismiss the menu.
+    await tester.tapAt(const Offset(10, 300));
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(_wrap(FakeSpecPackService(packs: [_pack()])));
     await tester.pumpAndSettle();
-    expect(clearAll().onPressed, isNotNull);
+    await _openPackMenu(tester);
+    expect(_clearAllItem(tester).enabled, isTrue);
+  });
+
+  // The sweep-bin icon in the app bar looked like the bin on each pack's
+  // row; clearing everything is now a menu entry that says what it does.
+  testWidgets('clear-all is a labelled menu entry, not a bare icon', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(FakeSpecPackService(packs: [_pack()])));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(Icons.delete_sweep_outlined),
+      ),
+      findsNothing,
+    );
+    await _openPackMenu(tester);
+    expect(find.text('Clear all packs'), findsOneWidget);
+  });
+
+  testWidgets('the clear-all dialog says "this phone", not "this device"', (
+    tester,
+  ) async {
+    // Everywhere else on the screen a device is the gadget a definition
+    // describes.
+    await tester.pumpWidget(_wrap(FakeSpecPackService(packs: [_pack()])));
+    await tester.pumpAndSettle();
+    await _tapClearAll(tester);
+
+    expect(find.textContaining('from this phone'), findsOneWidget);
+    expect(find.textContaining('this device'), findsNothing);
+  });
+
+  testWidgets('the explanation is folded away above the URL field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(FakeSpecPackService()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('About packs'), findsOneWidget);
+    expect(find.textContaining('JSON manifest'), findsNothing);
+
+    await tester.tap(find.text('About packs'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('JSON manifest'), findsOneWidget);
+  });
+
+  testWidgets(
+    'at the largest text size the buttons stack and keep whole words',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(_wrap(FakeSpecPackService()));
+      await tester.pumpAndSettle();
+
+      final install = tester.getRect(
+        find.widgetWithText(FilledButton, 'Install / Refresh'),
+      );
+      final reset = tester.getRect(
+        find.widgetWithText(TextButton, 'Reset URL'),
+      );
+      expect(reset.top, greaterThanOrEqualTo(install.bottom));
+      // Full width, so the label breaks between its words, not inside them:
+      // the test font is far wider than the app's, and even so each word
+      // gets a whole line.
+      expect(install.width, greaterThan(300));
+      final label = tester.getSize(find.text('Install / Refresh'));
+      expect(label.width, greaterThanOrEqualTo('Install'.length * 14 * 3.1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('at the default text size the buttons share a row', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(FakeSpecPackService()));
+    await tester.pumpAndSettle();
+    final install = tester.getRect(
+      find.widgetWithText(FilledButton, 'Install / Refresh'),
+    );
+    final reset = tester.getRect(find.widgetWithText(TextButton, 'Reset URL'));
+    expect(reset.left, greaterThan(install.right));
+    expect(reset.center.dy, closeTo(install.center.dy, 1));
   });
 
   testWidgets('shows a validation error for a non-http URL', (tester) async {
@@ -222,7 +342,76 @@ void main() {
     await tester.tap(find.text('Install / Refresh'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('1 file(s) were skipped'), findsOneWidget);
+    // Which file, and why — not only how many.
+    expect(find.text('1 file was skipped:'), findsOneWidget);
+    expect(find.text('missing.yaml: 404'), findsOneWidget);
+    expect(find.textContaining('file(s)'), findsNothing);
+  });
+
+  testWidgets('a long list of skipped files is capped, with a count', (
+    tester,
+  ) async {
+    final service = FakeSpecPackService(
+      nextResult: InstallOk(
+        _pack(name: 'Partial', specCount: 2),
+        partialFailures: [
+          for (var i = 1; i <= 8; i++)
+            SpecDownloadFailure('bad$i.yaml', 'not a valid device spec'),
+        ],
+      ),
+    );
+    await tester.pumpWidget(_wrap(service));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField),
+      'https://specs.example.com/pack.json',
+    );
+    await tester.tap(find.text('Install / Refresh'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('8 files were skipped:'), findsOneWidget);
+    expect(find.textContaining('bad5.yaml'), findsOneWidget);
+    expect(find.textContaining('bad6.yaml'), findsNothing);
+    expect(find.textContaining('and 3 more'), findsOneWidget);
+  });
+
+  testWidgets('the app\'s own pack does not "replace" the built-ins', (
+    tester,
+  ) async {
+    // The default pack is the app's catalogue fetched fresh. Reporting it
+    // in the words used for a third-party override read like a warning.
+    final service = FakeSpecPackService(
+      nextResult: InstallOk(
+        SpecPack(
+          name: 'Liberated Bread',
+          version: '9',
+          sourceUrl: AppConstants.defaultSpecPackUrl,
+          specFiles: const ['a.yaml'],
+          installedAt: DateTime(2026, 7, 11),
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(
+        service,
+        shadowed: {
+          'Liberated Bread': [for (var i = 1; i <= 281; i++) 'Device $i'],
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Install / Refresh'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('replaces'), findsNothing);
+    expect(
+      find.textContaining(
+        'the built-in definitions for 281 devices are now the latest',
+      ),
+      findsOneWidget,
+    );
   });
 
   // Before the fix every mutation returned on `!mounted` BEFORE invalidating,
@@ -447,14 +636,8 @@ void main() {
     expect(find.textContaining('Bad state'), findsNothing);
     expect(find.text('No packs installed yet.'), findsNothing);
     // Clearing is the way out of an unreadable cache, so it stays enabled.
-    expect(
-      tester
-          .widget<IconButton>(
-            find.widgetWithIcon(IconButton, Icons.delete_sweep_outlined),
-          )
-          .onPressed,
-      isNotNull,
-    );
+    await _openPackMenu(tester);
+    expect(_clearAllItem(tester).enabled, isTrue);
   });
 
   testWidgets('clear-all removes every pack after confirmation', (
@@ -469,8 +652,7 @@ void main() {
     await tester.pumpWidget(_wrap(service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
-    await tester.pumpAndSettle();
+    await _tapClearAll(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Clear all'));
     await tester.pumpAndSettle();
 
@@ -495,8 +677,7 @@ void main() {
     await tester.pumpWidget(_wrap(service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
-    await tester.pumpAndSettle();
+    await _tapClearAll(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Clear all'));
     await tester.pumpAndSettle();
 
@@ -514,8 +695,7 @@ void main() {
     await tester.pumpWidget(_wrap(service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
-    await tester.pumpAndSettle();
+    await _tapClearAll(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'Clear all'));
     await tester.pumpAndSettle();
 
@@ -528,8 +708,7 @@ void main() {
     await tester.pumpWidget(_wrap(FakeSpecPackService(packs: [_pack()])));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.delete_sweep_outlined));
-    await tester.pumpAndSettle();
+    await _tapClearAll(tester);
 
     final scheme = Theme.of(
       tester.element(find.byType(AlertDialog)),
@@ -612,8 +791,16 @@ void main() {
       );
       await tester.tap(find.text('Install / Refresh'));
       await tester.pumpAndSettle();
+      // The result is read in the ordinary text colour, on a card: the
+      // accent green on the page background was hard to read. The accent
+      // is the tick beside it.
+      final installed = find.textContaining('Installed "Fresh Pack"');
       expect(
-        colorOf(tester, find.textContaining('Installed "Fresh Pack"')),
+        DefaultTextStyle.of(tester.element(installed)).style.color,
+        scheme.onSurface,
+      );
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.check_circle_outline)).color,
         scheme.tertiary,
       );
     });

@@ -212,6 +212,16 @@ Future<void> _close(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 5));
 }
 
+/// A light card's power control as it stands: the Switch once a position is
+/// known, the On button while it is not (a card that knows nothing draws no
+/// Switch, because a Switch has to claim one).
+Finder _power() {
+  final toggle = find.byType(Switch);
+  return toggle.evaluate().isEmpty
+      ? find.widgetWithText(FilledButton, 'On')
+      : toggle;
+}
+
 void main() {
   testWidgets('a send the phone could not make is not shown as sent', (
     tester,
@@ -226,7 +236,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
 
     expect(find.text('Local Network is off.'), findsOneWidget);
@@ -272,7 +282,7 @@ void main() {
       _light(kYeelight, stateCommand: 'get_prop'),
     ], yeelight: yeelight);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
 
     expect(
@@ -350,7 +360,7 @@ void main() {
 
     expect(purifier.reads, [5683], reason: 'the load read the status once');
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
     // Which way the switch goes is the fan card's business; that it went to
     // the purifier's own client, and nowhere else, is this test's.
@@ -391,10 +401,13 @@ void main() {
     final bridge = _FakeBridge();
     await _open(tester, codec, [_light(kBridge)], bridge: bridge);
 
-    expect(find.byType(Switch), findsOneWidget);
+    // Write-only: nothing says where the bulbs stand, so On and Off are
+    // two buttons until one has been sent.
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('State unknown'), findsOneWidget);
     expect(find.text('How to connect'), findsNothing);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
 
     expect(
@@ -437,13 +450,14 @@ void main() {
     expect(find.byType(LedImageWidget), findsOneWidget);
     expect(find.text('How to connect'), findsOneWidget);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(_power());
     await tester.pumpAndSettle();
 
     expect(codec.renderNetworkPopledCommandCalls.single.commandName, 'turn_on');
     expect(panel.sent.single.port, 9090);
-    // The panel acknowledged the frame, so the switch keeps what was sent.
-    expect(find.text('On'), findsOneWidget);
+    // The panel acknowledged the frame, so the switch keeps what was sent —
+    // and says that it is what was sent, not what the light reported.
+    expect(find.text('On (sent)'), findsOneWidget);
 
     await _close(tester);
   });

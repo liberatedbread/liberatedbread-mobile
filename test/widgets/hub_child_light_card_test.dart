@@ -39,22 +39,68 @@ void main() {
   testWidgets('an unknown state says so instead of inventing off', (
     tester,
   ) async {
+    final toggles = <bool>[];
     await tester.pumpWidget(
       _wrap(
         HubChildLightCard(
           label: 'Hallway',
           isOn: null,
           brightness: null,
-          onToggle: (_) {},
+          onToggle: toggles.add,
           onBrightness: (_) {},
         ),
       ),
     );
 
     expect(find.text('State unknown'), findsOneWidget);
-    // The switch renders (off-looking) but stays usable — the user can still
-    // command a light whose reading was missing.
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
+    // No Switch: it would have to show a position, and Off is a claim. Two
+    // buttons instead, On first — the user can still command a light whose
+    // reading was missing.
+    expect(find.byType(Switch), findsNothing);
+    final on = find.widgetWithText(FilledButton, 'On');
+    final off = find.widgetWithText(OutlinedButton, 'Off');
+    expect(tester.getCenter(on).dx, lessThan(tester.getCenter(off).dx));
+
+    await tester.tap(on);
+    await tester.tap(off);
+    expect(toggles, [true, false]);
+  });
+
+  testWidgets('a screen reader hears whose switch and whose buttons', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    Widget card({required bool? isOn}) => _wrap(
+      HubChildLightCard(
+        label: 'Hallway',
+        isOn: isOn,
+        brightness: 100,
+        onToggle: (_) {},
+        onBrightness: (_) {},
+      ),
+    );
+
+    await tester.pumpWidget(card(isOn: true));
+    // Old code: a bare Switch beside the name — "switch, on", of what?
+    expect(
+      tester.getSemantics(find.byType(Switch)),
+      isSemantics(label: 'Hallway', hasToggledState: true, isToggled: true),
+    );
+    expect(
+      tester.getSemantics(find.text('Hallway')),
+      isSemantics(isHeader: true),
+    );
+    expect(
+      tester.widget<Slider>(find.byType(Slider)).semanticFormatterCallback!(
+        100,
+      ),
+      'Hallway brightness 100',
+    );
+
+    await tester.pumpWidget(card(isOn: null));
+    expect(find.bySemanticsLabel('Turn on Hallway'), findsOneWidget);
+    expect(find.bySemanticsLabel('Turn off Hallway'), findsOneWidget);
+    handle.dispose();
   });
 
   testWidgets('the slider commits once, on gesture end, rounded', (

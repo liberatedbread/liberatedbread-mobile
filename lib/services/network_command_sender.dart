@@ -14,6 +14,7 @@ import 'ecp2_control_service.dart';
 import 'http_control_service.dart';
 import 'kasa_control_service.dart';
 import 'limitlessled_control_service.dart';
+import 'plain_lan_control_service.dart';
 import 'popled_udp_control_service.dart';
 import 'mqtt_session.dart';
 import 'philips_air_control_service.dart';
@@ -98,6 +99,7 @@ class NetworkCommandSender {
   final KasaControlClient _kasa;
   final RabbitAirControlClient _rabbitAir;
   final YeelightControlClient _yeelight;
+  final PlainLanControlClient _plainLan;
   final LimitlessledControlClient _limitlessled;
   final PhilipsAirControlClient _philipsAir;
 
@@ -183,6 +185,7 @@ class NetworkCommandSender {
     required this._rabbitAir,
     required Ecp2ControlService ecp2,
     YeelightControlClient? yeelight,
+    PlainLanControlClient? plainLan,
     LimitlessledControlClient? limitlessled,
     PhilipsAirControlClient? philipsAir,
     PopledUdpClient? popled,
@@ -192,6 +195,7 @@ class NetworkCommandSender {
     this._wsConnect,
   }) : _ecp2Service = ecp2,
        _yeelight = yeelight ?? YeelightControlClient(_codec),
+       _plainLan = plainLan ?? PlainLanControlClient(_codec),
        _limitlessled = limitlessled ?? LimitlessledControlClient(),
        _philipsAir = philipsAir ?? PhilipsAirControlClient(),
        _popled = popled ?? PopledUdpClient(_codec);
@@ -292,6 +296,13 @@ class NetworkCommandSender {
   /// The Yeelight LAN transport: CRLF-terminated JSON over TCP. The spec says
   /// `tcp-json`; the resolver replaces that with the handler's own name.
   static const yeelightTransport = kYeelightTransport;
+
+  /// Whether [transport] is one of the two handler-less shapes — a JSON
+  /// datagram or a terminated text line — that [PlainLanControlClient] sends
+  /// exactly as the spec's `body` wrote them.
+  static bool isPlainLanTransport(String? transport) =>
+      transport == PlainLanControlClient.udpJsonTransport ||
+      transport == PlainLanControlClient.tcpTextTransport;
 
   /// The legacy LimitlessLED transport: write-only 3-byte UDP datagrams. The
   /// spec says `udp`; the resolver replaces that the same way.
@@ -466,6 +477,7 @@ class NetworkCommandSender {
       action.transport == 'http' ||
       action.transport == kasaTransport ||
       action.transport == yeelightTransport ||
+      isPlainLanTransport(action.transport) ||
       action.transport == limitlessledTransport ||
       action.transport == philipsAirTransport ||
       action.transport == popledTransport ||
@@ -507,6 +519,9 @@ class NetworkCommandSender {
         await _sendKasa(action, values);
       case yeelightTransport:
         await _sendYeelight(action, values);
+      case PlainLanControlClient.udpJsonTransport:
+      case PlainLanControlClient.tcpTextTransport:
+        await _sendPlainLan(action, values);
       case limitlessledTransport:
         await _sendLimitlessled(action, values);
       case philipsAirTransport:
@@ -1025,6 +1040,22 @@ class NetworkCommandSender {
       values: values,
     );
     await _yeelight.send(host, yeelightPort, request);
+  }
+
+  /// The handler-less send: the spec's `body` is the wire, so the render is
+  /// the whole of the work and the client sends its bytes as given. The port
+  /// is the request's own — the spec's, because a discovered port is some
+  /// other service's when the host also answers mDNS.
+  Future<void> _sendPlainLan(
+    NetworkActionDto action,
+    Map<String, String> values,
+  ) async {
+    final request = await _codec.renderNetworkPlainCommand(
+      specYaml: specYaml,
+      commandName: action.commandName,
+      values: values,
+    );
+    await _plainLan.send(host, request);
   }
 
   /// The LimitlessLED send: render the timed sequence and play it. Nothing

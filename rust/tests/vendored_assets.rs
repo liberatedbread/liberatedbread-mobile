@@ -2328,6 +2328,7 @@ fn vendored_specs_narrow_a_platform_service_type_by_its_txt_records() {
         port: Some(6053),
         txt: HashMap::from([("project_name".to_string(), project.to_string())]),
         mac: None,
+        ssdp_udn: None,
     };
     let named = |device: NetworkDeviceDto| -> Vec<String> {
         match_network_device(catalogue.clone(), device)
@@ -3373,6 +3374,18 @@ fn every_resolved_action_reports_the_transport_its_spec_declares() {
                     .as_deref()
                     .or(device_transport)
                     .unwrap_or("soap");
+                // A handler-less command whose body is the wire reports the
+                // plain sender's token, for the reason the handler names
+                // above do: bare `udp` routes to Rabbit Air. Which specs
+                // that is, is pinned by
+                // `the_plain_lan_sender_admits_only_unframed_unkeyed_specs`.
+                if let Some(kind) =
+                    liberated_bread_core::protocol::plain_lan::kind_of(&spec, command)
+                {
+                    assert_eq!(action.transport, kind.transport(), "{file}");
+                    checked += 1;
+                    continue;
+                }
                 assert_eq!(
                     action.transport, declared,
                     "{file}: action {:?} on {:?} reports transport {:?}, but the spec \
@@ -3687,6 +3700,7 @@ fn a_bare_shared_service_type_claims_nothing_in_the_catalogue() {
         txt: Default::default(),
         port: Some(80),
         mac: None,
+        ssdp_udn: None,
     };
     let matches = match_network_device(identities.clone(), bare);
     assert!(
@@ -3719,6 +3733,7 @@ fn a_bare_shared_service_type_claims_nothing_in_the_catalogue() {
             txt: Default::default(),
             port: None,
             mac: None,
+            ssdp_udn: None,
         };
         let matches = match_network_device(identities.clone(), dlna);
         assert!(
@@ -3743,12 +3758,241 @@ fn a_bare_shared_service_type_claims_nothing_in_the_catalogue() {
         ]),
         port: Some(80),
         mac: None,
+        ssdp_udn: None,
     };
     let named = match_network_device(identities, node);
     assert!(
         !named.is_empty(),
         "a narrowed shared type must still name its device"
     );
+}
+
+/// SSDP as the catalogue's Hue bridge and Denon receiver declare it — only
+/// under `discovery.methods[].ssdp`, with the generic targets every UPnP
+/// responder answers — finds those two and nothing else.
+///
+/// The targets alone name nobody: a router answering `upnp:rootdevice` and a
+/// television answering `MediaRenderer:1` match no spec at all, and the scan
+/// list draws them as the generic UPnP devices they are. The same
+/// announcements from a host whose UPnP UUID ends in the maker's own address
+/// block (the only hardware address iOS ever shows the app) are that maker's
+/// device, at Likely.
+#[test]
+fn generic_upnp_targets_name_a_spec_only_with_the_makers_address_block() {
+    use liberated_bread_core::api::device_api::{
+        load_device_spec, match_network_device, MatchConfidence, NetworkDeviceDto, SpecIdentityDto,
+    };
+
+    let identities: Vec<SpecIdentityDto> = vendored_yaml_paths()
+        .into_iter()
+        .filter_map(|path| load_device_spec(fs::read_to_string(path).ok()?).ok())
+        .map(|spec| SpecIdentityDto::from(&spec))
+        .collect();
+    let hue = identities
+        .iter()
+        .find(|i| i.device_name.contains("Hue Bridge"))
+        .expect("hue-bridge is vendored");
+    assert!(
+        hue.ssdp_search_targets
+            .iter()
+            .any(|t| t == "upnp:rootdevice"),
+        "the Hue bridge's SSDP method is read: {:?}",
+        hue.ssdp_search_targets
+    );
+
+    let host = |ssdp: &[&str], udn: Option<&str>| NetworkDeviceDto {
+        name: String::new(),
+        hostname: None,
+        service_types: Vec::new(),
+        ssdp_targets: ssdp.iter().map(|t| t.to_string()).collect(),
+        answered_lan_protocols: Vec::new(),
+        txt: Default::default(),
+        port: Some(80),
+        mac: None,
+        ssdp_udn: udn.map(str::to_string),
+    };
+    let names = |device: NetworkDeviceDto| -> Vec<(String, MatchConfidence)> {
+        match_network_device(identities.clone(), device)
+            .into_iter()
+            .map(|m| (m.device_name, m.confidence))
+            .collect()
+    };
+    let root = [
+        "upnp:rootdevice",
+        "urn:schemas-upnp-org:device:Basic:1",
+        "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+    ];
+    let renderer = [
+        "upnp:rootdevice",
+        "urn:schemas-upnp-org:device:MediaRenderer:1",
+    ];
+
+    // A random router, with no address, and with somebody else's.
+    for udn in [None, Some("uuid:11111111-2222-1333-8444-a040a0112233")] {
+        let router = names(host(&root, udn));
+        assert!(
+            router.is_empty(),
+            "a router is not a catalogue device: {router:?}"
+        );
+        let tv = names(host(&renderer, udn));
+        assert!(tv.is_empty(), "a DLNA renderer is not one: {tv:?}");
+    }
+
+    // Philips Lighting's block (00:17:88) behind the same announcements.
+    let bridge = names(host(
+        &root,
+        Some("uuid:2f402f80-da50-11e1-9b23-001788102201"),
+    ));
+    assert_eq!(bridge.len(), 1, "{bridge:?}");
+    assert!(bridge[0].0.contains("Hue Bridge"), "{bridge:?}");
+    assert_eq!(bridge[0].1, MatchConfidence::Likely);
+
+    // D&M Holdings' block (00:05:CD) behind a MediaRenderer.
+    let receiver = names(host(
+        &renderer,
+        Some("uuid:5f9ec1b3-ed59-1900-4530-0005cdaabbcc"),
+    ));
+    assert_eq!(receiver.len(), 1, "{receiver:?}");
+    assert!(receiver[0].0.contains("Denon"), "{receiver:?}");
+    assert_eq!(receiver[0].1, MatchConfidence::Likely);
+}
+
+/// The handler-less sender (`protocol::plain_lan`) reaches exactly the specs
+/// whose bodies are the wire, and every command it admits renders.
+///
+/// Pinned by name so a catalogue refresh that widens it is seen here, not on
+/// somebody's air conditioner: Gree, miIO and Roborock write the same
+/// `udp` + JSON shape and need a key, and the hex- and prose-bodied specs
+/// (SP108E, Magic Home, Lightify, iKettle, Midea) say nothing this crate may
+/// put on a socket.
+#[test]
+fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
+    use liberated_bread_core::api::device_api::network_entities_for_device;
+    use liberated_bread_core::protocol::plain_lan;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut admitted: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
+    let mut surfaced: BTreeSet<String> = BTreeSet::new();
+    for path in vendored_yaml_paths() {
+        let raw = fs::read_to_string(&path).expect("a bundled spec should read");
+        let Ok(spec) = parse_device_spec(&raw) else {
+            continue;
+        };
+        let file = path.file_name().unwrap().to_string_lossy().to_string();
+        for (name, command) in &spec.commands {
+            let Some(kind) = plain_lan::kind_of(&spec, command) else {
+                continue;
+            };
+            admitted
+                .entry(file.clone())
+                .or_default()
+                .insert(kind.transport());
+            // Admission and rendering must not disagree. A blank the caller
+            // owns may be missing here; an unsupported encoding may not.
+            let mut values = BTreeMap::new();
+            for (param, declared) in &command.parameters {
+                let sample = declared.min.map(|m| m as i64).unwrap_or(1);
+                values.insert(param.clone(), sample.to_string());
+            }
+            if let Err(e) = plain_lan::render_request(&spec, name, &values) {
+                panic!("{file}: `{name}` was admitted and did not render: {e}");
+            }
+        }
+        if let Ok(surface) = network_entities_for_device(raw, Vec::new()) {
+            if surface
+                .entities
+                .iter()
+                .any(|e| e.actions.iter().any(|a| a.transport.starts_with("plain_")))
+            {
+                surfaced.insert(file);
+            }
+        }
+    }
+    let admitted: Vec<(String, Vec<&str>)> = admitted
+        .into_iter()
+        .map(|(file, kinds)| (file, kinds.into_iter().collect()))
+        .collect();
+    assert_eq!(
+        admitted,
+        vec![
+            (
+                "sengled-wifi-bulb.yaml".to_string(),
+                vec![plain_lan::UDP_JSON]
+            ),
+            (
+                "tivo-network-remote.yaml".to_string(),
+                vec![plain_lan::TCP_TEXT]
+            ),
+            ("wiz-wifi-light.yaml".to_string(), vec![plain_lan::UDP_JSON]),
+        ]
+    );
+    // And all three reach a screen: a spec whose commands resolve and whose
+    // entities then stay hidden would be the old silence by another route.
+    assert_eq!(
+        surfaced.into_iter().collect::<Vec<_>>(),
+        vec![
+            "sengled-wifi-bulb.yaml",
+            "tivo-network-remote.yaml",
+            "wiz-wifi-light.yaml"
+        ]
+    );
+}
+
+/// `state_mapping.value_fallback` is read: a Kasa HS110 hardware v1 answers
+/// `voltage_mv` and `current_ma` where every later metering plug answers
+/// `voltage` and `current`, and until this its Voltage and Current tiles
+/// stayed blank on a plug that was reporting both.
+#[test]
+fn a_kasa_hs110_v1_reads_its_millivolts_as_volts() {
+    use liberated_bread_core::api::device_api::read_network_entity;
+    use std::collections::HashMap;
+
+    let path = vendored_yaml_paths()
+        .into_iter()
+        .find(|p| p.ends_with("tplink-kasa-smart-plug.yaml"))
+        .expect("the Kasa spec is vendored");
+    let yaml = fs::read_to_string(path).unwrap();
+    let read = |entity: &str, pairs: &[(&str, &str)]| -> Option<f64> {
+        let returned: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        read_network_entity(yaml.clone(), entity.to_string(), returned)
+            .expect("the entity exists")
+            .and_then(|reading| reading.number)
+    };
+    let close = |got: Option<f64>, want: f64| {
+        let got = got.expect("a reading");
+        assert!((got - want).abs() < 1e-9, "{got} != {want}");
+    };
+
+    // Hardware v1: the fallback path, scaled into the primary's unit.
+    close(
+        read("Voltage", &[("emeter.get_realtime.voltage_mv", "120512")]),
+        120.512,
+    );
+    close(
+        read("Current", &[("emeter.get_realtime.current_ma", "415")]),
+        0.415,
+    );
+    // Current firmware: the primary path, untouched.
+    close(
+        read("Voltage", &[("emeter.get_realtime.voltage", "120.5")]),
+        120.5,
+    );
+    // Both present: the spec's first choice, never the fallback.
+    close(
+        read(
+            "Voltage",
+            &[
+                ("emeter.get_realtime.voltage", "120.5"),
+                ("emeter.get_realtime.voltage_mv", "999999"),
+            ],
+        ),
+        120.5,
+    );
+    // Neither: unknown, not a fabricated zero.
+    assert_eq!(read("Voltage", &[("emeter.get_realtime.power", "3")]), None);
 }
 
 /// A Roku TV is a Roku, not a three-way tie between TV makers.
@@ -3780,6 +4024,7 @@ fn a_roku_tv_is_named_by_ecp_not_tied_with_every_dial_tv() {
         txt: Default::default(),
         port: Some(8060),
         mac: None,
+        ssdp_udn: None,
     };
     let strong = |device: NetworkDeviceDto| -> Vec<String> {
         match_network_device(identities.clone(), device)
@@ -5001,6 +5246,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
             port: Some(80),
             txt: HashMap::new(),
             mac: None,
+            ssdp_udn: None,
         },
         NetworkDeviceDto {
             name: "web".into(),
@@ -5011,6 +5257,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
             port: None,
             txt: HashMap::new(),
             mac: None,
+            ssdp_udn: None,
         },
     ];
     for device in network {

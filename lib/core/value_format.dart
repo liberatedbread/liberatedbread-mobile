@@ -45,7 +45,10 @@ String humanizeName(String raw) {
     'bool' => (min: 0.0, max: 1.0),
     'uint8' => (min: 0.0, max: 255.0),
     'uint16' => (min: 0.0, max: 65535.0),
-    'uint32' => (min: 0.0, max: 4294967295.0),
+    'uint24' => (min: 0.0, max: 16777215.0),
+    // The encoder caps a varint parameter at a u32, whatever the wire could
+    // carry — the range a control offers is the range a send accepts.
+    'uint32' || 'varint' => (min: 0.0, max: 4294967295.0),
     'float32' => (min: -3.4028234663852886e38, max: 3.4028234663852886e38),
     'int8' => (min: -128.0, max: 127.0),
     'int16' => (min: -32768.0, max: 32767.0),
@@ -163,6 +166,12 @@ int decimalsForStep(double step) {
 bool isNumericValueType(String valueType) => switch (valueType) {
   'uint8' ||
   'uint16' ||
+  // Both are plain unsigned integers to the person setting them; how many
+  // bytes the encoder spends on one is not the control's business. Left
+  // out, joule's timer and smartdawn's fade read "unsupported parameter
+  // type" over a command the encoder sends perfectly well.
+  'uint24' ||
+  'varint' ||
   'uint32' ||
   'int8' ||
   'int16' ||

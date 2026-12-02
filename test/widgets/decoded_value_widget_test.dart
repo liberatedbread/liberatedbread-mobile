@@ -10,6 +10,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/providers/svc_report_provider.dart';
+import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/ha_sensor_forwarder.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/decoded_value_widget.dart';
@@ -536,6 +537,94 @@ void main() {
       );
       expect(bar.value, closeTo(0.5, 1e-9));
     });
+  });
+
+  // iOS test pass, 2026-11-30: a WalkingPad's 0xFE01 advertises read and
+  // never answers one. The read's whole timeout is the cost of asking.
+  testWidgets('a read the device never answers shows why, and a command in '
+      'the service does not ask again', (tester) async {
+    final ble = FakeBleService(
+      readError: const BleCharacteristicSilentException.notifies(),
+    );
+    await tester.pumpWidget(
+      _wrap(
+        const DecodedValueWidget(
+          deviceId: 'dev',
+          serviceUuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+          specYaml: 'yaml',
+          specChar: _statusChar,
+          canRead: true,
+          canNotify: false,
+        ),
+        ble: ble,
+        codec: FakeSpecCodec(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The service's own words, and no spinner left behind.
+    expect(find.textContaining('updates by notification'), findsOneWidget);
+    expect(find.text('Reading...'), findsNothing);
+    expect(ble.reads, hasLength(1));
+
+    // Every command sent to this service re-reads its readings. For a
+    // characteristic that will not answer, that was a spinner for the whole
+    // timeout after every button press.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DecodedValueWidget)),
+    );
+    await writeServiceCommand(
+      container,
+      deviceId: 'dev',
+      serviceUuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+      charUuid: '0000fff1-0000-1000-8000-00805f9b34fb',
+      bytes: const [1],
+    );
+    await tester.pumpAndSettle();
+    expect(ble.reads, hasLength(1));
+    expect(find.textContaining('updates by notification'), findsOneWidget);
+
+    // Asking by hand still asks.
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(ble.reads, hasLength(2));
+  });
+
+  testWidgets('an ordinary failed read is still re-read after a command', (
+    tester,
+  ) async {
+    // Only an unanswered read stops the automatic re-read: any other
+    // failure (a refusal that a command may have lifted) is asked again.
+    final ble = FakeBleService(readError: StateError('denied'));
+    await tester.pumpWidget(
+      _wrap(
+        const DecodedValueWidget(
+          deviceId: 'dev',
+          serviceUuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+          specYaml: 'yaml',
+          specChar: _statusChar,
+          canRead: true,
+          canNotify: false,
+        ),
+        ble: ble,
+        codec: FakeSpecCodec(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(ble.reads, hasLength(1));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DecodedValueWidget)),
+    );
+    await writeServiceCommand(
+      container,
+      deviceId: 'dev',
+      serviceUuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+      charUuid: '0000fff1-0000-1000-8000-00805f9b34fb',
+      bytes: const [1],
+    );
+    await tester.pumpAndSettle();
+    expect(ble.reads, hasLength(2));
   });
 
   testWidgets('updates on a notify event', (tester) async {

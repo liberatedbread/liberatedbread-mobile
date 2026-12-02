@@ -5,6 +5,104 @@ import 'package:flutter/material.dart';
 import '../services/spec_codec.dart';
 import 'entity_value.dart';
 
+/// How much a binary sensor's "on" state wants the user's attention.
+enum BinarySensorTone {
+  /// "On" is the reassuring state: running, charging, connected.
+  positive,
+
+  /// "On" is just a fact: a door is open, something moved.
+  neutral,
+
+  /// "On" is a warning: gas, smoke, a leak, a low battery. Drawn with a
+  /// warning icon in the error colour — never a check mark.
+  alarm,
+}
+
+/// The words for a binary sensor's two states, and the weight of "on".
+class BinarySensorWording {
+  /// The state name when the sensor is on (active).
+  final String on;
+
+  /// The state name when the sensor is off (idle).
+  final String off;
+
+  /// How "on" should be drawn; "off" is always quiet.
+  final BinarySensorTone onTone;
+
+  const BinarySensorWording(this.on, this.off, this.onTone);
+
+  /// Whether "on" is an alarm.
+  bool get onIsAlarm => onTone == BinarySensorTone.alarm;
+
+  /// The word for [isOn].
+  String label({required bool isOn}) => isOn ? on : off;
+}
+
+/// What "on" and "off" mean for a binary sensor of [deviceClass], after Home
+/// Assistant's `binary_sensor` device-class table — the vocabulary the spec
+/// catalogue is written in.
+///
+/// A gas, smoke or carbon-monoxide sensor's "on" is DETECTED, and it read
+/// 'On' under a green check mark: an alarm shown as all-clear. So does a
+/// `battery` sensor's (on = low) and a `lock` sensor's (on = UNLOCKED).
+/// Every class whose "on" is the bad state is [BinarySensorTone.alarm] here.
+///
+/// Pure, and shared by both transports: a Wi-Fi sensor and a BLE one of the
+/// same class must not be worded differently. An unknown or absent class
+/// reads plain On / Off.
+BinarySensorWording binarySensorWording(String? deviceClass) {
+  const positive = BinarySensorTone.positive;
+  const neutral = BinarySensorTone.neutral;
+  const alarm = BinarySensorTone.alarm;
+  return switch (deviceClass?.trim().toLowerCase()) {
+    // Hazards.
+    'gas' ||
+    'carbon_monoxide' ||
+    'co' ||
+    'smoke' => const BinarySensorWording('Detected', 'Clear', alarm),
+    'moisture' => const BinarySensorWording('Wet', 'Dry', alarm),
+    'safety' => const BinarySensorWording('Unsafe', 'Safe', alarm),
+    'problem' => const BinarySensorWording('Problem', 'OK', alarm),
+    'tamper' => const BinarySensorWording('Tampering detected', 'Clear', alarm),
+    'vibration' => const BinarySensorWording('Detected', 'Clear', alarm),
+    'heat' => const BinarySensorWording('Hot', 'Normal', alarm),
+    'cold' => const BinarySensorWording('Cold', 'Normal', alarm),
+    'battery' => const BinarySensorWording('Low', 'Normal', alarm),
+    'lock' => const BinarySensorWording('Unlocked', 'Locked', alarm),
+    // Openings.
+    'door' ||
+    'garage_door' ||
+    'opening' ||
+    'window' => const BinarySensorWording('Open', 'Closed', neutral),
+    // Things noticed.
+    'motion' ||
+    'occupancy' ||
+    'presence' ||
+    'sound' => const BinarySensorWording('Detected', 'Clear', neutral),
+    'light' => const BinarySensorWording('Light detected', 'No light', neutral),
+    'moving' => const BinarySensorWording('Moving', 'Stopped', neutral),
+    'update' => const BinarySensorWording(
+      'Update available',
+      'Up to date',
+      neutral,
+    ),
+    // Things working.
+    'running' => const BinarySensorWording('Running', 'Stopped', positive),
+    'battery_charging' => const BinarySensorWording(
+      'Charging',
+      'Not charging',
+      positive,
+    ),
+    'connectivity' => const BinarySensorWording(
+      'Connected',
+      'Disconnected',
+      positive,
+    ),
+    'plug' => const BinarySensorWording('Plugged in', 'Unplugged', positive),
+    _ => const BinarySensorWording('On', 'Off', positive),
+  };
+}
+
 /// A live on/off reading declared by a spec's `binary_sensor` entity.
 ///
 /// The spec carries the judgement rules, not just the bytes: ember's charging
@@ -25,23 +123,9 @@ class BinarySensorCard extends StatelessWidget {
     required this.specYaml,
   });
 
-  /// What "on" and "off" mean for this sensor, worded by device_class when
-  /// one is declared. `problem` inverts the visual emphasis: "on" is the bad
-  /// state. So does `lock`: in Home Assistant's semantics a lock sensor's
-  /// "on" is UNLOCKED, which read as 'On' under a green check — an open
-  /// door shown as all-clear.
-  (String, String) get _labels => switch (entity.deviceClass) {
-    'problem' => ('Problem', 'OK'),
-    'lock' => ('Unlocked', 'Locked'),
-    'running' => ('Running', 'Stopped'),
-    'battery_charging' => ('Charging', 'Not charging'),
-    _ => ('On', 'Off'),
-  };
-
-  /// Whether "on" is the state that wants attention (warning icon in the
-  /// error colour) rather than a check mark.
-  bool get _onNeedsAttention =>
-      entity.deviceClass == 'problem' || entity.deviceClass == 'lock';
+  /// How this sensor's two states are worded and weighted; see
+  /// [binarySensorWording].
+  BinarySensorWording get _wording => binarySensorWording(entity.deviceClass);
 
   /// Why no verdict can be drawn from [value] even though it decoded: the
   /// spec names neither a value field nor an is_on field, and the
@@ -53,8 +137,8 @@ class BinarySensorCard extends StatelessWidget {
     if (entity.valueField != null || entity.isOnField != null) return null;
     if (value.decoded.length <= 1) return null;
     final names = value.decoded.map((d) => d.name).join(', ');
-    return 'The spec names no value field for this multi-field '
-        'characteristic ($names).';
+    return "The app can't tell which of this device's values is the "
+        'state yet ($names).';
   }
 
   @override
@@ -70,11 +154,9 @@ class BinarySensorCard extends StatelessWidget {
       builder: (context, value) {
         final ambiguous = _ambiguousFields(value);
         final isOn = ambiguous == null ? value.isOn : null;
-        final isProblem = _onNeedsAttention;
+        final wording = _wording;
         final active = isOn == true;
-        final iconColor = active
-            ? (isProblem ? scheme.error : scheme.primary)
-            : scheme.onSurfaceVariant;
+        final alarm = active && wording.onTone == BinarySensorTone.alarm;
 
         return Container(
           padding: const EdgeInsets.all(16),
@@ -88,17 +170,25 @@ class BinarySensorCard extends StatelessWidget {
               Container(
                 width: 44,
                 height: 44,
+                // An alarm is drawn on the error container, so it is not
+                // told apart from a healthy tile by icon shape alone.
                 decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
+                  color: alarm
+                      ? scheme.errorContainer
+                      : scheme.secondaryContainer,
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: Icon(
                   active
-                      ? (isProblem
-                            ? Icons.warning_amber_rounded
-                            : Icons.check_circle)
+                      ? switch (wording.onTone) {
+                          BinarySensorTone.alarm => Icons.warning_amber_rounded,
+                          BinarySensorTone.positive => Icons.check_circle,
+                          BinarySensorTone.neutral => Icons.circle,
+                        }
                       : Icons.circle_outlined,
-                  color: active ? iconColor : scheme.onSecondaryContainer,
+                  color: active
+                      ? (alarm ? scheme.error : scheme.primary)
+                      : scheme.onSecondaryContainer,
                   size: 22,
                 ),
               ),
@@ -110,20 +200,25 @@ class BinarySensorCard extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            entity.name,
-                            style: text.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              entity.name,
+                              style: text.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        // Not a lightning bolt: beside a battery or a
+                        // charging base that reads as "charging".
                         if (entity.canNotify)
                           Tooltip(
                             message: 'Updates live',
                             child: Icon(
-                              Icons.bolt,
+                              Icons.sync,
                               size: 16,
                               color: scheme.onSurfaceVariant,
                             ),
@@ -152,7 +247,7 @@ class BinarySensorCard extends StatelessWidget {
     switch (value.status) {
       case EntityValueStatus.unavailable:
         return Text(
-          'No format block in the spec yet, so this state cannot be decoded.',
+          "This state can't be shown yet.",
           style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         );
       case EntityValueStatus.loading:
@@ -183,14 +278,21 @@ class BinarySensorCard extends StatelessWidget {
           return Text(
             ambiguous ??
                 value.primaryError ??
-                'The decoded value has no on/off interpretation.',
+                "This state can't be shown as on or off.",
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           );
         }
-        final (onLabel, offLabel) = _labels;
+        final wording = _wording;
         return Text(
-          isOn ? onLabel : offLabel,
-          style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          isOn ? wording.on : wording.off,
+          style: text.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            // The word carries the alarm too, for anyone the icon's
+            // colour does not reach.
+            color: isOn && wording.onTone == BinarySensorTone.alarm
+                ? scheme.error
+                : null,
+          ),
         );
     }
   }

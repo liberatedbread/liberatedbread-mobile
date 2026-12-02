@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
+import '../core/local_network.dart';
 import '../core/log.dart';
 import 'hub_credential_store.dart';
 import 'spec_codec.dart' show HttpRequestDto;
@@ -153,7 +154,7 @@ class HubHttpClient {
       // the pairing, putting the whitelist username in clear on every later
       // request, from one transient hiccup at first contact.
       if (!isConnectionRefused(e)) {
-        throw HubTransportException('bridge unreachable over https: $e');
+        throw _unreachable(host, e, 'https');
       }
       // "Has spoken HTTPS before" is the pin, not just the scheme record. The
       // pin and the scheme are two separate keychain writes (saveCertPin then
@@ -260,11 +261,23 @@ class HubHttpClient {
       // SocketException from a plain-http (BSB001) bridge escaped the pairing
       // loop's "one dropped poll" tolerance and ended the pairing the button
       // press would have completed, as an unclassified error.
-      throw HubTransportException('bridge unreachable over http: $e');
+      throw _unreachable(host, e, 'http');
     } finally {
       client.close();
     }
   }
+
+  /// A connect failure as the transport exception callers already handle:
+  /// the Local Network gate when that is what stopped it (errno 65 on an
+  /// Apple platform — never a refused connect, so never a reason to try
+  /// plain http), "bridge unreachable" otherwise.
+  static HubTransportException _unreachable(
+    String host,
+    SocketException e,
+    String scheme,
+  ) => localNetworkDeniedText(e, host: host) != null
+      ? HubLocalNetworkDeniedException()
+      : HubTransportException('bridge unreachable over $scheme: $e');
 
   /// Whether [e] is a refused TCP connect — nothing listening on the port —
   /// as opposed to any other socket failure. ECONNREFUSED is 61 on Darwin,
@@ -436,6 +449,16 @@ class HubTransportException implements Exception {
   HubTransportException(this.message);
   @override
   String toString() => 'HubTransportException: $message';
+}
+
+/// The request never reached the bridge because iOS's Local Network gate is
+/// closed. A [HubTransportException] so the pairing loop's dropped-poll
+/// tolerance still applies (the first-use prompt is often still up during
+/// pairing), and a [LocalNetworkDenial] so the message reaches the screen
+/// as written and the screen can offer Settings.
+class HubLocalNetworkDeniedException extends HubTransportException
+    implements LocalNetworkDenial {
+  HubLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }
 
 /// TLS verification failed — wrong CN on first contact, or a pinned

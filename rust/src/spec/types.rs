@@ -985,6 +985,27 @@ impl Entity {
         self.state_mapping.get("value")?.as_str()
     }
 
+    /// A second place to find this entity's reading, for a device family
+    /// whose firmware generations answer under different names
+    /// (`state_mapping.value_fallback`), with the multiplier that turns it
+    /// into the primary's unit.
+    ///
+    /// A Kasa HS110 hardware v1 reports `voltage_mv` where every later plug
+    /// reports `voltage`: the same reading, a thousand times larger. Read
+    /// only when the primary path is absent from the reply — never as a
+    /// second opinion on a value that is there. `None` for a fallback that
+    /// names no path, or a scale that is not a number (a typo must not turn
+    /// millivolts into volts by defaulting to 1).
+    pub fn value_fallback(&self) -> Option<(&str, f64)> {
+        let fallback = self.state_mapping.get("value_fallback")?;
+        let path = fallback.get("path")?.as_str()?;
+        let scale = match fallback.get("scale") {
+            Some(scale) => scale.as_f64()?,
+            None => 1.0,
+        };
+        Some((path, scale))
+    }
+
     /// Multiplier applied to the decoded value before display.
     ///
     /// Devices commonly report a fixed-point integer — Ember's mug sends
@@ -1719,6 +1740,56 @@ impl DeviceInfo {
                     .map(str::to_string)
             })
             .collect()
+    }
+
+    /// Every SSDP search target this spec names, identification block first
+    /// and then each `discovery.methods[].ssdp.search_targets` in declaration
+    /// order, deduplicated case-insensitively.
+    ///
+    /// The schema puts a target in two places, exactly as it does an mDNS
+    /// type, and reading only the first lost the specs that use only the
+    /// second. hue-bridge and denon-avr-s720w do that ON PURPOSE: their
+    /// targets are `upnp:rootdevice` and `MediaRenderer:1`, which every
+    /// router and DLNA renderer answers, and listing them under
+    /// `identification` once badged every UPnP root device a Hue bridge.
+    /// Reading them here is safe because the matcher no longer lets such a
+    /// target name anything by itself: a shared target admits a spec only
+    /// when the spec's own OUI also holds (see `match_network_axes`), and
+    /// otherwise the host stays what it is, a generic UPnP device.
+    ///
+    /// A method on another multicast port is left out. yeelight-wifi's
+    /// `wifi_bulb` is asked on 1982, by its own transport; putting it in this
+    /// list would only send a question on 1900 that nothing answers.
+    pub fn ssdp_search_targets(&self) -> Vec<String> {
+        let declared = self
+            .identification
+            .as_ref()
+            .and_then(|i| i.ssdp_search_targets.as_ref())
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .chain(
+                self.discovery_methods()
+                    .filter(|m| m.get("type").and_then(|t| t.as_str()) == Some("ssdp"))
+                    .filter_map(|m| m.get("ssdp"))
+                    .filter(|ssdp| {
+                        ssdp.get("multicast_port")
+                            .and_then(|p| p.as_u64())
+                            .is_none_or(|port| port == 1900)
+                    })
+                    .filter_map(|ssdp| ssdp.get("search_targets")?.as_sequence())
+                    .flatten()
+                    .filter_map(|t| t.as_str()),
+            );
+        let mut targets: Vec<String> = Vec::new();
+        for target in declared {
+            let target = target.trim();
+            if target.is_empty() || targets.iter().any(|t| t.eq_ignore_ascii_case(target)) {
+                continue;
+            }
+            targets.push(target.to_string());
+        }
+        targets
     }
 
     /// Every mDNS/DNS-SD service type this spec names, identification block

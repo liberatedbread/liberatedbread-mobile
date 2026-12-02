@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/hue_bridge_id.dart';
+import '../core/local_network.dart';
 import '../models/network_device.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/hub_control_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
@@ -493,6 +495,18 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
                 child: Text(
                   _error!,
                   style: text.bodyMedium?.copyWith(color: scheme.error),
+                ),
+              ),
+            // iOS blocked the request itself (Local Network off, or its
+            // prompt unanswered): the fix is a switch in Settings.
+            if (isLocalNetworkDeniedText(_error))
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      unawaited(ref.read(appSettingsOpenerProvider)()),
+                  icon: const Icon(Icons.settings, size: 18),
+                  label: const Text('Open Settings'),
                 ),
               ),
             if (_loading) ...[

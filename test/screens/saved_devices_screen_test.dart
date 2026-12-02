@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/screens/radio_device_screen.dart';
 import 'package:liberated_bread_mobile/screens/saved_devices_screen.dart';
 import 'package:liberated_bread_mobile/services/hub_credential_store.dart';
+import 'package:liberated_bread_mobile/services/rabbit_air_key_store.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 import 'package:liberated_bread_mobile/services/panel_resolution_cache.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
@@ -81,8 +82,259 @@ void main() {
     await tester.pumpWidget(_wrap());
     await tester.pumpAndSettle();
 
-    expect(find.text('Paired'), findsWidgets);
+    // "Saved" under a "Bluetooth" header, never "Paired": most were only
+    // ever connected to, and an iPhone never pairs anything.
+    expect(find.text('Bluetooth'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Paired'), findsNothing);
     expect(find.text('Probe One'), findsOneWidget);
+  });
+
+  group('a saved id on its row', () {
+    test('a MAC is shown whole, a CoreBluetooth UUID by its last four', () {
+      expect(savedIdLabel('AA:BB:CC:DD:EE:01'), 'AA:BB:CC:DD:EE:01');
+      expect(savedIdLabel('6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f'), 'ID …4E5F');
+      // Not UUID-shaped: left alone.
+      expect(savedIdLabel('aa'), 'aa');
+    });
+
+    testWidgets('the 36-character UUID never reaches the screen', (
+      tester,
+    ) async {
+      const uuid = '6F1C2D3E-4A5B-4C6D-8E9F-0A1B2C3D4E5F';
+      await _seed(
+        '[{"id":"$uuid","name":"Probe One",'
+        '"lastSeen":"2026-07-30T12:00:00.000"}]',
+      );
+      await tester.pumpWidget(_wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(uuid), findsNothing);
+      expect(find.text('ID …4E5F'), findsOneWidget);
+    });
+  });
+
+  group('undo', () {
+    testWidgets('puts a forgotten Bluetooth device back, groups and all', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'saved_devices_v1':
+            '[{"id":"aa","name":"Probe One",'
+            '"lastSeen":"2026-07-30T12:00:00.000"}]',
+        'device_groups_v1':
+            '[{"id":"g1","name":"Room","deviceIds":["aa","bb"]}]',
+      });
+      _prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(_wrap());
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SavedDevicesScreen)),
+        listen: false,
+      );
+      await container.read(specChoicesProvider.notifier).choose('aa', 'A|B');
+
+      await tester.tap(find.byTooltip('Forget Probe One'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+      expect(find.text('Probe One'), findsNothing);
+      expect(container.read(deviceGroupsProvider).single.deviceIds, ['bb']);
+      expect(container.read(specChoicesProvider), isEmpty);
+
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Probe One'), findsOneWidget);
+      expect(
+        container.read(deviceGroupsProvider).single.deviceIds,
+        ['aa', 'bb'],
+        reason: 'back in its group, in its old place',
+      );
+      expect(container.read(specChoicesProvider), {'aa': 'A|B'});
+    });
+
+    testWidgets('the snack bar still goes away by itself', (tester) async {
+      await _seed(
+        '[{"id":"aa","name":"Probe One","lastSeen":"2026-07-30T12:00:00.000"}]',
+      );
+      await tester.pumpWidget(_wrap());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Forget Probe One'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+      expect(find.text('Removed Probe One'), findsOneWidget);
+
+      // A snack bar with an action otherwise stays until dismissed, and
+      // this one sits over the tab bar.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Removed Probe One'), findsNothing);
+    });
+
+    testWidgets('is not offered for a Bluetooth device that held a key', (
+      tester,
+    ) async {
+      // A Rabbit Air driven over BLE files its key under the BLE id, and
+      // forgetting the device deletes it. A row that came back without the
+      // key would look restored and not work.
+      await _seed(
+        '[{"id":"aa","name":"Purifier","lastSeen":"2026-07-30T12:00:00.000"}]',
+      );
+      final store = InMemorySettingsStore();
+      await RabbitAirKeyStore(
+        store,
+      ).saveUserKey('ble-aa', '00112233445566778899aabbccddeeff');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bleServiceProvider.overrideWithValue(FakeBleService()),
+            sharedPreferencesProvider.overrideWithValue(_prefs),
+            settingsStoreProvider.overrideWithValue(store),
+          ],
+          child: const MaterialApp(home: SavedDevicesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Forget Purifier'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Removed Purifier'), findsOneWidget);
+      expect(find.byType(SnackBarAction), findsNothing);
+      expect(await RabbitAirKeyStore(store).userKey('ble-aa'), isNull);
+    });
+
+    /// A saved Hue bridge with a pairing on file, mounted.
+    Future<InMemorySettingsStore> pumpBridge(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({
+        'saved_network_devices_v1':
+            '[{"id":"h1","name":"Hue Bridge",'
+            '"lastSeen":"2026-07-30T12:00:00.000","host":"192.168.1.32",'
+            '"txt":{"bridgeid":"001788fffe123456"}}]',
+        'device_groups_v1':
+            '[{"id":"g1","name":"Lounge","deviceIds":["x","net:h1","y"]}]',
+      });
+      _prefs = await SharedPreferences.getInstance();
+      final store = InMemorySettingsStore();
+      await tester.runAsync(
+        () => HubCredentialStore(store).saveCredentials(
+          '001788FFFE123456',
+          const HubCredentials(username: 'whitelist-user', clientKey: 'ab12'),
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bleServiceProvider.overrideWithValue(FakeBleService()),
+            sharedPreferencesProvider.overrideWithValue(_prefs),
+            settingsStoreProvider.overrideWithValue(store),
+          ],
+          child: const MaterialApp(home: SavedDevicesScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Forget Hue Bridge'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+      await tester.pumpAndSettle();
+      return store;
+    }
+
+    Iterable<String> hubKeys(InMemorySettingsStore store) =>
+        store.values.keys.where((k) => k.startsWith('hub.'));
+
+    testWidgets('brings a Wi-Fi device back with its pairing, because the '
+        'secrets wait for the bar to go', (tester) async {
+      // A forgotten Wi-Fi device loses its stored password and certificate
+      // pin, and nothing can put those back once deleted. So they are not
+      // deleted until the chance to undo has passed.
+      final store = await pumpBridge(tester);
+
+      expect(find.text('Removed Hue Bridge'), findsOneWidget);
+      // Gone from the list at once…
+      expect(find.byTooltip('Forget Hue Bridge'), findsNothing);
+      // …with the pairing still on file while Undo is on offer.
+      expect(hubKeys(store), isNotEmpty);
+
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Forget Hue Bridge'), findsOneWidget);
+      expect(hubKeys(store), isNotEmpty);
+      // Back in its group, where it was.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SavedDevicesScreen)),
+      );
+      expect(container.read(deviceGroupsProvider).single.deviceIds, [
+        'x',
+        'net:h1',
+        'y',
+      ]);
+      // And the bar closing after an Undo forgets nothing.
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(hubKeys(store), isNotEmpty);
+    });
+
+    testWidgets('left alone, the secrets go when the bar does', (tester) async {
+      final store = await pumpBridge(tester);
+      expect(hubKeys(store), isNotEmpty);
+
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Removed Hue Bridge'), findsNothing);
+      expect(hubKeys(store), isEmpty);
+      expect(find.byTooltip('Forget Hue Bridge'), findsNothing);
+    });
+
+    testWidgets('leaving the app finishes the forget at once', (tester) async {
+      // A backgrounded app may never run again; the delay must not become
+      // a way for a forgotten device's password to stay on the phone.
+      final store = await pumpBridge(tester);
+      expect(hubKeys(store), isNotEmpty);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      await tester.pump();
+      expect(hubKeys(store), isEmpty);
+
+      // Undo, pressed on the way back, is too late and says nothing false:
+      // the row stays gone.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      if (find.byType(SnackBarAction).evaluate().isNotEmpty) {
+        await tester.tap(find.byType(SnackBarAction));
+        await tester.pumpAndSettle();
+      }
+      expect(find.byTooltip('Forget Hue Bridge'), findsNothing);
+      expect(hubKeys(store), isEmpty);
+    });
+  });
+
+  testWidgets('a saved Wi-Fi device that cannot be opened says why', (
+    tester,
+  ) async {
+    // No spec key resolves to controls here, which is what a removed
+    // definition pack leaves behind. The row used to sit greyed and inert.
+    SharedPreferences.setMockInitialValues({
+      'saved_network_devices_v1':
+          '[{"id":"n1","name":"Old Plug",'
+          '"lastSeen":"2026-07-30T12:00:00.000","host":"192.168.1.40"}]',
+    });
+    _prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_wrap());
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining(noControlsLabel), findsOneWidget);
+
+    await tester.tap(find.text('Old Plug'));
+    await tester.pump();
+    expect(find.text(noControlsReason), findsOneWidget);
   });
 
   testWidgets('forgetting a device removes it and says so', (tester) async {
@@ -258,6 +510,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Removed Hue Bridge'), findsOneWidget);
+    // The pairing goes when the bar (and its Undo) does.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
     expect(
       store.values.keys.where((k) => k.startsWith('hub.')),
       isEmpty,
@@ -517,6 +772,12 @@ void main() {
       expect(find.text('Base radio'), findsNothing);
       expect(find.text('Removed Base radio'), findsOneWidget);
       expect(find.text('No saved devices yet'), findsOneWidget);
+
+      // The record is all a forgotten radio loses, so Undo is exact.
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Base radio'), findsOneWidget);
+      expect(find.text('Baofeng UV-5R Mini'), findsOneWidget);
     });
 
     testWidgets('a cancelled forget leaves it saved', (tester) async {

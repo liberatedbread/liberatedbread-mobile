@@ -11,6 +11,7 @@ import 'package:liberated_bread_mobile/models/channel_plan.dart';
 import 'package:liberated_bread_mobile/models/radio_channel.dart';
 import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/models/suggested_channel.dart';
+import 'package:liberated_bread_mobile/providers/app_settings_provider.dart';
 import 'package:liberated_bread_mobile/providers/channel_plan_provider.dart';
 import 'package:liberated_bread_mobile/providers/location_provider.dart';
 import 'package:liberated_bread_mobile/providers/radio_bundled_data_provider.dart';
@@ -22,6 +23,7 @@ import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/screens/radio_suggestion_screen.dart';
 import 'package:liberated_bread_mobile/services/channel_plan_store.dart';
 import 'package:liberated_bread_mobile/services/channel_suggestion_service.dart';
+import 'package:liberated_bread_mobile/services/location_service.dart';
 import 'package:liberated_bread_mobile/services/radio_bundled_data.dart';
 import 'package:liberated_bread_mobile/services/radio_source_cache.dart';
 import 'package:liberated_bread_mobile/services/repeater_source.dart';
@@ -109,6 +111,7 @@ Future<SharedPreferences> _pump(
   Map<String, Object> prefs = const {},
   InMemorySettingsStore? settings,
   ChannelPlanStore Function(SharedPreferences prefs)? planStore,
+  Future<void> Function()? openSettings,
 }) async {
   _useTallWindow(tester);
   SharedPreferences.setMockInitialValues(prefs);
@@ -125,6 +128,8 @@ Future<SharedPreferences> _pump(
         ),
         settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
         locationServiceProvider.overrideWithValue(location),
+        if (openSettings != null)
+          appSettingsOpenerProvider.overrideWithValue(openSettings),
         radioBundledDataProvider.overrideWithValue(_FakeBundledData()),
         // The screen builds its enabled-source set by walking this list, so the
         // fakes have to be in it or the engine is handed ids it never sees.
@@ -182,6 +187,44 @@ void main() {
     expect(find.textContaining('Location permission denied'), findsOneWidget);
     expect(find.textContaining('by hand'), findsWidgets);
     expect(find.text('Enter by hand'), findsOneWidget);
+  });
+
+  testWidgets('a refusal the system will not ask about again offers '
+      'Settings, and a fix afterwards takes the offer away', (tester) async {
+    // iOS reports a single "Don't Allow" this way: tapping "Use my
+    // location" again can only repeat the error.
+    final location = FakeLocationService(
+      position: _hartford,
+      error: const LocationPermissionPermanentlyDeniedException(),
+    );
+    var opened = 0;
+    await _pump(tester, location: location, openSettings: () async => opened++);
+    expect(find.text('Open Settings'), findsNothing);
+
+    await tester.tap(find.text('Use my location'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('turned off for this app'), findsOneWidget);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.text('Enter by hand'), findsOneWidget);
+
+    // Back from Settings with access granted.
+    location.error = null;
+    await tester.tap(find.text('Use my location'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Settings'), findsNothing);
+    expect(find.text('Connecticut'), findsOneWidget);
+  });
+
+  testWidgets('an ordinary refusal does not send anyone to Settings', (
+    tester,
+  ) async {
+    await _pump(tester, location: FakeLocationService.denied());
+    await tester.tap(find.text('Use my location'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Settings'), findsNothing);
   });
 
   testWidgets('a platform with no backend is not an error the user caused', (

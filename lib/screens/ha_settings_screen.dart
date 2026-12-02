@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants.dart';
 import '../core/ha_url.dart';
+import '../core/local_network.dart';
 import '../models/ha_config.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/ha_provider.dart';
 import '../services/ha_api_client.dart';
 import '../widgets/tailscale_suggestion_card.dart';
@@ -71,9 +73,18 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
     );
   }
 
+  /// A field's label, above the field: see [_buildSetupForm]. Left out of
+  /// the semantics tree's own reading order is fine — it sits directly
+  /// before the field it names.
+  static Widget _stackedLabel(BuildContext context, String label) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+  );
+
   Widget _buildSetupForm() {
     final urlKind = classifyHaUrl(_urlController.text);
     final scheme = Theme.of(context).colorScheme;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -82,6 +93,7 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
           'devices (battery, power state, and more) to Home Assistant.',
         ),
         const SizedBox(height: 16),
+        if (largeText) _stackedLabel(context, 'Home Assistant URL'),
         TextField(
           controller: _urlController,
           enabled: !_busy,
@@ -89,13 +101,22 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
           autocorrect: false,
           // Also drops a stale "Enter ..." prompt once the user types.
           onChanged: (_) => setState(() => _errorMessage = null),
-          decoration: const InputDecoration(
-            labelText: 'Home Assistant URL',
+          decoration: InputDecoration(
+            // An outlined field's own label is one line and cuts off: at an
+            // accessibility text size it read "Home Assistant …". There it
+            // goes above the field instead, where it can wrap.
+            labelText: largeText ? null : 'Home Assistant URL',
             hintText: 'http://homeassistant.local:8123',
-            border: OutlineInputBorder(),
+            // The label floats from the start so the example address shows
+            // in the empty field: a hint under a resting label is invisible
+            // until the field has focus, which is after the person has
+            // already wondered what shape of address is wanted.
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            border: const OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 12),
+        if (largeText) _stackedLabel(context, 'Long-lived access token'),
         TextField(
           controller: _tokenController,
           enabled: !_busy,
@@ -104,13 +125,14 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
           onChanged: (_) {
             if (_errorMessage != null) setState(() => _errorMessage = null);
           },
-          decoration: const InputDecoration(
-            labelText: 'Long-lived access token',
+          decoration: InputDecoration(
+            labelText: largeText ? null : 'Long-lived access token',
             helperText:
                 'In Home Assistant: Profile › Security › '
                 'Long-lived access tokens',
-            helperMaxLines: 2,
-            border: OutlineInputBorder(),
+            // Where to find the token is the whole instruction: never cut.
+            helperMaxLines: largeText ? 8 : 2,
+            border: const OutlineInputBorder(),
           ),
         ),
         TailscaleSuggestionCard(kind: urlKind, onLearnMore: _openTailscale),
@@ -118,6 +140,17 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(_errorMessage!, style: TextStyle(color: scheme.error)),
+          ),
+        // iOS blocked the request itself (Local Network off, or its prompt
+        // unanswered): the fix is a switch in Settings, not the address.
+        if (isLocalNetworkDeniedText(_errorMessage))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => unawaited(ref.read(appSettingsOpenerProvider)()),
+              icon: const Icon(Icons.settings, size: 18),
+              label: const Text('Open Settings'),
+            ),
           ),
         const SizedBox(height: 8),
         FilledButton.icon(

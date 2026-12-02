@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../core/local_network.dart';
 import 'json_fields.dart';
 import 'spec_codec.dart';
 
@@ -67,6 +68,9 @@ class KasaControlClient {
     try {
       reply = await _exchange(host, port, framed, timeout);
     } on SocketException catch (e) {
+      if (localNetworkDeniedText(e, host: host) != null) {
+        throw const KasaLocalNetworkDeniedException();
+      }
       throw KasaControlException('could not reach $host:$port — ${e.message}');
     } on TimeoutException {
       throw KasaControlException(
@@ -214,4 +218,12 @@ class KasaControlException implements Exception {
   const KasaControlException(this.message);
   @override
   String toString() => 'KasaControlException: $message';
+}
+
+/// The command never left the phone: iOS's Local Network gate is closed.
+/// Written for the user ([LocalNetworkDenial]), unlike its parent, so the
+/// screen shows it as is and can offer Settings.
+class KasaLocalNetworkDeniedException extends KasaControlException
+    implements LocalNetworkDenial {
+  const KasaLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }

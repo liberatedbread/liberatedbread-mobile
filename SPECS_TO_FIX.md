@@ -11,6 +11,59 @@ plus the finders' incidental spec notes). Verified items were put to an adversar
 **Open: 2 verified, 9 unverified.** Five more were delivered upstream; see
 below.
 
+## Found 2026-12-01, building Wi-Fi setup beyond Wemo and LIFX
+
+- No `softap_http` / `softap_mqtt` / `smartconfig` setup block states a
+  complete credential hand-over, so the app can only show a guide for all
+  21 specs. Most describe it in prose ("submit the home Wi-Fi
+  credentials"); tplink-kasa says the `set_stainfo` payload was never
+  captured; mi-light's form field names are marked not captured. WLED is
+  the one structured request (`POST /settings/wifi`, `CS`, `PW0`) and tags
+  neither field as SSID or passphrase, with a note not to treat the form
+  as a stable API. What a consumer needs to drive a hand-over: the request
+  with role-tagged arguments (`ssid`, `passphrase`), what fields left
+  unsent do, and the success signal. WLED's `/json/cfg` is the candidate
+  its own notes point to.
+
+## Found 2026-12-01, adding plain UDP-JSON and TCP-line senders
+
+- wiz-wifi-light declares `get_state` (getPilot) and `set_rgb` and binds
+  neither, so the light opens on "state unknown" with no colour. **Fix
+  pushed upstream** as PR #128 (`state_command`, `is_on: result.state`,
+  `brightness: result.dimming`, `set_color` role); delete once merged and
+  the subtree is refreshed.
+- led-shop-sp108e and magic-home write command bodies as spaced hex
+  ("38 00 00 00 aa 83") and the schema never says a spaced-hex `body` is
+  bytes, so the app refuses them rather than send the text. SP108E also
+  binds on and off to one toggle command.
+- haiku-senseme: every command needs a `target` learned from an earlier
+  reply. Give it `default: "ALL"`, or define a `source: state:` parameter.
+
+## Found 2026-11-30, installing the default spec pack on an iPhone
+
+Not in the vendored subtree yet (it is newer than c98b21bb): the file comes
+from upstream `main` through the default pack, and the app skips it.
+
+- blackmagic-cinema-cameras `set_legacy_gain.parameters.gain` is `type:
+  "int8"` with `allowed: [1, 2, 4, 8, 16, 32, 64, 128]`. 128 does not fit an
+  int8 (-128..=127), so the parser rejects the whole spec ("lists allowed
+  value 128, outside its effective bounds") and every install of the default
+  pack is one device family short. The manual's 128x is the byte 0x80:
+  declare the parameter `uint8`, or drop the 128 choice. Upstream's own
+  validation should catch an `allowed`/`default` outside the type's range,
+  as the app's does. **Fix pushed upstream** as branch
+  `blackmagic-legacy-gain-uint8` (uint8, plus that check in
+  `validate_specs.py`); delete this entry once it merges.
+- yeelight-wifi names no `protocol_handler`, binds no `state_command` and
+  leaves its declared `set_rgb` / `set_color_temp` commands off the entity
+  (S-29, item 2, below). The app speaks the framing
+  (`rust/src/protocol/yeelight.rs`, handler `yeelight_lan`) but cannot tell
+  from the file that it applies, so every Yeelight bulb, strip and ceiling
+  light is identify-only. **Fix pushed upstream** as branch
+  `yeelight-wifi-handler-and-state` (handler, `state_command: get_state`
+  with the cube lamp's mapping, `set_color` / `set_color_temperature`
+  roles); delete this entry once it merges and the subtree is refreshed.
+
 ## Found 2026-11-14, wiring the FOREO Peach 2 Pro-mode switch
 
 Checked against a real PEACH2 (F.REV.K). The app's reading is in

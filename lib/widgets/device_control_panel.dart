@@ -23,6 +23,7 @@ import 'entity_cards/ble_entity_action_card.dart';
 import 'health/health_measurement_panel.dart';
 import 'ipl_setup_panel.dart';
 import 'led_image_widget.dart';
+import 'local_access_notice.dart';
 import 'light_control_card.dart';
 import 'rabbit_air_controls_panel.dart';
 import 'raw_characteristic_widget.dart';
@@ -32,6 +33,16 @@ import 'treadmill_control_card.dart';
 import 'typed_characteristic_widget.dart';
 import '../core/mono_text.dart';
 import 'print/print_label_entry.dart';
+
+/// Whether a device's "Advanced" section — its raw Bluetooth services — is
+/// open, per device id. Closed until the user opens it.
+///
+/// A provider rather than state on the header tile: the service cards it
+/// shows and hides are separate items of the panel's lazy list (see the
+/// note on `findChildIndexCallback` for why they must stay that way).
+final _advancedOpenProvider = StateProvider.autoDispose.family<bool, String>(
+  (ref, deviceId) => false,
+);
 
 /// Displays the services/characteristics of a connected device. When the device
 /// matches a bundled device spec, characteristics are rendered as typed
@@ -341,6 +352,106 @@ class DeviceControlPanel extends ConsumerWidget {
           (c) => readingChars.contains(normalizeUuid(c.uuid)),
         );
 
+    // The same double-drawing for every other control card: a switch card
+    // over a service whose only commands are the Power on / Power off that
+    // switch already sends. Narrower than the light's rule on purpose. A
+    // light card is the whole of its control service; a switch often shares
+    // a characteristic with commands no card draws (a timer, an effect), and
+    // sweeping those out of sight with it would hide the only way to send
+    // them. So: EVERY command the spec gives the service must be one a card
+    // on screen sends, and every characteristic must be accounted for.
+    final cardCommands = <String>{
+      for (final control in controls)
+        for (final action in control.entity.actions)
+          if (action.commandName case final name?)
+            '${normalizeUuid(action.characteristicUuid)}|$name',
+    };
+    final cardStateChars = <String>{
+      ...readingChars,
+      for (final control in controls)
+        if (control.entity.stateCharacteristic case final state?)
+          normalizeUuid(state),
+    };
+    CharacteristicDto? specCharFor(
+      BleDiscoveredService service,
+      BleDiscoveredCharacteristic char,
+    ) {
+      if (match == null) return null;
+      final specService = findServiceForUuid(match.spec, service.uuid);
+      return (specService == null
+              ? null
+              : findCharForUuid(specService, char.uuid)) ??
+          findCharacteristicSpec(match.spec, char.uuid)?.characteristic;
+    }
+
+    bool drawnByControlCards(BleDiscoveredService service) {
+      var commands = 0;
+      for (final char in service.characteristics) {
+        final uuid = normalizeUuid(char.uuid);
+        final specChar = specCharFor(service, char);
+        final names = [...?specChar?.commands.map((c) => c.name)];
+        if (names.isEmpty) {
+          if (!cardStateChars.contains(uuid)) return false;
+          continue;
+        }
+        if (!names.every((name) => cardCommands.contains('$uuid|$name'))) {
+          return false;
+        }
+        commands += names.length;
+      }
+      return commands > 0;
+    }
+
+    // Raw hex is for the device nothing else is known about. Once a device
+    // definition matched and put real controls on screen, the GATT tree under
+    // them is plumbing at best and a loaded gun at worst — a UUID-titled
+    // card with a "Write hex" field, open by default, on a device whose
+    // owner came to change a light's colour. So a matched device's services
+    // move under one closed "Advanced" row when either
+    //   - nothing in the spec describes them (pure raw hex), or
+    //   - the cards above already draw everything they hold (the folds
+    //     above: readings, a light's service, a switch's commands).
+    // A service whose typed commands no card draws stays where it was: on a
+    // device like that those commands ARE the controls.
+    bool describedBySpec(BleDiscoveredService service) =>
+        service.characteristics.any((c) => specCharFor(service, c) != null);
+    bool foldedService(BleDiscoveredService service) =>
+        foldRawServices ||
+        drawnByLightCard(service) ||
+        drawnByReadings(service) ||
+        drawnByControlCards(service);
+    final advancedPositions = <int>{
+      if (match != null)
+        for (var i = 0; i < services.length; i++)
+          if (foldedService(services[i]) || !describedBySpec(services[i])) i,
+    };
+    // ...but only when that leaves something on screen. A matched spec whose
+    // entities resolved nothing on this unit has only its GATT tree to show,
+    // and hiding it would leave a header and one closed row.
+    final hasTypedSurface =
+        match != null &&
+        (listedControls.isNotEmpty ||
+            readings.isNotEmpty ||
+            healthPlan != null ||
+            match.spec.imageUpload != null ||
+            drawnByTreadmillCard.isNotEmpty ||
+            (match.spec.protocolHandler?.startsWith('ipl_') ?? false) ||
+            advancedPositions.length < services.length);
+    final groupAdvanced = hasTypedSurface && advancedPositions.isNotEmpty;
+    final advancedOpen =
+        groupAdvanced && ref.watch(_advancedOpenProvider(deviceId));
+    // List order: the services still on the main surface, then the Advanced
+    // row, then the services under it. Positions, not copies — a card's key
+    // is its position in `services`, wherever the list puts it.
+    final serviceOrder = <int>[
+      for (var i = 0; i < services.length; i++)
+        if (!groupAdvanced || !advancedPositions.contains(i)) i,
+      if (groupAdvanced) ...advancedPositions,
+    ];
+    final primaryCount = groupAdvanced
+        ? services.length - advancedPositions.length
+        : services.length;
+
     // Leading slots above the raw service list: the spec chooser when several
     // specs tie (raw controls stay usable below it), a banner when the active
     // spec is a saved user choice (with the way to change it), the LED image
@@ -499,22 +610,46 @@ class DeviceControlPanel extends ConsumerWidget {
       // `findChildIndexCallback` handed both cards the same index and the
       // per-index reconciliation this callback exists to prevent came
       // straight back.
-      for (var i = 0; i < services.length; i++)
-        ValueKey('service:$i:${normalizeUuid(services[i].uuid)}'):
-            i + leading.length,
+      //
+      // The value is where the card sits NOW: the Advanced row takes one
+      // slot after the main-surface services, and the services under it
+      // follow. A card moving between the two groups (the match resolving)
+      // keeps its key, so it is carried across like any other shift.
+      for (var slot = 0; slot < serviceOrder.length; slot++)
+        ValueKey(
+          'service:${serviceOrder[slot]}:'
+          '${normalizeUuid(services[serviceOrder[slot]].uuid)}',
+        ): leading.length +
+            slot +
+            (groupAdvanced && slot >= primaryCount ? 1 : 0),
+      if (groupAdvanced) _advancedRowKey: leading.length + primaryCount,
     };
 
     return ListView.builder(
       padding: const EdgeInsets.all(8),
-      itemCount: services.length + leading.length,
+      itemCount: services.length + leading.length + (groupAdvanced ? 1 : 0),
       findChildIndexCallback: (key) => childIndexByKey[key],
       itemBuilder: (context, index) {
         if (index < leading.length) return leading[index];
+        var slot = index - leading.length;
+        if (groupAdvanced) {
+          if (slot == primaryCount) {
+            return _AdvancedRow(
+              key: _advancedRowKey,
+              count: advancedPositions.length,
+              open: advancedOpen,
+              onToggle: () =>
+                  ref.read(_advancedOpenProvider(deviceId).notifier).state =
+                      !advancedOpen,
+            );
+          }
+          if (slot > primaryCount) slot--;
+        }
         // Keyed on the service's own position, NOT the list index: the list
-        // index shifts by `leading.length` as slots appear and disappear, and
-        // a key that shifts with it is not a key — it remounts the very cards
+        // index shifts as slots appear and disappear, and a key that shifts
+        // with it is not a key — it remounts the very cards
         // findChildIndexCallback exists to carry across.
-        final position = index - leading.length;
+        final position = serviceOrder[slot];
         final service = services[position];
         return _ServiceCard(
           key: ValueKey('service:$position:${normalizeUuid(service.uuid)}'),
@@ -524,15 +659,71 @@ class DeviceControlPanel extends ConsumerWidget {
           registry: registry,
           handledCharacteristics:
               healthPlan?.handledCharacteristicUuids ?? const {},
-          foldedForReadings:
-              foldRawServices ||
-              drawnByLightCard(service) ||
-              drawnByReadings(service),
+          foldedForReadings: foldedService(service),
+          hidden:
+              groupAdvanced &&
+              advancedPositions.contains(position) &&
+              !advancedOpen,
         );
       },
     );
   }
 }
+
+const _advancedRowKey = ValueKey('advanced-services');
+
+/// The closed-by-default row a matched device's raw Bluetooth services sit
+/// under. One tap opens it; the service cards are the list items after it.
+class _AdvancedRow extends StatelessWidget {
+  final int count;
+  final bool open;
+  final VoidCallback onToggle;
+
+  const _AdvancedRow({
+    super.key,
+    required this.count,
+    required this.open,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: _listCardMargin,
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        button: true,
+        expanded: open,
+        child: ListTile(
+          leading: const Icon(Icons.build_outlined),
+          // Never broken mid-word: at the largest text size the trailing
+          // chevron left room for "Advance / d".
+          title: const Text(
+            'Advanced',
+            style: TextStyle(fontWeight: FontWeight.bold),
+            softWrap: false,
+            overflow: TextOverflow.fade,
+          ),
+          subtitle: Text(
+            '$count raw Bluetooth service${count == 1 ? '' : 's'}, for '
+            'troubleshooting. Sending the wrong raw values can upset the '
+            'device.',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          trailing: Icon(open ? Icons.expand_less : Icons.expand_more),
+          onTap: onToggle,
+        ),
+      ),
+    );
+  }
+}
+
+/// The margin every full-width card in the panel's list takes, so the
+/// service cards line up with the header and section cards above them.
+const _listCardMargin = EdgeInsets.fromLTRB(8, 4, 8, 4);
 
 /// Fire off a spec-choice write, logging rather than throwing if the store
 /// cannot take it.
@@ -572,7 +763,11 @@ class _MatchedSpecHeader extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final category = DeviceCategory.parse(chosen.spec.category);
 
-    return Card(
+    // At an accessibility text size one line is "Example S…": give the name
+    // and the kind a second line before cutting either.
+    final nameLines = MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 2 : 1;
+
+    final card = Card(
       margin: const EdgeInsets.fromLTRB(8, 8, 8, 12),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -601,7 +796,7 @@ class _MatchedSpecHeader extends StatelessWidget {
                     style: text.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
-                    maxLines: 1,
+                    maxLines: nameLines,
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
@@ -616,7 +811,7 @@ class _MatchedSpecHeader extends StatelessWidget {
                     style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
-                    maxLines: 1,
+                    maxLines: nameLines,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -625,6 +820,21 @@ class _MatchedSpecHeader extends StatelessWidget {
           ],
         ),
       ),
+    );
+    // A spec that says nothing local is known to work says so directly under
+    // its name, above what would otherwise be an unexplained empty panel.
+    if (localAccessWarning(chosen.spec.localAccessStatus) == null) return card;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card,
+        LocalAccessNotice(
+          status: chosen.spec.localAccessStatus,
+          summary: chosen.spec.localAccessSummary,
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        ),
+      ],
     );
   }
 }
@@ -870,9 +1080,12 @@ class _ReadingsSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Readings',
-            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          Semantics(
+            header: true,
+            child: Text(
+              'Readings',
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
           const SizedBox(height: 10),
           if (numeric.length == 1)
@@ -1007,9 +1220,12 @@ class _ControlsSectionState extends State<_ControlsSection>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Controls',
-            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          Semantics(
+            header: true,
+            child: Text(
+              'Controls',
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
           const SizedBox(height: 10),
           for (final control in controls) ...[
@@ -1079,6 +1295,14 @@ class _ServiceCard extends StatefulWidget {
   /// `foldRawServices` and `drawnByLightCard`.
   final bool foldedForReadings;
 
+  /// Whether the card is out of sight under a closed "Advanced" row.
+  ///
+  /// Hidden, never unbuilt, for the reason `maintainState` is set below: its
+  /// characteristic widgets subscribe in initState and cancel in dispose,
+  /// and a cancel turns notifications off on the peripheral for every other
+  /// listener of that characteristic — the readings cards above included.
+  final bool hidden;
+
   const _ServiceCard({
     super.key,
     required this.deviceId,
@@ -1087,6 +1311,7 @@ class _ServiceCard extends StatefulWidget {
     required this.registry,
     required this.handledCharacteristics,
     required this.foldedForReadings,
+    this.hidden = false,
   });
 
   @override
@@ -1131,8 +1356,14 @@ class _ServiceCardState extends State<_ServiceCard> {
         ? null
         : findServiceForUuid(matched.spec, service.uuid);
 
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
+    // A service somebody named gets its name alone. The 128-bit UUID under
+    // "Battery Service" told nobody anything and made every card two lines
+    // of hex; it stays only where it is the one thing known about a service.
+    final friendlyName =
+        specService?.name ?? _friendlyServiceName(service.uuid);
+
+    final card = Card(
+      margin: _listCardMargin,
       child: ExpansionTile(
         controller: _expansion,
         // The tile's default expanded shape draws top and bottom dividers
@@ -1141,10 +1372,12 @@ class _ServiceCardState extends State<_ServiceCard> {
         collapsedShape: const Border(),
         leading: const Icon(Icons.account_tree),
         title: Text(
-          specService?.name ?? _serviceDisplayName(service.uuid),
+          friendlyName ?? 'Service',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        subtitle: Text(service.uuid, style: monoTextStyleOf(fontSize: 11)),
+        subtitle: friendlyName == null
+            ? Text(service.uuid, style: monoTextStyleOf(fontSize: 11))
+            : null,
         initiallyExpanded: !widget.foldedForReadings,
         // Collapsing must hide the children, never dispose them. Notify-capable
         // characteristic widgets subscribe in initState and cancel in dispose,
@@ -1220,9 +1453,11 @@ class _ServiceCardState extends State<_ServiceCard> {
         }).toList(),
       ),
     );
+    return Offstage(offstage: widget.hidden, child: card);
   }
 
-  /// What to call a service the matched spec does not name.
+  /// What to call a service the matched spec does not name, or null when
+  /// nothing names it.
   ///
   /// Read from the vendored Bluetooth SIG registry rather than a hardcoded
   /// switch. The switch knew four assigned numbers; the registry — already
@@ -1240,10 +1475,9 @@ class _ServiceCardState extends State<_ServiceCard> {
   /// ever fails to — the four names the old switch guaranteed still hold via
   /// the compiled-in fallback: a Battery Service card must never render as
   /// the anonymous "Service" just because an asset read lost a race.
-  String _serviceDisplayName(String uuid) =>
+  String? _friendlyServiceName(String uuid) =>
       widget.registry.valueOrNull?.serviceName(uuid) ??
-      _compiledInServiceNames[shortUuid(uuid)] ??
-      'Service';
+      _compiledInServiceNames[shortUuid(uuid)];
 }
 
 /// The service names the panel guaranteed synchronously before the registry

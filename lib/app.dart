@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +12,7 @@ import 'screens/home_shell.dart';
 import 'screens/print_shared_file_screen.dart';
 import 'screens/terms_screen.dart';
 import 'services/share_in_service.dart';
+import 'widgets/content_width.dart';
 
 class LiberatedBreadApp extends StatelessWidget {
   const LiberatedBreadApp({super.key});
@@ -19,13 +21,84 @@ class LiberatedBreadApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Liberated Bread',
-      theme: LiberatedBreadTheme.light,
-      darkTheme: LiberatedBreadTheme.dark,
+      // Pushed screens keep to a readable column on a tablet — see
+      // [CappedWidthPageTransitionsTheme].
+      theme: LiberatedBreadTheme.light.copyWith(
+        pageTransitionsTheme: const CappedWidthPageTransitionsTheme(),
+      ),
+      darkTheme: LiberatedBreadTheme.dark.copyWith(
+        pageTransitionsTheme: const CappedWidthPageTransitionsTheme(),
+      ),
+      // Every text field in the app, on every route, gives its keyboard back
+      // on a tap elsewhere — see [TapOutsideUnfocus].
+      builder: (context, child) =>
+          TapOutsideUnfocus(child: child ?? const SizedBox.shrink()),
       // First launch shows the disclaimer gate; once accepted (for the current
       // terms version) the app opens straight onto the home shell.
       home: const _TermsGate(),
     );
   }
+}
+
+/// Dismisses the keyboard when someone taps outside the focused text field.
+///
+/// The iOS number pad has no Return key, so a field that asks for a number —
+/// a charging current, a frequency, a frame interval — kept the keyboard up,
+/// over the button the number was typed for, until the screen was left.
+/// Flutter's default on a phone is to do nothing on an outside tap.
+///
+/// Done by answering the two intents every [EditableText] raises for a
+/// pointer outside it, rather than with a [GestureDetector] around the app:
+/// a detector joins the gesture arena, which delays every button's press
+/// feedback and can win a tap a child wanted. These intents are raised from a
+/// [TapRegion], which only watches pointers go by, so no tap is taken from
+/// anything. Another text field counts as inside (focus simply moves, and the
+/// keyboard stays up), as do the selection toolbar and autocomplete menus.
+///
+/// The field is unfocused on the pointer coming UP, and only if it came up
+/// where it went down. Up, because unfocusing on the way down starts the
+/// keyboard's slide — and the layout change that goes with it — underneath a
+/// tap still in progress, which can move the button out from under the
+/// finger. Where it went down, so that scrolling a form to read the next
+/// field is not a dismissal.
+class TapOutsideUnfocus extends StatefulWidget {
+  final Widget child;
+
+  const TapOutsideUnfocus({super.key, required this.child});
+
+  @override
+  State<TapOutsideUnfocus> createState() => _TapOutsideUnfocusState();
+}
+
+class _TapOutsideUnfocusState extends State<TapOutsideUnfocus> {
+  PointerDownEvent? _down;
+
+  late final Map<Type, Action<Intent>> _actions = {
+    EditableTextTapOutsideIntent: CallbackAction<EditableTextTapOutsideIntent>(
+      onInvoke: (intent) {
+        _down = intent.pointerDownEvent;
+        return null;
+      },
+    ),
+    EditableTextTapUpOutsideIntent:
+        CallbackAction<EditableTextTapUpOutsideIntent>(
+          onInvoke: (intent) {
+            final down = _down;
+            _down = null;
+            final up = intent.pointerUpEvent;
+            if (down == null || down.pointer != up.pointer) return null;
+            if ((up.position - down.position).distance > kTouchSlop) {
+              return null;
+            }
+            intent.focusNode.unfocus();
+            return null;
+          },
+        ),
+  };
+
+  @override
+  Widget build(BuildContext context) =>
+      Actions(actions: _actions, child: widget.child);
 }
 
 /// Gates the app behind the first-launch disclaimer. Reads the accepted-terms

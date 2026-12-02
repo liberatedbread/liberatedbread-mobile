@@ -33,6 +33,17 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Bluetooth Classic on iOS exists only for Apple-certified (MFi)
+	     accessories, and only for the protocol strings listed here: iOS
+	     opens an ExternalAccessory session for nothing else. One string,
+	     Brother's, from the Brother Print SDK guide for iOS, for the label
+	     printers the app drives over Classic (P-touch Cube, QL-1110NWB);
+	     see ExternalAccessoryHandler in AppDelegate.swift. App Review asks
+	     what MFi accessory an app with this key supports. -->
+	<key>UISupportedExternalAccessoryProtocols</key>
+	<array>
+		<string>com.brother.ptcbp</string>
+	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Liberated Bread needs Bluetooth to communicate with your IoT devices.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

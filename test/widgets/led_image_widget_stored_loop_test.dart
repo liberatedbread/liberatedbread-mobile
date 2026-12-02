@@ -77,6 +77,19 @@ Future<void> _scrollAndTap(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
 }
 
+/// Answer the "this clears the other saved designs" question an animation
+/// asks before it is played or pinned.
+Future<void> _confirmWipe(WidgetTester tester, String action) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  expect(
+    find.textContaining('clears the device\'s other saved designs'),
+    findsOneWidget,
+  );
+  await tester.tap(find.widgetWithText(FilledButton, action));
+  await tester.pump();
+}
+
 /// Bounded settle: the in-app loop cycle is a periodic timer, so the tests
 /// below never use pumpAndSettle after an animation has been stored.
 Future<void> _pumpFor(WidgetTester tester, Duration d) async {
@@ -221,6 +234,7 @@ void main() {
       await _pumpFor(tester, const Duration(seconds: 5));
 
       await _scrollAndTap(tester, find.byKey(Key('saved-design-$baseCid')));
+      await _confirmWipe(tester, 'Play');
       await _driveTwoFrameUpload(tester, notify);
       expect(find.textContaining('Playing'), findsOneWidget);
 
@@ -557,6 +571,7 @@ void main() {
       final baseCid = codec.encodeStoredCalls.first.cid;
 
       await _scrollAndTap(tester, find.byKey(Key('saved-design-$baseCid')));
+      await _confirmWipe(tester, 'Play');
       await _pumpFor(tester, const Duration(seconds: 1)); // mid diy-clear
       expectBusy(tester);
 
@@ -588,6 +603,7 @@ void main() {
       final baseCid = codec.encodeStoredCalls.first.cid;
 
       await _scrollAndTap(tester, find.byKey(Key('saved-default-$baseCid')));
+      await _confirmWipe(tester, 'Keep showing');
       await _pumpFor(tester, const Duration(seconds: 1));
       expectBusy(tester);
 
@@ -595,6 +611,56 @@ void main() {
       expect(find.textContaining('as the device default'), findsOneWidget);
       expect(find.text('Save to device'), findsOneWidget);
       expect(codec.encodeAutorunModeCalls, contains(1));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    // iOS test pass, 2026-11-30: the only warning that replaying or pinning
+    // an animation clears every other design on the device was the button's
+    // tooltip, which needs a long press on a phone.
+    testWidgets('replaying an animation asks first, and Cancel leaves the '
+        'device alone', (tester) async {
+      final notify = StreamController<List<int>>.broadcast();
+      addTearDown(notify.close);
+      final ble = FakeBleService(notifyStream: notify.stream);
+      final codec = FakeSpecCodec()..storedResponseChar = 'notify';
+      await tester.pumpWidget(_editor(ble: ble, codec: codec));
+      await saveLoop(tester, notify);
+      final baseCid = codec.encodeStoredCalls.first.cid;
+      // Not the raw write count: the saved loop's own cycle keeps ticking.
+      final playlistsBefore = codec.encodeSetPlaylistCalls.length;
+      final autorunBefore = codec.encodeAutorunModeCalls.length;
+      final storedBefore = codec.encodeStoredCalls.length;
+
+      for (final (key, action) in [
+        ('saved-design-$baseCid', 'Play'),
+        ('saved-default-$baseCid', 'Keep showing'),
+      ]) {
+        await _scrollAndTap(tester, find.byKey(Key(key)));
+        await _pumpFor(tester, const Duration(milliseconds: 300));
+        expect(
+          find.textContaining('clears the device\'s other saved designs'),
+          findsOneWidget,
+          reason: key,
+        );
+        expect(find.widgetWithText(FilledButton, action), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await _pumpFor(tester, const Duration(seconds: 1));
+
+        // Nothing was sent, nothing re-stored, and the editor is not busy.
+        expect(
+          codec.encodeSetPlaylistCalls,
+          hasLength(playlistsBefore),
+          reason: key,
+        );
+        expect(
+          codec.encodeAutorunModeCalls,
+          hasLength(autorunBefore),
+          reason: key,
+        );
+        expect(codec.encodeStoredCalls, hasLength(storedBefore), reason: key);
+        expect(find.text('Saving…'), findsNothing, reason: key);
+      }
 
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -611,6 +677,7 @@ void main() {
       // The re-upload's first encode throws.
       codec.failStoredImageWith = StateError('link dropped');
       await _scrollAndTap(tester, find.byKey(Key('saved-design-$baseCid')));
+      await _confirmWipe(tester, 'Play');
       await _pumpFor(tester, const Duration(milliseconds: 300));
 
       expect(find.textContaining('Could not replay'), findsOneWidget);

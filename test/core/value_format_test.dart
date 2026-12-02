@@ -17,6 +17,9 @@ void main() {
     expect(rangeFor('uint8', null, null), (min: 0.0, max: 255.0));
     expect(rangeFor('uint16', null, null), (min: 0.0, max: 65535.0));
     expect(rangeFor('uint32', null, null), (min: 0.0, max: 4294967295.0));
+    expect(rangeFor('uint24', null, null), (min: 0.0, max: 16777215.0));
+    // A varint parameter is capped at a u32 by the encoder.
+    expect(rangeFor('varint', null, null), (min: 0.0, max: 4294967295.0));
     expect(rangeFor('int8', null, null), (min: -128.0, max: 127.0));
     expect(rangeFor('int16', null, null), (min: -32768.0, max: 32767.0));
     expect(rangeFor('int32', null, null), (
@@ -86,6 +89,11 @@ void main() {
 
   test('isNumericValueType accepts integer types only', () {
     for (final t in ['uint8', 'uint16', 'uint32', 'int8', 'int16', 'int32']) {
+      expect(isNumericValueType(t), isTrue, reason: t);
+    }
+    // joule's timer and smartdawn's fade: integers the encoder sends, which
+    // the control refused as an "unsupported parameter type".
+    for (final t in ['uint24', 'varint']) {
       expect(isNumericValueType(t), isTrue, reason: t);
     }
     // bool has its own switch control; string/bytes/unknown get no slider.

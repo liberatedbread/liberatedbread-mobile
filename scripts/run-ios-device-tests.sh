@@ -336,8 +336,126 @@ warn_test_build_left() {
   warn "Put the app back before opening it: ./scripts/run-ios-device.sh --device $UDID --release (a debug build does not launch from the icon), or Product > Profile in Xcode, which installs a Release build (its plain Run builds Debug, and Archive installs nothing)."
 }
 # shellcheck disable=SC2317,SC2329  # reached through the trap below, which shellcheck cannot see (SC2317 is 0.9's code for it, the runner's version)
-cleanup() { restore_xcconfig; restore_entitlements; warn_test_build_left; }
+cleanup() { stop_keep_awake; restore_xcconfig; restore_entitlements; warn_test_build_left; }
 trap cleanup EXIT
+
+# Keep a passcode phone awake between the unlock and the test.
+#
+# RunnerTests.m disables the idle timer, but only once the test app is up.
+# Before that comes a build of two or three minutes, and between two suites
+# another: longer than a 2-minute Auto-Lock, and a phone that locks there
+# parks xcodebuild at "Unlock … to Continue" with nobody watching. Launching
+# an app resets the phone's idle timer, so foreground Settings every
+# LB_KEEP_AWAKE_INTERVAL seconds — except while the test Runner is running,
+# which would be pushed to the background by it (and keeps itself awake).
+#
+# The same launch is refused on a locked phone, so this cannot unlock
+# anything: it only stops an unlocked phone from locking. LB_KEEP_AWAKE=false
+# turns it off.
+KEEP_AWAKE_PID=""
+# The log of the suite xcodebuild is running now (empty between suites), and
+# a record of every time the loop touched the phone, for a run that needs
+# explaining afterwards.
+KEEP_AWAKE_SUITE_LOG="$LOG_DIR/.keep-awake-suite-log"
+KEEP_AWAKE_TRACE="$LOG_DIR/keep-awake.log"
+# shellcheck disable=SC2317,SC2329  # reached through the trap above, which shellcheck cannot see (SC2317 is 0.9's code for it, the runner's version)
+stop_keep_awake() {
+  if [[ -n "$KEEP_AWAKE_PID" ]]; then
+    # Its `sleep` first: an orphaned one would hold this script's stdout
+    # open, and whatever is reading it, for the rest of the interval.
+    pkill -P "$KEEP_AWAKE_PID" 2>/dev/null || true
+    kill "$KEEP_AWAKE_PID" 2>/dev/null || true
+    wait "$KEEP_AWAKE_PID" 2>/dev/null || true
+    KEEP_AWAKE_PID=""
+  fi
+}
+# Whether the test app is, or is about to be, on the phone's screen: the loop
+# must not launch Settings over it, which suspends the app and with it the
+# suite.
+#
+# The suite's own log is the signal. From the moment xcodebuild has finished
+# building Runner.app (its "Validate …/Runner.app" step) the install and the
+# launch follow within the Auto-Lock interval, and once the app has logged a
+# line ("Runner[pid:tid]") it is up until xcodebuild exits and keeps itself
+# awake (RunnerTests.m).
+#
+# The phone's process list is NOT a signal, in either direction. A query
+# that failed used to read as "no Runner": devicectl does fail now and then
+# while xcodebuild holds the phone, Settings came to the front in the middle
+# of printing_test, and xcodebuild gave up five minutes later with "The test
+# runner timed out while preparing to run tests". And a Runner in the list
+# may be the real app, left in the background by run-ios-device.sh: read as
+# "the test is up", it kept the loop quiet through a whole build and the
+# phone locked.
+test_app_may_be_up() {
+  local current=""
+  [[ -f "$KEEP_AWAKE_SUITE_LOG" ]] && current="$(cat "$KEEP_AWAKE_SUITE_LOG" 2>/dev/null || true)"
+  [[ -n "$current" && -f "$current" ]] || return 1
+  grep -qE ' Runner\[[0-9]+:[0-9]+\] |^Validate .*/Runner\.app ' "$current" 2>/dev/null
+}
+phone_is_locked() {
+  xcrun devicectl device info lockState --device "$UDID" 2>/dev/null \
+    | grep -q 'passcodeRequired: true'
+}
+keep_awake_loop() {
+  local interval="${LB_KEEP_AWAKE_INTERVAL:-50}"
+  while true; do
+    if ! test_app_may_be_up; then
+      # --terminate-existing: bringing forward an app that is already in
+      # front is no activity at all, and the phone locked on schedule with
+      # Settings "launched" every minute. A fresh launch is one. The launch
+      # also SUCCEEDS on a locked phone (it happens behind the lock screen),
+      # so it says nothing about the lock: lockState does, and the trace
+      # records which it was.
+      if xcrun devicectl device process launch --device "$UDID" \
+          --terminate-existing com.apple.Preferences >/dev/null 2>&1; then
+        if phone_is_locked; then
+          printf '%s phone is LOCKED (Settings relaunched behind the lock screen)\n' "$(date +%H:%M:%S)" >>"$KEEP_AWAKE_TRACE"
+        else
+          printf '%s relaunched Settings\n' "$(date +%H:%M:%S)" >>"$KEEP_AWAKE_TRACE"
+        fi
+      fi
+    fi
+    sleep "$interval"
+  done
+}
+start_keep_awake() {
+  [[ "${LB_KEEP_AWAKE:-true}" == "true" ]] || return 0
+  [[ -z "$KEEP_AWAKE_PID" ]] || return 0
+  keep_awake_loop >/dev/null 2>&1 &
+  KEEP_AWAKE_PID=$!
+  log "Keeping $UDID awake between suites (Settings is brought to the front every ${LB_KEEP_AWAKE_INTERVAL:-50}s while no test is running; LB_KEEP_AWAKE=false to disable)."
+}
+
+# Give up on a suite whose phone stays locked.
+#
+# xcodebuild waits at "Unlock … to Continue" for as long as it is allowed,
+# and what it is allowed is the suite bound: an hour. An unattended --all run
+# on a locked phone spent two of them saying nothing. Watch the log instead,
+# and once that line has stood for LB_LOCKED_GIVE_UP seconds with no test
+# started, stop the run: bounded-run.pl passes the TERM on to xcodebuild's
+# whole group, the same teardown its own alarm uses.
+locked_watchdog() {
+  local logfile="$1" limit="${LB_LOCKED_GIVE_UP:-300}" locked_for=0 step=10
+  while true; do
+    sleep "$step"
+    if grep -q "Test Case '-\[RunnerTests " "$logfile" 2>/dev/null; then
+      return 0
+    fi
+    if grep -q 'Unlock .* to Continue' "$logfile" 2>/dev/null \
+        && xcrun devicectl device info lockState --device "$UDID" 2>/dev/null \
+          | grep -q 'passcodeRequired: true'; then
+      locked_for=$((locked_for + step))
+    else
+      locked_for=0
+    fi
+    if (( locked_for >= limit )); then
+      err "The phone has been locked for ${limit}s with xcodebuild waiting on it (LB_LOCKED_GIVE_UP); stopping this suite."
+      pkill -TERM -f "scripts/bounded-run.pl .* xcodebuild test" 2>/dev/null || true
+      return 0
+    fi
+  done
+}
 
 # Wait until the phone is unlocked, because xcodebuild will not.
 #
@@ -468,6 +586,9 @@ run_suite() {
   # measured, each test's verdict, and anything that went wrong. The full
   # log is in $logfile and the per-test record in the .xcresult bundle.
   local rc=0
+  printf '%s\n' "$logfile" >"$KEEP_AWAKE_SUITE_LOG"
+  locked_watchdog "$logfile" &
+  local watchdog=$!
   {
   LB_BOUNDED_GRACE=10 perl scripts/bounded-run.pl "$suite_bound" xcodebuild test \
       -workspace ios/Runner.xcworkspace \
@@ -487,6 +608,10 @@ run_suite() {
       | sed -u -E 's/^.*Unlock (.*) to Continue.*$/UNLOCK THE PHONE: xcodebuild is waiting until \1 is unlocked (it carries on by itself once it is)./'
     rc="${PIPESTATUS[0]}"
   } || true
+  pkill -P "$watchdog" 2>/dev/null || true
+  kill "$watchdog" 2>/dev/null || true
+  wait "$watchdog" 2>/dev/null || true
+  : >"$KEEP_AWAKE_SUITE_LOG"
   if (( rc == 142 )); then
     err "xcodebuild test exceeded ${suite_bound}s (LB_SUITE_TIMEOUT) and was stopped: a test on the phone never completed. See $logfile"
     return 1
@@ -510,6 +635,10 @@ run_suite() {
 }
 
 status=0
+
+# The flutter lane holds a debugger on the app for the whole run and builds
+# through Xcode.app; only the xcodebuild lane has the unattended gaps.
+[[ "$LAUNCHER" == "flutter" ]] || start_keep_awake
 
 TEST_BUILD_ON_PHONE=true
 log "Hardware suite: integration_test/device_hardware_test.dart"

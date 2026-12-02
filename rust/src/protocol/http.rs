@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
 use crate::protocol::soap::EntityReading;
+use crate::spec::auth::{self, AuthScheme};
 use crate::spec::types::{
     scalar_to_string, DeviceSpec, Entity, EntityInstances, SpecCommand, SpecCommandParameter,
 };
@@ -102,11 +103,13 @@ pub fn render_request(
     values: &BTreeMap<String, String>,
 ) -> Result<HttpRequest, ProtocolError> {
     let command = super::top_level_command(spec, command_name)?;
-    render_command(command_name, command, values)
+    render_command(spec, command_name, command, values)
 }
 
 /// Render a command already in hand — the path a resolved control takes.
+/// `spec` is what the command's `auth:` names its schemes from.
 pub fn render_command(
+    spec: &DeviceSpec,
     command_name: &str,
     command: &SpecCommand,
     values: &BTreeMap<String, String>,
@@ -146,8 +149,140 @@ pub fn render_command(
         path,
         path_fallback,
         body: render_http_body(command, command_name, values)?,
-        headers: render_headers(command, command_name, values)?,
+        headers: with_auth_headers(
+            render_headers(command, command_name, values)?,
+            spec,
+            command,
+            command_name,
+            values,
+        )?,
     })
+}
+
+/// Add the headers the command's `auth:` asks for to the ones it declares.
+///
+/// `auth: [psk, pin_cookie]` lists schemes from the spec's `auth_schemes:`
+/// in the order the spec prefers them, and a client "sends whichever one it
+/// holds a credential for" (sony-bravia). So the FIRST scheme whose every
+/// placeholder resolves is the one used, and only that one — two credentials
+/// on one request is not something any of the three specs describes.
+///
+/// When none resolves the render FAILS, naming the first credential that is
+/// missing. These requests used to go out with no credential at all: the
+/// device answered 401/403 and the screen showed a command that "did not
+/// work". Refusing here says what is actually wrong, in the terms the
+/// credentials card uses, and sends nothing.
+///
+/// A header the command itself declares wins over a scheme's of the same
+/// name: the command is the more specific statement.
+fn with_auth_headers(
+    mut headers: Vec<(String, String)>,
+    spec: &DeviceSpec,
+    command: &SpecCommand,
+    command_name: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String)>, ProtocolError> {
+    let names = auth::command_auth(command);
+    if names.is_empty() {
+        return Ok(headers);
+    }
+    let schemes = auth::auth_schemes(spec);
+    let mut first_missing: Option<ProtocolError> = None;
+    for name in &names {
+        let Some(scheme) = schemes.get(name) else {
+            // A scheme the spec does not declare, or of a type this crate
+            // does not implement: not usable, and not silently skippable
+            // either if it turns out to be the only one.
+            first_missing.get_or_insert_with(|| {
+                ProtocolError::UnsupportedCommandEncoding(format!(
+                    "{command_name} authenticates with {name:?}, which this app cannot send"
+                ))
+            });
+            continue;
+        };
+        match render_auth_scheme(scheme, command, command_name, values) {
+            Ok(rendered) => {
+                for (header, value) in rendered {
+                    if !headers.iter().any(|(h, _)| h.eq_ignore_ascii_case(&header)) {
+                        headers.push((header, value));
+                    }
+                }
+                return Ok(headers);
+            }
+            Err(error @ ProtocolError::ParameterMissing(_)) => {
+                // Prefer a missing CREDENTIAL over an unusable scheme as the
+                // thing to report: it is the one a person can fix.
+                if !matches!(first_missing, Some(ProtocolError::ParameterMissing(_))) {
+                    first_missing = Some(error);
+                }
+            }
+            Err(other) => return Err(other),
+        }
+    }
+    Err(first_missing.unwrap_or(ProtocolError::EmptyCommand))
+}
+
+/// One scheme as headers, or `ParameterMissing` naming what it lacks.
+fn render_auth_scheme(
+    scheme: &AuthScheme,
+    command: &SpecCommand,
+    command_name: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String)>, ProtocolError> {
+    let fill = |template: &str| {
+        fill_placeholders(template, command, command_name, values, |param, raw| {
+            if raw.contains(['\r', '\n', '\0']) {
+                return Err(ProtocolError::ParameterInvalid {
+                    name: param.to_string(),
+                    value: 0.0,
+                    reason: "a header value cannot contain a line break".to_string(),
+                });
+            }
+            Ok(raw.to_string())
+        })
+    };
+    match scheme {
+        AuthScheme::Header { headers, .. } => {
+            let mut rendered = Vec::with_capacity(headers.len());
+            for (name, template) in headers {
+                if name.is_empty() || !name.bytes().all(is_header_name_byte) {
+                    return Err(ProtocolError::UnsupportedCommandEncoding(format!(
+                        "{command_name}'s auth scheme declares header {name:?}, which is not a valid header name"
+                    )));
+                }
+                let value = fill(template)?;
+                if value.contains(['\r', '\n', '\0']) {
+                    return Err(ProtocolError::UnsupportedCommandEncoding(format!(
+                        "{command_name}'s auth scheme declares header {name} with a line break in its value"
+                    )));
+                }
+                rendered.push((name.clone(), value));
+            }
+            Ok(rendered)
+        }
+        AuthScheme::HttpBasic {
+            username, password, ..
+        } => {
+            use base64::Engine as _;
+            let username = fill(username)?;
+            let password = fill(password)?;
+            // RFC 7617: the user-id cannot contain a colon, because the
+            // first colon is where the password starts.
+            if username.contains(':') {
+                return Err(ProtocolError::ParameterValueInvalid {
+                    name: format!("{command_name}.username"),
+                    value: username,
+                    reason: "an HTTP Basic user name cannot contain a colon".to_string(),
+                });
+            }
+            let token =
+                base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
+            Ok(vec![(
+                "Authorization".to_string(),
+                format!("Basic {token}"),
+            )])
+        }
+    }
 }
 
 /// A rendered path, refused if it names an address of its own.
@@ -795,7 +930,7 @@ pub fn render_state_request(
         });
     }
     if let Some(command) = spec.commands.get(state_command) {
-        return render_command(state_command, command, values);
+        return render_command(spec, state_command, command, values);
     }
     if state_command.starts_with('/') {
         return Ok(HttpRequest {

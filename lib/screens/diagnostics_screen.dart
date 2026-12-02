@@ -11,6 +11,7 @@ import '../core/log.dart';
 import '../core/mono_text.dart';
 import '../services/print/os_print_service.dart';
 import '../services/print/pdf_documents.dart';
+import '../widgets/confirm_dialog.dart';
 
 /// What the app has been saying, on the device it is saying it on.
 ///
@@ -81,6 +82,32 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
     );
   }
 
+  /// Empty the log, after asking.
+  ///
+  /// The bin sits between Print and Refresh, and what it throws away is
+  /// usually the evidence someone opened this screen to copy: there is no
+  /// getting a cleared log back, so one stray tap must not be enough.
+  Future<void> _clear() async {
+    final count = Log.buffer?.length ?? 0;
+    final confirmed = await confirmAction(
+      context,
+      title: 'Clear the log?',
+      message:
+          'This removes ${count == 1 ? 'the one recorded line' : 'all $count recorded lines'}, '
+          'including any hidden by the filters. Copy them first if they are '
+          'for a bug report.',
+      confirmLabel: 'Clear',
+    );
+    if (!confirmed || !mounted) return;
+    // The view filter goes with the records: a fresh buffer starts
+    // unfiltered, instead of hiding every new line behind a category
+    // whose last record was just cleared.
+    setState(() {
+      Log.buffer?.clear();
+      _showOnly.clear();
+    });
+  }
+
   /// Print what is on screen through the system print dialog — for a bug
   /// report on paper, or a PDF the dialog saves.
   Future<void> _print() async {
@@ -142,13 +169,12 @@ class _DiagnosticsScreenState extends ConsumerState<DiagnosticsScreen> {
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Clear',
-            // The view filter goes with the records: a fresh buffer starts
-            // unfiltered, instead of hiding every new line behind a category
-            // whose last record was just cleared.
-            onPressed: () => setState(() {
-              Log.buffer?.clear();
-              _showOnly.clear();
-            }),
+            // Nothing to clear, nothing to press. The whole buffer, not the
+            // filtered view: lines hidden by the level picker are still
+            // there to be cleared.
+            onPressed: (Log.buffer?.length ?? 0) == 0
+                ? null
+                : () => unawaited(_clear()),
           ),
           IconButton(
             icon: const Icon(Icons.refresh),

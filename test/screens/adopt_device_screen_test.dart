@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/providers/adopt_provider.dart';
+import 'package:liberated_bread_mobile/providers/wifi_setup_guide_provider.dart';
 import 'package:liberated_bread_mobile/screens/adopt_device_screen.dart';
 import 'package:liberated_bread_mobile/services/adopt_service.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
@@ -137,6 +138,10 @@ Widget _wrap({
     adoptableDevicesProvider.overrideWith((ref) async => devices),
     nearbySetupNetworkProvider.overrideWith((ref) => Stream.value(nearby)),
     bleAdoptableDevicesProvider.overrideWith((ref) async => bleDevices),
+    // The guided half has its own suite (wifi_setup_guide_screen_test); here
+    // it is empty so these tests see only what they pump.
+    wifiSetupGuideProvider.overrideWith((ref) async => const []),
+    nearbyGuidedSetupProvider.overrideWith((ref) async => null),
     if (service != null) adoptServiceProvider.overrideWith((ref) => service),
   ],
   child: const MaterialApp(home: AdoptDeviceScreen()),

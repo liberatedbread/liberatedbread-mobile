@@ -10,6 +10,7 @@ import '../providers/saved_network_device_provider.dart';
 import '../services/device_group_store.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
+import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
 import 'group_detail_screen.dart';
 import 'group_edit_screen.dart';
@@ -33,7 +34,10 @@ class GroupsScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: scheme.surface,
-      appBar: AppBar(title: const Text('Groups')),
+      appBar: AppBar(
+        title: const Text('Groups'),
+        actions: const [AppSettingsMenuButton()],
+      ),
       floatingActionButton: saved.isEmpty && savedNetwork.isEmpty
           ? null
           : FloatingActionButton.extended(

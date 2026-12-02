@@ -1,10 +1,13 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import '../core/local_network.dart';
 import '../core/unit_display.dart';
+import '../providers/app_settings_provider.dart';
 import '../core/value_format.dart' show decimalsForStep, snapToStep;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
@@ -38,13 +41,16 @@ import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
 import 'setup_instructions_screen.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/binary_sensor_card.dart' show binarySensorWording;
 import '../widgets/camera_view_card.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_credentials_card.dart';
 import '../widgets/led_image_widget.dart';
 import '../widgets/entity_cards/sensor_level_chip.dart';
 import '../widgets/network_light_card.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/rabbit_air_controls_panel.dart';
+import '../widgets/local_access_notice.dart';
 import '../widgets/unclaimed_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'roomba_identity.dart';
@@ -96,6 +102,28 @@ class NetworkDeviceScreen extends ConsumerStatefulWidget {
 }
 
 class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
+  /// Every state change goes through here, so this is the one place that
+  /// sees [_error] appear — and says it aloud. The error line sits at the
+  /// top of a long list: a VoiceOver or TalkBack user whose focus is on the
+  /// switch they just flipped heard nothing when the device refused, and a
+  /// sighted one scrolled down did not see it either. Announcing at each of
+  /// the dozen places that set it would be a dozen places to forget.
+  @override
+  void setState(VoidCallback fn) {
+    final before = _error;
+    super.setState(fn);
+    final after = _error;
+    if (after != null && after != before) {
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          after,
+          Directionality.of(context),
+        ),
+      );
+    }
+  }
+
   SoapDeviceDescription? _description;
   final Map<String, Map<String, String>> _stateByCommand = {};
   final Map<String, NetworkReadingDto?> _readings = {};
@@ -114,6 +142,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// Slider positions the user has set but the device has not yet confirmed,
   /// shown until the next state decode supersedes them.
   final Map<String, double> _pendingSetpoints = {};
+
+  /// The power position last SENT to an entity that reports none, by entity
+  /// name: true for `turn_on`, false for `turn_off`. Not a reading — the
+  /// cards label it "(sent)" — and a reading always wins where one
+  /// exists. Cleared by a failed send and by any other command on the
+  /// entity that could move the power without saying where to (`toggle`).
+  /// Without it a write-only switch showed "State unknown" beside the same
+  /// two buttons for ever, with nothing to say the tap had been taken.
+  final Map<String, bool> _lastSentOn = {};
 
   /// The raw (unflattened) reply per state command, kept because an instanced
   /// entity — a Kasa power strip's outlets — enumerates its children straight
@@ -486,6 +523,16 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   bool get _isYeelight => _entities.any(
     (e) => e.actions.any(
       (a) => a.transport == NetworkCommandSender.yeelightTransport,
+    ),
+  );
+
+  /// Whether this device's commands go out exactly as its spec's `body`
+  /// wrote them — a JSON datagram (WiZ, Sengled) or a text line (TiVo) — with
+  /// no handler in between. The same fork as [_isYeelight] in the refresh
+  /// path: its state command is a datagram, not an HTTP or SOAP request.
+  bool get _isPlainLan => _entities.any(
+    (e) => e.actions.any(
+      (a) => NetworkCommandSender.isPlainLanTransport(a.transport),
     ),
   );
 
@@ -1053,6 +1100,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       await _refreshStatePhilipsAir(superseded: superseded);
       return;
     }
+    if (_isPlainLan) {
+      await _refreshStatePlainLan(superseded: superseded);
+      return;
+    }
     // An MQTT device PUSHES. There is no request whose reply is the battery
     // level, so there is nothing to poll here — [_subscribeMqttState]'s
     // stream fills the cards once the device is paired, and until then the
@@ -1245,6 +1296,26 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       );
       if (superseded?.call() ?? false) return;
       _stateByCommand[command] = reply.fields;
+    }
+    if (superseded?.call() ?? false) return;
+    await _decodeEntities();
+  }
+
+  /// The handler-less state poll: send each state command's datagram and
+  /// keep the reply, flattened to the dotted paths a `state_mapping` names.
+  /// A remote of stateless buttons (a TiVo) has no command to ask and this
+  /// is a no-op.
+  Future<void> _refreshStatePlainLan({bool Function()? superseded}) async {
+    final codec = ref.read(specCodecProvider);
+    final client = ref.read(plainLanControlClientProvider);
+    for (final command in _pollCommands) {
+      final request = await codec.renderNetworkPlainStateRequest(
+        specYaml: widget.controls.specYaml,
+        stateCommand: command,
+      );
+      final fields = await client.send(widget.device.host, request);
+      if (superseded?.call() ?? false) return;
+      _stateByCommand[command] = fields;
     }
     if (superseded?.call() ?? false) return;
     await _decodeEntities();
@@ -1839,6 +1910,19 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           rabbitAirKey: null,
         );
       }
+      if (mounted) {
+        setState(() {
+          switch (action.role) {
+            case 'turn_on':
+              _lastSentOn[entity.name] = true;
+            case 'turn_off':
+              _lastSentOn[entity.name] = false;
+            case 'toggle':
+              // Inverts whatever the device holds, which is not known.
+              _lastSentOn.remove(entity.name);
+          }
+        });
+      }
       // The read-back has its own catch, because by here the device HAS
       // accepted the command. Sharing the catch below reported a failed
       // re-read as "The device did not accept that. Try again." — advice that
@@ -1883,6 +1967,12 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         // so the screen can explain the gate instead of leaving the user to
         // read one error at a time.
         if (e is ControlRefusedException) _controlRefused = true;
+        // A power command that failed leaves the position unknown again:
+        // the last one sent no longer describes anything, and on a timeout
+        // nobody knows which of the two the device is in.
+        if (const {'turn_on', 'turn_off', 'toggle'}.contains(action.role)) {
+          _lastSentOn.remove(entity.name);
+        }
         _error = friendlyErrorText(
           e,
           context: 'device control',
@@ -2016,6 +2106,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
           children: [
+            // A spec that says nothing local is known to work says so here,
+            // above what would otherwise be a name over an empty list.
+            SpecLocalAccessNotice(specYaml: widget.controls.specYaml),
             // mDNS types / SSDP targets the matched spec does not describe,
             // or replies it could not read: the "oh hey" banner offers to
             // tell us. Nothing while the catalogue loads, for an opener that
@@ -2029,6 +2122,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             CameraViewCard(
               specYaml: widget.controls.specYaml,
               host: widget.device.host,
+              identity: widget.device.credentialIdentity,
             ),
             if (_error != null)
               Padding(
@@ -2036,6 +2130,19 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 child: Text(
                   _error!,
                   style: text.bodyMedium?.copyWith(color: scheme.error),
+                ),
+              ),
+            // iOS answers a denied Local Network permission with "no route
+            // to host"; the services say what it really was, and this is
+            // the way to the switch.
+            if (isLocalNetworkDeniedText(_error))
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      unawaited(ref.read(appSettingsOpenerProvider)()),
+                  icon: const Icon(Icons.settings, size: 18),
+                  label: const Text('Open Settings'),
                 ),
               ),
             if (_error != null) _setupHelpButton(),
@@ -2162,10 +2269,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      'Outlets',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    Semantics(
+                      container: true,
+                      header: true,
+                      child: Text(
+                        'Outlets',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ],
@@ -2316,11 +2427,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'The device is refusing commands',
-                    style: text.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSecondaryContainer,
+                  Semantics(
+                    container: true,
+                    header: true,
+                    child: Text(
+                      'The device is refusing commands',
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSecondaryContainer,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -2427,10 +2542,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 Icon(icon, size: 20, color: scheme.onSurfaceVariant),
                 const SizedBox(width: 8),
               ],
-              Text(
-                entity.name,
-                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-              ),
+              Flexible(child: _cardTitle(entity.name)),
             ],
           ),
           const SizedBox(height: 8),
@@ -2859,6 +2971,51 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     ),
   );
 
+  /// A card's title, marked as a heading so a screen reader's headings
+  /// rotor can jump from one control to the next on a long device screen.
+  Widget _cardTitle(String title) => Semantics(
+    container: true,
+    header: true,
+    child: Text(
+      title,
+      style: Theme.of(
+        context,
+      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    ),
+  );
+
+  /// A Switch that says whose it is. Beside a title it is a separate stop
+  /// for a screen reader, which read it as "switch, on" — of what, on a
+  /// strip of six outlets, was anybody's guess.
+  Widget _namedSwitch(
+    String name, {
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) => Semantics(
+    container: true,
+    label: name,
+    child: Switch(value: value, onChanged: onChanged),
+  );
+
+  /// On and Off as two buttons, for a switch whose position is not known.
+  /// They say what they send and claim nothing about where the device
+  /// stands. On first, as everywhere else in the app.
+  List<Widget> _onOffButtons(
+    String name, {
+    required VoidCallback? onOn,
+    required VoidCallback? onOff,
+  }) => [
+    FilledButton.tonal(
+      onPressed: onOn,
+      child: Text('On', semanticsLabel: 'Turn on $name'),
+    ),
+    const SizedBox(width: 8),
+    OutlinedButton(
+      onPressed: onOff,
+      child: Text('Off', semanticsLabel: 'Turn off $name'),
+    ),
+  ];
+
   /// The tail every curated card below ends with: the actions this entity
   /// resolved that the card itself did not draw.
   ///
@@ -2926,6 +3083,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     // "on" is a guess about which way it will go. Two plain buttons say what
     // they send and claim nothing.
     final assumedState = entity.stateCommand.isEmpty;
+    // What was last sent, once something has been and no reading says
+    // otherwise. It earns the Switch back: the position is this app's own
+    // last command, and the line under the title says exactly that.
+    final lastSent = isOn == null ? _lastSentOn[entity.name] : null;
 
     return _card(
       child: Column(
@@ -2937,13 +3098,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (assumedState)
+                    _cardTitle(title),
+                    if (lastSent != null)
+                      Text(
+                        lastSent ? 'On (sent)' : 'Off (sent)',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    else if (assumedState)
                       Text(
                         "Doesn't report its state",
                         style: Theme.of(context).textTheme.bodySmall,
@@ -2962,23 +3123,26 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                   height: 24,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              else if (drawsSwitch && assumedState) ...[
-                OutlinedButton(
-                  onPressed: _lockedFor(turnOff)
-                      ? null
-                      : () => unawaited(_send(entity, turnOff)),
-                  child: const Text('Off'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.tonal(
-                  onPressed: _lockedFor(turnOn)
+              // No reading — never bound, or bound and not answered yet —
+              // gets the pair of buttons either way: a Switch has to show a
+              // position, and the only one it could show is Off, which a
+              // plug that is on would then be claiming.
+              else if (drawsSwitch &&
+                  lastSent == null &&
+                  (assumedState || isOn == null))
+                ..._onOffButtons(
+                  title,
+                  onOn: _lockedFor(turnOn)
                       ? null
                       : () => unawaited(_send(entity, turnOn)),
-                  child: const Text('On'),
-                ),
-              ] else if (drawsSwitch)
-                Switch(
-                  value: isOn ?? false,
+                  onOff: _lockedFor(turnOff)
+                      ? null
+                      : () => unawaited(_send(entity, turnOff)),
+                )
+              else if (drawsSwitch)
+                _namedSwitch(
+                  title,
+                  value: lastSent ?? isOn ?? false,
                   onChanged: (_lockedFor(turnOn) || _lockedFor(turnOff))
                       ? null
                       : (wantOn) =>
@@ -3015,6 +3179,11 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final turnOn = _actionFor(entity, 'turn_on');
     final turnOff = _actionFor(entity, 'turn_off');
     final busy = _sending.contains('${entity.name}/${child.id}');
+    final locked =
+        turnOn == null ||
+        turnOff == null ||
+        _lockedFor(turnOn) ||
+        _lockedFor(turnOff);
 
     return _card(
       child: Row(
@@ -3023,12 +3192,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  child.label,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                _cardTitle(child.label),
                 if (isOn == null)
                   Text(
                     'State unknown',
@@ -3043,14 +3207,21 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               height: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
+          else if (isOn == null)
+            ..._onOffButtons(
+              child.label,
+              onOn: locked
+                  ? null
+                  : () => unawaited(_sendKasaChild(entity, child, true)),
+              onOff: locked
+                  ? null
+                  : () => unawaited(_sendKasaChild(entity, child, false)),
+            )
           else
-            Switch(
-              value: isOn ?? false,
-              onChanged:
-                  (turnOn == null ||
-                      turnOff == null ||
-                      _lockedFor(turnOn) ||
-                      _lockedFor(turnOff))
+            _namedSwitch(
+              child.label,
+              value: isOn,
+              onChanged: locked
                   ? null
                   : (wantOn) =>
                         unawaited(_sendKasaChild(entity, child, wantOn)),
@@ -3089,14 +3260,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  entity.name,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              Expanded(child: _cardTitle(entity.name)),
               if (busy)
                 const SizedBox(
                   width: 20,
@@ -3184,12 +3348,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      entity.name,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    _cardTitle(entity.name),
                     Text(
                       shown == null
                           ? (reading == null
@@ -3218,14 +3377,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             ],
           ),
           if (hasRange)
-            Slider(
-              semanticFormatterCallback: (v) =>
+            _CoarseSemanticsSlider(
+              format: (v) =>
                   '${entity.name} ${_trimNumber(v)}'
                   '${unit == null ? '' : ' $unit'}',
               value: (shown ?? min).clamp(min, max),
               min: min,
               max: max,
-              divisions: _sliderDivisions(min, max, step),
+              step: step,
               label: shown == null ? null : _trimNumber(shown),
               onChanged: (busy || _lockedFor(action))
                   ? null
@@ -3378,7 +3537,23 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         !value.isFinite ||
         (min != null && value < min) ||
         (max != null && value > max)) {
-      setState(() => _error = 'That is not a value the device accepts.');
+      final unit = displayUnit(entity.unit);
+      final suffix = unit == null ? '' : ' $unit';
+      // The range, not just a refusal: the helper text that named it went
+      // away with the dialog.
+      final allowed = switch ((min, max)) {
+        (final double lo, final double hi) =>
+          ' Enter a number between ${_exactNumber(lo)} and '
+              '${_exactNumber(hi)}$suffix.',
+        (final double lo, null) =>
+          ' Enter a number of at least ${_exactNumber(lo)}$suffix.',
+        (null, final double hi) =>
+          ' Enter a number of at most ${_exactNumber(hi)}$suffix.',
+        _ => '',
+      };
+      setState(
+        () => _error = 'That is not a value the device accepts.$allowed',
+      );
       return;
     }
     // What was typed, unrounded: 21.5 stays 21.5, not '22', and 21.25 stays
@@ -3419,16 +3594,41 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final positionMax = position?.max ?? 1;
     final positionStep = entity.setpointStep;
 
-    Widget motion(NetworkActionDto? action, IconData icon, String label) =>
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: (action == null || busy || _lockedFor(action))
-                ? null
-                : () => unawaited(_send(entity, action)),
-            icon: Icon(icon, size: 18),
-            label: Text(label),
-          ),
-        );
+    // A garage door, gate or door moves something heavy and lets people in:
+    // Open and Close ask first, as a lock's Unlock does. Stop never asks —
+    // it is the one you need in a hurry.
+    final asksFirst = _coverAsksFirst(entity);
+    final positionPercent = _percentOf(
+      pendingPosition ?? positionValue,
+      positionMin,
+      positionMax,
+    );
+
+    Widget motion(
+      NetworkActionDto? action,
+      IconData icon,
+      String label, {
+      String? confirmMessage,
+    }) => Expanded(
+      child: OutlinedButton.icon(
+        onPressed: (action == null || busy || _lockedFor(action))
+            ? null
+            : () => unawaited(() async {
+                if (asksFirst && confirmMessage != null) {
+                  final confirmed = await confirmAction(
+                    context,
+                    title: '$label ${entity.name}?',
+                    message: confirmMessage,
+                    confirmLabel: label,
+                  );
+                  if (!confirmed || !mounted) return;
+                }
+                await _send(entity, action);
+              }()),
+        icon: Icon(icon, size: 18),
+        label: Text(label, semanticsLabel: '$label ${entity.name}'),
+      ),
+    );
 
     return _card(
       child: Column(
@@ -3438,14 +3638,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             children: [
               Icon(icon, size: 20, color: scheme.onSurfaceVariant),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  entity.name,
-                  style: text.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              Expanded(child: _cardTitle(entity.name)),
               if (busy)
                 const SizedBox(
                   width: 20,
@@ -3459,11 +3652,21 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           const SizedBox(height: 10),
           Row(
             children: [
-              motion(open, Icons.arrow_upward, 'Open'),
+              motion(
+                open,
+                Icons.arrow_upward,
+                'Open',
+                confirmMessage: 'This opens it for anyone outside.',
+              ),
               const SizedBox(width: 8),
               motion(stop, Icons.stop, 'Stop'),
               const SizedBox(width: 8),
-              motion(close, Icons.arrow_downward, 'Close'),
+              motion(
+                close,
+                Icons.arrow_downward,
+                'Close',
+                confirmMessage: 'Make sure nothing is in its way.',
+              ),
             ],
           ),
           // The slider claims to show where the door is, so it is earned
@@ -3471,23 +3674,31 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           // proof.
           if (position != null &&
               positionValue != null &&
-              positionMax > positionMin)
-            Slider(
+              positionMax > positionMin) ...[
+            // The number the thumb stands for. A bare track said nothing
+            // about where a door was being sent — and ratgdo's runs 0..1.
+            if (positionPercent != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Position: $positionPercent% open',
+                  style: text.bodyMedium,
+                ),
+              ),
+            _CoarseSemanticsSlider(
               // A cover's position slider reads as a bare fraction otherwise,
               // and this one drives a garage door.
-              semanticFormatterCallback: (v) =>
-                  '${entity.name} position ${_trimNumber(v)}',
+              format: (v) =>
+                  '${entity.name} position '
+                  '${_percentOf(v, positionMin, positionMax)}% open',
               value: (pendingPosition ?? positionValue).clamp(
                 positionMin,
                 positionMax,
               ),
               min: positionMin,
               max: positionMax,
-              divisions: _sliderDivisions(
-                positionMin,
-                positionMax,
-                positionStep,
-              ),
+              step: positionStep,
+              label: positionPercent == null ? null : '$positionPercent%',
               onChanged: (busy || _lockedFor(position))
                   ? null
                   : (value) => setState(
@@ -3505,8 +3716,30 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               // refuses.
               onChangeEnd: (busy || _lockedFor(position))
                   ? null
-                  : (value) => unawaited(
-                      _send(
+                  : (value) => unawaited(() async {
+                      if (asksFirst) {
+                        final percent = _percentOf(
+                          value,
+                          positionMin,
+                          positionMax,
+                        );
+                        final confirmed = await confirmAction(
+                          context,
+                          title: 'Move ${entity.name} to $percent% open?',
+                          message:
+                              'It starts moving right away. Make sure '
+                              'nothing is in its way.',
+                          confirmLabel: 'Move',
+                        );
+                        if (!mounted) return;
+                        if (!confirmed) {
+                          // Back to where the door is: the thumb must not
+                          // keep showing a position nobody sent.
+                          setState(() => _pendingSetpoints.remove(entity.name));
+                          return;
+                        }
+                      }
+                      await _send(
                         entity,
                         position,
                         value: _sliderText(
@@ -3516,9 +3749,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                           positionStep,
                           unstepped: _exactNumber,
                         ),
-                      ),
-                    ),
+                      );
+                    }()),
             ),
+          ],
           _unclaimedActions(entity, const {
             'open_cover',
             'close_cover',
@@ -3528,6 +3762,19 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         ],
       ),
     );
+  }
+
+  /// Whether a cover's Open, Close and position ask before they send: the
+  /// ones that guard a way in. A blind or an awning moving on a mis-tap is
+  /// an annoyance; a garage door is a car, a child or an open house.
+  static bool _coverAsksFirst(NetworkEntityDto entity) =>
+      const {'garage', 'gate', 'door'}.contains(entity.deviceClass);
+
+  /// [value] as a whole percentage of the way from [min] to [max], or null
+  /// when there is nothing to say (no value, no range, not a number).
+  static int? _percentOf(double? value, double min, double max) {
+    if (value == null || !value.isFinite || !(max > min)) return null;
+    return (((value - min) / (max - min)) * 100).round().clamp(0, 100);
   }
 
   /// A fan: power, a percentage slider, and oscillation — each rendered only
@@ -3542,11 +3789,17 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final isOn = reading?.isOn;
+    // As [_switchCard]: the position last sent, where nothing reports one.
+    final lastSent = isOn == null ? _lastSentOn[entity.name] : null;
     final min = percentage?.min ?? 0;
     final max = percentage?.max ?? 100;
     final step = entity.setpointStep;
     final pending = _pendingSetpoints[entity.name];
     final speed = pending ?? reading?.number;
+    final hasPower = turnOn != null && turnOff != null;
+    // A percentage only where the range is one; a three-speed fan's "2" is
+    // not 2%.
+    final speedUnit = (min == 0 && max == 100) ? '%' : '';
 
     return _card(
       child: Column(
@@ -3561,11 +3814,18 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  entity.name,
-                  style: text.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _cardTitle(entity.name),
+                    if (hasPower && lastSent != null)
+                      Text(
+                        lastSent ? 'On (sent)' : 'Off (sent)',
+                        style: text.bodySmall,
+                      )
+                    else if (hasPower && isOn == null)
+                      Text('State unknown', style: text.bodySmall),
+                  ],
                 ),
               ),
               if (busy)
@@ -3574,9 +3834,24 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                   height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
+              // As [_switchCard]: no reading, no Switch to misreport it.
+              else if (turnOn != null &&
+                  turnOff != null &&
+                  isOn == null &&
+                  lastSent == null)
+                ..._onOffButtons(
+                  entity.name,
+                  onOn: _lockedFor(turnOn)
+                      ? null
+                      : () => unawaited(_send(entity, turnOn)),
+                  onOff: _lockedFor(turnOff)
+                      ? null
+                      : () => unawaited(_send(entity, turnOff)),
+                )
               else if (turnOn != null && turnOff != null)
-                Switch(
-                  value: isOn ?? false,
+                _namedSwitch(
+                  entity.name,
+                  value: lastSent ?? isOn ?? false,
                   onChanged: (_lockedFor(turnOn) || _lockedFor(turnOff))
                       ? null
                       : (wantOn) =>
@@ -3585,14 +3860,13 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
             ],
           ),
           if (percentage != null && max > min)
-            Slider(
-              semanticFormatterCallback: (v) =>
-                  '${entity.name} speed ${_trimNumber(v)}',
+            _CoarseSemanticsSlider(
+              format: (v) => '${entity.name} speed ${_trimNumber(v)}$speedUnit',
               value: (speed ?? min).clamp(min, max),
               min: min,
               max: max,
-              divisions: _sliderDivisions(min, max, step),
-              label: speed == null ? null : _trimNumber(speed),
+              step: step,
+              label: speed == null ? null : '${_trimNumber(speed)}$speedUnit',
               onChanged: (busy || _lockedFor(percentage))
                   ? null
                   : (value) => setState(
@@ -3622,14 +3896,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
                   onPressed: (busy || _lockedFor(oscillating))
                       ? null
                       : () => unawaited(_send(entity, oscillating, value: '1')),
-                  child: const Text('On'),
+                  child: const Text('On', semanticsLabel: 'Oscillate on'),
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: (busy || _lockedFor(oscillating))
                       ? null
                       : () => unawaited(_send(entity, oscillating, value: '0')),
-                  child: const Text('Off'),
+                  child: const Text('Off', semanticsLabel: 'Oscillate off'),
                 ),
               ],
             ),
@@ -3650,20 +3924,34 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   Widget _sensorCard(NetworkEntityDto entity, {Widget? tail}) {
     final reading = _readings[entity.name];
     final unit = displayUnit(entity.unit);
+    // An on/off sensor is worded by what it senses: a gas sensor's "on" is
+    // gas DETECTED and a battery sensor's is LOW, and both read a calm 'On'.
+    // The same table the BLE card uses, so one sensor class is not worded
+    // two ways. Only a `binary_sensor` — nothing else's on/off is one of
+    // these.
+    final wording = binarySensorWording(
+      entity.platform == 'binary_sensor' ? entity.deviceClass : null,
+    );
+    final sensedOn = reading?.kind == NetworkReadingKind.onOff
+        ? reading?.isOn
+        : null;
+    final alarm = sensedOn == true && wording.onIsAlarm;
     final value = switch (reading?.kind) {
       null => 'Unknown',
       NetworkReadingKind.option => reading!.label ?? reading.raw,
-      NetworkReadingKind.onOff => (reading!.isOn ?? false) ? 'On' : 'Off',
+      // No verdict is not "off": an all-clear nobody gave.
+      NetworkReadingKind.onOff =>
+        sensedOn == null ? 'Unknown' : wording.label(isOn: sensedOn),
       _ => '${reading!.raw}${unit == null ? '' : ' $unit'}',
     };
     // The BLE readings' presentation, ported: the spec's icon (or what the
     // device_class implies) and — where a healthy band is established
     // (CO₂, radon, humidity, battery…) — a one-word verdict chip, because
     // "934 ppm" answers a question nobody asked.
-    final icon = entityIconFor(
-      icon: entity.icon,
-      deviceClass: entity.deviceClass,
-    );
+    final icon = alarm
+        ? Icons.warning_amber_rounded
+        : entityIconFor(icon: entity.icon, deviceClass: entity.deviceClass);
+    final errorColor = Theme.of(context).colorScheme.error;
     final level = sensorReadingLevel(
       deviceClass: entity.deviceClass,
       unit: unit,
@@ -3678,7 +3966,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           Icon(
             icon,
             size: 20,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            color: alarm
+                ? errorColor
+                : Theme.of(context).colorScheme.onSurfaceVariant,
+            semanticLabel: alarm ? 'Warning' : null,
           ),
           const SizedBox(width: 8),
         ],
@@ -3694,7 +3985,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           SensorLevelChip(level: level),
           const SizedBox(width: 8),
         ],
-        Text(value, style: Theme.of(context).textTheme.bodyLarge),
+        Text(
+          value,
+          style: alarm
+              ? Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  color: errorColor,
+                  fontWeight: FontWeight.w700,
+                )
+              : Theme.of(context).textTheme.bodyLarge,
+        ),
       ],
     );
     return _card(
@@ -3824,6 +4123,92 @@ class _NumberEntryDialogState extends State<_NumberEntryDialog> {
           child: const Text('Send'),
         ),
       ],
+    );
+  }
+}
+
+/// A slider that a screen reader moves a tenth of the range per swipe.
+///
+/// Flutter's own slider semantics step one division at a time, and these
+/// sliders commit on release — so a thermostat with a 0.1° step took 400
+/// swipes end to end, each one a write to the device (and, on a garage
+/// door, each one re-aiming the motor). Here a swipe moves about 10% of
+/// the range, never less than one declared step, and lands on the step
+/// grid; a finger still gets every stop.
+///
+/// The Slider's own semantics are replaced rather than added to, because
+/// there is no way to change its step: [format] says the value aloud, name
+/// and unit included.
+class _CoarseSemanticsSlider extends StatelessWidget {
+  final double value;
+  final double min;
+  final double max;
+  final double? step;
+  final String? label;
+  final String Function(double) format;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
+
+  const _CoarseSemanticsSlider({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.label,
+    required this.format,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  /// Where one swipe in [direction] (+1 or -1) lands.
+  double _moved(int direction) {
+    final tenth = (max - min) / 10;
+    final declared = step;
+    final unit = (declared != null && declared.isFinite && declared > tenth)
+        ? declared
+        : tenth;
+    return _NetworkDeviceScreenState._onStep(
+      (value + direction * unit).clamp(min, max),
+      min,
+      max,
+      step,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final change = onChanged;
+    final end = onChangeEnd;
+    final enabled = change != null && end != null;
+    final up = _moved(1);
+    final down = _moved(-1);
+    // What a real slider does for one swipe: move, then release.
+    void commit(double target) {
+      change?.call(target);
+      end?.call(target);
+    }
+
+    return Semantics(
+      container: true,
+      slider: true,
+      enabled: enabled,
+      value: format(value),
+      increasedValue: format(up),
+      decreasedValue: format(down),
+      onIncrease: enabled && up > value ? () => commit(up) : null,
+      onDecrease: enabled && down < value ? () => commit(down) : null,
+      child: ExcludeSemantics(
+        child: Slider(
+          semanticFormatterCallback: format,
+          value: value,
+          min: min,
+          max: max,
+          divisions: _NetworkDeviceScreenState._sliderDivisions(min, max, step),
+          label: label,
+          onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
+        ),
+      ),
     );
   }
 }

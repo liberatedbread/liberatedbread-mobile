@@ -80,6 +80,11 @@ class NetworkIdentity {
   /// one.
   final String? mac;
 
+  /// The UPnP device UUID an SSDP reply carried, for the matcher to compare
+  /// against a spec's declared address blocks. Not a MAC, and never shown to
+  /// the registry as one — see [NetworkDevice.ssdpUdn].
+  final String? ssdpUdn;
+
   const NetworkIdentity({
     required this.name,
     required this.hostname,
@@ -89,6 +94,7 @@ class NetworkIdentity {
     required this.answeredLanProtocols,
     this.txt = const {},
     this.mac,
+    this.ssdpUdn,
   });
 
   NetworkIdentity.of(NetworkDevice device)
@@ -99,7 +105,8 @@ class NetworkIdentity {
       ssdpTargets = device.ssdpTargets,
       answeredLanProtocols = device.answeredLanProtocols,
       txt = device.txt,
-      mac = device.advertisedMac;
+      mac = device.advertisedMac,
+      ssdpUdn = device.ssdpUdn;
 
   @override
   bool operator ==(Object other) =>
@@ -108,6 +115,7 @@ class NetworkIdentity {
       other.hostname == hostname &&
       other.port == port &&
       other.mac == mac &&
+      other.ssdpUdn == ssdpUdn &&
       listEquals(other.serviceTypes, serviceTypes) &&
       listEquals(other.ssdpTargets, ssdpTargets) &&
       listEquals(other.answeredLanProtocols, answeredLanProtocols) &&
@@ -119,6 +127,7 @@ class NetworkIdentity {
     hostname,
     port,
     mac,
+    ssdpUdn,
     Object.hashAll(serviceTypes),
     Object.hashAll(ssdpTargets),
     Object.hashAll(answeredLanProtocols),
@@ -160,6 +169,7 @@ final networkGuessProvider = FutureProvider.autoDispose
             port: identity.port,
             txt: identity.txt,
             mac: identity.mac,
+            ssdpUdn: identity.ssdpUdn,
           ),
         );
       } catch (e) {

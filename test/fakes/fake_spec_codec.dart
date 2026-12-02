@@ -200,6 +200,14 @@ class FakeSpecCodec implements SpecCodec {
   final List<({String commandName, Map<String, String> values})>
   renderNetworkYeelightCommandCalls = [];
 
+  /// Every rendered handler-less command, in call order, with its values.
+  final List<({String commandName, Map<String, String> values})>
+  renderNetworkPlainCommandCalls = [];
+
+  /// What [renderNetworkPlainCommand] and its state twin return; the default
+  /// is a WiZ-shaped JSON datagram naming the command.
+  PlainLanRequestDto Function(String name)? plainLanRequest;
+
   /// Every rendered LimitlessLED command, in call order, with its values.
   final List<({String commandName, Map<String, String> values})>
   renderNetworkLimitlessledCommandCalls = [];
@@ -727,6 +735,71 @@ class FakeSpecCodec implements SpecCodec {
   }) async => const YeelightRequestDto(
     json: '{"id":1,"method":"get_prop","params":["power","bright"]}',
   );
+
+  PlainLanRequestDto _plainLanRequest(String name) =>
+      plainLanRequest?.call(name) ??
+      PlainLanRequestDto(
+        transport: 'plain_udp_json',
+        payload: utf8.encode('{"method":"$name"}'),
+        port: 38899,
+      );
+
+  @override
+  Future<PlainLanRequestDto> renderNetworkPlainCommand({
+    required String specYaml,
+    required String commandName,
+    required Map<String, String> values,
+  }) async {
+    renderNetworkPlainCommandCalls.add((
+      commandName: commandName,
+      values: values,
+    ));
+    return _plainLanRequest(commandName);
+  }
+
+  @override
+  Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
+    required String specYaml,
+    required String stateCommand,
+  }) async => _plainLanRequest(stateCommand);
+
+  // The Rust decoder's rules in small: a JSON object is a reply, its `error`
+  // a refusal, its members flattened to dotted paths with booleans as 1/0.
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeReply({
+    required List<int> payload,
+  }) async {
+    const nothing = PlainLanReplyDto(isReply: false, fields: {});
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(payload, allowMalformed: true));
+    } on FormatException {
+      return nothing;
+    }
+    if (decoded is! Map) return nothing;
+    final fields = <String, String>{};
+    void flatten(Object? value, String prefix) {
+      if (value is Map) {
+        value.forEach(
+          (k, v) => flatten(v, prefix.isEmpty ? '$k' : '$prefix.$k'),
+        );
+      } else if (value is bool) {
+        fields[prefix] = value ? '1' : '0';
+      } else if (value != null) {
+        fields[prefix] = value is String ? value : jsonEncode(value);
+      }
+    }
+
+    flatten(decoded, '');
+    final error = decoded['error'];
+    return PlainLanReplyDto(
+      isReply: true,
+      errorMessage: error == null
+          ? null
+          : (error is Map ? error['message'] as String? : null) ?? '$error',
+      fields: fields,
+    );
+  }
 
   @override
   Future<List<int>> yeelightEncodeLine({required String json}) async =>

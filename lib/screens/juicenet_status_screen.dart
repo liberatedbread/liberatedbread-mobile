@@ -70,6 +70,7 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
   @override
   void dispose() {
     unawaited(_subscription?.cancel());
+    _listener?.status.removeListener(_onListenerStatus);
     unawaited(_listener?.dispose());
     _port.dispose();
     super.dispose();
@@ -128,15 +129,23 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
         }
       });
     });
+    listener.status.addListener(_onListenerStatus);
     setState(() {
       _listener = listener;
       _error = null;
     });
   }
 
+  /// The socket died or came back (iOS reclaims it while the app is
+  /// suspended): redraw, so the screen never says "listening" to nothing.
+  void _onListenerStatus() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _stop() async {
     await _subscription?.cancel();
     _subscription = null;
+    _listener?.status.removeListener(_onListenerStatus);
     await _listener?.dispose();
     if (mounted) setState(() => _listener = null);
   }
@@ -147,6 +156,7 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
     final text = Theme.of(context).textTheme;
     final surface = _surface;
     final listening = _listener != null;
+    final lost = _listener?.status.value == JuiceNetListenerStatus.lost;
     final latest = _latest;
     final refused = _lastRefused;
     return Scaffold(
@@ -157,6 +167,9 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
       appBar: AppBar(title: Text(widget.device.displayName)),
       body: SafeArea(
         child: ListView(
+          // The port field's number pad has no Return key on iOS; scrolling
+          // the page puts it away (as does a tap outside the field).
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
           children: [
             ReadOnlyNotice(advisory: surface?.safetyAdvisory),
@@ -164,7 +177,8 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
             Text(
               'The charger sends its readings to one address and port. Point '
               "it at this phone's address on your network and the port below "
-              '(the spec\'s setup notes give three ways), then listen. This app '
+              "(this charger's setup notes describe three ways to do that), "
+              'then listen. This app '
               'only listens: it never replies, so it cannot change the '
               'charging current.',
               style: text.bodySmall,
@@ -186,7 +200,19 @@ class _JuiceNetStatusScreenState extends ConsumerState<JuiceNetStatusScreen> {
               const SizedBox(height: 12),
               Text(_error!, style: TextStyle(color: scheme.error)),
             ],
-            if (listening && latest == null && refused == null) ...[
+            if (lost) ...[
+              const SizedBox(height: 12),
+              Text(
+                [
+                  'Stopped listening.',
+                  ?_listener?.lostReason,
+                  'It starts again when you come back to the app; or stop '
+                      'and listen again.',
+                ].join(' '),
+                style: TextStyle(color: scheme.error),
+              ),
+            ],
+            if (listening && !lost && latest == null && refused == null) ...[
               const SizedBox(height: 12),
               const Text(
                 'Waiting for the charger. It reports every 9 to 30 seconds.',

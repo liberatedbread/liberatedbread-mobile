@@ -87,4 +87,80 @@ void main() {
     expect(held!.bytes, [7]);
     expect(service.takeWaiting(), isNull, reason: 'handed over once');
   });
+
+  group('a share the native side could not hand over', () {
+    Future<void> deliver(Map<String, Object?> payload) =>
+        messenger.handlePlatformMessage(
+          _channel.name,
+          _channel.codec.encodeMethodCall(MethodCall('shared', payload)),
+          (_) {},
+        );
+
+    test('arrives as a failure with words for it, not as a file', () async {
+      final service = ShareInService();
+      addTearDown(service.dispose);
+      final files = <SharedFile>[];
+      final failures = <ShareInFailure>[];
+      service.incoming.listen(files.add);
+      service.failures.listen(failures.add);
+
+      await deliver({'error': 'too_large', 'name': 'holiday.mov'});
+      await deliver({'error': 'unreadable', 'name': 'label.pdf'});
+      // An error this build has no name for is still a file that did not
+      // open.
+      await deliver({'error': 'something_new'});
+      await Future<void>.delayed(Duration.zero);
+
+      expect(files, isEmpty);
+      expect(failures.map((f) => f.reason), [
+        ShareInFailureReason.tooLarge,
+        ShareInFailureReason.unreadable,
+        ShareInFailureReason.unreadable,
+      ]);
+      expect(failures[0].name, 'holiday.mov');
+      expect(failures[0].message, 'That file is too large to print.');
+      expect(failures[1].message, "That file couldn't be opened.");
+      expect(failures[2].name, isNull);
+    });
+
+    test('the launch share failing is reported, and yields no file', () async {
+      messenger.setMockMethodCallHandler(
+        _channel,
+        (_) async => {'error': 'too_large', 'name': 'scan.pdf'},
+      );
+      final service = ShareInService();
+      addTearDown(service.dispose);
+      final next = service.failures.first;
+
+      expect(await service.initialShare(), isNull);
+      final failure = await next.timeout(const Duration(seconds: 1));
+      expect(failure.reason, ShareInFailureReason.tooLarge);
+      expect(failure.name, 'scan.pdf');
+    });
+
+    test('with nobody listening it is held for the listener, once', () async {
+      final service = ShareInService();
+      addTearDown(service.dispose);
+      await deliver({'error': 'unreadable'});
+
+      expect(service.takeWaiting(), isNull);
+      expect(
+        service.takeWaitingFailure()!.reason,
+        ShareInFailureReason.unreadable,
+      );
+      expect(service.takeWaitingFailure(), isNull);
+    });
+
+    test('a payload with bytes is a file, whatever else it says', () async {
+      final service = ShareInService();
+      addTearDown(service.dispose);
+      final next = service.incoming.first;
+      await deliver({
+        'bytes': Uint8List.fromList([1]),
+        'error': 'too_large',
+      });
+      expect((await next.timeout(const Duration(seconds: 1))).bytes, [1]);
+      expect(service.takeWaitingFailure(), isNull);
+    });
+  });
 }

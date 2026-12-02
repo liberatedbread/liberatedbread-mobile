@@ -279,9 +279,20 @@ class _Section extends StatelessWidget {
               Icon(icon, size: 20, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  title,
-                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                // A heading to VoiceOver as well as to the eye, so the
+                // rotor's Headings mode can step through a long guide
+                // section by section. Its own node (`container`), or the
+                // flag merges into whatever the section's text merges
+                // into and the whole section reads as the heading.
+                child: Semantics(
+                  header: true,
+                  container: true,
+                  child: Text(
+                    title,
+                    style: text.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ],

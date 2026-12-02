@@ -226,7 +226,7 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
     final hint = !entry.provisionsWifiOverBle
         ? null
         : adoptDrivesBleProvisioning(entry.protocolHandler)
-        ? 'Joins your Wi-Fi: set it up from Wi-Fi › Adopt a new Wi-Fi device'
+        ? 'Joins your Wi-Fi: set it up from Wi-Fi › Set up a new Wi-Fi device'
         : 'Joins your Wi-Fi: its steps say how to send it your network';
     final lines = [if (maker.isNotEmpty) maker, ?hint];
     return lines.isEmpty ? null : lines.join('\n');

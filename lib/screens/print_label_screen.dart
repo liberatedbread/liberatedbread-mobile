@@ -108,6 +108,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _renderWatchdog?.cancel();
     for (final c in _lines) {
       c.dispose();
     }
@@ -140,9 +141,33 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     if (mounted && !_renderPending) setState(() => _renderPending = true);
   }
 
+  /// How long a preview render may take before the screen gives up on it.
+  /// A label is a few hundred kilobytes; ten seconds is a hang, not a slow
+  /// phone.
+  static const _renderTimeout = Duration(seconds: 10);
+
+  /// Fires when a render has not come back. The draw goes through the GPU
+  /// and the engine owes nobody a completion: a render that never returned
+  /// left Print disabled behind a spinner for good, with nothing to say why.
+  /// A timer the state owns, not `Future.timeout`, so dispose can cancel it.
+  Timer? _renderWatchdog;
+
   Future<void> _render() async {
     final epoch = ++_renderEpoch;
     final codec = ref.read(specCodecProvider);
+    _renderWatchdog?.cancel();
+    _renderWatchdog = Timer(_renderTimeout, () {
+      if (!mounted || epoch != _renderEpoch) return;
+      Log.spec.warning('label render did not finish in $_renderTimeout');
+      // Abandon it: a late completion sees a newer epoch and is dropped.
+      _renderEpoch++;
+      setState(() {
+        _rendering = false;
+        _preview?.image.dispose();
+        _preview = null;
+        _error = 'Could not draw the label.';
+      });
+    });
     setState(() {
       _rendering = true;
       _renderPending = false;
@@ -150,13 +175,13 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     try {
       final photo = _photo;
       final isPhoto = _mode == _Mode.photo && photo != null;
-      final label = isPhoto
-          ? await renderPhoto(
+      final label = await (isPhoto
+          ? renderPhoto(
               photo,
               widget.target.geometry,
               alongTape: _content.alongTape,
             )
-          : await renderLabel(_content, widget.target.geometry);
+          : renderLabel(_content, widget.target.geometry));
       final rgb = await codec.prepareMonoRaster(
         rgba: label.rgba,
         width: label.width,
@@ -170,6 +195,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
         image.dispose();
         return;
       }
+      _renderWatchdog?.cancel();
       setState(() {
         _preview?.image.dispose();
         _preview = _Preview(rgb, label.width, label.height, image);
@@ -179,6 +205,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
     } on Object catch (e) {
       Log.spec.warning('label render failed', error: e);
       if (!mounted || epoch != _renderEpoch) return;
+      _renderWatchdog?.cancel();
       setState(() {
         _rendering = false;
         // The old preview is not what the screen now describes; printing it
@@ -309,7 +336,7 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
         ],
       ),
       const SizedBox(height: 16),
-      Text('Shading', style: text.titleSmall),
+      Semantics(header: true, child: Text('Shading', style: text.titleSmall)),
       const SizedBox(height: 8),
       SegmentedButton<PrintDither>(
         segments: const [
@@ -336,6 +363,10 @@ class _PrintLabelScreenState extends ConsumerState<PrintLabelScreen> {
               min: 48,
               max: 208,
               label: 'Brightness',
+              // Named and in the slider's own terms: the default read the
+              // position as a bare percentage, with nothing saying of what.
+              semanticFormatterCallback: (v) =>
+                  'Photo brightness, ${((v - 48) / 160 * 100).round()} percent',
               onChanged: (v) => setState(() => _photoThreshold = v),
               onChangeEnd: (_) => _scheduleRender(),
             ),

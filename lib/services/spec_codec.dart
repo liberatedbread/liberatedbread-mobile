@@ -78,6 +78,8 @@ export '../src/rust/api/device_api.dart'
         SoapRequestDto,
         HttpRequestDto,
         KasaRequestDto,
+        PlainLanRequestDto,
+        PlainLanReplyDto,
         YeelightRequestDto,
         YeelightReplyDto,
         LimitlessledFrameDto,
@@ -535,6 +537,28 @@ abstract class SpecCodec {
     required String requestJson,
     required String line,
   });
+
+  /// Render a command of a spec that needs no handler — one whose `body` IS
+  /// the wire: a JSON datagram (WiZ, Sengled) or a terminated text line
+  /// (TiVo). Refused for anything whose framing or encryption the spec leaves
+  /// unstated; an action's `transport` says `plain_udp_json` or
+  /// `plain_tcp_text` where this applies.
+  Future<PlainLanRequestDto> renderNetworkPlainCommand({
+    required String specYaml,
+    required String commandName,
+    required Map<String, String> values,
+  });
+
+  /// Render the request that polls a handler-less state command.
+  Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
+    required String specYaml,
+    required String stateCommand,
+  });
+
+  /// What one datagram back from a JSON-datagram device means: whether it is
+  /// a reply at all, the device's own refusal, and the reply flattened to
+  /// the dotted paths a `state_mapping` names.
+  Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload});
 
   /// Render a legacy LimitlessLED command to the complete timed sequence one
   /// send puts on the wire. [values] may carry `zone` (1-4) beside the

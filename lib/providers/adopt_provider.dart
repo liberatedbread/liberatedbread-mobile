@@ -95,8 +95,12 @@ final adoptableDevicesProvider = FutureProvider<List<AdoptableDevice>>((
   final devices = <AdoptableDevice>[];
   final seen = <String>{};
   for (final profile in profiles) {
-    final family = AdoptFamily.fromMethodType(profile.methodType);
-    final yaml = byName[profile.specName]?.yaml;
+    final spec = byName[profile.specName];
+    final family = AdoptFamily.fromMethodType(
+      profile.methodType,
+      protocolHandler: spec?.protocolHandler,
+    );
+    final yaml = spec?.yaml;
     // Skip a family the app cannot drive (a future softap_http device) rather
     // than offer a button that dead-ends. Skip a duplicate prefix so the hint
     // and the picker each list a family once.

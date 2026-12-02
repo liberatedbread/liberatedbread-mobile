@@ -8,6 +8,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
@@ -100,6 +101,29 @@ Widget _wrap(
     ),
   ),
 );
+
+/// Every screen-reader announcement the widgets under test send, in order.
+List<String> _captureAnnouncements(WidgetTester tester) {
+  final spoken = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
+    SystemChannels.accessibility,
+    (message) async {
+      final map = (message as Map).cast<String, dynamic>();
+      if (map['type'] == 'announce') {
+        spoken.add((map['data'] as Map)['message'] as String);
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+          SystemChannels.accessibility,
+          null,
+        ),
+  );
+  return spoken;
+}
 
 void main() {
   testWidgets('a press re-reads the Status in the same service', (
@@ -635,5 +659,208 @@ void main() {
       await tester.pumpAndSettle();
       expect(ble.writes, isEmpty);
     });
+  });
+
+  group('a fan speed slider says what it is set to', () {
+    EntityDto fan({double max = 100}) => EntityDto(
+      options: const [],
+      name: 'Circulation',
+      platform: 'fan',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: true,
+      onWhenNonzero: false,
+      actions: [
+        _action(
+          'set_percentage',
+          'set_speed',
+          userParams: const ['speed'],
+          min: 0,
+          max: max,
+        ),
+      ],
+      variants: const [],
+    );
+    FakeSpecCodec codec(int raw) => FakeSpecCodec(
+      encoded: Uint8List.fromList([raw]),
+      decoded: [
+        DecodedValueDto(
+          name: 'speed',
+          valueType: 'uint',
+          display: '$raw',
+          uintValue: raw,
+          rawNumber: raw.toDouble(),
+          decodedNumber: raw.toDouble(),
+          decodedText: '$raw',
+          decimals: 0,
+        ),
+      ],
+    );
+    FakeBleService ble(int raw) => FakeBleService(
+      readValues: {
+        _stateChar: [raw],
+      },
+    );
+
+    testWidgets('as a percentage, in text and aloud', (tester) async {
+      // Old code: a bare Slider — no figure, no unit; announced "Circulation
+      // 40".
+      await tester.pumpWidget(
+        _wrap(fan(), codec: codec(40), ble: ble(40), stateServiceUuid: 's'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Speed: 40%'), findsOneWidget);
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect(slider.label, '40%');
+      expect(slider.semanticFormatterCallback!(40), 'Circulation, speed 40%');
+      // A hundred stops would make a screen reader's swipe a 1% step and a
+      // device write each; the 0..100 scale stays continuous.
+      expect(slider.divisions, isNull);
+    });
+
+    testWidgets('a fan that counts speeds gets stops and no percent sign', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(fan(max: 6), codec: codec(3), ble: ble(3), stateServiceUuid: 's'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Speed: 3 of 6'), findsOneWidget);
+      expect(find.textContaining('%'), findsNothing);
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect(slider.divisions, 6);
+      expect(slider.semanticFormatterCallback!(3), 'Circulation, speed 3 of 6');
+    });
+
+    testWidgets('with no speed known it claims none', (tester) async {
+      await tester.pumpWidget(
+        _wrap(fan(), codec: codec(0), ble: FakeBleService()),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Speed'), findsOneWidget);
+      expect(find.textContaining('%'), findsNothing);
+      expect(
+        tester.widget<Slider>(find.byType(Slider)).semanticFormatterCallback!(
+          0,
+        ),
+        'Circulation, speed not set',
+      );
+    });
+  });
+
+  testWidgets('a cover position slider says its percentage', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Blind',
+      platform: 'cover',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: true,
+      onWhenNonzero: false,
+      actions: [
+        _action(
+          'set_cover_position',
+          'set_position',
+          userParams: const ['position'],
+          min: 0,
+          max: 100,
+        ),
+      ],
+      variants: const [],
+    );
+    final codec = FakeSpecCodec(
+      decoded: const [
+        DecodedValueDto(
+          name: 'position',
+          valueType: 'uint',
+          display: '25',
+          uintValue: 25,
+          rawNumber: 25.0,
+          decodedNumber: 25.0,
+          decodedText: '25',
+          decimals: 0,
+        ),
+      ],
+    );
+    final ble = FakeBleService(
+      readValues: const {
+        _stateChar: [25],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(entity, codec: codec, ble: ble, stateServiceUuid: 's'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Position: 25%'), findsOneWidget);
+    expect(
+      tester.widget<Slider>(find.byType(Slider)).semanticFormatterCallback!(25),
+      'Blind, position 25%',
+    );
+  });
+
+  testWidgets('a refused command is announced, and the title is a heading', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final spoken = _captureAnnouncements(tester);
+    final entity = EntityDto(
+      options: const [],
+      name: 'Identify',
+      platform: 'button',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [_action('press', 'identify')],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(encodeError: StateError('bad param')),
+        ble: FakeBleService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text('Identify')),
+      isSemantics(isHeader: true),
+    );
+
+    await tester.tap(find.text('Press'));
+    await tester.pumpAndSettle();
+
+    expect(spoken, hasLength(1));
+    expect(find.text(spoken.single), findsWidgets);
+    handle.dispose();
+  });
+
+  testWidgets('an undecodable state is said in plain words', (tester) async {
+    final entity = EntityDto(
+      options: const [],
+      name: 'Blind',
+      platform: 'cover',
+      stateCharacteristic: _stateChar,
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [_action('open_cover', 'open')],
+      variants: const [],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        entity,
+        codec: FakeSpecCodec(),
+        ble: FakeBleService(),
+        stateServiceUuid: 's',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("This state can't be shown yet."), findsOneWidget);
+    expect(find.textContaining('spec'), findsNothing);
   });
 }
