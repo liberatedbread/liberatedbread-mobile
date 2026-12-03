@@ -53,12 +53,17 @@ class _DisclosingRobot implements RoombaTlsSocket {
   @override
   void add(List<int> bytes) {
     final encoded = utf8.encode(password);
-    const gap = 11; // the password starts at offset 13 of the whole reply
+    // The documented reply: header, the probe's magic echoed back, a status
+    // byte, then the password.
     _out.add(
       Uint8List.fromList([
         0xf0,
-        encoded.length + gap,
-        for (var i = 1; i <= gap; i++) i % 0x20,
+        encoded.length + 5,
+        0xef,
+        0xcc,
+        0x3b,
+        0x29,
+        0x00,
         ...encoded,
       ]),
     );
