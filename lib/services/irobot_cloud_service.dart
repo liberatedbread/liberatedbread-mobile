@@ -92,7 +92,16 @@ class IRobotCloudService {
 
     final apiKey = _firstString(body, const ['gigya', 'api_key']);
     final gigyaBase = _firstString(body, const ['gigya', 'datacenter_domain']);
-    final httpBase = _firstString(body, const ['httpBase']);
+    // The iRobot API base is per deployment: `deployments` maps each id to
+    // its own block and `current_deployment` names the live one. There is no
+    // top-level `httpBase` in the live reply, so reading only that (as this
+    // once did) failed every sign-in at this step.
+    final deployment = body['current_deployment'];
+    final httpBase =
+        (deployment is String
+            ? _firstString(body, ['deployments', deployment, 'httpBase'])
+            : null) ??
+        _firstString(body, const ['httpBase']);
 
     if (apiKey == null || gigyaBase == null || httpBase == null) {
       throw const IRobotCloudException(
@@ -106,9 +115,20 @@ class IRobotCloudService {
     // guessing which they were handed.
     return _Endpoints(
       apiKey: apiKey,
-      gigyaBase: _httpsBase(gigyaBase, 'sign-in'),
+      gigyaBase: _httpsBase(_gigyaAccountsHost(gigyaBase), 'sign-in'),
       httpBase: _httpsBase(httpBase, 'robot list'),
     );
+  }
+
+  /// Gigya's sign-in host for a data centre: `accounts.` + the domain the
+  /// directory names (`us1.gigya.com` → `accounts.us1.gigya.com`). The
+  /// directory hands back the bare data-centre domain, and posting the login
+  /// to that domain itself reaches no sign-in endpoint. A value that already
+  /// names a host or a URL is left alone.
+  static String _gigyaAccountsHost(String datacenterDomain) {
+    final value = datacenterDomain.trim();
+    if (value.contains('://') || value.startsWith('accounts.')) return value;
+    return 'accounts.$value';
   }
 
   /// A base URL from the endpoint directory, normalised, and HTTPS or nothing.

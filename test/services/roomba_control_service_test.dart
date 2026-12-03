@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/services/roomba_control_service.dart';
 import 'package:liberated_bread_mobile/services/roomba_controller.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
@@ -87,24 +90,8 @@ class _UnevenDecodeCodec extends FakeSpecCodec {
   }
 }
 
-/// A disclosure reply whose password starts at [offset] of the whole reply,
-/// with non-printable filler in the gap — the shape the spec's extraction rule
-/// is stated against.
-List<int> _passwordReply(String password, {int offset = 13}) {
-  final encoded = utf8.encode(password);
-  final gap = offset - 2;
-  return [
-    0xf0,
-    encoded.length + gap,
-    for (var i = 1; i <= gap; i++) i % 0x20,
-    ...encoded,
-  ];
-}
-
 /// The reply real robots send: the probe's magic echoed back (`ef cc 3b 29`,
-/// two of them printable), a status byte, then the password. The padded
-/// [_passwordReply] never exercised the echo strip, so the fake parser could
-/// return `;)\x00<password>` for this shape and no Dart test noticed.
+/// two of them printable), a status byte, then the password.
 List<int> _echoedReply(String password) {
   final encoded = utf8.encode(password);
   return [0xf0, encoded.length + 5, 0xef, 0xcc, 0x3b, 0x29, 0x00, ...encoded];
@@ -149,7 +136,7 @@ void main() {
       final service = RoombaPasswordService(
         codec: codec,
         connect: (_, _, _) async {
-          scheduleMicrotask(() => robot.send(_passwordReply(password)));
+          scheduleMicrotask(() => robot.send(_echoedReply(password)));
           return robot;
         },
       );
@@ -174,7 +161,7 @@ void main() {
             throw const RoombaConnectionException('connection reset');
           }
           final robot = _ScriptedRobot();
-          scheduleMicrotask(() => robot.send(_passwordReply(password)));
+          scheduleMicrotask(() => robot.send(_echoedReply(password)));
           return robot;
         },
       );
@@ -560,6 +547,7 @@ void main() {
         specYaml: 'unused-by-the-fake',
         host: '10.0.0.7',
         credentials: credentials,
+        stepGap: Duration.zero,
       );
 
       final before = robot.written.length;
@@ -584,6 +572,88 @@ void main() {
             'a send-home button that only sends dock does nothing '
             'while the robot is cleaning',
       );
+    });
+
+    test('Dock waits between its stop and its dock', () {
+      fakeAsync((async) {
+        final sent = <String>[];
+        unawaited(sendRoombaSequence('dock', (step) async => sent.add(step)));
+        async.flushMicrotasks();
+        expect(sent, ['stop'], reason: 'dock waits for the stop to settle');
+        async.elapse(roombaStepGap - const Duration(milliseconds: 1));
+        expect(sent, ['stop']);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(sent, ['stop', 'dock']);
+      });
+    });
+
+    /// The robot hangs up on this client whenever the iRobot app or Home
+    /// Assistant takes its one slot. The next press reconnects rather than
+    /// failing with "Not connected" until the user refreshes by hand.
+    test('a press after the robot hung up reconnects first', () async {
+      final robots = <_ScriptedRobot>[];
+      final client = RoombaMqttClient(
+        codec: codec,
+        connect: (_, _, _) async {
+          final robot = _ScriptedRobot();
+          robots.add(robot);
+          scheduleMicrotask(() => robot.send([0x20, 0x02, 0x00, 0x00]));
+          return robot;
+        },
+      );
+      addTearDown(client.dispose);
+      final errors = <Object>[];
+      final sub = client.state.listen((_) {}, onError: errors.add);
+      addTearDown(sub.cancel);
+
+      final controller = DirectRoombaController(
+        client: client,
+        specYaml: 'unused-by-the-fake',
+        host: '10.0.0.7',
+        credentials: credentials,
+      );
+      await controller.connect();
+      await robots.single.hangUp();
+      await pumpEventQueue();
+      expect(client.isConnected, isFalse);
+
+      await controller.sendCommand('clean');
+
+      expect(robots, hasLength(2), reason: 'a fresh connection was opened');
+      final published = <String>[];
+      for (final packet in robots.last.written) {
+        final parsed = await codec.mqttParseIncoming(buffer: packet);
+        for (final message in parsed.packets) {
+          if (message.kind == 'publish') published.add(message.payload);
+        }
+      }
+      expect(published.single, contains('"clean"'));
+    });
+
+    /// The robot pushes state the moment it accepts the login, unasked. A
+    /// push in the same read as the CONNACK used to be handed to the session
+    /// before the client listened, and was lost.
+    test('a state push riding in with the CONNACK is not lost', () async {
+      final robot = _ScriptedRobot();
+      final push = await codec.mqttPublishPacket(
+        topic: r'$aws/things/3193C60472324700/shadow/update',
+        payload: '{"state":{"reported":{"batPct":87}}}',
+      );
+      final client = RoombaMqttClient(
+        codec: codec,
+        connect: (_, _, _) async {
+          scheduleMicrotask(
+            () => robot.send([0x20, 0x02, 0x00, 0x00, ...push]),
+          );
+          return robot;
+        },
+      );
+      addTearDown(client.dispose);
+      final first = client.state.first;
+
+      await client.connect('10.0.0.7', credentials);
+
+      expect(await first, containsPair('state.reported.batPct', '87'));
     });
 
     /// The robot serves one client at a time, so letting go is part of the
@@ -636,6 +706,53 @@ void main() {
         'browser': Skip('dart:io sockets are not available on the web'),
       },
     );
+  });
+
+  group('a denied Local Network permission', () {
+    setUp(() => debugLocalNetworkGatePlatform = true);
+    tearDown(() => debugLocalNetworkGatePlatform = null);
+
+    /// errno 65 on Apple is the permission gate, not the robot. It must not
+    /// read as "a 2025-model Roomba refuses this port".
+    test('is reported as the phone\'s setting, not the robot', () {
+      final failure = roombaSocketFailure(
+        const SocketException(
+          'No route to host',
+          osError: OSError('No route to host', 65),
+        ),
+        '10.0.0.7',
+        8883,
+      );
+      expect(failure, isA<LocalNetworkDenial>());
+      expect(failure.message, isNot(contains('2025-model')));
+
+      final other = roombaSocketFailure(
+        const SocketException(
+          'Connection refused',
+          osError: OSError('Connection refused', 61),
+        ),
+        '10.0.0.7',
+        8883,
+      );
+      expect(other, isNot(isA<LocalNetworkDenial>()));
+      expect(other.message, contains('2025-model'));
+    });
+
+    test('is not retried by the password handshake', () async {
+      var attempts = 0;
+      final service = RoombaPasswordService(
+        codec: codec,
+        connect: (_, _, _) async {
+          attempts++;
+          throw const RoombaLocalNetworkDeniedException();
+        },
+      );
+      await expectLater(
+        service.fetchPassword('10.0.0.7'),
+        throwsA(isA<LocalNetworkDenial>()),
+      );
+      expect(attempts, 1);
+    });
   });
 
   test('SocketException maps to a message naming the cloud-only models', () {

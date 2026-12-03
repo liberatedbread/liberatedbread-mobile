@@ -17,6 +17,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/mqtt_session.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 
@@ -80,6 +81,18 @@ class _RefusingConnectCodec extends FakeSpecCodec {
       username: username,
       password: password,
     );
+  }
+}
+
+/// A codec whose parse can be made to take real turns of the event loop, the
+/// way the FFI call does, so chunks queue up behind it.
+class _SlowParseCodec extends FakeSpecCodec {
+  var slow = false;
+
+  @override
+  Future<MqttParsedDto> mqttParseIncoming({required List<int> buffer}) async {
+    if (slow) await Future<void>.delayed(const Duration(milliseconds: 20));
+    return super.mqttParseIncoming(buffer: buffer);
   }
 }
 
@@ -444,6 +457,88 @@ void main() {
 
   /// One banner per failure, not one per aftermath event: the queued chunks
   /// draining after a failure must not each add their own error.
+  /// Chunks still queued behind a slow decode when the session dies belong
+  /// to the dead connection. They used to be appended to the buffer close()
+  /// had just cleared, so a reconnect's CONNACK sat behind half a packet from
+  /// the old one and the login timed out.
+  test('bytes from a dead connection never reach the next one', () async {
+    final slow = _SlowParseCodec();
+    final brokers = <_ScriptedBroker>[];
+    final session = MqttSession(
+      codec: slow,
+      connect: (host, port, timeout) async {
+        final broker = _ScriptedBroker();
+        brokers.add(broker);
+        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        return broker;
+      },
+      ackWait: const Duration(milliseconds: 300),
+    );
+    addTearDown(session.dispose);
+    final sub = session.messages.listen((_) {}, onError: (_) {});
+    addTearDown(sub.cancel);
+    await session.connect('10.0.0.5', 1883, clientId: 'c');
+
+    // A slow decode in flight, then half a PUBLISH queued behind it, then
+    // the connection dies.
+    slow.slow = true;
+    final first = brokers.single;
+    first.send(await codec.mqttPublishPacket(topic: 't', payload: '{}'));
+    first.send([0x30, 0x40, 0x00, 0x01]);
+    // Delivered and queued: the first chunk is mid-decode, the second behind.
+    await Future<void>.delayed(Duration.zero);
+    await session.close();
+    slow.slow = false;
+    // Let the in-flight decode finish and the queued chunk run.
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+
+    await session.connect('10.0.0.5', 1883, clientId: 'c');
+    expect(session.isConnected, isTrue);
+  });
+
+  test('two overlapping connects open one socket', () async {
+    var dials = 0;
+    final session = MqttSession(
+      codec: codec,
+      connect: (host, port, timeout) async {
+        dials++;
+        final broker = _ScriptedBroker();
+        scheduleMicrotask(() => broker.send([0x20, 0x02, 0x00, 0x00]));
+        return broker;
+      },
+    );
+    addTearDown(session.dispose);
+
+    await Future.wait([
+      session.connect('10.0.0.5', 1883, clientId: 'c'),
+      session.connect('10.0.0.5', 1883, clientId: 'c'),
+    ]);
+
+    expect(dials, 1, reason: 'the second joined the first');
+    expect(session.isConnected, isTrue);
+  });
+
+  test('a refused subscription is reported, not waited on forever', () async {
+    final (session, broker) = await connected();
+    addTearDown(session.dispose);
+    final failure = session.messages.first;
+
+    await session.subscribe('#');
+    broker.send([0x90, 0x03, 0x00, 0x01, 0x80]);
+
+    await expectLater(
+      failure,
+      throwsA(
+        isA<MqttConnectionException>().having(
+          (e) => e.message,
+          'message',
+          contains('refused the subscription'),
+        ),
+      ),
+    );
+    expect(session.isConnected, isTrue, reason: 'publishing still works');
+  });
+
   test('the receive bound fails the session once and tears it down', () async {
     final (session, broker) = await connected();
     addTearDown(session.dispose);

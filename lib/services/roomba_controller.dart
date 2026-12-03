@@ -24,6 +24,27 @@ import 'spec_codec.dart';
 List<String> roombaCommandSequence(String commandName) =>
     commandName == 'dock' ? const ['stop', 'dock'] : [commandName];
 
+/// The pause between the steps of a [roombaCommandSequence].
+///
+/// A `dock` sent the instant after `stop` can reach a robot that has not
+/// finished stopping, which drops it for the same reason it drops a `dock`
+/// mid-clean. Home Assistant's Roomba integration waits a second between its
+/// pause and its dock for this; one second here too.
+const roombaStepGap = Duration(seconds: 1);
+
+/// Send [commandName]'s steps through [send], [gap] apart.
+Future<void> sendRoombaSequence(
+  String commandName,
+  Future<void> Function(String step) send, {
+  Duration gap = roombaStepGap,
+}) async {
+  final steps = roombaCommandSequence(commandName);
+  for (var i = 0; i < steps.length; i++) {
+    if (i > 0 && gap > Duration.zero) await Future<void>.delayed(gap);
+    await send(steps[i]);
+  }
+}
+
 /// How the app talks to a robot: straight at it, or through a rest980 server.
 ///
 /// # Why there are two
@@ -78,22 +99,31 @@ class DirectRoombaController implements RoombaController {
   final String _specYaml;
   final String _host;
   final RoombaCredentials _credentials;
+  final Duration _stepGap;
 
   DirectRoombaController({
     required this._client,
     required this._specYaml,
     required this._host,
     required this._credentials,
+    this._stepGap = roombaStepGap,
   });
 
   @override
   Future<void> connect() => _client.connect(_host, _credentials);
 
+  /// Reconnects first when the robot has dropped us. It serves one local
+  /// client and hangs up on this one whenever the iRobot app or Home
+  /// Assistant takes the slot, and before this every button press after
+  /// that failed with "Not connected" until the user refreshed by hand.
   @override
   Future<void> sendCommand(String commandName) async {
-    for (final step in roombaCommandSequence(commandName)) {
-      await _client.sendCommand(specYaml: _specYaml, commandName: step);
-    }
+    if (!_client.isConnected) await _client.connect(_host, _credentials);
+    await sendRoombaSequence(
+      commandName,
+      (step) => _client.sendCommand(specYaml: _specYaml, commandName: step),
+      gap: _stepGap,
+    );
   }
 
   @override
@@ -121,7 +151,13 @@ class Rest980Controller implements RoombaController {
   final _state = StreamController<Map<String, String>>.broadcast();
   Timer? _poll;
 
-  Rest980Controller({required this._client, required this._baseUrl});
+  final Duration _stepGap;
+
+  Rest980Controller({
+    required this._client,
+    required this._baseUrl,
+    this._stepGap = roombaStepGap,
+  });
 
   /// Set by [close]. Checked again AFTER the seed read in [connect], because
   /// that read can take up to the client's timeout and the device screen
@@ -164,9 +200,11 @@ class Rest980Controller implements RoombaController {
 
   @override
   Future<void> sendCommand(String commandName) async {
-    for (final step in roombaCommandSequence(commandName)) {
-      await _client.action(_baseUrl, step);
-    }
+    await sendRoombaSequence(
+      commandName,
+      (step) => _client.action(_baseUrl, step),
+      gap: _stepGap,
+    );
   }
 
   @override

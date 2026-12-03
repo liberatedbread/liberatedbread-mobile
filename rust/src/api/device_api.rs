@@ -3842,7 +3842,7 @@ pub fn mqtt_disconnect_packet() -> Vec<u8> {
 /// One packet read off the MQTT stream.
 #[derive(Debug, Clone)]
 pub struct MqttIncomingDto {
-    /// `connack` | `suback` | `publish` | `pingresp` | `other`.
+    /// `connack` | `suback` | `suback_refused` | `publish` | `pingresp` | `other`.
     pub kind: String,
     /// PUBLISH only.
     pub topic: String,
@@ -3885,8 +3885,8 @@ pub fn mqtt_parse_incoming(buffer: Vec<u8>) -> anyhow::Result<MqttParsedDto> {
                         ConnectOutcome::Refused(code) => u16::from(code),
                     },
                 },
-                Incoming::SubAck { packet_id } => MqttIncomingDto {
-                    kind: "suback".to_string(),
+                Incoming::SubAck { packet_id, refused } => MqttIncomingDto {
+                    kind: if refused { "suback_refused" } else { "suback" }.to_string(),
                     topic: String::new(),
                     payload: String::new(),
                     code: packet_id,
