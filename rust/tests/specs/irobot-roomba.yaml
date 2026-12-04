@@ -190,13 +190,14 @@ device:
             - probe: f0 05 ef cc 3b 29 00
               (0xf0 = an MQTT reserved packet type, 0x05 = payload length,
                then the five-byte payload ef cc 3b 29 00)
-            - reply: [0xf0][length][payload]. Drop the 2-byte header, drop any
-              remaining leading non-printable bytes, decode the rest as UTF-8
-              and strip trailing NULs — that whole remaining string is the
-              password. Published clients each hardcode a different fixed
-              offset (7, 9 or 13 depending on how the socket delivered the
-              bytes), which is why the rule rather than the number is the
-              contract here.
+            - reply: [0xf0][length][payload], read until 2 + length bytes
+              have arrived. The payload is the probe's magic echoed back
+              (ef cc 3b 29), a status byte, then the password, so the
+              password is bytes 7 to 2 + length of the reply, cut at the
+              first NUL — the whole string. Do NOT skip "non-printable"
+              bytes instead: two of the echoed bytes (3b 29, ";)") are
+              printable. roombapy slices at 7; dorita980's 13 and 9 are the
+              same byte after a UTF-8 round trip.
             - a reply of fewer than 8 bytes means the robot is not in
               disclosure mode: release, re-hold the button and retry. A reply
               equal to f0 05 ef cc 3b 29 03 means the model does not support
@@ -229,9 +230,9 @@ device:
               disclosure exchange is a raw binary TLS exchange with no JSON
               reply, so reply_path '.' means the reply itself: apply
               irobot_lan_protocol.password_disclosure.password_extraction
-              (drop the 2-byte header and any leading non-printable bytes,
-              decode UTF-8, strip trailing NULs — the WHOLE remaining string
-              is the password). Store it keyed by BLID; it survives a
+              (bytes 7 to 2 + length of the reply, after the header, the
+              echoed probe magic and the status byte, cut at the first NUL —
+              the WHOLE string is the password). Store it keyed by BLID; it survives a
               network rejoin and changes only on factory reset.
         steps:
           - action: "Put the robot on its dock, powered on, and close the iRobot app on every phone — the robot serves one client at a time."
@@ -251,9 +252,9 @@ device:
               protocol: "mqtt"
               action: "password_disclosure_probe"
             timeout_seconds: 10
-          - action: "Drop the 2-byte header and any leading non-printable bytes, decode the rest as UTF-8, strip trailing NULs, and store the whole remaining string against the BLID."
+          - action: "Read until 2 + length bytes have arrived, take bytes 7 to 2 + length (after the header, the echoed probe magic ef cc 3b 29 and the status byte), cut at the first NUL, and store the whole string against the BLID."
             actor: "client"
-            notes: "A reply shorter than 8 bytes means disclosure mode was not active — retry from the button hold. A reply of f0 05 ef cc 3b 29 03 means the model cannot disclose locally."
+            notes: "A reply shorter than 8 bytes means disclosure mode was not active — retry from the button hold. A status byte of 0x03 (the whole reply f0 05 ef cc 3b 29 03) means the model cannot disclose locally."
       - type: "cloud_account"
         name: "Read the same credential out of the vendor account"
         role: "alternative"
@@ -388,10 +389,11 @@ device:
         - "Local MQTT password — the long-lived per-robot secret"
       confidence: "medium"
       confidence_notes: >
-        The handshake, the probe bytes and the reply offsets are transcribed
-        from dorita980 rather than captured here; the offsets in particular are
-        the kind of detail a firmware revision can move, which is one more
-        reason to treat dorita980 as authoritative over this file.
+        The handshake, the probe bytes and the reply framing are transcribed
+        from dorita980 and roombapy rather than captured here; the framing in
+        particular is the kind of detail a firmware revision can move, which
+        is one more reason to treat those clients as authoritative over this
+        file.
       notes: >
         Anyone who has the BLID and password has full local control of the
         robot for as long as it is not factory reset, and there is no way to
