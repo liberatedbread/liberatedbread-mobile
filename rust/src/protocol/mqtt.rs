@@ -47,6 +47,10 @@ pub enum Incoming {
     ConnAck(ConnectOutcome),
     SubAck {
         packet_id: u16,
+        /// True when the broker answered any filter with 0x80, the 3.1.1
+        /// failure code. A refused subscription sends no messages, so a
+        /// caller that only sees "a SUBACK arrived" waits for state forever.
+        refused: bool,
     },
     Publish {
         topic: String,
@@ -209,8 +213,13 @@ pub fn parse_incoming(buffer: &[u8]) -> Result<(Vec<Incoming>, usize), ProtocolE
 
     while cursor < buffer.len() {
         let header = buffer[cursor];
-        let Some((remaining, length_bytes)) = decode_remaining_length(&buffer[cursor + 1..])?
-        else {
+        let length = match decode_remaining_length(&buffer[cursor + 1..]) {
+            Ok(length) => length,
+            // As below: return what parsed, report the break on the next call.
+            Err(_) if !packets.is_empty() => break,
+            Err(error) => return Err(error),
+        };
+        let Some((remaining, length_bytes)) = length else {
             break; // length field not fully arrived
         };
         let start = cursor + 1 + length_bytes;
@@ -218,7 +227,15 @@ pub fn parse_incoming(buffer: &[u8]) -> Result<(Vec<Incoming>, usize), ProtocolE
             break; // body not fully arrived
         };
 
-        packets.push(decode_packet(header, body)?);
+        match decode_packet(header, body) {
+            Ok(packet) => packets.push(packet),
+            // Hand back the packets already parsed and stop at this one: the
+            // caller acts on them, and the next call starts here and reports
+            // the error. Failing outright would throw away a good CONNACK or
+            // state push for the sake of the packet behind it.
+            Err(_) if !packets.is_empty() => break,
+            Err(error) => return Err(error),
+        }
         cursor = start + remaining;
     }
 
@@ -244,7 +261,13 @@ fn decode_packet(header: u8, body: &[u8]) -> Result<Incoming, ProtocolError> {
                 .ok_or_else(|| {
                     ProtocolError::MalformedReply("SUBACK carries no packet id".to_string())
                 })?;
-            Ok(Incoming::SubAck { packet_id: id })
+            // One return code per filter follows the id: 0x00-0x02 is the
+            // QoS granted, 0x80 is failure.
+            let refused = body.get(2..).unwrap_or_default().contains(&0x80);
+            Ok(Incoming::SubAck {
+                packet_id: id,
+                refused,
+            })
         }
         3 => {
             let (topic, consumed) = decode_string(body)?;
@@ -714,6 +737,48 @@ mod tests {
         assert_eq!(consumed, stream.len());
         assert_eq!(packets.len(), 3);
         assert_eq!(packets[2], Incoming::PingResp);
+    }
+
+    #[test]
+    fn a_refused_subscription_is_told_apart_from_a_granted_one() {
+        let (granted, _) = parse_incoming(&[0x90, 0x03, 0x00, 0x01, 0x00]).unwrap();
+        assert_eq!(
+            granted,
+            vec![Incoming::SubAck {
+                packet_id: 1,
+                refused: false
+            }]
+        );
+        let (refused, _) = parse_incoming(&[0x90, 0x03, 0x00, 0x01, 0x80]).unwrap();
+        assert_eq!(
+            refused,
+            vec![Incoming::SubAck {
+                packet_id: 1,
+                refused: true
+            }]
+        );
+    }
+
+    /// A good CONNACK must survive the broken packet behind it: the caller
+    /// gets it now, and the error on the next call, starting at the bad one.
+    #[test]
+    fn a_malformed_packet_does_not_take_the_good_ones_before_it() {
+        let mut stream = vec![0x20, 0x02, 0x00, 0x00];
+        let bad_at = stream.len();
+        // A PUBLISH whose topic length (0x00ff) runs past its 3-byte body.
+        stream.extend([0x30, 0x03, 0x00, 0xff, b'x']);
+
+        let (packets, consumed) = parse_incoming(&stream).unwrap();
+        assert_eq!(packets, vec![Incoming::ConnAck(ConnectOutcome::Accepted)]);
+        assert_eq!(consumed, bad_at);
+        assert!(parse_incoming(&stream[consumed..]).is_err());
+
+        // The same for a remaining length that has lost its framing.
+        let mut stream = vec![0x20, 0x02, 0x00, 0x00];
+        stream.extend([0x30, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        let (packets, consumed) = parse_incoming(&stream).unwrap();
+        assert_eq!(packets.len(), 1);
+        assert!(parse_incoming(&stream[consumed..]).is_err());
     }
 
     #[test]

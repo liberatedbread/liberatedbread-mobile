@@ -6,31 +6,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:liberated_bread_mobile/services/irobot_cloud_service.dart';
-import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
-import 'package:liberated_bread_mobile/services/settings_store.dart';
 
-/// A store that fails the test if anything is written to it.
-///
-/// This is the file's most important assertion, made structural: the account
-/// route exists only to read a BLID and password out of iRobot's API, and the
-/// account password must never reach durable storage. A `verifyNever` at the
-/// end of one test would prove it for that test; a store that refuses to be
-/// written to proves it for every path through the service.
-class _NoWritesAllowed implements SettingsStore {
-  @override
-  Future<String?> read(String key) async => null;
-
-  @override
-  Future<Map<String, String>> readAll() async => const {};
-
-  @override
-  Future<void> write(String key, String value) async =>
-      fail('the account route wrote "$key" — nothing here may be persisted');
-
-  @override
-  Future<void> delete(String key) async =>
-      fail('the account route deleted "$key"');
-}
+/// The endpoint directory in the shape the live service returns it (checked
+/// against the US reply on 2026-12-03, values replaced): the iRobot API base is
+/// per deployment, under `deployments[current_deployment]`, with no top-level
+/// `httpBase`, and Gigya's data centre is a bare domain. An earlier fixture
+/// was shaped to match the code instead, which is how a sign-in that failed
+/// against every real account passed here.
+Map<String, Object?> _liveShapedDirectory({
+  String gigya = 'us1.gigya.com',
+  String api = 'https://unauth3.prod.iot.irobotapi.com',
+}) => {
+  'deployments': {
+    'v007': {'httpBase': 'https://unauth2.prod.iot.irobotapi.com'},
+    'v011': {'httpBase': api},
+  },
+  'current_deployment': 'v011',
+  'gigya': {'api_key': 'REGION-API-KEY', 'datacenter_domain': gigya},
+};
 
 const _account = 'someone@example.com';
 const _accountPassword = 'hunter2-the-account-one';
@@ -50,16 +43,7 @@ MockClient _irobot({
 
     if (path.endsWith('/v1/discover/endpoints')) {
       return http.Response(
-        jsonEncode(
-          discoveryOverride ??
-              {
-                'gigya': {
-                  'api_key': 'REGION-API-KEY',
-                  'datacenter_domain': 'accounts.us1.gigya.com',
-                },
-                'httpBase': 'https://unauth2.prod.iot.irobotapi.com',
-              },
-        ),
+        jsonEncode(discoveryOverride ?? _liveShapedDirectory()),
         200,
       );
     }
@@ -164,12 +148,9 @@ void main() {
       // passes, so a directory reply naming a plaintext Gigya host got the
       // account password in the clear.
       Map<String, Object?> directory({
-        String gigya = 'accounts.us1.gigya.com',
-        String api = 'https://unauth2.prod.iot.irobotapi.com',
-      }) => {
-        'gigya': {'api_key': 'REGION-API-KEY', 'datacenter_domain': gigya},
-        'httpBase': api,
-      };
+        String gigya = 'us1.gigya.com',
+        String api = 'https://unauth3.prod.iot.irobotapi.com',
+      }) => _liveShapedDirectory(gigya: gigya, api: api);
 
       test('an http:// Gigya base is refused before anything is sent', () async {
         final seen = <http.Request>[];
@@ -256,27 +237,41 @@ void main() {
         expect(
           seen[1].url.host,
           'accounts.us1.gigya.com',
-          reason: 'promoted, not rewritten',
+          reason: 'the bare data-centre domain, as the sign-in host',
         );
       });
     });
 
+    test(
+      'the robot list comes from the current deployment\'s API base',
+      () async {
+        final seen = <http.Request>[];
+        final service = IRobotCloudService(client: _irobot(seen: seen));
+
+        await service.fetchCredentials(
+          email: _account,
+          password: _accountPassword,
+        );
+
+        expect(
+          seen.last.url.host,
+          'unauth3.prod.iot.irobotapi.com',
+          reason: 'deployments[current_deployment], not another deployment',
+        );
+      },
+    );
+
     /// The account password goes to Gigya and nowhere else — not to iRobot's
-    /// own API, and above all not to storage.
-    test('never persists the account password, and sends it once', () async {
+    /// own API. The service has no store to persist it in; the adoption
+    /// screen's own tests cover what it keeps.
+    test('sends the account password once, to the sign-in only', () async {
       final seen = <http.Request>[];
       final service = IRobotCloudService(client: _irobot(seen: seen));
 
-      // A store that fails on any write. Wired up the way production wires it,
-      // so this covers the service AND the store it would be handed to.
-      final store = RoombaCredentialStore(_NoWritesAllowed());
-
-      final robots = await service.fetchCredentials(
+      await service.fetchCredentials(
         email: _account,
         password: _accountPassword,
       );
-      // Reading is fine; writing is what must not happen inside the route.
-      expect(await store.credentials(robots.single.blid), isNull);
 
       final carrying = seen
           .where((request) => request.body.contains(_accountPassword))

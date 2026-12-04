@@ -476,7 +476,41 @@ class MqttSession {
   /// Throws [MqttRefusedException] on a CONNACK refusal, which is a different
   /// thing from an unreachable device and must read that way: the fix (redo
   /// the pairing) is different from the fix for a network problem.
+  ///
+  /// A second call while one is still in flight joins it rather than opening
+  /// a second socket. Two sockets for one session is two clients for a
+  /// device that may serve only one (a Roomba evicts the first), and the
+  /// evicted socket's hang-up then closed whichever socket the session held
+  /// by then: the live one.
   Future<void> connect(
+    String host,
+    int port, {
+    required String clientId,
+    String? username,
+    String? password,
+  }) {
+    final inFlight = _connecting;
+    if (inFlight != null) return inFlight;
+    final attempt = _openSession(
+      host,
+      port,
+      clientId: clientId,
+      username: username,
+      password: password,
+    );
+    _connecting = attempt;
+    void settle() {
+      if (identical(_connecting, attempt)) _connecting = null;
+    }
+
+    attempt.then((_) => settle(), onError: (Object _) => settle());
+    return attempt;
+  }
+
+  /// The connect() currently in flight, if any.
+  Future<void>? _connecting;
+
+  Future<void> _openSession(
     String host,
     int port, {
     required String clientId,
@@ -638,8 +672,16 @@ class MqttSession {
   /// a permanently-failed future, and every later chunk chained onto it would
   /// be dropped without ever running — a device that goes silent rather than
   /// one that reports a problem.
+  ///
+  /// The generation is taken HERE, when the chunk arrives, not when its
+  /// decode starts. Chunks still queued behind a slow decode when the
+  /// session closes would otherwise read the new generation, pass every
+  /// check, and append the dead session's bytes to the buffer close() just
+  /// cleared — so a half-read state push from the old connection sat in
+  /// front of the next one's CONNACK, and that connect timed out.
   void _enqueue(Uint8List chunk) {
-    _pump = _pump.then((_) => _onBytes(chunk)).catchError(_fail);
+    final generation = _generation;
+    _pump = _pump.then((_) => _onBytes(chunk, generation)).catchError(_fail);
   }
 
   /// Ceiling on unparsed bytes. The packet length prefix is device-declared
@@ -649,8 +691,8 @@ class MqttSession {
   /// has lost framing as surely as one that fails to parse.
   static const int _maxBufferedBytes = 1 << 20;
 
-  Future<void> _onBytes(Uint8List chunk) async {
-    final generation = _generation;
+  Future<void> _onBytes(Uint8List chunk, int generation) async {
+    if (generation != _generation) return;
     if (_buffer.length + chunk.length > _maxBufferedBytes) {
       _fail(
         const MqttConnectionException(
@@ -695,6 +737,20 @@ class MqttSession {
         case 'publish':
           if (!_messages.isClosed) {
             _messages.add(MqttMessage(packet.topic, packet.payload));
+          }
+        case 'suback_refused':
+          // The broker said no to a filter, so nothing will ever arrive on
+          // it. Reported on the message stream rather than failing the
+          // session: publishing still works, and a screen waiting for state
+          // needs to say why none is coming instead of spinning.
+          Log.hub.warning('$_label: broker refused a subscription');
+          if (!_messages.isClosed) {
+            _messages.addError(
+              const MqttConnectionException(
+                'The device refused the subscription, so it will send no '
+                'readings.',
+              ),
+            );
           }
         default:
           break;

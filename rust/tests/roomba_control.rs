@@ -17,7 +17,8 @@
 //!
 //! The fixture is a verbatim copy of the upstream spec, like every other file
 //! under `tests/specs/`, and is ahead of `vendor/protocol-specs` until the next
-//! subtree pull.
+//! subtree pull. Once that pull lands the two must be byte-identical again;
+//! an earlier copy drifted behind upstream while this header said it led.
 
 use liberated_bread_core::api::device_api::{
     mqtt_disconnect_packet, mqtt_parse_incoming, mqtt_publish_packet, mqtt_subscribe_packet,
@@ -107,14 +108,14 @@ fn the_buttons_bind_one_press_role_each() {
 fn the_readings_name_their_topic_and_their_path() {
     let entities = entities();
     let expected = [
-        ("Battery", "delta", "state.reported.batPct", Some("%")),
+        ("Battery", "#", "state.reported.batPct", Some("%")),
         (
             "Mission Phase",
-            "delta",
+            "#",
             "state.reported.cleanMissionStatus.phase",
             None,
         ),
-        ("Bin Full", "delta", "state.reported.bin.full", None),
+        ("Bin Full", "#", "state.reported.bin.full", None),
     ];
     for (name, topic, path, unit) in expected {
         let entity = entities
@@ -238,8 +239,8 @@ fn the_specs_own_discovery_example_parses_to_its_blid() {
         .expect("parses")
         .expect("the example is a robot");
 
-    assert_eq!(found.blid, "3193C60472324700");
-    assert_eq!(found.robotname, "Dorita");
+    assert_eq!(found.blid, "3192000000000000");
+    assert_eq!(found.robotname, "Robot");
     assert_eq!(found.proto, "mqtt");
 }
 
@@ -267,33 +268,51 @@ fn the_password_probe_matches_the_specs_published_bytes() {
     assert_eq!(hex, published);
 }
 
-/// The spec records three published clients slicing the same reply at three
-/// different offsets and states one rule that satisfies all of them. The rule
-/// is a `hypothesis`, so this reads the offsets out of the spec rather than
-/// restating them: if the spec learns a fourth, this test starts covering it.
+/// The spec states the reply's shape (header, the probe's magic echoed back,
+/// a status byte, then the password) and the offset that follows from it.
+/// Built from the spec's own fields, so a change to either reaches this test.
 #[test]
-fn the_extraction_rule_holds_at_every_offset_the_spec_records() {
+fn the_extraction_rule_follows_the_specs_framing() {
     let spec: serde_yaml::Value = serde_yaml::from_str(ROOMBA).expect("the fixture parses");
-    let observed = spec["protocol_details"]["irobot_lan_protocol"]["password_disclosure"]
-        ["response"]["observed_offsets"]
-        .as_sequence()
-        .expect("the spec records the offsets it is reconciling");
-    assert!(!observed.is_empty());
+    let response =
+        &spec["protocol_details"]["irobot_lan_protocol"]["password_disclosure"]["response"];
+    let magic_hex = response["echoed_magic_hex"].as_str().expect("the echo");
+    let magic: Vec<u8> = (0..magic_hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&magic_hex[i..i + 2], 16).expect("hex"))
+        .collect();
+    let offset = response["password_offset"].as_u64().expect("an offset") as usize;
 
     let password = ":1:1486937829:gktkDoYpWaDxCfGh";
-    for entry in observed {
-        let offset = entry["offset"].as_u64().expect("an offset") as usize;
-        let gap = offset - 2;
-        let mut reply = vec![0xf0, (password.len() + gap) as u8];
-        reply.extend((1..=gap).map(|i| (i % 0x20) as u8));
-        reply.extend_from_slice(password.as_bytes());
+    let mut payload = magic.clone();
+    payload.push(0x00); // status
+    payload.extend_from_slice(password.as_bytes());
+    let mut reply = vec![0xf0, payload.len() as u8];
+    reply.extend(payload);
+    assert_eq!(&reply[offset..], password.as_bytes());
 
-        assert_eq!(
-            roomba_parse_password_reply(reply).expect("extracts"),
-            password,
-            "the rule failed on a reply framed at offset {offset}"
-        );
-    }
+    assert_eq!(
+        roomba_parse_password_reply(reply.clone()).expect("extracts"),
+        password
+    );
+    // Two of the echoed bytes are printable (`;)`): the old "skip the
+    // non-printable run" rule returned them glued to the password.
+    assert!(magic.iter().any(u8::is_ascii_graphic));
+
+    // dorita980's offsets are this same byte after a UTF-8 round trip.
+    let observed: Vec<u64> = response["observed_offsets"]
+        .as_sequence()
+        .expect("the spec records the offsets")
+        .iter()
+        .map(|entry| entry["offset"].as_u64().expect("an offset"))
+        .collect();
+    assert!(observed.contains(&13) && observed.contains(&9));
+    let widened = String::from_utf8_lossy(&reply).into_owned().into_bytes();
+    assert_eq!(&widened[13..], password.as_bytes());
+    let payload_only = String::from_utf8_lossy(&reply[2..])
+        .into_owned()
+        .into_bytes();
+    assert_eq!(&payload_only[9..], password.as_bytes());
 }
 
 /// Two failures that look alike on the wire and must not read alike to a user:
@@ -351,7 +370,8 @@ fn a_full_session_encodes_and_parses() {
     let state = r#"{"state":{"reported":{"batPct":94,"bin":{"full":false,"present":true},"cleanMissionStatus":{"phase":"run","cycle":"clean"},"name":"Dorita"}}}"#;
     let mut stream = vec![0x20, 0x02, 0x00, 0x00]; // CONNACK, accepted
     stream.extend([0x90, 0x03, 0x00, 0x01, 0x00]); // SUBACK for packet id 1
-    stream.extend(mqtt_publish_packet("delta".to_string(), state.to_string()).expect("fits"));
+    let shadow = format!("$aws/things/{blid}/shadow/update");
+    stream.extend(mqtt_publish_packet(shadow.clone(), state.to_string()).expect("fits"));
 
     // Delivered a byte at a time — the worst case a TLS stream can produce.
     let mut buffer: Vec<u8> = Vec::new();
@@ -368,7 +388,7 @@ fn a_full_session_encodes_and_parses() {
     assert_eq!(kinds, vec!["connack", "suback", "publish"]);
     assert_eq!(received[0].code, 0, "the broker accepted the credentials");
     assert_eq!(received[1].code, 1, "SUBACK echoes the packet id");
-    assert_eq!(received[2].topic, "delta");
+    assert_eq!(received[2].topic, shadow);
 
     // And the payload decodes into exactly the paths the entities bind to.
     let fields = roomba_state_fields(received[2].payload.clone());

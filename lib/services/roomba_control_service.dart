@@ -4,7 +4,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import 'mqtt_session.dart';
 import 'roomba_credential_store.dart';
@@ -75,6 +78,13 @@ class RoombaConnectionException implements UserFacingException {
 
   @override
   String toString() => message;
+}
+
+/// The phone's Local Network permission is off (iOS), so nothing on the LAN
+/// can be reached — not a robot problem, and not worth retrying.
+class RoombaLocalNetworkDeniedException extends RoombaConnectionException
+    implements LocalNetworkDenial {
+  const RoombaLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }
 
 /// The robot answered, but not with a password.
@@ -200,15 +210,32 @@ Future<RoombaTlsSocket> roombaTlsConnect(
       legacyTlsSuspected: true,
     );
   } on SocketException catch (e) {
-    throw RoombaConnectionException(
-      'Could not reach $host:$port — ${e.message}. A 2025-model Roomba (105, '
-      '205, Combo 405) refuses this port outright: those have no local broker.',
-    );
+    throw roombaSocketFailure(e, host, port);
   } on TimeoutException {
     throw RoombaConnectionException(
       '$host:$port did not answer within ${timeout.inSeconds}s.',
     );
   }
+}
+
+/// What a socket failure reaching a robot means, in the words the user reads.
+///
+/// Local Network first: on iOS a denied permission fails the connect exactly
+/// like an unreachable host, and the 2025-model advice below would blame the
+/// robot for a switch in the phone's Settings.
+@visibleForTesting
+RoombaConnectionException roombaSocketFailure(
+  SocketException e,
+  String host,
+  int port,
+) {
+  if (localNetworkDeniedText(e, host: host) != null) {
+    return const RoombaLocalNetworkDeniedException();
+  }
+  return RoombaConnectionException(
+    'Could not reach $host:$port — ${e.message}. A 2025-model Roomba (105, '
+    '205, Combo 405) refuses this port outright: those have no local broker.',
+  );
 }
 
 /// The account-free credential route: hold HOME, then ask the robot.
@@ -290,7 +317,11 @@ class RoombaPasswordService {
         // wastes the user's disclosure window. So will a refused pin — and
         // every retry would be another attempt to hand the password to
         // whatever is answering.
-        if (e.legacyTlsSuspected || e.certificateChanged) rethrow;
+        if (e.legacyTlsSuspected ||
+            e.certificateChanged ||
+            e is LocalNetworkDenial) {
+          rethrow;
+        }
         lastError = e;
       } on RoombaPasswordException catch (e) {
         if (!e.retryable) rethrow;
@@ -460,29 +491,13 @@ class RoombaMqttClient {
     // minute and giving up. Everything the session raises reaches the caller
     // as the Roomba-shaped exception this service has always thrown, so the
     // UI above is unchanged.
-    try {
-      await _session.connect(
-        host,
-        port,
-        // The BLID is both the client id and the username; the robot refuses
-        // a client id of anything else.
-        clientId: credentials.blid,
-        username: credentials.blid,
-        password: credentials.password,
-      );
-    } on MqttRefusedException catch (e) {
-      throw RoombaAuthException(e.code);
-    } on MqttConnectionException catch (e) {
-      throw RoombaConnectionException(
-        e.ackTimedOut
-            ? 'The robot accepted the connection but never acknowledged the '
-                  'login. Close the iRobot app — the robot serves one local '
-                  'client at a time.'
-            : e.message,
-        legacyTlsSuspected: e.handshakeFailed,
-      );
-    }
-
+    // Listening starts BEFORE connect. The robot pushes its state as soon as
+    // it accepts the login, with no subscription needed (dorita980 never
+    // subscribes at all), and a push that arrives in the same read as the
+    // CONNACK is handed to the broadcast stream before connect() returns. A
+    // listener installed after it missed that push, and a reading that
+    // rarely changes, like the battery level, stayed blank until it did.
+    //
     // Let go of the previous subscription first. [connect] returns early only
     // when the session is still connected, and the way a robot session ends is
     // usually NOT close(): the robot serves one local client and hangs up when
@@ -528,6 +543,31 @@ class RoombaMqttClient {
         );
       },
     );
+
+    try {
+      await _session.connect(
+        host,
+        port,
+        // The BLID is both the client id and the username; the robot refuses
+        // a client id of anything else.
+        clientId: credentials.blid,
+        username: credentials.blid,
+        password: credentials.password,
+      );
+    } on MqttRefusedException catch (e) {
+      throw RoombaAuthException(e.code);
+    } on MqttLocalNetworkDeniedException {
+      throw const RoombaLocalNetworkDeniedException();
+    } on MqttConnectionException catch (e) {
+      throw RoombaConnectionException(
+        e.ackTimedOut
+            ? 'The robot accepted the connection but never acknowledged the '
+                  'login. Close the iRobot app — the robot serves one local '
+                  'client at a time.'
+            : e.message,
+        legacyTlsSuspected: e.handshakeFailed,
+      );
+    }
 
     Log.hub.debug('roomba ${credentials.blid}: login acknowledged');
     await _session.subscribe('#');

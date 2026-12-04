@@ -3573,7 +3573,7 @@ class MatchResult {
 
 /// One packet read off the MQTT stream.
 class MqttIncomingDto {
-  /// `connack` | `suback` | `publish` | `pingresp` | `other`.
+  /// `connack` | `suback` | `suback_refused` | `publish` | `pingresp` | `other`.
   final String kind;
 
   /// PUBLISH only.
