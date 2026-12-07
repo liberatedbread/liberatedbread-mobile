@@ -529,7 +529,7 @@ void main() {
     await expectLater(
       failure,
       throwsA(
-        isA<MqttConnectionException>().having(
+        isA<MqttSubscriptionRefusedException>().having(
           (e) => e.message,
           'message',
           contains('refused the subscription'),

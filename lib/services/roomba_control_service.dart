@@ -536,6 +536,12 @@ class RoombaMqttClient {
       },
       onError: (Object error) {
         if (_state.isClosed) return;
+        // The robot pushes state without a subscription (see above), so a
+        // refused '#' costs nothing a screen should report.
+        if (error is MqttSubscriptionRefusedException) {
+          Log.hub.info('roomba: subscription refused; state still pushed');
+          return;
+        }
         _state.addError(
           error is MqttConnectionException
               ? RoombaConnectionException(error.message)

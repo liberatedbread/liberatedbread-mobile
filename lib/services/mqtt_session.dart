@@ -81,6 +81,19 @@ class MqttConnectionException implements UserFacingException {
   String toString() => message;
 }
 
+/// The broker refused a SUBSCRIBE filter (SUBACK return code 0x80).
+///
+/// Its own type so a device that does not depend on subscriptions can tell
+/// it apart from a lost connection: a Roomba pushes its state to any logged-in
+/// client whether it subscribed or not, so on that robot a refusal is a log
+/// line, not a reason to tell the user no readings will come.
+class MqttSubscriptionRefusedException extends MqttConnectionException {
+  const MqttSubscriptionRefusedException()
+    : super(
+        'The device refused the subscription, so it will send no readings.',
+      );
+}
+
 /// The socket never opened because iOS's Local Network gate is closed.
 class MqttLocalNetworkDeniedException extends MqttConnectionException
     implements LocalNetworkDenial {
@@ -745,12 +758,7 @@ class MqttSession {
           // needs to say why none is coming instead of spinning.
           Log.hub.warning('$_label: broker refused a subscription');
           if (!_messages.isClosed) {
-            _messages.addError(
-              const MqttConnectionException(
-                'The device refused the subscription, so it will send no '
-                'readings.',
-              ),
-            );
+            _messages.addError(const MqttSubscriptionRefusedException());
           }
         default:
           break;
