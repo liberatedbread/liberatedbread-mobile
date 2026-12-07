@@ -192,6 +192,29 @@ void main() {
     },
   );
 
+  test(
+    'a key already held for the new identifier is not overwritten',
+    () async {
+      await rabbitAir.saveUserKey(
+        'ble-$_old',
+        '00112233445566778899aabbccddeeff',
+      );
+      await rabbitAir.saveUserKey(
+        'ble-$_new',
+        'ffeeddccbbaa99887766554433221100',
+      );
+
+      final result = await relink();
+
+      expect(result.secretMoved, isFalse);
+      expect(
+        await rabbitAir.userKey('ble-$_new'),
+        'ffeeddccbbaa99887766554433221100',
+      );
+      expect(await rabbitAir.userKey('ble-$_old'), isNull);
+    },
+  );
+
   test('a restored phone has no key to carry, and says so', () async {
     final result = await relink();
     expect(result.secretMoved, isFalse);

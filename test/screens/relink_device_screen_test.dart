@@ -143,6 +143,15 @@ void main() {
       );
     });
 
+    test('a device saved under its own row is never a candidate', () {
+      final out = relinkCandidates(
+        saved: _saved,
+        scanned: [_heard('TWIN', 'Desk lamp'), _heard('A', 'Desk lamp')],
+        savedIds: {_old, 'TWIN'},
+      );
+      expect(out.map((d) => d.id), ['A']);
+    });
+
     test('strongest signal first', () {
       final out = relinkCandidates(
         saved: _saved,
@@ -185,6 +194,45 @@ void main() {
       findsOneWidget,
     );
     expect(fake.stopScanCount, greaterThan(0));
+  });
+
+  testWidgets('a saved twin of the same name is not merged into', (
+    tester,
+  ) async {
+    // Two lamps of one model, both saved; one row's identifier is from
+    // another phone. The other lamp is the only "Desk lamp" on air, and it
+    // has a row of its own: linking to it would delete the lost row into it.
+    final fake = FakeBleService(devicesToEmit: [_heard('TWIN', 'Desk lamp')]);
+    final container = await _open(tester, fake);
+    await container
+        .read(savedDevicesProvider.notifier)
+        .save(
+          SavedDevice(
+            id: 'TWIN',
+            name: 'Desk lamp',
+            lastSeen: DateTime(2026, 11, 1),
+          ),
+        );
+    final group = await container
+        .read(deviceGroupsProvider.notifier)
+        .create(name: 'Office', deviceIds: [_old]);
+
+    await tester.pump(relinkScanWindow);
+    await tester.pumpAndSettle();
+
+    expect(_closed, isFalse);
+    expect(find.byKey(const ValueKey('relink-none')), findsOneWidget);
+    expect(
+      container.read(savedDevicesProvider).map((d) => d.id),
+      containsAll([_old, 'TWIN']),
+    );
+    expect(
+      container
+          .read(deviceGroupsProvider)
+          .firstWhere((g) => g.id == group.id)
+          .deviceIds,
+      [_old],
+    );
   });
 
   testWidgets('two devices of one name are never chosen between silently', (

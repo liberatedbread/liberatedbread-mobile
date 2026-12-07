@@ -37,16 +37,22 @@ const relinkScanWindow = Duration(seconds: 8);
 /// as something ELSE. A saved row with no name cannot be matched by name, so
 /// it needs the spec to agree outright.
 ///
+/// A device already saved under its own row ([savedIds]) is never a
+/// candidate: it is that row's device, heard here, and linking to it would
+/// fold [saved] into it, deleting one row and moving its groups. Two bulbs
+/// of one model share a name; only the unsaved one can be the lost one.
+///
 /// Strongest signal first: with several, the one in the user's hand leads.
 List<IoTDevice> relinkCandidates({
   required SavedDevice saved,
   required Iterable<IoTDevice> scanned,
   Map<String, String> specKeys = const {},
+  Set<String> savedIds = const {},
 }) {
   final wanted = saved.name.trim();
   final out = <IoTDevice>[];
   for (final device in scanned) {
-    if (device.id == saved.id) continue;
+    if (device.id == saved.id || savedIds.contains(device.id)) continue;
     final key = specKeys[device.id];
     final specAgrees = saved.specKey != null && key == saved.specKey;
     final specDisagrees =
@@ -159,8 +165,17 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
     }
   }
 
+  /// Every identifier already saved as a row of its own.
+  Set<String> get _savedIds => {
+    for (final device in ref.read(savedDevicesProvider)) device.id,
+  };
+
   void _refreshCandidates() {
-    _candidates = relinkCandidates(saved: widget.saved, scanned: _heard.values);
+    _candidates = relinkCandidates(
+      saved: widget.saved,
+      scanned: _heard.values,
+      savedIds: _savedIds,
+    );
   }
 
   /// The matched spec for each of [devices], where the catalogue names one
@@ -200,13 +215,18 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
     // list), then the spec check on what is left.
     final named = widget.saved.name.trim().isEmpty
         ? _heard.values.toList()
-        : relinkCandidates(saved: widget.saved, scanned: _heard.values);
+        : relinkCandidates(
+            saved: widget.saved,
+            scanned: _heard.values,
+            savedIds: _savedIds,
+          );
     final keys = await _specKeys(named);
     if (!mounted) return;
     final candidates = relinkCandidates(
       saved: widget.saved,
       scanned: _heard.values,
       specKeys: keys,
+      savedIds: _savedIds,
     );
     setState(() {
       _scanning = false;
