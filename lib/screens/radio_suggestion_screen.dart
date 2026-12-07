@@ -13,6 +13,7 @@ import '../core/maidenhead.dart';
 import '../models/channel_plan.dart';
 import '../models/radio_profile.dart';
 import '../models/suggested_channel.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/channel_plan_provider.dart';
 import '../providers/location_provider.dart';
 import '../providers/radio_bundled_data_provider.dart';
@@ -20,6 +21,8 @@ import '../providers/radio_profile_provider.dart';
 import '../providers/radio_source_settings_provider.dart';
 import '../providers/radio_suggestion_provider.dart';
 import '../services/channel_suggestion_service.dart';
+import '../services/location_service.dart'
+    show LocationPermissionPermanentlyDeniedException;
 import '../services/repeater_source.dart';
 import '../services/us_state_resolver.dart';
 import '../widgets/suggested_channel_card.dart';
@@ -49,6 +52,9 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
   /// whole path twice: two "Near X" plans, each holding the channels.
   bool _adding = false;
   String? _locationError;
+
+  /// The location error is one only the system Settings can clear.
+  bool _locationNeedsSettings = false;
 
   /// Set once the user asks to search, so the screen does not fetch anything
   /// merely because it was opened.
@@ -135,6 +141,15 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            // The system will not ask again — on iOS after a single "Don't
+            // Allow" — so tapping "Use my location" once more can only
+            // repeat the error. Settings is the one place it can change.
+            if (_locationNeedsSettings)
+              FilledButton.icon(
+                onPressed: () => ref.read(appSettingsOpenerProvider)(),
+                icon: const Icon(Icons.settings),
+                label: const Text('Open Settings'),
+              ),
             FilledButton.tonalIcon(
               onPressed: _locating ? null : _useGps,
               icon: _locating
@@ -162,6 +177,7 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
     setState(() {
       _locating = true;
       _locationError = null;
+      _locationNeedsSettings = false;
     });
     try {
       final point = await service.currentPosition();
@@ -174,6 +190,8 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
           fallback: 'Could not get your position. Enter it by hand instead.',
           context: 'radio suggestion location',
         );
+        _locationNeedsSettings =
+            error is LocationPermissionPermanentlyDeniedException;
       });
     } finally {
       if (mounted) setState(() => _locating = false);
@@ -197,6 +215,7 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
     setState(() {
       _location = saved;
       _locationError = null;
+      _locationNeedsSettings = false;
       // A new position invalidates the results that were on screen.
       _request = null;
       _selected.clear();

@@ -20,6 +20,9 @@ import '../core/value_format.dart';
 /// and still be invisible, with no failure anywhere. `toggle` and `set_effect`
 /// both spent a release in exactly that state: a television whose only power
 /// channel is a toggle drew a card with a title, a state line, and no control.
+/// (The BLE light card has since learned to draw `set_effect` as a picker
+/// where the spec bounds its value, and claims it then; an effect command it
+/// cannot draw still lands here.)
 ///
 /// This closes the loop from the other end. A card draws what it knows how to
 /// draw and hands the rest here; every resolved action reaches the screen one

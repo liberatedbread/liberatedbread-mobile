@@ -77,6 +77,19 @@ Future<void> _scrollAndTap(WidgetTester tester, Finder finder) async {
   await tester.tap(finder);
 }
 
+/// Answer the "this clears the other saved designs" question an animation
+/// asks before it is played or pinned.
+Future<void> _confirmWipe(WidgetTester tester, String action) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  expect(
+    find.textContaining('clears the device\'s other saved designs'),
+    findsOneWidget,
+  );
+  await tester.tap(find.widgetWithText(FilledButton, action));
+  await tester.pump();
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -272,6 +285,118 @@ void main() {
     test('non-numeric input returns null (keep the previous size)', () {
       expect(parseCanvasSize('abc', max: 255), isNull);
       expect(parseCanvasSize('', max: 255), isNull);
+    });
+  });
+
+  // iOS test pass, 2026-11-30.
+  group('the drawing grid', () {
+    Future<void> pumpEditor(WidgetTester tester) => tester.pumpWidget(
+      _wrap(
+        const LedImageWidget(
+          deviceId: 'AA:BB',
+          imageUpload: _encodableSpec,
+          specYaml: 'yaml',
+        ),
+        ble: FakeBleService(),
+        codec: FakeSpecCodec(),
+      ),
+    );
+
+    testWidgets('says what it is and how full it is to a screen reader', (
+      tester,
+    ) async {
+      // A canvas of gesture callbacks was no node at all: the editor read as
+      // buttons around a hole.
+      final handle = tester.ensureSemantics();
+      await pumpEditor(tester);
+      expect(
+        find.bySemanticsLabel('Drawing grid, 4 by 4 pixels, empty'),
+        findsOneWidget,
+      );
+
+      final grid = find.byKey(const Key('led-image-grid'));
+      await tester.tapAt(tester.getTopLeft(grid) + const Offset(4, 4));
+      await tester.pump();
+      expect(
+        find.bySemanticsLabel('Drawing grid, 4 by 4 pixels, 1 lit'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('in Draw mode a vertical stroke paints, not scrolls', (
+      tester,
+    ) async {
+      // Fails on the single pan recogniser: it claims a touch at twice the
+      // distance the list's drag does, so the list took every vertical
+      // stroke and a column could only be drawn a tap at a time.
+      final handle = tester.ensureSemantics();
+      await pumpEditor(tester);
+      final grid = find.byKey(const Key('led-image-grid'));
+      final cell = tester.getSize(grid).width / 4;
+
+      final gesture = await tester.startGesture(
+        tester.getTopLeft(grid) + Offset(cell / 2, cell / 2),
+      );
+      await gesture.moveBy(Offset(0, cell));
+      await gesture.moveBy(Offset(0, cell));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.bySemanticsLabel(RegExp(r'Drawing grid, 4 by 4 pixels, \d lit')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Drawing grid, 4 by 4 pixels, 1 lit'),
+        findsNothing,
+        reason: 'a stroke down two cells lights more than the one it ended on',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('in Scroll mode a touch that turns into a scroll paints '
+        'nothing', (tester) async {
+      // The grid sits inside the device screen's scrolling list. Painting on
+      // the touch going DOWN lit the pixel a scroll happened to start on.
+      final handle = tester.ensureSemantics();
+      await pumpEditor(tester);
+      await tester.ensureVisible(find.text('Scroll'));
+      await tester.tap(find.text('Scroll'));
+      await tester.pump();
+      final grid = find.byKey(const Key('led-image-grid'));
+      await tester.ensureVisible(grid);
+      await tester.pump();
+
+      final gesture = await tester.startGesture(
+        tester.getTopLeft(grid) + const Offset(4, 4),
+      );
+      // Held long enough for a tap-down to have been reported, then moved
+      // vertically: the scroll view takes the gesture.
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.moveBy(const Offset(0, -40));
+      await gesture.moveBy(const Offset(0, -40));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.bySemanticsLabel('Drawing grid, 4 by 4 pixels, empty'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the frame-interval slider reads as a time, not a percentage', (
+      tester,
+    ) async {
+      await pumpEditor(tester);
+      await _scrollAndTap(tester, find.text('Animation'));
+      await tester.pump();
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect(
+        slider.semanticFormatterCallback!(120),
+        'Frame every 120 milliseconds',
+      );
     });
   });
 
@@ -1346,6 +1471,9 @@ void main() {
       codec.encodeAutorunModeCalls.clear();
       await _scrollAndTap(tester, find.byKey(Key('saved-default-$cid')));
       await tester.pumpAndSettle();
+      // A single picture touches nothing else on the device, so it is
+      // not asked about.
+      expect(find.byType(AlertDialog), findsNothing);
 
       // A single design is held on disconnect: replay it, then FIXED autorun.
       expect(codec.encodeStoredPlayCalls.map((c) => c.cid), contains(cid));
@@ -1391,6 +1519,7 @@ void main() {
         codec.encodeSetPlaylistCalls.clear();
         codec.encodeAutorunModeCalls.clear();
         await _scrollAndTap(tester, find.byKey(Key('saved-default-$baseCid')));
+        await _confirmWipe(tester, 'Keep showing');
         await tester.pumpAndSettle();
 
         // A loop keeps cycling on disconnect: re-set the bookmark, then REPEAT.

@@ -181,6 +181,17 @@ pub struct DeviceSpecDto {
     /// `normalize_service_type` stems. See [`SpecIdentityDto`].
     pub platform_fallback_types: Vec<String>,
     pub services: Vec<ServiceDto>,
+    /// The spec's `local_access.status`, as written: `native` (the device can
+    /// be driven locally as shipped), `bridge_hardware` /
+    /// `replacement_hardware` (only with extra or swapped hardware), or
+    /// `none_known` — no local path exists and this app cannot control it,
+    /// which a UI should say BEFORE someone adopts or buys one. `None` when
+    /// the spec makes no statement (most BLE specs: being here is the
+    /// statement). Carried raw so a status added upstream still crosses.
+    pub local_access_status: Option<String>,
+    /// The spec's own sentence or two on what that status means for this
+    /// device — what works, what does not, what it would take.
+    pub local_access_summary: Option<String>,
     /// Named consumer-side protocol handler (`daniao_ddp`, `rabbit_air`,
     /// `roomba_mqtt`, …), when the spec declares one. Surfaced so Dart can
     /// select a spec by the handler it implements instead of matching
@@ -512,6 +523,20 @@ pub struct EntityDto {
     pub setpoint_min: Option<f64>,
     pub setpoint_max: Option<f64>,
     pub setpoint_step: Option<f64>,
+    /// The request this reading has to be ASKED for, on a request/response
+    /// device: the spec's `commands: {poll: ...}` or a BLE `state_command`.
+    /// Write it (role `poll`, a fixed command, no parameters) once the
+    /// subscription to [`Self::state_characteristic`] is up, and the reply
+    /// arrives there as a notification. `None` for the ordinary case — a
+    /// characteristic that can simply be read or that streams unprompted —
+    /// and for any request this crate will not send unattended; see
+    /// [`bindings::resolve_state_poll`]. Never listed in [`Self::actions`]:
+    /// it is not a control and no card may draw it as one.
+    ///
+    /// A UI should send it sparingly (on open, and when the user asks):
+    /// Blue Connect's poll powers a pool probe for an 8-second measurement
+    /// off a battery nobody can change.
+    pub poll: Option<EntityActionDto>,
 }
 
 /// One resolved control action: which command a role sends and what the UI
@@ -902,6 +927,17 @@ pub struct NetworkDeviceDto {
     /// `id` record — MAC-shaped, randomly generated, and worth a confident lie
     /// about who made the device.
     pub mac: Option<String>,
+    /// The UPnP device UUID out of an SSDP reply's `USN` header
+    /// (`uuid:2f402f80-da50-11e1-9b23-001788102201`), when one was heard.
+    ///
+    /// Kept apart from [`mac`](Self::mac) because it is not one: most UPnP
+    /// stacks write the hardware address into the UUID's last twelve digits,
+    /// but nothing obliges them to, so a registry lookup on it could name a
+    /// company from random bits. What it is good for is the narrower
+    /// question the matcher asks — "does this end in an OUI THIS SPEC
+    /// declared" — where a coincidence is one in sixteen million, and where
+    /// on iOS it is the only hardware address a host ever shows the app.
+    pub ssdp_udn: Option<String>,
 }
 
 /// The identifying fields of a spec, without the services, characteristics and
@@ -1308,9 +1344,9 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .map(|prefixes| prefixes.iter().map(MacPrefixDto::from).collect())
                 .unwrap_or_default(),
             mdns_service_types,
-            ssdp_search_targets: ident
-                .and_then(|i| i.ssdp_search_targets.clone())
-                .unwrap_or_default(),
+            // Both places the schema puts one; see
+            // [`Device::ssdp_search_targets`].
+            ssdp_search_targets: spec.device.ssdp_search_targets(),
             lan_protocols: answered_protocol_tokens(spec),
             default_port: ident.and_then(|i| i.default_port),
             name_matchers: spec
@@ -1365,11 +1401,26 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .flat_map(governed)
                 .collect(),
             services: spec.services.iter().map(ServiceDto::from).collect(),
+            local_access_status: local_access_text(spec, "status"),
+            local_access_summary: local_access_text(spec, "summary"),
             protocol_handler: spec.protocol_handler.clone(),
             entities,
             hidden_entity_names,
         }
     }
+}
+
+/// One string out of the spec's top-level `local_access:` block, trimmed
+/// (the summaries are folded YAML scalars and end in a newline). `None` for
+/// a missing block, a missing key, or text that is empty.
+fn local_access_text(spec: &DeviceSpec, key: &str) -> Option<String> {
+    spec.extensions
+        .get("local_access")?
+        .get(key)?
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
 }
 
 /// Build the DTO for one entity, or `None` when neither its state nor any
@@ -1409,19 +1460,30 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         entity.setpoint_step(),
     );
 
-    let actions: Vec<EntityActionDto> = resolved
-        .iter()
-        .map(|action| EntityActionDto {
-            role: action.role.to_string(),
-            service_uuid: action.service.uuid.clone(),
-            characteristic_uuid: action.characteristic.uuid.clone(),
-            command_name: action.command_name.map(str::to_owned),
-            user_params: action.user_params.iter().map(|p| p.to_string()).collect(),
-            min: action.min.map(|v| v as f64),
-            max: action.max.map(|v| v as f64),
-            fixed_params: action.fixed_values.iter().cloned().collect(),
+    let action_dto = |action: &bindings::ResolvedAction<'_>| EntityActionDto {
+        role: action.role.to_string(),
+        service_uuid: action.service.uuid.clone(),
+        characteristic_uuid: action.characteristic.uuid.clone(),
+        command_name: action.command_name.map(str::to_owned),
+        user_params: action.user_params.iter().map(|p| p.to_string()).collect(),
+        min: action.min.map(|v| v as f64),
+        max: action.max.map(|v| v as f64),
+        fixed_params: action.fixed_values.iter().cloned().collect(),
+    };
+    let actions: Vec<EntityActionDto> = resolved.iter().map(action_dto).collect();
+    // Only worth asking when the answer can be decoded: without a `format:`
+    // on the state characteristic the reply is bytes nothing here can read,
+    // and the write would be traffic for its own sake.
+    let poll = state
+        .filter(|(_, characteristic)| {
+            characteristic
+                .format
+                .as_ref()
+                .is_some_and(|f| !f.is_empty())
         })
-        .collect();
+        .and_then(|_| bindings::resolve_state_poll(spec, entity))
+        .as_ref()
+        .map(action_dto);
 
     if state.is_none() && actions.is_empty() {
         return None;
@@ -1487,6 +1549,7 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         setpoint_min: setpoint.0,
         setpoint_max: setpoint.1,
         setpoint_step: setpoint.2,
+        poll,
     })
 }
 
@@ -2861,6 +2924,75 @@ pub fn yeelight_decode_reply(request_json: String, line: String) -> YeelightRepl
     }
 }
 
+/// A rendered request for a device that needs no framing: the bytes to send,
+/// complete, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanRequestDto {
+    /// `plain_udp_json` (one datagram, a JSON reply expected) or
+    /// `plain_tcp_text` (one line down a socket, terminator included).
+    pub transport: String,
+    pub payload: Vec<u8>,
+    /// The port the spec says this protocol listens on.
+    pub port: u16,
+}
+
+impl From<crate::protocol::plain_lan::PlainRequest> for PlainLanRequestDto {
+    fn from(request: crate::protocol::plain_lan::PlainRequest) -> Self {
+        Self {
+            transport: request.kind.transport().to_string(),
+            payload: request.payload,
+            port: request.port,
+        }
+    }
+}
+
+/// Render one handler-less LAN command (see `protocol::plain_lan`): a WiZ
+/// bulb's JSON datagram, a TiVo's text line. Refused for anything whose
+/// framing or encryption the spec leaves unstated.
+pub fn render_network_plain_command(
+    spec_yaml: String,
+    command_name: String,
+    values: HashMap<String, String>,
+) -> anyhow::Result<PlainLanRequestDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    Ok(crate::protocol::plain_lan::render_request(
+        &spec,
+        &command_name,
+        &values.into_iter().collect(),
+    )?
+    .into())
+}
+
+/// Render the request that polls a handler-less state command.
+pub fn render_network_plain_state_request(
+    spec_yaml: String,
+    state_command: String,
+) -> anyhow::Result<PlainLanRequestDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    Ok(crate::protocol::plain_lan::render_state_request(&spec, &state_command)?.into())
+}
+
+/// What one datagram back from a JSON-datagram device means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanReplyDto {
+    /// False for bytes that are not a JSON object: keep waiting.
+    pub is_reply: bool,
+    /// The device's own refusal, when it sent one.
+    pub error_message: Option<String>,
+    /// The reply flattened to the dotted paths a `state_mapping` names.
+    pub fields: HashMap<String, String>,
+}
+
+/// Read one datagram back from a JSON-datagram device.
+pub fn plain_lan_decode_reply(payload: Vec<u8>) -> PlainLanReplyDto {
+    let reply = crate::protocol::plain_lan::decode_reply(&payload);
+    PlainLanReplyDto {
+        is_reply: reply.is_reply,
+        error_message: reply.error_message,
+        fields: reply.fields.into_iter().collect(),
+    }
+}
+
 /// One datagram of a legacy LimitlessLED send, and the wait after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LimitlessledFrameDto {
@@ -3721,7 +3853,7 @@ pub fn mqtt_disconnect_packet() -> Vec<u8> {
 /// One packet read off the MQTT stream.
 #[derive(Debug, Clone)]
 pub struct MqttIncomingDto {
-    /// `connack` | `suback` | `publish` | `pingresp` | `other`.
+    /// `connack` | `suback` | `suback_refused` | `publish` | `pingresp` | `other`.
     pub kind: String,
     /// PUBLISH only.
     pub topic: String,
@@ -3764,8 +3896,8 @@ pub fn mqtt_parse_incoming(buffer: Vec<u8>) -> anyhow::Result<MqttParsedDto> {
                         ConnectOutcome::Refused(code) => u16::from(code),
                     },
                 },
-                Incoming::SubAck { packet_id } => MqttIncomingDto {
-                    kind: "suback".to_string(),
+                Incoming::SubAck { packet_id, refused } => MqttIncomingDto {
+                    kind: if refused { "suback_refused" } else { "suback" }.to_string(),
                     topic: String::new(),
                     payload: String::new(),
                     code: packet_id,
@@ -4480,6 +4612,16 @@ struct MatchAxes {
     /// A weaker signal than a narrowed match (it names the platform, not the
     /// product), so it promotes only to Likely.
     platform_fallback_match: bool,
+    /// Whether a shared SSDP search target matched on a host whose hardware
+    /// address is in a block this spec declared at `medium` or better.
+    ///
+    /// The SSDP counterpart of [`narrowed_shared`](Self::narrowed_shared) for
+    /// the transport that has no TXT records to narrow by. It admits — this
+    /// is how a Hue bridge or a Denon receiver that answers only the generic
+    /// UPnP announcements is found at all — but, like the catch-all above, it
+    /// names a maker's device class rather than proving a product, so by
+    /// itself it promotes only to Likely.
+    oui_narrowed_shared: bool,
     /// Strong tier: a manufacturer-data payload whose leading bytes are the
     /// shape the spec declared under that company id. Proof-shaped for the
     /// same reason a vendor UUID is — the spec named a payload and it held —
@@ -4518,6 +4660,9 @@ impl MatchAxes {
             // ...or where the spec is the deliberate catch-all for it and no
             // product claimed it more specifically. See [`platform_fallback_match`].
             && !self.platform_fallback_match
+            // ...or where the maker's own address block stood behind a
+            // generic SSDP announcement. See [`Self::oui_narrowed_shared`].
+            && !self.oui_narrowed_shared
             && self.manufacturer_prefixes.is_empty()
             // `shared_company_ids` is deliberately absent, as
             // `shared_service_uuids` is: a platform id admits nothing.
@@ -4636,6 +4781,9 @@ impl MatchAxes {
             // node): enough to name the class and hand off, not enough to claim
             // a specific product — Likely, never Strong.
             || self.platform_fallback_match
+            // A generic UPnP announcement from the maker's own address
+            // block: the maker and the device class, not the model.
+            || self.oui_narrowed_shared
         {
             MatchConfidence::Likely
         } else {
@@ -4653,6 +4801,31 @@ impl MatchAxes {
 /// OUI list as though its address meant something.
 fn normalize_mac(raw: &str) -> Option<String> {
     strip_hex(raw).filter(|hex| hex.len() == 12)
+}
+
+/// The node field of a UPnP device UUID as twelve lowercase hex digits: the
+/// last group of `uuid:xxxxxxxx-xxxx-xxxx-xxxx-NNNNNNNNNNNN`, with or
+/// without the `uuid:` scheme and anything after a `::` (a USN carries the
+/// search target there). `None` for anything that is not UUID-shaped — some
+/// stacks announce `uuid:Upnp-BasicDevice-1_0-…`, which has no node.
+fn udn_node(raw: &str) -> Option<String> {
+    let uuid = raw.trim();
+    let uuid = uuid.split("::").next().unwrap_or(uuid);
+    let uuid = uuid
+        .get(..5)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("uuid:"))
+        .map_or(uuid, |_| &uuid[5..]);
+    let groups: Vec<&str> = uuid.split('-').collect();
+    let shape = [8usize, 4, 4, 4, 12];
+    if groups.len() != shape.len()
+        || groups
+            .iter()
+            .zip(shape)
+            .any(|(g, len)| g.len() != len || !g.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return None;
+    }
+    Some(groups[4].to_ascii_lowercase())
 }
 
 /// Reduce a spec's MAC prefix to bare lowercase hex digits, or `None` when it
@@ -5089,6 +5262,7 @@ fn match_network_axes(
     let mut shared_service_types: Vec<String> = Vec::new();
     let mut narrowed_shared = false;
     let mut platform_fallback_match = false;
+    let mut shared_ssdp_target = false;
     // Sorted into the bucket its genericness earns: a vendor's own type proves
     // a lot, one a whole category answers to proves nothing on its own.
     //
@@ -5153,7 +5327,9 @@ fn match_network_axes(
             // — a manufacturer or model line in the descriptor at LOCATION
             // — is prose this matcher does not execute, so such a spec
             // matches nothing until it names a vendor-specific axis.
-            record(target, &normalize_service_type(target), false);
+            let normalized = normalize_service_type(target);
+            shared_ssdp_target |= is_shared_service_type(&normalized);
+            record(target, &normalized, false);
         }
     }
 
@@ -5190,7 +5366,28 @@ fn match_network_axes(
     let mac_prefix = best_mac_prefix(
         &identity.mac_prefixes,
         device.mac.as_deref().and_then(normalize_mac).as_deref(),
-    );
+    )
+    // The UPnP UUID's node field, for a host that showed no address any
+    // other way — every host, on iOS. Asked only against the prefixes this
+    // spec declared; see [`NetworkDeviceDto::ssdp_udn`].
+    .or_else(|| {
+        best_mac_prefix(
+            &identity.mac_prefixes,
+            device.ssdp_udn.as_deref().and_then(udn_node).as_deref(),
+        )
+    });
+    // A generic UPnP announcement plus the maker's own address block. Either
+    // alone names nothing: `upnp:rootdevice` is every router on the link and
+    // an OUI is everything a company ever built. Together they say "a UPnP
+    // root device Philips made", which for the two specs that describe
+    // themselves this way (a Hue bridge, a D&M receiver) is the device —
+    // and for a random router is nothing, so it stays a generic row. A block
+    // the spec itself rates `low` (a chip vendor's, a subdivided one) does
+    // not count, the same bar [`MatchAxes::agreeing`] sets.
+    let oui_narrowed_shared = shared_ssdp_target
+        && mac_prefix
+            .as_ref()
+            .is_some_and(|p| p.confidence >= MacPrefixConfidence::Medium);
 
     let mut axes = MatchAxes {
         by_name_prefix,
@@ -5198,6 +5395,7 @@ fn match_network_axes(
         shared_service_types,
         narrowed_shared,
         platform_fallback_match,
+        oui_narrowed_shared,
         mac_prefix,
         ..MatchAxes::default()
     };
@@ -6734,6 +6932,15 @@ pub struct SoftApProfileDto {
     pub gateway_ip: Option<String>,
     /// Documented port first, then the probe list, deduplicated in order.
     pub ports: Vec<u16>,
+    /// Where the setup AP's own passphrase comes from, in the spec's words
+    /// ("Compile-time default wled1234"). Absent when the spec does not say.
+    pub passphrase_source: Option<String>,
+    /// How the home network's passphrase is protected on its way to the
+    /// device (`softap.credential_encryption.algorithm`). `none` means the
+    /// spec says it crosses in the clear; absent means the spec is silent.
+    pub credential_encryption: Option<String>,
+    /// The spec's own account of that protection, or the lack of it.
+    pub credential_encryption_notes: Option<String>,
 }
 
 /// Every softap setup method the given specs declare, catalogue order. Specs
@@ -6771,6 +6978,9 @@ pub(crate) fn soft_ap_profiles_over<'a>(
             open_network: p.open_network,
             gateway_ip: p.gateway_ip,
             ports: p.ports,
+            passphrase_source: p.passphrase_source,
+            credential_encryption: p.credential_encryption,
+            credential_encryption_notes: p.credential_encryption_notes,
         })
         .collect()
 }
@@ -9133,6 +9343,7 @@ http_endpoints:
             port: None,
             txt: Default::default(),
             mac: None,
+            ssdp_udn: None,
         }
     }
 
@@ -9515,6 +9726,128 @@ device:
             ..anonymous_host()
         };
         assert!(match_network_device(vec![identity], device).is_empty());
+    }
+
+    /// What the user asked for when the generic targets came back: a random
+    /// router is a generic router, and the SAME announcement from a host in
+    /// the maker's own address block is the maker's device.
+    fn rootdevice_identity_with_oui(confidence: MacPrefixConfidence) -> SpecIdentityDto {
+        let mut identity = network_identity();
+        identity.mdns_service_types.clear();
+        identity.ssdp_search_targets = vec!["upnp:rootdevice".into()];
+        identity.local_name_prefix_clear();
+        identity.mac_prefixes = vec![MacPrefixDto {
+            prefix: "00:17:88".into(),
+            confidence,
+        }];
+        identity
+    }
+
+    #[test]
+    fn a_random_router_is_not_the_spec_that_declares_rootdevice() {
+        let identity = rootdevice_identity_with_oui(MacPrefixConfidence::Medium);
+        for (mac, udn) in [
+            (None, None),
+            // Somebody else's hardware, by address and by UUID node.
+            (Some("A0:40:A0:11:22:33"), None),
+            (None, Some("uuid:11111111-2222-1333-8444-a040a0112233")),
+            // A UUID with no node at all.
+            (None, Some("uuid:Upnp-BasicDevice-1_0-001788aabbcc")),
+        ] {
+            let device = NetworkDeviceDto {
+                ssdp_targets: vec!["upnp:rootdevice".into()],
+                mac: mac.map(str::to_string),
+                ssdp_udn: udn.map(str::to_string),
+                ..anonymous_host()
+            };
+            assert!(
+                match_network_device(vec![identity.clone()], device).is_empty(),
+                "mac {mac:?} udn {udn:?} must stay a generic UPnP device"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shared_target_from_the_makers_own_block_is_likely_that_spec() {
+        let identity = rootdevice_identity_with_oui(MacPrefixConfidence::Medium);
+        for (mac, udn) in [
+            (Some("00:17:88:10:22:01"), None),
+            // The route iOS has: no ARP, but the USN's UUID ends in the MAC.
+            (None, Some("uuid:2f402f80-da50-11e1-9b23-001788102201")),
+            (
+                None,
+                Some("UUID:2F402F80-DA50-11E1-9B23-001788102201::upnp:rootdevice"),
+            ),
+        ] {
+            let device = NetworkDeviceDto {
+                ssdp_targets: vec!["upnp:rootdevice".into()],
+                mac: mac.map(str::to_string),
+                ssdp_udn: udn.map(str::to_string),
+                ..anonymous_host()
+            };
+            let matches = match_network_device(vec![identity.clone()], device);
+            assert_eq!(matches.len(), 1, "mac {mac:?} udn {udn:?}");
+            // The maker and the class, not proof of the model.
+            assert_eq!(matches[0].confidence, MatchConfidence::Likely);
+        }
+    }
+
+    #[test]
+    fn a_low_confidence_block_does_not_narrow_a_shared_target() {
+        // A chip vendor's block is on every product that carries the module.
+        let identity = rootdevice_identity_with_oui(MacPrefixConfidence::Low);
+        let device = NetworkDeviceDto {
+            ssdp_targets: vec!["upnp:rootdevice".into()],
+            mac: Some("00:17:88:10:22:01".into()),
+            ..anonymous_host()
+        };
+        assert!(match_network_device(vec![identity], device).is_empty());
+    }
+
+    #[test]
+    fn the_udn_node_never_admits_without_a_matched_target() {
+        // The OUI corroborates; it is the announcement that admits.
+        let identity = rootdevice_identity_with_oui(MacPrefixConfidence::Medium);
+        let device = NetworkDeviceDto {
+            ssdp_targets: vec!["urn:schemas-upnp-org:device:MediaServer:1".into()],
+            ssdp_udn: Some("uuid:2f402f80-da50-11e1-9b23-001788102201".into()),
+            ..anonymous_host()
+        };
+        assert!(match_network_device(vec![identity], device).is_empty());
+    }
+
+    #[test]
+    fn discovery_method_ssdp_targets_reach_the_identity() {
+        let spec = crate::spec::parser::parse_device_spec(
+            r#"
+schema_version: "1.0"
+device:
+  name: "Method Bridge"
+  manufacturer: "Acme"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  identification:
+    ssdp_search_targets: ["urn:acme:device:bridge:1"]
+    default_port: 80
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets:
+            - "upnp:rootdevice"
+            - "URN:ACME:device:bridge:1"
+      - type: "ssdp"
+        ssdp:
+          multicast_port: 1982
+          search_targets: ["wifi_bulb"]
+"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            DeviceSpecDto::from(&spec).ssdp_search_targets,
+            vec!["urn:acme:device:bridge:1", "upnp:rootdevice"],
+            "identification first, methods after, another port's target left out"
+        );
     }
 
     /// The UPnP AV device classes are the same shape as `upnp:rootdevice`

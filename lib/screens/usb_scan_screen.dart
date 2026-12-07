@@ -13,6 +13,7 @@ import '../core/usb_bridges.dart';
 import '../models/radio_target.dart';
 import '../providers/serial_port_provider.dart';
 import '../services/serial_port_service.dart';
+import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
 import 'radio_device_screen.dart';
 
@@ -23,8 +24,10 @@ import 'radio_device_screen.dart';
 /// in the Nearby list opens. The cable is all that can be listed — the radio
 /// only says what it is once it is spoken to.
 ///
-/// On a platform with no route to a serial adapter the tab still appears,
-/// and says so, with what works instead.
+/// On a platform with no route to a serial adapter the shell leaves this tab
+/// out (see `HomeShell`) and the Radio tab says what works instead. Mounted
+/// there anyway, the screen still explains itself rather than listing
+/// nothing.
 class UsbScanScreen extends ConsumerStatefulWidget {
   /// Whether this is the tab on screen. Listing waits for it, and looks
   /// again each time the tab comes back: a cable is plugged in while the tab
@@ -112,6 +115,7 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
               icon: const Icon(Icons.refresh),
               onPressed: _listing ? null : _list,
             ),
+          const AppSettingsMenuButton(),
         ],
       ),
       body: SafeArea(

@@ -8,9 +8,9 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -214,6 +214,13 @@ NetworkReadingDto? _readCooker(String entity, Map<String, String> returned) {
       );
   }
   return null;
+}
+
+/// Answer the "are you sure" a garage door asks before it moves, with the
+/// dialog's own [label] button.
+Future<void> _confirm(WidgetTester tester, String label) async {
+  await tester.tap(find.widgetWithText(FilledButton, label));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -4213,6 +4220,9 @@ void main() {
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Open'));
       await tester.pumpAndSettle();
+      // A garage door asks first: nothing has gone out yet.
+      expect(codec.renderNetworkCommandCalls, isEmpty);
+      await _confirm(tester, 'Open');
       expect(
         codec.renderNetworkCommandCalls.map((c) => c.commandName),
         contains('door_open'),
@@ -4486,6 +4496,7 @@ void main() {
       expect(held, isNot(20), reason: 'the thumb must move with the drag');
       await gesture.up();
       await tester.pumpAndSettle();
+      await _confirm(tester, 'Move');
 
       final call = codec.renderNetworkCommandCalls.lastWhere(
         (c) => c.commandName == 'door_position',
@@ -4549,6 +4560,7 @@ void main() {
           final sent = tester.widget<Slider>(slider).value;
           await gesture.up();
           await tester.pumpAndSettle();
+          await _confirm(tester, 'Move');
 
           expect(
             codec.renderNetworkCommandCalls.where(
@@ -4560,6 +4572,603 @@ void main() {
         },
       );
     }
+
+    // ---- A door that lets people in asks before it moves.
+
+    NetworkEntityDto coverWithPosition({String? deviceClass = 'garage'}) {
+      final cover = utilityEntities.firstWhere((e) => e.platform == 'cover');
+      return NetworkEntityDto(
+        isInstanced: cover.isInstanced,
+        name: cover.name,
+        platform: cover.platform,
+        deviceClass: deviceClass,
+        stateCommand: cover.stateCommand,
+        valueField: cover.valueField,
+        options: cover.options,
+        actions: [
+          ...cover.actions,
+          const NetworkActionDto(
+            credentials: [],
+            instanceParams: [],
+            role: 'set_cover_position',
+            transport: 'soap',
+            commandName: 'door_position',
+            userParams: ['position'],
+            min: 0,
+            max: 100,
+            readBack: [],
+          ),
+        ],
+      );
+    }
+
+    NetworkReadingDto at20(String entity, Map<String, String> ret) =>
+        const NetworkReadingDto(
+          kind: NetworkReadingKind.number,
+          number: 20,
+          raw: '20',
+        );
+
+    Iterable<String> doorCommands() => codec.renderNetworkCommandCalls
+        .map((c) => c.commandName)
+        .where((name) => name.startsWith('door_'));
+
+    // Old code: Open and Close went to the motor on one tap, though a BLE
+    // lock beside it in the same app asked first.
+    for (final (label, command) in [
+      ('Open', 'door_open'),
+      ('Close', 'door_close'),
+    ]) {
+      testWidgets(
+        'a garage door asks before $label, and Cancel sends nothing',
+        (tester) async {
+          await pumpUtility(tester, entities: [coverWithPosition()]);
+
+          await tester.tap(find.widgetWithText(OutlinedButton, label));
+          await tester.pumpAndSettle();
+          expect(find.text('$label Garage Door?'), findsOneWidget);
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+          expect(doorCommands(), isEmpty);
+
+          await tester.tap(find.widgetWithText(OutlinedButton, label));
+          await tester.pumpAndSettle();
+          await _confirm(tester, label);
+          expect(doorCommands(), [command]);
+        },
+      );
+    }
+
+    testWidgets('Stop never asks: it is the one needed in a hurry', (
+      tester,
+    ) async {
+      await pumpUtility(tester, entities: [coverWithPosition()]);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Stop'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(doorCommands(), ['door_stop']);
+    });
+
+    testWidgets('a blind opens on one tap: only a way in asks', (tester) async {
+      await pumpUtility(
+        tester,
+        entities: [coverWithPosition(deviceClass: 'blind')],
+      );
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Open'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(doorCommands(), ['door_open']);
+    });
+
+    testWidgets('a declined garage position goes back and sends nothing', (
+      tester,
+    ) async {
+      await pumpUtility(tester, entities: [coverWithPosition()], reading: at20);
+      // Old code: a bare track, no number anywhere.
+      expect(find.text('Position: 20% open'), findsOneWidget);
+
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      slider.onChanged!(70);
+      slider.onChangeEnd!(70);
+      await tester.pumpAndSettle();
+      expect(find.text('Move Garage Door to 70% open?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(doorCommands(), isEmpty);
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 20);
+      expect(find.text('Position: 20% open'), findsOneWidget);
+    });
+
+    testWidgets('a 0..1 position reads as a percentage', (tester) async {
+      final door = coverWithPosition();
+      await pumpUtility(
+        tester,
+        entities: [
+          NetworkEntityDto(
+            isInstanced: door.isInstanced,
+            name: door.name,
+            platform: door.platform,
+            deviceClass: door.deviceClass,
+            stateCommand: door.stateCommand,
+            valueField: door.valueField,
+            options: door.options,
+            actions: [
+              for (final a in door.actions)
+                if (a.role != 'set_cover_position') a,
+              const NetworkActionDto(
+                credentials: [],
+                instanceParams: [],
+                role: 'set_cover_position',
+                transport: 'soap',
+                commandName: 'door_position',
+                userParams: ['position'],
+                min: 0,
+                max: 1,
+                readBack: [],
+              ),
+            ],
+          ),
+        ],
+        reading: (_, _) => const NetworkReadingDto(
+          kind: NetworkReadingKind.number,
+          number: 0.25,
+          raw: '0.25',
+        ),
+      );
+      expect(find.text('Position: 25% open'), findsOneWidget);
+    });
+
+    // ---- A switch nobody has heard from claims no position.
+
+    const plug = NetworkEntityDto(
+      isInstanced: false,
+      name: 'Plug',
+      platform: 'switch',
+      stateCommand: 'GetCrockpotState',
+      valueField: 'mode',
+      options: [],
+      actions: [
+        NetworkActionDto(
+          credentials: [],
+          instanceParams: [],
+          role: 'turn_on',
+          transport: 'soap',
+          commandName: 'plug_on',
+          userParams: [],
+          readBack: [],
+        ),
+        NetworkActionDto(
+          credentials: [],
+          instanceParams: [],
+          role: 'turn_off',
+          transport: 'soap',
+          commandName: 'plug_off',
+          userParams: [],
+          readBack: [],
+        ),
+      ],
+    );
+
+    /// On is drawn left of Off, wherever the pair appears.
+    void expectOnThenOff(WidgetTester tester) {
+      final on = find.widgetWithText(FilledButton, 'On');
+      final off = find.widgetWithText(OutlinedButton, 'Off');
+      expect(on, findsOneWidget);
+      expect(off, findsOneWidget);
+      expect(tester.getCenter(on).dx, lessThan(tester.getCenter(off).dx));
+    }
+
+    // Old code: `Switch(value: isOn ?? false)` — a plug that is on, drawn
+    // Off because its reading had not arrived.
+    testWidgets('a switch with no reading offers On and Off, not a toggle', (
+      tester,
+    ) async {
+      await pumpUtility(tester, entities: [plug], reading: (_, _) => null);
+
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('State unknown'), findsOneWidget);
+      expectOnThenOff(tester);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Off'));
+      await tester.pumpAndSettle();
+      expect(
+        codec.renderNetworkCommandCalls.map((c) => c.commandName),
+        contains('plug_off'),
+      );
+    });
+
+    testWidgets('a fan with no reading does the same, and says so', (
+      tester,
+    ) async {
+      await pumpUtility(
+        tester,
+        entities: utilityEntities.where((e) => e.platform == 'fan').toList(),
+        reading: (_, _) => null,
+      );
+
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('State unknown'), findsOneWidget);
+      expectOnThenOff(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'On'));
+      await tester.pumpAndSettle();
+      expect(
+        codec.renderNetworkCommandCalls.map((c) => c.commandName),
+        contains('fan_on'),
+      );
+    });
+
+    testWidgets('a stateless switch puts On before Off too', (tester) async {
+      await pumpUtility(
+        tester,
+        entities: [
+          NetworkEntityDto(
+            isInstanced: plug.isInstanced,
+            name: plug.name,
+            platform: plug.platform,
+            stateCommand: '',
+            options: plug.options,
+            actions: plug.actions,
+          ),
+        ],
+      );
+      expect(find.text("Doesn't report its state"), findsOneWidget);
+      expectOnThenOff(tester);
+    });
+
+    testWidgets('a stateless switch shows what was last sent, as sent', (
+      tester,
+    ) async {
+      // Fails before `_lastSentOn`: a switch that reports nothing kept the
+      // same two buttons and the same caption after every tap, so nothing
+      // on the card said the command had been taken.
+      final stateless = NetworkEntityDto(
+        isInstanced: plug.isInstanced,
+        name: plug.name,
+        platform: plug.platform,
+        stateCommand: '',
+        options: plug.options,
+        actions: plug.actions,
+      );
+      var refuse = false;
+      await pumpUtility(
+        tester,
+        entities: [stateless],
+        device: MockClient((request) async {
+          if (request.url.path == '/setup.xml') {
+            return http.Response(_setupXml, 200);
+          }
+          return refuse
+              ? http.Response('no', 500)
+              : http.Response(_ackResponse, 200);
+        }),
+      );
+      expect(find.byType(Switch), findsNothing);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'On'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(find.text('On (sent)'), findsOneWidget);
+      expect(find.text("Doesn't report its state"), findsNothing);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(find.text('Off (sent)'), findsOneWidget);
+
+      // A send that fails leaves the position unknown again.
+      refuse = true;
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('Off (sent)'), findsNothing);
+      expect(find.text("Doesn't report its state"), findsOneWidget);
+      expectOnThenOff(tester);
+    });
+
+    // ---- What a screen reader hears.
+
+    /// The spoken announcements made while the test runs.
+    List<String> announcements(WidgetTester tester) {
+      final said = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<dynamic>(
+        SystemChannels.accessibility,
+        (message) async {
+          final event = message as Map<Object?, Object?>;
+          if (event['type'] == 'announce') {
+            final data = event['data']! as Map<Object?, Object?>;
+            said.add(data['message']! as String);
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => messenger.setMockDecodedMessageHandler<dynamic>(
+          SystemChannels.accessibility,
+          null,
+        ),
+      );
+      return said;
+    }
+
+    Semantics sliderSemantics(WidgetTester tester) => tester.widget<Semantics>(
+      find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.slider == true,
+      ),
+    );
+
+    testWidgets('a switch is named, and card titles are headings', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpUtility(
+        tester,
+        entities: [plug, ...utilityEntities],
+        reading: (entity, ret) => entity == 'Plug'
+            ? const NetworkReadingDto(
+                kind: NetworkReadingKind.onOff,
+                isOn: true,
+                raw: '1',
+              )
+            : readUtility(entity, ret),
+      );
+
+      // Old code: a bare Switch — "switch, on", with nothing saying of what.
+      final plugSwitch = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'Plug',
+      );
+      expect(
+        tester.getSemantics(plugSwitch),
+        isSemantics(label: 'Plug', hasToggledState: true, isToggled: true),
+      );
+      expect(
+        tester.getSemantics(
+          find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.label == 'Fan',
+          ),
+        ),
+        isSemantics(label: 'Fan', hasToggledState: true, isToggled: true),
+      );
+      for (final title in ['Plug', 'Garage Door', 'Fan', 'Target Speed']) {
+        expect(
+          tester.getSemantics(find.text(title)),
+          isSemantics(label: title, isHeader: true),
+          reason: title,
+        );
+      }
+      handle.dispose();
+    });
+
+    testWidgets('unknown-state buttons say what they turn on', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpUtility(tester, entities: [plug], reading: (_, _) => null);
+      expect(find.bySemanticsLabel('Turn on Plug'), findsOneWidget);
+      expect(find.bySemanticsLabel('Turn off Plug'), findsOneWidget);
+      handle.dispose();
+    });
+
+    // Old code: nothing was said. The error line is at the top of the list
+    // and the focus is on the control that was just used.
+    testWidgets('a refused command is announced, once', (tester) async {
+      final said = announcements(tester);
+      await pumpUtility(tester, entities: [coverWithPosition()]);
+      expect(said, isEmpty, reason: 'a clean load says nothing');
+
+      final render = codec.networkRequest!;
+      codec.networkRequest = (name, values) => name == 'door_stop'
+          ? throw StateError('refused')
+          : render(name, values);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Stop'));
+      await tester.pumpAndSettle();
+
+      expect(said, hasLength(1));
+      expect(find.text(said.single), findsOneWidget);
+    });
+
+    testWidgets('a value the device cannot take is announced with its range', (
+      tester,
+    ) async {
+      final said = announcements(tester);
+      final speed = utilityEntities.firstWhere((e) => e.platform == 'number');
+      await pumpUtility(
+        tester,
+        entities: [
+          NetworkEntityDto(
+            isInstanced: speed.isInstanced,
+            name: speed.name,
+            platform: speed.platform,
+            unit: speed.unit,
+            stateCommand: speed.stateCommand,
+            valueField: speed.valueField,
+            setpointMin: 0.5,
+            options: speed.options,
+            actions: speed.actions,
+          ),
+        ],
+      );
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '0.2');
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+
+      // Old code: "That is not a value the device accepts." and no more.
+      const message =
+          'That is not a value the device accepts. Enter a number of at '
+          'least 0.5 km/h.';
+      expect(find.text(message), findsOneWidget);
+      expect(said, [message]);
+      expect(
+        codec.renderNetworkCommandCalls.where(
+          (c) => c.commandName == 'set_speed',
+        ),
+        isEmpty,
+      );
+    });
+
+    // Old code: one swipe moved one division, so 0..6 by 0.1 was sixty
+    // swipes end to end and each one a write to the device.
+    testWidgets('a screen-reader swipe moves a fine slider a tenth of its '
+        'range, in one write', (tester) async {
+      await pumpUtility(
+        tester,
+        entities: utilityEntities.where((e) => e.platform == 'number').toList(),
+      );
+      final semantics = sliderSemantics(tester).properties;
+      expect(semantics.value, 'Target Speed 3 km/h');
+      expect(semantics.increasedValue, 'Target Speed 3.6 km/h');
+      expect(semantics.decreasedValue, 'Target Speed 2.4 km/h');
+
+      semantics.onIncrease!();
+      await tester.pumpAndSettle();
+      final sent = codec.renderNetworkCommandCalls
+          .where((c) => c.commandName == 'set_speed')
+          .toList();
+      expect(sent, hasLength(1));
+      expect(sent.single.values['speed'], '3.6');
+    });
+
+    testWidgets('a fan speaks its speed with its unit', (tester) async {
+      await pumpUtility(
+        tester,
+        entities: utilityEntities.where((e) => e.platform == 'fan').toList(),
+      );
+      final fan = sliderSemantics(tester).properties;
+      expect(fan.value, 'Fan speed 0%');
+      expect(fan.increasedValue, 'Fan speed 10%');
+      expect(fan.onDecrease, isNull, reason: 'already at the bottom');
+    });
+
+    testWidgets('a garage door speaks its position, and one swipe is one '
+        'question', (tester) async {
+      await pumpUtility(tester, entities: [coverWithPosition()], reading: at20);
+      final door = sliderSemantics(tester).properties;
+      expect(door.value, 'Garage Door position 20% open');
+      expect(door.increasedValue, 'Garage Door position 30% open');
+      door.onIncrease!();
+      await tester.pumpAndSettle();
+      expect(find.text('Move Garage Door to 30% open?'), findsOneWidget);
+      await _confirm(tester, 'Move');
+      expect(
+        codec.renderNetworkCommandCalls
+            .lastWhere((c) => c.commandName == 'door_position')
+            .values['position'],
+        '30',
+      );
+    });
+
+    // ---- An on/off sensor is worded by what it senses.
+
+    /// A binary sensor of [deviceClass], beside the fan: the harness polls
+    /// over the transport its actions name, and a sensor has none.
+    List<NetworkEntityDto> sensed(String deviceClass) => [
+      NetworkEntityDto(
+        isInstanced: false,
+        name: 'Sensor',
+        platform: 'binary_sensor',
+        deviceClass: deviceClass,
+        stateCommand: 'GetCrockpotState',
+        valueField: 'mode',
+        options: const [],
+        actions: const [],
+      ),
+      ...utilityEntities.where((e) => e.platform == 'fan'),
+    ];
+
+    NetworkReadingDto? Function(String, Map<String, String>) onOff(
+      bool? isOn,
+    ) =>
+        (entity, _) => entity == 'Sensor'
+        ? NetworkReadingDto(
+            kind: NetworkReadingKind.onOff,
+            isOn: isOn,
+            raw: '$isOn',
+          )
+        : null;
+
+    /// Within the sensor's own card — the fan beside it has an On button.
+    Finder inSensorCard(Finder matching) => find.descendant(
+      of: find.ancestor(of: find.text('Sensor'), matching: find.byType(Card)),
+      matching: matching,
+    );
+
+    /// The sensor card's warning mark: the triangle, in the error colour. (A
+    /// carbon-monoxide sensor's ordinary icon is a triangle too; it is the
+    /// colour that says something is wrong now.)
+    Finder alarmIcon(WidgetTester tester) {
+      final error = Theme.of(
+        tester.element(find.text('Sensor')),
+      ).colorScheme.error;
+      return inSensorCard(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Icon &&
+              w.icon == Icons.warning_amber_rounded &&
+              w.color == error,
+        ),
+      );
+    }
+
+    // Old code: every one of these read 'On', a gas alarm included.
+    for (final (deviceClass, on, off, alarm) in [
+      ('gas', 'Detected', 'Clear', true),
+      ('carbon_monoxide', 'Detected', 'Clear', true),
+      ('smoke', 'Detected', 'Clear', true),
+      ('moisture', 'Wet', 'Dry', true),
+      ('safety', 'Unsafe', 'Safe', true),
+      ('problem', 'Problem', 'OK', true),
+      ('battery', 'Low', 'Normal', true),
+      ('door', 'Open', 'Closed', false),
+      ('window', 'Open', 'Closed', false),
+      ('motion', 'Detected', 'Clear', false),
+      ('occupancy', 'Detected', 'Clear', false),
+    ]) {
+      testWidgets('a $deviceClass sensor reads $on / $off'
+          '${alarm ? ', as a warning when on' : ''}', (tester) async {
+        await pumpUtility(
+          tester,
+          entities: sensed(deviceClass),
+          reading: onOff(true),
+        );
+        expect(inSensorCard(find.text(on)), findsOneWidget);
+        expect(inSensorCard(find.text('On')), findsNothing);
+        expect(alarmIcon(tester), alarm ? findsOneWidget : findsNothing);
+        final error = Theme.of(
+          tester.element(find.text('Sensor')),
+        ).colorScheme.error;
+        expect(
+          tester.widget<Text>(inSensorCard(find.text(on))).style?.color ==
+              error,
+          alarm,
+          reason: 'only an alarm is drawn in the error colour',
+        );
+        expect(find.byIcon(Icons.check_circle), findsNothing);
+      });
+
+      testWidgets('a $deviceClass sensor that is off reads $off, calmly', (
+        tester,
+      ) async {
+        await pumpUtility(
+          tester,
+          entities: sensed(deviceClass),
+          reading: onOff(false),
+        );
+        expect(inSensorCard(find.text(off)), findsOneWidget);
+        expect(alarmIcon(tester), findsNothing);
+      });
+    }
+
+    // Old code: `isOn ?? false` — an all-clear nobody gave.
+    testWidgets('a sensor with no verdict reads Unknown, not Clear', (
+      tester,
+    ) async {
+      await pumpUtility(tester, entities: sensed('gas'), reading: onOff(null));
+      expect(inSensorCard(find.text('Unknown')), findsOneWidget);
+      expect(find.text('Clear'), findsNothing);
+      expect(inSensorCard(find.text('Off')), findsNothing);
+      expect(alarmIcon(tester), findsNothing);
+    });
 
     testWidgets('a bounded number renders a slider, not the edit dialog', (
       tester,
@@ -4711,6 +5320,7 @@ void main() {
         slider.onChanged!(released);
         slider.onChangeEnd!(released);
         await tester.pumpAndSettle();
+        await _confirm(tester, 'Move');
 
         final call = codec.renderNetworkCommandCalls.lastWhere(
           (c) => c.commandName == 'door_position',
@@ -4906,6 +5516,7 @@ void main() {
       expect(tester.widget<Slider>(slider).value, isNot(0.25));
       await gesture.up();
       await tester.pumpAndSettle();
+      await _confirm(tester, 'Move');
       expect(
         codec.renderNetworkCommandCalls.map((c) => c.commandName),
         contains('door_set_position'),

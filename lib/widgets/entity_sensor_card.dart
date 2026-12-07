@@ -1,9 +1,13 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/entity_icon.dart';
 import '../core/sensor_reading_level.dart';
+import '../providers/entity_poll_provider.dart';
 import '../services/spec_codec.dart';
 import 'entity_cards/sensor_level_chip.dart';
 import 'entity_value.dart';
@@ -29,7 +33,11 @@ import 'entity_value.dart';
 ///
 /// The read/notify/decode plumbing lives in [EntityValueBuilder], shared with
 /// the control cards; this widget owns only the sensor presentation.
-class EntitySensorCard extends StatelessWidget {
+///
+/// A reading the device has to be asked for ([EntityDto.poll]) carries a
+/// refresh button where a streaming one carries the "updates live" mark: it
+/// does NOT update by itself, and the way to get a newer value is to ask.
+class EntitySensorCard extends ConsumerWidget {
   final String deviceId;
   final String serviceUuid;
   final EntityDto entity;
@@ -72,19 +80,59 @@ class EntitySensorCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final poll = entity.poll;
+    // The reply lands on the characteristic the builder below is already
+    // subscribed to, so asking is all a refresh has to do. A request that
+    // fails leaves the reading on screen as it was; the next one may land.
+    final VoidCallback? refresh = poll == null
+        ? null
+        : () => unawaited(
+            ref
+                .read(entityPollProvider)
+                .request(deviceId: deviceId, specYaml: specYaml, poll: poll)
+                .catchError((Object _) {}),
+          );
     return EntityValueBuilder(
       deviceId: deviceId,
       serviceUuid: serviceUuid,
       entity: entity,
       specYaml: specYaml,
-      builder: (context, value) =>
-          compact ? _tile(context, value) : _row(context, value),
+      builder: (context, value) => compact
+          ? _tile(context, value, refresh)
+          : _row(context, value, refresh),
     );
   }
 
+  /// What sits in the corner of the card: a way to ask again for a polled
+  /// reading, the "updates live" mark for one that streams, nothing for one
+  /// that is read once.
+  Widget? _freshness(
+    ColorScheme scheme,
+    VoidCallback? refresh, {
+    required double size,
+  }) {
+    if (refresh != null) {
+      return IconButton(
+        onPressed: refresh,
+        tooltip: 'Refresh ${entity.name}',
+        icon: Icon(Icons.refresh, size: size + 4),
+        color: scheme.onSurfaceVariant,
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      );
+    }
+    if (entity.canNotify) return _liveBolt(scheme, size: size);
+    return null;
+  }
+
   /// The full-width layout: icon beside the reading.
-  Widget _row(BuildContext context, EntityLiveValue value) {
+  Widget _row(
+    BuildContext context,
+    EntityLiveValue value,
+    VoidCallback? refresh,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final level = _visibleLevel(value);
@@ -104,16 +152,19 @@ class EntitySensorCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        entity.name,
-                        style: text.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          entity.name,
+                          style: text.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (entity.canNotify) _liveBolt(scheme, size: 16),
+                    ?_freshness(scheme, refresh, size: 16),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -139,7 +190,11 @@ class EntitySensorCard extends StatelessWidget {
   }
 
   /// The grid-tile layout: icon above the reading, verdict chip at the foot.
-  Widget _tile(BuildContext context, EntityLiveValue value) {
+  Widget _tile(
+    BuildContext context,
+    EntityLiveValue value,
+    VoidCallback? refresh,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final level = _visibleLevel(value);
@@ -163,7 +218,7 @@ class EntitySensorCard extends StatelessWidget {
                 children: [
                   _iconBox(scheme, size: 36, iconSize: 19),
                   const Spacer(),
-                  if (entity.canNotify) _liveBolt(scheme, size: 14),
+                  ?_freshness(scheme, refresh, size: 14),
                 ],
               ),
               const SizedBox(height: 12),
@@ -214,9 +269,11 @@ class EntitySensorCard extends StatelessWidget {
     child: Icon(_icon, color: scheme.onSecondaryContainer, size: iconSize),
   );
 
+  /// The "this reading updates by itself" mark. Not a lightning bolt, which
+  /// it used to be: beside a Battery reading that says "charging".
   Widget _liveBolt(ColorScheme scheme, {required double size}) => Tooltip(
     message: 'Updates live',
-    child: Icon(Icons.bolt, size: size, color: scheme.onSurfaceVariant),
+    child: Icon(Icons.sync, size: size, color: scheme.onSurfaceVariant),
   );
 
   /// The decoded value with its unit, for a live reading.
@@ -228,6 +285,8 @@ class EntitySensorCard extends StatelessWidget {
         Flexible(
           child: Text(
             value.display ?? '--',
+            // Two hyphens are read out as "minus minus".
+            semanticsLabel: value.display == null ? 'No reading' : null,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: text.headlineSmall?.copyWith(
@@ -263,8 +322,7 @@ class EntitySensorCard extends StatelessWidget {
         // interpret: it's a gap in the spec, and reporting it is more useful
         // than a blank tile.
         return Text(
-          'No format block in the spec yet, so this reading cannot be '
-          'decoded.',
+          "This reading can't be shown yet.",
           style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
         );
       case EntityValueStatus.loading:

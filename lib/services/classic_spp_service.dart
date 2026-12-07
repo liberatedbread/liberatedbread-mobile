@@ -9,6 +9,7 @@ import 'package:bluez/bluez.dart';
 import '../core/error_text.dart';
 import '../core/log.dart';
 import 'direct_att/bluez_view.dart';
+import 'external_accessory_spp_service.dart';
 import 'linux_spp_transport.dart';
 
 abstract interface class ClassicSppService {
@@ -33,6 +34,9 @@ abstract interface class ClassicSppService {
   });
 
   factory ClassicSppService.system() {
+    // iOS has no RFCOMM socket; what it has is ExternalAccessory, for the
+    // printers that are Apple-certified. See ExternalAccessorySppService.
+    if (Platform.isIOS) return ExternalAccessorySppService();
     if (!Platform.isLinux) return const _UnsupportedClassicSppService();
     final view = BluezView();
     return BluezClassicSppService((address) async {

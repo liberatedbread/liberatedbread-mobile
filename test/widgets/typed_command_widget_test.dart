@@ -1,9 +1,9 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
@@ -487,38 +487,161 @@ void main() {
     expect(ble.writes.single.value, [2, 64]);
   });
 
-  testWidgets('an untouched slider says it is not the device\'s value', (
-    tester,
-  ) async {
+  /// The Send button of the one parameterised command on screen.
+  ButtonStyleButton sendButton(WidgetTester tester) =>
+      tester.widget<ButtonStyleButton>(
+        find.ancestor(
+          of: find.text('Send'),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        ),
+      );
+
+  testWidgets('an untouched slider says it is not the device\'s value, and '
+      'cannot be sent', (tester) async {
     // "Brightness: 0" sat above a Status reading "Brightness: 80"; the card
     // cannot know the device's setting, so it must not pass off the bottom of
-    // the range as one.
-    await tester.pumpWidget(
-      _wrap(ble: FakeBleService(), codec: FakeSpecCodec()),
-    );
-    const hint =
-        'Sliders start at their lowest value, not the device\'s current '
-        'setting.';
-    expect(find.text(hint), findsOneWidget);
+    // the range as one — nor send it: Send used to write that placeholder 0
+    // (a volume, a belt speed) to the device on one tap.
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([2, 40]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec));
+    final hint = find.byKey(const ValueKey('set-values-first'));
+    expect(hint, findsOneWidget);
+    expect(tester.widget<Text>(hint).data, startsWith('Choose Brightness '));
+    // No number is shown as if it were a setting.
+    expect(find.text('Brightness: not set'), findsOneWidget);
+    expect(find.text('Brightness: 0'), findsNothing);
+    expect(sendButton(tester).onPressed, isNull);
+
+    await tester.tap(find.text('Send'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls, isEmpty);
+    expect(ble.writes, isEmpty);
 
     tester.widget<Slider>(find.byType(Slider)).onChanged!(40);
     await tester.pump();
-    expect(find.text(hint), findsNothing);
+    expect(hint, findsNothing);
+    expect(find.text('Brightness: 40'), findsOneWidget);
+    expect(sendButton(tester).onPressed, isNotNull);
+
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.params['brightness'], 40.0);
   });
 
-  testWidgets('an untouched slider, once sent, is the device\'s value', (
+  testWidgets('touching a slider without moving it is still a choice', (
+    tester,
+  ) async {
+    // Someone who wants the lowest value presses a thumb that is already
+    // there. onChanged never fires for that, so the touch itself has to
+    // count, or the minimum could never be sent at all.
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([2, 0]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec));
+    expect(sendButton(tester).onPressed, isNull);
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChangeStart!(slider.value);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('set-values-first')), findsNothing);
+    expect(find.text('Brightness: 0'), findsOneWidget);
+
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(codec.encodeCalls.single.params['brightness'], 0.0);
+    expect(ble.writes, hasLength(1));
+  });
+
+  testWidgets('a slider shows both ends of its range', (tester) async {
+    await tester.pumpWidget(
+      _wrap(ble: FakeBleService(), codec: FakeSpecCodec()),
+    );
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(find.text('${slider.min.round()}'), findsOneWidget);
+    expect(find.text('${slider.max.round()}'), findsOneWidget);
+  });
+
+  testWidgets('a scaled slider shows its range in the unit it is set in', (
     tester,
   ) async {
     await tester.pumpWidget(
       _wrap(
         ble: FakeBleService(),
-        codec: FakeSpecCodec(encoded: Uint8List.fromList([2, 0])),
+        codec: FakeSpecCodec(),
+        specChar: _scaledAutoChar,
       ),
     );
-    expect(find.textContaining('Sliders start at their lowest'), findsOne);
-    await tester.tap(find.text('Send'));
+    expect(find.text('0.0 km/h'), findsOneWidget);
+    expect(find.text('6.0 km/h'), findsOneWidget);
+  });
+
+  testWidgets('a slider tells a screen reader its name, value and unit', (
+    tester,
+  ) async {
+    // The default read the thumb as a percentage of the range with no name:
+    // "30 percent, adjustable", for a speed in km/h.
+    await tester.pumpWidget(
+      _wrap(
+        ble: FakeBleService(),
+        codec: FakeSpecCodec(),
+        specChar: _scaledAutoChar,
+      ),
+    );
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.semanticFormatterCallback!(3.0), 'Speed 3.0 km/h');
+
+    await tester.pumpWidget(
+      _wrap(ble: FakeBleService(), codec: FakeSpecCodec()),
+    );
+    await tester.pump();
+    expect(
+      tester.widget<Slider>(find.byType(Slider)).semanticFormatterCallback!(64),
+      'Brightness 64',
+    );
+  });
+
+  testWidgets('the outcome of a send is announced', (tester) async {
+    // The status line beside the button changes silently and focus stays on
+    // the button, so a failed command sounded exactly like a sent one.
+    final announced = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      SystemChannels.accessibility,
+      (message) async {
+        final map = (message! as Map).cast<String, Object?>();
+        if (map['type'] == 'announce') {
+          announced.add(
+            ((map['data']! as Map).cast<String, Object?>())['message']!
+                as String,
+          );
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(
+            SystemChannels.accessibility,
+            null,
+          ),
+    );
+
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(_wrap(ble: FakeBleService(), codec: codec));
+    await tester.tap(find.text('Power on').last);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Sliders start at their lowest'), findsNothing);
+    expect(announced, ['Sent Power on']);
+
+    announced.clear();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      _wrap(
+        ble: FakeBleService(),
+        codec: FakeSpecCodec(encodeError: StateError('nope')),
+      ),
+    );
+    await tester.tap(find.text('Power on').last);
+    await tester.pumpAndSettle();
+    expect(announced, ['The device did not accept that command.']);
   });
 
   testWidgets('a successful send re-reads the readings in the same service', (
@@ -620,7 +743,7 @@ void main() {
     expect(find.byType(Slider), findsNothing);
     expect(find.byType(SwitchListTile), findsNothing);
     expect(
-      find.text('Label: unsupported parameter type (string)'),
+      find.text('Label: this app cannot set this kind of value yet.'),
       findsOneWidget,
     );
   });
@@ -695,7 +818,7 @@ void main() {
       _wrap(ble: ble, codec: codec, specChar: _defaultedChar),
     );
 
-    await tester.tap(find.text('2 values the spec fills in'));
+    await tester.tap(find.text('2 more settings, filled in for you'));
     await tester.pumpAndSettle();
 
     // Seeded at the spec's own answer, so revealing one and sending without
@@ -725,9 +848,9 @@ void main() {
       _wrap(ble: ble, codec: codec, specChar: _defaultedChar),
     );
 
-    await tester.tap(find.text('2 values the spec fills in'));
+    await tester.tap(find.text('2 more settings, filled in for you'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Hide the spec\'s defaults'));
+    await tester.tap(find.text('Hide extra settings'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Send'));
@@ -749,28 +872,28 @@ void main() {
       _wrap(ble: ble, codec: codec, specChar: _defaultedFloatsChar),
     );
 
-    await tester.tap(find.text('3 values the spec fills in'));
+    await tester.tap(find.text('3 more settings, filled in for you'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Speed'), '');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Hide the spec\'s defaults'));
+    await tester.tap(find.text('Hide extra settings'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
 
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Enter a finite number'), findsNothing);
+    expect(find.textContaining('Enter a number'), findsNothing);
     expect(codec.encodeCalls.single.params, isEmpty);
     expect(ble.writes, hasLength(1));
 
     // Shown again, the field it left blank is the one that blocks. (The
     // status line, at least: its snackbar queues behind the "Sent" one.)
-    await tester.tap(find.text('3 values the spec fills in'));
+    await tester.tap(find.text('3 more settings, filled in for you'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter a finite number for Speed.'), findsWidgets);
+    expect(find.text('Enter a number for Speed.'), findsWidgets);
     expect(ble.writes, hasLength(1));
   });
 
@@ -788,6 +911,12 @@ void main() {
       await tester.tap(find.text('High (1000)'));
       await tester.pumpAndSettle();
 
+      // The slider beside it has to be set before Send is offered; pressing
+      // it where it sits chooses the value it shows.
+      final speed = tester.widget<Slider>(find.byType(Slider));
+      speed.onChangeStart!(speed.value);
+      await tester.pump();
+
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
 
@@ -797,7 +926,7 @@ void main() {
       // The wire value is the allowed value itself — 1000 — never the label
       // ("High") or the dropdown index (3).
       expect(call.params['value'], 1000.0);
-      // The untouched slider parameter still sends its default.
+      // The slider parameter sends the value it was left at.
       expect(call.params['speed'], 0.0);
       expect(ble.writes.single.value, [9, 232, 3]);
       expect(find.text('Sent'), findsOneWidget);
@@ -868,6 +997,9 @@ void main() {
     expect(find.byType(Slider), findsOneWidget);
     expect(find.textContaining('Checksum'), findsNothing);
 
+    final speed = tester.widget<Slider>(find.byType(Slider));
+    speed.onChangeStart!(speed.value);
+    await tester.pump();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
@@ -916,9 +1048,9 @@ void main() {
       _wrap(ble: ble, codec: codec, specChar: _scaledAutoChar),
     );
 
-    // Raw range 0..60 at scale 0.1 presents as 0.0..6.0 km/h, seeded at the
-    // bottom of the range.
-    expect(find.text('Speed: 0.0 km/h'), findsOneWidget);
+    // Raw range 0..60 at scale 0.1 presents as 0.0..6.0 km/h. Seeded at the
+    // bottom of the range, which is not shown as a value until one is chosen.
+    expect(find.text('Speed: not set'), findsOneWidget);
     final slider = tester.widget<Slider>(find.byType(Slider));
     expect(slider.min, closeTo(0.0, 1e-9));
     expect(slider.max, closeTo(6.0, 1e-9));

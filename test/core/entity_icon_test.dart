@@ -60,6 +60,77 @@ void main() {
       expect(entityIcon(_entity()), Icons.sensors);
     });
 
+    test('electrical and motion readings are not the anonymous sensor', () {
+      // An e-bike or a battery monitor is made of these; every one drew
+      // Icons.sensors, so a screen of readings was one glyph repeated.
+      const classes = [
+        'voltage',
+        'current',
+        'power',
+        'energy',
+        'duration',
+        'distance',
+        'speed',
+        'weight',
+        'frequency',
+      ];
+      final glyphs = <IconData>{};
+      for (final c in classes) {
+        final glyph = entityIcon(_entity(deviceClass: c));
+        expect(glyph, isNot(Icons.sensors), reason: c);
+        glyphs.add(glyph);
+      }
+      expect(
+        glyphs,
+        hasLength(classes.length),
+        reason: 'each reads as itself, not as its neighbour',
+      );
+      expect(entityIcon(_entity(deviceClass: 'distance')), Icons.straighten);
+      expect(
+        entityIcon(_entity(deviceClass: 'duration')),
+        Icons.timer_outlined,
+      );
+    });
+
+    test('the commonest catalogue icon names all have a glyph', () {
+      // The names the bundled specs ask for most (counted across
+      // device-specs/devices), which fell through to the device class.
+      for (final name in [
+        'mdi:power',
+        'mdi:hdmi-port',
+        'mdi:stop',
+        'mdi:volume-plus',
+        'mdi:volume-high',
+        'mdi:video-input-hdmi',
+        'mdi:information-outline',
+        'mdi:chip',
+        'mdi:alarm-off',
+        'mdi:television-guide',
+        'mdi:menu',
+        'mdi:bullhorn',
+        'mdi:exit-to-app',
+        'mdi:led-on',
+        'mdi:television',
+        'mdi:state-machine',
+        'mdi:pot-steam',
+        'mdi:motion-sensor',
+        'mdi:lock',
+        'mdi:weather-windy',
+        'mdi:timer-sand',
+        'mdi:speedometer',
+        'mdi:heart-pulse',
+        'mdi:current-ac',
+        'mdi:closed-caption',
+        'mdi:camera',
+      ]) {
+        expect(
+          entityIconFor(icon: name),
+          isNotNull,
+          reason: '$name has no glyph',
+        );
+      }
+    });
+
     test(
       'the Airthings family\'s device classes all resolve to real glyphs',
       () {

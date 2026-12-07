@@ -144,7 +144,7 @@ void main() {
       // anything would be worse than not offering one.
       expect(defaultRadioProfile.txUnlock.supported, isFalse);
       await _pump(tester);
-      expect(find.text('Widen transmit range'), findsNothing);
+      expect(find.text('Include expanded bands in suggestions'), findsNothing);
     });
 
     testWidgets('appears once a radio that can be widened is selected', (
@@ -156,12 +156,28 @@ void main() {
       await tester.tap(find.text(uv5rProfile.displayName).last);
       await tester.pumpAndSettle();
 
-      expect(find.text('Widen transmit range'), findsOneWidget);
+      expect(
+        find.text('Include expanded bands in suggestions'),
+        findsOneWidget,
+      );
       final tile = tester.widget<SwitchListTile>(
-        find.widgetWithText(SwitchListTile, 'Widen transmit range'),
+        find.widgetWithText(
+          SwitchListTile,
+          'Include expanded bands in suggestions',
+        ),
       );
       expect(tile.value, isFalse);
       expect(find.textContaining('as it left the factory'), findsOneWidget);
+      // Neither the name nor the open padlock of the device screen's "Widen
+      // its transmit limits", which is the one that changes the radio.
+      expect(find.textContaining('Widen transmit'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SwitchListTile),
+          matching: find.byIcon(Icons.lock_open_outlined),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('cancelling the acknowledgement leaves it off', (tester) async {
@@ -170,14 +186,20 @@ void main() {
         settings: {SelectedRadioProfileNotifier.key: uv5rProfile.id},
       );
       await tester.tap(
-        find.widgetWithText(SwitchListTile, 'Widen transmit range'),
+        find.widgetWithText(
+          SwitchListTile,
+          'Include expanded bands in suggestions',
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pumpAndSettle();
 
       final tile = tester.widget<SwitchListTile>(
-        find.widgetWithText(SwitchListTile, 'Widen transmit range'),
+        find.widgetWithText(
+          SwitchListTile,
+          'Include expanded bands in suggestions',
+        ),
       );
       expect(tile.value, isFalse);
       expect(store.values.containsKey(TxUnlockNotifier.key), isFalse);
@@ -189,7 +211,10 @@ void main() {
         settings: {SelectedRadioProfileNotifier.key: uv5rProfile.id},
       );
       await tester.tap(
-        find.widgetWithText(SwitchListTile, 'Widen transmit range'),
+        find.widgetWithText(
+          SwitchListTile,
+          'Include expanded bands in suggestions',
+        ),
       );
       await tester.pumpAndSettle();
 

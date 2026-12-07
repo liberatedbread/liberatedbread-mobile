@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../core/constants.dart';
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import 'spec_codec.dart';
 import 'ws_connect_deadline.dart';
@@ -81,6 +82,12 @@ class WsConnectionException implements UserFacingException {
   String toString() => message;
 }
 
+/// The socket never opened because iOS's Local Network gate is closed.
+class WsLocalNetworkDeniedException extends WsConnectionException
+    implements LocalNetworkDenial {
+  const WsLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
+}
+
 /// The device refused to authorise this client.
 ///
 /// A different thing from an unreachable device and it must read that way: the
@@ -140,6 +147,9 @@ WsConnect wsConnectorFor(WebSocketSurfaceDto surface) {
       return _RealWsSocket(socket, client);
     } on SocketException catch (e) {
       client.close(force: true);
+      if (localNetworkDeniedText(e, host: Uri.tryParse(url)?.host) != null) {
+        throw const WsLocalNetworkDeniedException();
+      }
       throw WsConnectionException(
         'Could not reach ${redactUrl(url)} — ${e.message}',
       );

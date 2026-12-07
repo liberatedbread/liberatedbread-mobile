@@ -260,6 +260,9 @@ void main() {
       _wrap(ble: ble, codec: codec, characteristic: _commands(const [_move])),
     );
     await tester.enterText(find.byType(TextField), '-1.5');
+    // A frame, as a person typing always gets: Send is disabled until the
+    // value is the user's own rather than the field's placeholder.
+    await tester.pump();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
@@ -277,6 +280,9 @@ void main() {
       _wrap(ble: ble, codec: codec, characteristic: _commands(const [_move])),
     );
     await tester.enterText(find.byType(TextField), '-0,25');
+    // A frame, as a person typing always gets: Send is disabled until the
+    // value is the user's own rather than the field's placeholder.
+    await tester.pump();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
@@ -290,11 +296,14 @@ void main() {
       _wrap(ble: ble, codec: codec, characteristic: _commands(const [_move])),
     );
     await tester.enterText(find.byType(TextField), 'not-a-number');
+    // A frame, as a person typing always gets: Send is disabled until the
+    // value is the user's own rather than the field's placeholder.
+    await tester.pump();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
 
     expect(codec.encodeCalls, isEmpty);
     expect(ble.writes, isEmpty);
-    expect(find.text('Enter a finite number for Speed.'), findsNWidgets(2));
+    expect(find.text('Enter a number for Speed.'), findsNWidgets(2));
   });
 }

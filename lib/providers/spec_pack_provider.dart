@@ -36,13 +36,12 @@ final specPackServiceProvider = Provider<SpecPackService>((ref) {
       legacyBase: await getApplicationDocumentsDirectory(),
       base: await getApplicationSupportDirectory(),
     ),
+    // Throws on a spec the codec refuses, rather than answering false: the
+    // service keeps the codec's message as the skip reason, which is what
+    // the Spec Packs screen shows beside the file's name.
     specValidator: (yaml) async {
-      try {
-        await codec.loadDeviceSpec(yaml);
-        return true;
-      } catch (_) {
-        return false;
-      }
+      await codec.loadDeviceSpec(yaml);
+      return true;
     },
     // A pack spec that shadows a bundled one may not weaken its TLS policy
     // or scheme: stored credentials and pins follow the device, not the

@@ -1,8 +1,10 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -89,9 +91,12 @@ class TypedCommandWidget extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            humanizeName(specChar.name),
-            style: const TextStyle(fontWeight: FontWeight.w600),
+          Semantics(
+            header: true,
+            child: Text(
+              humanizeName(specChar.name),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
           const SizedBox(height: 8),
           for (final command in ordinary)
@@ -152,8 +157,9 @@ class TypedCommandWidget extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.only(top: 8),
         child: Text(
-          '${blocked.length} command${blocked.length == 1 ? '' : 's'} in this '
-          'spec use an encoding this app cannot send yet$detail.',
+          '${blocked.length} more command${blocked.length == 1 ? '' : 's'} '
+          'for this device use${blocked.length == 1 ? 's' : ''} a format '
+          'this app cannot send yet$detail.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -341,12 +347,13 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     // on screen.
     final invalid = _invalidFloats.where(_isSendable).firstOrNull;
     if (invalid != null) {
-      final text = 'Enter a finite number for ${humanizeName(invalid)}.';
+      final text = 'Enter a number for ${humanizeName(invalid)}.';
       setState(() {
         _status = text;
         _failed = true;
       });
       _showSnack(text);
+      _announce(text);
       return;
     }
     // Advanced commands ask once before their first send, showing the spec's
@@ -411,7 +418,9 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _failed = false;
           _placeholder.clear();
         });
-        _showSnack('Sent ${humanizeName(widget.command.name)}');
+        final sent = 'Sent ${humanizeName(widget.command.name)}';
+        _showSnack(sent);
+        _announce(sent);
       }
     } catch (e) {
       if (mounted) {
@@ -426,9 +435,38 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
           _failed = true;
         });
         _showSnack(text);
+        _announce(text, assertive: true);
       }
     }
   }
+
+  /// Say a send's outcome to a screen reader. The status line beside the
+  /// button changes silently, and focus is on the button that was pressed,
+  /// so without this a failed command sounded exactly like a sent one.
+  void _announce(String message, {bool assertive = false}) {
+    if (!mounted) return;
+    final view = View.maybeOf(context);
+    if (view == null) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        view,
+        message,
+        Directionality.of(context),
+        assertiveness: assertive
+            ? Assertiveness.assertive
+            : Assertiveness.polite,
+      ),
+    );
+  }
+
+  /// Parameters the user has to set before this command can be sent: ones
+  /// still at the placeholder [_seed] gave them, whose value would go out on
+  /// a send. Send stays disabled while any remain — the bottom of a range is
+  /// a real instruction to a volume or a speed, not a neutral default.
+  List<ParameterDto> get _untouched => [
+    for (final p in widget.command.parameters)
+      if (_placeholder.contains(p.name) && _isSendable(p.name)) p,
+  ];
 
   void _showSnack(String msg) {
     ScaffoldMessenger.maybeOf(
@@ -478,6 +516,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     final text = Theme.of(context).textTheme;
     final command = widget.command;
     final label = humanizeName(command.name);
+    final untouched = _untouched;
+    final onSend = _sending || untouched.isNotEmpty ? null : _send;
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
@@ -485,7 +525,13 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Semantics(
+              header: true,
+              child: Text(
+                label,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
             if (command.description.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -500,14 +546,13 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
             // Spec-filled parameters are excluded here exactly as in
             // initState, and by the same one-word question, so the controls on
             // screen and the values in `_values` cannot disagree.
-            if (command.parameters.any(
-              (p) => p.userSettable && _placeholder.contains(p.name),
-            ))
+            if (untouched.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  'Sliders start at their lowest value, not the device\'s '
-                  'current setting.',
+                  'Choose ${_nameList(untouched)} before sending. The app '
+                  'cannot read the device\'s current setting here.',
+                  key: const ValueKey('set-values-first'),
                   style: text.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -533,8 +578,10 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
                   }),
                   child: Text(
                     _showDefaulted
-                        ? 'Hide the spec\'s defaults'
-                        : '${_defaulted.length} value${_defaulted.length == 1 ? '' : 's'} the spec fills in',
+                        ? 'Hide extra settings'
+                        : '${_defaulted.length} more '
+                              'setting${_defaulted.length == 1 ? '' : 's'}, '
+                              'filled in for you',
                   ),
                 ),
               ),
@@ -555,11 +602,11 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
                 ),
                 command.isFixed
                     ? ElevatedButton(
-                        onPressed: _sending ? null : _send,
+                        onPressed: onSend,
                         child: Text(_sending ? 'Sending...' : label),
                       )
                     : ElevatedButton.icon(
-                        onPressed: _sending ? null : _send,
+                        onPressed: onSend,
                         icon: const Icon(Icons.send, size: 16),
                         label: Text(_sending ? 'Sending...' : 'Send'),
                       ),
@@ -600,21 +647,22 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         ),
         decoration: InputDecoration(
           labelText: humanizeName(p.name),
-          helperText: 'Raw float32; no range declared',
-          errorText: _invalidFloats.contains(p.name)
-              ? 'Enter a finite number'
-              : null,
+          helperText: 'Any number. The device gives no limits for this.',
+          errorText: _invalidFloats.contains(p.name) ? 'Enter a number' : null,
         ),
         onChanged: (text) => setState(() {
           // A decimal comma read as the point: on an iOS decimal pad in
           // many locales it is the only separator there is.
           final parsed = double.tryParse(normalizeDecimalInput(text));
+          // Typed in at all, it is no longer the app's placeholder — even
+          // when what was typed is not a number yet. That case is the
+          // field's own error to report, not a second "choose a value".
+          _placeholder.remove(p.name);
           if (parsed == null || !parsed.isFinite) {
             _invalidFloats.add(p.name);
           } else {
             _invalidFloats.remove(p.name);
             _values[p.name] = parsed;
-            _placeholder.remove(p.name);
           }
         }),
       );
@@ -625,8 +673,8 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text(
-          '${humanizeName(p.name)}: unsupported parameter type '
-          '(${p.valueType})',
+          '${humanizeName(p.name)}: this app cannot set this kind of value '
+          'yet.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -666,52 +714,117 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         p.valueOffset,
       ).clamp(displayMin, displayMax).toDouble();
       String fmt(double d) => d.toStringAsFixed(decimals);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${humanizeName(p.name)}: ${fmt(displayValue)}$unitSuffix',
-            style: const TextStyle(fontSize: 13),
-          ),
-          Slider(
-            min: displayMin,
-            max: displayMax,
-            // Null past the division cap (a uint16 speed in 0.01 km/h counts
-            // asks for thousands of stops); the drag still snaps through
-            // snapToStep, so a continuous slider stays honest.
-            divisions: divisionsForStep(displayMin, displayMax, step),
-            value: displayValue,
-            label: '${fmt(displayValue)}$unitSuffix',
-            onChanged: (v) => setState(() {
-              _placeholder.remove(p.name);
-              final snapped = snapToStep(v, displayMin, displayMax, step);
-              _values[p.name] = rawValueFor(
-                snapped,
-                p.scale,
-                p.valueOffset,
-              ).roundToDouble();
-            }),
-          ),
-        ],
+      return _sliderParam(
+        p,
+        valueText: '${fmt(displayValue)}$unitSuffix',
+        minText: '${fmt(displayMin)}$unitSuffix',
+        maxText: '${fmt(displayMax)}$unitSuffix',
+        slider: Slider(
+          min: displayMin,
+          max: displayMax,
+          // Null past the division cap (a uint16 speed in 0.01 km/h counts
+          // asks for thousands of stops); the drag still snaps through
+          // snapToStep, so a continuous slider stays honest.
+          divisions: divisionsForStep(displayMin, displayMax, step),
+          value: displayValue,
+          label: '${fmt(displayValue)}$unitSuffix',
+          semanticFormatterCallback: (v) =>
+              '${humanizeName(p.name)} ${fmt(v)}$unitSuffix',
+          onChangeStart: (_) => _touched(p),
+          onChanged: (v) => setState(() {
+            _placeholder.remove(p.name);
+            final snapped = snapToStep(v, displayMin, displayMax, step);
+            _values[p.name] = rawValueFor(
+              snapped,
+              p.scale,
+              p.valueOffset,
+            ).roundToDouble();
+          }),
+        ),
       );
     }
+    return _sliderParam(
+      p,
+      valueText: '${value.round()}',
+      minText: '${range.min.round()}',
+      maxText: '${range.max.round()}',
+      slider: Slider(
+        min: range.min,
+        max: range.max,
+        divisions: divisionsFor(range.min, range.max),
+        value: value.toDouble(),
+        label: '${value.round()}',
+        semanticFormatterCallback: (v) =>
+            '${humanizeName(p.name)} ${v.round()}',
+        onChangeStart: (_) => _touched(p),
+        onChanged: (v) => setState(() {
+          _placeholder.remove(p.name);
+          _values[p.name] = v.roundToDouble();
+        }),
+      ),
+    );
+  }
+
+  /// A touch on [p]'s slider counts as setting it, wherever it lands.
+  /// `onChanged` alone could not say so: it only fires when the value moves,
+  /// and someone who really does want the lowest value presses a thumb that
+  /// is already there.
+  void _touched(ParameterDto p) {
+    if (_placeholder.contains(p.name)) {
+      setState(() => _placeholder.remove(p.name));
+    }
+  }
+
+  /// "Red", "Red and Green", "Red, Green and Blue".
+  String _nameList(List<ParameterDto> params) {
+    final names = [for (final p in params) humanizeName(p.name)];
+    if (names.length == 1) return names.single;
+    return '${names.sublist(0, names.length - 1).join(', ')} and '
+        '${names.last}';
+  }
+
+  /// One slider with its name and value above it and the ends of its range
+  /// beneath, so "40" has a scale to be read against.
+  ///
+  /// The visible caption is hidden from screen readers: the slider's own
+  /// formatter already says the name, the value and the unit, and both in
+  /// a row read every parameter twice.
+  Widget _sliderParam(
+    ParameterDto p, {
+    required String valueText,
+    required String minText,
+    required String maxText,
+    required Slider slider,
+  }) {
+    final muted = Theme.of(context).textTheme.bodySmall?.copyWith(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    final unset = _placeholder.contains(p.name);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '${humanizeName(p.name)}: ${value.round()}',
-          style: const TextStyle(fontSize: 13),
+        ExcludeSemantics(
+          child: Text(
+            // No number until one is chosen: "Brightness: 0 %" under a card
+            // showing 10 % read as the device's own setting.
+            unset
+                ? '${humanizeName(p.name)}: not set'
+                : '${humanizeName(p.name)}: $valueText',
+            style: const TextStyle(fontSize: 13),
+          ),
         ),
-        Slider(
-          min: range.min,
-          max: range.max,
-          divisions: divisionsFor(range.min, range.max),
-          value: value.toDouble(),
-          label: '${value.round()}',
-          onChanged: (v) => setState(() {
-            _placeholder.remove(p.name);
-            _values[p.name] = v.roundToDouble();
-          }),
+        slider,
+        ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(minText, style: muted),
+                Text(maxText, style: muted),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -748,25 +861,25 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       p.valueOffset,
     ).clamp(displayMin, displayMax).toDouble();
     String fmt(double d) => d.toStringAsFixed(decimals);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '${humanizeName(p.name)}: ${fmt(displayValue)}$unitSuffix',
-          style: const TextStyle(fontSize: 13),
-        ),
-        Slider(
-          min: displayMin,
-          max: displayMax,
-          value: displayValue,
-          label: '${fmt(displayValue)}$unitSuffix',
-          onChanged: (v) => setState(() {
-            _placeholder.remove(p.name);
-            final snapped = snapToStep(v, displayMin, displayMax, resolution);
-            _values[p.name] = rawValueFor(snapped, scale, p.valueOffset);
-          }),
-        ),
-      ],
+    return _sliderParam(
+      p,
+      valueText: '${fmt(displayValue)}$unitSuffix',
+      minText: '${fmt(displayMin)}$unitSuffix',
+      maxText: '${fmt(displayMax)}$unitSuffix',
+      slider: Slider(
+        min: displayMin,
+        max: displayMax,
+        value: displayValue,
+        label: '${fmt(displayValue)}$unitSuffix',
+        semanticFormatterCallback: (v) =>
+            '${humanizeName(p.name)} ${fmt(v)}$unitSuffix',
+        onChangeStart: (_) => _touched(p),
+        onChanged: (v) => setState(() {
+          _placeholder.remove(p.name);
+          final snapped = snapToStep(v, displayMin, displayMax, resolution);
+          _values[p.name] = rawValueFor(snapped, scale, p.valueOffset);
+        }),
+      ),
     );
   }
 

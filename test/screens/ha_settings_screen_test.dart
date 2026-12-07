@@ -56,6 +56,77 @@ void main() {
     expect(find.text('Connect'), findsOneWidget);
   });
 
+  testWidgets('at the largest text size the labels sit above their fields, '
+      'whole', (tester) async {
+    // Inside an outlined field a label is one line: "Home Assistant …",
+    // "Long-lived …". Above it, each wraps instead of cutting off.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      _wrap(store: InMemorySettingsStore(), api: FakeHaApiClient()),
+    );
+    await tester.pumpAndSettle();
+
+    for (final label in ['Home Assistant URL', 'Long-lived access token']) {
+      final text = find.text(label);
+      // The form is a lazy list and, at this size, taller than the screen.
+      await tester.scrollUntilVisible(
+        text,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(text, findsOneWidget);
+      // Not the field's own decoration, and not clipped to one line.
+      expect(
+        find.ancestor(of: text, matching: find.byType(TextField)),
+        findsNothing,
+        reason: label,
+      );
+      expect(tester.widget<Text>(text).maxLines, isNull);
+      expect(tester.getSize(text).width, lessThanOrEqualTo(390 - 32));
+    }
+    await tester.scrollUntilVisible(
+      find.byType(TextField).last,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final token = tester.widget<TextField>(find.byType(TextField).last);
+    expect(token.decoration!.helperMaxLines, 8);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the empty URL field shows an example address', (tester) async {
+    // A hint under a resting label is invisible until the field has focus;
+    // the label floats from the start so the example is there to read.
+    await tester.pumpWidget(
+      _wrap(store: InMemorySettingsStore(), api: FakeHaApiClient()),
+    );
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Home Assistant URL'),
+    );
+    expect(field.decoration!.hintText, 'http://homeassistant.local:8123');
+    expect(
+      field.decoration!.floatingLabelBehavior,
+      FloatingLabelBehavior.always,
+    );
+    // Painted, not merely configured: the hint fades in only when shown.
+    final hint = find.text('http://homeassistant.local:8123');
+    expect(hint, findsOneWidget);
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.ancestor(of: hint, matching: find.byType(AnimatedOpacity)),
+          )
+          .opacity,
+      1.0,
+    );
+  });
+
   testWidgets('LAN URL shows the Tailscale suggestion live', (tester) async {
     await tester.pumpWidget(
       _wrap(store: InMemorySettingsStore(), api: FakeHaApiClient()),
@@ -159,6 +230,31 @@ void main() {
     expect(find.text('Connect'), findsOneWidget);
   });
 
+  testWidgets('a connect iOS blocked at the Local Network gate points at '
+      'Settings, not at the address', (tester) async {
+    final api = FakeHaApiClient()
+      ..registerDeviceError = const HaLocalNetworkDeniedException();
+    await tester.pumpWidget(_wrap(store: InMemorySettingsStore(), api: api));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'http://homeassistant.local:8123',
+    );
+    await tester.enterText(find.byType(TextField).last, 'tok');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Local Network'), findsOneWidget);
+    expect(find.textContaining('Could not reach'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Open Settings'), findsOneWidget);
+
+    // Editing a field clears the error, and the button with it.
+    await tester.enterText(find.byType(TextField).last, 'tok2');
+    await tester.pump();
+    expect(find.text('Open Settings'), findsNothing);
+  });
+
   testWidgets('suggests Tailscale when a LAN server is unreachable', (
     tester,
   ) async {
@@ -175,6 +271,8 @@ void main() {
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
 
+    // An ordinary unreachable server is not a permissions problem.
+    expect(find.text('Open Settings'), findsNothing);
     // The suggestion card also says "try Tailscale" for a LAN address.
     expect(
       find.textContaining('same network? For access away from home, try'),

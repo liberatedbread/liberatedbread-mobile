@@ -44,6 +44,7 @@
 // codec underneath them and change what they are testing.
 import 'dart:io' show File, Platform;
 
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:liberated_bread_mobile/app.dart';
@@ -101,7 +102,20 @@ void main() {
     }
     if (find.byType(TermsScreen).evaluate().isNotEmpty) {
       final accept = find.text('I understand and agree');
-      await tester.ensureVisible(accept);
+      // Scrolled to, not just made visible: the gate is a ListView, and on a
+      // short phone the button below its cache extent is not built at all —
+      // ensureVisible on a finder with no element is "Bad state: No element".
+      // Unseen for as long as the terms happened to be accepted already on
+      // the simulator; the keychain suite's fresh-install case now runs
+      // first and clears them.
+      await tester.scrollUntilVisible(
+        accept,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(TermsScreen),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.pump();
       await tester.tap(accept);
       await tester.pump();

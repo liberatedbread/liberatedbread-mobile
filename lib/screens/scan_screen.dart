@@ -1,11 +1,13 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -17,24 +19,30 @@ import '../core/value_format.dart' show shortAge;
 import '../models/iot_device.dart';
 import '../models/radio_target.dart';
 import '../providers/ble_provider.dart';
+import '../providers/ble_system_devices_provider.dart';
 import '../providers/device_description_provider.dart';
+import '../providers/device_spec_match_provider.dart'
+    show specCatalogueProvider;
 import '../providers/scan_match_provider.dart';
 import '../services/ble_service.dart';
 import '../services/device_manager.dart';
 import '../services/radio_recognition.dart';
+import '../services/spec_codec.dart' show MatchConfidence;
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/app_settings_menu.dart';
 import '../widgets/black_hat_icon.dart';
 import '../widgets/device_list_tile.dart';
+import '../providers/classic_printer_provider.dart'
+    show classicSppServiceProvider;
+import '../services/external_accessory_spp_service.dart'
+    show ExternalAccessorySppService;
+import '../widgets/certified_accessories_card.dart';
 import '../widgets/pair_new_device_card.dart';
 import '../widgets/radar_scanner.dart';
 import 'device_screen.dart';
-import 'about_screen.dart';
 import 'ble_pairing_guide_screen.dart';
-import 'diagnostics_screen.dart';
-import 'ha_settings_screen.dart';
 import 'radio_device_screen.dart';
 import 'security_warning_screen.dart';
-import 'spec_pack_settings_screen.dart';
 
 class ScanScreen extends ConsumerStatefulWidget {
   /// Whether this screen is the one on screen.
@@ -101,6 +109,55 @@ const Duration _offTabStopDelay = Duration(seconds: 2);
 /// repaint immediately, because appearing half a second late is the one thing
 /// a scan screen must not do.
 const Duration _repaintInterval = Duration(milliseconds: 400);
+
+/// How long the same spoken status is not repeated for.
+///
+/// A scan that fails is retried by several things that are not the user — a
+/// tab regaining focus, the app returning from the background — and each
+/// retry that fails the same way would say the same sentence again over
+/// whatever VoiceOver was in the middle of reading.
+const Duration _announceRepeatGap = Duration(seconds: 30);
+
+/// The radar's size as the screen's hero, before anything has been found.
+const double _radarHeroSize = 208;
+
+/// The radar's size once there are results to show.
+///
+/// At full size the radar and the headline under it took about two fifths of
+/// a phone screen, leaving a card and a half above the ad banner and the tab
+/// bar — and none at all at the largest text sizes. Once devices are listed
+/// they are what the screen is for; the radar stays as the "still looking"
+/// indicator and gives the room back.
+const double _radarCompactSize = 72;
+
+/// The most the headline grows with the system text size.
+///
+/// It is already the largest text on the screen. Scaled all the way up it
+/// became two lines of 70-point type that pushed every device off the first
+/// screen, to say something the list underneath says better.
+const double _headlineMaxTextScale = 1.5;
+
+/// A support badge without the "Likely" its section header already carries.
+///
+/// "Likely Ember Mug" becomes "Ember Mug" and "Likely supported light"
+/// becomes "Light"; a bare "Likely supported" has nothing left to add to a
+/// header reading exactly that, and is dropped. Anything else is unchanged.
+String? unhedgedBadge(String? label) {
+  if (label == null) return null;
+  const hedge = 'Likely ';
+  if (!label.startsWith(hedge)) return label;
+  var rest = label.substring(hedge.length);
+  const supported = 'supported';
+  if (rest == supported) return null;
+  if (rest.startsWith('$supported ')) {
+    rest = rest.substring(supported.length + 1);
+  }
+  if (rest.isEmpty) return null;
+  return rest[0].toUpperCase() + rest.substring(1);
+}
+
+/// The most the "Tap a device to connect" hint grows once a list is showing.
+const double _hintMaxTextScale = 2.0;
 
 /// Whether a clock tick has anything to draw.
 ///
@@ -181,6 +238,18 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   // Watches for the app losing its Bluetooth permission — see the listener in
   // initState.
   StreamSubscription<bool>? _unauthorizedSub;
+  // Catalogue devices this phone is already connected to through another
+  // app, which therefore are not advertising and which no scan will hear —
+  // see [bleSystemDevicesProvider]. Asked for when a scan starts; the rows
+  // the scan also hears are left to the scan ([_connectedElsewhere]).
+  List<IoTDevice> _systemConnected = const [];
+  ProviderSubscription<AsyncValue<List<IoTDevice>>>? _systemSub;
+  // Whether the question was asked again once this scan heard something —
+  // see [_askSystemDevices].
+  bool _askedSinceSighting = false;
+  // The last status spoken and when, for [_announceRepeatGap].
+  String? _lastAnnouncement;
+  DateTime? _lastAnnouncedAt;
 
   @override
   void initState() {
@@ -270,8 +339,76 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       _error = null;
       _bluetoothOff = false;
       _noRadio = false;
+      // Whatever the system named was named under a grant that is gone.
+      _systemConnected = const [];
     });
+    _announce(_spokenStatus);
   }
+
+  /// Ask the system which catalogue devices it is already connected to.
+  ///
+  /// With a scan, never before one: the scan is what raises the Bluetooth
+  /// prompt, and asking ahead of it would raise the prompt with nothing on
+  /// screen to explain it. On a first run the scan starts before the prompt
+  /// is answered and this comes back empty, so the first sighting — proof
+  /// the grant landed — asks once more.
+  void _askSystemDevices() {
+    if (_bleService is! BleSystemDevices) return;
+    final sub = _systemSub;
+    if (sub == null) {
+      _systemSub = ref.listenManual(bleSystemDevicesProvider, (_, next) {
+        final devices = next.valueOrNull;
+        if (devices == null || !mounted) return;
+        setState(() => _systemConnected = devices);
+      });
+    } else {
+      ref.invalidate(bleSystemDevicesProvider);
+    }
+  }
+
+  /// The system-connected devices the scan has not heard for itself. One
+  /// that IS advertising keeps its scanned row, which has a signal reading.
+  List<IoTDevice> get _connectedElsewhere => [
+    for (final device in _systemConnected)
+      if (_deviceManager.getById(device.id) == null) device,
+  ];
+
+  /// Rows on screen: what the scan heard plus what the system named.
+  int get _listedCount => _deviceManager.count + _connectedElsewhere.length;
+
+  /// Say the screen's status aloud, for someone who cannot see the headline
+  /// change.
+  ///
+  /// The headline under the radar is the scan's whole status readout, and it
+  /// changes without anything on screen taking focus: a scan that failed, or
+  /// finished empty, was silence to VoiceOver until the user went looking.
+  /// Called where a scan ends, fails or first finds something — not on every
+  /// change of the count, which in a busy room would talk without pause.
+  ///
+  /// Nothing is said for a screen nobody is on: an automatic stop behind
+  /// another tab or under a device screen is not news there.
+  void _announce(String message) {
+    if (!mounted || !widget.active || _onDeviceScreen) return;
+    final now = clock.now();
+    final last = _lastAnnouncedAt;
+    if (message == _lastAnnouncement &&
+        last != null &&
+        now.difference(last) < _announceRepeatGap) {
+      return;
+    }
+    _lastAnnouncement = message;
+    _lastAnnouncedAt = now;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      ),
+    );
+  }
+
+  /// The headline and what to do about it, as one spoken sentence pair.
+  String get _spokenStatus => '$_headline. $_subhead';
 
   /// The one way [_isScanning] changes, so the device manager's notion of
   /// listening can never drift from it. The two mean the same thing — the
@@ -444,6 +581,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       // background, a resume after a connect — no longer has to choose between
       // dropping everything and keeping it forever.
     });
+    _askedSinceSighting = false;
+    _askSystemDevices();
 
     // A null timeout scans until we stop: the point is to keep listening, so a
     // device powered on two minutes from now still shows up. The intensity
@@ -470,7 +609,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             // A new device is worth a frame of its own; an rssi tick on a known
             // one can wait for the next coalesced repaint.
             if (isNew) {
+              if (!_askedSinceSighting && _systemConnected.isEmpty) {
+                _askedSinceSighting = true;
+                _askSystemDevices();
+              }
               _repaintNow();
+              // The first result is the headline leaving "Searching…"; the
+              // ones after it only change a number.
+              if (_deviceManager.count == 1) _announce(_headline);
             } else {
               _scheduleRepaint();
             }
@@ -497,6 +643,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
                 );
               }
             });
+            _announce(_spokenStatus);
           },
           onDone: () {
             if (!mounted) return;
@@ -504,6 +651,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
               _setScanning(false);
               _hasScanned = true;
             });
+            _announce(_headline);
           },
           cancelOnError: true,
         );
@@ -524,6 +672,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           _hasScanned = true;
         }
       });
+      // Only the stop someone asked for: the automatic ones (a tab switch,
+      // a device opening, the app backgrounding) resume by themselves.
+      if (byUser) _announce('Scanning stopped. $_headline');
     }
     await _bleService.stopScan().catchError((Object _) {});
   }
@@ -635,6 +786,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     // unhandled async error.
     unawaited(_scanSub?.cancel());
     unawaited(_bleService.stopScan().catchError((Object _) {}));
+    _systemSub?.close();
     super.dispose();
   }
 
@@ -645,59 +797,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       backgroundColor: scheme.surface,
       appBar: AppBar(
         // The whole name, not "Liberated ...": four icons and a badge in the
-        // actions used to squeeze the title down to its first word. Only Home
-        // Assistant keeps an icon of its own; the rest are occasional visits
-        // and share one overflow menu.
+        // actions used to squeeze the title down to its first word. The
+        // app-wide screens share one labelled menu, the same one every tab
+        // carries.
         title: const _ScanTitle(demo: isMockMode),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.home_outlined),
-            tooltip: 'Home Assistant',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => const HaSettingsScreen()),
-            ),
-          ),
-          PopupMenuButton<_ScanMenu>(
-            tooltip: 'More',
-            onSelected: (item) => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => switch (item) {
-                  _ScanMenu.specPacks => const SpecPackSettingsScreen(),
-                  _ScanMenu.diagnostics => const DiagnosticsScreen(),
-                  // Privacy policy, disclaimer, licences: the Terms gate shows
-                  // them once and never again, and App Review wants the
-                  // privacy policy reachable from inside the app.
-                  _ScanMenu.about => const AboutScreen(),
-                },
-              ),
-            ),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: _ScanMenu.specPacks,
-                child: ListTile(
-                  leading: Icon(Icons.extension_outlined),
-                  title: Text('Device Spec Packs'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _ScanMenu.diagnostics,
-                child: ListTile(
-                  leading: Icon(Icons.bug_report_outlined),
-                  title: Text('Diagnostics'),
-                ),
-              ),
-              PopupMenuItem(
-                value: _ScanMenu.about,
-                child: ListTile(
-                  leading: Icon(Icons.info_outline),
-                  title: Text('About'),
-                ),
-              ),
-            ],
-          ),
-        ],
+        actions: const [AppSettingsMenuButton()],
       ),
       body: SafeArea(child: _buildBody()),
       // House-ad bar. Renders zero-height until the provider has a banner, and
@@ -756,7 +860,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       !_isScanning &&
       (_permissionDenied ||
           _error != null ||
-          (_hasScanned && _deviceManager.count == 0));
+          (_hasScanned && _listedCount == 0));
 
   /// Headline under the radar. Doubles as the scan status readout, so the
   /// screen never needs a separate progress caption.
@@ -765,8 +869,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     if (_noRadio) return 'Bluetooth unavailable';
     if (_bluetoothOff) return 'Bluetooth is off';
     if (_error != null) return 'Scan failed';
-    if (_deviceManager.count > 0) {
-      final n = _deviceManager.count;
+    if (_listedCount > 0) {
+      final n = _listedCount;
       return '$n device${n == 1 ? '' : 's'} found';
     }
     if (_isScanning) return 'Searching for devices...';
@@ -797,7 +901,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       return 'Turn Bluetooth on and scanning will start again by itself.';
     }
     if (_error != null) return _error!;
-    if (_deviceManager.count > 0) {
+    if (_listedCount > 0) {
       // Says the quiet part: the list is live, so a row appearing or picking
       // up a warning a minute from now is the screen working, not a glitch.
       return _isScanning
@@ -815,8 +919,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   Widget _deviceCard(
     RankedDevice entry,
     DeviceDescription description,
-    DateTime now,
-  ) {
+    DateTime now, {
+    bool hedgedByHeader = false,
+  }) {
     final device = entry.device;
     final stale = _deviceManager.isStale(device, now);
     // The manager's age, not device.ageAt: the caption has to agree with the
@@ -859,7 +964,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           : (guess!.isMalicious || warning.severity == 'vulnerable'
                 ? scheme.error
                 : scheme.tertiary),
-      badge: warning == null ? guess?.label : _warningBadge(guess!),
+      badge: warning == null
+          ? (hedgedByHeader ? unhedgedBadge(guess?.label) : guess?.label)
+          : _warningBadge(guess!),
       badgeIsClaim: warning == null && entry.isLikelySupported,
       // Only worth saying for a device the badge could not place. Once the
       // badge names a product, "Ember Technologies · Battery Service"
@@ -912,6 +1019,61 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       onTap: device.isConnectable ? () => _openRadio(device, sighting) : null,
     );
   }
+
+  /// One row for a device the phone is already connected to through another
+  /// app (see [_connectedElsewhere]).
+  ///
+  /// No signal meter and no dBm: nothing was heard, so nothing was measured.
+  /// Opening it is an ordinary connect — the system shares the link it has.
+  Widget _connectedElsewhereCard(
+    IoTDevice device,
+    DeviceDescription description,
+    Map<int, List<Uint8List>> declaredPrefixes,
+  ) {
+    final guess = ref
+        .watch(
+          scanGuessProvider(
+            ScanIdentity.of(device, declaredPrefixes: declaredPrefixes),
+          ),
+        )
+        .valueOrNull;
+    // There was no advertisement for the matcher to read, so when it has
+    // nothing to say the service the system found the device by is asked
+    // instead: a paired Nuki lock is recognisable on iOS by nothing else.
+    final catalogue = ref.watch(specCatalogueProvider).valueOrNull;
+    final byService = guess == null && catalogue != null
+        ? systemDeviceSpecName(device, catalogue.specs)
+        : null;
+    return DeviceListTile(
+      key: ValueKey('connected-elsewhere-${device.id}'),
+      title: deviceTitle(device, description),
+      subtitle: 'In use by another app',
+      detail: '',
+      icon: guess?.iconOr(unknownDeviceIcon) ?? unknownDeviceIcon,
+      badge: guess?.label ?? byService,
+      badgeIsClaim: guess == null ? byService != null : guess.namesAProduct,
+      description: 'Not advertising, so there is no signal reading',
+      onTap: () => _connect(device),
+    );
+  }
+
+  /// Whether this platform keeps connected (and iBeacon-only) peripherals
+  /// out of a scan, and can list the connected ones instead.
+  bool get _hidesConnectedPeripherals =>
+      _bleService is BleSystemDevices &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
+  /// What to call the thing in the user's hand in "Connected to this …".
+  static String _thisPhone(BuildContext context) =>
+      switch (defaultTargetPlatform) {
+        TargetPlatform.macOS => 'this Mac',
+        TargetPlatform.iOS =>
+          MediaQuery.sizeOf(context).shortestSide >= 600
+              ? 'this iPad'
+              : 'this iPhone',
+        _ => 'this device',
+      };
 
   /// The scan badge for a security-warning row — short, and worded by severity.
   String _warningBadge(ScanGuess guess) => switch (guess.advisory!.severity) {
@@ -997,21 +1159,52 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     );
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    // "Likely supported" over a group in which every row is itself only
+    // likely has said "likely" for all of them; the rows need not each say
+    // it again. A mixed group keeps the word on the rows that need it: there
+    // it is what tells a likely match from the certain one beside it.
+    final allHedged =
+        ranked.likelySupported.isNotEmpty &&
+        ranked.likelySupported.every(
+          (e) => e.guess?.confidence == MatchConfidence.likely,
+        );
+
+    // Once there is a list, the list is the point — see [_radarCompactSize].
+    final connectedElsewhere = _connectedElsewhere;
+    final compact = found.isNotEmpty || connectedElsewhere.isNotEmpty;
+    final radarSize = compact ? _radarCompactSize : _radarHeroSize;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return ListView(
       // Bottom inset clears the extended FAB so the last row is never parked
       // underneath it.
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
       children: [
-        const SizedBox(height: 16),
-        Center(child: RadarScanner(scanning: _isScanning)),
-        const SizedBox(height: 32),
-        Text(
-          _headline,
-          textAlign: TextAlign.center,
-          style: text.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
+        SizedBox(height: compact ? 4 : 16),
+        Center(
+          // The same radar, scaled, rather than a second smaller design: the
+          // FittedBox shrinks the ring, the halo and the glyph together, and
+          // the element (with its ticker) survives the change of size.
+          child: AnimatedContainer(
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            width: radarSize,
+            height: radarSize,
+            child: FittedBox(child: RadarScanner(scanning: _isScanning)),
+          ),
+        ),
+        SizedBox(height: compact ? 10 : 32),
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: _headlineMaxTextScale,
+          child: Text(
+            _headline,
+            textAlign: TextAlign.center,
+            style: text.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.4,
+            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -1020,15 +1213,25 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             // Constrained measure keeps guidance text at a readable line length
             // instead of running edge to edge.
             constraints: const BoxConstraints(maxWidth: 320),
-            child: Text(
-              _subhead,
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(
-                // A radio that is switched off is a setting, not a fault.
-                color: _error != null && !_bluetoothOff
-                    ? scheme.error
-                    : scheme.onSurfaceVariant,
-                height: 1.5,
+            child: MediaQuery.withClampedTextScaling(
+              // Over a list, this line is a standing hint ("Tap a device to
+              // connect"), and at the largest text sizes it alone was six
+              // lines between the headline and the first device. Guidance
+              // that is the screen's whole content — an error, the
+              // permission prompt, the empty states — is never capped.
+              maxScaleFactor: compact && !_permissionDenied && _error == null
+                  ? _hintMaxTextScale
+                  : double.infinity,
+              child: Text(
+                _subhead,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(
+                  // A radio that is switched off is a setting, not a fault.
+                  color: _error != null && !_bluetoothOff
+                      ? scheme.error
+                      : scheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
               ),
             ),
           ),
@@ -1077,6 +1280,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
         if (_hasScanned &&
             !_isScanning &&
             found.isEmpty &&
+            connectedElsewhere.isEmpty &&
             _error == null &&
             !_permissionDenied) ...[
           const SizedBox(height: 24),
@@ -1087,6 +1291,24 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
               label: 'Scan again',
             ),
           ),
+        ],
+        // First: the device someone is holding, or standing on, is the one
+        // its own app has connected — and so the one a scan cannot see.
+        if (connectedElsewhere.isNotEmpty) ...[
+          const SizedBox(height: 36),
+          SectionHeader(
+            label: 'Connected to ${_thisPhone(context)}',
+            count: connectedElsewhere.length,
+          ),
+          const SizedBox(height: 12),
+          for (final device in connectedElsewhere) ...[
+            _connectedElsewhereCard(
+              device,
+              describeWith(registry, device),
+              declaredPrefixes,
+            ),
+            const SizedBox(height: 10),
+          ],
         ],
         if (found.isNotEmpty) ...[
           if (radios.isNotEmpty) ...[
@@ -1106,7 +1328,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             ),
             const SizedBox(height: 12),
             for (final entry in ranked.likelySupported) ...[
-              _deviceCard(entry, describeWith(registry, entry.device), now),
+              _deviceCard(
+                entry,
+                describeWith(registry, entry.device),
+                now,
+                hedgedByHeader: allHedged,
+              ),
               const SizedBox(height: 10),
             ],
           ],
@@ -1130,6 +1357,36 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
         // Last, after everything the scan found, in every scan state: the
         // person who has scrolled past the results without seeing their
         // device is the one asking how to make it show up.
+        // Apple only, and only once a scan has had its say: a peripheral
+        // another app holds does not advertise, and a paired lock that
+        // announces itself with an iBeacon (Nuki) is hidden from apps by
+        // iOS — so "it is right here and not in the list" has an answer
+        // that is not "move closer".
+        if (_hidesConnectedPeripherals &&
+            (_hasScanned || _isScanning || compact) &&
+            !_permissionDenied &&
+            _error == null) ...[
+          const SizedBox(height: 28),
+          Text(
+            'Not listed? A device that another app on ${_thisPhone(context)} '
+            'is using, or a paired lock that only sends an iBeacon, does not '
+            'show up in a scan. Open its own app first and it appears here '
+            'as connected. One you have saved before opens from the Saved '
+            'tab without a scan.',
+            key: const ValueKey('connected-elsewhere-hint'),
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+        // iOS only (the card is empty elsewhere): Bluetooth Classic printers
+        // never show in a scan there, so this is their way in.
+        if (ref.watch(classicSppServiceProvider)
+            is ExternalAccessorySppService) ...[
+          const SizedBox(height: 28),
+          CertifiedAccessoriesCard(
+            onOpen: (device) =>
+                unawaited(_openWithScanStopped(DeviceScreen(device: device))),
+          ),
+        ],
         const SizedBox(height: 36),
         PairNewDeviceCard(
           onTap: () => Navigator.push(
@@ -1151,9 +1408,6 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   /// the same reason: the band the manager holds is the one the bars draw.
   static String _signalLabel(int band) => signalLabel(band);
 }
-
-/// The overflow menu's entries.
-enum _ScanMenu { specPacks, diagnostics, about }
 
 /// The app bar title, with the demo-build marker under it rather than in the
 /// actions, where it cost the title its width.

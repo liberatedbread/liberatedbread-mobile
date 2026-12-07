@@ -9,12 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Hi-Flying Wi-Fi modules are no longer labelled LimitlessLED bridges.** The
-  bridge spec's 48899 probe is answered by every module of that family (Magic
-  Home controllers among them) and says nothing the bridge's reply must carry,
-  so its handler name no longer stands in for the token the spec lacks
-  (SPECS_TO_FIX S-21). A bridge is listed as an unidentified host until the
-  spec narrows the reply.
+- **Roomba: signing in with an iRobot account works again.** iRobot's
+  endpoint directory keeps the API base under
+  `deployments[current_deployment]` and names Gigya by its bare data-centre
+  domain. The app looked for a top-level `httpBase` and so failed every
+  sign-in; it also would have sent the login to `us1.gigya.com` rather than
+  `accounts.us1.gigya.com`. The test fixture now has the live reply's shape.
+- **Roomba: the HOME-button password is read by the reply's declared
+  length.** A reply cut short is retried instead of being stored as a
+  truncated password, and bytes after the declared length are ignored. A
+  reply that does not start with `0xf0` is refused. A padded "cannot
+  disclose" answer now points to the account route, not another button
+  hold.
+- **Roomba: a press after the robot hangs up reconnects.** The robot drops
+  this app whenever the iRobot app or Home Assistant takes its one client
+  slot. Before, every button press failed with "Not connected" until the
+  screen was refreshed. Dock also waits a second between its stop and its
+  dock.
+- **Roomba: the first state push is no longer lost.** The robot sends state
+  as soon as it accepts the login. A push in the same read as that
+  acceptance arrived before the app was listening, so the battery level
+  could stay blank.
+- **Roomba: a denied iOS Local Network permission says so** and offers
+  Settings. It used to read as an unsupported 2025 robot model.
+- **MQTT: a reconnect no longer inherits half a packet from the dropped
+  connection**, which made the next login time out with "close the iRobot
+  app". Two overlapping connects share one socket. A subscription the broker
+  refuses is reported instead of waited on forever, and a malformed packet
+  no longer discards the good packets read just before it.
 - **QardioArm gets the blood-pressure panel.** Its records are read as the
   spec lays them out (each flag bit named, the optional timestamp, pulse,
   user and status following in flag order), and a record streamed while the

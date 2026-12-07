@@ -16,6 +16,7 @@ import '../models/radio_band_limits.dart';
 import '../models/radio_profile.dart';
 import '../models/radio_target.dart';
 import '../providers/channel_plan_provider.dart';
+import '../providers/file_share_provider.dart';
 import '../providers/radio_profile_provider.dart';
 import '../providers/radio_programmer_provider.dart';
 import '../providers/saved_radio_provider.dart';
@@ -713,6 +714,37 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
                             '${radioProfileById(backup.modelId)?.displayName}'
                             ', before this model was its own)',
                 ),
+                // The only way a backup leaves the app on iPhone: without it
+                // the factory image taken before a write dies with the app.
+                trailing: ref.watch(hasShareSheetProvider)
+                    ? Builder(
+                        builder: (buttonContext) => IconButton(
+                          tooltip: 'Share backup',
+                          icon: const Icon(Icons.ios_share),
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            try {
+                              await ref.read(shareCodeplugBackupProvider)(
+                                backup,
+                                origin: shareOriginOf(buttonContext),
+                              );
+                            } on Object catch (e) {
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    friendlyErrorText(
+                                      e,
+                                      fallback: 'Could not share that backup.',
+                                      context: 'radio backup share',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      )
+                    : null,
                 onTap: () => Navigator.of(context).pop(backup),
               ),
           ],

@@ -200,6 +200,14 @@ class FakeSpecCodec implements SpecCodec {
   final List<({String commandName, Map<String, String> values})>
   renderNetworkYeelightCommandCalls = [];
 
+  /// Every rendered handler-less command, in call order, with its values.
+  final List<({String commandName, Map<String, String> values})>
+  renderNetworkPlainCommandCalls = [];
+
+  /// What [renderNetworkPlainCommand] and its state twin return; the default
+  /// is a WiZ-shaped JSON datagram naming the command.
+  PlainLanRequestDto Function(String name)? plainLanRequest;
+
   /// Every rendered LimitlessLED command, in call order, with its values.
   final List<({String commandName, Map<String, String> values})>
   renderNetworkLimitlessledCommandCalls = [];
@@ -728,6 +736,71 @@ class FakeSpecCodec implements SpecCodec {
     json: '{"id":1,"method":"get_prop","params":["power","bright"]}',
   );
 
+  PlainLanRequestDto _plainLanRequest(String name) =>
+      plainLanRequest?.call(name) ??
+      PlainLanRequestDto(
+        transport: 'plain_udp_json',
+        payload: utf8.encode('{"method":"$name"}'),
+        port: 38899,
+      );
+
+  @override
+  Future<PlainLanRequestDto> renderNetworkPlainCommand({
+    required String specYaml,
+    required String commandName,
+    required Map<String, String> values,
+  }) async {
+    renderNetworkPlainCommandCalls.add((
+      commandName: commandName,
+      values: values,
+    ));
+    return _plainLanRequest(commandName);
+  }
+
+  @override
+  Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
+    required String specYaml,
+    required String stateCommand,
+  }) async => _plainLanRequest(stateCommand);
+
+  // The Rust decoder's rules in small: a JSON object is a reply, its `error`
+  // a refusal, its members flattened to dotted paths with booleans as 1/0.
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeReply({
+    required List<int> payload,
+  }) async {
+    const nothing = PlainLanReplyDto(isReply: false, fields: {});
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(payload, allowMalformed: true));
+    } on FormatException {
+      return nothing;
+    }
+    if (decoded is! Map) return nothing;
+    final fields = <String, String>{};
+    void flatten(Object? value, String prefix) {
+      if (value is Map) {
+        value.forEach(
+          (k, v) => flatten(v, prefix.isEmpty ? '$k' : '$prefix.$k'),
+        );
+      } else if (value is bool) {
+        fields[prefix] = value ? '1' : '0';
+      } else if (value != null) {
+        fields[prefix] = value is String ? value : jsonEncode(value);
+      }
+    }
+
+    flatten(decoded, '');
+    final error = decoded['error'];
+    return PlainLanReplyDto(
+      isReply: true,
+      errorMessage: error == null
+          ? null
+          : (error is Map ? error['message'] as String? : null) ?? '$error',
+      fields: fields,
+    );
+  }
+
   @override
   Future<List<int>> yeelightEncodeLine({required String json}) async =>
       utf8.encode('$json\r\n');
@@ -1206,43 +1279,32 @@ class FakeSpecCodec implements SpecCodec {
 
   @override
   Future<String> roombaParsePasswordReply({required List<int> reply}) async {
+    // Mirrors protocol::roomba::parse_password_reply: [0xf0][length], the
+    // probe's magic echoed back, a status byte (0x03: cannot disclose), then
+    // the password up to the declared length, cut at the first NUL.
     const unsupported = [0xf0, 0x05, 0xef, 0xcc, 0x3b, 0x29, 0x03];
-    if (reply.length == unsupported.length &&
-        List.generate(
-          reply.length,
-          (i) => reply[i] == unsupported[i],
-        ).every((ok) => ok)) {
+    bool matches(int from, int to) => List.generate(
+      to - from,
+      (i) => reply[from + i] == unsupported[from + i],
+    ).every((ok) => ok);
+    if (reply.length >= unsupported.length &&
+        reply[0] == 0xf0 &&
+        matches(2, 7)) {
       throw StateError('cannot disclose its password locally; use the account');
     }
     if (reply.length < 8) {
       throw StateError('the robot was not in disclosure mode');
     }
-    var body = reply.sublist(2);
-    // As in protocol::roomba: firmware echoes the probe's magic plus a status
-    // byte ahead of the password, and two magic bytes are printable (`;)`).
-    // Without this strip the fake returned ";)\x00<password>" for the real
-    // reply shape, where Rust returns the password.
-    const echoedMagic = [0xef, 0xcc, 0x3b, 0x29];
-    if (body.length >= echoedMagic.length &&
-        List.generate(
-          echoedMagic.length,
-          (i) => body[i] == echoedMagic[i],
-        ).every((ok) => ok)) {
-      body = body.length > echoedMagic.length + 1
-          ? body.sublist(echoedMagic.length + 1)
-          : const <int>[];
+    if (reply[0] != 0xf0) throw StateError('reply opens with not 0xf0');
+    final end = 2 + reply[1];
+    if (reply.length < end) throw StateError('reply was cut short');
+    if (end <= 7) throw StateError('reply carries no password');
+    final credential = reply.sublist(7, end).takeWhile((b) => b != 0).toList();
+    if (credential.isEmpty) throw StateError('reply carries an empty password');
+    if (!credential.every((b) => b >= 0x20 && b < 0x7f)) {
+      throw StateError('password bytes are not printable ASCII');
     }
-    var start = 0;
-    while (start < body.length &&
-        !(body[start] >= 0x20 && body[start] < 0x7F)) {
-      start++;
-    }
-    if (start == body.length) throw StateError('no printable bytes');
-    final password = utf8
-        .decode(body.sublist(start))
-        .replaceAll(RegExp(r'\x00+$'), '');
-    if (password.isEmpty) throw StateError("reply's printable run is empty");
-    return password;
+    return ascii.decode(credential);
   }
 
   @override
@@ -1504,7 +1566,7 @@ class FakeSpecCodec implements SpecCodec {
         case 9:
           packets.add(
             MqttIncomingDto(
-              kind: 'suback',
+              kind: body.skip(2).contains(0x80) ? 'suback_refused' : 'suback',
               topic: '',
               payload: '',
               code: body.length > 1 ? (body[0] << 8) | body[1] : 0,

@@ -30,16 +30,36 @@ final Map<String, List<int>> _replies = {
     0x00,
     ...utf8.encode(_password),
   ]),
-  'padded with non-printable filler (dorita980 offset 13)': _reply([
-    for (var i = 1; i <= 11; i++) i % 0x20,
+  'trailing NULs trimmed': _reply([
+    0xef,
+    0xcc,
+    0x3b,
+    0x29,
+    0x00,
     ...utf8.encode(_password),
+    0x00,
+    0x00,
   ]),
-  'padded with NULs, trailing NULs trimmed': _reply([
+  'bytes past the declared length ignored': [
+    ..._reply([0xef, 0xcc, 0x3b, 0x29, 0x00, ...utf8.encode(_password)]),
+    0x30,
     0x00,
-    0x00,
+  ],
+  'cut short of the declared length': _reply([
+    0xef,
+    0xcc,
+    0x3b,
+    0x29,
     0x00,
     ...utf8.encode(_password),
-    0x00,
+  ]).sublist(0, 12),
+  'not opening with 0xf0': utf8.encode('HTTP/1.1 400 Bad Request'),
+  'the unsupported status in a padded reply': _reply([
+    0xef,
+    0xcc,
+    0x3b,
+    0x29,
+    0x03,
     0x00,
   ]),
   'the magic and status with no password': _reply([

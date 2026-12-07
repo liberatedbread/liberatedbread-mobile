@@ -30,6 +30,117 @@ const lightSwatches = <Color>[
   Color(0xFFFF0066),
 ];
 
+/// The preset in [swatches] that [color] should be shown as, or null when
+/// none is close enough to honestly call it that.
+///
+/// Devices rarely report a preset's exact RGB: a strip at half brightness
+/// says (128, 0, 0) for red, and exact equality left the row with no
+/// selection for a light that was plainly red. So the comparison is by
+/// colour, not by level — [color] is scaled until its strongest channel is
+/// full before it is measured against the presets. Black has no colour to
+/// match and returns null.
+Color? nearestLightSwatch(Color color, {List<Color> swatches = lightSwatches}) {
+  final peak = [color.r, color.g, color.b].reduce((a, b) => a > b ? a : b);
+  if (peak <= 0) return null;
+  final (r, g, b) = (color.r / peak, color.g / peak, color.b / peak);
+  Color? best;
+  var bestDistance = double.infinity;
+  for (final swatch in swatches) {
+    final (dr, dg, db) = (swatch.r - r, swatch.g - g, swatch.b - b);
+    final distance = dr * dr + dg * dg + db * db;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = swatch;
+    }
+  }
+  // Further than this from every preset — a pastel, a pink the row has no
+  // swatch for — and none of them is the current colour. Well under the
+  // gap between the closest neighbours (orange and amber, 0.27 apart).
+  const maxDistance = 0.2;
+  return bestDistance <= maxDistance * maxDistance ? best : null;
+}
+
+/// How many swatches to put on each row of a [LightSwatchGrid] that is
+/// [width] wide and holds [count] of them.
+///
+/// The most that fit — unless that leaves a short last row, in which case
+/// the largest smaller number that divides [count] evenly: sixteen swatches
+/// on a phone wrapped five, five, five and one, the last alone on its own
+/// row. A count with no usable divisor (a prime) keeps the plain fit, since
+/// a ragged last row beats a column of one.
+int lightSwatchColumns(double width, int count, {double cell = 48}) {
+  if (count <= 0) return 1;
+  final fit = (width / cell).floor().clamp(1, count);
+  for (var columns = fit; columns * 2 > fit && columns > 1; columns--) {
+    if (count % columns == 0) return columns;
+  }
+  return fit;
+}
+
+/// The preset swatches as an even grid: full rows that span the card, with
+/// the current colour marked.
+///
+/// A plain `Wrap` packed them from the left, which on a phone left a wide
+/// gutter down the right-hand side and one swatch stranded on a fourth row.
+class LightSwatchGrid extends StatelessWidget {
+  /// The swatch to mark as current, or null when the colour is not known.
+  final Color? selected;
+  final bool enabled;
+  final ValueChanged<Color> onPick;
+  final List<Color> swatches;
+
+  const LightSwatchGrid({
+    super.key,
+    required this.selected,
+    required this.enabled,
+    required this.onPick,
+    this.swatches = lightSwatches,
+  });
+
+  /// Widest a cell grows before the grid stops stretching: past this the
+  /// swatches of a single tablet-width row would drift apart into dots.
+  static const double _maxCell = 96;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 48.0 * swatches.length;
+        final columns = lightSwatchColumns(width, swatches.length);
+        final cell = (width / columns).clamp(48.0, _maxCell);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var start = 0; start < swatches.length; start += columns)
+              Padding(
+                padding: EdgeInsets.only(top: start == 0 ? 0 : 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final swatch in swatches.skip(start).take(columns))
+                      SizedBox(
+                        width: cell,
+                        child: Center(
+                          child: SwatchButton(
+                            color: swatch,
+                            selected: swatch == selected,
+                            enabled: enabled,
+                            onTap: () => onPick(swatch),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// One tappable colour swatch, named for a screen reader by
 /// [colorSwatchName].
 class SwatchButton extends StatelessWidget {

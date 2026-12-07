@@ -61,9 +61,10 @@ class EntityLiveValue {
     if (status != EntityValueStatus.live || primary != null) return null;
     final field = entity.valueField;
     return field == null
-        ? 'The spec decoded no fields for this characteristic.'
-        : 'The spec maps this reading to "$field", which the format block '
-              'does not define.';
+        ? "The device answered, but this app's definition for it has no "
+              'values to show here.'
+        : 'The device answered, but its definition has no value called '
+              '"$field" to show here.';
   }
 
   DecodedValueDto? fieldNamed(String name) =>

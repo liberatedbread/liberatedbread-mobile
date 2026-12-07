@@ -150,11 +150,17 @@ protocol_handler: "popled_json"
 features:
   - type: "image_upload"
     format: "gif"
+    max_width: 192
+    max_height: 128
     resolution_source: "device_reported"
     animation: true
-    verification: "confirmed"
+    verification: "reported"
     notes: >
-      Read panel TLV 0x1b: after its leading panel-data-type byte, width and
+      The 192x128 platform bounds and feature are source-derived. Hardware
+      confirmation is limited to the tested unit and its reported geometry;
+      the independently confirmed raw-GIF upload evidence remains under
+      protocol_details.raw_gif_upload. Read panel TLV
+      0x1b: after its leading panel-data-type byte, width and
       height are little-endian u16 values. The tested unit reported 64x64 and
       accepted a static GIF and an eight-frame GIF using 196-byte value chunks
       inside 243-byte GATT writes at MTU 247. This validates the simplified
@@ -306,7 +312,10 @@ protocol_details:
     resource_framing:
       normal_resource_chunk_bytes: 960
       max_tlv_bytes: 997
-      resource_chunk_count: "big-endian uint16"
+      # Measured 2026-11-08 on a YS525C110340 (firmware V2.8.8#V01, 64x64): a
+      # four-chunk upload was accepted and shown with the count sent as
+      # `04 00`. This read "big-endian uint16" before that measurement.
+      resource_chunk_count: "little-endian uint16"
       transport_initial_write_bytes: 180
       note: "Logical resource chunks are not GATT writes; larger MTU-dependent paths exist."
   brightness_write:

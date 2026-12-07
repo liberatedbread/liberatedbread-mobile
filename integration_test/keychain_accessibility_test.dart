@@ -88,7 +88,11 @@ void main() {
   /// gate is re-raised on top.
   ///
   /// iPhone: the keychain outlives the app (F-008), and the Simulator is told
-  /// apart at runtime by SIMULATOR_DEVICE_NAME. Android: the device runner
+  /// apart at runtime by the executable's path — a simulator app lives under
+  /// the host's `.../CoreSimulator/Devices/<udid>/...`. NOT by the
+  /// `SIMULATOR_*` environment variables: an app launched by `flutter test`
+  /// does not see them, so that check called every Simulator a phone and this
+  /// suite had never once run on iOS. Android: the device runner
   /// installs its test APK over the operator's own debug install (one
   /// applicationId, one debug key), so the wipe reaches their data too; that
   /// runner defines LB_PHYSICAL_PHONE, which the CI emulator and Test Lab
@@ -96,7 +100,8 @@ void main() {
   /// LB_KEYCHAIN_WIPE_OK. `run-android-device-tests.sh --all` used to run
   /// this on the phone with no warning.
   final physicalIphone =
-      Platform.isIOS && Platform.environment['SIMULATOR_DEVICE_NAME'] == null;
+      Platform.isIOS &&
+      !Platform.resolvedExecutable.contains('/CoreSimulator/');
   final physicalAndroid =
       Platform.isAndroid && const bool.fromEnvironment('LB_PHYSICAL_PHONE');
   final onAPhone =

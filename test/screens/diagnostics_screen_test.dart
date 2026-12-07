@@ -161,9 +161,65 @@ void main() {
 
     await tester.tap(find.byTooltip('Clear'));
     await tester.pumpAndSettle();
+    // Asked first: a cleared log cannot be got back, and it is usually the
+    // evidence this screen was opened to copy.
+    expect(find.text('Clear the log?'), findsOneWidget);
+    expect(find.text('started'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Clear'));
+    await tester.pumpAndSettle();
 
     expect(find.text('started'), findsNothing);
     expect(find.textContaining('Nothing recorded'), findsOneWidget);
+  });
+
+  testWidgets('a cancelled clear keeps every line', (tester) async {
+    Log.minLevel = LogLevel.debug;
+    Log.app.info('started');
+    await pump(tester);
+
+    await tester.tap(find.byTooltip('Clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('started'), findsOneWidget);
+    expect(Log.buffer!.length, 1);
+  });
+
+  testWidgets('clear is disabled when there is nothing to clear', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.textContaining('Nothing recorded'), findsOneWidget);
+
+    final button = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byIcon(Icons.delete_outline),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('clear stays enabled for lines the filters are hiding', (
+    tester,
+  ) async {
+    Log.minLevel = LogLevel.debug;
+    Log.app.debug('chatter');
+    await pump(tester);
+    await tester.tap(find.text('DEBUG and up'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('WARN and up').last);
+    await tester.pumpAndSettle();
+    expect(find.text('chatter'), findsNothing);
+
+    final button = tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byIcon(Icons.delete_outline),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(button.onPressed, isNotNull);
   });
 
   // Clear left the category view filter set while its chip vanished with
@@ -183,6 +239,8 @@ void main() {
     expect(find.text('scan started'), findsNothing);
 
     await tester.tap(find.byTooltip('Clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Clear'));
     await tester.pumpAndSettle();
     Log.net.info('scan finished');
     await tester.tap(find.byTooltip('Refresh'));

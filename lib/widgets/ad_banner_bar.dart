@@ -52,6 +52,9 @@ class DeviceAdBannerBar extends ConsumerWidget {
 
 /// The shared visual. Renders nothing (zero height) when [banner] is null, so
 /// both bars can sit permanently in a bottomNavigationBar slot.
+/// The most the ad bar's text grows with the system text size.
+const double adBannerMaxTextScale = 1.3;
+
 class _AdBannerContent extends ConsumerWidget {
   final AdBanner? banner;
 
@@ -63,7 +66,6 @@ class _AdBannerContent extends ConsumerWidget {
     if (banner == null) return const SizedBox.shrink();
 
     final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
 
     return Material(
       color: scheme.surfaceContainerHigh,
@@ -76,96 +78,106 @@ class _AdBannerContent extends ConsumerWidget {
         // longer reaches down here.
         child: SafeArea(
           top: false,
-          child: Row(
-            children: [
-              Expanded(
-                // The ad is one link: MergeSemantics folds the InkWell's tap
-                // node and the labelled node into one, and the inner content is
-                // ExcludeSemantics'd so the message/CTA/tag do not also announce
-                // as separate fragments — a screen reader hears "<message> —
-                // <cta>, link" once. (Same fix as the light_control_card swatch;
-                // this bar had been left out of it.)
-                child: MergeSemantics(
-                  child: Semantics(
-                    link: true,
-                    label: '${banner.message} — ${banner.cta}',
-                    child: InkWell(
-                      onTap: () {
-                        final open = ref.read(urlOpenerProvider);
-                        // Fire-and-forget like every hand-off to the platform in
-                        // this app: a browser that fails to open must not become
-                        // an unhandled async error.
-                        unawaited(
-                          open(banner.url).catchError((Object e) {
-                            Log.ads.warning(
-                              'could not open ${banner.url}',
-                              error: e,
-                            );
-                            return false;
-                          }),
-                        );
-                      },
-                      child: ExcludeSemantics(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-                          child: Row(
-                            children: [
-                              _AdTag(scheme: scheme),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  banner.message,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.bodySmall?.copyWith(height: 1.3),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              // Bounded so a long remote CTA (or large
-                              // accessibility text) ellipsizes instead of
-                              // overflowing — the message must keep some width.
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 120,
-                                ),
-                                child: Text(
-                                  banner.cta,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.labelLarge?.copyWith(
-                                    color: scheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                Icons.chevron_right,
-                                size: 18,
-                                color: scheme.primary,
-                              ),
-                            ],
+          // The bar is a promotion sitting on top of the screen's real
+          // content, so it does not grow all the way with the system text
+          // size: at the largest setting it took a seventh of the screen to
+          // show "Cloud-de…". Capped, it stays one or two lines and whole;
+          // a screen reader gets the full message from the label below
+          // either way.
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: adBannerMaxTextScale,
+            child: _row(context, ref, banner),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, WidgetRef ref, AdBanner banner) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        Expanded(
+          // The ad is one link: MergeSemantics folds the InkWell's tap
+          // node and the labelled node into one, and the inner content is
+          // ExcludeSemantics'd so the message/CTA/tag do not also announce
+          // as separate fragments — a screen reader hears "<message> —
+          // <cta>, link" once. (Same fix as the light_control_card swatch;
+          // this bar had been left out of it.)
+          child: MergeSemantics(
+            child: Semantics(
+              link: true,
+              label: '${banner.message} — ${banner.cta}',
+              child: InkWell(
+                onTap: () {
+                  final open = ref.read(urlOpenerProvider);
+                  // Fire-and-forget like every hand-off to the platform in
+                  // this app: a browser that fails to open must not become
+                  // an unhandled async error.
+                  unawaited(
+                    open(banner.url).catchError((Object e) {
+                      Log.ads.warning('could not open ${banner.url}', error: e);
+                      return false;
+                    }),
+                  );
+                },
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        _AdTag(scheme: scheme),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            banner.message,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(height: 1.3),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        // Bounded so a long remote CTA (or large
+                        // accessibility text) ellipsizes instead of
+                        // overflowing — the message must keep some width.
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 120),
+                          child: Text(
+                            banner.cta,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.labelLarge?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              // Full-size hit target, kept OUT of the link above so a dismiss
-              // tap near the ad's own tap area can't misfire into the browser.
-              IconButton(
-                icon: const Icon(Icons.close),
-                iconSize: 18,
-                color: scheme.onSurfaceVariant,
-                tooltip: 'Dismiss ad',
-                onPressed: () => unawaited(
-                  ref.read(adBannerStateProvider.notifier).dismiss(banner.id),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        // Full-size hit target, kept OUT of the link above so a dismiss
+        // tap near the ad's own tap area can't misfire into the browser.
+        IconButton(
+          icon: const Icon(Icons.close),
+          iconSize: 18,
+          color: scheme.onSurfaceVariant,
+          tooltip: 'Dismiss ad',
+          onPressed: () => unawaited(
+            ref.read(adBannerStateProvider.notifier).dismiss(banner.id),
+          ),
+        ),
+      ],
     );
   }
 }

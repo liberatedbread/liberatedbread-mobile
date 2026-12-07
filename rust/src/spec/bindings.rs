@@ -21,8 +21,8 @@ use super::types::{
 };
 use crate::codec::types::{unsupported_single_write_kind, unsupported_single_write_transform};
 use crate::protocol::{
-    http, kasa, limitlessled, mqtt, philips_air, popled, popled_udp, rabbit_air, soap, websocket,
-    yeelight,
+    http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp, rabbit_air, soap,
+    websocket, yeelight,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -375,8 +375,30 @@ pub fn resolve_entity_actions<'a>(
     }
     // `number` and `climate` resolve a single setpoint action, which is
     // structural rather than vocabulary-based — see `resolve_set_value`.
-    if matches!(entity.platform.as_deref(), Some("number") | Some("climate")) {
+    if entity.platform.as_deref() == Some("number") {
         return resolve_set_value(spec, entity).into_iter().collect();
+    }
+    // A climate entity is the setpoint AND the machine around it. This path
+    // returned the setpoint alone, so Anova's cooker — `turn_on:
+    // start_cooking`, `turn_off: stop_cooking`, bound in so many words —
+    // rendered a temperature dial and no way to start cooking. The other
+    // roles resolve from EXPLICIT bindings only: on a heater, inferring which
+    // command is "on" from its name is the guess this table exists to refuse.
+    if entity.platform.as_deref() == Some("climate") {
+        let mut actions: Vec<ResolvedAction<'a>> =
+            resolve_set_value(spec, entity).into_iter().collect();
+        for role in platform_roles(Some("climate")).unwrap_or_default() {
+            if role.role == SET_VALUE_ROLE {
+                continue;
+            }
+            let resolved = if role.takes_value && role.user_params.is_empty() {
+                resolve_bound_value_role(spec, entity, role)
+            } else {
+                resolve_bound_role(spec, entity, role)
+            };
+            actions.extend(resolved);
+        }
+        return actions;
     }
 
     let Some(roles) = platform_roles(entity.platform.as_deref()) else {
@@ -777,6 +799,79 @@ fn resolve_role<'a>(
             let (service, characteristic, name, command) = found;
             if let Some(action) = qualify(role, service, characteristic, name, command, &[]) {
                 return Some(action);
+            }
+        }
+    }
+    None
+}
+
+/// The role a reading's request travels under. Not in [`PLATFORM_ROLES`]: it
+/// is not a control, and nothing may offer it as one.
+pub const POLL_ROLE: &str = "poll";
+
+const POLL: RoleSpec = bound_role(POLL_ROLE, &["poll"], false);
+
+/// The request a request/response device needs before it reports a reading.
+///
+/// Two spellings in the catalogue say the same thing: `commands: {poll:
+/// read_x}` on a sensor (Anova, the InMotion legacy wheels, Blue Connect) and
+/// a BLE entity's `state_command: read_x` (Gocycle). Either names a command
+/// whose reply arrives on the entity's `state_characteristic`. Neither was
+/// read on this path, so those tiles subscribed, heard nothing and stayed
+/// blank: the device was never asked.
+///
+/// Resolves only what is safe to send unattended and repeatedly, which is
+/// stricter than a control a person presses:
+///
+/// - the entity must NAME the command; nothing is inferred from a name;
+/// - the command must be a FIXED byte sequence. A template is refused even
+///   when every parameter has a default, because an `auto` counter or a
+///   `source` credential is exactly the frame that needs a handler;
+/// - it must pass the encoder's own gate (encryption, framing, encoding), on
+///   a writable characteristic;
+/// - it must not be flagged `advanced`;
+/// - the spec must not be under a read-only handler, whose own module is the
+///   only thing that writes to its device.
+pub fn resolve_state_poll<'a>(
+    spec: &'a DeviceSpec,
+    entity: &'a Entity,
+) -> Option<ResolvedAction<'a>> {
+    if crate::protocol::readonly::is_read_only(spec) {
+        return None;
+    }
+    let bound = entity
+        .command_for_role("poll")
+        .or(entity.state_command.as_deref())?;
+    let (service, characteristic, name, command) = find_command(spec, entity, |n| n == bound)?;
+    if command.value.is_none() && command.payload_bytes().is_none() {
+        return None;
+    }
+    if command.advanced {
+        return None;
+    }
+    qualify(&POLL, service, characteristic, name, command, &[])
+}
+
+/// [`resolve_role`] without its name inference: the role resolves when the
+/// entity binds it to a declared command, and not otherwise.
+fn resolve_bound_role<'a>(
+    spec: &'a DeviceSpec,
+    entity: &'a Entity,
+    role: &RoleSpec,
+) -> Option<ResolvedAction<'a>> {
+    for alias in role.aliases {
+        if let Some(bound_name) = entity.command_for_role(alias) {
+            if let Some((service, characteristic, name, command)) =
+                find_command(spec, entity, |n| n == bound_name)
+            {
+                return qualify(role, service, characteristic, name, command, &[]);
+            }
+        }
+        if let Some((bound_name, values)) = entity.command_with_values_for_role(alias) {
+            if let Some((service, characteristic, name, command)) =
+                find_command(spec, entity, |n| n == bound_name)
+            {
+                return qualify(role, service, characteristic, name, command, &values);
             }
         }
     }
@@ -1334,7 +1429,14 @@ fn qualify_network<'a>(
         t if t == popled_udp::TRANSPORT && protocol_handler == Some(popled::HANDLER_NAME) => {
             transport = popled::HANDLER_NAME;
         }
-        _ => return None,
+        // No handler, and none needed: the body IS the datagram (a WiZ
+        // bulb's JSON) or the line (a TiVo's `IRCODE UP\r`). This is not the
+        // handler rule above relaxed — `plain_lan::kind_of` admits only the
+        // two shapes with no framing to get wrong, on a spec that says it is
+        // unpaired and unencrypted, and everything else still falls to the
+        // refusal below. The token replaces the transport for the reason the
+        // handler names do: `udp` means Rabbit Air downstream of here.
+        _ => transport = plain_lan::kind_of(spec, command)?.transport(),
     }
 
     let user_params = command.user_params();
@@ -1536,7 +1638,11 @@ fn state_transport_readable(spec: &DeviceSpec, command: &SpecCommand) -> bool {
         Some(t) if t == kasa::TRANSPORT => {
             handler == Some(kasa::HANDLER_NAME) || handler == Some(yeelight::HANDLER_NAME)
         }
-        Some(t) if t == rabbit_air::TRANSPORT => handler == Some(rabbit_air::HANDLER_NAME),
+        Some(t) if t == rabbit_air::TRANSPORT => {
+            handler == Some(rabbit_air::HANDLER_NAME)
+                // ...or a JSON datagram that needs no envelope at all.
+                || plain_lan::kind_of(spec, command) == Some(plain_lan::PlainKind::UdpJson)
+        }
         Some(t) if t == philips_air::TRANSPORT => {
             handler == Some(philips_air::HANDLER_NAME)
                 && command.path.as_deref() == Some(philips_air::STATUS_PATH)

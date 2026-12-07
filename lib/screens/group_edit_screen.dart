@@ -300,49 +300,35 @@ class _PickRow extends StatelessWidget {
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => onChanged(!selected),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected ? scheme.secondary : scheme.outlineVariant,
-            ),
+      // One CheckboxListTile, not an InkWell row around a bare Checkbox:
+      // that was two stops for VoiceOver, the second of them a checkbox
+      // with no name ("checkbox, not checked" — for which device?). The
+      // tile is one node that carries the name, the kind and the state.
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? scheme.secondary : scheme.outlineVariant,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          child: Row(
-            children: [
-              Checkbox(
-                value: selected,
-                onChanged: (value) => onChanged(value ?? false),
-              ),
-              Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name.isNotEmpty ? name : 'Unknown device',
-                      style: text.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      categoryLabel ?? 'Kind not known yet',
-                      style: text.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
+        ),
+        child: CheckboxListTile(
+          value: selected,
+          onChanged: (value) => onChanged(value ?? false),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+          secondary: Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+          title: Text(
+            name.isNotEmpty ? name : 'Unknown device',
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            categoryLabel ?? 'Kind not known yet',
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ),

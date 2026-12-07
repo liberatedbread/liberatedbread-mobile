@@ -10,11 +10,14 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../core/error_text.dart';
 import '../core/log.dart';
+import '../core/device_pictogram.dart';
 import '../providers/adopt_provider.dart';
+import '../providers/wifi_setup_guide_provider.dart';
 import '../services/adopt_service.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/numbered_step.dart';
 import 'rabbit_air_setup_screen.dart';
+import 'wifi_setup_guide_screen.dart';
 
 /// Guides a person through putting a factory-reset Wi-Fi device onto their home
 /// network — the one thing a discovery-and-control app otherwise cannot do,
@@ -381,7 +384,7 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
           _errorBanner(context, _error!),
         ],
         const SizedBox(height: 28),
-        const SectionHeader(label: 'Which device?'),
+        const SectionHeader(label: 'Set up in this app'),
         const SizedBox(height: 12),
         devicesAsync.when(
           loading: () => const Center(
@@ -417,7 +420,93 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
           },
         ),
         ..._bleSection(context),
+        ..._guidedSection(context),
       ],
+    );
+  }
+
+  /// "Follow a guide": every device the catalogue says how to put on Wi-Fi
+  /// by a route this app does not perform — a setup page of the device's
+  /// own, the maker's app, the router's WPS button. Each row opens
+  /// [WifiSetupGuideScreen]. The section disappears while the catalogue
+  /// loads and when it has nothing, for the reason [_bleSection] gives.
+  List<Widget> _guidedSection(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final entries =
+        ref.watch(wifiSetupGuideProvider).valueOrNull ??
+        const <WifiSetupGuideEntry>[];
+    if (entries.isEmpty) return const [];
+    final nearby = ref.watch(nearbyGuidedSetupProvider).valueOrNull;
+    // The one whose setup network is in the air goes first: it is almost
+    // certainly the device in the person's hand.
+    final ordered = [
+      ?nearby,
+      for (final e in entries)
+        if (nearby == null ||
+            e.deviceName != nearby.deviceName ||
+            e.manufacturer != nearby.manufacturer)
+          e,
+    ];
+
+    return [
+      const SizedBox(height: 28),
+      SectionHeader(label: 'Follow a guide', count: ordered.length),
+      const SizedBox(height: 8),
+      Text(
+        'These set up through a page of their own or their maker’s app. '
+        'The app walks you through it and finds the device afterwards.',
+        style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+      ),
+      const SizedBox(height: 12),
+      for (final entry in ordered) ...[
+        _guidedCard(context, entry, isNearby: identical(entry, nearby)),
+        const SizedBox(height: 10),
+      ],
+    ];
+  }
+
+  Widget _guidedCard(
+    BuildContext context,
+    WifiSetupGuideEntry entry, {
+    required bool isNearby,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final maker = entry.manufacturer.trim();
+    final how = wifiSetupTypeLabel(entry.routes.first.methodType);
+    return Card(
+      margin: EdgeInsets.zero,
+      color: isNearby ? scheme.secondaryContainer : null,
+      child: ListTile(
+        leading: Icon(
+          DevicePictogram.forDevice(
+            pictogram: entry.pictogram,
+            category: entry.category,
+          ),
+          color: isNearby ? scheme.onSecondaryContainer : scheme.secondary,
+        ),
+        title: Text(
+          entry.deviceName,
+          style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          isNearby
+              ? 'Its setup network is in range now'
+              : [if (maker.isNotEmpty) maker, how].join(' · '),
+          style: text.bodySmall?.copyWith(
+            color: isNearby
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => WifiSetupGuideScreen(entry: entry),
+          ),
+        ),
+      ),
     );
   }
 

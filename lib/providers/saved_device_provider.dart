@@ -75,6 +75,9 @@ class SavedDevicesNotifier extends StateNotifier<List<SavedDevice>> {
   }
 
   bool contains(String id) => state.any((d) => d.id == id);
+
+  /// The saved record for [id], or null.
+  SavedDevice? byId(String id) => state.where((d) => d.id == id).firstOrNull;
 }
 
 final savedDevicesProvider =

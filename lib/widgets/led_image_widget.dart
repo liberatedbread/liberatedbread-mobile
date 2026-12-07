@@ -356,6 +356,14 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   /// Bumped on every edit that mutates pixel bytes in place, so the painter
   /// can detect changes the buffer identity cannot (see [_GridPainter]).
   int _paintRevision = 0;
+
+  /// Whether a drag on the grid paints (true) or is left to the page to
+  /// scroll (false). The grid sits in the device screen's scrolling list and
+  /// a tall canvas fills the phone: with drags always painting there was no
+  /// way to scroll past it, and with the list winning the drag a vertical
+  /// stroke could not be drawn. The user says which they mean; a tap paints
+  /// one pixel either way.
+  bool _dragPaints = true;
   String? _error;
 
   /// Designs memoized for the current canvas size — regenerating them (three
@@ -2291,10 +2299,13 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    widget.isPrinter ? 'Print an image' : 'LED image',
-                    style: text.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      widget.isPrinter ? 'Print an image' : 'LED image',
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -2335,6 +2346,29 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
               rgb: _frames[_current],
               revision: _paintRevision,
               onPaint: _paintCell,
+              dragPaints: _dragPaints,
+            ),
+            const SizedBox(height: 10),
+            SegmentedButton<bool>(
+              key: const Key('led-grid-drag-mode'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.brush_outlined, size: 18),
+                  label: Text('Draw'),
+                  tooltip: 'Dragging on the grid paints',
+                ),
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.swipe_vertical_outlined, size: 18),
+                  label: Text('Scroll'),
+                  tooltip: 'Dragging on the grid scrolls the page',
+                ),
+              ],
+              selected: {_dragPaints},
+              onSelectionChanged: (selection) =>
+                  setState(() => _dragPaints = selection.first),
             ),
             const SizedBox(height: 10),
             _PaletteRow(
@@ -2419,6 +2453,10 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                           value: _intervalMs.toDouble(),
                           min: bounds.min.toDouble(),
                           max: bounds.max.toDouble(),
+                          // The default read the thumb's position as a
+                          // percentage, which is not a frame rate.
+                          semanticFormatterCallback: (v) =>
+                              'Frame every ${v.round()} milliseconds',
                           onChanged: (v) => _setIntervalMs(v.round()),
                         ),
                       ),
@@ -2517,16 +2555,18 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       Row(
         children: [
           Expanded(
-            child: Text(
-              'Saved designs',
-              style: Theme.of(context).textTheme.titleSmall,
+            child: Semantics(
+              header: true,
+              child: Text(
+                'Saved designs',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
             ),
           ),
           IconButton(
             key: const Key('clear-device-designs'),
             icon: const Icon(Icons.delete_sweep_outlined),
             tooltip: 'Clear saved designs from the device',
-            visualDensity: VisualDensity.compact,
             onPressed: _saving ? null : _confirmClearDeviceDesigns,
           ),
         ],
@@ -2549,24 +2589,80 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                   tooltip:
                       'Play "${design.name}" (${design.kind}) again'
                       '${design.frameCids.isNotEmpty ? '. $_animationWipesOthersNote' : ''}',
-                  onPressed: _saving ? null : () => _replayStored(design),
+                  onPressed: _saving
+                      ? null
+                      : () => _confirmThenRun(
+                          design,
+                          title: 'Play "${design.name}"?',
+                          action: 'Play',
+                          run: _replayStored,
+                        ),
                 ),
                 IconButton(
                   key: Key('saved-default-${design.cid}'),
                   icon: const Icon(Icons.push_pin_outlined),
+                  // The icon stays small; the button keeps its full
+                  // 48pt target, which `compact` had shrunk to 40.
                   iconSize: 18,
-                  visualDensity: VisualDensity.compact,
                   tooltip:
                       'Keep "${design.name}" showing on the device '
                       'after you disconnect'
                       '${design.frameCids.isNotEmpty ? '. $_animationWipesOthersNote' : ''}',
-                  onPressed: _saving ? null : () => _saveAsDefault(design),
+                  onPressed: _saving
+                      ? null
+                      : () => _confirmThenRun(
+                          design,
+                          title: 'Keep "${design.name}" on the device?',
+                          action: 'Keep showing',
+                          run: _saveAsDefault,
+                        ),
                 ),
               ],
             ),
         ],
       ),
     ];
+  }
+
+  /// Run [run] on [design], asking first when it is an animation.
+  ///
+  /// Playing or pinning an animation stores its frames again, and storing an
+  /// animation clears every other design the device holds — the vendor
+  /// app's included. That used to be said only in the button's tooltip,
+  /// which on a phone needs a long press nobody makes before a tap. A
+  /// picture or a line of text replays without touching anything else, so
+  /// it goes straight through.
+  Future<void> _confirmThenRun(
+    SavedDesign design, {
+    required String title,
+    required String action,
+    required Future<void> Function(SavedDesign) run,
+  }) async {
+    if (design.frameCids.isNotEmpty) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: const Text(
+            'This is an animation. $_animationWipesOthersNote',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      );
+      // `_saving` is re-checked: another operation may have started while
+      // the dialog was up, and these all share the same characteristics.
+      if (ok != true || !mounted || _saving) return;
+    }
+    await run(design);
   }
 
   /// Confirm, then delete every stored design from the device. Clearing the
@@ -3030,6 +3126,10 @@ class _PixelGridEditor extends StatelessWidget {
   final int revision;
   final void Function(Offset local, double cellSize) onPaint;
 
+  /// Whether a drag paints. False leaves every drag to the scrolling list
+  /// the grid sits in, and only a tap sets a pixel.
+  final bool dragPaints;
+
   const _PixelGridEditor({
     super.key,
     required this.width,
@@ -3037,6 +3137,7 @@ class _PixelGridEditor extends StatelessWidget {
     required this.rgb,
     required this.revision,
     required this.onPaint,
+    required this.dragPaints,
   });
 
   @override
@@ -3045,17 +3146,57 @@ class _PixelGridEditor extends StatelessWidget {
       builder: (context, constraints) {
         final cellSize = constraints.maxWidth / width;
         final gridHeight = cellSize * height;
-        return GestureDetector(
-          onTapDown: (d) => onPaint(d.localPosition, cellSize),
-          onPanUpdate: (d) => onPaint(d.localPosition, cellSize),
-          child: CustomPaint(
-            size: Size(constraints.maxWidth, gridHeight),
-            painter: _GridPainter(
-              width: width,
-              height: height,
-              rgb: rgb,
-              revision: revision,
-              gridColor: Theme.of(context).colorScheme.outlineVariant,
+        var lit = 0;
+        for (var i = 0; i + 2 < rgb.length; i += 3) {
+          if (rgb[i] != 0 || rgb[i + 1] != 0 || rgb[i + 2] != 0) lit++;
+        }
+        // A canvas of gesture callbacks is nothing to a screen reader: it
+        // was skipped entirely, so the editor read as a row of buttons
+        // around a hole. It cannot be painted by swipe-and-double-tap one
+        // pixel at a time either, so this says what is there and points at
+        // the controls that do work without sight of the grid.
+        return Semantics(
+          container: true,
+          image: true,
+          label:
+              'Drawing grid, $width by $height pixels, '
+              '${lit == 0 ? 'empty' : '$lit lit'}',
+          hint:
+              '${dragPaints ? 'Drag on the grid' : 'Tap the grid'} to paint '
+              'with the selected colour. To make a '
+              'design without drawing, use the text or picture options.',
+          child: GestureDetector(
+            // On the finished tap, not the touch going down: inside the
+            // device screen's scrolling list a touch that turns into a
+            // scroll had already painted the pixel it started on.
+            onTapUp: (d) => onPaint(d.localPosition, cellSize),
+            // A drag recogniser per axis rather than one pan: a pan waits
+            // twice as far before it claims a touch, so the list around the
+            // grid took every vertical stroke and scrolled instead. These
+            // claim at the same distance the list does and, being inside
+            // it, win. In scroll mode there are none, and the list has the
+            // drag to itself.
+            onHorizontalDragStart: dragPaints
+                ? (d) => onPaint(d.localPosition, cellSize)
+                : null,
+            onHorizontalDragUpdate: dragPaints
+                ? (d) => onPaint(d.localPosition, cellSize)
+                : null,
+            onVerticalDragStart: dragPaints
+                ? (d) => onPaint(d.localPosition, cellSize)
+                : null,
+            onVerticalDragUpdate: dragPaints
+                ? (d) => onPaint(d.localPosition, cellSize)
+                : null,
+            child: CustomPaint(
+              size: Size(constraints.maxWidth, gridHeight),
+              painter: _GridPainter(
+                width: width,
+                height: height,
+                rgb: rgb,
+                revision: revision,
+                gridColor: Theme.of(context).colorScheme.outlineVariant,
+              ),
             ),
           ),
         );

@@ -1,8 +1,12 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/apple_classic.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/iot_device.dart';
 import '../models/svc_report.dart';
@@ -17,6 +21,10 @@ import '../providers/read_only_ble_provider.dart';
 import '../providers/ha_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/saved_device_provider.dart';
+import '../services/saved_device_store.dart';
+import '../services/external_accessory_spp_service.dart'
+    show externalAccessoryIdPrefix;
+import 'relink_device_screen.dart';
 import '../providers/scan_match_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../services/ble_connect_within.dart';
@@ -228,6 +236,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   // later manual Retry must not surprise-open the find screen.
   bool _openFindWhenReady = false;
   String? _error;
+
+  /// The connect failed because this phone has never heard the identifier:
+  /// a row restored from another phone's backup, or one the OS has since
+  /// re-minted. Retry cannot fix that; "Find and re-link" can.
+  bool _unheard = false;
   List<BleDiscoveredService> _services = [];
   late final BleService _bleService;
   StreamSubscription<BleConnectionState>? _connSub;
@@ -373,9 +386,71 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     unawaited(_connect());
   }
 
+  /// Whether this screen was opened for an Apple-certified accessory rather
+  /// than a BLE peripheral: its id is not something CoreBluetooth can
+  /// connect to, so the GATT path must never be tried for it.
+  bool get _isExternalAccessory =>
+      widget.device.id.startsWith(externalAccessoryIdPrefix);
+
+  /// Open a certified accessory as the Classic printer it is.
+  ///
+  /// [_selectTransport] does this synchronously when the catalogue is
+  /// already loaded and names the printer. This is the rest: wait for the
+  /// catalogue, then take the saved spec, the catalogue's match, or — for an
+  /// accessory iOS has already said speaks Brother's protocol — the family
+  /// in its name.
+  Future<void> _openExternalAccessory() async {
+    final generation = ++_connectGeneration;
+    // initState reaches here synchronously: no setState before a first await.
+    await Future<void>.value();
+    if (_superseded(generation) || !mounted) return;
+    setState(() {
+      _state = _ScreenState.connecting;
+      _error = null;
+      _unheard = false;
+    });
+    ClassicPrinterProfile? profile;
+    try {
+      final catalogue = await ref.read(specCatalogueProvider.future);
+      if (_superseded(generation) || !mounted) return;
+      final request = ClassicPrinterRequest.of(
+        widget.device,
+        declaredPrefixes: ref.read(declaredManufacturerPrefixesProvider),
+      );
+      try {
+        await ref
+            .read(scanGuessProvider(request.identity).future)
+            .timeout(_specMatchWait);
+      } on Object catch (e) {
+        Log.ble.debug('no catalogue match for the accessory: $e');
+      }
+      if (_superseded(generation) || !mounted) return;
+      profile =
+          ref.read(classicPrinterProfileProvider(request)) ??
+          classicProfileForAccessoryName(widget.device.name, catalogue.specs);
+    } on Object catch (e) {
+      Log.ble.warning('accessory ${widget.device.id}: no catalogue', error: e);
+    }
+    if (_superseded(generation) || !mounted) return;
+    setState(() {
+      if (profile != null) {
+        _classicProfile = profile;
+        _state = _ScreenState.classicPrinter;
+        _adCategory = 'printer';
+        _adSpecKey = profile.specKey;
+      } else {
+        _error =
+            'This accessory is connected to the phone, but it is not a '
+            'printer this app knows how to drive.';
+        _state = _ScreenState.error;
+      }
+    });
+  }
+
   /// [autoRetry] is the screen restarting its own failed attempt: it keeps
   /// the attempt's clock and retry count rather than starting both afresh.
   Future<void> _connect({bool autoRetry = false}) async {
+    if (_isExternalAccessory) return _openExternalAccessory();
     final generation = ++_connectGeneration;
     if (!autoRetry) _autoRetries = 0;
     // Drop any connection this screen still owns + cached services first, so a
@@ -389,6 +464,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     setState(() {
       _state = _ScreenState.connecting;
       _error = null;
+      _unheard = false;
     });
     // The pause before an automatic retry held the state at connecting, so
     // the ticker is still running and the budget still counting.
@@ -486,6 +562,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         _services = services;
         _state = _ScreenState.ready;
       });
+      if (_linkDropped) {
+        _linkDropped = false;
+        _announce('${widget.device.displayName} reconnected');
+      }
       _watchSpecMatch(services);
       if (_openFindWhenReady) {
         _openFindWhenReady = false;
@@ -514,10 +594,20 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       // or the watcher's state event.
       if (e is BleLinkDroppedException || _state == _ScreenState.disconnected) {
         _openFindWhenReady = false;
+        final alreadyShown = _state == _ScreenState.disconnected;
         setState(() {
           _error = null;
           _state = _ScreenState.disconnected;
         });
+        // The watcher announces the drops it paints; this is the one it did
+        // not see first.
+        if (!alreadyShown) {
+          _linkDropped = true;
+          _announce(
+            '${widget.device.displayName} disconnected',
+            assertive: true,
+          );
+        }
         return;
       }
       // A failure that is not an answer gets the identical attempt again
@@ -564,6 +654,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       }
       setState(() {
         _error = message;
+        _unheard = e is BleDeviceUnheardException;
         _state = _ScreenState.error;
       });
     }
@@ -655,6 +746,34 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   Future<void> _tryToFind() {
     _openFindWhenReady = true;
     return _connect();
+  }
+
+  /// The saved row this screen was opened for, when its identifier is one
+  /// this phone cannot resolve — the case "Find and re-link" exists for.
+  SavedDevice? get _relinkable {
+    if (!_unheard) return null;
+    return ref
+        .read(savedDevicesProvider)
+        .where((d) => d.id == widget.device.id)
+        .firstOrNull;
+  }
+
+  /// Scan for the device under whatever identifier it has on this phone,
+  /// move the saved row to it, and open that.
+  Future<void> _relink(SavedDevice saved) async {
+    final navigator = Navigator.of(context);
+    final found = await navigator.push<IoTDevice>(
+      MaterialPageRoute<IoTDevice>(
+        builder: (_) => RelinkDeviceScreen(saved: saved),
+      ),
+    );
+    if (found == null || !mounted) return;
+    // A new screen rather than a new id on this one: every provider and
+    // subscription here is keyed by the identifier that just stopped
+    // existing.
+    await navigator.pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => DeviceScreen(device: found)),
+    );
   }
 
   /// Open the matched spec's pairing/troubleshooting instructions. Read-only
@@ -896,11 +1015,37 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           (_state == _ScreenState.ready ||
               _state == _ScreenState.discovering)) {
         setState(() => _state = _ScreenState.disconnected);
+        // Said aloud: the only other sign is the app bar's subtitle and the
+        // controls being swapped for a status page, neither of which a
+        // screen reader mentions until the user goes looking.
+        _linkDropped = true;
+        _announce('${widget.device.displayName} disconnected', assertive: true);
         // And stop a handshake in flight: what it has not written yet it must
         // not write to a link that is gone.
         _abortHandshake();
       }
     });
+  }
+
+  /// Whether the link was lost since the screen last reached its controls,
+  /// so the next arrival there is announced as a reconnect.
+  bool _linkDropped = false;
+
+  /// Tell a screen reader about a change it would otherwise not mention.
+  void _announce(String message, {bool assertive = false}) {
+    if (!mounted) return;
+    final view = View.maybeOf(context);
+    if (view == null) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        view,
+        message,
+        Directionality.of(context),
+        assertiveness: assertive
+            ? Assertiveness.assertive
+            : Assertiveness.polite,
+      ),
+    );
   }
 
   @override
@@ -999,7 +1144,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
 
   String get _statusLabel => switch (_state) {
     _ScreenState.connecting => 'Connecting',
-    _ScreenState.discovering => 'Reading device features',
+    // Not the step's own name: the step list in the body already says
+    // "Reading device features", and the same words twice on one screen
+    // read as a stutter.
+    _ScreenState.discovering => 'Setting up',
     _ScreenState.ready => 'Connected',
     _ScreenState.error => 'Connection failed',
     _ScreenState.disconnected => 'Disconnected',
@@ -1039,9 +1187,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         );
 
       case _ScreenState.discovering:
-        // Not the step's name: the app bar's status and the step list below
-        // both already say "Reading device features", and a third copy as the
-        // headline read as the screen stuttering.
+        // Not the step's name: the step list below already says "Reading
+        // device features", and a second copy as the headline read as the
+        // screen stuttering.
         return _PairingProgress(
           label: 'Almost there...',
           step: 1,
@@ -1086,16 +1234,22 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
               ),
             )
             .valueOrNull;
+        final relinkable = _relinkable;
         return _StatusState(
           icon: Icons.error_outline,
           severity: _Severity.error,
           title: 'Connection failed',
           message: _error ?? 'Connection failed',
-          actionLabel: 'Retry',
-          onAction: _connect,
-          secondaryActionLabel: 'Find device',
-          secondaryActionIcon: Icons.radar,
-          onSecondaryAction: _tryToFind,
+          // An identifier this phone has never heard is not found by
+          // retrying it, nor by "Find device", which pings that same
+          // identifier: the one action that helps leads.
+          actionLabel: relinkable != null ? 'Find and re-link' : 'Retry',
+          onAction: relinkable != null
+              ? () => unawaited(_relink(relinkable))
+              : _connect,
+          secondaryActionLabel: relinkable != null ? 'Retry' : 'Find device',
+          secondaryActionIcon: relinkable != null ? Icons.refresh : Icons.radar,
+          onSecondaryAction: relinkable != null ? _connect : _tryToFind,
           tertiaryActionLabel: help == null ? null : 'How to connect',
           tertiaryActionIcon: Icons.menu_book_outlined,
           onTertiaryAction: help == null ? null : () => _openSetupHelp(help),
@@ -1202,7 +1356,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         final scrollsWithPanel = !isRabbitAirSetup && safety == null;
         final connectedHeader = _ConnectedHeader(
           scrolling: scrollsWithPanel,
-          name: widget.device.displayName,
           device: widget.device,
           // The registry is indexed once for the app's lifetime and this
           // returns DeviceDescription.none until it is, so the header
@@ -1212,7 +1365,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             ref.watch(numberRegistryProvider),
             widget.device,
           ),
-          serviceCount: _services.length,
           onFind: _openFind,
           onDisconnect: () async {
             // A deliberate disconnect means "done with this device", so
@@ -1255,11 +1407,31 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // gate's consent step off a phone screen. It scrolls with the
         // controls instead, so behind a safety gate it appears only once
         // the warning is acknowledged.
-        final banner = UnexpectedServicesBanner(
+        // On an iPhone, a spec that says its device is Bluetooth Classic
+        // with no certified way in says so here: the link that just opened
+        // is the device's Low Energy side, and the controls the spec
+        // describes are not on it.
+        final classicVerdict =
+            matched != null && defaultTargetPlatform == TargetPlatform.iOS
+            ? appleClassicVerdict(matched.yaml)
+            : null;
+        final reportBanner = UnexpectedServicesBanner(
           report: svcReport,
           // The same inset as _ConnectedHeader's card when it scrolls.
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
         );
+        final Widget banner = classicVerdict == null
+            ? reportBanner
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _ClassicOnAppleNotice(
+                    message: appleClassicMessage(classicVerdict),
+                  ),
+                  reportBanner,
+                ],
+              );
         final panel = DeviceControlPanel(
           deviceId: widget.device.id,
           deviceName: widget.device.displayName,
@@ -1308,19 +1480,15 @@ class _ConnectedHeader extends StatelessWidget {
   /// pinned above it. The list already pads its items by 8, so the header
   /// takes the same inset as the cards below it instead of doubling it.
   final bool scrolling;
-  final String name;
   final IoTDevice device;
   final DeviceDescription description;
-  final int serviceCount;
   final VoidCallback onFind;
   final Future<void> Function() onDisconnect;
 
   const _ConnectedHeader({
     this.scrolling = false,
-    required this.name,
     required this.device,
     required this.description,
-    required this.serviceCount,
     required this.onFind,
     required this.onDisconnect,
   });
@@ -1357,6 +1525,25 @@ class _ConnectedHeader extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
+    // The name and "Connected" are not repeated here: the app bar directly
+    // above says both, and a matched device's own card says what it is right
+    // below. This card is what neither of them carries — the address and
+    // maker details, and the two connection actions.
+    final identity = _identity;
+    // At large text a fixed label column broke "Address" as "Addr / ess"
+    // beside a MAC hard-wrapped mid-octet. Past this scale the label sits
+    // above its value and each gets the full width.
+    final stackRows = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    final labelStyle = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    Widget value(String v) => SelectableText(
+      // Selectable: an address is a thing people copy into a bug report or
+      // another tool, and the whole point of showing it is that it can be
+      // acted on.
+      v,
+      style: labelStyle,
+      maxLines: 2,
+    );
+
     return Container(
       margin: scrolling
           ? const EdgeInsets.fromLTRB(8, 4, 8, 4)
@@ -1368,89 +1555,31 @@ class _ConnectedHeader extends StatelessWidget {
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: scheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(Icons.memory, color: scheme.onSecondaryContainer),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: text.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
+          for (final row in identity)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: stackRows
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          margin: const EdgeInsets.only(right: 6),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: scheme.secondary,
-                          ),
+                        Text(row.label, style: labelStyle),
+                        value(row.value),
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 92,
+                          child: Text(row.label, style: labelStyle),
                         ),
-                        Expanded(
-                          child: Text(
-                            'Connected  ·  $serviceCount service'
-                            '${serviceCount == 1 ? '' : 's'}',
-                            style: text.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
+                        Expanded(child: value(row.value)),
                       ],
                     ),
-                    for (final row in _identity) ...[
-                      const SizedBox(height: 3),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 92,
-                            child: Text(
-                              row.label,
-                              style: text.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            // Selectable: an address is a thing people copy into a
-                            // bug report or another tool, and the whole point of
-                            // showing it is that it can be acted on.
-                            child: SelectableText(
-                              row.value,
-                              style: text.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                              maxLines: 2,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
+            ),
+          if (identity.isNotEmpty) const SizedBox(height: 9),
           LayoutBuilder(
             builder: (context, constraints) {
               final stack =
@@ -1700,10 +1829,13 @@ class _StatusState extends StatelessWidget {
               child: Icon(icon, size: 44, color: accent),
             ),
             const SizedBox(height: 24),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            Semantics(
+              header: true,
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
             ),
             const SizedBox(height: 8),
             ConstrainedBox(
@@ -1754,6 +1886,46 @@ class _StatusState extends StatelessWidget {
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "This device uses Bluetooth Classic…" — see [appleClassicVerdict].
+class _ClassicOnAppleNotice extends StatelessWidget {
+  final String message;
+
+  const _ClassicOnAppleNotice({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      key: const ValueKey('classic-on-apple-notice'),
+      margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      color: scheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(
+              child: Icon(
+                Icons.bluetooth_disabled,
+                color: scheme.onTertiaryContainer,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: scheme.onTertiaryContainer,
+                ),
+              ),
+            ),
           ],
         ),
       ),

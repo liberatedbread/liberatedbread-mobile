@@ -236,6 +236,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CompletionPollDto dco_decode_box_autoadd_completion_poll_dto(dynamic raw);
 
   @protected
+  EntityActionDto dco_decode_box_autoadd_entity_action_dto(dynamic raw);
+
+  @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -964,6 +967,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  EntityActionDto? dco_decode_opt_box_autoadd_entity_action_dto(dynamic raw);
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -1145,6 +1151,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PhilipsAirReplyDto dco_decode_philips_air_reply_dto(dynamic raw);
+
+  @protected
+  PlainLanReplyDto dco_decode_plain_lan_reply_dto(dynamic raw);
+
+  @protected
+  PlainLanRequestDto dco_decode_plain_lan_request_dto(dynamic raw);
 
   @protected
   PlaylistWritesDto dco_decode_playlist_writes_dto(dynamic raw);
@@ -1599,6 +1611,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CompletionPollDto sse_decode_box_autoadd_completion_poll_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  EntityActionDto sse_decode_box_autoadd_entity_action_dto(
     SseDeserializer deserializer,
   );
 
@@ -2571,6 +2588,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  EntityActionDto? sse_decode_opt_box_autoadd_entity_action_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -2794,6 +2816,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PhilipsAirReplyDto sse_decode_philips_air_reply_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanReplyDto sse_decode_plain_lan_reply_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanRequestDto sse_decode_plain_lan_request_dto(
     SseDeserializer deserializer,
   );
 
@@ -3368,6 +3398,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_completion_poll_dto(
     CompletionPollDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_entity_action_dto(
+    EntityActionDto self,
     SseSerializer serializer,
   );
 
@@ -4638,6 +4674,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_entity_action_dto(
+    EntityActionDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
@@ -4910,6 +4952,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_philips_air_reply_dto(
     PhilipsAirReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_reply_dto(
+    PlainLanReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_request_dto(
+    PlainLanRequestDto self,
     SseSerializer serializer,
   );
 

@@ -1,6 +1,9 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -196,10 +199,24 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
         _sendingRole = null;
         _status = text;
         _failed = true;
+        // A send that failed says nothing about where the switch stands;
+        // an assumption left from an earlier one would outlive the doubt.
+        _assumed = null;
       });
       ScaffoldMessenger.maybeOf(
         context,
       )?.showSnackBar(SnackBar(content: Text(text)));
+      // Said aloud as well: the status line under the name swaps silently,
+      // and a snackbar is a live region only on Android — with VoiceOver a
+      // refused command sounded exactly like one that worked.
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          text,
+          Directionality.of(context),
+          assertiveness: Assertiveness.assertive,
+        ),
+      );
     }
   }
 
@@ -236,7 +253,23 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     // when state is genuinely readable; command-only switches (govee's plug)
     // and undecodable ones get On/Off buttons, which promise nothing.
     final canReadState = value != null && widget.entity.hasFormat;
-    final hasToggle = turnOn != null && turnOff != null && canReadState;
+    //
+    // And only once a position is actually known. `shownOn ?? false` drew an
+    // unread switch as Off — a statement about the device nobody had
+    // checked, and one flip away from sending the opposite of what the user
+    // meant. Until then the same On/Off pair stands in.
+    //
+    // A command-only switch earns it a second way: once a command has gone
+    // out and been accepted, the position is this app's own last send, and
+    // the state line says "(sent)" beside it. Before that it opened on the
+    // On/Off pair and stayed there for ever, with nothing to show a tap had
+    // been taken. Not a lock: Lock and Unlock stay two named buttons.
+    final sentBlind = !canReadState && _assumed != null && !widget.isLock;
+    final hasToggle =
+        turnOn != null &&
+        turnOff != null &&
+        shownOn != null &&
+        (canReadState || sentBlind);
 
     // Every role the resolver produced, so one this card does not draw still
     // reaches the screen instead of falling between the two role lists.
@@ -286,13 +319,16 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.entity.name,
-                      style: text.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        widget.entity.name,
+                        style: text.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
                     _stateLine(value, shownOn, scheme, text),
@@ -300,16 +336,19 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
                 ),
               ),
               if (hasToggle)
-                Switch(
-                  value: shownOn ?? false,
-                  onChanged: _sendingRole != null
-                      ? null
-                      : (on) {
-                          // `value` is promoted non-null here: hasToggle
-                          // implies canReadState implies a live builder.
-                          _assumedBaseline = value.decoded;
-                          _sendDirection(on ? turnOn : turnOff, on: on);
-                        },
+                // Named: a bare Switch is announced as "On, switch button"
+                // with nothing to say which of a device's switches it is.
+                Semantics(
+                  label: widget.entity.name,
+                  child: Switch(
+                    value: shownOn,
+                    onChanged: _sendingRole != null
+                        ? null
+                        : (on) {
+                            _assumedBaseline = value?.decoded;
+                            _sendDirection(on ? turnOn : turnOff, on: on);
+                          },
+                  ),
                 ),
             ],
           ),
@@ -393,13 +432,17 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
                 false => 'Unlock sent — the lock does not report back',
                 null => "The lock doesn't report whether it is locked",
               }
-            : 'State unknown — commands send blind',
+            : switch (_assumed) {
+                true => 'On (sent)',
+                false => 'Off (sent)',
+                null => 'State unknown — commands send blind',
+              },
         style: style,
       );
     }
     return switch (value.status) {
       EntityValueStatus.unavailable => Text(
-        'State not decodable yet (no format block in the spec).',
+        "This state can't be shown yet.",
         style: style,
       ),
       EntityValueStatus.loading => Text('Reading...', style: style),
@@ -414,7 +457,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
           _assumed != null ? 'Unlocked (sent)' : 'Unlocked',
         true => _assumed != null ? 'On (sent)' : 'On',
         false => _assumed != null ? 'Off (sent)' : 'Off',
-        null => 'State unreadable',
+        null => 'State unknown',
       }, style: style),
     };
   }

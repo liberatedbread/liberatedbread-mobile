@@ -19,9 +19,24 @@ enum AdoptFamily {
   /// LIFX: the legacy access-point datagrams over UDP.
   lifx;
 
-  static AdoptFamily? fromMethodType(String methodType) => switch (methodType) {
+  /// The spec handler whose setup-AP datagrams [lifx] speaks.
+  static const lifxProtocolHandler = 'lifx_lan_udp';
+
+  /// The conversation a spec's setup method calls for, or null when the app
+  /// cannot drive it.
+  ///
+  /// `softap_udp` names a transport, not a protocol: Aqara hubs, Rabbit Air
+  /// purifiers, Sengled bulbs and SP108E strips all declare it, each with
+  /// datagrams of its own. Only a spec that also names the LIFX handler gets
+  /// the LIFX conversation; the rest used to be offered "Set up Wi-Fi" and
+  /// were then sent LIFX access-point packets.
+  static AdoptFamily? fromMethodType(
+    String methodType, {
+    required String? protocolHandler,
+  }) => switch (methodType) {
     'softap_soap' => AdoptFamily.wemo,
-    'softap_udp' => AdoptFamily.lifx,
+    'softap_udp' when protocolHandler == lifxProtocolHandler =>
+      AdoptFamily.lifx,
     _ => null,
   };
 }

@@ -255,10 +255,11 @@ services: []
             'the radio-dialect check has to actually run on a good share of the '
             'catalogue, or it pins nothing',
       );
+      // Every spec is matched through both catalogues, so this grows with the
+      // catalogue: 331 specs take about 20 s alone and passed the default 30 s
+      // beside a cold Cargo build only some of the time.
     },
-    // Two match calls per spec across the whole catalogue: about 27 s on its
-    // own, past the default 30 s once test.sh runs suites concurrently.
-    timeout: const Timeout(Duration(minutes: 2)),
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
   test(

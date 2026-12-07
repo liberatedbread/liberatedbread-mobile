@@ -70,9 +70,9 @@ const PASSWORD_UNSUPPORTED: [u8; 7] = [0xf0, 0x05, 0xef, 0xcc, 0x3b, 0x29, 0x03]
 /// Bytes of framing before the disclosure reply's payload.
 const PASSWORD_HEADER_LEN: usize = 2;
 
-/// The probe's magic as the robot echoes it back at the head of the
-/// password payload, before a status byte and the credential.
-const PASSWORD_ECHOED_MAGIC: &[u8] = &[0xef, 0xcc, 0x3b, 0x29];
+/// Where the credential starts in a disclosure reply: after the header, the
+/// probe's magic echoed back (`ef cc 3b 29`) and one status byte.
+const PASSWORD_OFFSET: usize = 7;
 
 /// Shorter than this and the robot was never in disclosure mode.
 const PASSWORD_MIN_LEN: usize = 8;
@@ -156,24 +156,25 @@ pub fn blid_from_hostname(hostname: &str) -> Option<String> {
 
 /// Pull the password out of a disclosure reply.
 ///
-/// # Why this is a rule and not an offset
+/// # The framing
 ///
-/// The three published clients each slice at a different fixed offset into the
-/// same reply — roombapy at 7 of the whole reply, dorita980 at 13 when the
-/// socket delivered everything in one read and at 9 when the two-byte header
-/// arrived separately. The spec records all three as evidence and states the
-/// extraction as a rule instead: drop the header, drop remaining leading
-/// non-printable bytes, take the rest.
+/// `[0xf0][length][payload]`, and the payload is the probe's magic echoed back
+/// (`ef cc 3b 29`), one status byte, then the credential. So the password is
+/// bytes [`PASSWORD_OFFSET`]`..2 + length`, cut at the first NUL. Only the
+/// bytes the length byte declares count: anything after them is not part of
+/// the reply, and a reply that stops short of them is incomplete, not a
+/// shorter password.
 ///
-/// That rule is the spec's own `hypothesis`-graded synthesis, not something
-/// anyone captured, and it rests on the gap before the credential holding no
-/// printable byte. If that assumption is ever wrong the caller gets a password
-/// with junk on the front and the only symptom is a login the broker refuses —
-/// which is why the spec says to report a disagreement upstream rather than
-/// work around it locally.
+/// The published clients look as if they disagree — roombapy slices at 7,
+/// dorita980 at 13, or at 9 when the header arrives on its own — but dorita980
+/// slices a UTF-8 round trip of the reply, which widens `f0`, `ef` and `cc` to
+/// three bytes each. Both of its numbers are raw byte 7. An earlier version
+/// took them for three framings and skipped the non-printable run instead,
+/// which stopped at the echo's printable `;)` and returned it glued to the
+/// password.
 ///
-/// The whole remaining string is the password. Roomba passwords begin with
-/// `:` and contain `:` separators, so nothing may be split off the front.
+/// The whole string is the password. Roomba passwords begin with `:` and
+/// contain `:` separators, so nothing may be split off the front.
 ///
 /// # Not handled here
 ///
@@ -182,7 +183,18 @@ pub fn blid_from_hostname(hostname: &str) -> Option<String> {
 /// have retired, and the handshake fails. That is the socket owner's error to
 /// name, not this function's.
 pub fn parse_password_reply(reply: &[u8]) -> Result<String, ProtocolError> {
-    if reply == PASSWORD_UNSUPPORTED {
+    // The unsupported answer FIRST: it is seven bytes, under the minimum
+    // length, and it is the one failure that must not be retried. Read from
+    // the status byte, so a firmware that pads the same answer is still told
+    // apart from a bad attempt.
+    let status_at = PASSWORD_OFFSET - 1;
+    let unsupported = reply == PASSWORD_UNSUPPORTED
+        || (reply.len() > status_at
+            && reply[0] == PASSWORD_UNSUPPORTED[0]
+            && reply[PASSWORD_HEADER_LEN..status_at]
+                == PASSWORD_UNSUPPORTED[PASSWORD_HEADER_LEN..status_at]
+            && reply[status_at] == PASSWORD_UNSUPPORTED[status_at]);
+    if unsupported {
         return Err(ProtocolError::MalformedReply(
             "the robot answered that it cannot disclose its password locally; \
              use the iRobot account route instead"
@@ -197,41 +209,45 @@ pub fn parse_password_reply(reply: &[u8]) -> Result<String, ProtocolError> {
             reply.len()
         )));
     }
-
-    let body = &reply[PASSWORD_HEADER_LEN..];
-    // Firmware echoes the probe's magic (`ef cc 3b 29`) plus a status byte
-    // ahead of the credential — roombapy's observed offset 7 is exactly
-    // header + magic + status. Two of those magic bytes are printable
-    // (`;)`), so a printable-run scan that started here returned the
-    // password with junk on the front, and the only symptom was CONNACK 4.
-    // Skip the echo when it is there; the scan still handles firmware that
-    // pads differently (dorita980's offsets 9 and 13).
-    let body = match body.strip_prefix(PASSWORD_ECHOED_MAGIC) {
-        Some(rest) => rest.get(1..).unwrap_or(&[]),
-        None => body,
-    };
-    let start = body
-        .iter()
-        .position(|byte| byte.is_ascii_graphic() || *byte == b' ')
-        .ok_or_else(|| {
-            ProtocolError::MalformedReply(
-                "reply carries no printable bytes after its header".to_string(),
-            )
-        })?;
-
-    let password = std::str::from_utf8(&body[start..])
-        .map_err(|_| {
-            ProtocolError::MalformedReply("password bytes are not valid UTF-8".to_string())
-        })?
-        .trim_end_matches('\0')
-        .to_string();
-
-    if password.is_empty() {
+    if reply[0] != PASSWORD_PROBE[0] {
+        return Err(ProtocolError::MalformedReply(format!(
+            "reply opens with {:#04x}, not 0xf0 — whatever answered on the \
+             robot's port is not the robot's password reply",
+            reply[0]
+        )));
+    }
+    let end = PASSWORD_HEADER_LEN + usize::from(reply[1]);
+    if reply.len() < end {
+        return Err(ProtocolError::MalformedReply(format!(
+            "reply was cut short: it declares {} payload bytes and carries {}. \
+             Hold HOME until it plays the tones, then retry.",
+            reply[1],
+            reply.len() - PASSWORD_HEADER_LEN
+        )));
+    }
+    if end <= PASSWORD_OFFSET {
         return Err(ProtocolError::MalformedReply(
-            "reply's printable run is empty".to_string(),
+            "reply carries no password after its status byte".to_string(),
         ));
     }
-    Ok(password)
+    let credential = &reply[PASSWORD_OFFSET..end];
+    let credential = credential
+        .split(|byte| *byte == 0)
+        .next()
+        .unwrap_or_default();
+    if credential.is_empty() {
+        return Err(ProtocolError::MalformedReply(
+            "reply carries an empty password".to_string(),
+        ));
+    }
+    if !credential.iter().all(|byte| (0x20..0x7f).contains(byte)) {
+        return Err(ProtocolError::MalformedReply(
+            "password bytes are not printable ASCII — the reply is not in the \
+             documented shape"
+                .to_string(),
+        ));
+    }
+    Ok(String::from_utf8_lossy(credential).into_owned())
 }
 
 // ── Command rendering ────────────────────────────────────────────────────────
@@ -529,7 +545,7 @@ mod tests {
 
     /// A miniature Roomba-shaped spec. The real vendored one is driven end to
     /// end in `tests/roomba_control.rs`.
-    const SPEC: &str = r#"
+    const SPEC: &str = r##"
 device:
   name: "Test Robot"
   manufacturer: "iRobot"
@@ -572,16 +588,16 @@ entities:
   - platform: "sensor"
     name: "Battery"
     unit: "%"
-    state_topic: "delta"
+    state_topic: "#"
     state_mapping:
       value: "state.reported.batPct"
   - platform: "binary_sensor"
     name: "Bin Full"
-    state_topic: "delta"
+    state_topic: "#"
     state_mapping:
       value: "state.reported.bin.full"
       on_when: "nonzero"
-"#;
+"##;
 
     fn spec() -> DeviceSpec {
         parse_device_spec(SPEC).expect("test spec parses")
@@ -632,48 +648,79 @@ entities:
 
     // ── Password disclosure ─────────────────────────────────────────────────
 
-    /// Build a reply whose password starts at `offset` of the whole reply,
-    /// with non-printable filler in the gap — the assumption the spec's
-    /// extraction rule rests on.
-    fn reply_at(password: &str, offset: usize) -> Vec<u8> {
-        let gap = offset - PASSWORD_HEADER_LEN;
-        let mut out = vec![0xf0, (password.len() + gap) as u8];
-        out.extend((1..=gap).map(|i| (i % 0x20) as u8));
-        out.extend_from_slice(password.as_bytes());
+    /// A disclosure reply in the documented shape: header, the probe's magic
+    /// echoed back, a status byte, the credential, then `trailing` inside the
+    /// declared payload.
+    fn reply(password: &str, status: u8, trailing: &[u8]) -> Vec<u8> {
+        let mut payload = vec![0xef, 0xcc, 0x3b, 0x29, status];
+        payload.extend_from_slice(password.as_bytes());
+        payload.extend_from_slice(trailing);
+        let mut out = vec![0xf0, payload.len() as u8];
+        out.extend(payload);
         out
     }
 
-    /// The whole point of the rule: three published clients slice the same
-    /// reply at three different offsets, and one extractor has to satisfy all
-    /// of them.
-    #[test]
-    fn an_echoed_probe_magic_is_skipped_not_taken_for_password_bytes() {
-        // The gap before the credential is not always non-printable: a
-        // firmware that echoes the probe's magic puts `;)` (0x3b 0x29) there,
-        // and a scan that started at the first printable byte returned
-        // ";)\0<password>"-shaped junk. Header, echoed magic, status byte,
-        // then the real credential — roombapy's offset 7 exactly.
-        let password = ":1:1700000000:AbCdEfGhIjKlMnOp";
-        let mut reply = vec![0xf0, 0x00, 0xef, 0xcc, 0x3b, 0x29, 0x00];
-        reply.extend_from_slice(password.as_bytes());
-        reply[1] = (reply.len() - 2) as u8;
-        assert_eq!(parse_password_reply(&reply).unwrap(), password);
+    const PASSWORD: &str = ":1:1486937829:gktkDoYpWaDxCfGh";
 
-        // A status byte that is itself printable must still be skipped.
-        reply[6] = b'!';
-        assert_eq!(parse_password_reply(&reply).unwrap(), password);
+    #[test]
+    fn the_password_starts_after_the_echoed_magic_and_status() {
+        assert_eq!(
+            parse_password_reply(&reply(PASSWORD, 0, &[])).unwrap(),
+            PASSWORD
+        );
+        // A status byte that is itself printable is still not password.
+        assert_eq!(
+            parse_password_reply(&reply(PASSWORD, b'!', &[])).unwrap(),
+            PASSWORD
+        );
+    }
+
+    /// dorita980's offsets 13 and 9 are raw byte 7 after the UTF-8 round
+    /// trip its socket does; pinned so nobody "fixes" the parser towards them.
+    #[test]
+    fn dorita980s_offsets_are_the_same_byte() {
+        let raw = reply(PASSWORD, 0, &[]);
+        let widened = String::from_utf8_lossy(&raw).into_owned().into_bytes();
+        assert_eq!(&widened[13..], PASSWORD.as_bytes());
+        let payload_only = String::from_utf8_lossy(&raw[2..]).into_owned().into_bytes();
+        assert_eq!(&payload_only[9..], PASSWORD.as_bytes());
+        assert_eq!(&raw[PASSWORD_OFFSET..], PASSWORD.as_bytes());
     }
 
     #[test]
-    fn the_rule_recovers_the_password_at_every_published_offset() {
-        let password = ":1:1486937829:gktkDoYpWaDxCfGh";
-        for offset in [7, 9, 13] {
-            assert_eq!(
-                parse_password_reply(&reply_at(password, offset)).unwrap(),
-                password,
-                "extraction failed on a reply framed at offset {offset}"
-            );
-        }
+    fn bytes_past_the_declared_length_are_not_password() {
+        let mut bytes = reply(PASSWORD, 0, &[]);
+        bytes.extend_from_slice(b"0\0");
+        assert_eq!(parse_password_reply(&bytes).unwrap(), PASSWORD);
+    }
+
+    #[test]
+    fn a_reply_cut_short_is_refused_not_truncated() {
+        let bytes = reply(PASSWORD, 0, &[]);
+        let error = parse_password_reply(&bytes[..12]).unwrap_err();
+        assert!(error.to_string().contains("cut short"), "{error}");
+        assert!(
+            !error.to_string().contains("account"),
+            "must stay retryable"
+        );
+    }
+
+    #[test]
+    fn something_other_than_the_robot_is_refused() {
+        let error = parse_password_reply(b"HTTP/1.1 400 Bad Request").unwrap_err();
+        assert!(error.to_string().contains("0xf0"), "{error}");
+    }
+
+    #[test]
+    fn junk_after_the_terminating_null_is_dropped() {
+        let bytes = reply(PASSWORD, 0, &[0, 1, 2, 0xff]);
+        assert_eq!(parse_password_reply(&bytes).unwrap(), PASSWORD);
+    }
+
+    #[test]
+    fn a_control_byte_inside_the_password_is_refused() {
+        let error = parse_password_reply(&reply(":1:12\r\n", 0, &[])).unwrap_err();
+        assert!(error.to_string().contains("printable"), "{error}");
     }
 
     /// A password split on its first colon is a credential the broker refuses
@@ -681,17 +728,15 @@ entities:
     #[test]
     fn the_whole_string_survives_including_leading_and_inner_colons() {
         let password = ":1:1486937829:gktkDoYpWaDxCfGh";
-        let recovered = parse_password_reply(&reply_at(password, 13)).unwrap();
+        let recovered = parse_password_reply(&reply(password, 0, &[])).unwrap();
         assert!(recovered.starts_with(':'));
         assert_eq!(recovered.matches(':').count(), 3);
     }
 
     #[test]
     fn trailing_nulls_are_stripped() {
-        let password = ":1:1486937829:gktkDoYpWaDxCfGh";
-        let mut reply = reply_at(password, 13);
-        reply.extend_from_slice(&[0, 0, 0]);
-        assert_eq!(parse_password_reply(&reply).unwrap(), password);
+        let bytes = reply(PASSWORD, 0, &[0, 0, 0]);
+        assert_eq!(parse_password_reply(&bytes).unwrap(), PASSWORD);
     }
 
     /// The failure a user actually hits: they did not hold HOME long enough.
@@ -714,6 +759,11 @@ entities:
     fn the_unsupported_reply_is_told_apart_from_a_bad_attempt() {
         let error = parse_password_reply(&PASSWORD_UNSUPPORTED).unwrap_err();
         assert!(error.to_string().contains("account"), "{error}");
+        // The same status inside a longer reply is the same answer.
+        for padded in [reply("", 0x03, &[0]), reply("xy", 0x03, &[])] {
+            let error = parse_password_reply(&padded).unwrap_err();
+            assert!(error.to_string().contains("account"), "{error}");
+        }
     }
 
     // ── Commands ────────────────────────────────────────────────────────────
@@ -880,7 +930,7 @@ entities:
         assert_eq!(clean.actions[0].command_name, "clean");
 
         let battery = &entities[1];
-        assert_eq!(battery.state_topic.as_deref(), Some("delta"));
+        assert_eq!(battery.state_topic.as_deref(), Some("#"));
         assert_eq!(battery.value_path.as_deref(), Some("state.reported.batPct"));
         assert_eq!(battery.unit.as_deref(), Some("%"));
 

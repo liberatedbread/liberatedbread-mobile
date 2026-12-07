@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -648,6 +649,52 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
+  testWidgets('an identifier this phone never heard offers Find and re-link '
+      'for a saved device', (tester) async {
+    // A row restored from another phone's backup: Retry asks the same dead
+    // identifier again, so the action that can fix it leads.
+    SharedPreferences.setMockInitialValues({
+      'saved_devices_v1':
+          '[{"id":"01","name":"ACME_A","lastSeen":"2026-10-01T00:00:00.000"}]',
+    });
+    _prefs = await SharedPreferences.getInstance();
+    final fake = _FlakyBleService(
+      failures: 1000,
+      error: const BleDeviceUnheardException(),
+    );
+    await tester.pumpWidget(_wrap(fake));
+    await tester.pumpAndSettle();
+
+    expect(fake.attempts, 1);
+    expect(find.text('Find and re-link'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Find device'), findsNothing);
+    expect(find.textContaining('hasn\'t seen this device yet'), findsOneWidget);
+
+    await tester.tap(find.text('Find and re-link'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Looking for ACME_A…'), findsOneWidget);
+    // Let the scan window close so no timer outlives the test.
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('a device that was never saved keeps Retry and Find device', (
+    tester,
+  ) async {
+    final fake = _FlakyBleService(
+      failures: 1000,
+      error: const BleDeviceUnheardException(),
+    );
+    await tester.pumpWidget(_wrap(fake));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Find and re-link'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Find device'), findsOneWidget);
+  });
+
   test('isTransientConnectFailure keeps the answers out of the retry', () {
     expect(isTransientConnectFailure(StateError('GATT 133')), isTrue);
     expect(isTransientConnectFailure(TimeoutException('slow')), isTrue);
@@ -856,6 +903,127 @@ void main() {
     // is the device's own idle hang-up: no range/power verdict.
     expect(find.textContaining('Move closer'), findsNothing);
     expect(find.textContaining('hang up on their own'), findsOneWidget);
+  });
+
+  // iOS test pass, 2026-11-30 (VoiceOver): a dropped link changed the app
+  // bar's subtitle and swapped the body, and said nothing.
+  testWidgets('a dropped link and the reconnect after it are announced', (
+    tester,
+  ) async {
+    final announced = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      SystemChannels.accessibility,
+      (message) async {
+        final map = (message! as Map).cast<String, Object?>();
+        if (map['type'] == 'announce') {
+          announced.add(
+            ((map['data']! as Map).cast<String, Object?>())['message']!
+                as String,
+          );
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(
+            SystemChannels.accessibility,
+            null,
+          ),
+    );
+
+    final conn = StreamController<BleConnectionState>.broadcast();
+    addTearDown(conn.close);
+    final fake = _GatedBleService(
+      servicesToReturn: const [_batteryService],
+      connectionStateStream: conn.stream,
+    );
+    await tester.pumpWidget(_wrap(fake));
+    await tester.pump();
+    fake.gates[0].complete();
+    await tester.pumpAndSettle();
+    // The first connect is the screen arriving, which a screen reader reads
+    // anyway: nothing extra is said.
+    expect(announced, isEmpty);
+
+    conn.add(BleConnectionState.disconnected);
+    await tester.pumpAndSettle();
+    expect(announced, ['${_device.displayName} disconnected']);
+
+    await tester.tap(find.text('Reconnect'));
+    await tester.pump();
+    fake.gates[1].complete();
+    await tester.pumpAndSettle();
+    expect(announced, [
+      '${_device.displayName} disconnected',
+      '${_device.displayName} reconnected',
+    ]);
+  });
+
+  // iOS test pass, 2026-11-30 (screenshots 06-08): the device's name and
+  // "Connected" sat in the app bar, again in the header card, and again in
+  // the matched device's own card.
+  group('the connected header', () {
+    IoTDevice addressed() => IoTDevice(
+      id: 'B8:94:D9:11:22:33',
+      name: 'ACME_A',
+      rssi: -40,
+      isConnectable: true,
+      discoveredAt: DateTime(2026),
+    );
+
+    Future<void> pumpReady(WidgetTester tester, {double textScale = 1}) async {
+      await tester.pumpWidget(
+        _wrap(
+          FakeBleService(servicesToReturn: const [_batteryService]),
+          device: addressed(),
+          textScale: textScale,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('does not repeat the name and status the app bar shows', (
+      tester,
+    ) async {
+      await pumpReady(tester);
+
+      expect(find.text('ACME_A'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('ACME_A')),
+        findsOneWidget,
+      );
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.textContaining('Connected  ·'), findsNothing);
+      // What only this card carries is still here.
+      expect(find.text('Address'), findsOneWidget);
+      expect(find.text('B8:94:D9:11:22:33'), findsOneWidget);
+      expect(find.text('Find device'), findsOneWidget);
+      expect(find.text('Disconnect'), findsOneWidget);
+    });
+
+    testWidgets('puts each label above its value at large text', (
+      tester,
+    ) async {
+      // Beside a fixed 92pt label column, "Address" broke as "Addr / ess"
+      // and the MAC wrapped mid-octet.
+      await pumpReady(tester);
+      final besideLabel = tester.getRect(find.text('Address'));
+      final besideValue = tester.getRect(find.text('B8:94:D9:11:22:33'));
+      expect(besideValue.left, greaterThan(besideLabel.left));
+      expect(besideValue.top, moreOrLessEquals(besideLabel.top, epsilon: 2));
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpReady(tester, textScale: 2.5);
+      final label = tester.getRect(find.text('Address'));
+      final value = tester.getRect(find.text('B8:94:D9:11:22:33'));
+      expect(value.top, greaterThanOrEqualTo(label.bottom));
+      expect(value.left, moreOrLessEquals(label.left, epsilon: 1));
+      // One line each: the label is not broken mid-word.
+      final oneLine = tester.getSize(find.text('Connected')).height;
+      expect(label.height, lessThan(oneLine * 2.2));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('Reconnect after a device hang-up tears the old link down once, '
@@ -1953,10 +2121,11 @@ void main() {
       expect(find.text('Connecting'), findsNothing);
       expect(find.text('Connected'), findsOneWidget);
       expect(find.textContaining('services'), findsNothing);
-      // Named twice — the app bar's status and the active step — not a third
-      // time as the headline too.
+      // Named once, by the active step: not again as the headline, and not
+      // a second time in the app bar's status line either.
       expect(find.text('Almost there...'), findsOneWidget);
-      expect(find.textContaining('Reading device features'), findsNWidgets(2));
+      expect(find.textContaining('Reading device features'), findsOneWidget);
+      expect(find.text('Setting up'), findsOneWidget);
       // The step icons share one left edge rather than each row centring
       // on its own text's length.
       expect(

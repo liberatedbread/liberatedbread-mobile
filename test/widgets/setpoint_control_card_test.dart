@@ -355,10 +355,7 @@ void main() {
     expect(find.byType(Slider), findsNothing);
     // 5500 centidegrees, shown to the 0.5 resolution a 49-63 range implies.
     expect(find.text('55.0'), findsOneWidget);
-    expect(
-      find.textContaining('does not describe how to set it yet'),
-      findsOneWidget,
-    );
+    expect(find.textContaining("but the app can't set it yet"), findsOneWidget);
     expect(find.textContaining('49'), findsOneWidget);
   });
 
@@ -448,10 +445,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(
-        find.textContaining('does not describe how to set it yet'),
-        findsNothing,
-      );
+      expect(find.textContaining("but the app can't set it yet"), findsNothing);
     });
 
     testWidgets('a range finer than the screen becomes a continuous slider', (
@@ -722,5 +716,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(codec.encodeEntityValueCalls, hasLength(1));
     expect(ble.writes, hasLength(1));
+  });
+
+  testWidgets('the slider says its unit aloud, and the title is a heading', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _wrap(_heatEntity(), codec: _codecReading(40), ble: FakeBleService()),
+    );
+    await tester.pumpAndSettle();
+
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    // Old code: "Heat Level 1 40" — forty what?
+    expect(slider.semanticFormatterCallback!(40), 'Heat Level 1 40 %');
+    expect(slider.label, endsWith('%'));
+    expect(
+      tester.getSemantics(find.text('Heat Level 1')),
+      isSemantics(isHeader: true),
+    );
+    handle.dispose();
   });
 }

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -69,6 +70,69 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
     _startPolling();
   }
 
+  /// What a screen reader was last told: the proximity bucket (or "Signal
+  /// lost") and the direction of travel.
+  String? _announcedPlace;
+  RssiTrend? _announcedTrend;
+
+  /// Readings since the last announcement. See [_announceIfChanged].
+  int _readingsSinceAnnouncement = 0;
+
+  /// The fewest readings (one a second) between two announcements that
+  /// differ only in trend. The slope hovers around its threshold while
+  /// someone stands still, and "closer, farther, closer" every second would
+  /// talk over the screen reader's own speech.
+  static const int _trendAnnouncementGap = 4;
+
+  /// Speak the hot/cold verdict when it changes.
+  ///
+  /// The gauge redraws every second and says nothing: someone walking with
+  /// VoiceOver heard the first reading and then silence, with the one thing
+  /// the screen is for — closer or farther — only on the display. Spoken on
+  /// a change of the proximity bucket or the trend, not on every reading, so
+  /// it is a handful of words every few steps rather than a number a second.
+  void _announceIfChanged() {
+    _readingsSinceAnnouncement++;
+    final String place;
+    RssiTrend? trend;
+    if (_signalLost) {
+      place = 'Signal lost';
+    } else {
+      final distance = _tracker.estimatedDistanceMeters;
+      if (distance == null) return;
+      place = proximityLabel(distance);
+      trend = switch (_tracker.trend) {
+        RssiTrend.closer => RssiTrend.closer,
+        RssiTrend.farther => RssiTrend.farther,
+        // Neither is news: only a direction is worth interrupting for.
+        RssiTrend.steady || RssiTrend.unknown => null,
+      };
+    }
+    final placeChanged = place != _announcedPlace;
+    final trendChanged =
+        trend != null &&
+        trend != _announcedTrend &&
+        _readingsSinceAnnouncement >= _trendAnnouncementGap;
+    if (!placeChanged && !trendChanged) return;
+    _announcedPlace = place;
+    _announcedTrend = trend ?? _announcedTrend;
+    _readingsSinceAnnouncement = 0;
+    final message = [
+      place,
+      if (trend == RssiTrend.closer) 'getting closer',
+      if (trend == RssiTrend.farther) 'getting farther',
+    ].join(', ');
+    final view = View.maybeOf(context);
+    if (view == null) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        view,
+        message,
+        Directionality.of(context),
+      ),
+    );
+  }
+
   void _startPolling() {
     _pollTimer?.cancel();
     _consecutiveFailures = 0;
@@ -102,6 +166,7 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
         _consecutiveFailures = 0;
         _tracker.add(rssi);
       });
+      _announceIfChanged();
     } catch (e) {
       if (!mounted) return;
       _consecutiveFailures += 1;
@@ -119,6 +184,7 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
           _pollTimer?.cancel();
           _pollTimer = null;
         });
+        _announceIfChanged();
       }
     } finally {
       _readInFlight = false;
@@ -304,7 +370,14 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
               _SignalLostCard(onRetry: () => setState(_startPolling)),
             ] else
               Center(child: _TrendLine(trend: _tracker.trend)),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            // Above the fold, beside the readings it qualifies: the app
+            // declares no background Bluetooth mode (deliberately — see
+            // ios/Runner/Info.plist), so a phone that locks in a pocket
+            // mid-search stops measuring, and the gauge would otherwise be
+            // the only thing to say so, a minute later, as "signal lost".
+            const _KeepOpenNotice(),
+            const SizedBox(height: 16),
             // signalLost is passed, not just read above: the card must stop
             // labelling the frozen last reading "Live signal" the moment the
             // gauge says the signal is gone, or it sends the user hunting a
@@ -342,6 +415,47 @@ class _FindDeviceScreenState extends ConsumerState<FindDeviceScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Says that tracking needs the screen: open, and the phone unlocked.
+class _KeepOpenNotice extends StatelessWidget {
+  const _KeepOpenNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ExcludeSemantics(
+            child: Icon(
+              Icons.lock_open_outlined,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Keep the app open while searching, with the phone unlocked. '
+              'Tracking stops when the phone locks or you switch apps.',
+              style: text.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -417,6 +531,10 @@ class _ProximityGauge extends StatelessWidget {
               children: [
                 Text(
                   headline,
+                  // A bare dash is read out as "em dash".
+                  semanticsLabel: distance == null || signalLost
+                      ? 'No reading'
+                      : null,
                   textAlign: TextAlign.center,
                   style: text.headlineMedium?.copyWith(
                     fontWeight: FontWeight.w700,
@@ -586,9 +704,12 @@ class _SignalDetailsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Signal (raw values)',
-            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          Semantics(
+            header: true,
+            child: Text(
+              'Signal (raw values)',
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
           const SizedBox(height: 12),
           if (tracker.history.length >= 2) ...[
@@ -610,6 +731,7 @@ class _SignalDetailsCard extends StatelessWidget {
                   ),
                   Text(
                     value,
+                    semanticsLabel: value == '—' ? 'No reading' : null,
                     style: text.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       // Tabular figures stop the column jittering as values
@@ -683,9 +805,12 @@ class _AlertActionsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Make it noticeable',
-          style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        Semantics(
+          header: true,
+          child: Text(
+            'Make it noticeable',
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
         ),
         const SizedBox(height: 10),
         if (actions.isEmpty)

@@ -43,6 +43,46 @@ def discover_specs() -> list[Path]:
     return specs
 
 
+# The values each fixed-width integer parameter type can put on the wire.
+INTEGER_RANGES = {
+    "int8": (-(2**7), 2**7 - 1),
+    "uint8": (0, 2**8 - 1),
+    "int16": (-(2**15), 2**15 - 1),
+    "uint16": (0, 2**16 - 1),
+    "uint24": (0, 2**24 - 1),
+    "int32": (-(2**31), 2**31 - 1),
+    "uint32": (0, 2**32 - 1),
+}
+
+
+def allowed_out_of_range(node: object, path: str = "$") -> list[str]:
+    """Return an error for each ``allowed`` value its parameter cannot encode.
+
+    The schema can say a parameter is an ``int8`` and that it accepts 128; only
+    a client finds out the two disagree, and the mobile app's answer is to
+    reject the whole spec. ``allowed`` lists raw wire values, so the check is
+    exact. ``min``/``max``/``default`` are left alone: with a ``scale`` or
+    ``offset`` they are in the scaled unit, not the wire's.
+    """
+    errors: list[str] = []
+    if isinstance(node, dict):
+        bounds = INTEGER_RANGES.get(node.get("type")) if isinstance(node.get("type"), str) else None
+        allowed = node.get("allowed")
+        if bounds and isinstance(allowed, list):
+            low, high = bounds
+            for value in allowed:
+                if isinstance(value, int) and not isinstance(value, bool) and not low <= value <= high:
+                    errors.append(
+                        f"{path}.allowed: {value} does not fit {node['type']} ({low}..{high})"
+                    )
+        for key, child in node.items():
+            errors.extend(allowed_out_of_range(child, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            errors.extend(allowed_out_of_range(child, f"{path}[{index}]"))
+    return errors
+
+
 def validate_spec(path: Path, validator: Draft202012Validator) -> list[str]:
     """Validate one spec file. Return a list of human-readable error strings.
 
@@ -58,7 +98,7 @@ def validate_spec(path: Path, validator: Draft202012Validator) -> list[str]:
         return ["empty document"]
 
     errors = sorted(validator.iter_errors(doc), key=lambda e: list(e.absolute_path))
-    return [f"{err.json_path}: {err.message}" for err in errors]
+    return [f"{err.json_path}: {err.message}" for err in errors] + allowed_out_of_range(doc)
 
 
 def main() -> int:

@@ -12,6 +12,7 @@ import '../services/http_control_service.dart';
 import '../services/kasa_control_service.dart';
 import '../services/lifx_control_service.dart';
 import '../services/limitlessled_control_service.dart';
+import '../services/plain_lan_control_service.dart';
 import '../services/popled_udp_control_service.dart';
 import '../services/rabbit_air_ble_client.dart';
 import '../services/network_command_sender.dart';
@@ -77,6 +78,12 @@ final kasaControlClientProvider = Provider<KasaControlClient>(
 /// on the codec the way the Kasa client does.
 final yeelightControlClientProvider = Provider<YeelightControlClient>(
   (ref) => YeelightControlClient(ref.watch(specCodecProvider)),
+);
+
+/// The handler-less LAN transport: a JSON datagram or a text line, sent as
+/// the spec wrote it. Depends on the codec for reading the reply.
+final plainLanControlClientProvider = Provider<PlainLanControlClient>(
+  (ref) => PlainLanControlClient(ref.watch(specCodecProvider)),
 );
 
 /// The Philips encrypted-CoAP purifier transport. Its codec is called
@@ -303,6 +310,7 @@ final networkCommandSenderFactoryProvider =
           rabbitAir: ref.read(rabbitAirControlClientProvider),
           ecp2: ref.read(ecp2ControlServiceProvider),
           yeelight: ref.read(yeelightControlClientProvider),
+          plainLan: ref.read(plainLanControlClientProvider),
           limitlessled: ref.read(limitlessledControlClientProvider),
           philipsAir: ref.read(philipsAirControlClientProvider),
           popled: ref.read(popledUdpClientFactoryProvider)(),

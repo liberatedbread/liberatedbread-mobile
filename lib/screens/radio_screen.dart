@@ -3,6 +3,8 @@
 //
 // The Radio tab: pick a radio, keep channel plans, go find channels.
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +13,8 @@ import '../models/channel_plan.dart';
 import '../models/radio_profile.dart';
 import '../providers/channel_plan_provider.dart';
 import '../providers/radio_profile_provider.dart';
+import '../providers/serial_port_provider.dart';
+import '../widgets/app_settings_menu.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import 'channel_plan_screen.dart';
 import 'radio_source_settings_screen.dart';
@@ -23,6 +27,9 @@ class RadioScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profileState = ref.watch(selectedRadioProfileProvider);
     final plans = ref.watch(channelPlansProvider);
+    final cablesHere = ref.watch(
+      serialPortServiceProvider.select((s) => s.availability.supported),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -37,6 +44,7 @@ class RadioScreen extends ConsumerWidget {
               ),
             ),
           ),
+          const AppSettingsMenuButton(),
         ],
       ),
       body: profileState.when(
@@ -57,6 +65,7 @@ class RadioScreen extends ConsumerWidget {
           children: [
             _RadioPicker(profile: profile),
             if (profile.txUnlock.supported) _TxUnlockTile(profile: profile),
+            if (!cablesHere) const _NoCablesNote(),
             const Divider(height: 24),
             _SuggestTile(profile: profile),
             const Divider(height: 24),
@@ -138,6 +147,37 @@ class _RadioPicker extends ConsumerWidget {
   }
 }
 
+/// Where there is no USB tab, the one line that says why and what to do.
+///
+/// The shell leaves the USB tab out on a platform with no route to a serial
+/// adapter. Someone holding a programming cable and an iPhone would then find
+/// no mention of cables anywhere — so the tab where radios are chosen says it.
+class _NoCablesNote extends StatelessWidget {
+  const _NoCablesNote();
+
+  /// Worded for the device in hand, like the Bluetooth permission guidance.
+  static String get text => switch (defaultTargetPlatform) {
+    TargetPlatform.iOS =>
+      'USB programming cables aren\'t available on iPhone or iPad. Use the '
+          'radio\'s own Bluetooth: it appears in the Nearby tab. Any plan can '
+          'also be exported for CHIRP and loaded from a computer.',
+    _ =>
+      'USB programming cables aren\'t available on this device. Use the '
+          'radio\'s own Bluetooth: it appears in the Nearby tab. Any plan can '
+          'also be exported for CHIRP and loaded from a computer.',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: Icon(Icons.usb_off, color: scheme.onSurfaceVariant),
+      title: const Text('No USB cables here'),
+      subtitle: Text(text),
+    );
+  }
+}
+
 class _TxUnlockTile extends ConsumerWidget {
   final RadioProfile profile;
 
@@ -147,8 +187,12 @@ class _TxUnlockTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final enabled = ref.watch(txUnlockEnabledProvider);
     return SwitchListTile(
-      secondary: const Icon(Icons.lock_open_outlined),
-      title: const Text('Widen transmit range'),
+      // Not the open padlock, and not "widen": those are the device screen's,
+      // where the radio itself is changed. This switch changes only which
+      // channels get suggested, and two controls with one name and one icon
+      // left people unsure which of them had touched their radio.
+      secondary: const Icon(Icons.playlist_add_outlined),
+      title: const Text('Include expanded bands in suggestions'),
       subtitle: Text(
         enabled
             ? 'Suggestions include the expanded range, marked, and plans '

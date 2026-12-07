@@ -52,6 +52,7 @@ fn answered(token: &str) -> NetworkDeviceDto {
         port: None,
         txt: HashMap::new(),
         mac: None,
+        ssdp_udn: None,
     }
 }
 
@@ -85,12 +86,22 @@ fn the_cube_lamp_surfaces_its_controls_on_its_own_transport() {
 }
 
 #[test]
-fn the_spec_the_handler_is_not_declared_on_stays_dark() {
-    // yeelight-wifi.yaml describes the same protocol and names no handler
-    // (SPECS_TO_FIX.md S-29), so nothing here may guess that it applies.
-    let surface = network_entities_for_device(spec_yaml("yeelight-wifi.yaml"), vec![]).unwrap();
-    assert!(surface.entities.is_empty());
-    assert!(!surface.hidden_names.is_empty());
+fn the_plain_bulb_spec_surfaces_its_controls_too() {
+    // yeelight-wifi.yaml names the handler and binds its state since upstream
+    // #127 (it named neither before, and every bulb was identify-only).
+    let light = only_light("yeelight-wifi.yaml");
+    assert_eq!(light.state_command, "get_state");
+    assert_eq!(light.transport.as_deref(), Some("yeelight_lan"));
+    for role in [
+        "turn_on",
+        "turn_off",
+        "set_brightness",
+        "set_color",
+        "set_color_temperature",
+    ] {
+        assert!(roles(&light).contains(&role), "{role}: {:?}", roles(&light));
+    }
+    assert!(light.actions.iter().all(|a| a.transport == "yeelight_lan"));
 }
 
 /// The whole round trip the screen's poll runs, against the reply SPECS_TO_FIX
@@ -201,28 +212,27 @@ fn a_bridge_send_crosses_the_ffi_as_its_timed_sequence() {
     assert_eq!(frames[3].delay_after_ms, 0);
 }
 
-/// SPECS_TO_FIX S-21: the bridge declares a probe and no `lan_protocols`.
-/// Its 48899 probe is answered by every Hi-Flying Wi-Fi module (Magic Home
-/// strip controllers among them) and says nothing a reply must carry, so the
-/// handler's name must not stand in: it would label each of them a bridge.
+/// SPECS_TO_FIX S-21: the bridge spec declares its `lan_protocols` token
+/// (upstream #129), so an answering bridge finds its spec by it.
 #[test]
-fn a_probe_any_hi_flying_module_answers_names_no_bridge() {
+fn a_bridge_that_answered_its_probe_finds_its_spec_by_its_token() {
     let bridge = identity("limitlessled-milight-bridge.yaml");
-    assert!(
-        bridge.lan_protocols.is_empty(),
-        "{:?}",
-        bridge.lan_protocols
-    );
+    assert_eq!(bridge.lan_protocols, vec!["limitlessled_legacy_8899"]);
     let matches = match_network_device(vec![bridge], answered("limitlessled_legacy_8899"));
-    assert!(matches.is_empty());
+    assert_eq!(matches.len(), 1);
 }
 
-/// Once the probes say what the reply must carry, the handler's name stands
-/// in for the missing token and an answering bridge finds its spec. Every
-/// probe must: the token tags whatever answered any of them.
+/// Without a declared token, the handler's name stands in only when every
+/// probe says what the reply must carry. The bridge's 48899 probe is
+/// answered by every Hi-Flying Wi-Fi module (Magic Home strip controllers
+/// among them), so un-narrowed it must name nothing; the token tags
+/// whatever answered any probe, so one narrowed probe is not enough.
 #[test]
 fn a_narrowed_probe_lets_the_handler_name_stand_in() {
+    let token = "    lan_protocols: [\"limitlessled_legacy_8899\"]\n";
     let yaml = spec_yaml("limitlessled-milight-bridge.yaml");
+    assert_eq!(yaml.matches(token).count(), 1);
+    let yaml = yaml.replace(token, "");
     let anchor = "          passive_ok: false\n          identity_mapping:";
     assert_eq!(yaml.matches(anchor).count(), 2);
     let narrowing = "          passive_ok: false\n          response_match:\n            \
@@ -231,6 +241,15 @@ fn a_narrowed_probe_lets_the_handler_name_stand_in() {
     let bridge = |yaml: String| {
         SpecIdentityDto::from(&load_device_spec(yaml).expect("the narrowed spec loads"))
     };
+
+    let unnarrowed = bridge(yaml.clone());
+    assert!(
+        unnarrowed.lan_protocols.is_empty(),
+        "{:?}",
+        unnarrowed.lan_protocols
+    );
+    let matches = match_network_device(vec![unnarrowed], answered("limitlessled_legacy_8899"));
+    assert!(matches.is_empty());
 
     let one_narrowed = bridge(yaml.replacen(anchor, narrowing, 1));
     assert!(one_narrowed.lan_protocols.is_empty());

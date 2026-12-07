@@ -339,4 +339,57 @@ void main() {
     expect(find.text('This purifier needs its user key'), findsOneWidget);
     expect(transport.clockKeys, isEmpty);
   });
+
+  group('a switch the purifier has not reported', () {
+    FakeSpecCodec unknownCodec() => FakeSpecCodec(
+      networkReading: (name, returned) =>
+          const NetworkReadingDto(kind: NetworkReadingKind.onOff, raw: ''),
+    );
+
+    testWidgets('offers On then Off instead of a switch drawn as Off', (
+      tester,
+    ) async {
+      // Old code: `Switch(value: isOn ?? false)`.
+      await _pumpPanel(
+        tester,
+        transport: _FakeTransport(),
+        codec: unknownCodec(),
+      );
+
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('State unknown'), findsOneWidget);
+      final on = find.widgetWithText(OutlinedButton, 'On');
+      final off = find.widgetWithText(OutlinedButton, 'Off');
+      expect(on, findsOneWidget);
+      expect(off, findsOneWidget);
+      expect(tester.getCenter(on).dx, lessThan(tester.getCenter(off).dx));
+    });
+
+    testWidgets('each button sends its own command', (tester) async {
+      final transport = _FakeTransport();
+      await _pumpPanel(tester, transport: transport, codec: unknownCodec());
+      final before = transport.sent.length;
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Off'));
+      await tester.pumpAndSettle();
+
+      expect(
+        transport.sent.skip(before).where((j) => !j.contains(_stateCommand)),
+        hasLength(1),
+      );
+    });
+  });
+
+  testWidgets('a known switch carries its name for a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _pumpPanel(tester, transport: _FakeTransport(), codec: _codec());
+
+    expect(
+      tester.getSemantics(find.byType(Switch)),
+      isSemantics(label: 'Power', hasToggledState: true, isToggled: true),
+    );
+    handle.dispose();
+  });
 }

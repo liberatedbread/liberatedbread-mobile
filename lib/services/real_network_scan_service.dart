@@ -11,6 +11,7 @@ import 'package:multicast_dns/multicast_dns.dart';
 import 'package:xml/xml.dart';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/ha_url.dart' show isPrivateIpv4;
 import '../core/log.dart';
 import '../core/stop_signal.dart';
@@ -20,6 +21,9 @@ import 'multicast_lock.dart';
 import 'network_interfaces.dart';
 import 'network_scan_service.dart';
 import 'spec_codec.dart';
+
+// Where this lived before it grew a mapper every LAN transport shares.
+export '../core/local_network.dart' show isLocalNetworkDenied;
 
 /// The DNS-SD meta-query that enumerates every service type on the link.
 /// Asking this instead of a fixed list is what lets the scan find a device
@@ -871,24 +875,6 @@ bool containsBytes(List<int> haystack, List<int> needle) {
   }
   return false;
 }
-
-/// Whether [error] is the "Local Network access is off, or the first-use
-/// prompt is still up" condition, as opposed to any other socket failure.
-///
-/// On Darwin a denied or still-pending Local Network permission makes a
-/// `sendto()` fail with EHOSTUNREACH — errno 65 — which dart:io surfaces as a
-/// [SocketException] on the socket's stream (and closes the socket). errno 65
-/// means different things on other platforms (ENOPKG on Linux), and no other
-/// platform has this permission gate, so this is only ever true on iOS/macOS.
-/// A no-network condition on Apple is ENETUNREACH (errno 51) instead, which is
-/// deliberately NOT matched here so airplane mode reads as "no network", not
-/// "permission denied".
-///
-/// Pure, so the errno mapping is testable without a socket or a platform.
-bool isLocalNetworkDenied(Object error, {required bool isApplePlatform}) =>
-    isApplePlatform &&
-    error is SocketException &&
-    error.osError?.errorCode == 65;
 
 /// A device-reported address (a Roomba/Tuya/Govee `ip`, an SSDP `LOCATION`
 /// host) is not trusted as the control host verbatim (R-024).
@@ -1848,7 +1834,14 @@ class RealNetworkScanService implements NetworkScanService {
     if (loaded == null) return TransportOutcome.skipped;
     final probes = loaded
         .where(
-          (p) => p.probe.isNotEmpty && !_probesWithTheirOwnTransport(p.specKey),
+          (p) =>
+              p.probe.isNotEmpty &&
+              // A probe whose reply names no stable key can identify nothing
+              // (tplink-tapo-klap says its framed reply needs a codec of its
+              // own), and a reply that identifies nothing is dropped below:
+              // sending it would be a broadcast for no possible result.
+              p.stableKeys.isNotEmpty &&
+              !_probesWithTheirOwnTransport(p.specKey),
         )
         .toList();
     if (probes.isEmpty) return TransportOutcome.skipped;
@@ -3022,6 +3015,7 @@ class RealNetworkScanService implements NetworkScanService {
             ssdpDescriptionPath: location?.path,
             ssdpTargets: [?searchTarget],
             server: headers['server'],
+            ssdpUdn: upnpUdnFromUsn(headers['usn']),
             sources: const {NetworkDiscoverySource.ssdp},
             discoveredAt: DateTime.now(),
           ),

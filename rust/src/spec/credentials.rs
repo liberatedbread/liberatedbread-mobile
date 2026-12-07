@@ -175,6 +175,55 @@ pub fn required_credentials(spec: &DeviceSpec) -> Vec<CredentialRequirement> {
         }
     }
 
+    // What a command's `auth:` needs. A scheme's `{name}` that is not one of
+    // the command's own parameters is a stored credential by that name —
+    // Sony's `{psk}`, Livisi's `{access_token}`, Insteon's label user name
+    // and password. They are named on no parameter, so before this arm the
+    // list came back without them, no card asked, and the request went out
+    // unauthenticated. Only HTTP commands count: that is the one transport
+    // whose renderer applies a scheme, and listing a credential nothing here
+    // would send asks a question no answer improves.
+    let schemes = super::auth::auth_schemes(spec);
+    if !schemes.is_empty() {
+        for (command_name, command) in &spec.commands {
+            if command.transport.as_deref() != Some(crate::protocol::http::TRANSPORT) {
+                continue;
+            }
+            // A command listing several schemes wants ONE of them ("sends
+            // whichever one it holds a credential for"), so only the first it
+            // can use is reported: the spec's preferred route. Reporting them
+            // all had the card ask for Sony's pre-shared key AND for the
+            // cookie a PIN pairing mints, as though both were needed and as
+            // though a person could type the second. A later scheme whose
+            // credential is already stored still authenticates the request —
+            // the renderer tries each in order.
+            let Some(scheme) = super::auth::command_auth(command)
+                .iter()
+                .find_map(|scheme_name| schemes.get(scheme_name))
+            else {
+                continue;
+            };
+            for name in scheme.placeholders() {
+                if command.parameters.contains_key(&name) {
+                    continue;
+                }
+                let entry = found
+                    .entry(name.clone())
+                    .or_insert_with(|| CredentialRequirement {
+                        name: name.clone(),
+                        description: None,
+                        needed_by: Vec::new(),
+                        issued_by: None,
+                        derivation: None,
+                    });
+                if entry.description.is_none() {
+                    entry.description = scheme.description().map(str::to_string);
+                }
+                entry.needed_by.push(command_name.clone());
+            }
+        }
+    }
+
     for (name, issuance) in issued_credentials(spec) {
         found
             .entry(name.clone())

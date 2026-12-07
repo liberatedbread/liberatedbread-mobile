@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/find_device.dart';
@@ -466,6 +467,148 @@ void main() {
     expect(ble.writes, hasLength(2));
     expect(ble.writes.last.value, [0x00]);
     expect(ble.writes.last.charUuid, alertLevelCharUuid);
+  });
+
+  // iOS test pass, 2026-11-30 (VoiceOver): the gauge redrew every second
+  // and said nothing, so "closer or farther" — the whole screen — was only
+  // on the display.
+  group('screen reader', () {
+    List<String> captureAnnouncements(WidgetTester tester) {
+      final announced = <String>[];
+      tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(SystemChannels.accessibility, (
+            message,
+          ) async {
+            final map = (message! as Map).cast<String, Object?>();
+            if (map['type'] == 'announce') {
+              announced.add(
+                ((map['data']! as Map).cast<String, Object?>())['message']!
+                    as String,
+              );
+            }
+            return null;
+          });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockDecodedMessageHandler<Object?>(
+              SystemChannels.accessibility,
+              null,
+            ),
+      );
+      return announced;
+    }
+
+    testWidgets('the proximity is spoken when it changes, not every second', (
+      tester,
+    ) async {
+      _unmountOnTeardown(tester);
+      final announced = captureAnnouncements(tester);
+      // Five identical readings at the 1 m reference power, then a jump to
+      // touching distance.
+      final ble = FakeBleService(
+        rssiValues: const [-59, -59, -59, -59, -59, -30, -30, -30, -30, -30],
+      );
+      await tester.pumpWidget(
+        await _wrap(
+          ble: ble,
+          codec: FakeSpecCodec(),
+          services: const [_batteryService],
+        ),
+      );
+      await tester.pump();
+      expect(announced, ['Very close']);
+
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      // Same bucket, no direction: one announcement, not five.
+      expect(announced, ['Very close']);
+
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(announced.length, greaterThan(1));
+      expect(announced.last, startsWith('Right here'));
+      expect(announced.join(' | '), contains('getting closer'));
+      // Still nothing like one a second.
+      expect(announced.length, lessThanOrEqualTo(4));
+    });
+
+    testWidgets('a lost signal is spoken', (tester) async {
+      _unmountOnTeardown(tester);
+      final announced = captureAnnouncements(tester);
+      final ble = FakeBleService(
+        rssiValues: const [-59],
+        rssiError: StateError('gone'),
+        rssiErrorAfter: 1,
+      );
+      await tester.pumpWidget(
+        await _wrap(
+          ble: ble,
+          codec: FakeSpecCodec(),
+          services: const [_batteryService],
+        ),
+      );
+      await tester.pump();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text('Signal lost'), findsOneWidget);
+      expect(announced.last, 'Signal lost');
+    });
+
+    testWidgets('a missing reading is "No reading", not "em dash"', (
+      tester,
+    ) async {
+      _unmountOnTeardown(tester);
+      _useTallSurface(tester);
+      final handle = tester.ensureSemantics();
+      final ble = FakeBleService(rssiError: StateError('gone'));
+      await tester.pumpWidget(
+        await _wrap(
+          ble: ble,
+          codec: FakeSpecCodec(),
+          services: const [_batteryService],
+        ),
+      );
+      await tester.pump();
+
+      final dashes = tester.widgetList<Text>(find.text('—')).toList();
+      expect(dashes, isNotEmpty);
+      for (final dash in dashes) {
+        expect(dash.semanticsLabel, 'No reading');
+      }
+      expect(find.bySemanticsLabel(RegExp('No reading')), findsWidgets);
+      handle.dispose();
+    });
+  });
+
+  // No background Bluetooth mode is declared, so the readings stop when the
+  // phone locks. The screen invites walking around; it has to say so.
+  testWidgets('says to keep the app open while searching', (tester) async {
+    _unmountOnTeardown(tester);
+    _useTallSurface(tester);
+    await tester.pumpWidget(
+      await _wrap(
+        ble: FakeBleService(rssiValues: const [-59]),
+        codec: FakeSpecCodec(),
+        services: const [_batteryService],
+      ),
+    );
+    await tester.pump();
+    final notice = find.textContaining('Keep the app open while searching');
+    expect(notice, findsOneWidget);
+    expect(
+      tester.widget<Text>(notice).data,
+      contains('Tracking stops when the phone locks'),
+    );
+    // Beside the gauge it qualifies, not at the foot of the page under the
+    // walking advice, where it sat below the fold on a phone.
+    expect(
+      tester.getTopLeft(notice).dy,
+      lessThan(tester.getTopLeft(find.textContaining('Walk slowly')).dy),
+    );
+    expect(tester.getTopLeft(notice).dy, lessThan(560));
   });
 
   testWidgets('does not claim a steady signal before it has samples', (

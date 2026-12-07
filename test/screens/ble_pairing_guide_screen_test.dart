@@ -156,7 +156,7 @@ void main() {
 
     expect(
       find.text(
-        'Rabbit Air\nJoins your Wi-Fi: set it up from Wi-Fi › Adopt a new '
+        'Rabbit Air\nJoins your Wi-Fi: set it up from Wi-Fi › Set up a new '
         'Wi-Fi device',
       ),
       findsOneWidget,

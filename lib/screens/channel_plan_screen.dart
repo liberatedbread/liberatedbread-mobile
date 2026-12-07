@@ -3,12 +3,9 @@
 //
 // A plan, slot by slot: add, reorder, edit, delete, export.
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../core/decimal_input.dart';
 import '../core/error_text.dart';
@@ -17,6 +14,7 @@ import '../models/channel_plan.dart';
 import '../models/radio_channel.dart';
 import '../models/radio_profile.dart';
 import '../providers/channel_plan_provider.dart';
+import '../providers/file_share_provider.dart';
 import '../providers/radio_profile_provider.dart';
 import '../providers/saved_radio_provider.dart';
 import '../services/plan_export_service.dart';
@@ -24,25 +22,16 @@ import '../services/saved_radio_store.dart';
 import '../widgets/confirm_dialog.dart';
 import 'radio_device_screen.dart';
 
+// Lived here before the radio backup share needed it too.
+export '../providers/file_share_provider.dart'
+    show fileShareProvider, hasShareSheetProvider;
+
 /// Provides the exporter. Overridden in tests with a temp directory.
 final planExportServiceProvider = Provider<PlanExportService>((ref) {
   throw UnimplementedError(
     'planExportServiceProvider must be overridden — see main().',
   );
 });
-
-/// Shares an exported file. Injected so widget tests never reach the
-/// share_plus platform channel, the same way [urlOpenerProvider] is.
-final fileShareProvider = Provider<Future<void> Function(ExportedFile)>(
-  (ref) => (exported) async {
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(exported.file.path)],
-        fileNameOverrides: [exported.displayName],
-      ),
-    );
-  },
-);
 
 class ChannelPlanScreen extends ConsumerStatefulWidget {
   final String planId;
@@ -57,6 +46,10 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
   /// Slots ticked in multi-select mode. Empty means the mode is off.
   final Set<int> _selected = {};
   bool _selecting = false;
+
+  /// On whichever control offers Export at this width (the button, or the
+  /// overflow menu that holds it): the share sheet's anchor.
+  final GlobalKey _exportAnchorKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +117,7 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
             ),
             if (compact)
               PopupMenuButton<String>(
+                key: _exportAnchorKey,
                 tooltip: 'More plan actions',
                 icon: const Icon(Icons.more_vert),
                 onSelected: (action) {
@@ -154,6 +148,7 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
               )
             else ...[
               IconButton(
+                key: _exportAnchorKey,
                 tooltip: 'Export as CHIRP CSV',
                 icon: const Icon(Icons.ios_share),
                 onPressed: plan.isEmpty ? null : () => _export(plan),
@@ -422,13 +417,17 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final exporter = ref.read(planExportServiceProvider);
     final share = ref.read(fileShareProvider);
+    // Where the share sheet points. Taken before the first await, while the
+    // button is certainly still laid out: an iPad shows the sheet as a
+    // popover and refuses to without an anchor.
+    final origin = shareOriginOf(_exportAnchorKey.currentContext ?? context);
 
     try {
       final exported = await exporter.exportChirpCsv(plan);
       // Android and iOS have a share sheet; the desktop does not, so there
       // the path plus a copy action is the whole affordance.
-      if (Platform.isAndroid || Platform.isIOS) {
-        await share(exported);
+      if (ref.read(hasShareSheetProvider)) {
+        await share(exported, origin: origin);
         return;
       }
       await Clipboard.setData(ClipboardData(text: exported.file.path));

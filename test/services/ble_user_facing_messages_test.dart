@@ -85,6 +85,17 @@ void main() {
       );
     });
 
+    test('it reads true on a phone restored from a backup', () {
+      // The saved list comes back from iCloud; CoreBluetooth's identifiers
+      // do not. "Since Bluetooth last restarted" was false on a new phone,
+      // which has never heard the device at all.
+      final message = const BleDeviceUnheardException().message;
+      expect(message, contains("This phone hasn't seen this device yet"));
+      expect(message, contains('another phone'));
+      expect(message, contains('Nearby tab'));
+      expect(message, contains('link it again'));
+    });
+
     test('it says what state the device has to be in', () {
       final message = const BleDeviceUnheardException().message;
       expect(message, contains('powered on'));

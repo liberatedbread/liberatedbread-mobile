@@ -80,6 +80,12 @@ dependencies:
   printing: ^5.15.1
   # Building the PDF those dialogs print (pure Dart, Apache-2.0).
   pdf: ^3.13.1
+  # The platform's own player for camera streams (lib/services/
+  # camera_video_player.dart): HLS through AVPlayer and ExoPlayer, RTSP
+  # through ExoPlayer on Android only. First-party, BSD-3-Clause. There is
+  # no Linux or Windows implementation, and no RTSP on Apple platforms —
+  # the camera card hands those streams to another app instead.
+  video_player: ^2.14.1
 
 dependency_overrides:
   # Keep the last BSD-licensed Darwin implementation, with guards for the two
