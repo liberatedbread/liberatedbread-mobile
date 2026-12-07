@@ -8,6 +8,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,9 +16,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/roomba_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/network_device_screen.dart';
@@ -27,6 +30,7 @@ import 'package:liberated_bread_mobile/services/kasa_control_service.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_control_service.dart';
 import 'package:liberated_bread_mobile/widgets/network_light_card.dart';
 import 'package:liberated_bread_mobile/widgets/rabbit_air_controls_panel.dart';
+import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_key_store.dart';
 import 'package:liberated_bread_mobile/models/ha_config.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
@@ -258,8 +262,13 @@ void main() {
     });
   }
 
-  Widget screen(MockClient http) {
+  Widget screen(
+    MockClient http, {
+    DeviceSpecDto? spec,
+    List<Override> overrides = const [],
+  }) {
     codec = FakeSpecCodec(
+      spec: spec,
       networkEntities: (_) => _entities,
       networkReading: _readCooker,
     );
@@ -295,14 +304,20 @@ void main() {
         soapControlClientProvider.overrideWithValue(
           SoapControlClient(httpClient: http),
         ),
+        ...overrides,
       ],
       child: const MaterialApp(home: SizedBox()),
     );
   }
 
-  Future<void> pump(WidgetTester tester, MockClient http) async {
+  Future<void> pump(
+    WidgetTester tester,
+    MockClient http, {
+    DeviceSpecDto? spec,
+    List<Override> overrides = const [],
+  }) async {
     posts = [];
-    await tester.pumpWidget(screen(http));
+    await tester.pumpWidget(screen(http, spec: spec, overrides: overrides));
     // Navigate inside the ProviderScope so the screen sees the overrides.
     final context = tester.element(find.byType(SizedBox));
     unawaited(
@@ -429,6 +444,59 @@ void main() {
     );
     expect(low.selected, isTrue);
     expect(find.text('15 min'), findsOneWidget);
+  });
+
+  testWidgets('a spec with a safety advisory gates the controls behind it', (
+    tester,
+  ) async {
+    // The BLE screen wraps its controls in SafetyAdvisoryGate; this one
+    // showed a Wi-Fi heater's controls with no word of its advisory.
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final advised = DeviceSpecDto(
+      nameMatchers: const [],
+      platformFallbackTypes: const [],
+      txtMatchGroups: const [],
+      hiddenEntityNames: const [],
+      deviceName: 'Crock-Pot',
+      manufacturer: 'Acme',
+      manufacturerStatus: 'active',
+      protocol: 'wifi',
+      category: 'kitchen',
+      localNamePrefixes: const [],
+      localNames: const [],
+      serviceUuids: const [],
+      companyIds: Uint16List(0),
+      macPrefixes: const [],
+      mdnsServiceTypes: const [],
+      ssdpSearchTargets: const [],
+      lanProtocols: const [],
+      services: const [],
+      entities: const [],
+      safetyAdvisory: const SafetyAdvisoryDto(
+        severity: 'warning',
+        summary: 'Heats unattended; keep it clear of anything that burns.',
+        acknowledgeRequired: true,
+      ),
+    );
+    await pump(
+      tester,
+      cooker(mode: 51, time: 240),
+      spec: advised,
+      overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    );
+
+    expect(find.byType(SafetyAdvisoryGate), findsOneWidget);
+    expect(find.text('Use with care'), findsOneWidget);
+    expect(find.byType(Switch), findsNothing, reason: 'gated until agreed');
+
+    await tester.tap(find.textContaining('I understand'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Switch), findsOneWidget);
+    expect(
+      prefs.getKeys(),
+      contains(startsWith(SafetyAdvisoryGate.prefsPrefix)),
+    );
   });
 
   testWidgets('changing the mode reads the cook time back first', (
