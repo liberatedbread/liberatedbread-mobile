@@ -33,6 +33,20 @@ verified items and most of the later asks were delivered upstream, through
   bytes, so the app refuses them rather than send the text. SP108E also
   binds on and off to one toggle command.
 
+## Found 2026-11-16, reviewing the PAX status request
+
+Not checked against hardware either way. The app's reading is in
+`rust/src/protocol/pax.rs` (`encode_status_request`).
+
+- pax-vape `request_status_update` says "type 0xFE followed by an 8-byte LE
+  bitmask", which the app encrypts as 9 plaintext bytes (AES-OFB needs no
+  padding) followed by the 16-byte IV. The reviewer reports that
+  pax-romana's status-request message zero-pads that plaintext to 16 bytes
+  before encrypting. Whether the firmware accepts, needs or ignores the
+  padding is unknown. The spec should state the plaintext length (9, or
+  padded to a 16-byte block with zeros) once a device has answered one or
+  the other; the app keeps sending 9 until then.
+
 ## Found 2026-11-14, wiring the FOREO Peach 2 Pro-mode switch
 
 Checked against a real PEACH2 (F.REV.K). The app's reading is in
@@ -92,7 +106,7 @@ None of this was checked against hardware. The app's reading is in
 
 ## LOY SPACE panels: facts measured on a real backpack, 2026-11-08
 
-On a `YS525C110340` (`EXYC-A#CXB3BRI7BTVOICE3`, firmware `V2.8.8#V01`, 64x64),
+On a `YS525C…` (`EXYC-A#CXB3BRI7BTVOICE3`, firmware `V2.8.8#V01`, 64x64),
 through the `popled_json` handler. Each contradicts or sharpens the catalogue;
 the first two are worked around in `rust/src/protocol/popled.rs`.
 
@@ -444,10 +458,22 @@ One spec that declares a `udp_broadcast` probe still does not:
 upstream #129). A device that answers such a probe appears on the Wi-Fi
 screen, but nothing joins it back to the spec that found it.
 
+The app stands the spec's `protocol_handler` in for a missing token only
+when every probe says which product answered: a `response_match`, or no fixed
+`probe_hex` (the bytes are the handler's own framed query). A declared token
+is taken as stated. That leaves the bridge's case open: its token arrived in
+#129, but its probes still carry no `response_match`, and
+`HF-A11ASSISTHREAD` on 48899 is the Hi-Flying module's own assistant string,
+answered by every module of that family (Magic Home strip controllers among
+them). Every answering module is therefore tagged `limitlessled_legacy_8899`
+and offered as a LimitlessLED bridge until the spec narrows the reply.
+
 Ask: every spec declaring a `udp_broadcast` probe should also declare a
 `lan_protocols` token for it. The probe and the token are two halves of one
 fact, and a schema rule requiring the second where the first exists would keep
-them together.
+them together. A probe that a whole chipset family answers also needs a
+`response_match` the bridge's reply alone satisfies (its module field, or a
+legacy-only reply shape), or the token labels every module that answers.
 
 ### S-22 — `identity_mapping.source: tlv:<name>` names a field the spec never defines
 

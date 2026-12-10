@@ -514,6 +514,13 @@ fn qualify_valued<'a>(
     name: &'a str,
     command: &'a Command,
 ) -> Option<ResolvedAction<'a>> {
+    // An `advanced` command is one its spec says to confirm before each send
+    // (`advanced_reason`). An entity control sends on a tap with no such
+    // step, so the command stays where that confirmation is: the typed
+    // command path.
+    if command.advanced {
+        return None;
+    }
     // The encoder's own predicate, not a copy of it: a hand-rolled triple
     // here missed `unsupported_parameter_kind`, so the BIO-key lock's Unlock
     // (a `bytes` credential parameter the f64 FFI cannot carry) resolved into
@@ -846,9 +853,7 @@ pub fn resolve_state_poll<'a>(
     if command.value.is_none() && command.payload_bytes().is_none() {
         return None;
     }
-    if command.advanced {
-        return None;
-    }
+    // `qualify` refuses an `advanced` command too.
     qualify(&POLL, service, characteristic, name, command, &[])
 }
 
@@ -917,6 +922,12 @@ fn qualify<'a>(
     command: &'a Command,
     fixed: &[(String, f64)],
 ) -> Option<ResolvedAction<'a>> {
+    // An `advanced` command must be confirmed before each send, which an
+    // entity control (a one-tap switch or button) does not do: it stays on
+    // the typed command path, which shows its `advanced_reason` first.
+    if command.advanced {
+        return None;
+    }
     // JSON/protobuf/TLV commands can't be encoded at all yet, and neither can
     // any command on a characteristic whose bytes must be transformed on the
     // way out, a template naming a `bytes`/`string` parameter the f64 FFI
@@ -2228,6 +2239,89 @@ entities:
 
         let color = &actions[3];
         assert_eq!(color.user_params, vec!["red", "green", "blue"]);
+    }
+
+    /// A command its spec flags `advanced` must be confirmed before each send;
+    /// an entity control sends on a tap. Bound to a role it resolves nothing,
+    /// on every path (fixed, valued, climate), while the plain commands beside
+    /// it still resolve.
+    #[test]
+    fn an_advanced_command_resolves_no_entity_control() {
+        let services = r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Control
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Write
+        properties: [write]
+        commands:
+          power_on:
+            description: On
+            value: [1]
+          power_off:
+            description: Off
+            value: [0]
+            advanced: true
+            advanced_reason: Cuts the output.
+          set_target:
+            description: Target
+            template: [2, "{target}"]
+            advanced: true
+            advanced_reason: Heats the bath.
+            parameters:
+              target: {type: uint8, min: 0, max: 90}
+          set_mode:
+            description: Mode
+            template: [3, "{mode}"]
+            parameters:
+              mode: {type: uint8, min: 0, max: 3}
+"#;
+        let switch = spec_with(
+            r#"
+  - name: Output
+    platform: switch
+    commands:
+      turn_on: power_on
+      turn_off: power_off
+"#,
+            services,
+        );
+        assert_eq!(roles(&actions_for(&switch)), vec!["turn_on"]);
+
+        let number = spec_with(
+            r#"
+  - name: Target
+    platform: number
+    commands:
+      set_value: set_target
+"#,
+            services,
+        );
+        assert!(actions_for(&number).is_empty());
+
+        let plain_number = spec_with(
+            r#"
+  - name: Mode
+    platform: number
+    commands:
+      set_value: set_mode
+"#,
+            services,
+        );
+        assert_eq!(roles(&actions_for(&plain_number)), vec!["set_value"]);
+
+        let climate = spec_with(
+            r#"
+  - name: Bath
+    platform: climate
+    commands:
+      set_temperature: set_target
+      turn_on: power_on
+      turn_off: power_off
+"#,
+            services,
+        );
+        assert_eq!(roles(&actions_for(&climate)), vec!["turn_on"]);
     }
 
     /// A switch that declares `toggle:` resolves it as a role — and only by

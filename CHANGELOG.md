@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   app". Two overlapping connects share one socket. A subscription the broker
   refuses is reported instead of waited on forever, and a malformed packet
   no longer discards the good packets read just before it.
+- **QardioArm gets the blood-pressure panel.** Its records are read as the
+  spec lays them out (each flag bit named, the optional timestamp, pulse,
+  user and status following in flag order), and a record streamed while the
+  cuff inflates is no reading rather than a decode failure. Tested against
+  the spec's worked examples; not run on hardware.
 
 ## [0.0.2] - 2026-11-16
 
@@ -249,7 +254,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the spec's setup notes. Built from the spec and tested against a fake lamp;
   not run on hardware.
 - **Legacy LimitlessLED / Mi-Light bridges (`limitlessled_legacy_8899`).** A
-  bridge that answers its discovery probe now finds its spec and gets power,
+  bridge matched to its spec gets power,
   brightness, colour and zone selection, as paced repeats over UDP 8899. The
   protocol is write-only, so the card says what was sent rather than what
   happened. Built from the spec and tested against a fake bridge; not run on

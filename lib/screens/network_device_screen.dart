@@ -50,6 +50,7 @@ import '../widgets/entity_cards/sensor_level_chip.dart';
 import '../widgets/network_light_card.dart';
 import '../widgets/power_strip_icon.dart';
 import '../widgets/rabbit_air_controls_panel.dart';
+import '../widgets/safety_advisory_gate.dart';
 import '../widgets/local_access_notice.dart';
 import '../widgets/unclaimed_actions.dart';
 import '../widgets/unexpected_services_banner.dart';
@@ -281,6 +282,22 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
 
   /// A Wi-Fi panel's picture surface, asked of the spec once.
   Future<ImageUploadDto?>? _popledImageUpload;
+
+  /// The spec's `device.safety_advisory`, asked of the spec once. A Wi-Fi
+  /// device carries the same hazards as a BLE one (a heater, a charger), so
+  /// its controls sit behind the same [SafetyAdvisoryGate] the BLE screen
+  /// uses.
+  late final Future<SafetyAdvisoryDto?> _safetyAdvisory =
+      widget.controls.specYaml.isEmpty
+      ? Future.value()
+      : ref
+            .read(specCodecProvider)
+            .loadDeviceSpec(widget.controls.specYaml)
+            .then<SafetyAdvisoryDto?>((spec) => spec.safetyAdvisory)
+            .catchError((Object e) {
+              Log.net.debug('no safety advisory for ${widget.device.host}: $e');
+              return null;
+            });
   bool _certificateChanged = false;
   bool _resettingCertificate = false;
 
@@ -2079,7 +2096,6 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     final description = _description;
 
     return Scaffold(
@@ -2103,238 +2119,251 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            // A spec that says nothing local is known to work says so here,
-            // above what would otherwise be a name over an empty list.
-            SpecLocalAccessNotice(specYaml: widget.controls.specYaml),
-            // mDNS types / SSDP targets the matched spec does not describe,
-            // or replies it could not read: the "oh hey" banner offers to
-            // tell us. Nothing while the catalogue loads, for an opener that
-            // did not know the spec, or when nothing is unexpected.
-            WifiDeviceReportBanner(
-              specKey: widget.specKey,
-              device: widget.device,
-            ),
-            // Live camera, for a device whose spec declares one (Snapmaker U1).
-            // Renders nothing otherwise.
-            CameraViewCard(
-              specYaml: widget.controls.specYaml,
-              host: widget.device.host,
-              identity: widget.device.credentialIdentity,
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  _error!,
-                  style: text.bodyMedium?.copyWith(color: scheme.error),
-                ),
-              ),
-            // iOS answers a denied Local Network permission with "no route
-            // to host"; the services say what it really was, and this is
-            // the way to the switch.
-            if (isLocalNetworkDeniedText(_error))
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () =>
-                      unawaited(ref.read(appSettingsOpenerProvider)()),
-                  icon: const Icon(Icons.settings, size: 18),
-                  label: const Text('Open Settings'),
-                ),
-              ),
-            if (_error != null) _setupHelpButton(),
-            if (_certificateChanged)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: FilledButton.tonalIcon(
-                  onPressed: _resettingCertificate
-                      ? null
-                      : () => unawaited(_resetCertificate()),
-                  icon: _resettingCertificate
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.key_off_outlined),
-                  label: Text(
-                    _resettingCertificate
-                        ? 'Forgetting…'
-                        : 'Forget certificate & retry',
-                  ),
-                ),
-              ),
-            if (_loading) ...[
-              const SizedBox(height: 48),
-              const Center(child: CircularProgressIndicator()),
-              const SizedBox(height: 16),
-              Center(
-                child: Text(
-                  'Asking the device...',
-                  style: text.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ] else if (!_ready) ...[
-              // Never reached the device: no cards. A toggle for a device
-              // whose description was never fetched has nowhere to send.
-              // Controls that need nothing fetched (a remote of plain-HTTP
-              // buttons) never take this branch.
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 32),
-                  child: FilledButton.icon(
-                    onPressed: () => unawaited(_load()),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Try again'),
-                  ),
-                ),
-              ),
-            ] else if (_isRabbitAir) ...[
-              // The whole Rabbit Air surface — the key-entry card when no key
-              // is stored, the entity cards otherwise — is the shared panel's;
-              // this screen only supplies the LAN transport and the info rows.
-              RabbitAirControlsPanel(
-                key: _rabbitAirPanelKey,
-                specYaml: widget.controls.specYaml,
-                entities: _drawableEntities,
-                transport: RabbitAirLanTransport(
-                  host: widget.device.host,
-                  port: _rabbitAirHostPort,
-                  keyScope: _rabbitAirKeyScope,
-                  client: ref.read(rabbitAirControlClientProvider),
-                  keyStore: ref.read(rabbitAirKeyStoreProvider),
-                ),
-              ),
-              const SizedBox(height: 16),
-              _deviceInfo(description),
-            ] else ...[
-              // Something the SPEC says this device needs and the app has not
-              // been given — a printer's serial, read off its own touchscreen.
-              // Above the controls because it is why they do not work: every
-              // send below fails on the missing name until it is here.
-              if (_missingCredentials.isNotEmpty) ...[
-                DeviceCredentialsCard(
-                  missing: _missingCredentials,
-                  onSave: _saveCredential,
-                ),
-                const SizedBox(height: 12),
-              ],
-              // The device answered our questions but refused a command. That
-              // is a setting on the device, and saying so beats leaving the
-              // user to conclude the app is broken — discovery worked, the
-              // lists loaded, only control is gated.
-              if (_controlRefused) ...[
-                _controlGateNote(),
-                const SizedBox(height: 12),
-              ],
-              // Readings and plain controls first, in the order the spec
-              // declares them — but not a select (the channel picker goes below
-              // the pad) and not the keyboard (placed by whether it's usable,
-              // below), so a Roku's remote keeps a stable position whether the
-              // app list is still loading or just came back.
-              for (final entity in _drawableEntities.where(
-                (entity) =>
-                    entity.platform != 'button' &&
-                    entity.platform != 'select' &&
-                    entity.platform != 'text' &&
-                    // Instanced entities render per-outlet below, not here.
-                    // Which family's controls apply (a strip's per-outlet
-                    // switches, a bulb's light, a plug's relay) is the spec's
-                    // variant scoping, settled by _refineSurface — not a rule
-                    // here.
-                    !entity.isInstanced &&
-                    !_duplicatedByRemote(entity),
-              )) ...[_entityCard(entity), const SizedBox(height: 12)],
-              // A Wi-Fi LOY SPACE panel takes pictures as well: the image
-              // editor, sending over the panel's UDP link instead of BLE, and
-              // the spec's join-the-hotspot notes (the failure path shows
-              // them already).
-              if (isPopledPanel(widget.controls.capabilities)) ...[
-                if (_error == null) _setupHelpButton(),
-                _popledImageEditor(),
-              ],
-              // A power strip's outlets: one switch per child, named by its
-              // alias, under a header that names it a strip. Empty (so nothing
-              // renders) on a single-outlet plug.
-              if (_hasInstanceChildren) ...[
-                Row(
-                  children: [
-                    PowerStripIcon(
-                      size: 22,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Semantics(
-                      container: true,
-                      header: true,
-                      child: Text(
-                        'Outlets',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ],
-              for (final entity in _drawableEntities.where(
-                (e) => e.isInstanced,
-              ))
-                for (final child
-                    in _instances[entity.name] ??
-                        const <NetworkInstanceDto>[]) ...[
-                  _instanceSwitchCard(entity, child),
-                  const SizedBox(height: 12),
-                ],
-              // The remote's buttons share one card: twenty-seven separate
-              // cards would bury the D-pad below the fold, and a remote is
-              // one control surface, not a list of readings.
-              if (_buttons.isNotEmpty) ...[
-                _remoteCard(_buttons),
-                const SizedBox(height: 12),
-              ],
-              // The keyboard when the device says a field is focused: right
-              // under the controls, where a hand reaches after steering the
-              // D-pad onto a search box — and above the channel picker, which
-              // is the once-a-session tap.
-              if (_keyboardFocused == true)
-                for (final entity in _textEntities) ...[
-                  _entityCard(entity),
-                  const SizedBox(height: 12),
-                ],
-              // The channel picker is the foot of the remote: launching Plex
-              // or Prime matters, but it is the tap you reach for once —
-              // not the D-pad you steer with — so it waits under the pad
-              // rather than pushing the pad down when its options arrive.
-              for (final entity in _drawableEntities.where(
-                (entity) => entity.platform == 'select',
-              )) ...[_entityCard(entity), const SizedBox(height: 12)],
-              // The keyboard when we cannot tell whether it's usable (no signed
-              // session, or the query failed): parked at the very foot, out of
-              // the way but still reachable — hiding a control the user might
-              // need is worse than one extra card down here. A positive "no
-              // field focused" is the one case it shows nowhere at all.
-              if (_keyboardFocused == null)
-                for (final entity in _textEntities) ...[
-                  _entityCard(entity),
-                  const SizedBox(height: 12),
-                ],
-              if (_hiddenNames.isNotEmpty) ...[
-                _hiddenControlsNote(),
-                const SizedBox(height: 12),
-              ],
-              const SizedBox(height: 16),
-              _deviceInfo(description),
-            ],
-          ],
+        child: FutureBuilder<SafetyAdvisoryDto?>(
+          future: _safetyAdvisory,
+          builder: (context, snapshot) {
+            final safety = snapshot.data;
+            final controls = _controlsList(context, description);
+            if (safety == null) return controls;
+            return SafetyAdvisoryGate(
+              advisory: safety,
+              ackKey: widget.device.credentialIdentity,
+              child: controls,
+            );
+          },
         ),
       ),
+    );
+  }
+
+  /// Everything below the app bar: notices, readings and controls.
+  Widget _controlsList(
+    BuildContext context,
+    SoapDeviceDescription? description,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+      children: [
+        // A spec that says nothing local is known to work says so here,
+        // above what would otherwise be a name over an empty list.
+        SpecLocalAccessNotice(specYaml: widget.controls.specYaml),
+        // mDNS types / SSDP targets the matched spec does not describe,
+        // or replies it could not read: the "oh hey" banner offers to
+        // tell us. Nothing while the catalogue loads, for an opener that
+        // did not know the spec, or when nothing is unexpected.
+        WifiDeviceReportBanner(specKey: widget.specKey, device: widget.device),
+        // Live camera, for a device whose spec declares one (Snapmaker U1).
+        // Renders nothing otherwise.
+        CameraViewCard(
+          specYaml: widget.controls.specYaml,
+          host: widget.device.host,
+          identity: widget.device.credentialIdentity,
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text(
+              _error!,
+              style: text.bodyMedium?.copyWith(color: scheme.error),
+            ),
+          ),
+        // iOS answers a denied Local Network permission with "no route
+        // to host"; the services say what it really was, and this is
+        // the way to the switch.
+        if (isLocalNetworkDeniedText(_error))
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => unawaited(ref.read(appSettingsOpenerProvider)()),
+              icon: const Icon(Icons.settings, size: 18),
+              label: const Text('Open Settings'),
+            ),
+          ),
+        if (_error != null) _setupHelpButton(),
+        if (_certificateChanged)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: FilledButton.tonalIcon(
+              onPressed: _resettingCertificate
+                  ? null
+                  : () => unawaited(_resetCertificate()),
+              icon: _resettingCertificate
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.key_off_outlined),
+              label: Text(
+                _resettingCertificate
+                    ? 'Forgetting…'
+                    : 'Forget certificate & retry',
+              ),
+            ),
+          ),
+        if (_loading) ...[
+          const SizedBox(height: 48),
+          const Center(child: CircularProgressIndicator()),
+          const SizedBox(height: 16),
+          Center(
+            child: Text(
+              'Asking the device...',
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        ] else if (!_ready) ...[
+          // Never reached the device: no cards. A toggle for a device
+          // whose description was never fetched has nowhere to send.
+          // Controls that need nothing fetched (a remote of plain-HTTP
+          // buttons) never take this branch.
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 32),
+              child: FilledButton.icon(
+                onPressed: () => unawaited(_load()),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+            ),
+          ),
+        ] else if (_isRabbitAir) ...[
+          // The whole Rabbit Air surface — the key-entry card when no key
+          // is stored, the entity cards otherwise — is the shared panel's;
+          // this screen only supplies the LAN transport and the info rows.
+          RabbitAirControlsPanel(
+            key: _rabbitAirPanelKey,
+            specYaml: widget.controls.specYaml,
+            entities: _drawableEntities,
+            transport: RabbitAirLanTransport(
+              host: widget.device.host,
+              port: _rabbitAirHostPort,
+              keyScope: _rabbitAirKeyScope,
+              client: ref.read(rabbitAirControlClientProvider),
+              keyStore: ref.read(rabbitAirKeyStoreProvider),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _deviceInfo(description),
+        ] else ...[
+          // Something the SPEC says this device needs and the app has not
+          // been given — a printer's serial, read off its own touchscreen.
+          // Above the controls because it is why they do not work: every
+          // send below fails on the missing name until it is here.
+          if (_missingCredentials.isNotEmpty) ...[
+            DeviceCredentialsCard(
+              missing: _missingCredentials,
+              onSave: _saveCredential,
+            ),
+            const SizedBox(height: 12),
+          ],
+          // The device answered our questions but refused a command. That
+          // is a setting on the device, and saying so beats leaving the
+          // user to conclude the app is broken — discovery worked, the
+          // lists loaded, only control is gated.
+          if (_controlRefused) ...[
+            _controlGateNote(),
+            const SizedBox(height: 12),
+          ],
+          // Readings and plain controls first, in the order the spec
+          // declares them — but not a select (the channel picker goes below
+          // the pad) and not the keyboard (placed by whether it's usable,
+          // below), so a Roku's remote keeps a stable position whether the
+          // app list is still loading or just came back.
+          for (final entity in _drawableEntities.where(
+            (entity) =>
+                entity.platform != 'button' &&
+                entity.platform != 'select' &&
+                entity.platform != 'text' &&
+                // Instanced entities render per-outlet below, not here.
+                // Which family's controls apply (a strip's per-outlet
+                // switches, a bulb's light, a plug's relay) is the spec's
+                // variant scoping, settled by _refineSurface — not a rule
+                // here.
+                !entity.isInstanced &&
+                !_duplicatedByRemote(entity),
+          )) ...[_entityCard(entity), const SizedBox(height: 12)],
+          // A Wi-Fi LOY SPACE panel takes pictures as well: the image
+          // editor, sending over the panel's UDP link instead of BLE, and
+          // the spec's join-the-hotspot notes (the failure path shows
+          // them already).
+          if (isPopledPanel(widget.controls.capabilities)) ...[
+            if (_error == null) _setupHelpButton(),
+            _popledImageEditor(),
+          ],
+          // A power strip's outlets: one switch per child, named by its
+          // alias, under a header that names it a strip. Empty (so nothing
+          // renders) on a single-outlet plug.
+          if (_hasInstanceChildren) ...[
+            Row(
+              children: [
+                PowerStripIcon(
+                  size: 22,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  container: true,
+                  header: true,
+                  child: Text(
+                    'Outlets',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          for (final entity in _drawableEntities.where((e) => e.isInstanced))
+            for (final child
+                in _instances[entity.name] ?? const <NetworkInstanceDto>[]) ...[
+              _instanceSwitchCard(entity, child),
+              const SizedBox(height: 12),
+            ],
+          // The remote's buttons share one card: twenty-seven separate
+          // cards would bury the D-pad below the fold, and a remote is
+          // one control surface, not a list of readings.
+          if (_buttons.isNotEmpty) ...[
+            _remoteCard(_buttons),
+            const SizedBox(height: 12),
+          ],
+          // The keyboard when the device says a field is focused: right
+          // under the controls, where a hand reaches after steering the
+          // D-pad onto a search box — and above the channel picker, which
+          // is the once-a-session tap.
+          if (_keyboardFocused == true)
+            for (final entity in _textEntities) ...[
+              _entityCard(entity),
+              const SizedBox(height: 12),
+            ],
+          // The channel picker is the foot of the remote: launching Plex
+          // or Prime matters, but it is the tap you reach for once —
+          // not the D-pad you steer with — so it waits under the pad
+          // rather than pushing the pad down when its options arrive.
+          for (final entity in _drawableEntities.where(
+            (entity) => entity.platform == 'select',
+          )) ...[_entityCard(entity), const SizedBox(height: 12)],
+          // The keyboard when we cannot tell whether it's usable (no signed
+          // session, or the query failed): parked at the very foot, out of
+          // the way but still reachable — hiding a control the user might
+          // need is worse than one extra card down here. A positive "no
+          // field focused" is the one case it shows nowhere at all.
+          if (_keyboardFocused == null)
+            for (final entity in _textEntities) ...[
+              _entityCard(entity),
+              const SizedBox(height: 12),
+            ],
+          if (_hiddenNames.isNotEmpty) ...[
+            _hiddenControlsNote(),
+            const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 16),
+          _deviceInfo(description),
+        ],
+      ],
     );
   }
 

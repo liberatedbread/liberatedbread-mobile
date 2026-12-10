@@ -190,7 +190,8 @@ Future<void> forgetDevice({
 /// - the spec the user picked for it;
 /// - LED designs saved against it, and its remembered panel size;
 /// - health measurements recorded from it;
-/// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one.
+/// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one and
+///   holds none under [newId] yet.
 ///
 /// The order is the crash-safe one: every write under [newId] lands before
 /// anything under [oldId] is removed, so dying half-way leaves the old row
@@ -258,8 +259,18 @@ Future<({bool secretMoved})> relinkDevice({
       key = null;
     }
     if (key != null && key.isNotEmpty) {
-      await rabbitAir.saveUserKey('ble-$newId', key);
-      secretMoved = true;
+      // A key this phone already holds for the new identifier was made
+      // against the device as it is now: the carried one never replaces it.
+      String? current;
+      try {
+        current = await rabbitAir.userKey('ble-$newId');
+      } on Object {
+        current = null;
+      }
+      if (current == null || current.isEmpty) {
+        await rabbitAir.saveUserKey('ble-$newId', key);
+        secretMoved = true;
+      }
     }
   }
 

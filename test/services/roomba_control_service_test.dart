@@ -673,6 +673,29 @@ void main() {
       await client.dispose();
     });
 
+    /// The robot pushes state without a subscription, so a refused '#' is
+    /// logged and nothing else: a screen error saying no readings will come
+    /// would be wrong while the pushes keep arriving.
+    test('a refused subscription is not a state-stream error', () async {
+      final (client, robot) = await connected();
+      addTearDown(client.dispose);
+      final events = <Object>[];
+      final sub = client.state.listen(events.add, onError: events.add);
+      addTearDown(sub.cancel);
+
+      robot.send([0x90, 0x03, 0x00, 0x01, 0x80]);
+      robot.send(
+        await codec.mqttPublishPacket(
+          topic: r'$aws/things/3193C60472324700/shadow/update',
+          payload: '{"state":{"reported":{"batPct":64}}}',
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(events, hasLength(1));
+      expect(events.single, containsPair('state.reported.batPct', '64'));
+    });
+
     test('a robot that hangs up surfaces on the state stream', () async {
       final (client, robot) = await connected();
       addTearDown(client.dispose);

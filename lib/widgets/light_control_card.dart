@@ -785,6 +785,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         style: text.bodySmall?.copyWith(color: scheme.error),
       );
     }
+    // Nothing read and nothing sent yet: say the state is unknown (the
+    // toggle is hidden for the same reason) rather than "Ready".
     if (shownOn == null) return Text('State unknown', style: style);
     // Lights commonly have no readable state at all (most strips are
     // write-only); a working blind control is normal, so only a live decode
