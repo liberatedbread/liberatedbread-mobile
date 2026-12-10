@@ -13,6 +13,33 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// Flutter's integration_test plugin asks for androidx.test:runner:1.2+,
+// androidx.test:rules:1.2+ and androidx.test.espresso:espresso-core:3.3+.
+// A dynamic version makes Gradle list the versions in EVERY repository, and
+// it fails the build on any answer but 200 or 404. Maven Central answers CI
+// runners with 429 Too Many Requests often enough that this broke the Android
+// build on main (2026-12-04 and 2026-12-10). Each range is replaced with the
+// single version it matches, so Gradle does one fixed lookup, which google()
+// answers first. Only these exact strings are rewritten: a newer request from
+// anywhere else still wins conflict resolution as before.
+def pinnedDynamicVersions = [
+    "androidx.test:runner:1.2+"                 : "1.2.0",
+    "androidx.test:rules:1.2+"                  : "1.2.0",
+    "androidx.test.espresso:espresso-core:3.3+" : "3.3.0",
+]
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { details ->
+            def requested = details.requested
+            def pin = pinnedDynamicVersions["${requested.group}:${requested.name}:${requested.version}"]
+            if (pin != null) {
+                details.useVersion(pin)
+                details.because("pin a dynamic range so resolution never lists Maven Central versions")
+            }
+        }
+    }
+}
+
 tasks.register("clean", Delete) {
     delete rootProject.buildDir
 }
