@@ -273,6 +273,16 @@ services:
     }
 
     #[test]
+    fn short_generic_fixed_width_reply_is_an_error() {
+        let proto = GenericProtocol::new(Arc::new(example_spec()));
+
+        assert!(matches!(
+            proto.decode_value("0000fff2-0000-1000-8000-00805f9b34fb", &[1]),
+            Err(ProtocolError::BufferTooShort { needed: 2, got: 1 })
+        ));
+    }
+
+    #[test]
     fn encode_fixed_command() {
         let proto = GenericProtocol::new(Arc::new(example_spec()));
         let bytes = proto

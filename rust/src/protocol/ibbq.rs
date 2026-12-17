@@ -8,6 +8,7 @@ use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, FormatField, ValueType};
 
 const BATTERY_REPLY: u8 = 0x24;
+// The vendored spec reserves exactly -10; other negative readings stay numeric.
 const PROBE_DISCONNECTED: i64 = -10;
 const PROBE_NAMES: [&str; 6] = [
     "probe_1_temp",
@@ -29,10 +30,10 @@ pub(super) fn decode_value(
         return Some(decode_realtime(bytes, fields));
     }
     if is_settings_result(fields) {
-        return Some(if bytes.first() == Some(&BATTERY_REPLY) {
-            types::decode_all_fields(bytes, fields)
-        } else {
-            Ok(DecodedValues::new())
+        return Some(match bytes.first() {
+            Some(&BATTERY_REPLY) => types::decode_all_fields(bytes, fields),
+            Some(_) => Ok(DecodedValues::new()),
+            None => Err(ProtocolError::BufferTooShort { needed: 1, got: 0 }),
         });
     }
     None
@@ -67,7 +68,7 @@ fn is_settings_result(fields: &[FormatField]) -> bool {
 }
 
 fn decode_realtime(bytes: &[u8], fields: &[FormatField]) -> Result<DecodedValues, ProtocolError> {
-    types::decode_all_fields(bytes, fields).map(|decoded| {
+    types::decode_present_fields(bytes, fields).map(|decoded| {
         let mut values = DecodedValues::new();
         for (name, value) in decoded.iter() {
             let value = match value {

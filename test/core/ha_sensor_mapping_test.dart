@@ -255,12 +255,14 @@ void main() {
         'device_class': 'battery',
         'unit_of_measurement': '%',
         'icon': 'mdi:battery',
+        'attributes': <String, dynamic>{},
       });
       expect(sensor.toState().toWebhookJson(), {
         'unique_id': 'ogiot_aa_bb_fff2_battery_percent',
         'type': 'sensor',
         'state': 85,
         'icon': 'mdi:battery',
+        'attributes': <String, dynamic>{},
       });
     });
   });
