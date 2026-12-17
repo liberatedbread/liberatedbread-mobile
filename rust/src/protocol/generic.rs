@@ -162,6 +162,10 @@ impl DeviceProtocol for GenericProtocol {
             return Ok(DecodedValues::new());
         }
 
+        if let Some(decoded) = super::ibbq::decode_value(characteristic, bytes) {
+            return decoded;
+        }
+
         types::decode_all_fields(bytes, format)
     }
 
