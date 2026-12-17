@@ -225,7 +225,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
 
   Future<void> _decodeAndSet(List<int> bytes, int seq, int generation) async {
     if (!mounted || generation != _generation) return;
-    final codec = ref.read(specCodecProvider);
+    final codec = ref.read(bleSpecCodecProvider(widget.deviceId));
     final forwarder = ref.read(haForwarderProvider);
     final deviceId = widget.deviceId;
     final specYaml = widget.specYaml;
@@ -361,6 +361,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(bleSpecCodecProvider(widget.deviceId));
     // Re-read after a command in this service lands: the write most likely
     // changed what this characteristic reports. One read, the same one the
     // refresh button makes, and only for a readable characteristic — a

@@ -311,11 +311,11 @@ pub fn read_entity(
     // under, with the scale that makes it the same reading. The fallback is
     // consulted only when the primary is absent: a reply carrying both is
     // read as the spec's first choice.
-    let (field, raw, fallback_scale) = match returned.get(field) {
+    let (field, raw, fallback_scale) = match state_field(returned, field) {
         Some(raw) => (field, raw, 1.0),
         None => {
             let (path, scale) = entity.value_fallback()?;
-            (path, returned.get(path)?, scale)
+            (path, state_field(returned, path)?, scale)
         }
     };
 
@@ -323,16 +323,13 @@ pub fn read_entity(
     // knows: `GetBinaryState` answers `1` on one firmware and
     // `8|1492338954|…` on another, and both are the state of the same plug.
     let raw = match spec.payload_formats.get(field) {
-        Some(format) => format.primary_value(raw)?,
-        None => raw.as_str(),
+        Some(format) => format.primary_value(&raw)?,
+        None => raw.as_ref(),
     }
     .trim();
 
-    if entity.on_when_nonzero() {
-        return Some(EntityReading::OnOff(parse_number(raw)? != 0.0));
-    }
-    if let Some(on_value) = entity.on_value() {
-        return Some(EntityReading::OnOff(parse_number(raw)? as i64 == on_value));
+    if entity.on_when_nonzero() || entity.state_mapping.contains_key("on_value") {
+        return is_on_by_rule(entity, raw).map(EntityReading::OnOff);
     }
     if !entity.options().is_empty() {
         return Some(match entity.option_label(raw) {
@@ -493,7 +490,7 @@ pub(crate) fn is_on_by_rule(entity: &Entity, raw: &str) -> Option<bool> {
     match entity.state_mapping.get("on_value")? {
         serde_yaml::Value::String(on) => Some(raw == on),
         // The comparison read_entity makes for a switch's `value`.
-        on => Some(parse_number(raw)? as i64 == on.as_i64()?),
+        on => Some(parse_number(raw)? == on.as_f64()?),
     }
 }
 

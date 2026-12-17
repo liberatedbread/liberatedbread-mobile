@@ -80,7 +80,35 @@ class RealSpecCodec implements SpecCodec {
   /// identity scan is cheaper than hashing anything.
   static const _maxRecentDecodes = 8;
 
-  RealSpecCodec();
+  final bool streamDecoding;
+  Future<void> _decodeTail = Future<void>.value();
+
+  RealSpecCodec({this.streamDecoding = false});
+
+  Future<List<DecodedValueDto>> _decodeStream(
+    String yaml,
+    String? serviceUuid,
+    String charUuid,
+    List<int> bytes,
+  ) {
+    final result = _decodeTail.then((_) async {
+      await _holdSpec(yaml);
+      final held = _held(yaml);
+      if (held == null) {
+        throw StateError('Could not load the BLE stream spec');
+      }
+      return held.decodeValue(
+        serviceUuid: serviceUuid,
+        charUuid: charUuid,
+        bytes: bytes,
+      );
+    });
+    _decodeTail = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {},
+    );
+    return result;
+  }
 
   /// The parse this codec holds for [yaml], or null when it holds none yet.
   ///
@@ -257,6 +285,15 @@ class RealSpecCodec implements SpecCodec {
     required String charUuid,
     required List<int> bytes,
   }) {
+    if (streamDecoding && specYaml != null) {
+      return _memoisedDecode(
+        specYaml,
+        serviceUuid,
+        charUuid,
+        bytes,
+        () => _decodeStream(specYaml, serviceUuid, charUuid, bytes),
+      );
+    }
     // The hot one. A notify-driven sensor tile lands here several times a
     // second, once per subscribed widget, and every one of those used to
     // re-encode the whole spec on the UI isolate to decode a few bytes.

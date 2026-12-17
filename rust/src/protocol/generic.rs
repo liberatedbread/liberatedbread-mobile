@@ -154,10 +154,11 @@ impl DeviceProtocol for GenericProtocol {
 
         // Another kind of frame on the same characteristic: nothing to say,
         // which callers read as "keep the last state".
-        if characteristic
-            .format_match
-            .as_ref()
-            .is_some_and(|m| !m.matches(bytes))
+        if !super::ble_stream::applies(&self.spec, char_uuid)
+            && characteristic
+                .format_match
+                .as_ref()
+                .is_some_and(|m| !m.matches(bytes))
         {
             return Ok(DecodedValues::new());
         }
@@ -166,6 +167,34 @@ impl DeviceProtocol for GenericProtocol {
             return decoded;
         }
 
+        if super::ble_stream::applies(&self.spec, char_uuid) {
+            let mut decoded = DecodedValues::new();
+            for frame in super::ble_stream::FrameStream::default().push(bytes) {
+                if characteristic
+                    .format_match
+                    .as_ref()
+                    .is_some_and(|m| !m.matches(&frame))
+                {
+                    continue;
+                }
+                // Firmware extends the dash payload. Do not decode checksum
+                // bytes as fields or reject older, shorter payloads.
+                let payload_end = frame.len() - 2;
+                for field in format
+                    .iter()
+                    .filter(|field| field.offset + field.length <= payload_end)
+                {
+                    let values = types::decode_all_fields(
+                        &frame[..payload_end],
+                        std::slice::from_ref(field),
+                    )?;
+                    for (name, value) in values.iter() {
+                        decoded.insert(name.clone(), value.clone());
+                    }
+                }
+            }
+            return Ok(decoded);
+        }
         types::decode_all_fields(bytes, format)
     }
 

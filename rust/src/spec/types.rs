@@ -69,7 +69,7 @@ pub struct DeviceSpec {
     /// (keyed by `characteristic`/`template`/`value`) since before anything
     /// declared the block, and those entries must load rather than fail the
     /// spec they arrive in.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_commands")]
     pub commands: IndexMap<String, SpecCommand>,
     /// Top-level `payload_formats:` — how to read a returned value that is not
     /// self-describing, keyed by the value's name.
@@ -982,7 +982,10 @@ impl Entity {
     /// falls back to the first decoded field, which is the common single-field
     /// case.
     pub fn value_field(&self) -> Option<&str> {
-        self.state_mapping.get("value")?.as_str()
+        self.state_mapping
+            .get("value")
+            .and_then(|v| v.as_str())
+            .or(self.state_path.as_deref())
     }
 
     /// A second place to find this entity's reading, for a device family
@@ -1437,10 +1440,38 @@ impl ManufacturerDataMatch {
     }
 
     /// Whether this matcher compares the START of the payload — the schema's
-    /// default when `match` is absent, and the only comparison the matcher
-    /// makes today.
+    /// default when `match` is absent. Used by the legacy prefix projection.
     pub fn is_prefix(&self) -> bool {
         self.kind.as_deref().is_none_or(|kind| kind == "prefix")
+    }
+
+    /// Evaluate the declared comparison against payload bytes (company id
+    /// excluded). A malformed or unconstrained mask never supplies evidence.
+    pub fn matches(&self, company_id: u16, payload: &[u8]) -> bool {
+        if !self.company_ids().contains(&company_id) {
+            return false;
+        }
+        let Some(pattern) = self.pattern_bytes() else {
+            return false;
+        };
+        match self.kind.as_deref().unwrap_or("prefix") {
+            "prefix" => payload.starts_with(&pattern),
+            "exact" => payload == pattern,
+            "masked" => {
+                let Some(mask) = self.mask.as_deref().and_then(parse_hex_bytes) else {
+                    return false;
+                };
+                mask.len() == pattern.len()
+                    && payload.len() >= pattern.len()
+                    && mask.iter().any(|&byte| byte != 0)
+                    && pattern
+                        .iter()
+                        .zip(&mask)
+                        .zip(payload)
+                        .all(|((&expected, &mask), &actual)| actual & mask == expected & mask)
+            }
+            _ => false,
+        }
     }
 
     /// The declared `pattern` as bytes, or `None` when the matcher declares
@@ -1680,7 +1711,8 @@ impl DeviceInfo {
     ///
     /// Only a `match: prefix` matcher (the default) with a parseable
     /// `pattern` counts. An `exact` or `masked` matcher is left out rather
-    /// than read as a prefix: reporting "the spec's declared shape held"
+    /// than read as a prefix (the retained catalogue evaluates masks against
+    /// the actual advertisement): reporting "the spec's declared shape held"
     /// when only its leading bytes were compared would be a claim the spec
     /// never made. A matcher with no pattern at all (Ember, Hyperice) is
     /// documentation of the company id, which the identification block
@@ -2552,6 +2584,7 @@ pub struct Characteristic {
     pub properties: Vec<CharacteristicProperty>,
     /// Commands keyed by name, in the order the spec declares them — that
     /// order is what the UI renders, so it must survive parsing.
+    #[serde(default, deserialize_with = "optional_unique_commands")]
     pub commands: Option<IndexMap<String, Command>>,
     pub format: Option<Vec<FormatField>>,
     /// Free-form documentation about the characteristic.
@@ -3466,4 +3499,50 @@ impl ValueType {
             ValueType::Bytes | ValueType::String => None,
         }
     }
+}
+
+// Unlike IndexMap's default visitor, reject an entry before it can replace
+// the first command with the same name. Deserialize directly from YAML to
+// preserve serde_yaml's scalar-to-string handling in the surrounding spec.
+fn unique_commands<'de, D, T>(deserializer: D) -> Result<IndexMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Commands<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Commands<T> {
+        type Value = IndexMap<String, T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("commands with unique names")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut commands = IndexMap::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if commands.contains_key(&name) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate command key '{name}'"
+                    )));
+                }
+                commands.insert(name, map.next_value()?);
+            }
+            Ok(commands)
+        }
+    }
+    deserializer.deserialize_map(Commands(std::marker::PhantomData))
+}
+
+fn optional_unique_commands<'de, D, T>(
+    deserializer: D,
+) -> Result<Option<IndexMap<String, T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(bound(deserialize = "T: Deserialize<'de>"))]
+    struct Commands<T>(#[serde(deserialize_with = "unique_commands")] IndexMap<String, T>);
+    Ok(Option::<Commands<T>>::deserialize(deserializer)?.map(|commands| commands.0))
 }

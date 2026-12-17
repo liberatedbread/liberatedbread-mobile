@@ -153,7 +153,7 @@ fn validate_spec(spec: &DeviceSpec) -> Result<(), SpecError> {
             }
             if let Some(commands) = &characteristic.commands {
                 // Command names come from YAML mapping keys, so exact
-                // duplicates already collapse during deserialization; catch
+                // duplicates are rejected during deserialization; also catch
                 // case-only collisions (e.g. `power_on` vs `Power_On`), which
                 // a hostile remote spec could use to smuggle an ambiguous
                 // second command past a user reviewing the spec.
@@ -171,6 +171,21 @@ fn validate_spec(spec: &DeviceSpec) -> Result<(), SpecError> {
                     validate_template_references(command_name, command)?;
                 }
             }
+        }
+    }
+    check_duplicate_names(
+        "network commands",
+        "command",
+        spec.commands.keys().map(String::as_str),
+    )?;
+    for command in spec.commands.values() {
+        for (name, param) in &command.parameters {
+            validate_default_source(
+                name,
+                param.default.is_some(),
+                param.source.is_some(),
+                param.extensions.contains_key("auto"),
+            )?;
         }
     }
     Ok(())
@@ -371,12 +386,26 @@ fn validate_auto_role(name: &str, param: &Parameter) -> Result<(), SpecError> {
 /// either pairing today, so this costs the catalogue nothing and catches the
 /// first one at load.
 fn validate_default_exclusivity(name: &str, param: &Parameter) -> Result<(), SpecError> {
-    if param.default.is_none() {
+    validate_default_source(
+        name,
+        param.default.is_some(),
+        param.source.is_some(),
+        param.auto.is_some(),
+    )
+}
+
+fn validate_default_source(
+    name: &str,
+    has_default: bool,
+    has_source: bool,
+    has_auto: bool,
+) -> Result<(), SpecError> {
+    if !has_default {
         return Ok(());
     }
-    let conflict = if param.source.is_some() {
+    let conflict = if has_source {
         "source"
-    } else if param.auto.is_some() {
+    } else if has_auto {
         "auto"
     } else {
         return Ok(());

@@ -53,6 +53,7 @@ use super::device_api::{
 #[frb(opaque)]
 pub struct LoadedSpec {
     spec: Arc<DeviceSpec>,
+    streams: std::sync::Mutex<HashMap<String, crate::protocol::ble_stream::FrameStream>>,
 }
 
 /// Parse a spec and keep it, returning the handle that addresses it.
@@ -62,6 +63,7 @@ pub struct LoadedSpec {
 pub fn load_spec(yaml: String) -> anyhow::Result<LoadedSpec> {
     Ok(LoadedSpec {
         spec: Arc::new(parse_device_spec(&yaml)?),
+        streams: Default::default(),
     })
 }
 
@@ -101,6 +103,28 @@ impl LoadedSpec {
         }
         let proto =
             crate::protocol::generic::GenericProtocol::scoped(self.spec.clone(), service_uuid);
+        // Notification consumers hold one handle per connection and feed it
+        // in arrival order; stream buffers never live in the shared spec cache.
+        if crate::protocol::ble_stream::applies(&self.spec, &char_uuid) {
+            let frames = self
+                .streams
+                .lock()
+                .map_err(|_| anyhow::anyhow!("BLE stream lock poisoned"))?
+                .entry(char_uuid.to_ascii_lowercase())
+                .or_default()
+                .push(&bytes);
+            let mut values: Vec<DecodedValueDto> = Vec::new();
+            for frame in frames {
+                for value in decode_with_protocol(&proto, &char_uuid, &frame)? {
+                    if let Some(slot) = values.iter_mut().find(|old| old.name == value.name) {
+                        *slot = value;
+                    } else {
+                        values.push(value);
+                    }
+                }
+            }
+            return Ok(values);
+        }
         decode_with_protocol(&proto, &char_uuid, &bytes)
     }
 
@@ -232,6 +256,7 @@ struct CatalogueSpec {
     key: String,
     spec: Arc<DeviceSpec>,
     identity: SpecIdentityDto,
+    manufacturer_masks: Vec<crate::spec::types::ManufacturerDataMatch>,
     protocol_handler: Option<String>,
     gatt_service_uuids: Vec<String>,
 }
@@ -383,6 +408,12 @@ impl CatalogueHandle {
                     self.entries.push(CatalogueSpec {
                         key,
                         identity: SpecIdentityDto::from(&dto),
+                        manufacturer_masks: spec
+                            .device
+                            .discovery_manufacturer_matchers()
+                            .into_iter()
+                            .filter(|matcher| matcher.kind.as_deref() == Some("masked"))
+                            .collect(),
                         protocol_handler: dto.protocol_handler.clone(),
                         gatt_service_uuids: dto
                             .services
@@ -460,7 +491,37 @@ impl CatalogueHandle {
     /// private address) SSE-encode ~200 identities on the UI isolate and
     /// decode them again here; only the device crosses now.
     pub fn match_scanned(&self, device: ScannedDeviceDto) -> Vec<ScanMatch> {
-        match_scanned_over(&self.identities(), device)
+        // Keep mask rules in Rust rather than squeezing them through the
+        // legacy prefix-only identity DTO. Only a successful comparison adds
+        // payload evidence to the existing ranking axes.
+        let identities: Vec<std::borrow::Cow<'_, SpecIdentityDto>> = self
+            .entries
+            .iter()
+            .map(|entry| {
+                if entry.manufacturer_masks.is_empty() {
+                    return std::borrow::Cow::Borrowed(&entry.identity);
+                }
+                let mut identity = entry.identity.clone();
+                for matcher in &entry.manufacturer_masks {
+                    for record in &device.manufacturer_data {
+                        if matcher.matches(record.company_id, &record.data) {
+                            let evidence = super::device_api::ManufacturerPrefixDto {
+                                company_id: record.company_id,
+                                prefix: record.data.clone(),
+                            };
+                            if !identity.manufacturer_data_prefixes.contains(&evidence) {
+                                identity.manufacturer_data_prefixes.push(evidence);
+                            }
+                        }
+                    }
+                }
+                std::borrow::Cow::Owned(identity)
+            })
+            .collect();
+        match_scanned_over(
+            &identities.iter().map(|id| id.as_ref()).collect::<Vec<_>>(),
+            device,
+        )
     }
 
     /// [`Self::match_scanned`]'s Wi-Fi twin: the body of
@@ -525,6 +586,7 @@ impl CatalogueHandle {
     pub fn spec_at(&self, index: u32) -> anyhow::Result<LoadedSpec> {
         Ok(LoadedSpec {
             spec: self.entry_at(index)?.spec.clone(),
+            streams: Default::default(),
         })
     }
 

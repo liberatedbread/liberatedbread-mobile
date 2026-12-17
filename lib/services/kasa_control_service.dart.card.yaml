@@ -1,0 +1,14 @@
+card: 1
+name: kasa_control_service
+summary: "Provides KasaControlClient"
+language: dart
+kind: function
+interface:
+  - KasaControlClient
+license: unknown
+provenance:
+  authored_by: agent
+  agent: agent
+  human_reviewed: false
+triage:
+  - {"date": "2026-12-17", "agent": "agent", "task": "Bound IPP replies", "outcome": "adapted", "notes": "Adapt bounded chunk accumulation without Kasa length framing"}
