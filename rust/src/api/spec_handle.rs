@@ -53,17 +53,41 @@ use super::device_api::{
 #[frb(opaque)]
 pub struct LoadedSpec {
     spec: Arc<DeviceSpec>,
-    streams: std::sync::Mutex<HashMap<String, crate::protocol::ble_stream::FrameStream>>,
+    /// Partial notification frames, per (service, characteristic) — present
+    /// only on a handle from [`load_stream_spec`]. A [`load_spec`] handle is
+    /// stateless, so the shared spec cache (one handle serving every device
+    /// that uses the YAML, plus group reads) can never carry one device's
+    /// half frame into another's decode.
+    streams: Option<std::sync::Mutex<HashMap<StreamKey, crate::protocol::ble_stream::FrameStream>>>,
 }
+
+/// A reassembly buffer's identity: the declaring service (normalized) and
+/// the characteristic, so a UUID repeated under two services gets two.
+type StreamKey = (String, String);
 
 /// Parse a spec and keep it, returning the handle that addresses it.
 ///
 /// The YAML crosses the boundary once, here. Every later call about this
-/// spec sends a pointer.
+/// spec sends a pointer. The handle keeps no per-device state: a framed
+/// notification split across packets decodes only through a
+/// [`load_stream_spec`] handle.
 pub fn load_spec(yaml: String) -> anyhow::Result<LoadedSpec> {
     Ok(LoadedSpec {
         spec: Arc::new(parse_device_spec(&yaml)?),
-        streams: Default::default(),
+        streams: None,
+    })
+}
+
+/// [`load_spec`] for ONE connection's notification stream: the handle also
+/// reassembles frames a spec's declared envelope splits across packets.
+///
+/// The caller owns the lifetime — one handle per connected device, fed in
+/// arrival order, and dropped on disconnect so no partial frame outlives
+/// the link it came from.
+pub fn load_stream_spec(yaml: String) -> anyhow::Result<LoadedSpec> {
+    Ok(LoadedSpec {
+        spec: Arc::new(parse_device_spec(&yaml)?),
+        streams: Some(Default::default()),
     })
 }
 
@@ -101,31 +125,52 @@ impl LoadedSpec {
         {
             return decode_with_protocol(&*proto, &char_uuid, &bytes);
         }
-        let proto =
-            crate::protocol::generic::GenericProtocol::scoped(self.spec.clone(), service_uuid);
-        // Notification consumers hold one handle per connection and feed it
-        // in arrival order; stream buffers never live in the shared spec cache.
-        if crate::protocol::ble_stream::applies(&self.spec, &char_uuid) {
-            let frames = self
-                .streams
-                .lock()
-                .map_err(|_| anyhow::anyhow!("BLE stream lock poisoned"))?
-                .entry(char_uuid.to_ascii_lowercase())
-                .or_default()
-                .push(&bytes);
-            let mut values: Vec<DecodedValueDto> = Vec::new();
-            for frame in frames {
-                for value in decode_with_protocol(&proto, &char_uuid, &frame)? {
-                    if let Some(slot) = values.iter_mut().find(|old| old.name == value.name) {
-                        *slot = value;
-                    } else {
-                        values.push(value);
+        let proto = crate::protocol::generic::GenericProtocol::scoped(
+            self.spec.clone(),
+            service_uuid.clone(),
+        );
+        let Some(streams) = &self.streams else {
+            return decode_with_protocol(&proto, &char_uuid, &bytes);
+        };
+        let Some(key) = crate::protocol::ble_stream::stream_key(
+            &self.spec,
+            service_uuid.as_deref(),
+            &char_uuid,
+        ) else {
+            return decode_with_protocol(&proto, &char_uuid, &bytes);
+        };
+        let frames = streams
+            .lock()
+            .map_err(|_| anyhow::anyhow!("BLE stream lock poisoned"))?
+            .entry(key)
+            .or_default()
+            .push(&bytes);
+        // The bytes are consumed now, so a frame that fails to decode must
+        // not take the frames before it down with it: keep every value
+        // decoded, newest wins, and report an error only when nothing did.
+        let mut values: Vec<DecodedValueDto> = Vec::new();
+        let mut last_error = None;
+        for frame in frames {
+            match decode_with_protocol(&proto, &char_uuid, &frame) {
+                Ok(decoded) => {
+                    for value in decoded {
+                        if let Some(slot) = values.iter_mut().find(|old| old.name == value.name) {
+                            *slot = value;
+                        } else {
+                            values.push(value);
+                        }
                     }
                 }
+                Err(error) => {
+                    log::debug!("dropping undecodable frame on {char_uuid}: {error:#}");
+                    last_error = Some(error);
+                }
             }
-            return Ok(values);
         }
-        decode_with_protocol(&proto, &char_uuid, &bytes)
+        match last_error {
+            Some(error) if values.is_empty() => Err(error),
+            _ => Ok(values),
+        }
     }
 
     /// Encode a named command into the bytes for a BLE write.
@@ -491,37 +536,12 @@ impl CatalogueHandle {
     /// private address) SSE-encode ~200 identities on the UI isolate and
     /// decode them again here; only the device crosses now.
     pub fn match_scanned(&self, device: ScannedDeviceDto) -> Vec<ScanMatch> {
-        // Keep mask rules in Rust rather than squeezing them through the
-        // legacy prefix-only identity DTO. Only a successful comparison adds
-        // payload evidence to the existing ranking axes.
-        let identities: Vec<std::borrow::Cow<'_, SpecIdentityDto>> = self
+        let masks: Vec<_> = self
             .entries
             .iter()
-            .map(|entry| {
-                if entry.manufacturer_masks.is_empty() {
-                    return std::borrow::Cow::Borrowed(&entry.identity);
-                }
-                let mut identity = entry.identity.clone();
-                for matcher in &entry.manufacturer_masks {
-                    for record in &device.manufacturer_data {
-                        if matcher.matches(record.company_id, &record.data) {
-                            let evidence = super::device_api::ManufacturerPrefixDto {
-                                company_id: record.company_id,
-                                prefix: record.data.clone(),
-                            };
-                            if !identity.manufacturer_data_prefixes.contains(&evidence) {
-                                identity.manufacturer_data_prefixes.push(evidence);
-                            }
-                        }
-                    }
-                }
-                std::borrow::Cow::Owned(identity)
-            })
+            .map(|entry| entry.manufacturer_masks.as_slice())
             .collect();
-        match_scanned_over(
-            &identities.iter().map(|id| id.as_ref()).collect::<Vec<_>>(),
-            device,
-        )
+        match_scanned_over(&self.identities(), device, &masks)
     }
 
     /// [`Self::match_scanned`]'s Wi-Fi twin: the body of

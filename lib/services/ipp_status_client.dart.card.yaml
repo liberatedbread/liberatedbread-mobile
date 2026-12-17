@@ -1,10 +1,10 @@
 card: 1
-name: kasa_control_service
-summary: "Provides KasaControlClient"
+name: ipp_status_client
+summary: "Bounded HTTP transport for IPP status replies"
 language: dart
 kind: function
 interface:
-  - KasaControlClient
+  - IppStatusClient
 license: unknown
 provenance:
   authored_by: agent

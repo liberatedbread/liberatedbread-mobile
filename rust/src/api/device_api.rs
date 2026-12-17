@@ -5675,7 +5675,7 @@ pub(crate) fn match_network_over(
                 })
         })
         .collect();
-    rank_matches(identities, |identity| {
+    rank_matches(identities, |_, identity| {
         match_network_axes(identity, &device, &device_types, &narrowed_types)
     })
 }
@@ -5689,13 +5689,13 @@ pub(crate) fn match_network_over(
 /// implementation details.
 fn rank_matches(
     identities: &[&SpecIdentityDto],
-    axes_for: impl Fn(&SpecIdentityDto) -> MatchAxes,
+    axes_for: impl Fn(usize, &SpecIdentityDto) -> MatchAxes,
 ) -> Vec<ScanMatch> {
     let mut matches: Vec<ScanMatch> = identities
         .iter()
         .enumerate()
         .filter_map(|(index, identity)| {
-            let axes = axes_for(identity);
+            let axes = axes_for(index, identity);
             // Built before the struct moves the axes apart.
             let matched_service_types = axes.all_service_types();
             let matched_service_uuids = axes.all_service_uuids();
@@ -5757,19 +5757,65 @@ pub fn match_scanned_device(
     device: ScannedDeviceDto,
 ) -> Vec<ScanMatch> {
     let refs: Vec<&SpecIdentityDto> = identities.iter().collect();
-    match_scanned_over(&refs, device)
+    match_scanned_over(&refs, device, &[])
 }
 
 /// [`match_scanned_device`] over borrowed identities — the one body both the
 /// by-value door and the catalogue handle run.
+///
+/// `masks[i]` holds identity `i`'s `match: masked` manufacturer-data rules,
+/// which the prefix-only [`SpecIdentityDto`] cannot carry. Only the catalogue
+/// handle has them (it parsed the specs); the by-value door passes none, so
+/// there a masked spec ranks on its other axes alone.
 pub(crate) fn match_scanned_over(
     identities: &[&SpecIdentityDto],
     device: ScannedDeviceDto,
+    masks: &[&[crate::spec::types::ManufacturerDataMatch]],
 ) -> Vec<ScanMatch> {
     // Normalized once here, not per identity — see match_axes.
     let device_mac = device.mac_address.as_deref().and_then(normalize_mac);
-    rank_matches(identities, |identity| {
-        match_axes(identity, &device, device_mac.as_deref())
+    rank_matches(identities, |index, identity| {
+        let mut axes = match_axes(identity, &device, device_mac.as_deref());
+        let rules = masks.get(index).copied().unwrap_or_default();
+        if rules.is_empty() {
+            return axes;
+        }
+        // The first declared mask the device's record under `id` passes.
+        let passed = |id: u16| {
+            rules.iter().find(|rule| {
+                device
+                    .manufacturer_data
+                    .iter()
+                    .any(|record| record.company_id == id && rule.matches(id, &record.data))
+            })
+        };
+        // A declared mask is the product discriminator; the bare company id
+        // is only the vendor. For an id a mask covers, a missing, short or
+        // nonmatching payload vetoes the id evidence instead of leaving the
+        // spec "Likely" on the weaker axis (a P&G toothbrush is not a Braun
+        // IPL). Ids no mask covers keep their usual weight.
+        axes.company_ids.retain(|&id| {
+            !rules.iter().any(|rule| rule.company_ids().contains(&id)) || passed(id).is_some()
+        });
+        let masked_ids = rules.iter().flat_map(|rule| rule.company_ids());
+        for id in masked_ids.collect::<std::collections::BTreeSet<_>>() {
+            let Some(pattern) = passed(id).and_then(|rule| rule.pattern_bytes()) else {
+                continue;
+            };
+            // The declaration is the evidence, not the advertisement's bytes,
+            // and one company id counts once however many rules agree.
+            if !axes
+                .manufacturer_prefixes
+                .iter()
+                .any(|seen| seen.company_id == id)
+            {
+                axes.manufacturer_prefixes.push(ManufacturerPrefixDto {
+                    company_id: id,
+                    prefix: pattern,
+                });
+            }
+        }
+        axes
     })
 }
 

@@ -2108,9 +2108,9 @@ class DecodedValueDto {
   /// surfacing this reading does not name one.
   final String? unit;
 
-  /// Human name for this value when the field declares a `values:` code
-  /// table, already resolved for the value decoded — Ember's liquid state
-  /// 5 arrives as "heating".
+  /// Human name for an enumerated value or a device-reported status that
+  /// replaces a measurement — Ember's liquid state 5 arrives as "heating",
+  /// and an iBBQ's disconnected probe arrives as "disconnected".
   final String? valueLabel;
 
   /// The spec's `unit_source` (`fixed` | `device_setting`). The Inkbird

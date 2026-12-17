@@ -80,10 +80,58 @@ class RealSpecCodec implements SpecCodec {
   /// identity scan is cheaper than hashing anything.
   static const _maxRecentDecodes = 8;
 
+  /// Whether this codec owns ONE connection's notification stream (see
+  /// `bleSpecCodecProvider`): its decodes then reassemble frames a spec's
+  /// declared envelope splits across packets. The process-wide codec is
+  /// stateless and must stay so — it serves every device and group read.
   final bool streamDecoding;
   Future<void> _decodeTail = Future<void>.value();
 
+  /// This connection's stream handles (`loadStreamSpec`), by spec text.
+  /// Never one from [_handles], which are stateless and shared: Rust keeps
+  /// the reassembly buffers inside the handle, so the handle IS the scope.
+  final _streamHandles = <String, Future<handles.LoadedSpec>>{};
+
+  /// The fragment each characteristic's buffer was fed last, by identity.
+  /// See [_decodeFragment].
+  final _lastFragments = <String, _Fragment>{};
+
   RealSpecCodec({this.streamDecoding = false});
+
+  /// Push one notification into its reassembly buffer — exactly once,
+  /// however many widgets ask.
+  ///
+  /// Every subscriber to a characteristic is handed the same `List<int>`
+  /// instance per notification (the BLE layer shares one notify per
+  /// characteristic), and a raw GATT tile and an entity card for the same
+  /// characteristic are both mounted at once. Pushing that fragment twice
+  /// corrupts every split frame (head, head, tail, tail), so the second
+  /// caller gets the first caller's answer.
+  ///
+  /// Not the bounded [_memoisedDecode]: its key includes the service UUID,
+  /// which one caller may omit, and an entry can be evicted between two
+  /// callers. Here the key is the characteristic alone (identity of the
+  /// bytes is what makes two calls one packet) and a slot is only ever
+  /// replaced by that buffer's next packet. A failed decode is kept too:
+  /// its bytes were consumed, and retrying them would be the double push.
+  Future<List<DecodedValueDto>> _decodeFragment(
+    String yaml,
+    String? serviceUuid,
+    String charUuid,
+    List<int> bytes,
+  ) {
+    final key = charUuid.toLowerCase();
+    final last = _lastFragments[key];
+    final Future<List<DecodedValueDto>> result;
+    if (last != null && identical(last.bytes, bytes) && last.yaml == yaml) {
+      result = last.result;
+    } else {
+      result = _decodeStream(yaml, serviceUuid, charUuid, bytes);
+      _lastFragments[key] = _Fragment(yaml, bytes, result);
+    }
+    // Each caller gets its own list, as from [_memoisedDecode].
+    return result.then(List<DecodedValueDto>.of);
+  }
 
   Future<List<DecodedValueDto>> _decodeStream(
     String yaml,
@@ -92,11 +140,11 @@ class RealSpecCodec implements SpecCodec {
     List<int> bytes,
   ) {
     final result = _decodeTail.then((_) async {
-      await _holdSpec(yaml);
-      final held = _held(yaml);
-      if (held == null) {
-        throw StateError('Could not load the BLE stream spec');
-      }
+      // A parse failure propagates with the parser's own diagnostic.
+      final held = await _streamHandles.putIfAbsent(
+        yaml,
+        () => handles.loadStreamSpec(yaml: yaml),
+      );
       return held.decodeValue(
         serviceUuid: serviceUuid,
         charUuid: charUuid,
@@ -286,17 +334,14 @@ class RealSpecCodec implements SpecCodec {
     required List<int> bytes,
   }) {
     if (streamDecoding && specYaml != null) {
-      return _memoisedDecode(
-        specYaml,
-        serviceUuid,
-        charUuid,
-        bytes,
-        () => _decodeStream(specYaml, serviceUuid, charUuid, bytes),
-      );
+      return _decodeFragment(specYaml, serviceUuid, charUuid, bytes);
     }
     // The hot one. A notify-driven sensor tile lands here several times a
     // second, once per subscribed widget, and every one of those used to
     // re-encode the whole spec on the UI isolate to decode a few bytes.
+    // Held handles are stateless (`loadSpec`), so the warm door and the cold
+    // one answer alike: a frame split across packets is reassembled only by
+    // a connection's own stream codec, never in this shared cache.
     final held = _held(specYaml);
     if (held != null) {
       return _memoisedDecode(
@@ -1580,6 +1625,16 @@ class RustSpecCatalogue implements SpecCatalogue {
     _codec.hold(specs[index].yaml, spec);
     return spec.dto();
   }
+}
+
+/// The last packet one reassembly buffer was fed. See
+/// [RealSpecCodec._decodeFragment].
+class _Fragment {
+  final String yaml;
+  final List<int> bytes;
+  final Future<List<DecodedValueDto>> result;
+
+  _Fragment(this.yaml, this.bytes, this.result);
 }
 
 /// One remembered decode, matched by the identity of what it decoded.

@@ -59,16 +59,14 @@ class IppStatusClient {
         final buffer = BytesBuilder(copy: false);
         await for (final chunk in response) {
           if (chunk.length > maxResponseBytes - buffer.length) {
-            throw const FormatException(
-              'IPP status response exceeds byte limit',
-            );
+            throw const _IppResponseTooLarge();
           }
           buffer.add(chunk);
         }
         return buffer.takeBytes();
       }().timeout(timeout);
       return IppFetchOk(bytes);
-    } on FormatException {
+    } on _IppResponseTooLarge {
       return const IppFetchFailed('The printer status response is too large.');
     } on Object catch (e) {
       Log.net.debug('IPP status from $host:$port failed', error: e);
@@ -100,3 +98,7 @@ class IppFetchFailed extends IppFetchResult {
 final ippStatusClientProvider = Provider<IppStatusClient>(
   (ref) => const IppStatusClient(),
 );
+
+class _IppResponseTooLarge implements Exception {
+  const _IppResponseTooLarge();
+}

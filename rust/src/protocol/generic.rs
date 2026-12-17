@@ -140,7 +140,7 @@ impl DeviceProtocol for GenericProtocol {
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {
         let (_, characteristic) = self
             .spec
-            .find_decodable_characteristic(char_uuid)
+            .find_decodable_characteristic_in(self.service_scope.as_deref(), char_uuid)
             .ok_or_else(|| ProtocolError::CharacteristicNotFound {
                 uuid: char_uuid.to_string(),
             })?;
@@ -154,7 +154,7 @@ impl DeviceProtocol for GenericProtocol {
 
         // Another kind of frame on the same characteristic: nothing to say,
         // which callers read as "keep the last state".
-        if !super::ble_stream::applies(&self.spec, char_uuid)
+        if !super::ble_stream::applies(&self.spec, self.service_scope.as_deref(), char_uuid)
             && characteristic
                 .format_match
                 .as_ref()
@@ -167,7 +167,7 @@ impl DeviceProtocol for GenericProtocol {
             return decoded;
         }
 
-        if super::ble_stream::applies(&self.spec, char_uuid) {
+        if super::ble_stream::applies(&self.spec, self.service_scope.as_deref(), char_uuid) {
             let mut decoded = DecodedValues::new();
             for frame in super::ble_stream::FrameStream::default().push(bytes) {
                 if characteristic
@@ -208,7 +208,7 @@ impl DeviceProtocol for GenericProtocol {
 
     fn fields_for_characteristic(&self, char_uuid: &str) -> Vec<String> {
         self.spec
-            .find_decodable_characteristic(char_uuid)
+            .find_decodable_characteristic_in(self.service_scope.as_deref(), char_uuid)
             .and_then(|(_, c)| c.format.as_ref())
             .map(|fields| fields.iter().map(|f| f.name.clone()).collect())
             .unwrap_or_default()
@@ -216,7 +216,7 @@ impl DeviceProtocol for GenericProtocol {
 
     fn field_meta_for_characteristic(&self, char_uuid: &str) -> Vec<FieldMeta> {
         self.spec
-            .find_decodable_characteristic(char_uuid)
+            .find_decodable_characteristic_in(self.service_scope.as_deref(), char_uuid)
             .and_then(|(_, c)| c.format.as_ref())
             .map(|fields| {
                 fields

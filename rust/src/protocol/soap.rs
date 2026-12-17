@@ -306,7 +306,7 @@ pub fn read_entity(
     entity: &Entity,
     returned: &BTreeMap<String, String>,
 ) -> Option<EntityReading> {
-    let field = entity.value_field()?;
+    let field = entity.value_field().or(entity.state_path.as_deref())?;
     // The primary path, else the one an older or newer firmware answers
     // under, with the scale that makes it the same reading. The fallback is
     // consulted only when the primary is absent: a reply carrying both is

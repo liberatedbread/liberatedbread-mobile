@@ -229,11 +229,13 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     final forwarder = ref.read(haForwarderProvider);
     final deviceId = widget.deviceId;
     final specYaml = widget.specYaml;
+    final serviceUuid = widget.serviceUuid;
     final specChar = widget.specChar;
     final List<DecodedValueDto> decoded;
     try {
       decoded = await codec.decodeValue(
         specYaml: specYaml,
+        serviceUuid: serviceUuid,
         charUuid: specChar.uuid,
         bytes: bytes,
       );

@@ -73,6 +73,20 @@ void main() {
         );
     expect(result, isA<IppFetchFailed>());
   });
+  test('a host the URI cannot hold is unreachable, not too large', () async {
+    // Uri() throws FormatException for it. The size cap used to be signalled
+    // with a FormatException too, and the catch for it took this as well.
+    final result = await const IppStatusClient().fetch(
+      host: 'bad host[',
+      port: server.port,
+      resourcePath: 'ipp/print',
+      body: Uint8List(1),
+    );
+    expect(result, isA<IppFetchFailed>());
+    final message = (result as IppFetchFailed).reason;
+    expect(message, isNot(contains('too large')));
+    expect(message, contains('Could not reach'));
+  });
   test('accepts a response exactly at the byte ceiling', () async {
     await server.close(force: true);
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

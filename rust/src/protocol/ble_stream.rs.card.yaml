@@ -1,12 +1,13 @@
 card: 1
 name: ble_stream
-summary: "Bounded FrameEnvelope and ShortFrame BLE stream reassembly with checksum validation"
+summary: "Bounded, resynchronising FrameEnvelope/ShortFrame BLE stream reassembly keyed on the declared layout, with per-service buffer keys"
 language: rust
 kind: snippet
 interface:
   - FrameStream
   - applies
   - declared
+  - stream_key
   - every_split_and_concatenation_preserves_frames
   - incomplete_frame_is_bounded_and_sessions_are_independent
   - noise_corruption_and_short_acks_do_not_become_telemetry
