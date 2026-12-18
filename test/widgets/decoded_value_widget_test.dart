@@ -75,6 +75,7 @@ Widget _wrap(
 /// per call in call order — to finish a later decode before an earlier one.
 class _GatedCodec extends FakeSpecCodec {
   final List<Completer<List<DecodedValueDto>>> pending = [];
+  final List<String?> specYamls = [];
 
   @override
   Future<List<DecodedValueDto>> decodeValue({
@@ -83,6 +84,7 @@ class _GatedCodec extends FakeSpecCodec {
     required String charUuid,
     required List<int> bytes,
   }) {
+    specYamls.add(specYaml);
     final c = Completer<List<DecodedValueDto>>();
     pending.add(c);
     return c.future;
@@ -471,6 +473,25 @@ void main() {
       expect(find.text('Liquid state: heating (5)'), findsOneWidget);
     });
 
+    testWidgets('a non-numeric status has no number or unit', (tester) async {
+      await show(
+        tester,
+        const DecodedValueDto(
+          name: 'probe_1_temp',
+          valueType: 'string',
+          display: 'disconnected',
+          stringValue: 'disconnected',
+          valueLabel: 'disconnected',
+          unit: 'C',
+        ),
+      );
+
+      expect(find.text('Probe 1 temp: disconnected'), findsOneWidget);
+      expect(find.textContaining('-1.0'), findsNothing);
+      expect(find.textContaining('disconnected ('), findsNothing);
+      expect(find.textContaining('disconnected C'), findsNothing);
+    });
+
     testWidgets('says a device-setting unit is not fixed by the protocol', (
       tester,
     ) async {
@@ -668,6 +689,42 @@ void main() {
     expect(find.text('Brightness: 42'), findsOneWidget);
   });
 
+  testWidgets('an unmatched notification keeps the last decoded value', (
+    tester,
+  ) async {
+    final controller = StreamController<List<int>>.broadcast();
+    addTearDown(controller.close);
+    final ble = FakeBleService(notifyStream: controller.stream);
+    final codec = FakeSpecCodec(
+      decodedFor: (charUuid, bytes) =>
+          bytes.single == 1 ? _reading('brightness', 42) : const [],
+    );
+
+    await tester.pumpWidget(
+      _wrap(
+        const DecodedValueWidget(
+          deviceId: 'd',
+          serviceUuid: 's',
+          specYaml: 'y',
+          specChar: _statusChar,
+          canRead: false,
+          canNotify: true,
+        ),
+        ble: ble,
+        codec: codec,
+      ),
+    );
+    controller.add(const [1]);
+    await tester.pumpAndSettle();
+    expect(find.text('Brightness: 42'), findsOneWidget);
+
+    controller.add(const [0]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Brightness: 42'), findsOneWidget);
+    expect(find.text('(no value)'), findsNothing);
+  });
+
   // F-055: the error and empty lines used Colors.red/grey literals, which
   // fail contrast on the light surface and ignore dark mode.
   testWidgets('error and empty states use theme roles, not literals', (
@@ -756,6 +813,183 @@ void main() {
 
     expect(find.text('Brightness: 30'), findsOneWidget);
     expect(find.text('Brightness: 10'), findsNothing);
+  });
+
+  testWidgets('an older notification failure does not hide a newer reading', (
+    tester,
+  ) async {
+    final notify = StreamController<List<int>>.broadcast();
+    addTearDown(notify.close);
+    final ble = FakeBleService(notifyStream: notify.stream);
+    final codec = _GatedCodec();
+    await tester.pumpWidget(
+      _wrap(
+        const DecodedValueWidget(
+          deviceId: 'd',
+          serviceUuid: 's',
+          specYaml: 'y',
+          specChar: _statusChar,
+          canRead: false,
+          canNotify: true,
+        ),
+        ble: ble,
+        codec: codec,
+      ),
+    );
+
+    notify.add(const [10]);
+    await tester.pump();
+    notify.add(const [20]);
+    await tester.pump();
+    expect(codec.pending, hasLength(2));
+
+    codec.pending[1].complete(_reading('brightness', 20));
+    await tester.pump();
+    codec.pending[0].completeError(StateError('stale malformed frame'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Brightness: 20'), findsOneWidget);
+    expect(find.textContaining('Error:'), findsNothing);
+  });
+
+  testWidgets('didUpdateWidget follows canNotify in both directions', (
+    tester,
+  ) async {
+    final notify = StreamController<List<int>>.broadcast();
+    addTearDown(notify.close);
+    final ble = FakeBleService(notifyStream: notify.stream);
+    final codec = FakeSpecCodec(
+      decodedFor: (_, bytes) => _reading('brightness', bytes.single),
+    );
+    Widget build(bool canNotify) => _wrap(
+      DecodedValueWidget(
+        deviceId: 'd',
+        serviceUuid: 's',
+        specYaml: 'y',
+        specChar: _statusChar,
+        canRead: false,
+        canNotify: canNotify,
+      ),
+      ble: ble,
+      codec: codec,
+    );
+
+    await tester.pumpWidget(build(true));
+    notify.add(const [42]);
+    await tester.pumpAndSettle();
+    expect(find.text('Brightness: 42'), findsOneWidget);
+    expect(ble.subscriptions, hasLength(1));
+
+    await tester.pumpWidget(build(false));
+    await tester.pump();
+    expect(ble.cancelledSubscriptions, hasLength(1));
+    notify.add(const [10]);
+    await tester.pumpAndSettle();
+    expect(codec.decodeCalls, hasLength(1));
+    expect(find.text('Brightness: 42'), findsNothing);
+
+    await tester.pumpWidget(build(true));
+    await tester.pump();
+    expect(ble.subscriptions, hasLength(2));
+    notify.add(const [10]);
+    await tester.pumpAndSettle();
+    expect(find.text('Brightness: 10'), findsOneWidget);
+    expect(codec.decodeCalls, hasLength(2));
+  });
+
+  testWidgets('disposal drops successful and failed decodes in flight', (
+    tester,
+  ) async {
+    final notify = StreamController<List<int>>.broadcast();
+    addTearDown(notify.close);
+    final ble = FakeBleService(
+      readValues: const {
+        '0000fff2-0000-1000-8000-00805f9b34fb': [10],
+      },
+      notifyStream: notify.stream,
+    );
+    final codec = _GatedCodec();
+    await tester.pumpWidget(
+      _wrap(
+        const DecodedValueWidget(
+          deviceId: 'd',
+          serviceUuid: 's',
+          specYaml: 'y',
+          specChar: _statusChar,
+          canRead: true,
+          canNotify: true,
+        ),
+        ble: ble,
+        codec: codec,
+      ),
+    );
+    await tester.pump();
+    notify.add(const [20]);
+    await tester.pump();
+    expect(codec.pending, hasLength(2));
+
+    await tester.pumpWidget(const SizedBox());
+    expect(ble.cancelledSubscriptions, hasLength(1));
+    codec.pending[0].complete(_reading('brightness', 10));
+    codec.pending[1].completeError(StateError('late malformed frame'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a spec update resubscribes and rejects stale decodes', (
+    tester,
+  ) async {
+    final notify = StreamController<List<int>>.broadcast();
+    addTearDown(notify.close);
+    final ble = FakeBleService(
+      readValues: const {
+        '0000fff2-0000-1000-8000-00805f9b34fb': [10],
+      },
+      notifyStream: notify.stream,
+    );
+    final codec = _GatedCodec();
+    Widget build(String specYaml) => _wrap(
+      DecodedValueWidget(
+        deviceId: 'd',
+        serviceUuid: 's',
+        specYaml: specYaml,
+        specChar: _statusChar,
+        canRead: true,
+        canNotify: true,
+      ),
+      ble: ble,
+      codec: codec,
+    );
+
+    await tester.pumpWidget(build('old'));
+    await tester.pump();
+    expect(codec.pending, hasLength(1));
+    expect(codec.specYamls, ['old']);
+
+    await tester.pumpWidget(build('new'));
+    await tester.pump();
+    expect(codec.pending, hasLength(2));
+    expect(codec.specYamls, ['old', 'new']);
+    expect(ble.subscriptions, hasLength(2));
+    expect(ble.cancelledSubscriptions, hasLength(1));
+
+    codec.pending[0].complete(_reading('old_reading', 10));
+    await tester.pump();
+    expect(find.textContaining('Old reading'), findsNothing);
+
+    notify.add(const [30]);
+    await tester.pump();
+    expect(codec.pending, hasLength(3));
+    expect(codec.specYamls, ['old', 'new', 'new']);
+    codec.pending[2].complete(_reading('new_reading', 30));
+    await tester.pumpAndSettle();
+    expect(find.text('New reading: 30'), findsOneWidget);
+
+    codec.pending[1].complete(_reading('new_seed', 20));
+    await tester.pumpAndSettle();
+    expect(find.text('New reading: 30'), findsOneWidget);
+    expect(find.textContaining('New seed'), findsNothing);
   });
 
   testWidgets('a value the spec cannot decode is recorded for the banner', (

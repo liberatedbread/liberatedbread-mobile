@@ -10,10 +10,11 @@ use std::collections::HashMap;
 
 /// How a decoded field should be presented, as declared by the spec.
 ///
-/// Separate from the decoded value itself because decoding stays lossless: the
-/// raw integer the device sent is still available, and the caller applies the
-/// conversion. A reading is only meaningful with both halves — raw 2350 with
-/// `scale: 0.01` and `unit: "°C"` is 23.5 °C.
+/// Separate from the decoded value itself because numeric decoding stays
+/// lossless: the raw integer the device sent is still available, and the caller
+/// applies the conversion. A reading is only meaningful with both halves — raw
+/// 2350 with `scale: 0.01` and `unit: "°C"` is 23.5 °C. A status value that
+/// replaces a measurement has no numeric conversion to apply.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldMeta {
     pub name: String,

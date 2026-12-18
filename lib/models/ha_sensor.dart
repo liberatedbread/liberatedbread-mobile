@@ -11,11 +11,13 @@ class HaSensorRegistration {
   /// `sensor` or `binary_sensor`.
   final String type;
 
-  /// bool for binary sensors, num or String for regular sensors.
+  /// bool for binary sensors, num or String for regular sensors; null when the
+  /// current measurement is unknown.
   final Object? state;
   final String? deviceClass;
   final String? unitOfMeasurement;
   final String? icon;
+  final Map<String, dynamic>? attributes;
 
   const HaSensorRegistration({
     required this.uniqueId,
@@ -25,6 +27,7 @@ class HaSensorRegistration {
     this.deviceClass,
     this.unitOfMeasurement,
     this.icon,
+    this.attributes,
   });
 
   /// The `data` payload of a `register_sensor` webhook message.
@@ -36,11 +39,17 @@ class HaSensorRegistration {
     if (deviceClass != null) 'device_class': deviceClass,
     if (unitOfMeasurement != null) 'unit_of_measurement': unitOfMeasurement,
     if (icon != null) 'icon': icon,
+    if (attributes != null) 'attributes': attributes,
   };
 
   /// The state-only view of this sensor for `update_sensor_states`.
-  HaSensorState toState() =>
-      HaSensorState(uniqueId: uniqueId, type: type, state: state, icon: icon);
+  HaSensorState toState() => HaSensorState(
+    uniqueId: uniqueId,
+    type: type,
+    state: state,
+    icon: icon,
+    attributes: attributes,
+  );
 }
 
 /// One entry in an `update_sensor_states` webhook message.
@@ -49,12 +58,14 @@ class HaSensorState {
   final String type;
   final Object? state;
   final String? icon;
+  final Map<String, dynamic>? attributes;
 
   const HaSensorState({
     required this.uniqueId,
     required this.type,
     required this.state,
     this.icon,
+    this.attributes,
   });
 
   Map<String, dynamic> toWebhookJson() => {
@@ -62,5 +73,6 @@ class HaSensorState {
     'type': type,
     'state': state,
     if (icon != null) 'icon': icon,
+    if (attributes != null) 'attributes': attributes,
   };
 }

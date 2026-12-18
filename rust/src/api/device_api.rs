@@ -720,9 +720,9 @@ pub struct DecodedValueDto {
     /// Unit symbol from the spec's `format:` block, used when the entity
     /// surfacing this reading does not name one.
     pub unit: Option<String>,
-    /// Human name for this value when the field declares a `values:` code
-    /// table, already resolved for the value decoded — Ember's liquid state
-    /// 5 arrives as "heating".
+    /// Human name for an enumerated value or a device-reported status that
+    /// replaces a measurement — Ember's liquid state 5 arrives as "heating",
+    /// and an iBBQ's disconnected probe arrives as "disconnected".
     pub value_label: Option<String>,
     /// The spec's `unit_source` (`fixed` | `device_setting`). The Inkbird
     /// iBBQ sends whichever unit the device is currently set to, so a UI must
@@ -1721,7 +1721,7 @@ impl From<(&str, &DecodedValue)> for DecodedValueDto {
                 DecodedValue::Uint(_) => "uint",
                 DecodedValue::Float(_) => "float",
                 DecodedValue::Bytes(_) => "bytes",
-                DecodedValue::String(_) => "string",
+                DecodedValue::String(_) | DecodedValue::Status(_) => "string",
             }
             .to_string(),
             display: value.display(),
@@ -1762,7 +1762,7 @@ impl From<(&str, &DecodedValue)> for DecodedValueDto {
             }
             DecodedValue::Float(_) => {}
             DecodedValue::Bytes(_) => dto.string_value = Some(value.display()),
-            DecodedValue::String(v) => dto.string_value = Some(v.clone()),
+            DecodedValue::String(v) | DecodedValue::Status(v) => dto.string_value = Some(v.clone()),
         }
         dto
     }
@@ -6819,10 +6819,13 @@ pub(crate) fn decode_with_protocol(
                 // Enumerated fields are looked up by the raw integer the
                 // device sent, rendered decimal to match the normalized
                 // table keys.
-                dto.value_label = m.values.as_ref().and_then(|table| {
-                    let raw = dto.int_value.or(dto.uint_value)?;
-                    table.get(&raw.to_string()).cloned()
-                });
+                dto.value_label = match value {
+                    DecodedValue::Status(status) => Some(status.clone()),
+                    _ => m.values.as_ref().and_then(|table| {
+                        let raw = dto.int_value.or(dto.uint_value)?;
+                        table.get(&raw.to_string()).cloned()
+                    }),
+                };
                 // The field's number semantics, evaluated once, here. The
                 // caller gets the answer rather than the ingredients — see
                 // `crate::codec::number` for why the ingredients used to

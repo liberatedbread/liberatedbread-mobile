@@ -123,6 +123,68 @@ void main() {
     expect(api.stateUpdates.last.single.state, 20);
   });
 
+  test('status values keep one stable temperature registration', () async {
+    final api = FakeHaApiClient();
+    final forwarder = _forwarder(api);
+    const disconnected = DecodedValueDto(
+      name: 'probe_1_temp',
+      valueType: 'string',
+      display: 'disconnected',
+      stringValue: 'disconnected',
+      valueLabel: 'disconnected',
+      scale: 0.1,
+      unit: 'C',
+    );
+    const connected = DecodedValueDto(
+      name: 'probe_1_temp',
+      valueType: 'int',
+      display: '235',
+      intValue: 235,
+      rawNumber: 235,
+      decodedNumber: 23.5,
+      decodedText: '23.5',
+      decimals: 1,
+      scale: 0.1,
+      unit: 'C',
+    );
+
+    await forwarder.onDecodedValues(
+      deviceId: 'd',
+      specChar: _statusChar,
+      values: [disconnected],
+    );
+    await forwarder.onDecodedValues(
+      deviceId: 'd',
+      specChar: _statusChar,
+      values: [connected],
+    );
+    await forwarder.onDecodedValues(
+      deviceId: 'd',
+      specChar: _statusChar,
+      values: [disconnected],
+    );
+
+    expect(api.registeredSensors, hasLength(1));
+    final registration = api.registeredSensors.single;
+    expect(registration.type, 'sensor');
+    expect(registration.state, isNull);
+    expect(registration.deviceClass, 'temperature');
+    expect(registration.unitOfMeasurement, '°C');
+    expect(registration.attributes, {'status': 'disconnected'});
+    expect(
+      registration.toWebhookJson(),
+      containsPair('device_class', 'temperature'),
+    );
+
+    expect(api.stateUpdates, hasLength(3));
+    expect(api.stateUpdates[0].single.state, isNull);
+    expect(api.stateUpdates[0].single.attributes, {'status': 'disconnected'});
+    expect(api.stateUpdates[1].single.state, 23.5);
+    expect(api.stateUpdates[1].single.attributes, isEmpty);
+    expect(api.stateUpdates[2].single.state, isNull);
+    expect(api.stateUpdates[2].single.attributes, {'status': 'disconnected'});
+  });
+
   test('batches all fields of one decode into a single update', () async {
     final api = FakeHaApiClient();
     final forwarder = _forwarder(api);

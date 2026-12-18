@@ -172,57 +172,97 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   /// answered clears this.
   bool _readUnanswered = false;
 
+  /// Identifies the spec/source generation a read or notification belongs to.
+  int _generation = 0;
+
   /// Arrival order of the bytes being decoded, stamped when they arrive.
   /// Decodes run concurrently on FRB's worker pool, so a seed read's decode
   /// could finish after a later notification's and put the older reading
   /// back — on screen and, worse, forwarded to Home Assistant as current.
-  /// A result stamped below [_appliedSeq] is dropped.
+  /// A result or decode failure stamped below [_appliedSeq] is dropped.
   int _arrivalSeq = 0;
   int _appliedSeq = 0;
 
   @override
   void initState() {
     super.initState();
-    if (widget.canRead) _read();
-    if (widget.canNotify) _subscribe();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(covariant DecodedValueWidget old) {
+    super.didUpdateWidget(old);
+    if (old.deviceId == widget.deviceId &&
+        old.serviceUuid == widget.serviceUuid &&
+        old.specYaml == widget.specYaml &&
+        old.specChar.uuid == widget.specChar.uuid &&
+        old.canRead == widget.canRead &&
+        old.canNotify == widget.canNotify) {
+      return;
+    }
+    unawaited(_notifySub?.cancel());
+    _notifySub = null;
+    _start();
+  }
+
+  void _start() {
+    final generation = ++_generation;
+    _values = null;
+    _loading = false;
+    _error = null;
+    _readUnanswered = false;
+    _arrivalSeq = 0;
+    _appliedSeq = 0;
+    if (widget.canRead) unawaited(_read(generation));
+    if (widget.canNotify) _subscribe(generation);
   }
 
   @override
   void dispose() {
-    _notifySub?.cancel();
+    unawaited(_notifySub?.cancel());
     super.dispose();
   }
 
-  Future<void> _decodeAndSet(List<int> bytes, int seq) async {
+  Future<void> _decodeAndSet(List<int> bytes, int seq, int generation) async {
+    if (!mounted || generation != _generation) return;
     final codec = ref.read(specCodecProvider);
     final forwarder = ref.read(haForwarderProvider);
+    final deviceId = widget.deviceId;
+    final specYaml = widget.specYaml;
+    final specChar = widget.specChar;
     final List<DecodedValueDto> decoded;
     try {
       decoded = await codec.decodeValue(
-        specYaml: widget.specYaml,
-        charUuid: widget.specChar.uuid,
+        specYaml: specYaml,
+        charUuid: specChar.uuid,
         bytes: bytes,
       );
     } catch (e) {
       // The device answered and the spec's format rejected it: what the
       // "unexpected response" banner reports. The callers still show their
       // own error.
-      if (mounted) {
+      if (mounted && generation == _generation) {
         recordUndecodableBle(
           ref,
-          deviceId: widget.deviceId,
-          specYaml: widget.specYaml,
-          charUuid: widget.specChar.uuid,
-          entity: widget.specChar.name,
+          deviceId: deviceId,
+          specYaml: specYaml,
+          charUuid: specChar.uuid,
+          entity: specChar.name,
           bytes: bytes,
           error: e,
         );
       }
       rethrow;
     }
+    if (!mounted || generation != _generation) return;
+    // Another kind of frame on this characteristic is not a new reading.
+    if (decoded.isEmpty) {
+      setState(() => _loading = false);
+      return;
+    }
     // Superseded by newer bytes: neither shown nor forwarded.
     if (seq < _appliedSeq) {
-      if (mounted) setState(() => _loading = false);
+      setState(() => _loading = false);
       return;
     }
     _appliedSeq = seq;
@@ -230,21 +270,20 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     // the local UI (the forwarder swallows its own errors).
     unawaited(
       forwarder.onDecodedValues(
-        deviceId: widget.deviceId,
-        specChar: widget.specChar,
+        deviceId: deviceId,
+        specChar: specChar,
         values: decoded,
       ),
     );
-    if (mounted) {
-      setState(() {
-        _values = decoded;
-        _loading = false;
-        _error = null;
-      });
-    }
+    setState(() {
+      _values = decoded;
+      _loading = false;
+      _error = null;
+    });
   }
 
-  Future<void> _read() async {
+  Future<void> _read(int generation) async {
+    if (!mounted || generation != _generation) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -257,14 +296,16 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         widget.serviceUuid,
         widget.specChar.uuid,
       );
+      if (!mounted || generation != _generation) return;
       _readUnanswered = false;
-      await _decodeAndSet(bytes, ++_arrivalSeq);
+      await _decodeAndSet(bytes, ++_arrivalSeq, generation);
     } catch (e) {
+      if (!mounted || generation != _generation) return;
       if (e is BleCharacteristicSilentException) _readUnanswered = true;
       // A late failure must not hide a newer live reading behind 'Error:'.
-      if (mounted && _appliedSeq > issuedAt) {
+      if (_appliedSeq > issuedAt) {
         setState(() => _loading = false);
-      } else if (mounted) {
+      } else {
         setState(() {
           _error = friendlyErrorText(
             e,
@@ -277,7 +318,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     }
   }
 
-  void _subscribe() {
+  void _subscribe(int generation) {
     final ble = ref.read(bleServiceProvider);
     _notifySub = ble
         .subscribeCharacteristic(
@@ -287,9 +328,13 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         )
         .listen(
           (bytes) {
+            if (generation != _generation) return;
+            final seq = ++_arrivalSeq;
             unawaited(
-              _decodeAndSet(bytes, ++_arrivalSeq).catchError((Object e) {
-                if (mounted) {
+              _decodeAndSet(bytes, seq, generation).catchError((Object e) {
+                if (mounted &&
+                    generation == _generation &&
+                    seq >= _appliedSeq) {
                   setState(
                     () => _error = friendlyErrorText(
                       e,
@@ -302,7 +347,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
             );
           },
           onError: (Object e) {
-            if (mounted) {
+            if (mounted && generation == _generation) {
               setState(
                 () => _error = friendlyErrorText(
                   e,
@@ -326,7 +371,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         serviceWriteKey(widget.deviceId, widget.serviceUuid),
       ),
       (_, _) {
-        if (widget.canRead && !_readUnanswered) _read();
+        if (widget.canRead && !_readUnanswered) _read(_generation);
       },
     );
     return ListTile(
@@ -340,7 +385,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
           ? IconButton(
               tooltip: 'Read ${widget.specChar.name} again',
               icon: const Icon(Icons.refresh, size: 18),
-              onPressed: _loading ? null : _read,
+              onPressed: _loading ? null : () => _read(_generation),
             )
           : null,
     );
@@ -409,20 +454,22 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   /// applied (`decodedText`, from `rust/src/codec/number.rs`), so the two
   /// surfaces cannot say different things about one reading.
   ///
-  /// The code-table name keeps the raw code beside it, unlike the entity card
-  /// which shows the name alone: this is the GATT browser, and someone
+  /// A numeric code-table name keeps the raw code beside it, unlike the entity
+  /// card which shows the name alone: this is the GATT browser, and someone
   /// reverse-engineering a device needs to see the byte that produced the
   /// word. Same "Label (value)" shape [allowedEntryLabel] uses for the write
-  /// direction.
+  /// direction. A non-numeric status has no raw number to add.
   String _valueText(DecodedValueDto v) {
     final number = decodedTextOf(v);
     final named = v.valueLabel;
-    final body = named == null ? number : '$named ($number)';
+    final body = named == null || decodedNumberOf(v) == null
+        ? named ?? number
+        : '$named ($number)';
     final unit = unitOf(v);
     if (unit != null) return '$body $unit';
     // A device-setting unit is real but unknowable from here, and saying
     // nothing would imply the number is dimensionless.
-    return unitFollowsDeviceSetting(v)
+    return unitFollowsDeviceSetting(v) && named == null
         ? '$body (unit set on the device)'
         : body;
   }

@@ -22,6 +22,7 @@ pub mod generic;
 pub mod health;
 pub mod ht_w01;
 pub mod http;
+pub mod ibbq;
 pub mod idotmatrix;
 pub mod image_upload;
 pub mod inmotion;
