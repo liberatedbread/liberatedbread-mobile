@@ -10,7 +10,7 @@ import '../protocol/ht_w01.dart';
 import '../protocol/readonly.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `clone`, `eq`, `fmt`
 
 /// Every command the spec declares, and whether this app sends it.
 Future<List<ReadOnlyCommandDto>> htW01CommandPolicy({
