@@ -1,0 +1,25 @@
+card: 1
+name: http
+summary: "Provides Fn, a_bare_path_is_the_last_resort_not_the_first, a_bare_path_renders_as_the_get_it_is"
+language: rust
+kind: snippet
+interface:
+  - Fn
+  - a_bare_path_is_the_last_resort_not_the_first
+  - a_bare_path_renders_as_the_get_it_is
+  - a_child_reads_its_roles_and_an_absent_one_reads_as_nothing
+  - a_command_declaring_both_arguments_and_body_is_refused
+  - a_command_for_another_transport_is_declined
+  - a_command_without_headers_renders_none
+  - a_defaulted_parameter_fills_itself_in
+  - a_fixed_width_type_refuses_a_value_past_its_width
+  - a_header_credential_is_a_credential_like_any_other
+  - a_header_name_the_wire_cannot_carry_is_refused
+  - a_header_value_is_written_verbatim_but_cannot_break_the_line
+license: unknown
+provenance:
+  authored_by: agent
+  agent: agent
+  human_reviewed: false
+triage:
+  - {"date": "2026-12-17", "agent": "agent", "task": "Prevent missing sourced credentials using cross-command defaults", "outcome": "adapted", "notes": "spec_wide_default now refuses sourced names; fill_path still resolves supplied credentials"}

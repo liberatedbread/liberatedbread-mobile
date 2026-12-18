@@ -1,0 +1,18 @@
+card: 1
+name: pipeline_tier2
+summary: "Regression coverage for state paths, duplicate commands, credentials, masked discovery and BLE framing"
+language: rust
+kind: snippet
+interface:
+  - array_fallback_keeps_scaling_and_primary_precedence
+  - duplicate_command_keys_are_rejected_before_typed_deserialization
+  - gocycle_loaded_specs_reassemble_and_validate_before_decoding
+  - malformed_masks_fail_closed_and_compare_bits
+  - masked_manufacturer_rules_reach_catalogue_ranking
+  - network_defaults_cannot_hide_a_source_or_auto_value
+  - state_path_reads_arrays_and_string_or_numeric_on_values
+license: unknown
+provenance:
+  authored_by: agent
+  agent: agent
+  human_reviewed: false

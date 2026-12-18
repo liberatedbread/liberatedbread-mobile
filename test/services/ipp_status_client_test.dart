@@ -73,4 +73,69 @@ void main() {
         );
     expect(result, isA<IppFetchFailed>());
   });
+  test('a host the URI cannot hold is unreachable, not too large', () async {
+    // Uri() throws FormatException for it. The size cap used to be signalled
+    // with a FormatException too, and the catch for it took this as well.
+    final result = await const IppStatusClient().fetch(
+      host: 'bad host[',
+      port: server.port,
+      resourcePath: 'ipp/print',
+      body: Uint8List(1),
+    );
+    expect(result, isA<IppFetchFailed>());
+    final message = (result as IppFetchFailed).reason;
+    expect(message, isNot(contains('too large')));
+    expect(message, contains('Could not reach'));
+  });
+  test('accepts a response exactly at the byte ceiling', () async {
+    await server.close(force: true);
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.add(Uint8List(IppStatusClient.maxResponseBytes));
+      await request.response.close();
+    });
+    final result = await const IppStatusClient().fetch(
+      host: '127.0.0.1',
+      port: server.port,
+      resourcePath: '/ipp/print',
+      body: Uint8List(1),
+    );
+    expect(result, isA<IppFetchOk>());
+    expect(
+      (result as IppFetchOk).body.length,
+      IppStatusClient.maxResponseBytes,
+    );
+  });
+
+  for (final declared in [true, false]) {
+    test(
+      'rejects oversized ${declared ? "declared" : "chunked"} replies',
+      () async {
+        await server.close(force: true);
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          await request.drain<void>();
+          if (declared) {
+            request.response.contentLength =
+                IppStatusClient.maxResponseBytes + 1;
+          }
+          request.response.add(Uint8List(IppStatusClient.maxResponseBytes + 1));
+          try {
+            await request.response.close();
+          } on Object {
+            /* Client aborts oversized replies. */
+          }
+        });
+        final result = await const IppStatusClient().fetch(
+          host: '127.0.0.1',
+          port: server.port,
+          resourcePath: '/ipp/print',
+          body: Uint8List(1),
+        );
+        expect(result, isA<IppFetchFailed>());
+        expect((result as IppFetchFailed).reason, contains('too large'));
+      },
+    );
+  }
 }

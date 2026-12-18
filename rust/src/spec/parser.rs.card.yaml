@@ -1,0 +1,25 @@
+card: 1
+name: parser
+summary: "Provides Iterator, a_default_written_as_a_float_parses_and_encodes, a_device_features_block_of_another_shape_is_ignored_not_fatal"
+language: rust
+kind: snippet
+interface:
+  - Iterator
+  - a_default_written_as_a_float_parses_and_encodes
+  - a_device_features_block_of_another_shape_is_ignored_not_fatal
+  - a_fractional_default_costs_its_own_send_and_not_the_spec
+  - a_host_compatibility_block_that_is_not_a_list_reads_as_empty
+  - a_lone_value_or_template_is_left_alone
+  - a_malformed_host_compatibility_entry_is_dropped_not_fatal
+  - a_stale_color_order_key_does_not_cost_the_whole_spec
+  - a_values_code_table_is_read_as_the_parameters_choices
+  - a_values_key_outside_the_type_is_refused_like_an_allowed_value
+  - accepts_a_sequence_on_a_varint
+  - accepts_allowed_values_at_effective_bounds
+license: unknown
+provenance:
+  authored_by: agent
+  agent: agent
+  human_reviewed: false
+triage:
+  - {"date": "2026-12-17", "agent": "agent", "task": "Network parameter validation", "outcome": "adapted", "notes": "Share default/source/auto exclusivity check"}
