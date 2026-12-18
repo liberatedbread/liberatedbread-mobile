@@ -179,7 +179,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   /// Decodes run concurrently on FRB's worker pool, so a seed read's decode
   /// could finish after a later notification's and put the older reading
   /// back — on screen and, worse, forwarded to Home Assistant as current.
-  /// A result stamped below [_appliedSeq] is dropped.
+  /// A result or decode failure stamped below [_appliedSeq] is dropped.
   int _arrivalSeq = 0;
   int _appliedSeq = 0;
 
@@ -331,11 +331,12 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         .listen(
           (bytes) {
             if (generation != _generation) return;
+            final seq = ++_arrivalSeq;
             unawaited(
-              _decodeAndSet(bytes, ++_arrivalSeq, generation).catchError((
-                Object e,
-              ) {
-                if (mounted && generation == _generation) {
+              _decodeAndSet(bytes, seq, generation).catchError((Object e) {
+                if (mounted &&
+                    generation == _generation &&
+                    seq >= _appliedSeq) {
                   setState(
                     () => _error = friendlyErrorText(
                       e,

@@ -388,14 +388,28 @@ fn decode_unmasked_field(bytes: &[u8], field: &FormatField) -> Result<DecodedVal
     }
 }
 
-/// Decode every field the reply actually carries.
+/// Decode all format fields from a characteristic value.
 ///
-/// A short reply leaves a field absent; it does not erase the fields before or
-/// after it that decoded successfully. The single-field error is preserved
-/// when nothing decoded, so a wholly invalid read still reports why instead of
-/// masquerading as an unmatched frame. Malformed present fields still fail the
-/// record: only absence is tolerated.
+/// A field that is absent or truncated fails the whole record. Protocols whose
+/// framing explicitly permits split notifications use [`decode_present_fields`]
+/// instead.
 pub fn decode_all_fields(
+    bytes: &[u8],
+    fields: &[FormatField],
+) -> Result<DecodedValues, ProtocolError> {
+    let mut result = DecodedValues::new();
+    for field in fields {
+        result.insert(field.name.clone(), decode_field(bytes, field)?);
+    }
+    Ok(result)
+}
+
+/// Decode the complete fields carried by a split-tolerant notification.
+///
+/// A short field is omitted without discarding the fields that decoded. The
+/// first short-field error is preserved when nothing decoded, so a wholly
+/// invalid notification still fails. Malformed present fields always fail.
+pub fn decode_present_fields(
     bytes: &[u8],
     fields: &[FormatField],
 ) -> Result<DecodedValues, ProtocolError> {
@@ -1550,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_all_keeps_present_fields_and_omits_absent_ones() {
+    fn decode_present_fields_keeps_complete_fields_and_omits_short_ones() {
         let field = |offset, name: &str| FormatField {
             offset,
             length: 2,
@@ -1565,7 +1579,7 @@ mod tests {
             field(6, "probe_4_temp"),
         ];
 
-        let decoded = decode_all_fields(&[0xEB, 0x00, 0xF6, 0xFF], &fields).unwrap();
+        let decoded = decode_present_fields(&[0xEB, 0x00, 0xF6, 0xFF], &fields).unwrap();
 
         assert_eq!(decoded["probe_1_temp"], DecodedValue::Int(235));
         assert_eq!(decoded["probe_2_temp"], DecodedValue::Int(-10));
@@ -1575,7 +1589,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_all_with_no_present_fields_reports_the_short_read() {
+    fn decode_present_fields_with_no_complete_fields_reports_the_short_read() {
         let fields = vec![FormatField {
             offset: 0,
             length: 2,
@@ -1585,7 +1599,7 @@ mod tests {
         }];
 
         assert!(matches!(
-            decode_all_fields(&[0xEB], &fields),
+            decode_present_fields(&[0xEB], &fields),
             Err(ProtocolError::BufferTooShort { needed: 2, got: 1 })
         ));
     }

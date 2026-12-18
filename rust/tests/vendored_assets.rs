@@ -637,6 +637,24 @@ fn ibbq_short_notifications_decode_the_probes_that_are_present() {
 }
 
 #[test]
+fn ibbq_notification_can_end_mid_probe() {
+    use liberated_bread_core::api::device_api::decode_value;
+
+    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let decoded = decode_value(
+        Some(yaml),
+        None,
+        "0000fff4-0000-1000-8000-00805f9b34fb".into(),
+        vec![0xEB, 0x00, 0x14],
+    )
+    .expect("a notification split inside probe 2 keeps complete probe 1");
+
+    assert_eq!(decoded.len(), 1);
+    assert_eq!(decoded[0].name, "probe_1_temp");
+    assert_eq!(decoded[0].int_value, Some(235));
+}
+
+#[test]
 fn ibbq_disconnected_probes_are_status_not_a_temperature() {
     use liberated_bread_core::api::device_api::decode_value;
 
@@ -654,6 +672,30 @@ fn ibbq_disconnected_probes_are_status_not_a_temperature() {
     assert_eq!(decoded[0].decoded_text.as_deref(), Some("disconnected"));
     assert_eq!(decoded[0].decoded_number, None);
     assert_eq!(decoded[1].decoded_number, Some(23.5));
+}
+
+#[test]
+fn ibbq_only_the_specified_disconnect_sentinel_becomes_status() {
+    use liberated_bread_core::api::device_api::decode_value;
+
+    let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
+    let decoded = decode_value(
+        Some(yaml),
+        None,
+        "0000fff4-0000-1000-8000-00805f9b34fb".into(),
+        vec![0xF7, 0xFF, 0xF5, 0xFF, 0xF6, 0xFF],
+    )
+    .expect("adjacent negative readings and the disconnect sentinel decode");
+
+    // The spec reserves exactly -10. -9 and -11 are real signed measurements.
+    assert_eq!(decoded[0].int_value, Some(-9));
+    assert_eq!(decoded[0].decoded_number, Some(-0.9));
+    assert_eq!(decoded[0].value_label, None);
+    assert_eq!(decoded[1].int_value, Some(-11));
+    assert_eq!(decoded[1].decoded_number, Some(-1.1));
+    assert_eq!(decoded[1].value_label, None);
+    assert_eq!(decoded[2].int_value, None);
+    assert_eq!(decoded[2].string_value.as_deref(), Some("disconnected"));
 }
 
 #[test]
@@ -676,6 +718,15 @@ fn ibbq_ignores_settings_replies_that_are_not_battery_data() {
     assert_eq!(battery.len(), 3);
     assert_eq!(battery[1].uint_value, Some(10_000));
     assert_eq!(battery[2].uint_value, Some(6_488));
+
+    let error = decode_value(
+        Some(yaml),
+        None,
+        "0000fff1-0000-1000-8000-00805f9b34fb".into(),
+        vec![],
+    )
+    .expect_err("a missing settings header is a short frame, not another frame kind");
+    assert_eq!(error.to_string(), "buffer too short: needed 1 bytes, got 0");
 }
 
 /// xkglow-chrome's `set_rgb_color` declares a fixed `value` AND a

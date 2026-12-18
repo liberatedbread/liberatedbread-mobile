@@ -111,6 +111,8 @@ const Map<String, String> _conventionalUnits = {
 ///
 /// The state sent is the DECODED value — `raw * scale + value_offset`, or the
 /// `values:` code-table name for an enumerated field — not the wire integer.
+/// A device-reported status sends an unknown state and a `status` attribute,
+/// preserving the measurement's registration while no number is available.
 /// Forwarding the raw byte put centidegrees and half-degree-offset counts into
 /// Home Assistant's long-term statistics, where they are permanent: a reading
 /// this app renders as 23.5 °C was recorded as 2350.
@@ -127,6 +129,7 @@ HaSensorRegistration mapDecodedValue({
   // An enumerated field's state is its name, not its code: HA charts and
   // automations key on the state string, and "5" means nothing there either.
   final label = value.valueLabel;
+  final status = !isBinary && decoded == null ? label : null;
 
   // Three state shapes take neither a numeric device class nor a unit:
   //  - a bool and an enumerated name are not measurements, and HA rejects
@@ -136,10 +139,12 @@ HaSensorRegistration mapDecodedValue({
   //    on how the device is configured. It is dropped outright rather than
   //    routed through the conventional-unit fallback, which would otherwise
   //    quietly re-invent the thing this case exists to refuse.
+  // A status temporarily replaces a measurement without changing the field's
+  // declared identity. Its class and unit therefore survive a numeric →
+  // disconnected → numeric sequence, including a disconnected-first one.
   final measured =
       !isBinary &&
-      label == null &&
-      decoded != null &&
+      (status != null || (label == null && decoded != null)) &&
       !unitFollowsDeviceSetting(value);
   final resolved = measured
       ? haClassAndUnit(fieldName, value.unit)
@@ -161,6 +166,8 @@ HaSensorRegistration mapDecodedValue({
   final Object? state;
   if (isBinary) {
     state = value.boolValue ?? false;
+  } else if (status != null) {
+    state = null;
   } else if (label != null) {
     state = label;
   } else if (decoded != null) {
@@ -179,6 +186,8 @@ HaSensorRegistration mapDecodedValue({
     deviceClass: deviceClass,
     unitOfMeasurement: unit,
     icon: icon,
+    // Empty attributes on the next numeric reading clear a previous status.
+    attributes: {'status': ?status},
   );
 }
 
