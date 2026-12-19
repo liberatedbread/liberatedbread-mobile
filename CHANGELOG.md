@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- **The device catalogue is refreshed**, with 38 more devices described,
+  among them EcoFlow and DJI power stations, Neato Botvac, Matic, Anki Cozmo,
+  Slingbox, Awair and the Oura and Galaxy rings. How much of each device the
+  app can control depends on its spec.
+
+### Changed
+
+- **Starting heat takes a deliberate step.** The catalogue now marks the Anova
+  Precision Cooker's start and Hotwired heated gear's heat level as advanced,
+  so they moved from one-tap controls to the command list, which shows the
+  warning first. Stopping the cooker and turning the heat off stay one tap.
+
 ### Fixed
 
 - **Roomba: signing in with an iRobot account works again.** iRobot's

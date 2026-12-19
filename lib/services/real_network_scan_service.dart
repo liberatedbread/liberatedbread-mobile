@@ -478,6 +478,20 @@ bool _probesWithTheirOwnTransport(String specKey) {
   return handled.contains(specKey.split('/').last);
 }
 
+/// The dialects [readUdpIdentityFields] can read, one per case of its switch.
+///
+/// A probe whose stable keys are all in some other dialect (`binary:`, whose
+/// byte offsets a spec gives in prose) is not sent: no reply to it could be
+/// identified.
+const _readableIdentityDialects = {
+  'payload',
+  'csv',
+  'json',
+  'xml',
+  'field',
+  _popledDialect,
+};
+
 /// Read the identity fields a spec's `udp_broadcast.identity_mapping` names
 /// out of one reply datagram.
 ///
@@ -1840,7 +1854,10 @@ class RealNetworkScanService implements NetworkScanService {
               // (tplink-tapo-klap says its framed reply needs a codec of its
               // own), and a reply that identifies nothing is dropped below:
               // sending it would be a broadcast for no possible result.
-              p.stableKeys.isNotEmpty &&
+              // The same goes for keys in a dialect nothing here reads.
+              p.stableKeys.any(
+                (key) => _readableIdentityDialects.contains(key.dialect),
+              ) &&
               !_probesWithTheirOwnTransport(p.specKey),
         )
         .toList();

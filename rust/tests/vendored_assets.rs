@@ -4781,17 +4781,26 @@ fn every_declared_udp_probe_parses() {
             // Identity fields must name a dialect this app can grow to read.
             // `header:` is an HTTP-style reply's header line; its users (the
             // Yeelight pair) are answered through the hand-written :1982
-            // transport, which reads those headers itself.
+            // transport, which reads those headers itself. `binary:` names a
+            // field of a struct whose offsets are in prose (Slingbox, BGH);
+            // nothing reads it yet, so the scan does not send those probes.
             if let Some(mapping) = &probe.identity_mapping {
                 for field in mapping.stable_keys.iter().chain(mapping.display.iter()) {
                     let (dialect, _) = field.dialect();
                     assert!(
                         matches!(
                             dialect,
-                            "json" | "tlv" | "csv" | "payload" | "header" | "xml" | "field"
+                            "json"
+                                | "tlv"
+                                | "csv"
+                                | "payload"
+                                | "header"
+                                | "xml"
+                                | "field"
+                                | "binary"
                         ),
                         "{path}: identity source dialect {dialect} is not one the \
-                         catalogue uses elsewhere (json/tlv/csv/payload/header/xml/field)"
+                         catalogue uses elsewhere (json/tlv/csv/payload/header/xml/field/binary)"
                     );
                     assert!(
                         !field.name().is_empty(),
@@ -4977,6 +4986,9 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
         // does not send for it: tplink-tapo-klap declares its packet as a test
         // vector and says its framed reply needs a codec of its own.
         .filter(|p| !p.stable_keys.is_empty())
+        // Nor for keys it cannot read: `_readableIdentityDialects` in
+        // real_network_scan_service.dart has no `binary`.
+        .filter(|p| p.stable_keys.iter().any(|k| k.dialect != "binary"))
         .filter(|p| {
             !matches!(
                 p.spec_key.as_str(),

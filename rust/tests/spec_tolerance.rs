@@ -688,13 +688,11 @@ fn undeclared_characteristic_still_returns_none() {
 }
 
 #[test]
-fn hotwired_climate_entity_resolves_a_sendable_action() {
-    // The entity exists to set the heat level and had nothing to send: its
-    // write characteristic carries an 8-byte frame, so there is no bare value
-    // to write, and the command that builds the frame lived in a top-level
-    // block no consumer reads. Both are fixed upstream; this pins that the
-    // action now resolves and that the level is the one parameter the UI
-    // supplies (status is spec-defaulted to ON).
+fn hotwired_climate_entity_offers_off_and_not_the_advanced_heat_level() {
+    // Heated gear worn against the body: the spec flags set_heat advanced, so
+    // it must not become a one-gesture slider, and adds a plain heat_off so
+    // stopping the heat stays one tap. set_heat remains a typed command, with
+    // the level as a parameter and its reason shown before it is sent.
     let yaml = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -709,13 +707,16 @@ fn hotwired_climate_entity_resolves_a_sendable_action() {
         .find(|e| e.name == "Heat Level")
         .expect("the climate entity");
     let actions = liberated_bread_core::spec::bindings::resolve_entity_actions(&spec, entity);
-    let set = actions
+    assert!(
+        actions.iter().all(|a| a.role != "set_value"),
+        "an advanced heat level must not resolve a one-gesture setpoint"
+    );
+    let off = actions
         .iter()
-        .find(|a| a.role == "set_value")
-        .expect("the heat level must resolve a set_value action");
-    assert_eq!(set.command_name, Some("set_heat"));
-    assert_eq!(set.user_params, vec!["level"]);
-    assert_eq!((set.min, set.max), (Some(0), Some(10)));
+        .find(|a| a.role == "turn_off")
+        .expect("heat must be stoppable in one tap");
+    assert_eq!(off.command_name, Some("heat_off"));
+    assert!(off.user_params.is_empty());
 }
 
 #[test]

@@ -96,6 +96,7 @@
 		<string>_kizboxdev._tcp</string>
 		<string>_leap._tcp</string>
 		<string>_lutron._tcp</string>
+		<string>_matic_hermes._tcp</string>
 		<string>_matter._tcp</string>
 		<string>_matterc._udp</string>
 		<string>_miio._udp</string>
