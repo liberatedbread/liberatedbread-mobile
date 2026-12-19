@@ -46,6 +46,22 @@ device:
     handler must supply those capabilities and attended advanced-write
     confirmation before supported status can be restored. No generic cover
     entity, state mapping or DELETE cancellation binding is declared.
+  safety_advisory:
+    severity: "warning"
+    summary: >-
+      exec/apply moves whatever the deviceURL names: shades and awnings, but
+      also io garage doors, gates and door locks paired to the gateway.
+    detail: >-
+      The local API does not restrict commands to shades. Any device on the
+      gateway is addressed by its deviceURL, so the same open/close request
+      can raise a garage door, swing a gate into someone, or unlock a door.
+      Confirm the exact deviceURL and its device type before sending, keep
+      the travel path in view, keep stop/cancel available, and treat an
+      execId as accepted, not completed. A gateway's obstacle detection is a
+      property of the motor installation, not of this API. This spec is not
+      affiliated with Somfy, whose installation instructions govern the
+      motors and openers.
+    acknowledge_required: true
   identification:
     mdns_service_type: "_kizboxdev._tcp.local."
     mdns_txt_match:
@@ -239,7 +255,7 @@ protocol_details:
     apply: "POST /exec/apply with {label,actions:[{deviceURL,commands:[{name,parameters}]}]}; response {execId}."
     query: "GET /exec/current and /exec/current/{executionId}; these cover only running executions launched through the local API."
     cancel: "DELETE /exec/current/setup/{executionId} for one; DELETE /exec/current/setup for all local setup-level executions."
-    movement_safety: "open/close are advanced and attended. stop/cancel is not advanced. execId acknowledgement means accepted, not physically complete; use events/states and the actual installation."
+    movement_safety: "open/close are advanced and attended, and apply to any deviceURL (garage doors, gates and locks as well as shades; see device.safety_advisory). stop/cancel is not advanced. execId acknowledgement means accepted, not physically complete; use events/states and the actual installation."
   response_shapes:
     api_version: '{"protocolVersion":"2022.1.3-1"}'
     listener_registered: '{"id":"00000000-0000-4000-8000-000000000002"}'
@@ -306,7 +322,7 @@ http_endpoints:
       example: '{"label":"Attended example shade open","actions":[{"deviceURL":"io://2001-0000-0000/1000001","commands":[{"name":"open","parameters":[]}]}]}'
     response_body: { content_type: "application/json", example: '{"execId":"00000000-0000-4000-8000-000000000001"}' }
     advanced: true
-    advanced_reason: "Can move a real shade, awning or cover. Confirm deviceURL, direction, clearance and an available stop/cancel before applying."
+    advanced_reason: "Can move any actuator on the gateway, not only a shade: an io garage door, gate or lock is addressed the same way. Confirm the deviceURL and its device type, direction, clearance and an available stop/cancel before applying."
     verification: "reported"
   - method: "GET"
     path: "/enduser-mobile-web/1/enduserAPI/exec/current"
@@ -419,7 +435,7 @@ commands:
       device_url: { type: "string", required: true, source: "instance:deviceURL" }
       owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     advanced: true
-    advanced_reason: "Moves a real cover. Confirm the device, direction and clear travel path; keep stop available and monitor to completion. This is future dedicated-handler behavior, not a current generic control."
+    advanced_reason: "Moves a real cover, which may be a garage door or gate as well as a shade. Confirm the device and its type, direction and clear travel path; keep stop available and monitor to completion. This is future dedicated-handler behavior, not a current generic control."
     verification: "reported"
   cover_close:
     description: "Documentary attended close command; a future advanced network-action handler must confirm identity and an unobstructed travel path."
@@ -432,7 +448,7 @@ commands:
       device_url: { type: "string", required: true, source: "instance:deviceURL" }
       owner_token: { type: "string", required: true, source: "credential:owner_token", description: "Bearer token the owner generates in the TaHoma app's Developer Mode and copies at creation; it cannot be read back later, so generate a new one if it is lost." }
     advanced: true
-    advanced_reason: "Moves a real cover and can trap an obstruction. Watch the full travel path and monitor actual state; execId is not completion. This is future dedicated-handler behavior, not a current generic control."
+    advanced_reason: "Moves a real cover (shade, garage door or gate) and can trap or crush an obstruction. Watch the full travel path and monitor actual state; execId is not completion. This is future dedicated-handler behavior, not a current generic control."
     verification: "reported"
   cover_stop:
     description: "Documentary stop POST, deliberately non-advanced so a dedicated client need not place an extra confirmation before halting movement."

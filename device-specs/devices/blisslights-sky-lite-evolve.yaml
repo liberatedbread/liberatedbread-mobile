@@ -1,0 +1,459 @@
+# BlissLights Sky Lite Evolve — exact-product Tuya 3.5 identify-only spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "BlissLights Sky Lite Evolve (jteg9ktrhbxtiicz)"
+  manufacturer: "BlissLights LLC"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No project hardware test, provisioning run, credential export or WAN-block
+      test was performed. Public tuya-local contributors report live DP mappings
+      for product ID jteg9ktrhbxtiicz and all functions working with protocol
+      3.5. Those are third-party results, not validation by this project.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "light"
+  category_hierarchy: ["light", "other"]
+  type: "galaxy_projector"
+  integration: "identify_only"
+  safety_advisory:
+    severity: "caution"
+    summary: >-
+      This projector contains a laser emitter. Do not look into the aperture
+      or aim the beam at people, pets, vehicles or aircraft.
+    detail: >-
+      Turning the laser on, raising its brightness or changing its pattern
+      from an app does not change the hazard of the emitter itself. Never
+      look directly into the projection aperture, keep it out of children's
+      reach, and do not point it at anyone's eyes, at animals, out of a
+      window or toward vehicles or aircraft. Check the laser-class label on
+      your own unit, since colour variants differ, and follow the
+      manufacturer's manual, which governs over this independent spec.
+    advisory_url: "https://cdn.shopify.com/s/files/1/0336/3763/0092/files/EVOLVE_MULTI_C_additional_languages.pdf?v=1726783836"
+  companion_apps:
+    - name: "BlissHome"
+      package: "com.blisslights.smartbliss"
+      role: "primary"
+      platform: "android"
+      url: "https://blisslights.com/pages/blisshome-app"
+      notes: >
+        Tuya-based Wi-Fi + BLE provisioning generation. Account/backend-assisted
+        onboarding is required by the documented route; fresh offline
+        provisioning is unproven. This app is not the legacy Sky Lite 2.0 app.
+  variants:
+    - model: "Sky Lite Evolve / SKY-EVOLVE-B-RCW8"
+      identification:
+        product_id: "jteg9ktrhbxtiicz"
+      verification: "reported"
+      notes: >
+        Only this exact product ID/model mapping is covered. The public manual
+        instead names SKY-EVOLVE-B-RCWB and SKY-EVOLVE-G-RCWB; whether RCW8 is a
+        revision or a source-label discrepancy is unresolved. Do not select this
+        spec for an RCWB unit unless its own productKey is jteg9ktrhbxtiicz.
+  notes: >
+    This is a separate Tuya Wi-Fi generation, not another variant of the legacy
+    Telink Sky Lite 2.0 spec. Product identity comes from an exact productKey in
+    the ordinary Tuya discovery response, never from the retail name, generic
+    Tuya constants, app branding or physical similarity.
+
+    A dedicated local controller needs the owner-exported device ID, current
+    local key, LAN IP/hostname and protocol 3.5. Re-pairing changes the local
+    key. This catalogue remains identify_only because it ships no protocol-3.5
+    session handler or credential store; the pinned tuya-local mapping is the
+    executable reference. No fresh offline provisioning route is claimed.
+
+    RCWB units without the exact product ID, other Evolve revisions, Cloud,
+    Radia, Ember, Velarus, Oblivia, H2Orb and every other BlissHome product are
+    outside scope. Generic Tuya support is not evidence for any of them.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/make-all/tuya-local/tree/8a0d8a247dc29201a52c53473c46740800cad278"
+    license: "MIT"
+    notes: >
+      Exact product and DP mapping transcribed from the pinned public tuya-local
+      configuration. The in-repository tuya-generic-device spec is the
+      discovery-only reference and contains no control surface. The verified
+      external tinytuya/tuya-local implementations are the protocol-3.5
+      transport/session references; no such handler is claimed in this repository.
+  identification:
+    lan_protocols: ["tuya-udp"]
+    default_port: 6668
+    notes: >
+      A Tuya UDP response is only platform evidence. This spec matches solely
+      when decrypted discovery JSON has productKey exactly jteg9ktrhbxtiicz.
+      TCP 6668 is the local control port for a dedicated protocol-3.5 client;
+      opening it without the owner credentials is neither identification nor
+      permission to send DPs.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 6667
+          broadcast_address: "255.255.255.255"
+          passive_ok: true
+          response_format: "json_aes"
+          identity_mapping:
+            stable_keys:
+              - source: "json:gwId"
+                key: "gw_id"
+              - source: "json:productKey"
+                key: "product_key"
+            display:
+              source: "json:ip"
+          response_match:
+            - source: "json:productKey"
+              match: "exact"
+              value: "jteg9ktrhbxtiicz"
+              description: "The only BlissLights product mapping covered by this spec; all other productKeys fall back to generic Tuya or another exact-product spec."
+    identity:
+      stable_keys: ["gw_id", "product_key"]
+      display: "ip"
+      notes: >
+        gwId/device ID is an owner identifier: store privately and redact it in
+        shared diagnostics. IP is a current address, not stable identity. Never
+        commit either value or a local key.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The evidence-backed route starts with vendor/Tuya account provisioning and
+      an owner-authorized credential export. Fresh offline provisioning and a
+      fresh logged-out BlissHome installation are unproven. Once the current
+      device ID/local key/IP are held, third-party local control can continue
+      without cloud access; this project has not repeated the WAN-block test.
+    methods:
+      - type: "cloud_account"
+        name: "Provision with BlissHome, export owner credentials, then use Tuya 3.5 locally"
+        role: "primary"
+        verified: false
+        description: >
+          Preserve a working unit before backend loss. The local key is issued
+          through Tuya provisioning and can be retrieved through the owner's
+          legitimate account/developer tools. This is not an account-free
+          onboarding method and does not publish any credential.
+        cloud:
+          provider: "BlissHome / Tuya account and owner-authorized Tuya developer tools"
+          local_alternative: "No fresh offline provisioning route is established. Only later local control with already exported credentials is supported by third-party evidence."
+        steps:
+          - action: "Confirm the exact model/product ID before changing anything; stop if productKey is not jteg9ktrhbxtiicz."
+            actor: "user"
+          - action: "If provisioning is still required, use the documented BlissHome account flow on a 2.4 GHz network; press and hold the inline cord button until the projector flashes to enter pairing mode."
+            actor: "user"
+            expect: "The exact Evolve is bound to the owner's account. The manual gives no hold duration or full-reset claim."
+          - action: "Through owner-authorized Tuya/tuya-local tooling, export the device ID, current local key, product ID and DP schema; obtain the LAN IP/hostname from local discovery or the router."
+            actor: "user"
+            expect: "Secrets are stored only in a private credential store. No real ID, key, IP or account token is shared."
+          - action: "Configure a dedicated local client explicitly for protocol 3.5 and the exact galaxy_projector_light mapping, then begin with a read-only DP query."
+            actor: "client"
+            expect: "DPs match the declared types/ranges and productKey remains jteg9ktrhbxtiicz. Do not enable this mapping for another product."
+          - action: "Only after local reads work, optionally verify continued operation with WAN blocked while preserving LAN access; close other local Tuya clients first."
+            actor: "user"
+            expect: "Third-party evidence supports later local control; this project has not performed this test."
+        troubleshooting:
+          - symptom: "A previously working local key is rejected after re-pairing."
+            causes:
+              - "Re-pairing rotates the Tuya local key. Export the new current key through the owner's account; do not reuse the old one."
+          - symptom: "The projector appears in generic Tuya discovery but no controls should be offered."
+            causes:
+              - "Discovery alone is platform identity. Require exact productKey jteg9ktrhbxtiicz, protocol 3.5 and the owner local key before using this DP map."
+          - symptom: "The local client times out while the phone app works."
+            causes:
+              - "Close BlissHome and other local Tuya integrations; one may hold the single local connection. Cloud access by the phone is not proof that LAN control failed."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No full factory-reset procedure or surviving-settings list is
+        established. The inline-button hold enters pairing mode, and Tuya
+        re-pairing changes the local key; neither fact proves a complete reset.
+      description: >
+        Do not use pairing mode as a factory-reset shortcut. Before any
+        re-pairing, export every required owner credential and accept that the
+        previous local key will stop working. App-side device removal is not
+        documented here as a hardware reset.
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        A router/SSID change needs the vendor provisioning flow again; the
+        dedicated local DP client cannot update Wi-Fi credentials. The inline
+        button opens pairing mode without being labelled a full factory reset.
+        Re-export the local key afterwards and update any changed LAN address.
+      steps:
+        - action: "Preserve the old configuration where possible, then hold the inline cord button until the projector flashes and complete BlissHome provisioning on the new 2.4 GHz network."
+          actor: "user"
+        - action: "Replace the stored local key with the newly issued value, rediscover the IP and repeat exact product/read-only validation."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi credentials"
+        - "Tuya device binding, device ID and current local key"
+        - "Projector themes, timer and effect configuration"
+      issued_to_client:
+        - "Owner-exported device ID and current local key"
+        - "Product ID and DP schema; not secrets, but required for exact mapping"
+      notes: >
+        Device ID, local key, account/API tokens and household network details
+        are private owner data. The product ID is a model constant and is safe to
+        publish. No real credential, QR share or network identifier appears in
+        this spec.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      length: 16
+      notes: >
+        The per-device Tuya local key is cloud-issued at provisioning and roots
+        the protocol-3.5 encrypted local session. It is not a Bluetooth PIN and
+        has no value in this document. Re-pairing rotates it.
+    exclusivity:
+      single_connection: "unknown"
+      recovery: >
+        Close BlissHome and every other local Tuya integration before connecting.
+        If authentication rather than connection fails, check whether re-pairing
+        changed the key instead of retrying stale credentials.
+      notes: >
+        One local key is shared by authorized clients; simultaneous local
+        connections are not assumed safe. The exact Evolve connection limit is
+        not established, so closing other clients is a conservative recovery step.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        An already provisioned unit needs no button for local DP sessions. The
+        inline-button hold is Wi-Fi/cloud re-provisioning, covered in setup and
+        rejoin, not a per-connection local authentication ceremony.
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: >
+        No per-client revocation exists because clients share the same local
+        key. Re-pairing rotates that key but is not asserted to be a full reset.
+        Removing a client from the local controller does not revoke the device
+        credential held by other clients.
+    notes: >
+      `required: true` is the Tuya application-layer local key, not OS Bluetooth
+      bonding. BLE in the vendor onboarding flow is not a documented standalone
+      local control surface.
+
+protocol_details:
+  consumer_limitations:
+    integration: "identify_only"
+    generic_commands: false
+    generic_entities: false
+    generic_tuya_control: false
+    required_handler: >
+      Verified external tinytuya/tuya-local protocol 3.5 implementation +
+      secure owner credential store + exact productKey gate + this product's DP
+      types/ranges. A generic consumer identifies only and does not send DPs.
+  tuya_transport:
+    reference_spec: "tuya-generic-device"
+    reference_scope: "discovery_only"
+    external_transport_references: ["tinytuya", "tuya-local"]
+    mapping_reference: "custom_components/tuya_local/devices/galaxy_projector_light.yaml in the pinned tuya-local revision"
+    discovery_udp: 6667
+    control_tcp: 6668
+    protocol_version: "3.5"
+    required_owner_inputs: ["device_id", "local_key", "lan_ip_or_hostname"]
+    credential_rotation: "Every re-pairing can change the local key; re-export rather than replaying stale material."
+    duplication_policy: >
+      The in-repository tuya-generic-device spec is the discovery-only
+      reference: it documents UDP discovery and explicitly has no control
+      surface. Verified external tinytuya/tuya-local implementations are the
+      references for 0x55aa control framing, protocol-3.5 session negotiation
+      and DP query/set mechanics. This spec restates none of those transport
+      algorithms and claims no in-repository control handler.
+  product_gate:
+    product_id: "jteg9ktrhbxtiicz"
+    model: "Sky Lite Evolve"
+    model_id: "SKY-EVOLVE-B-RCW8"
+    discovery_field: "productKey"
+    match: "exact_case_sensitive"
+    rejected_identities: ["RCWB without this productKey", "other Evolve product IDs", "other BlissHome models", "generic Tuya devices"]
+  datapoints:
+    - id: 20
+      name: "globe_switch"
+      type: "boolean"
+      access: "read_write_reported"
+      role: "Main nebula/globe light switch in the exact mapping; not a master switch for every BlissLights product."
+    - id: 52
+      name: "globe_color_mode"
+      type: "boolean"
+      access: "read_write_reported"
+      mapping:
+        - {dps_value: false, value: "white"}
+        - {dps_value: true, value: "hs"}
+    - id: 24
+      name: "globe_rgbhsv"
+      type: "hex"
+      length_bytes: 6
+      endianness: "big"
+      access: "read_write_reported"
+      fields:
+        - {name: "hue", offset: 0, length: 2, type: "uint16", min: 0, max: 360, scale: 1, unit: "degree"}
+        - {name: "saturation", offset: 2, length: 2, type: "uint16", min: 0, max: 1000, scale: 1, unit: "raw", notes: "tuya-local maps the 0..1000 range; no project-specific rescaling is added."}
+        - {name: "value", offset: 4, length: 2, type: "uint16", min: 10, max: 1000, scale: 1, unit: "raw", notes: "Minimum 10 is part of the exact mapping, not zero."}
+      encoding: "Twelve lowercase/uppercase hex characters decode to hue_u16be || saturation_u16be || value_u16be. Reject wrong lengths and out-of-range values."
+    - id: 26
+      name: "timer"
+      type: "integer"
+      min: 0
+      max: 86400
+      scale: 1
+      unit: "s"
+      access: "read_write_reported"
+    - id: 53
+      name: "laser_switch"
+      type: "boolean"
+      access: "read_write_reported"
+    - id: 54
+      name: "laser_brightness"
+      type: "integer"
+      min: 10
+      max: 1000
+      scale: 1
+      unit: "raw"
+      access: "read_write_reported"
+    - id: 51
+      name: "laser_effect"
+      type: "string"
+      access: "read_write_reported"
+      mapping:
+        - {dps_value: "scene", value: "Scene"}
+        - {dps_value: "manual", value: "Manual"}
+        - {dps_value: "music", value: "Music"}
+    - id: 60
+      name: "laser_movement_switch"
+      type: "boolean"
+      access: "read_write_reported"
+    - id: 62
+      name: "laser_movement_speed"
+      type: "integer"
+      min: 0
+      max: 100
+      scale: 1
+      unit: "%"
+      access: "read_write_reported"
+    - id: 58
+      name: "theme"
+      type: "string_base64"
+      access: "read_write_reported"
+      mapping:
+        - {dps_value: "AAA=", decoded_hex: "0000", value: "Cosmos"}
+        - {dps_value: "AAE=", decoded_hex: "0001", value: "Sky"}
+        - {dps_value: "AAI=", decoded_hex: "0002", value: "Space"}
+        - {dps_value: "AAM=", decoded_hex: "0003", value: "Ocean"}
+      raw_representation: "The source mapping also has a hidden raw base64 text entity for diagnostics. Arbitrary base64 is not a validated theme write; use only the four named options here. Each option decodes to a two-byte big-endian theme ID."
+    - id: 42
+      name: "music_sync"
+      type: "hex"
+      optional: true
+      access: "opaque_reported"
+      semantics: "The exact mapping exposes a hidden optional hex value but does not establish a safe portable command schema. No generic write is declared."
+  synthetic_dp_vectors:
+    provenance: "Invented values only; no device ID, local key, IP or captured Tuya frame. These test the product-specific DP encoding, not generic Tuya session cryptography."
+    rgbhsv_maximum:
+      dp: 24
+      wire_hex: "016803e803e8"
+      expected: {hue: 360, saturation: 1000, value: 1000}
+    theme_space:
+      dp: 58
+      wire_base64: "AAI="
+      expected_decoded_hex: "0002"
+      expected_name: "Space"
+    negative_cases:
+      - {name: "short_hsv", wire_hex: "016803e8", reject: "not exactly six bytes"}
+      - {name: "hue_out_of_range", wire_hex: "016903e803e8", reject: "hue 361 exceeds 360"}
+      - {name: "value_below_minimum", wire_hex: "016803e80009", reject: "value 9 is below 10"}
+      - {name: "unknown_theme", wire_base64: "AAQ=", reject: "theme 04 has no validated mapping"}
+
+local_access:
+  status: "native"
+  summary: >
+    Third-party local control exists for this exact product after Tuya
+    provisioning and owner credential export. This spec is identify_only in the
+    catalogue and adds only product discovery and the exact DP contract. It
+    does not duplicate the discovery-only generic Tuya contract or the verified
+    external tinytuya/tuya-local transport, and does not claim offline onboarding.
+  covers:
+    - "Exact productKey-based discovery of jteg9ktrhbxtiicz"
+    - "Protocol-3.5 configuration boundary and private owner-input requirements"
+    - "Globe switch/color/HSV, timer, laser switch/brightness/effect, movement/speed and four themes"
+    - "Opaque optional music-sync DP recorded without inventing semantics"
+  not_covered:
+    - "Fresh offline provisioning, cloud/account replacement or local-key issuance"
+    - "Any RCWB/other product ID or any other BlissHome model"
+    - "A generic Tuya 3.5 session implementation, executable entities or DP writes"
+    - "Firmware upload/recovery, arbitrary raw themes or a portable music-sync command"
+
+remaining_unknowns:
+  - "Whether SKY-EVOLVE-B/G-RCWB revisions ever carry jteg9ktrhbxtiicz; RCW8 versus RCWB labeling is unresolved and must be checked per unit."
+  - "Fresh offline BlissHome/Tuya provisioning, logged-out panel availability and first-time account-free key issuance."
+  - "Project-owned WAN-block verification, all-DP live behavior, local connection limits and exact music-sync payload semantics."
+  - "Full factory reset versus pairing-mode effects, settings persistence and post-reset recovery without the cloud."
+  - "Model-specific firmware metadata/images, authenticity, target selection, rollback and recovery; no OTA surface is declared."
+
+evidence:
+  open_source_mapping: >
+    The exact product and every DP entry come only from
+    custom_components/tuya_local/devices/galaxy_projector_light.yaml at
+    make-all/tuya-local commit 8a0d8a247dc29201a52c53473c46740800cad278.
+    Products sharing that upstream file but having other product IDs are not
+    imported into this spec.
+  third_party_live: >
+    tuya-local issue 1507 supplied live DP mappings and maintainer merge
+    confirmation. Issue 2800 reports all functions working with protocol 3.5.
+    These are third-party user results; this project has no Evolve hardware
+    test. They do not establish fresh offline provisioning.
+  credential_guidance: >
+    The pinned tuya-local README/DEVICE_DETAILS documentation establishes the
+    required host/device ID/local key, owner-authorized export and local-key
+    rotation on re-pairing. Real owner values are intentionally absent.
+  documentation_review: >
+    The vendor Evolve manual covers SKY-EVOLVE-B/G-RCWB, inline-button pairing,
+    physical effects and BlissHome use. It is a model-family owner reference,
+    not evidence that every RCWB has the validated product ID or DP mapping.
+    BlissHome instructions establish the account and 2.4 GHz provisioning path.
+  open_questions: >
+    Match productKey before applying the mapping. Capture RCW8/RCWB product IDs
+    and protocol independently. No support is inferred for Cloud, Radia, Ember,
+    Velarus, Oblivia, H2Orb or other Tuya products from generic constants.
+  artifacts:
+    - type: "open_source_implementation"
+      artifact: "make-all/tuya-local at 8a0d8a247dc29201a52c53473c46740800cad278"
+      obtained_via: "Pinned public MIT repository snapshot"
+      description: "Exact galaxy_projector_light mapping and owner-credential documentation; no owner diagnostics or secrets are committed."
+
+helpful_urls:
+  - title: "BlissLights Sky Lite Evolve user guide (PDF)"
+    url: "https://cdn.shopify.com/s/files/1/0336/3763/0092/files/EVOLVE_MULTI_C_additional_languages.pdf?v=1726783836"
+    kind: "manual"
+    description: "Vendor manual for SKY-EVOLVE-B-RCWB and SKY-EVOLVE-G-RCWB; useful for controls/pairing, but not proof of compatibility with this spec's exact RCW8 product mapping."
+  - title: "BlissHome app instructions"
+    url: "https://blisslights.com/pages/blisshome-app"
+    kind: "vendor_support"
+    description: "Vendor account, 2.4 GHz Wi-Fi/BLE setup and BlissHome generation guidance."
+  - title: "Exact pinned Evolve tuya-local mapping"
+    url: "https://github.com/make-all/tuya-local/blob/8a0d8a247dc29201a52c53473c46740800cad278/custom_components/tuya_local/devices/galaxy_projector_light.yaml"
+    kind: "implementation"
+    description: "Authoritative source for product ID jteg9ktrhbxtiicz, RCW8 model ID and the DP contract reproduced here."
+  - title: "Evolve live DP mapping and merge evidence"
+    url: "https://github.com/make-all/tuya-local/issues/1507"
+    kind: "forum"
+    description: "Third-party user-tested configuration and maintainer merge discussion; not a project hardware test."
+  - title: "Evolve protocol 3.5 local-control report"
+    url: "https://github.com/make-all/tuya-local/issues/2800"
+    kind: "forum"
+    description: "Third-party report of all functions working through tuya-local with protocol 3.5; later behavior is outside this spec's verification."
+  - title: "Pinned tuya-local credential-export guide"
+    url: "https://github.com/make-all/tuya-local/blob/8a0d8a247dc29201a52c53473c46740800cad278/DEVICE_DETAILS.md"
+    kind: "implementation"
+    description: "Owner-authorized device ID/local-key/IP export instructions; secrets must remain private."

@@ -107,6 +107,21 @@ device:
     # fix: the weakness is inherent to the credential scheme, nothing
     # client-side can harden it, and the consumer hardware line is abandoned.
 
+  safety_advisory:
+    severity: "warning"
+    summary: "open_lock releases a real padlock shackle, bike lock or luggage lock. Send it only as one deliberate, attended action, never from discovery, automation or a timeout retry."
+    detail: >
+      Unlock has never been observed on the wire (the vendor app crashed
+      before sending it), so the first attempt from this spec is itself an
+      experiment: be standing at the lock with the enrolled fingerprint
+      available as the independent way to open or re-secure it. Send one
+      OpenLock and wait for its response and the next status notification
+      before reporting a new state. A timeout or a dropped link is not
+      permission to resend: reconnect, read the status and let the person
+      decide. The protocol has no Lock command, so a client cannot undo an
+      unintended unlock remotely. The stored unlock password opens the lock
+      on its own, so keep it like a key and never log it.
+
   identification:
     local_name_prefixes:
       - "TSA_BT"
@@ -432,6 +447,8 @@ services:
             template: [0x00, 0x00, "{stored_password}", "{new_password}", 0x00, "{checksum}"]
             fixed_length: 20
             verification: "reported"
+            advanced: true
+            advanced_reason: "Opens the lock. Unlock is unobserved on the wire for this family, and a mistaken or repeated send leaves a padlock, bike lock or luggage lock unsecured; send it only as one deliberate act with the person at the lock."
             parameters:
               stored_password:
                 type: "bytes"
@@ -619,6 +636,8 @@ protocol_details:
           success. The app always sends TimeStamp (0x01) first and retries
           once with the previous password on error 03.
         verification: "reported"
+        advanced: true
+        advanced_reason: "Opens the lock. Unlock is unobserved on the wire for this family, and a mistaken or repeated send leaves a padlock, bike lock or luggage lock unsecured; send it only as one deliberate act with the person at the lock."
       time_stamp:
         id: 1
         hex: "0x01"

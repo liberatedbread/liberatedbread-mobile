@@ -49,6 +49,17 @@ device:
     # none here and there cannot be — the password is the only secret, it
     # crosses the air in the clear on every unlock, nothing client-side can
     # harden that, and the vendor is shut down.
+  safety_advisory:
+    severity: "warning"
+    summary: "Unlock (0x01 to 0xFFD9) opens a padlock, door lock, deadbolt or gun safe. Send it only as one deliberate, attended action, never from discovery, automation or a timeout retry."
+    detail: >
+      The family includes Gunbox gun safes, where an unintended open is a
+      firearm-access hazard, not only a security lapse. Keep the owner
+      present with the physical key or other independent way in, send one
+      unlock after a positive password result on 0xFFD7, and confirm the lock
+      state before reporting it. A wrong-password result or a timeout is not
+      permission to retry. Because the password crosses the air in clear
+      text (see security_advisory), treat every unlock as also disclosing it.
   category: "lock"
   type: "ble_padlock"
   protocol: "ble"
@@ -306,6 +317,13 @@ services:
           unlock:
             description: "Write 0x01 to open the shackle / unlock."
             verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Opens the shackle, door lock or deadbolt, or a Gunbox safe. Send
+              it only with the owner present and able to re-secure it; the
+              lock re-secures itself after the auto-open time on 0xFFD8, or
+              send lock (0x00). The password it depends on is sent in clear
+              text, so anyone nearby can capture it on this unlock.
           lock:
             description: "Write 0x00 to close / re-lock."
             verification: "reported"
@@ -538,6 +556,13 @@ protocol_details:
         direction: "client_to_device"
         description: "Open the shackle / unlock (after successful password exchange)"
         verification: "reported"
+        advanced: true
+        advanced_reason: >
+          Opens the shackle, door lock or deadbolt, or a Gunbox safe. Send it
+          only with the owner present and able to re-secure it; the lock
+          re-secures itself after the auto-open time on 0xFFD8, or send lock
+          (0x00). The password it depends on is sent in clear text, so anyone
+          nearby can capture it on this unlock.
       lock:
         hex: "0x00"
         target: "characteristic 0xFFD9"

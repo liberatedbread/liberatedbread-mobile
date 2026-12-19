@@ -182,8 +182,9 @@ history-read/state, 4=reads/WiFi/claim, 5=deleteAll/claim-confirm/JITR,
 | WiFi JITR payload0 | `{1:8,2:4,16:{0:6,1:2,2:{0:payload0Bytes}}}`; status `{1:8,2:5,16:{0:6,1:4}}` → 0..5 (enum ends at IP_ACQUIRED; no state 6) | reported |
 | Firmware OTA | separate GATT profile (above) | UUIDs in app resources |
 
-Enums: lockState 0=unlocked, 1=locked, 2=jammed, 3=unknown, 4=motorJammed,
-5=passage, 6=deadlocked. doorState 0=unknown, 1=open, 2=closed, 3=faulty.
+Enums (lock-state names as schlage-uweave's `PROTOCOL.md` gives them): lock
+state 0=UNLOCKED, 1=LOCKED, 2=JAMMED, 3=UNKNOWN, 4=MOTOR_JAMMED,
+5=PASSAGE_MODE, 6=DEADLOCKED. doorState 0=unknown, 1=open, 2=closed, 3=faulty.
 opMode 0=Schlage BLE only, 1=simultaneous BLE+Matter (supported hardware only).
 
 ## What needs the cloud — and what doesn't

@@ -22,8 +22,10 @@ device:
     Light Neo, Key Light Mini, Ring Light, Light Strip and Light Strip Pro when
     they publish the classic HTTP surface. The Key Light Air MK.2 (board 214)
     is deliberately excluded: it uses mutual-TLS WebSocket JSON-RPC on the same
-    port, not this API. A client distinguishes them by the absence of the mDNS
-    `tls` TXT key here, never by guessing from the product name.
+    port, not this API; see elgato-key-light-air-mk2.yaml for its separate
+    provisioning/control specification. A client distinguishes them by the
+    absence of the mDNS `tls` TXT key here, never by guessing from the product
+    name.
 
     No cloud or pairing is needed for control. The HTTP surface is
     unauthenticated and effectively single-threaded: use one keep-alive
@@ -59,7 +61,7 @@ device:
         description: "Manufacturer TXT value published by the classic lights and the Air MK.2; required first so another _elg._tcp product is not claimed."
       - key: "tls"
         match: "absent"
-        description: "Classic firmware publishes no tls TXT key. Air MK.2 publishes tls=CERT_1_VER_EN and speaks mutual-TLS WebSocket rather than HTTP."
+        description: "Classic firmware publishes no tls TXT key. Air MK.2 publishes CERT_1_VER_EN or CERT_1_VER_DIS and uses the separate elgato-key-light-air-mk2.yaml WSS specification, never this HTTP API."
     notes: >
       TXT `dt` is a model hint, not a sufficient capability check: select
       white-only (CCT), colour-capable strip and battery support with the
@@ -247,9 +249,11 @@ device:
       client that reaches TCP 9123 has full control, with no account,
       button or token, and the vendor cloud plays no part. This is true only
       of the classic HTTP family this spec covers. The Key Light Air MK.2
-      (mDNS TXT tls present) requires a client TLS certificate on the same
-      port, and how a third-party client obtains one is unresolved
-      (remaining_unknowns) — do not assume that model is open. Basis:
+      (mDNS TXT tls present) normally requires a client TLS certificate on the
+      same port and remains excluded from this unauthenticated HTTP surface.
+      Its documented owner-PKI installation and advanced verification-setting
+      paths are in elgato-key-light-air-mk2.yaml; live custom-chain acceptance
+      is still unverified there. Basis for this classic pairing answer:
       python-elgato and the matterbridge-elgato protocol notes, both of which
       drive the classic lights with no credential.
 
@@ -643,7 +647,6 @@ remaining_unknowns:
   - "Strip detection relies on settings carrying powerOnHue (one python-elgato strip fixture and Home Assistant's use of the key) and on the productName containing 'Light Strip'. Whether every strip firmware reports powerOnHue is unconfirmed."
   - "Whether a temperature write to a Light Strip outside 153-285 mireds is rejected, clamped or accepted is not established; Home Assistant simply limits its slider to that range."
   - "Firmware-update recovery at every power-loss point, and whether every classic model uses the same inactive-slot behaviour, remain untested by this project."
-  - "Air MK.2 mutual-TLS WebSocket control and BLE onboarding are outside this spec; its client-certificate issuance path is unresolved."
 
 evidence:
   documentation_review: >
@@ -659,8 +662,11 @@ evidence:
   open_questions: >
     The remaining work is scoped in remaining_unknowns: per-model reset
     procedures, independent provisioning, scene-preserving writes, battery
-    enum coverage, strip detection, the strip's white-point limits, firmware
-    recovery and the separate Air MK.2 transport.
+    enum coverage, strip detection, the strip's white-point limits and
+    firmware recovery. Air MK.2 remains outside this spec; its recovered
+    owner-PKI path and separate live-verification questions are documented in
+    elgato-key-light-air-mk2.yaml rather than treated as an unresolved
+    third-party certificate-issuance problem here.
 
 helpful_urls:
   - title: "Elgato local HTTP + mDNS protocol"

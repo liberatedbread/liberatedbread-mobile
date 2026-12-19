@@ -22,7 +22,16 @@ no cloud.
 |-----------|--------------|-----------|---------------|
 | Security+ 1.0 | purple / orange / red | 1200 baud, 8E1 | Yes (experimental, limited status) |
 | Security+ 2.0 | yellow | 9600 baud, 8N1, 19-byte packets | **Yes** (mature, full status) |
-| Security+ 3.0 | white (Nov 2025+) | — (encrypted BLE, no data on wires) | **No** — uncracked |
+| Security+ 3.0 | white (Nov 2025+) | — (encrypted BLE, no UART data for this spec) | No recovered software client, BLE enrollment/session protocol, or ratgdo/gdolib path |
+
+The Security+ 3.0 negative is scoped to the reviewed apps and public
+implementations; it is not a claim that local control is impossible for
+everyone. Third-party documentation reports a **separately paired remote used
+as a contact bridge** as an unverified hardware fallback. That is not a
+recovered protocol or a new control recipe: it offers only door-button
+actuation, with **no opener status, light control, lock control, or session/key
+export**. This guide provides no pairing, wiring, replay, or actuation
+instructions for it.
 
 Security+ 2.0 carries a 40-bit fixed + 28-bit rolling code, obfuscated
 (bit-reverse → base-3 → 2-bit remap + permutation) — the "obfuscated serial
@@ -56,8 +65,9 @@ on port 80:
   explains an earlier "404 on /" observation.
 - All other `/j*` paths 404. The LAN surface is **read-only identification +
   setup** — there is no local door control; control stays MyQ cloud + the
-  hub's BLE link to the opener. The wired ratgdo/Konnected bridge remains the
-  only local control path.
+  hub's BLE link to the opener. For Security+ 1.0/2.0, the wired
+  ratgdo/Konnected bridge remains the documented local control path; no
+  Security+ 3.0 software-client path was recovered.
 
 Captured responses (`myq_jabout.json`, `myq_index.html`, with checksums) are
 archived in the maintainers' private research workspace, not committed here.

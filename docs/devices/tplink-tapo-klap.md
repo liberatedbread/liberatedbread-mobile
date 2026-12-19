@@ -49,9 +49,12 @@ later calls.
 2. Verify the device proof, then send the client proof in handshake 2.
 3. Derive the AES key, signature key and IV prefix from the two seeds and the
    authentication hash. The labels are `lsk`, `ldk`, and `iv`.
-4. Increment the sequence, put its unsigned big-endian uint32 representation in
-   the URL, IV suffix and signature. AES-128-CBC with PKCS#7 protects the JSON.
-   The wire body is `SHA256(sig || seq || ciphertext) || ciphertext`.
+4. **For the reviewed-app command variant only**, increment the sequence and put
+   its unsigned big-endian uint32 representation in the URL, IV suffix and
+   signature. AES-128-CBC with PKCS#7 protects the JSON. The wire body is
+   `SHA256(sig || seq || ciphertext) || ciphertext`. The spec's executable
+   algorithm and command `seq` parameters are scoped to this variant; they do
+   not implement python-kasa's signed sequence variant.
 
 The credential and proof difference is important:
 
@@ -67,6 +70,21 @@ On **HTTP 403**, invalidate the session and perform both handshakes again with a
 new local seed. Retry an idempotent read once. For a relay write, first
 reconcile `device_on`; a timeout is not proof that the write did not happen.
 Serialize requests because out-of-order sequence tolerance is unknown.
+
+**Choosing v1 or v2.** At revision `347ce1ba`, python-kasa uses v2 for every
+`SMART.*` KLAP device and for an `IOT.KLAP` device whose discovery login version
+(`lv`) is 2 or more. `new_klap` appears in discovery replies but is not what
+python-kasa selects on.
+
+**Initial sequence.** The two sources disagree on which bytes of the `iv`
+digest seed the sequence. The reviewed app reads bytes 12–15 big-endian and
+masks to 31 bits; python-kasa at `347ce1ba` reads bytes 28–31 as a signed int32
+and uses signed encoding in the IV, signature and URL. Neither has been verified
+on hardware here. The spec's vectors follow the app and also record
+python-kasa's value for the same seeds; the v2 vector's raw value has its high
+bit set, so it exercises the mask. The signed derivation is documentary until a
+separate signed request variant is declared; the existing unsigned command
+contract must not be reused for it.
 
 ## Older securePassthrough
 

@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **iRobot Roomba: password framing, the `delta` topic, and the account
+  route.** The password reply's payload opens with the probe's magic echoed
+  back (`ef cc 3b 29`) and a status byte, so the password starts at byte 7.
+  dorita980's offsets 13 and 9 are that same byte, counted after a UTF-8
+  round trip. The old "skip the non-printable run" rule stopped at the
+  printable `;)` in the echo and returned it glued to the password. The rule
+  now honours the length byte, checks the `0xf0` type byte, and reads the
+  unsupported answer from the status byte. `delta` is where a client
+  publishes settings, not a state feed (dorita980 `setPreferences`), so the
+  readings bind the `#` subscription both reference clients use. The account
+  route names where the endpoint directory actually keeps the iRobot API base
+  (`deployments[current_deployment].httpBase`) and that the Gigya sign-in
+  host is `accounts.` + `datacenter_domain`, both checked against the live
+  directory. Mission phase lists `chargingerror`.
 - **Consumer-reported spec gaps (liberatedbread-mobile SPECS_TO_FIX, December
   2026).** WLED's entities map state from the root of the reply they poll
   (`is_on: "on"`, `brightness: "bri"`, `value: "live"` / `"uptime"`) instead of
@@ -156,6 +170,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rendered feature-loss/AI/Cam Plus/interruption warnings, official archive and
   inner-binary SHA-256 values, and opaque app-generated full URLs rather than
   invented ports or paths. Both remain reported/untested and identify-only.
+- **Personal-device crypto sessions: Oura and Nura.** Oura Ring Gen3 and Ring 4
+  gain owner-key AES-128-ECB authentication, metadata and strict raw history sync
+  with decisecond cursors, capability-selected millisecond bundles,
+  summary-required atomic batches, destructive-reset/key-install recovery and an
+  advanced DFU-entry-only operation with synthetic result parsing. Firmware image
+  transfer, bootloader layout and interrupted-update recovery remain unknown.
+  Original Nuraphone firmware 606 gains Classic SPP GAIA framing, direct-J0
+  AES-GCM with directional counters, challenge validation, timeout invalidation
+  and only its CONFIRMED battery/ANC/immersion/profile/name/personalisation/
+  sleep/button/hearing-signature operations plus raw cable/EU reads. Official
+  Android offline token/date gates, pre-authentication timestamp and plaintext
+  fallback boundaries are documented without enabling profile deletion. Both are
+  identify-only and untested here, with advanced attended device writes, explicit
+  provisioning boundaries and independent standard-library crypto, framing,
+  malformed-input and session-lifecycle vectors. No universal live Oura
+  HR/SpO2/RData/scores or Nura tone/fit/destructive/other-model commands are
+  claimed. The older Nura note's offline-profile and key-storage claims and the
+  missing-device Oura live-HR claim are corrected.
 - **November 15 audit follow-up: Anova Mini and Nano protocols.** Separate,
   model-scoped specs and owner guides cover the Mini's JSON/Base64 GATT commands
   and the Nano's distinct COBS/proto2 TX/RX transport, with independent

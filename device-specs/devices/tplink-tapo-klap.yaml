@@ -10,9 +10,11 @@ device:
     status: "untested"
     notes: >
       No plug, account credential, discovery broadcast or HTTP session was run by
-      this project. Protocol facts are reported from Tapo 3.20.512 static
-      analysis and python-kasa b7b41f2. All vectors use invented credentials,
-      seeds and keys; they prove implementability, not hardware compatibility.
+      this project. Baseline protocol facts are reported from Tapo 3.20.512
+      static analysis and python-kasa b7b41f2; the KLAP version-selection and
+      signed initial-sequence corrections were checked against python-kasa
+      347ce1ba. All vectors use invented credentials, seeds and keys; they prove
+      implementability, not hardware compatibility.
   protocol: "wifi"
   category: "switch"
   type: "encrypted-lan-smart-plug"
@@ -240,13 +242,14 @@ protocol_details:
         auth_hash: 'SHA256(SHA1(username) || SHA1(password)); inner digests are raw 20 bytes.'
         device_proof: 'SHA256(local_seed || remote_seed || auth_hash).'
         client_proof: 'SHA256(remote_seed || local_seed || auth_hash).'
-      selection: "mgt_encrypt_schm.new_klap >= 1 selects v2; both versions use SHA256 seed proofs and the same session KDF."
+      selection: "Select by login version, as python-kasa 347ce1ba does (kasa/device_factory.py): every SMART.* KLAP device uses v2, and an IOT.KLAP device uses v2 when the discovery login version is >= 2 (mgt_encrypt_schm.lv, or the highest value in encrypt_type when lv is absent). mgt_encrypt_schm.new_klap is an observed discovery field, not the key python-kasa selects on. Both versions use SHA256 seed proofs and the same session KDF."
     handshake:
       - "POST /app/handshake1 with a fresh 16-byte local seed. Require exactly 48 response bytes: 16-byte remote seed || 32-byte device proof; compare in constant time."
       - "POST /app/handshake2 with the 32-byte client proof and the handshake1 cookie. Require HTTP 200."
       - "key = SHA256('lsk' || local || remote || auth_hash)[0:16]. sig = SHA256('ldk' || local || remote || auth_hash)[0:28]."
-      - "full_iv = SHA256('iv' || local || remote || auth_hash). iv_prefix = full_iv[0:12]. Initial sequence is full_iv[12:16] big-endian, masked to 31 bits in the reviewed app."
+      - "full_iv = SHA256('iv' || local || remote || auth_hash). iv_prefix = full_iv[0:12]. Initial sequence differs between the two sources (see sequence_signedness): the reviewed app takes full_iv[12:16] big-endian masked to 31 bits; python-kasa 347ce1ba takes full_iv[28:32] (the last four bytes) as a signed big-endian int32."
     request_algorithm:
+      - "SCOPE: reviewed-app variant only. These executable steps and every command seq parameter use the reviewed app's unsigned encoding. The python-kasa signed variant is documentary here and has no executable request contract."
       - "Increment sequence once. Use seq_bytes = unsigned big-endian uint32(sequence), and keep URL, IV and signature values identical."
       - "iv = iv_prefix || seq_bytes. AES-128-CBC encrypt PKCS7(JSON UTF-8) with key/iv."
       - "body = SHA256(sig || seq_bytes || ciphertext) || ciphertext. POST raw body to /app/request?seq=<decimal sequence>."
@@ -254,7 +257,7 @@ protocol_details:
     recovery:
       http_403: "Invalidate cookie/seeds/session, perform both handshakes with a new local seed, then retry the application request once. Never blindly retry a moving relay write without first reconciling device_on."
       concurrency: "Serialize requests. Device tolerance for out-of-order sequence values is unknown."
-      sequence_signedness: "The app masks initial sequence to 31 bits; some public code uses signed int32. This spec's non-negative vector avoids ambiguity; a high-bit live session remains an open question."
+      sequence_signedness: "Two derivations exist, and they differ in which bytes are read, not only in signedness. Reviewed app: full_iv[12:16] big-endian, masked to 31 bits (non-negative). python-kasa 347ce1ba (kasa/transports/klaptransport.py, the iv derivation): full_iv[28:32] as a signed int32, then sent as a signed big-endian int32 in the IV and signature and as a signed decimal in the URL. Neither has been verified against hardware by this project; python-kasa's is the one in wide field use. The test vectors follow the app variant, and their initial_sequence values are not ambiguity-free: the v2 raw value full_iv[12:16] is 3661523688, high bit set, so the 31-bit mask changes it to 1514040040. python_kasa_initial_sequence records what python-kasa would derive from the same seeds. The signed derivation is not executable through request_algorithm or the current command parameters."
     test_vectors:
       username: "owner@example.invalid"
       password: "example-password-not-for-hardware"
@@ -269,6 +272,7 @@ protocol_details:
         sig_hex: "1c82d289ab3b5b0a0f52c02ccc45187764c22507aa7967f7d3eb9325"
         iv_prefix_hex: "5c2886784b1d52d2180b13ad"
         initial_sequence: 1625198108
+        python_kasa_initial_sequence: -815825519
         request_sequence: 1625198109
         request_iv_hex: "5c2886784b1d52d2180b13ad60de8e1d"
         request_body_hex: "9900b9dffcc5e305120d9463c57e2924df463d323b76f442974a4a44d1f41749eb331445fc8ccf6764c5f668274c50945ab15a183b21fb2d4aacdb6d7fe588dd"
@@ -280,6 +284,7 @@ protocol_details:
         sig_hex: "4cfc8d72e67d376fda52bd617c9a8f80386812c3324364a6a1246158"
         iv_prefix_hex: "51dedb759510baef360bddbe"
         initial_sequence: 1514040040
+        python_kasa_initial_sequence: -1287595942
         request_sequence: 1514040041
         request_iv_hex: "51dedb759510baef360bddbe5a3e6ae9"
         request_body_hex: "f657e5c15eedba9e4e71d96341f1934c5c0cd6c015083400ea876d6a686c49b1affef8d9123a1ab486ab151cec3b762e8a85ae628c223dc4186da6cc0da969d0"
@@ -394,7 +399,7 @@ commands:
     body: '{"method":"component_nego","params":{}}'
     body_transform: "KLAP request_algorithm, or securePassthrough when discovery selects AES; never send this plaintext body directly."
     parameters:
-      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Sequence supplied by the custom KLAP session handler." }
+      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Unsigned sequence for the reviewed-app KLAP variant only, supplied by its custom session handler; this is not python-kasa signed-sequence support." }
     verification: "reported"
   get_device_info:
     description: "Read identity and device_on after component negotiation; custom encrypted HTTP transform required."
@@ -404,7 +409,7 @@ commands:
     body: '{"method":"get_device_info"}'
     body_transform: "KLAP request_algorithm, or securePassthrough when discovery selects AES; never send this plaintext body directly."
     parameters:
-      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Sequence supplied by the custom KLAP session handler." }
+      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Unsigned sequence for the reviewed-app KLAP variant only, supplied by its custom session handler; this is not python-kasa signed-sequence support." }
     returns:
       - {name: "result.device_on", type: "boolean", description: "Actual relay state."}
       - {name: "result.model", type: "string"}
@@ -418,7 +423,7 @@ commands:
     body: '{"method":"set_device_info","params":{"device_on":true}}'
     body_transform: "KLAP request_algorithm, or securePassthrough when discovery selects AES; never send this plaintext body directly."
     parameters:
-      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Sequence supplied by the custom KLAP session handler." }
+      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Unsigned sequence for the reviewed-app KLAP variant only, supplied by its custom session handler; this is not python-kasa signed-sequence support." }
     advanced: true
     advanced_reason: "Energizes a mains load. Require an attended user action, confirm the intended device, and read back device_on; a relay can start a heater, tool or appliance."
     verification: "reported"
@@ -430,7 +435,7 @@ commands:
     body: '{"method":"set_device_info","params":{"device_on":false}}'
     body_transform: "KLAP request_algorithm, or securePassthrough when discovery selects AES; never send this plaintext body directly."
     parameters:
-      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Sequence supplied by the custom KLAP session handler." }
+      seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Unsigned sequence for the reviewed-app KLAP variant only, supplied by its custom session handler; this is not python-kasa signed-sequence support." }
     advanced: true
     advanced_reason: "Removes power from the attached equipment without its own shutdown procedure. Require attended operation and read back device_on."
     verification: "reported"
@@ -479,7 +484,9 @@ evidence:
   documentation_review: >
     TP-Link P110(US) v1.0/1.6 user guide supplied the 5/10-second reset split,
     setup LED and mains-safety guidance. python-kasa b7b41f2 independently
-    confirms discovery and KLAP/passthrough behavior.
+    confirms baseline discovery and KLAP/passthrough behavior. The newer KLAP
+    version-selection and signed initial-sequence claims are pinned separately
+    to python-kasa 347ce1ba.
   open_questions: >
     No live proof was collected. High-bit sequence handling, TPAP extra_crypt/AAD,
     energy fields/scaling, response sequence correlation and cloud-free binding
@@ -491,7 +498,11 @@ evidence:
     - type: "public_implementation"
       artifact: "python-kasa/python-kasa b7b41f2 (2026-09-18)"
       url: "https://github.com/python-kasa/python-kasa"
-      description: "Pinned KLAP/discovery/passthrough cross-check; no TPAP implementation claimed."
+      description: "Pinned baseline KLAP/discovery/passthrough cross-check; not the source of the later selection/sequence corrections."
+    - type: "public_implementation"
+      artifact: "python-kasa/python-kasa 347ce1ba"
+      url: "https://github.com/python-kasa/python-kasa/commit/347ce1ba"
+      description: "Pinned source for SMART.*/IOT.KLAP version selection and the signed full_iv[28:32] initial-sequence derivation and request encoding."
     - type: "vendor_documentation"
       artifact: "Tapo P110(US) 1.0/1.6 user guide, 1910013614 REV1.0.0"
       description: "Setup, reset and safety procedures."
@@ -510,7 +521,7 @@ helpful_urls:
     description: "Vendor guide for P110/P110M/P115 plug features; explains energy capabilities without specifying LAN units."
 
 remaining_unknowns:
-  - "Whether a live high-bit KLAP initial sequence requires signed or unsigned encoding; this spec keeps the reviewed app's 31-bit initial mask and one identical seq everywhere."
+  - "Which initial-sequence derivation a device requires, or whether it accepts any: the reviewed app's masked full_iv[12:16] or python-kasa's signed full_iv[28:32]. This spec's vectors keep the app's 31-bit mask and one identical seq everywhere."
   - "The exact response signature sequence rule on every firmware; reject a bad signature rather than decrypting unauthenticated ciphertext."
   - "TPAP extra_crypt, passcode composition, DAC verification and CCM AAD; the appendix is deliberately non-executable."
   - "Energy reply fields, per-model units and scaling; energy remains advertised only."

@@ -1,0 +1,586 @@
+# Awair Element / 2nd Edition / Omni / Surface Mount — read-only Local API
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Awair Local API (Element / 2nd Edition / Omni / Surface Mount)"
+  manufacturer: "Awair"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Derived from Awair's public Local API and setup/reset documentation and
+      the independent python_awair and homebridge-awair-local clients and their
+      retained fixtures. No Awair hardware, account, cloud session, provisioning
+      credential or device network request was used. Tests use newly invented
+      Element, legacy Omni and nested Surface Mount/backplate JSON on loopback;
+      they are not captures and establish no hardware compatibility.
+  protocol: "wifi"
+  transport: "http"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  type: "air-quality-monitor"
+  pictogram: "air-quality"
+  integration: "identify_only"
+  aliases:
+    - "Awair Element"
+    - "Awair 2nd Edition"
+    - "Awair R2"
+    - "Awair Omni"
+    - "Awair Surface Mount"
+    - "Awair In-Wall Mount"
+    - "Awair backplate"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/ahayworth/python_awair/tree/683cb0696cadf343391a4dc695adcf3cb73b9555"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://support.getawair.com/hc/en-us/articles/360049221014-Awair-Element-Local-API-Feature"
+        title: "Awair Element Local API Feature"
+        covers: "Prior app activation, HTTP addressing, /air-data/latest, /settings/config/data and the flat Element configuration shape."
+      - url: "https://support.getawair.com/hc/en-us/articles/360049985053-Awair-2nd-Edition-Local-API-Feature"
+        title: "Awair 2nd Edition Local API Feature"
+        covers: "The same read-only paths and activation requirement for the 2nd Edition/R2."
+      - url: "https://support.getawair.com/hc/en-us/articles/1500008118961-Awair-Omni-In-Wall-Mount-Local-API-Feature"
+        title: "Awair Omni and In-Wall Mount Local API Feature"
+        covers: "Default-enabled enterprise API, Omni/Surface firmware path routing, lux/spl_a and nested backplate configuration."
+    notes: >
+      The endpoints are vendor-documented. Two public clients independently
+      corroborate token-free reads, model-response differences and the need to
+      parse JSON even when a response is labelled text/html. No private app
+      protocol is needed for this document.
+  notes: >
+    SCOPE: only plain HTTP port 80, query-free GET /air-data/latest and the two
+    documented configuration reads. The Local API serves current measurements
+    and configuration on the LAN without an API token once it is enabled. Send
+    Accept: application/json and omit Authorization, cookies, API keys and
+    credentials. Parse the body as JSON independently of the declared MIME type.
+
+    Element and 2nd Edition require prior Local API activation in the consumer
+    app and use /settings/config/data. Omni and Surface/In-Wall Mount are
+    documented as enabled by default. Omni 1.3.0 and earlier uses the old path;
+    Omni 1.3.1 and Surface Mount 1.0.1 and later use /settings/data. See
+    protocol_details.model_routing for unknown-firmware candidates and the
+    narrower evidence for pre-1.0.1 Surface Mount.
+
+    Awair 1st Edition/v1, Glow and Glow C are excluded: the vendor explicitly
+    says they do not support this Local API. Mint is not claimed either; its
+    activation and path behavior remain unestablished. No support is inferred
+    from a hostname, an open port, an OUI or a generic _http._tcp answer alone.
+
+    INTEGRATION: identify_only because this repository has no dedicated Awair
+    discovery/handler consumer. These endpoint and payload declarations are an
+    implementation contract, not live app telemetry. A consumer must add
+    owner-selected addressing, exact model/path routing, flat/nested config
+    validation and unit-aware monitoring before supported status is earned.
+    There are no controls, settings writes, BLE operations or MQTT endpoints.
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      Prefer an owner-known address or router DHCP assignment. A .local
+      hostname or generic HTTP discovery result is only a candidate until a
+      model-routed configuration GET validates a supported device_uuid. No
+      universal DNS-SD service advertisement or unique TXT matcher is asserted.
+  discovery:
+    none: >
+      No unconditional automatic discovery matcher is declared. Owner-known
+      addressing is preferred; mDNS/hostname and generic HTTP results are only
+      candidates and must be validated with the read-only configuration probe
+      in protocol_details.addressing rather than trusted as Awair identity.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      An already networked Omni/Surface needs no client setup for reads, but
+      factory-fresh network provisioning is still required. Element/2nd
+      Edition additionally need the one-time Local API toggle. All setup and
+      reset flows below are source-derived and unexecuted; cloud-free initial
+      provisioning or offline activation is not established.
+    methods:
+      - type: "cloud_account"
+        name: "Element / 2nd Edition app setup and prior Local API activation"
+        role: "variant"
+        verified: false
+        description: >
+          For Element and 2nd Edition/R2 only. Use the consumer app to provision
+          Wi-Fi and enable the Local API before depending on local reads. This
+          is a prerequisite, not a token installation or an offline-activation
+          procedure.
+        cloud:
+          provider: "Awair Home app onboarding and Local API setting"
+          local_alternative: >
+            No offline Local API activation route is established. Once already
+            activated, the documented GET reads operate on the LAN without the
+            vendor cloud; persistence across reset and network changes is unknown.
+        steps:
+          - action: "Provision the Element or 2nd Edition in the official consumer app and enable its Local API before cloud access is lost."
+            actor: "user"
+            expect: "The monitor is on the owner's LAN and the Local API has been explicitly enabled."
+          - action: "Obtain the monitor's address from an owner record or the router's DHCP/hostname list; treat any .local name only as a candidate."
+            actor: "user"
+            expect: "An address for the intended monitor without scanning unrelated HTTP servers."
+          - action: "GET /settings/config/data and require the expected awair-element_ or awair-r2_ device_uuid prefix."
+            actor: "client"
+            expect: "A flat JSON configuration object; no Authorization header, cookie, token or query is needed."
+          - action: "GET /air-data/latest with only Accept: application/json and parse the JSON body even if its Content-Type is text/html."
+            actor: "client"
+            expect: "One current sample with timestamp, score and model-dependent measurements."
+      - type: "cloud_account"
+        name: "Omni / Surface Mount app network setup; Local API default-enabled"
+        role: "variant"
+        verified: false
+        description: >
+          For Omni and Surface/In-Wall Mount/backplate installations. Vendor
+          documentation says the Local API is enabled by default; do not repeat
+          the consumer activation step. Initial app/network provisioning and
+          cloud-free first-run behavior are separate, unresolved questions.
+        cloud:
+          provider: "Awair Business app onboarding"
+          local_alternative: >
+            Local reads need no activation toggle after the monitor is already
+            networked. No alternative initial Wi-Fi provisioning flow is asserted.
+        steps:
+          - action: "Provision the Omni in the official business app, or use an already networked enterprise installation."
+            actor: "user"
+            expect: "The Omni is reachable on the intended LAN; the Local API remains default-enabled."
+          - action: "Use the owner-known address or router assignment, then select the configuration path from the Omni or Surface Mount firmware version."
+            actor: "client"
+            expect: "Omni 1.3.0 and earlier uses /settings/config/data; Omni 1.3.1 and Surface 1.0.1 and later use /settings/data."
+          - action: "If firmware is not yet known, try only the declared read-only candidates and accept the response only after validating flat or nested configuration identity."
+            actor: "client"
+            expect: "A supported awair-omni_ identity at the top level or under omni; surface-mount is backplate metadata, not the monitor identity."
+          - action: "GET /air-data/latest without credentials or query parameters and retain only model-dependent fields that are present."
+            actor: "client"
+            expect: "Current measurements, optionally including lux and spl_a; missing measurements are not zero."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        The documented consumer procedures clear local preferences/network
+        settings; Omni disconnects from Wi-Fi. Vendor-cloud history is not
+        deleted. Whether the Local API enable state survives any reset is unknown.
+      description: >
+        Reset is not needed for ordinary reads and must not be used as an
+        activation or token-recovery step. Procedures are transcribed from
+        model-specific vendor support articles and have not been run here.
+        Re-onboarding may require the vendor app and, for Element/2nd Edition,
+        renewed Local API activation.
+      procedures:
+        - name: "Element rear-button factory reset"
+          verified: false
+          basis: "Awair's 'Resetting Awair Element to Factory Default Settings' support article."
+          power_state: "on"
+          steps:
+            - action: "With the Element powered, hold the rear reset button beside the power cord for 15 seconds, keeping it held until the on-screen progress reaches 100%."
+              actor: "user"
+              expect: "The progress display completes and disappears; a blue pulsing indicator shows setup mode."
+        - name: "2nd Edition rear-button Wi-Fi/settings reset"
+          verified: false
+          basis: "Awair's 'Resetting Awair 2nd Edition' support article."
+          power_state: "on"
+          steps:
+            - action: "With the 2nd Edition powered, hold the rear reset button beside the power cord for 15 seconds until the front blue LED appears, then re-onboard in the consumer app."
+              actor: "user"
+              expect: "Locally saved preferences are cleared; the vendor account and cloud-held history are not deleted."
+        - name: "Omni rear-button factory reset"
+          verified: false
+          basis: "Awair's 'Resetting Awair Omni' support article; also applies to an Omni removed from its mount, not a separate backplate erase procedure."
+          power_state: "on"
+          steps:
+            - action: "Carefully remove the Omni from its mount and hold the rear RESET button with a pin for approximately 10 seconds until the Awair logo appears and disappears."
+              actor: "user"
+              expect: "The Omni returns to its initial state and disconnects from the current Wi-Fi network; cloud history remains."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        No in-place Wi-Fi rejoin is established by this read-only work. Vendor
+        support documents reset-and-onboard routes, but this spec does not prove
+        that reset is the only possible route. Do not reset merely to rediscover
+        an address or recover a credential; Local HTTP issues no client credential.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi credentials and vendor provisioning state; exact storage is outside this spec"
+      issued_to_client: []
+      notes: >
+        The Local API issues and requires no client token, cookie or key.
+        Provisioning transport protection is not established. Do not treat a
+        device UUID, MAC or network address as a secret, and do not publish an
+        owner's real values. No device token is recovered from an app backup.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "There is no Local HTTP client bond to revoke; app onboarding bonds are a separate, out-of-scope lifecycle."
+    notes: >
+      Once the Local API is enabled, the documented read path uses plain HTTP
+      without application authentication or pairing. LAN reachability is the
+      only gate shown by the vendor docs and independent local clients. This
+      says nothing about BLE permissions during initial app provisioning.
+  companion_apps:
+    - name: "Awair Home"
+      package: "co.bitfinder.awair"
+      role: "primary"
+      platform: "android"
+      notes: "Consumer setup and prior Local API activation for Element/2nd Edition; not needed for subsequent local GET reads."
+    - name: "Awair Business"
+      package: "co.awair.b2b"
+      role: "primary"
+      platform: "android"
+      notes: "Enterprise onboarding only in this document; no business API or credential flow is implemented."
+
+http_endpoints:
+  - method: "GET"
+    path: "/air-data/latest"
+    name: "Latest local air sample"
+    description: >
+      Query-free current sample on every covered model. Send only Accept:
+      application/json; no Authorization, cookie, API key or device token.
+      Values are updated about every 10 seconds. Missing model-dependent fields
+      are absent, not zero. Parse JSON independently of response Content-Type.
+    response_body:
+      fields:
+        - {name: "timestamp", type: "string", description: "UTC ISO-8601 sample time from the device clock."}
+        - {name: "score", type: "number", description: "Awair score from 0 to 100; unitless."}
+        - {name: "dew_point", type: "number", unit: "C", description: "Dew-point temperature in the documented default Celsius scale."}
+        - {name: "temp", type: "number", unit: "C", description: "Dry-bulb temperature in the documented default Celsius scale."}
+        - {name: "humid", type: "number", unit: "%", description: "Relative humidity."}
+        - {name: "abs_humid", type: "number", unit: "g/m³", description: "Absolute humidity."}
+        - {name: "co2", type: "number", unit: "ppm", description: "Measured carbon dioxide."}
+        - {name: "co2_est", type: "number", unit: "ppm", description: "Estimated carbon dioxide derived from the TVOC sensor."}
+        - {name: "co2_est_baseline", type: "number", description: "Unitless TVOC-derived eCO2 baseline."}
+        - {name: "voc", type: "number", unit: "ppb", description: "Total volatile organic compounds."}
+        - {name: "voc_baseline", type: "number", description: "Unitless TVOC baseline."}
+        - {name: "voc_h2_raw", type: "number", description: "Unitless hydrogen-related TVOC sensor signal."}
+        - {name: "voc_ethanol_raw", type: "number", description: "Unitless ethanol-related TVOC sensor signal."}
+        - {name: "pm25", type: "number", unit: "µg/m³", description: "Particulate matter up to 2.5 micrometres."}
+        - {name: "pm10_est", type: "number", unit: "µg/m³", description: "PM10 estimate calculated from the PM2.5 sensor."}
+        - {name: "lux", type: "number", unit: "lx", description: "Illuminance on models that provide it."}
+        - {name: "spl_a", type: "number", unit: "dBA", description: "A-weighted sound pressure level on models that provide it."}
+      example: '{"timestamp":"2026-01-02T03:04:05.006Z","score":91,"dew_point":10.25,"temp":21.5,"humid":45.5,"abs_humid":8.35,"co2":640,"co2_est":701,"co2_est_baseline":36000,"voc":120,"voc_baseline":37000,"voc_h2_raw":20,"voc_ethanol_raw":30,"pm25":3,"pm10_est":4}'
+  - method: "GET"
+    path: "/settings/config/data"
+    name: "Consumer and legacy enterprise configuration"
+    description: >
+      Established Element/2nd Edition configuration path and documented path
+      for Omni 1.3.0 and earlier. It is also a compatibility candidate for a
+      pre-1.0.1 Surface Mount or unknown enterprise firmware, not a reason to
+      probe unrelated models. Read-only flat JSON; no authentication.
+    response_body:
+      fields:
+        - {name: "device_uuid", type: "string", description: "Opaque monitor identity; accept only awair-element_, awair-r2_ or awair-omni_ prefixes for this spec."}
+        - {name: "wifi_mac", type: "string", description: "Monitor Wi-Fi MAC; treat as owner-specific network data, not a credential."}
+        - {name: "ssid", type: "string", description: "Joined network name when present."}
+        - {name: "ip", type: "string", description: "Monitor address as reported by firmware."}
+        - {name: "netmask", type: "string", description: "Reported IPv4 netmask."}
+        - {name: "gateway", type: "string", description: "Reported gateway or vendor-specific placeholder."}
+        - {name: "fw_version", type: "string", description: "Numeric dotted monitor firmware used for path selection."}
+        - {name: "timezone", type: "string", description: "Configured timezone name."}
+        - {name: "display", type: "string", description: "Configured display mode; read-only here."}
+        - {name: "led", type: "object", description: "LED mode/brightness object; read-only here."}
+        - {name: "voc_feature_set", type: "string", description: "Vendor feature-set value when present; not a credential."}
+        - {name: "power-status", type: "object", description: "Optional battery/plugged state object."}
+      example: '{"device_uuid":"awair-element_10001","wifi_mac":"02:00:00:00:10:01","ssid":"ExampleNet","ip":"192.0.2.10","netmask":"255.255.255.0","gateway":"192.0.2.1","fw_version":"1.2.8","timezone":"Etc/UTC","display":"score","led":{"mode":"auto","brightness":100},"voc_feature_set":"32"}'
+  - method: "GET"
+    path: "/settings/data"
+    name: "Current Omni and Surface Mount configuration"
+    description: >
+      Documented for Omni 1.3.1 and Surface Mount 1.0.1 and later. The response
+      may be flat or a backplate object with monitor data under omni and network
+      data under surface-mount. Read-only JSON; no authentication.
+    response_body:
+      fields:
+        - {name: "device_uuid", type: "string", description: "Flat-form awair-omni_ monitor identity when present."}
+        - {name: "fw_version", type: "string", description: "Flat-form monitor firmware when present."}
+        - {name: "omni", type: "object", description: "Nested monitor configuration; omni.device_uuid and omni.fw_version are the monitor identity/version."}
+        - {name: "surface-mount", type: "object", description: "Optional backplate Ethernet MAC/address/firmware/hardware metadata; not the sensor identity."}
+      example: '{"surface-mount":{"ip":"192.0.2.20","netmask":"255.255.255.0","gateway":"192.0.2.1","eth_mac":"02:00:00:00:20:01","eth_fw_version":"1.0.1","eth_hw_version":"awair-backplate-rev3"},"omni":{"device_uuid":"awair-omni_10002","wifi_mac":"02:00:00:00:20:02","ip":"192.0.2.21","netmask":"255.255.255.0","gateway":"192.0.2.1","fw_version":"1.3.1","timezone":"Etc/UTC","display":"infinite_scroll","led":{"mode":"sleep","brightness":70},"power-status":{"battery":80,"plugged":true}}}'
+
+payload_formats:
+  AirDataLatest:
+    description: "One flat JSON object from /air-data/latest; all measurement keys after timestamp/score are model-dependent."
+    fields:
+      - {name: "timestamp", description: "String; UTC ISO-8601 device timestamp."}
+      - {name: "score", description: "JSON number; unitless Awair score 0-100."}
+      - {name: "dew_point", unit: "C", description: "JSON number; default-Celsius dew point."}
+      - {name: "temp", unit: "C", description: "JSON number; default-Celsius dry-bulb temperature."}
+      - {name: "humid", unit: "%", description: "JSON number; relative humidity."}
+      - {name: "abs_humid", unit: "g/m³", description: "JSON number; absolute humidity."}
+      - {name: "co2", unit: "ppm", description: "JSON number; measured CO2."}
+      - {name: "co2_est", unit: "ppm", description: "JSON number; estimated CO2."}
+      - {name: "co2_est_baseline", description: "JSON number; unitless eCO2 baseline."}
+      - {name: "voc", unit: "ppb", description: "JSON number; TVOC concentration."}
+      - {name: "voc_baseline", description: "JSON number; unitless TVOC baseline."}
+      - {name: "voc_h2_raw", description: "JSON number; unitless sensor signal."}
+      - {name: "voc_ethanol_raw", description: "JSON number; unitless sensor signal."}
+      - {name: "pm25", unit: "µg/m³", description: "JSON number; PM2.5 mass concentration."}
+      - {name: "pm10_est", unit: "µg/m³", description: "JSON number; estimated PM10 mass concentration."}
+      - {name: "lux", unit: "lx", description: "JSON number; illuminance when present."}
+      - {name: "spl_a", unit: "dBA", description: "JSON number; A-weighted sound pressure when present."}
+    parse_rules:
+      - "Require a JSON object with string timestamp and numeric score; preserve all other present measurements as JSON numbers and ignore no documented field silently."
+      - "Fields vary by model. Do not manufacture absent lux, spl_a, baselines, estimates or any other measurement, and never turn absence into zero."
+      - "Use Celsius only for this query-free profile. The vendor marks temp_unit=f as coming soon and a public local client rejects it; do not infer Fahrenheit support."
+      - "Do not add current_time or other query strings in this first profile. Timestamp behavior with query parameters and after extended time-server loss is unresolved."
+      - "Decode the body as JSON whether Content-Type is application/json or text/html; a misleading MIME label is not an error."
+    example: '{"timestamp":"2026-01-02T03:04:25.026Z","score":84,"dew_point":11.75,"temp":23.0,"humid":48.0,"abs_humid":9.1,"co2":810,"voc":140,"pm25":5,"pm10_est":6,"lux":200.0,"spl_a":45.0}'
+  LocalConfiguration:
+    description: "Flat or nested JSON returned by the two model-routed configuration reads."
+    fields:
+      - {name: "device_uuid", description: "Flat-form opaque identity string with a supported model prefix."}
+      - {name: "fw_version", description: "Flat-form numeric dotted firmware string."}
+      - {name: "omni.device_uuid", description: "Nested backplate-form monitor identity; required when omni is the configuration container."}
+      - {name: "omni.fw_version", description: "Nested monitor firmware, distinct from surface-mount.eth_fw_version."}
+      - {name: "surface-mount.eth_fw_version", description: "Backplate firmware, used for the Surface Mount route, not substituted for Omni firmware."}
+      - {name: "wifi_mac / ssid / ip / netmask / gateway", description: "Owner-specific network configuration; synthetic placeholders only in examples."}
+      - {name: "display / led / power-status / voc_feature_set", description: "Optional read-only configuration and state; no setter is declared."}
+    parse_rules:
+      - "Require a JSON object. Flat form has device_uuid at the top level; backplate form has an omni object containing device_uuid. Do not look for device_uuid inside surface-mount."
+      - "Accept exactly awair-element_, awair-r2_ and awair-omni_ prefixes. Treat the suffix as opaque text rather than converting it to an integer or publishing it as a reusable identifier."
+      - "For flat Omni, route on fw_version. For nested backplate data, route Surface Mount on surface-mount.eth_fw_version and keep omni.fw_version associated with the monitor."
+      - "Reject v1/Glow/Glow C identities and unsupported or malformed shapes instead of treating any awair-looking response as compatible. Mint is unestablished."
+      - "Parse JSON independently of Content-Type, including text/html. Configuration includes owner network details; redact real SSID, MAC, IP and identity values in notes and tests."
+    example: '{"device_uuid":"awair-omni_10003","wifi_mac":"02:00:00:00:30:01","ssid":"ExampleNet","ip":"192.0.2.30","netmask":"255.255.255.0","gateway":"192.0.2.1","fw_version":"1.3.0","timezone":"Etc/UTC","display":"score","led":{"mode":"auto","brightness":70},"power-status":{"battery":90,"plugged":true}}'
+
+protocol_details:
+  local_http:
+    scheme: "http"
+    port: 80
+    methods: ["GET"]
+    query_parameters: []
+    request_headers:
+      Accept: "application/json"
+      Authorization: "omit"
+      Cookie: "omit"
+      API_key: "omit"
+    request_body: "none"
+    response_decoding: "UTF-8 JSON object regardless of application/json or text/html Content-Type"
+    authentication: "none after the model-specific Local API precondition is met"
+    verification: "reported"
+  model_routing:
+    selection: >
+      Select from owner-known model/firmware when available. Otherwise issue
+      only the declared GET candidates and validate configuration identity and
+      shape before reading /air-data/latest. Compare dotted firmware versions
+      numerically by component, not lexicographically.
+    models:
+      element:
+        device_uuid_prefix: "awair-element_"
+        local_api: "prior_activation_required"
+        configuration_paths:
+          - firmware: "documented versions"
+            path: "/settings/config/data"
+            verification: "reported"
+        unknown_firmware_candidates: ["/settings/config/data"]
+      r2:
+        aliases: ["2nd Edition"]
+        device_uuid_prefix: "awair-r2_"
+        local_api: "prior_activation_required"
+        configuration_paths:
+          - firmware: "documented versions"
+            path: "/settings/config/data"
+            verification: "reported"
+        unknown_firmware_candidates: ["/settings/config/data"]
+      omni:
+        device_uuid_prefix: "awair-omni_"
+        local_api: "default_enabled"
+        configuration_paths:
+          - firmware: "<=1.3.0"
+            path: "/settings/config/data"
+            verification: "reported"
+          - firmware: ">=1.3.1"
+            path: "/settings/data"
+            verification: "reported"
+        unknown_firmware_candidates: ["/settings/data", "/settings/config/data"]
+      surface:
+        aliases: ["Surface Mount", "In-Wall Mount", "backplate"]
+        device_uuid_prefix: "awair-omni_"
+        identity_container: "omni"
+        local_api: "default_enabled"
+        configuration_paths:
+          - firmware: ">=1.0.1 (surface-mount.eth_fw_version)"
+            path: "/settings/data"
+            verification: "reported"
+          - firmware: "<1.0.1 (surface-mount.eth_fw_version)"
+            path: "/settings/config/data"
+            verification: "hypothesis"
+            basis: >
+              The vendor explicitly documents the old tree for Omni 1.3.0 and
+              below and the new tree for Surface Mount 1.0.1 and above, but does
+              not explicitly print the earlier Surface Mount path. Validate this
+              compatibility candidate rather than claiming confirmed coverage.
+        unknown_firmware_candidates: ["/settings/data", "/settings/config/data"]
+    excluded_models:
+      - {model: "Awair 1st Edition / v1", reason: "Vendor explicitly lists no Local API support; sunset app/API support is a separate lifecycle fact."}
+      - {model: "Glow", reason: "Vendor explicitly lists no Local API support."}
+      - {model: "Glow C", reason: "Vendor explicitly lists no Local API support."}
+    unestablished_models:
+      - {model: "Mint", reason: "No activation default, configuration path or compatible response is established; do not route it by brand name."}
+  addressing:
+    preference: ["owner-known address", "router DHCP/hostname assignment", "validated HTTP candidate"]
+    universal_mdns_assumed: false
+    candidate_validation:
+      - "A .local hostname, Awair-looking name, OUI, open port 80 or generic _http._tcp result supplies only a candidate, never proof of model or compatibility."
+      - "Use the candidate's model/firmware to select only the paths in model_routing. Unknown enterprise firmware permits the two ordered read-only candidates; consumer models get only /settings/config/data."
+      - "Accept only the declared flat or nested configuration shapes and exact supported device_uuid prefixes. Check that reported firmware agrees with the selected route before polling measurements."
+      - "Do not scan the Internet, send credentials, try write endpoints, or treat HTTP 200 alone as identity. Keep the trusted LAN as the security boundary."
+  response_compatibility:
+    json_content_types_observed_in_public_fixtures: ["application/json", "text/html"]
+    config_shapes: ["flat", "nested omni plus optional surface-mount"]
+    identity_suffix: "opaque string; no integer conversion or backup-recovery claim"
+    optional_measurements: "missing means unavailable, never zero"
+    xml: "Out of scope. Always request and parse JSON; do not negotiate application/xml."
+  excluded_surfaces:
+    configuration_writes:
+      declared: false
+      reason: "Only configuration reads are documented here. Display, LED, BACnet and all other settings writes are excluded."
+    ble_token_installation:
+      declared: false
+      reason: "No BLE set_mqtt_token command, arbitrary-token installation or acceptance claim is implemented."
+    local_mqtt:
+      declared: false
+      reason: "No device-local MQTT listener, credential, topic or broker redirection is established or implemented."
+    offline_activation:
+      declared: false
+      reason: "Element/2nd Edition require prior activation; no offline enable procedure is supplied. Omni/Surface default-enable is not a fresh-onboarding claim."
+    app_backup_token_recovery:
+      declared: false
+      recoverable_device_token: false
+      reason: "The local GET profile needs no device token and does not claim one can be recovered from app backup."
+    firmware_update:
+      declared: false
+      reason: "Firmware behavior is used only to select configuration reads; no update mechanism is described."
+
+local_access:
+  status: "native"
+  summary: >
+    Once the model-specific Local API precondition is met, current air samples
+    and configuration are readable on the LAN over token-free HTTP without a
+    vendor cloud session. This is monitoring only.
+  covers:
+    - "Query-free GET /air-data/latest"
+    - "GET /settings/config/data on Element/2nd Edition and legacy-path enterprise firmware"
+    - "GET /settings/data on current Omni/Surface Mount firmware"
+    - "Flat and nested backplate configuration parsing with synthetic offline tests"
+  not_covered:
+    - "Initial network provisioning or offline activation of Element/2nd Edition"
+    - "Display, LED, BACnet or other configuration writes and all controls"
+    - "BLE token commands, arbitrary-token installation, local MQTT and firmware update"
+    - "Awair v1, Glow, Glow C, Mint and unsupported response identities"
+    - "Device-token recovery from app backup or cloud history APIs"
+
+cloud:
+  required: false
+  vendor_service: "Awair cloud/app"
+  notes: >
+    No cloud request is needed for the documented local GETs after enablement.
+    Element/2nd Edition nevertheless have a prior app activation prerequisite,
+    and initial provisioning may depend on the vendor app. Long cloud outages,
+    reset persistence and first-run offline behavior were not tested.
+
+remaining_unknowns:
+  - "Actual model/firmware DNS-SD advertisements and unique TXT matchers; no universal mDNS behavior is asserted."
+  - "The pre-1.0.1 Surface Mount configuration path is only a compatibility hypothesis; current Surface and versioned Omni paths are documented."
+  - "Local API enable persistence across reboot, Wi-Fi changes, factory reset and extended cloud unavailability for each model/firmware."
+  - "Cloud-free first-run provisioning and rejoin options; reset-and-onboard is documented but not proven to be the only route."
+  - "Mint compatibility, activation default, configuration path and response shape."
+  - "Timestamp behavior after long time-server loss and with optional current_time; this profile deliberately sends no query parameters."
+  - "Per-model measurement availability, valid ranges, sentinel values and firmware-specific response quirks beyond the documented fields and retained text/html examples."
+  - "Whether newer firmware adds, removes or reorders configuration members; unknown fields must not weaken exact model validation."
+
+evidence:
+  documentation_review: >
+    Reviewed the three live vendor Local API articles, model setup/reset guides,
+    legacy-device support notice, the key-resilience audit row and the Awair
+    token findings. The evidence supports read-only local HTTP after the stated
+    preconditions. It does not support local MQTT, offline activation, token
+    installation or backup recovery. Current vendor pages were reachable during
+    preparation; hardware behavior remains reported rather than confirmed.
+  public_client_review: >
+    python_awair at 683cb0696cadf343391a4dc695adcf3cb73b9555 independently
+    implements local configuration/latest GETs and flat/backplate response
+    adaptation. homebridge-awair-local at
+    5eb20531be9d5355af8f9b1c4ba69e4bb0241b01 independently sends Accept-only
+    requests and validates HTTP candidates. Their retained fixtures motivated
+    text/html tolerance and nested response coverage, but no real identifiers,
+    addresses, tokens or measurements were copied into this spec or its tests.
+  open_questions: >
+    No firmware or live monitor was inspected. Model-specific discovery,
+    lifecycle persistence, older Surface routing, Mint and all write/provisioning
+    surfaces remain open. Loopback tests demonstrate only that an independent
+    implementation can follow this document against synthetic responses.
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Awair Element Local API Feature, live article reviewed 2026-12-01"
+      url: "https://support.getawair.com/hc/en-us/articles/360049221014-Awair-Element-Local-API-Feature"
+      obtained_via: "Public vendor support page and retained clean documentation cache"
+      description: "Element activation, paths, default-Celsius measurements and configuration shape."
+    - type: "vendor_documentation"
+      artifact: "Awair 2nd Edition Local API Feature, live article reviewed 2026-12-01"
+      url: "https://support.getawair.com/hc/en-us/articles/360049985053-Awair-2nd-Edition-Local-API-Feature"
+      obtained_via: "Public vendor support page and retained clean documentation cache"
+      description: "R2 activation, established configuration path and latest-sample schema."
+    - type: "vendor_documentation"
+      artifact: "Awair Omni (+ In-Wall Mount) Local API Feature, live article reviewed 2026-12-01"
+      url: "https://support.getawair.com/hc/en-us/articles/1500008118961-Awair-Omni-In-Wall-Mount-Local-API-Feature"
+      obtained_via: "Public vendor support page and retained clean documentation cache"
+      description: "Default-enabled enterprise API, version-routed paths, extra measurements and nested backplate example."
+    - type: "public_implementation"
+      artifact: "ahayworth/python_awair 683cb0696cadf343391a4dc695adcf3cb73b9555"
+      url: "https://github.com/ahayworth/python_awair/tree/683cb0696cadf343391a4dc695adcf3cb73b9555"
+      obtained_via: "Retained public source repository"
+      description: "Independent token-free local client, local Element/backplate fixtures, text/html handling and response adaptation."
+    - type: "public_implementation"
+      artifact: "deanlyoung/homebridge-awair-local 5eb20531be9d5355af8f9b1c4ba69e4bb0241b01"
+      url: "https://github.com/deanlyoung/homebridge-awair-local/tree/5eb20531be9d5355af8f9b1c4ba69e4bb0241b01"
+      obtained_via: "Retained public source repository"
+      description: "Independent Accept-only local polling and candidate validation; no universal discovery behavior inferred."
+
+helpful_urls:
+  - title: "Awair Element Local API Feature"
+    url: "https://support.getawair.com/hc/en-us/articles/360049221014-Awair-Element-Local-API-Feature"
+    kind: "vendor_support"
+    description: "Element-specific activation, discovery guidance, /air-data/latest and /settings/config/data reference."
+  - title: "Awair 2nd Edition Local API Feature"
+    url: "https://support.getawair.com/hc/en-us/articles/360049985053-Awair-2nd-Edition-Local-API-Feature"
+    kind: "vendor_support"
+    description: "2nd Edition/R2-specific activation and the established configuration/latest read paths."
+  - title: "Awair Omni and In-Wall Mount Local API Feature"
+    url: "https://support.getawair.com/hc/en-us/articles/1500008118961-Awair-Omni-In-Wall-Mount-Local-API-Feature"
+    kind: "vendor_support"
+    description: "Omni/Surface default-enable and firmware-specific paths, including nested backplate configuration."
+  - title: "Setting Up Awair Element"
+    url: "https://support.getawair.com/hc/en-us/articles/360038743514-Setting-Up-Awair-Element"
+    kind: "vendor_support"
+    description: "Element-specific official app/network setup guide; the Local API activation prerequisite is separate."
+  - title: "Setting up Awair 2nd Edition"
+    url: "https://support.getawair.com/hc/en-us/articles/360006346893-Setting-up-Awair-2nd-Edition"
+    kind: "vendor_support"
+    description: "2nd Edition-specific official account, Bluetooth and Wi-Fi setup guide."
+  - title: "Awair Omni Quick Start Guide (PDF)"
+    url: "https://manual.awair.is/installation-manual/AWAIR_OMNI_QSG.pdf"
+    kind: "manual"
+    description: "Omni-specific vendor quick-start guide covering power, app setup, Wi-Fi, indicators and the reset button."
+  - title: "Awair Omni Surface Mount Kit Installation Guide"
+    url: "https://manual.awair.is/surface-mount-kit/"
+    kind: "manual"
+    description: "Surface Mount/backplate-specific vendor installation and network/power guide for an Omni mounted on the kit."
+  - title: "Awair Legacy Device Support"
+    url: "https://support.getawair.com/hc/en-us/articles/9344877988631-Legacy-Device-Support"
+    kind: "vendor_support"
+    description: "Vendor lifecycle notice for sunset v1/Glow/Glow C; these models are excluded from the Local API spec."
+  - title: "python_awair public local client"
+    url: "https://github.com/ahayworth/python_awair/tree/683cb0696cadf343391a4dc695adcf3cb73b9555"
+    description: "Pinned independent implementation of local configuration and latest-sample reads with Element/backplate tests."
+  - title: "homebridge-awair-local public client"
+    url: "https://github.com/deanlyoung/homebridge-awair-local/tree/5eb20531be9d5355af8f9b1c4ba69e4bb0241b01"
+    description: "Pinned independent Accept-only HTTP polling and validated-candidate discovery implementation."

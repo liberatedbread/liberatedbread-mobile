@@ -1,0 +1,921 @@
+# Elgato Key Light Air MK.2 (board 214) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Elgato Key Light Air MK.2"
+  manufacturer: "Elgato / Corsair"
+  manufacturer_status: "active"
+  model: "20LAM9901"
+  aliases: ["Key Light Air MK.2", "10LAM9901", "board 214"]
+  testing:
+    status: untested
+    notes: >
+      No light was provisioned, updated, reset or contacted over TLS by this
+      project. Facts come from Control Center 1.9.0 (versionCode 346), its
+      bundled board-214 firmware 1.1.8.148, an independent second-pass
+      firmware review, vendor documentation and retained public clients.
+      Static code paths are reported, not live-TLS acceptance. All framing
+      vectors use invented non-certificate blobs and no signing material.
+  protocol: "wifi"
+  transport: "websocket"
+  category: "light"
+  category_hierarchy: ["light", "led"]
+  type: "cct-light"
+  integration: "identify_only"
+  notes: >
+    SCOPE: Key Light **Air** MK.2, hardware board 214 only. Key Light MK.2
+    board 205 is a different product and remains on the classic HTTP API in
+    elgato-key-light.yaml; this spec never claims it. On an already onboarded
+    LAN, mf=Elgato, dt=214 and the presence of the mDNS tls TXT key select this
+    spec. tls=CERT_1_VER_EN is the default; CERT_1_VER_DIS follows the
+    persistent advanced client-verification change. Do not select by product
+    name alone or probe this device with classic HTTP commands.
+
+    Consumer integration is identify_only because a generic consumer cannot
+    execute the ordered BLE certificate installer plus a mutual-TLS WebSocket
+    session. supported requires a dedicated handler with strict framing,
+    sequence and state validation, explicit CA/client-chain credentials,
+    server-chain verification, serialized string-id JSON-RPC, and attended
+    advanced-operation gates. No generic entity may initiate certificate
+    installation, verification changes, reset, restart or firmware upload.
+
+    The owner-PKI path is implementable from static protocol evidence but has
+    not completed a live custom-chain handshake here. Replacing the device PKI
+    has a compatibility cost: the unmodified vendor app trusts only its own
+    root and will not trust an owner-CA server chain. No vendor private key,
+    intermediate signing asset or device credential is included.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/passtas/matterbridge-elgato"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://help.elgato.com/hc/en-us/articles/48853135365393-Key-Light-Air-MK-2-Pairing-to-WIFI"
+        title: "Key Light Air MK.2 — Pairing to Wi-Fi"
+        covers: "Vendor-documented Bluetooth onboarding, supported Wi-Fi bands and password-protected WPA/WPA2/WPA3 networks."
+      - url: "https://github.com/passtas/matterbridge-elgato/blob/main/src/elgato/unsupported.ts"
+        title: "matterbridge-elgato Air MK.2 discovery boundary"
+        covers: "Public implementation of the tls TXT discovery marker and exclusion from classic HTTP. It is not a WSS control implementation."
+      - url: "https://github.com/raine/Lolgato/issues/14"
+        title: "Public Air MK.2 mTLS session report"
+        covers: "Live board-214 mDNS record, TLS 1.2 client-certificate request, server-chain example and plain-HTTP failure."
+    notes: >
+      The recovered protocol is not an official Elgato interoperability API.
+      Public clients corroborate discovery and the stock mTLS requirement; the
+      BLE owner-PKI installer and verification-setting behavior are derived
+      from the reviewed app and firmware, not copied from a client library.
+
+  identification:
+    mdns_service_type: "_elg._tcp.local."
+    default_port: 9123
+    service_uuids: ["0d27fa90-f0d4-469d-afd3-605a6ebbdb13"]
+    mdns_txt_match:
+      - key: "mf"
+        value: "Elgato"
+        description: "Manufacturer value shared with the classic family; not sufficient alone."
+      - key: "dt"
+        value: "214"
+        description: "Board 214 is Key Light Air MK.2. Board 205 is deliberately not matched."
+      - key: "tls"
+        match: "present"
+        description: "The TLS capability marker distinguishes this WSS product from every classic HTTP device covered by elgato-key-light.yaml."
+    notes: >
+      The vendor-specific BLE service is advertised for onboarding and owner-
+      PKI installation only; it is not a light-control channel. The mDNS rule
+      is the steady-state transport test. Do not infer a BLE local name,
+      manufacturer-data company id or OUI: none was established by the
+      evidence. After onboarding, learn serialNumber with the authenticated
+      accessory-info RPC rather than treating TXT id as a durable serial.
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_elg._tcp.local."
+          port: 9123
+          txt_record_keys: ["pv", "md", "id", "dt", "mf", "tls"]
+          txt_match:
+            - key: "mf"
+              value: "Elgato"
+              description: "Required manufacturer condition."
+            - key: "dt"
+              value: "214"
+              description: "Required board-specific condition; excludes board 205."
+            - key: "tls"
+              match: "present"
+              description: "Accept CERT_1_VER_EN or CERT_1_VER_DIS without assuming verification is enabled."
+          identity_mapping:
+            stable_keys:
+              - source: "hostname"
+                key: "hostname"
+            display:
+              source: "name"
+        notes: >
+          Select the WSS transport only when all three TXT conditions hold.
+          TXT id is a dedupe hint, not a stable identity. Resolve serialNumber
+          and displayName after the mTLS session is authorized; before then,
+          the mDNS hostname is only a fallback identity and the instance name
+          is a display fallback.
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0d27fa90-f0d4-469d-afd3-605a6ebbdb13"]
+          verification: "reported"
+        notes: >
+          Onboarding discovery only. The vendor app scans for this service and
+          requests MTU 512 after connection. Confirm the expected provisioning
+          characteristics before writing. The exact certificate-install window
+          and any BLE link-layer bonding requirement are not established.
+    identity:
+      stable_keys: ["serial_number", "hostname"]
+      display: "displayName"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Two independent routes are documented. The vendor route joins Wi-Fi and
+      installs the vendor PKI with no Elgato-cloud certificate issuance in the
+      reviewed Android flow. The independent route supplies Wi-Fi credentials
+      and then, only after explicit attended confirmation, installs a coherent
+      owner CA/server/key set. Neither route was replayed here. In particular,
+      ACK status proves framed storage, not acceptance of the resulting chain
+      by a live mbedTLS listener.
+    methods:
+      - type: "ble_provisioning"
+        name: "Control Center onboarding with vendor PKI"
+        role: "primary"
+        verified: false
+        description: >
+          Recommended when continued use of the unmodified vendor app matters.
+          Control Center discovers the light over BLE, takes a password-
+          protected WPA/WPA2/WPA3 network, installs its generated server
+          artifacts and retains a separate client chain/key on the client.
+        ble:
+          protocol: "Elgato board-214 BLE onboarding"
+          service_uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+          write_characteristic: "0d27fb95-f0d4-469d-afd3-605a6ebbdb13"
+          read_characteristic: "0d27fb93-f0d4-469d-afd3-605a6ebbdb13"
+        steps:
+          - action: "Power the light, enable Bluetooth and choose this exact Air MK.2 in Control Center's add-device flow."
+            actor: "user"
+            expect: "The light scans for compatible password-protected Wi-Fi networks."
+          - action: "Choose the 2.4 or 5 GHz WPA/WPA2/WPA3 network and enter its passphrase."
+            actor: "user"
+            expect: "Control Center completes BLE Wi-Fi onboarding and its certificate-install exchange."
+            timeout_seconds: 120
+          - action: "Wait for the light to advertise _elg._tcp.local. on TCP 9123 with mf=Elgato, dt=214 and tls present."
+            actor: "device"
+            expect: "The light is ready for mTLS WSS control with the client chain retained by Control Center."
+            timeout_seconds: 60
+      - type: "ble_provisioning"
+        name: "Independent BLE onboarding with owner PKI"
+        role: "alternative"
+        verified: false
+        description: >
+          A dedicated local client can reproduce Wi-Fi provisioning and then
+          replace all three TLS artifacts coherently. The second stage is
+          advanced and attended: owner-CA replacement makes the unmodified
+          vendor app reject the new server chain. Preserve the owner-generated
+          recovery artifacts; vendor restoration and factory-reset behavior
+          are not established. Do not attempt this route on board 205.
+        stages:
+          - type: "ble_provisioning"
+            name: "Join Wi-Fi with recovered BLE frames"
+            verified: false
+            description: >
+              Use only the field layouts in protocol_details.wifi_onboarding.
+              Copy security_type from the selected scan entry rather than
+              guessing it from the network name. The Wi-Fi scan entry's own
+              trailing-CRC coverage is not asserted and is not needed to copy
+              that field. No unrecovered onboarding fields are invented.
+            ble:
+              protocol: "Elgato board-214 Wi-Fi credential frames"
+              service_uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+              write_characteristic: "0d27fb95-f0d4-469d-afd3-605a6ebbdb13"
+              read_characteristic: "0d27fb93-f0d4-469d-afd3-605a6ebbdb13"
+            steps:
+              - action: "Connect to the advertised provisioning service, request MTU 512, read STATE and subscribe to STATE, the Wi-Fi scan results and the IP address characteristic."
+                actor: "client"
+                expect: "The initial state is recorded without assuming that it authorizes later certificate installation."
+              - action: "Write 0x04 to STATE, then reassemble scan notifications in sequence and parse entries with the declared little-endian layout."
+                actor: "client"
+                request:
+                  protocol: "ble_gatt"
+                  service: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+                  action: "Write 0x04 to STATE (0d27fb93-f0d4-469d-afd3-605a6ebbdb13) and receive the Wi-Fi scan results (0d27fb94-f0d4-469d-afd3-605a6ebbdb13)."
+                expect: "A complete scan list; each entry supplies SSID and the security_type to copy verbatim."
+                timeout_seconds: 30
+              - action: "Have the owner select a password-protected network and enter its passphrase."
+                actor: "user"
+                expect: "SSID and passphrase are available as UTF-8 bytes; their byte lengths, not character counts, go in the frame."
+              - action: "Write one credential frame with length, selected security_type, SSID/password and CRC-16/KERMIT exactly as declared."
+                actor: "client"
+                request:
+                  protocol: "ble_gatt"
+                  service: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+                  action: "Write the credential frame to 0d27fb95-f0d4-469d-afd3-605a6ebbdb13."
+                expect: "STATE first reports credential receipt (6), then Wi-Fi connection (7); 101 or 102 is failure, not a reason to retry blindly."
+                timeout_seconds: 60
+              - action: "Read the current IP address characteristic value or receive its notification and take the first four bytes as the IPv4 address in network order."
+                actor: "client"
+                expect: "The light is on the LAN; verify its independent mDNS identity before any WSS connection."
+          - type: "ble_provisioning"
+            name: "Install a coherent owner CA, server chain and key"
+            verified: false
+            description: >
+              Advanced attended replacement of trust anchors and the server
+              private key. Use protocol_details.certificate_install for every
+              byte and state transition. A successful final ACK is not proof
+              of live TLS acceptance or of a particular certificate profile.
+            ble:
+              protocol: "Elgato board-214 certificate installer"
+              service_uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+              write_characteristic: "0d27fb9c-f0d4-469d-afd3-605a6ebbdb13"
+              read_characteristic: "0d27fb9c-f0d4-469d-afd3-605a6ebbdb13"
+            steps:
+              - action: "Confirm attendance, board 214 identity and the compatibility cost; retain the new CA, server and client recovery artifacts in secure owner storage."
+                actor: "user"
+                expect: "The owner explicitly accepts that the unmodified vendor app will no longer trust the light's replacement server chain."
+              - action: "Generate an owner root CA, a matching server leaf/chain and server private key, and a separate client chain/key for later mTLS; do not reuse or extract vendor signing material."
+                actor: "client"
+                expect: "CACR, SRVC and TLSK are coherent mbedTLS-parseable PEM inputs; exact accepted EKU, key-usage, curve and chain constraints remain unverified."
+              - action: "Write the advanced begin_certificate_install command and read the command characteristic."
+                actor: "client"
+                request:
+                  protocol: "ble_gatt"
+                  service: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+                  action: "Write CMD_INIT to 0d27fb9c-f0d4-469d-afd3-605a6ebbdb13."
+                expect: "Exactly ACK_READY. NAK, timeout or any other reply aborts; do not bypass the install window or send a blob first."
+                timeout_seconds: 30
+              - action: "Send CACR, then SRVC, then TLSK to the bulk characteristic, rebuilding the 12-byte header and CRCs independently for each blob."
+                actor: "client"
+                request:
+                  protocol: "ble_gatt"
+                  service: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+                  action: "Write ordered certificate segments to 0d27fb9b-f0d4-469d-afd3-605a6ebbdb13."
+                expect: "Each header+file is sent in 242-byte payload chunks with contiguous zero-based sequence numbers, length=n+2 and 0x80 only on the final chunk. Wait for each write callback; no 100 ms sleep is inserted."
+                timeout_seconds: 120
+              - action: "Write the advanced check_certificate_install command and poll-read the final status."
+                actor: "client"
+                request:
+                  protocol: "ble_gatt"
+                  service: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+                  action: "Write CMD_INST_STATE to 0d27fb9c-f0d4-469d-afd3-605a6ebbdb13."
+                expect: "Exactly ACK_SRVC_1_CACR_1_TLSK_1 within 30 seconds. Any NAK or zero bit is failure; do not resume, reorder or claim TLS success."
+                timeout_seconds: 30
+              - action: "Configure the controller to trust the owner root and present its separate client chain, then test a fresh WSS handshake with server-chain verification enabled."
+                actor: "client"
+                expect: "A live handshake and authenticated get.elgato.accessory-info response are required before calling the owner-PKI path accepted. If the old listener retains old settings, an attended power cycle may be needed; that timing is unverified."
+                timeout_seconds: 60
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: >
+        A remote factory-reset RPC exists, but which Wi-Fi settings, owner/vendor
+        PKI artifacts and client_verify_enable defaults it restores is unknown.
+      description: >
+        This is an advanced attended lifecycle operation, never a routine
+        recovery guess. The reviewed app and board-214 firmware expose the
+        method, but this project did not execute it. Do not claim that reset
+        restores Elgato certificates or re-enables client verification until
+        hardware establishes that behavior.
+      procedures:
+        - name: "Authenticated WSS factory reset (advanced, attended)"
+          verified: false
+          basis: "Control Center 1.9.0 and bundled board-214 firmware 1.1.8.148 expose post.elgato.factory-reset; not replayed by this project."
+          power_state: "on"
+          description: "Use only the advanced factory_reset command after explicit owner confirmation; its exact restoration semantics are unverified."
+          steps:
+            - action: "Confirm the exact board-214 light, attend it, and prepare to onboard again without assuming the previous PKI will return."
+              actor: "user"
+              expect: "The owner accepts loss of the current local configuration and an unknown certificate-restoration outcome."
+            - action: "Send the advanced factory_reset JSON-RPC command once over the authenticated WSS session."
+              actor: "client"
+              expect: "An accepted response or a closing socket is not evidence that vendor PKI defaults were restored; rediscover and verify before further writes."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        No joined-LAN credential rewrite is established. Re-run the documented
+        BLE onboarding route when the light offers it; this spec does not claim
+        that a factory reset is mandatory, nor that the provisioning window can
+        always be reopened after onboarding. The exact state/window governing
+        that reopen remains unknown, so do not assume CMD_INIT is accepted.
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Wi-Fi credentials"
+        - "CA certificate, server certificate chain and server private key"
+        - "Persistent TLS client-verification setting"
+      issued_to_client:
+        - "Client certificate chain and private key generated and retained by the owner client or vendor app; never issued by an Elgato cloud in the reviewed flow"
+        - "Chosen CA trust anchor for validating the light's server chain"
+      notes: >
+        The Wi-Fi credential frame has no application-layer encryption, so it
+        is recorded as plaintext; whether BLE bonding protects it on a
+        particular host/device pair was not audited. The server private key
+        crosses BLE during certificate installation. The separate client
+        private key stays in client secret storage and is not sent to the
+        light. Protect every generated key and never log PEM bodies.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Use the client chain matching the CA currently installed on the light
+        and keep server-chain verification enabled. If another client changed
+        the PKI or verification setting, re-establish the intended owner
+        configuration rather than disabling server validation or replaying
+        lifecycle commands.
+    enter_pairing_mode:
+      required: "unknown"
+      notes: >
+        No physical WSS authorization prompt or PIN exists in the reviewed
+        flow. The BLE certificate installer is a protocol state machine, not
+        evidence of an authenticated session; its permitted state/window and
+        link-layer bonding behavior remain unverified.
+    unpair:
+      supported: "unknown"
+      notes: >
+        No per-client revocation list is documented. Replacing the installed
+        CA/client trust coherently or factory resetting may revoke clients,
+        but exact behavior is unestablished; do not present either as a proven
+        selective unpair operation.
+    notes: >
+      This block describes LAN authorization, not BLE bonding. By default WSS
+      requests a client certificate chaining to the installed CA. An owner can
+      replace that CA and all server artifacts coherently, or an already
+      authorized client can request the advanced persistent verification
+      change documented below. TLS server-chain verification is still
+      mandatory for this spec in either mode.
+
+services:
+  - uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Elgato Air MK.2 BLE provisioning and certificate installation"
+    notes: >
+      BLE is for onboarding only, not steady-state light control. Request MTU
+      512. Use writes with response and wait for each GATT write callback
+      before sending the next certificate chunk; the reviewed app does not
+      impose a 100 ms per-chunk delay. The exact advertising window and any
+      link-layer bond requirement are unverified.
+    characteristics:
+      - uuid: "0d27fb93-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Provisioning state"
+        properties: ["read", "write", "notify"]
+        notes: "Write 0x04 to start Wi-Fi scanning. Relevant values and errors are enumerated in protocol_details.wifi_onboarding.state_values."
+      - uuid: "0d27fb94-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Wi-Fi scan results"
+        properties: ["notify"]
+        role: "stream"
+        notes: "Segmented scan entries; reassemble with the length/sequence/final rules in protocol_details.wifi_onboarding before parsing."
+      - uuid: "0d27fb95-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Wi-Fi credential"
+        properties: ["write"]
+        role: "command"
+        notes: "One credential frame as declared in protocol_details.wifi_onboarding.credential_frame; no default SSID, security code or password is supplied."
+      - uuid: "0d27fb9d-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Wi-Fi connect option"
+        properties: ["write"]
+        notes: "Optional one-byte policy: 0 default, 1 best RSSI, 2 prefer 5 GHz, 3 prefer 2.4 GHz. Omit when no policy override is needed."
+      - uuid: "0d27fb9e-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Wi-Fi IPv4 address"
+        properties: ["read", "notify"]
+        notes: "First four bytes are the IPv4 address in network order. No IPv6 layout is asserted."
+      - uuid: "0d27fb9b-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Certificate blob segments"
+        properties: ["write"]
+        role: "bulk"
+        notes: >
+          Advanced attended bulk writes only after ACK_READY. Each write is
+          length, sequence/final flags and at most 242 payload bytes. Never
+          expose this as a generic write control or send an unframed PEM.
+      - uuid: "0d27fb9c-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Certificate install command/status"
+        properties: ["read", "write"]
+        role: "command"
+        commands:
+          begin_certificate_install:
+            description: "Write ASCII CMD_INIT and require a read-back of exactly ACK_READY before any CACR/SRVC/TLSK segment."
+            value: [67, 77, 68, 95, 73, 78, 73, 84]
+            advanced: true
+            advanced_reason: "Opens replacement of the light's CA, server chain and server private key. Require an attending owner and board-214 confirmation; an owner CA breaks the unmodified vendor app's trust, and vendor restoration/reset behavior is unverified."
+            verification: "reported"
+          check_certificate_install:
+            description: "Write ASCII CMD_INST_STATE only after all three ordered blobs; require exactly ACK_SRVC_1_CACR_1_TLSK_1. This ACK proves storage status, not live TLS acceptance."
+            value: [67, 77, 68, 95, 73, 78, 83, 84, 95, 83, 84, 65, 84, 69]
+            advanced: true
+            advanced_reason: "Finalizes an owner-selected PKI replacement. Require an attending owner, keep the recovery chain and verify a fresh TLS handshake before treating the light as usable; a zero bit or NAK must stop the flow."
+            verification: "reported"
+
+websocket:
+  connect:
+    port: 9123
+    scheme: "wss"
+    path: "/"
+    tls:
+      verification: "standard"
+  channels:
+    - name: "jsonrpc"
+      default: true
+      encoding: "json"
+      frame:
+        id: "{request_id}"
+        jsonrpc: "2.0"
+        method: "{action}"
+        params: "{arguments}"
+      description: >
+        JSON-RPC 2.0 text frames. id must be a STRING, not a JSON number.
+        Commands carry literal bodies because light params contain a nested
+        lights array. Keep one request in flight and correlate by the string
+        id while tolerating unsolicited notification.elgato.* messages.
+  notes: >
+    Stock firmware uses TLS 1.2 and normally requests a client certificate.
+    `standard` means validating the presented server chain against a CA the
+    owner deliberately configured (the vendor root or replacement owner root),
+    with an appropriate hostname/IP policy for that chain; it does not mean
+    expecting a public-WebPKI certificate. Never turn off server verification
+    as a workaround. The vendor app disables hostname verification, but a new
+    client should not copy that weakening blindly.
+
+    Default client authentication uses a client chain/key accepted by the
+    installed CA. After the advanced persistent client_verify_enable=0 path,
+    a client may connect without a client certificate only after confirming
+    the listener actually reinitialized and mDNS reports CERT_1_VER_DIS;
+    static code does not prove immediate reload. Server-chain verification
+    remains required. No WebSocket subprotocol or extra application header is
+    documented.
+
+protocol_details:
+  wifi_onboarding:
+    verification: "reported"
+    state_values:
+      0: "not_initialized"
+      1: "initialized"
+      4: "scanning_networks (also the client write that starts scanning)"
+      5: "scan_complete"
+      6: "credentials_received"
+      7: "wifi_connected"
+      10: "provisioning_closed"
+      11: "installing_certificates"
+      100: "scan error"
+      101: "credential failure"
+      102: "Wi-Fi connection failure"
+      105: "certificate not configured"
+      notes: "Other inherited state labels are not needed for this flow and are not asserted as cloud exchanges. The exact state that gates CMD_INIT is unknown."
+    scan_results:
+      notification_framing: "Each notification is [len=n+2 u8][sequence u8 with 0x80 on final][n payload bytes]. Concatenate contiguous zero-based payloads before parsing entries."
+      entry_layout:
+        - {offset: 0, length: 6, name: "bssid", type: "bytes", description: "Six raw BSSID octets; not an owner identifier to publish."}
+        - {offset: 6, length: 2, name: "channel", type: "uint16", endianness: "little"}
+        - {offset: 8, length: 2, name: "rssi", type: "int16", endianness: "little", unit: "dBm"}
+        - {offset: 10, length: 2, name: "band", type: "uint16", endianness: "little", description: "Copy/report the raw band code; no unverified enum is assigned."}
+        - {offset: 12, length: 2, name: "security_type", type: "uint16", endianness: "little", description: "Copy this value unchanged into the credential frame for the selected network."}
+        - {offset: 14, length: 2, name: "ssid_length", type: "uint16", endianness: "little", unit: "byte", description: "Number of following SSID bytes."}
+        - {offset: 16, length: "ssid_length", name: "ssid", type: "bytes", description: "UTF-8 SSID bytes; length is dynamic."}
+        - {offset: "16 + ssid_length", length: 2, name: "entry_crc", type: "uint16", endianness: "little", description: "Trailing scan-entry CRC. Its exact coverage is not asserted here; do not confuse it with the fully documented credential-frame CRC."}
+      validation: "Require every fixed field and the declared SSID/trailing bytes to fit before using an entry. Copy security_type from the owner-selected entry; never derive it from SSID text or assume every network uses one security code."
+    credential_frame:
+      layout: "[total_length u8][security_type u16 LE][ssid_length u16 LE][password_length u16 LE][ssid bytes][password bytes][crc16 u16 LE]"
+      length_rule: "total_length counts every byte including total_length itself and the final two CRC bytes. It must fit in one octet; reject an SSID/password combination whose complete frame exceeds 255 bytes rather than truncating."
+      encoding: "SSID and password are UTF-8 bytes. ssid_length and password_length count bytes, not Unicode characters."
+      crc: "CRC-16/KERMIT exactly as certificate_install.crc_algorithm, over bytes after total_length and before the CRC field (security_type through the final password byte), written little-endian."
+      pacing: "Write the complete frame once after requesting MTU 512. Wait for STATE 6 then 7; STATE 101 or 102 is a failure. Do not retry a credential write automatically after an ambiguous disconnect."
+    ip_address: "The first four bytes of the IP address characteristic are the IPv4 octets in network order. No other address family or suffix layout is claimed."
+  certificate_install:
+    verification: "reported"
+    live_tls_acceptance: "unverified"
+    advanced: true
+    attended: true
+    generic_binding: false
+    scope: "Board 214 only. The installer validates protocol framing/state and stores owner blobs; no vendor signature or issuer check occurs at install time. Certificate parsing and chain acceptance happen later in the TLS stack and remain untested with owner material."
+    service_uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+    command_characteristic: "0d27fb9c-f0d4-469d-afd3-605a6ebbdb13"
+    data_characteristic: "0d27fb9b-f0d4-469d-afd3-605a6ebbdb13"
+    commands:
+      begin: {write_ascii: "CMD_INIT", required_read_ascii: "ACK_READY", failure: "NAK, any other reply or timeout aborts"}
+      final: {write_ascii: "CMD_INST_STATE", required_read_ascii: "ACK_SRVC_1_CACR_1_TLSK_1", timeout_seconds: 30, failure: "Any NAK or zero status bit aborts; do not claim completion"}
+    transfer_order: ["CACR", "SRVC", "TLSK"]
+    blob_types:
+      CACR:
+        magic_le_u32: "0x52434143"
+        content: "Owner root CA PEM used as the installed trust anchor."
+      SRVC:
+        magic_le_u32: "0x43565253"
+        content: "Server leaf followed by its required chain in PEM form."
+      TLSK:
+        magic_le_u32: "0x4b534c54"
+        content: "Private key matching the SRVC leaf, in PEM form. The reviewed vendor flow uses PKCS#8; acceptance of every other key encoding is unknown."
+    coherence:
+      - "Generate all artifacts locally for the owner; never extract, reuse or redistribute an Elgato private key or intermediate signing asset."
+      - "CACR is the owner root, SRVC contains the matching server leaf and required chain, and TLSK is that leaf's private key. Install all three in transfer_order; do not mix old and new chains."
+      - "While client verification is enabled, the controller's separate client leaf must chain to the installed CACR and its private key stays on the controller. If verification is deliberately disabled, only server-chain trust is still required of the controller."
+      - "The unmodified vendor app pins its own root and will not trust the replacement server chain. Continued vendor-app use requires the vendor onboarding route/restoration, whose exact reset behavior is unknown."
+      - "Use coherent mbedTLS-parseable PEM. Vendor-generated leaves are not a promise that every owner profile works: EKU clientAuth/serverAuth, key usage, validity, curve, signature algorithm and chain-depth requirements still need live tests."
+    header:
+      length_bytes: 12
+      endianness: "little"
+      layout: "[type u32][file_size u32][CRC16(file) u16][CRC16(first 10 header bytes) u16]"
+      fields:
+        - {offset: 0, length: 4, name: "type", type: "uint32", description: "ASCII CACR/SRVC/TLSK interpreted as a little-endian tag; use the declared magic values."}
+        - {offset: 4, length: 4, name: "file_size", type: "uint32", unit: "byte", description: "Blob length only, excluding this 12-byte header."}
+        - {offset: 8, length: 2, name: "file_crc", type: "uint16", description: "CRC-16/KERMIT over the exact blob bytes."}
+        - {offset: 10, length: 2, name: "header_crc", type: "uint16", description: "CRC-16/KERMIT over header bytes 0 through 9, before this field exists."}
+    crc_algorithm:
+      name: "CRC-16/KERMIT"
+      width_bits: 16
+      polynomial_reflected: "0x8408"
+      initial_value: "0x0000"
+      reflect_input: true
+      reflect_output: true
+      final_xor: "0x0000"
+      steps:
+        - "Start crc at 0. For each input byte, XOR the byte into the low eight bits of crc."
+        - "Repeat eight times per byte: if crc bit 0 is 1, set crc = (crc >> 1) XOR 0x8408; otherwise set crc = crc >> 1."
+        - "Keep only the low 16 bits. There is no final XOR. Serialize the resulting uint16 little-endian wherever a frame stores it."
+    framing:
+      stream: "12-byte header followed immediately by the exact file bytes; the header is part of the segmented stream."
+      payload_chunk_bytes: 242
+      write_layout: "[len=n+2 u8][sequence_and_final_flag u8][n payload bytes], where 1 <= n <= 242"
+      sequence: "Start at 0 and increment by one per write. Offset in header+file = (sequence & 0x7f) * 242. Set 0x80 only on the final write; do not set it earlier or on every write."
+      length: "len counts the whole GATT value (len byte + sequence byte + payload), so a full chunk writes len=244 and a final 82-byte payload writes len=84."
+      pacing: "Use writes with response and issue the next segment from the preceding GATT write completion callback. No 100 ms per-segment delay is part of the protocol."
+      completion: "Require exact reassembled length, contiguous sequence/offsets, one final flag at the end and both valid CRCs before accepting a blob. Reject unknown tags, truncation and trailing bytes."
+    limits:
+      max_blob_bytes: 4080
+      max_reassembled_bytes: 1048576
+      notes: "The corrected second-pass firmware review found both a 1 MiB header+file ceiling and a stricter 0xFF0 (4080-byte) per-blob bound. Implement the stricter bound for all three known blobs; empty blobs are invalid."
+    state_machine:
+      initial: "closed"
+      states: ["closed", "ready", "cacr_sent", "srvc_sent", "tlsk_sent", "complete", "aborted"]
+      transitions:
+        - {from: "closed", action: "CMD_INIT and exact ACK_READY", to: "ready"}
+        - {from: "ready", action: "valid complete CACR stream", to: "cacr_sent"}
+        - {from: "cacr_sent", action: "valid complete SRVC stream", to: "srvc_sent"}
+        - {from: "srvc_sent", action: "valid complete TLSK stream", to: "tlsk_sent"}
+        - {from: "tlsk_sent", action: "CMD_INST_STATE and exact ACK_SRVC_1_CACR_1_TLSK_1", to: "complete"}
+        - {from: "any non-complete state", action: "NAK, timeout, invalid order/tag/sequence/length/CRC, or any zero final status bit", to: "aborted"}
+        - {from: "aborted", action: "Disconnect BLE, then start a fresh attended installation session", to: "closed"}
+      rules:
+        - "Do not send any blob before ACK_READY, reorder or duplicate blob types, or issue the final status command before TLSK is complete."
+        - "An abort has no documented resume operation. Stop writing and do not issue CMD_INIT directly from aborted. Only the aborted-to-closed disconnect transition permits a fresh attended installation session and a new CMD_INIT."
+        - "complete means all three blobs were accepted for storage, not that the new server chain reloads or a custom client chain completes TLS."
+    test_vectors:
+      description: "Synthetic framing only. The repeated ASCII blob is deliberately not a certificate or key, identifies no device and must never be installed."
+      crc_check:
+        input_ascii: "123456789"
+        expected_uint16_hex: "2189"
+        expected_wire_le_hex: "8921"
+      multichunk:
+        type_ascii: "CACR"
+        blob_ascii: "SYNTHETIC-OWNER-BLOB-NOT-A-CERTIFICATE\n"
+        repeat: 8
+        file_size: 312
+        file_crc_hex: "364d"
+        header_crc_hex: "6bbe"
+        expected_header_hex: "43414352380100004d36be6b"
+        expected_stream_sha256: "b3bcec2e6535abf845c2bd1dd64aa67a016b7b66e08423cc7968582893f3adb3"
+        expected_writes:
+          - len: 244
+            sequence_flags_hex: "00"
+            payload_bytes: 242
+            sha256: "2f2942caa1693fd11aaa750383a4596ed733f846ea9a59501859b35f87276b06"
+            hex: "f40043414352380100004d36be6b53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d4345525449464943"
+          - len: 84
+            sequence_flags_hex: "81"
+            payload_bytes: 82
+            sha256: "5b3755fe89bf9b5c70bc2372c716a11897e80162fd64e7ef72b8381d63f884ad"
+            hex: "54814154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a53594e5448455449432d4f574e45522d424c4f422d4e4f542d412d43455254494649434154450a"
+  wss_jsonrpc:
+    verification: "reported"
+    envelope: '{"id":"<string>","jsonrpc":"2.0","method":"<method>","params":{...}}'
+    request_id: "Use a string; the reviewed app reuses one UUID-shaped string and serializes requests. A numeric JSON id was reported to be silently dropped. This spec's invented id 00000000-0000-4000-8000-000000000001 is an example, not a credential."
+    concurrency: "One pending request per socket. Match result/error to the string id and tolerate notification.elgato.lights, notification.elgato.accessory-info and notification.elgato.lights.settings interleaved with replies."
+    replies: "Success carries result; failure carries error{message}. Require jsonrpc=2.0. Do not treat WebSocket delivery alone as application success."
+    full_state_writes: "CCT put.elgato.lights commands send numberOfLights=1 and on/brightness/temperature together, sourced from the latest get.elgato.lights reply. Do not import classic HTTP partial-write semantics into WSS without a capture."
+    tls_static_behavior:
+      default: "TLS 1.2 with client verification enabled; missing stored verify setting defaults to 1."
+      verify_setting: "put.wss-server requires the complete params map: integer client_verify_enable 0 or 1 plus idleTime=30 and pingInterval=30 (the app serializer defaults), because firmware reads every field. It persists the setting. WSS initialization skips loading the client CA when the stored value is 0; the mDNS marker changes to CERT_1_VER_DIS."
+      reload_boundary: "Persistence and startup use are static code facts. Immediate reconfiguration of an already-listening socket is unverified; an attended post.elgato.restart or power cycle may be necessary."
+      owner_pki_boundary: "The BLE installer stores arbitrary coherent artifacts, but custom-chain acceptance and exact mbedTLS profile requirements have not been observed live."
+  firmware_update:
+    verification: "reported"
+    advanced: true
+    attended: true
+    prepare: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.firmware-update.prepare","params":{"size":<complete image bytes>}}'
+    binary_data:
+      frame_layout: "[offset u32 LE][up to 8192 image bytes] in one WebSocket binary frame"
+      order: "After prepare, send the complete 128-byte-header image contiguously, waiting for the device's binary reply before the next chunk. The reply's length/content and acceptance semantics are unknown; do not invent an ACK parser."
+      execution: "Only after every chunk has a valid acknowledged reply may an attended client send post.elgato.firmware-update.execute. Since the reply is unresolved, this spec documents but does not claim an executable uploader."
+    acceptance_boundary: "Board-214 images carry the family container/signature fields and OTA1 marker, but board-214 signature verification, accepted slots, downgrade policy and power-loss recovery were not established. No image or signing material is distributed."
+
+commands:
+  get_accessory_info:
+    description: "Read product identity, hardwareBoardType, serialNumber, displayName and firmware metadata after mTLS authorization; require board 214 before any later write."
+    action: "get.elgato.accessory-info"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.accessory-info","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.accessory-info","params":{}}'
+    returns:
+      - {name: "result.productName", type: "string"}
+      - {name: "result.hardwareBoardType", type: "integer", description: "Must be 214 for this spec."}
+      - {name: "result.serialNumber", type: "string", description: "Durable device identity; use instead of mDNS TXT id."}
+      - {name: "result.displayName", type: "string"}
+      - {name: "result.firmwareVersion", type: "string"}
+    verification: "reported"
+  get_lights:
+    description: "Read the single CCT light before every state-changing command so unrelated fields can be preserved in a full-state write."
+    action: "get.elgato.lights"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.lights","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.lights","params":{}}'
+    returns:
+      - {name: "result.numberOfLights", type: "integer", description: "Expected to be 1 on board 214."}
+      - {name: "result.lights[0].on", type: "integer", description: "Integer 0 or 1, not a JSON boolean."}
+      - {name: "result.lights[0].brightness", type: "integer", unit: "%", description: "Current brightness; preserve it when changing another field."}
+      - {name: "result.lights[0].temperature", type: "integer", unit: "mired", description: "Current white point; preserve it when changing another field."}
+    verification: "reported"
+  turn_on:
+    description: "Turn on with the latest brightness and white point included; a full-state WSS write, not an assumed partial classic-HTTP write."
+    action: "put.elgato.lights"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":1,"brightness":{brightness},"temperature":{mireds}}]}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":1,"brightness":43,"temperature":221}]}}'
+    parameters:
+      brightness: {type: "integer", source: "state:get_lights.result.lights[0].brightness", min: 0, max: 100, unit: "%", description: "Latest device value; fail the write if it cannot be read."}
+      mireds: {type: "integer", source: "state:get_lights.result.lights[0].temperature", min: 143, max: 344, unit: "mired", description: "Latest device value; fail rather than substituting a default."}
+    verification: "reported"
+  turn_off:
+    description: "Turn off while preserving the latest brightness and white point in the full-state WSS write."
+    action: "put.elgato.lights"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":0,"brightness":{brightness},"temperature":{mireds}}]}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":0,"brightness":43,"temperature":221}]}}'
+    parameters:
+      brightness: {type: "integer", source: "state:get_lights.result.lights[0].brightness", min: 0, max: 100, unit: "%", description: "Latest device value; fail the write if it cannot be read."}
+      mireds: {type: "integer", source: "state:get_lights.result.lights[0].temperature", min: 143, max: 344, unit: "mired", description: "Latest device value; fail rather than substituting a default."}
+    verification: "reported"
+  set_brightness:
+    description: "Set brightness while carrying the latest on and temperature fields. Available optical output can be lower on limited USB-C input power; the protocol does not establish a dynamic acceptance ceiling."
+    action: "put.elgato.lights"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":{on},"brightness":{brightness},"temperature":{mireds}}]}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":1,"brightness":50,"temperature":221}]}}'
+    parameters:
+      "on": {type: "integer", source: "state:get_lights.result.lights[0].on", min: 0, max: 1, description: "Latest power state; do not turn the light on as a side effect of a slider."}
+      brightness: {type: "integer", required: true, min: 3, max: 100, unit: "%", description: "Requested percent. Zero is excluded because it leaves on=1 with no visible output; hardware power caps can lower actual output."}
+      mireds: {type: "integer", source: "state:get_lights.result.lights[0].temperature", min: 143, max: 344, unit: "mired", description: "Latest white point, preserved."}
+    verification: "reported"
+  set_color_temperature:
+    description: "Set the CCT white point in native mireds while preserving current on and brightness; do not convert through an assumed linear Kelvin curve."
+    action: "put.elgato.lights"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":{on},"brightness":{brightness},"temperature":{mireds}}]}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights","params":{"numberOfLights":1,"lights":[{"on":1,"brightness":43,"temperature":200}]}}'
+    parameters:
+      "on": {type: "integer", source: "state:get_lights.result.lights[0].on", min: 0, max: 1, description: "Latest power state."}
+      brightness: {type: "integer", source: "state:get_lights.result.lights[0].brightness", min: 0, max: 100, unit: "%", description: "Latest brightness, preserved."}
+      mireds: {type: "integer", required: true, min: 143, max: 344, unit: "mired", description: "143 is about 7000 K and 344 about 2900 K."}
+    verification: "reported"
+  identify:
+    description: "Blink the light to confirm the selected board-214 unit; this ordinary locator is the only lifecycle-adjacent command suitable for a one-tap entity."
+    action: "post.elgato.identify"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.identify","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.identify","params":{}}'
+    verification: "reported"
+  disable_client_verification:
+    description: "Persistently request client_verify_enable=0 with required idleTime=30 and pingInterval=30 companion fields from an already authorized WSS session. Do not treat the write as immediately effective; confirm CERT_1_VER_DIS and a fresh handshake without CertificateRequest after any required attended restart."
+    action: "put.wss-server"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.wss-server","params":{"client_verify_enable":0,"idleTime":30,"pingInterval":30}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.wss-server","params":{"client_verify_enable":0,"idleTime":30,"pingInterval":30}}'
+    advanced: true
+    generic_binding: false
+    live_acceptance: "unverified"
+    advanced_reason: "Persistently removes the requirement for a client certificate after WSS initialization, allowing any reachable client that trusts the server to attempt control. Use only as an explicit attended operation, keep server-chain verification enabled, and recover with enable_client_verification plus a verified listener restart."
+    verification: "reported"
+  enable_client_verification:
+    description: "Restore persistent client_verify_enable=1 with required idleTime=30 and pingInterval=30 companion fields, then perform any required attended restart and verify CERT_1_VER_EN plus a client-certificate request."
+    action: "put.wss-server"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.wss-server","params":{"client_verify_enable":1,"idleTime":30,"pingInterval":30}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.wss-server","params":{"client_verify_enable":1,"idleTime":30,"pingInterval":30}}'
+    advanced: true
+    generic_binding: false
+    live_acceptance: "unverified"
+    advanced_reason: "Changes persistent authentication policy and can disconnect clients that have no accepted chain. Attend the light, retain an authorized client chain and verify restoration after restart rather than assuming the current listener changed."
+    verification: "reported"
+  restart:
+    description: "Request a device restart when a configuration change requires it; reconnect and revalidate mDNS and TLS rather than assuming settings took effect immediately."
+    action: "post.elgato.restart"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.restart","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.restart","params":{}}'
+    advanced: true
+    generic_binding: false
+    advanced_reason: "Interrupts light control and every active connection. Attend the device, send once, wait for rediscovery and verify identity/PKI before further writes; recovery from a failed boot is not established."
+    verification: "reported"
+  factory_reset:
+    description: "Request factory reset once from an authenticated session. Wi-Fi, PKI and verification-setting restoration are unknown and must be established after reboot."
+    action: "post.elgato.factory-reset"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.factory-reset","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.factory-reset","params":{}}'
+    advanced: true
+    generic_binding: false
+    advanced_reason: "Discards local configuration and may remove the owner/vendor PKI needed to reconnect. Attend and prepare to onboard again; do not assume Elgato artifacts or client_verify_enable=1 return."
+    verification: "reported"
+  firmware_prepare:
+    description: "Begin an advanced in-place upload with the complete board-214 image size including its 128-byte container header. No image is supplied by this spec."
+    action: "put.elgato.firmware-update.prepare"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.firmware-update.prepare","params":{"size":{size}}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.firmware-update.prepare","params":{"size":1024}}'
+    parameters:
+      size: {type: "integer", required: true, min: 129, unit: "byte", description: "Complete image length including header; use only an exact board-214 vendor image obtained independently."}
+    advanced: true
+    generic_binding: false
+    advanced_reason: "Prepares replacement of device firmware and can make the light unavailable. Attend it on reliable power, verify board 214 and image provenance, and know that signature acceptance and interrupted-update recovery are unverified."
+    verification: "reported"
+  firmware_execute:
+    description: "Activate a fully uploaded image only after every binary chunk receives a valid reply. The chunk reply is unresolved, so a dedicated handler must not treat socket writes alone as success."
+    action: "post.elgato.firmware-update.execute"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.firmware-update.execute","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.firmware-update.execute","params":{}}'
+    advanced: true
+    generic_binding: false
+    advanced_reason: "Selects and reboots into staged firmware with unknown board-214 acceptance and recovery behavior. Never send after a partial or merely assumed upload; attend the light on reliable power."
+    verification: "reported"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["custom"]
+      transport: "tcp"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "bundled_in_app"
+        format: "Complete board-214 image: 128-byte little-endian header followed by an OTA1 payload; binary WSS chunks carry offset u32 LE plus at most 8192 bytes."
+        notes: >
+          The analyzed 1.1.8.148 image carries a non-empty 64-byte signature
+          field and OTA1 marker. Family research identifies that field as
+          Ed25519, but board-214 enforcement, accepted signature slots,
+          downgrade policy and acceptance of any independently rebuilt image
+          are not established. The signing verdict therefore remains unknown,
+          not a claim that unsigned images work. Images ship in Control Center;
+          no firmware or signing material is included here.
+      enter:
+        how: "in_place"
+        notes: "The running WSS application handles prepare/binary data/execute. These are advanced attended surfaces; no separate bootloader entry command is asserted."
+      dfu_mode:
+        notes: "Upload remains on the ordinary LAN/WSS identity. No distinct update-mode name, service, SSID or bootloader advertisement is documented; do not offer normal controls while an upload is incomplete."
+      recovery:
+        interrupted: "unknown"
+        notes: "Board-214 slot layout and power-loss recovery were not tested. The binary per-chunk reply format is also unresolved, preventing a truthful end-to-end uploader claim."
+      verification: "reported"
+
+entities:
+  - platform: "light"
+    name: "Key Light Air MK.2 (dedicated mTLS handler)"
+    features: ["brightness", "color_temp"]
+    state_command: "get_lights"
+    state_mapping:
+      is_on: "result.lights[0].on"
+      on_when: "nonzero"
+      brightness: "result.lights[0].brightness"
+      color_temperature: "result.lights[0].temperature"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+    notes: >
+      identify_only: documentary binding for a dedicated mTLS/JSON-RPC handler,
+      not an enabled generic control. Every write first resolves the declared
+      state sources and sends a full CCT object. No advanced operation is bound
+      here or offered as a default entity.
+  - platform: "button"
+    name: "Identify Air MK.2"
+    commands:
+      press: "identify"
+    notes: "Safe locator only; requires the same dedicated authenticated WSS handler and board-214 check."
+
+payload_formats:
+  LightState:
+    description: "result of get.elgato.lights for the single board-214 CCT light; additional fields may be firmware-specific and are not inferred."
+    fields:
+      - {name: "numberOfLights", type: "integer", description: "Expected to be 1."}
+      - {name: "lights[0].on", type: "integer", values: {0: "off", 1: "on"}}
+      - {name: "lights[0].brightness", type: "integer", unit: "%", description: "Requested level; actual optical cap can depend on input power."}
+      - {name: "lights[0].temperature", type: "integer", unit: "mired", description: "Native white point, normally 143-344 for this CCT surface."}
+    example: |
+      {"numberOfLights":1,"lights":[{"on":1,"brightness":43,"temperature":221}]}
+  AccessoryInfo:
+    description: "Subset of get.elgato.accessory-info result used for identity and scope enforcement."
+    fields:
+      - {name: "productName", type: "string"}
+      - {name: "hardwareBoardType", type: "integer", description: "Require 214; board 205 belongs to elgato-key-light.yaml."}
+      - {name: "serialNumber", type: "string", description: "Durable identity; do not publish a real unit's value in examples or logs."}
+      - {name: "displayName", type: "string"}
+      - {name: "firmwareVersion", type: "string"}
+    example: |
+      {"productName":"Elgato Key Light Air MK.2","hardwareBoardType":214,"serialNumber":"<serial>","displayName":"Example Light","firmwareVersion":"1.1.8"}
+
+local_access:
+  status: "native"
+  summary: "Board 214 supports local BLE Wi-Fi/PKI provisioning and local WSS JSON-RPC after an owner or vendor chain is established; no cloud issuance is needed in the reviewed flow."
+  covers:
+    - "mDNS discovery using mf=Elgato, dt=214 and tls presence"
+    - "Recovered BLE Wi-Fi credential and ordered owner-PKI installation with independent vectors"
+    - "TLS 1.2 WSS identity and CCT read/full-state-write commands"
+    - "Documentary advanced verification, restart/reset and firmware surfaces"
+  not_covered:
+    - "Live confirmation of custom-chain acceptance or a particular certificate profile"
+    - "Generic consumer execution before a dedicated BLE + mTLS WebSocket handler exists"
+    - "Immediate listener reload, post-onboarding install window, reset restoration and firmware acceptance/recovery"
+    - "Key Light MK.2 board 205 and every classic HTTP-only Elgato model"
+  notes: "The unmodified vendor app remains pinned to its own root, so owner-CA replacement trades vendor-app compatibility for owner-controlled trust."
+
+remaining_unknowns:
+  - "Whether a freshly installed owner CA/server chain/key and a client leaf chaining to it complete a live TLS handshake, and which mbedTLS EKU, key-usage, validity, curve, signature and chain-depth constraints apply."
+  - "Which server chain a unit presents after Android BLE onboarding versus desktop onboarding, and whether both factory and phone-generated profiles can persist."
+  - "Whether put.wss-server client_verify_enable=0 affects the current listener immediately or only after WSS restart/device power cycle; live absence of CertificateRequest and the corresponding mDNS transition need confirmation."
+  - "The BLE link-layer bonding requirements and the exact device state/window that permits CMD_INIT during first onboarding or after a unit is already configured."
+  - "The exact Wi-Fi scan-entry trailing-CRC coverage and the permitted post-onboarding rejoin flow; no unknown Wi-Fi fields or security values are guessed here."
+  - "Whether factory reset restores Wi-Fi defaults, the Elgato CA/server artifacts and client_verify_enable=1, and whether any selective client revocation path exists."
+  - "The binary reply for each firmware chunk, board-214 signature/slot/downgrade acceptance and recovery at every interruption point; no uploader is claimed complete without these."
+  - "Whether desktop Control Center versions differ in certificate generation or onboarding; the reviewed app-side PKI findings cover Android 1.9.0 and its bundled firmware."
+
+evidence:
+  app_static_analysis: >
+    Reviewed Control Center Android 1.9.0 (versionCode 346): BLE service and
+    characteristic roles, Wi-Fi frame layouts, certificate transfer order,
+    12-byte header, 242-byte segmentation, callback-driven pacing, CRC-
+    16/KERMIT, final status parser, JSON-RPC envelope/methods and TLS trust
+    behavior. The app mints leaves locally in the reviewed flow; no cloud
+    issuance or vendor private/signing material is reproduced. Internal class,
+    method and source-path names are deliberately omitted.
+  firmware_static_analysis: >
+    Reviewed bundled board-214 firmware 1.1.8.148 and the independent
+    second-pass addendum correcting the earlier address mapping. The corrected
+    review confirms CMD_INIT gating, the three tags, per-blob and overall size
+    bounds, offset reassembly, two CRC checks and verbatim NVS storage without
+    an Elgato-issuer check. It also confirms persistent verify default=1,
+    startup use and the mDNS EN/DIS selection. Those are static behaviors, not
+    live handshake/reload proof. No firmware image, address map or proprietary
+    artifact is shipped.
+  documentation_review: >
+    Elgato's Air MK.2 pairing, controls and technical-specification articles
+    establish the model, physical setup and supported networks. The retained
+    MIT matterbridge-elgato implementation independently establishes tls-based
+    exclusion from classic HTTP, and Lolgato issue 14 supplies a live stock
+    TLS 1.2 client-certificate request. Classic-family live results are not
+    treated as proof of Air MK.2 partial writes, range acceptance or firmware
+    validation.
+  open_questions: >
+    Live owner-chain acceptance and certificate profile, listener reload,
+    post-onboarding BLE install window, reset restoration, scan-entry CRC
+    coverage, desktop-flow differences and firmware reply/acceptance/recovery
+    remain scoped in remaining_unknowns. A final storage ACK is never promoted
+    to a successful TLS verdict.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Elgato Control Center Android 1.9.0 (versionCode 346)"
+      sha256: "102a7c4bb19e7b2af3d234d5bbaa7d344ae82ce8089bc8c6fa36b547598c258d"
+      obtained_via: "Researcher's licensed app copy, analyzed 2026-09 and 2026-11"
+      description: "Derived protocol facts only; no APK, decompiled tree, app asset, key or signing material included."
+    - type: "static_analysis"
+      artifact: "Bundled Key Light Air MK.2 board-214 firmware 1.1.8.148"
+      sha256: "eb8ac4d6eef18f8b0bc4b54fc3d9ca64c08c5735db07e31d13f1eab1271767e0"
+      obtained_via: "Contained in the reviewed app; second-pass address review 2026-11-25"
+      description: "Static installer, verification-setting and discovery-marker behavior; no image or executable code included."
+    - type: "public_implementation"
+      artifact: "passtas/matterbridge-elgato, retained source reviewed 2026-09"
+      url: "https://github.com/passtas/matterbridge-elgato"
+      description: "MIT discovery/TLS-boundary cross-check only; it does not implement Air MK.2 WSS control or BLE provisioning."
+    - type: "public_session_report"
+      artifact: "raine/Lolgato issue 14"
+      url: "https://github.com/raine/Lolgato/issues/14"
+      description: "Independent live stock-mTLS and mDNS report; real identifiers from that report are not copied into this spec."
+
+helpful_urls:
+  - title: "Elgato Key Light Air MK.2 controls guide (HTML)"
+    url: "https://help.elgato.com/hc/en-us/articles/48887924096273-Key-Light-Air-MK-2-Controls"
+    kind: "manual"
+    description: >
+      Model-specific vendor operating guide for Key Light Air MK.2
+      (20LAM9901), covering the four physical controls, presets and Control
+      Center operation. Verified to resolve; no model-specific PDF manual was
+      found in the retained vendor/FCC search.
+  - title: "Elgato Key Light Air MK.2 — Pairing to Wi-Fi"
+    url: "https://help.elgato.com/hc/en-us/articles/48853135365393-Key-Light-Air-MK-2-Pairing-to-WIFI"
+    kind: "vendor_support"
+    description: "Vendor's model-specific BLE onboarding instructions and supported 2.4/5 GHz WPA/WPA2/WPA3 networks; verified to resolve."
+  - title: "Elgato Key Light Air MK.2 — Technical Specifications"
+    url: "https://help.elgato.com/hc/en-us/articles/48851735455761-Elgato-Key-Light-Air-MK-2-Technical-Specifications"
+    kind: "vendor_support"
+    description: "Model identity, 2900-7000 K range, USB-C input-power brightness caps and Wi-Fi requirements."
+  - title: "matterbridge-elgato Air MK.2 discovery boundary"
+    url: "https://github.com/passtas/matterbridge-elgato/blob/main/src/elgato/unsupported.ts"
+    kind: "implementation"
+    description: "MIT implementation of tls-presence detection and classic-HTTP exclusion; intentionally not cited as a WSS client."
+  - title: "Lolgato Air MK.2 mTLS session report"
+    url: "https://github.com/raine/Lolgato/issues/14"
+    kind: "protocol_writeup"
+    description: "Independent live board-214 mDNS, TLS 1.2 and client-certificate-request evidence for the stock configuration."

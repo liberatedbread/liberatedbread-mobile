@@ -1,0 +1,36 @@
+{
+  "description": "Wholly synthetic loopback Gen 2/v7 entry exchange; not a capture. Diamond is only one reported model-field example and is not a matcher or a model-switch instruction.",
+  "serial": "02AA0EXAMPLE0003",
+  "request": {
+    "reset": "FALSE",
+    "mac": "00005E005301",
+    "model": "Diamond-2.6",
+    "request_id": "1",
+    "software_version": "5.9.3-5",
+    "wireless_reg_domain": "US",
+    "backplate_model": "Backplate-2.1"
+  },
+  "documentation_mac": "00:00:5E:00:53:01",
+  "model_field_status": "Unresolved: other public examples report Display-*; the host must retain either as opaque metadata without rewriting it.",
+  "expected_response": {
+    "czfe_url": "{origin}/nest/transport",
+    "transport_url": "{origin}/nest/transport",
+    "direct_transport_url": "{origin}/nest/transport",
+    "passphrase_url": "{origin}/nest/passphrase",
+    "ping_url": "{origin}/nest/transport",
+    "pro_info_url": "{origin}/nest/pro_info",
+    "weather_url": "{origin}/nest/weather/v1?query=",
+    "upload_url": "{origin}/nest/upload",
+    "software_update_url": "",
+    "server_version": "1.0.0",
+    "tier_name": "local"
+  },
+  "excluded_followups": [
+    "weather",
+    "upload",
+    "pro_info",
+    "software_update",
+    "stock_redirection",
+    "model_switching"
+  ]
+}

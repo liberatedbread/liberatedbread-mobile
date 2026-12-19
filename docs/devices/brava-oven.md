@@ -1,7 +1,7 @@
 # Brava Oven
 
-> **Status**: Research — cloud protocol documented from app decompilation; no local path known
-> **Protocol**: Wi-Fi (cloud-only: HTTPS REST + socket.io "DeviceNet"); **no BLE, no LAN protocol**
+> **Status**: Research — cloud protocol documented from static app analysis; no app-visible local surface recovered
+> **Protocol**: Wi-Fi (HTTPS REST + Socket.IO 1.x / Engine.IO 3 "DeviceNet" over WebSocket); no BLE path in the reviewed app
 > **Manufacturer**: Brava Home Inc. (acquired by Middleby Corporation, 2019)
 > **Manufacturer Status**: Shutdown — ceased normal business operations effective 2026-03-06; cloud still answering as of 2026-08-18 but may be discontinued at any time
 
@@ -10,16 +10,19 @@
 The Brava Oven is a countertop smart oven that cooks with six infrared
 lamps ("Pure Light Cooking") across three zones, watched by an internal
 camera, with a wired temperature probe and a colour touchscreen instead of
-knobs. It is documented here because its maker is gone and the oven is one
-of the most cloud-dependent devices in this registry: **every smart
-function — recipes, app control, telemetry, camera, even account linking —
-is brokered by the Brava cloud, and there is no local protocol at all.**
+knobs. It is documented here because its maker is gone and its app-mediated
+functions — account linking, app control, status, telemetry, camera and
+cloud-delivered content — depend on Brava's cloud. The reviewed app exposes
+**no local discovery or control surface**; that scoped finding does not
+prove the oven has no undocumented LAN listener or other local interface.
+Vendor documentation says ordinary on-oven use continues without Wi-Fi, but
+exact offline recipe and current-cook coverage needs hardware verification.
 
-The companion app's role turned out to be a telescope, not a remote: it
-never talks to the oven directly. Both app and oven are outbound clients of
-"DeviceNet", a socket.io bus at `devicenet.brava.com`, whose message
-vocabulary and topic namespace are documented below and are the foundation
-for any future resurrection effort.
+The companion app does not talk directly to the oven in any recovered flow.
+It uses "DeviceNet", a legacy Socket.IO bus at `devicenet.brava.com`, whose
+message vocabulary and topic namespace are documented below. A replacement
+service remains an experiment: oven token custody, actor binding and TLS
+trust are still unknown.
 
 ## Hardware
 
@@ -38,22 +41,41 @@ for any future resurrection effort.
 |----------|-------|
 | Setup required | Yes |
 | Method | `device_ui` (Wi-Fi on the oven's touchscreen) + `cloud_account` (app sign-in + linking) |
-| Setup AP / advertised name | None — the oven never hosts an AP and never advertises BLE |
+| Setup AP / advertised name | None recovered in the reviewed app; no BLE provisioning path |
 | Passphrase protection | not_applicable (typed into the oven itself; never crosses the app) |
-| Confidence | medium (app side derived from decompile; on-oven flow not replayed) |
+| Confidence | medium (app side derived from static analysis; on-oven flow not replayed) |
 
 Wi-Fi credentials are entered on the oven's own touchscreen — the app
 manifest contains no Bluetooth, location, or SoftAP machinery, and no
-provisioning code exists in the decompiled bundle. The app signs in with
-email + one-time code (`POST /account/otp/` → `POST /auth/mobile`) and the
-oven is linked to the account server-side; link/unlink is observable as
-`actors_linked` / `actors_unlinked` events on DeviceNet. The exact on-oven
-linking step was not recovered and needs hardware confirmation.
+provisioning code exists in the decompiled bundle. Mobile sign-in is
+**email + password** to `POST https://api-94063.brava.com/auth/mobile/token`.
+The returned `auth.token` is used unchanged for REST and DeviceNet. The
+website's `POST /account/otp/` flow returns a separate `onetime_token` for
+website auto-login; it does not issue the mobile DeviceNet credential.
 
-**Factory reset**: unknown. No reset procedure was found in the app (it
-cannot reach the oven directly); a reset is presumably an on-oven menu
-action clearing Wi-Fi credentials and the account link. Treat as
-unestablished until someone runs it on hardware.
+Fresh oven linking is QR-assisted. The oven's `/appstore/` deep link carries
+`operation=xlogin`, a transient `token=<xToken>` and `oven=<serial>`. After
+the owner confirms the displayed serial, the app sends an empty JSON object
+to `PUT /auth/mobile/xtoken?deny=false`, with the account bearer, xToken and
+account actor ID in their respective headers. No certificate or private key
+is exchanged by the app. On an `actors_linked` event it refreshes the whole
+auth object with `GET /auth/mobile/token`, re-authenticates DeviceNet and
+rebuilds its oven list from `auth.links`; the precise server-side transition
+and oven-visible result remain unverified.
+
+**Owner export**: preserve the complete raw mobile auth JSON, not just a
+reconstructed five-field object. The app consumes `actorId`, `token`,
+`expires`, `roles` and `links`, but that is not an exhaustive response
+schema. The entire value is a sensitive bearer-credential and private
+account/device-metadata export: encrypt it at rest, preserve unrecognised
+fields, and never publish it. Ordinary Android backup is disabled for this
+record; privileged owner-controlled extraction is required to read it.
+
+**Factory reset**: Brava documents power-cycling first and, when necessary,
+the on-oven **Erase Data and Settings** action. The erase clears preferences,
+recent cooks and custom cooks and requires setting the oven up again. It has
+not been run for this project; consult the archived vendor procedure rather
+than experimenting on the only preserved installation.
 
 **Rebinding to a new network**: in place, from the oven's touchscreen Wi-Fi
 settings — the old network does not need to survive, and the app is not
@@ -62,118 +84,128 @@ working when the backend does.
 
 ## Protocol Summary
 
-There is no BLE service table and no LAN endpoint table for this device —
-those sections of the template are intentionally empty. The protocol that
-exists is the cloud bus.
+There is no BLE service table and no app-visible LAN endpoint table. The
+recovered protocol is the cloud bus; this is not a hardware-wide negative
+claim about every possible oven interface.
 
-### DeviceNet (socket.io / Engine.IO v4 over HTTPS)
+### DeviceNet (Socket.IO 1.x / Engine.IO 3, WebSocket-only)
 
-Endpoint: `https://devicenet.brava.com/devicenet/socket.io/` (QA:
-`qa-devicenet.brava.com`). The Engine.IO handshake was verified live on
-2026-08-18:
+The mobile app bundles Socket.IO client 1.7.2 and Engine.IO client 1.8.2,
+uses **Engine.IO protocol 3**, and forces WebSocket-only transport. Its actual
+endpoint is `wss://devicenet.brava.com/devicenet/` with `EIO=3`,
+`transport=websocket` and a generated `sessionid` query value. The path is a
+replacement for the library default, not a prefix followed by `socket.io`.
+An EIO4-only modern server is not a drop-in substitute.
+
+An earlier, **separate** live probe on 2026-08-18 found this endpoint:
 
 ```
 GET /devicenet/socket.io/?EIO=4&transport=polling
 → 0{"sid":"...","upgrades":["websocket"],"pingInterval":25000,"pingTimeout":5000}
 ```
 
-Session: `connect()` → `hello` (`{agent, features, profile,
-protocolVersion: "1.0.0", version}`; profiles `oven` / `mobile` / `web` /
-`server` — the oven itself is on the bus as `oven`) → `auth` carrying the
-account token; ready when an HTTP-style `code == 200` comes back.
+That observation establishes only that another server route answered EIO4
+polling. It is not the app's wire version, transport or path.
 
-**Message codes**: `HI` (hello), `BRAVA-TOKEN` (auth), `SUB` / `UNSUB`,
-`PUB`, `TRACK`, `ACK` (`{code, topic, requestId}` — publishes wait on an
-ack channel), `ERR`. Every published message carries `{id, sentAt,
-sequence, sentAtDeviceEpoch}`.
+Application session: connect → `HI` (the mobile profile advertises `ACK`
+support) → `BRAVA-TOKEN` with `{"tokens":["<auth.token>"]}`. The token is
+unchanged. Only an auth response with `code == 200` makes the wrapper ready.
+`SUB` / `UNSUB`, `PUB`, `TRACK`, `ACK` and `ERR` complete the recovered
+vocabulary. Published messages carry `{id, sentAt, sequence,
+sentAtDeviceEpoch}`. An `ACK` carries `{code, topic, requestId}` and matches
+a publish when `requestId == id`; the default wait is 20 seconds.
 
-**Topic namespace** (`<aid>` = the oven's actorId; `<env>` = production /
-qa / local):
+**Actor identity and topics**: the account actor comes from `auth.actorId`.
+Oven actors are separate entries in `auth.links` matching
+`oven:[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}`. How the oven authenticates as
+that actor is unknown. `<aid>` below is the raw actor appropriate to each
+topic; `<env>` is production / qa / local.
 
-| Topic | Direction | Use |
+The app normalizes the **whole concatenated topic**, in order: remove every
+`:`, replace every `-` with `_`, then lowercase the complete result. For
+example, the invented raw topic `status.request.oven:ABCD-EFGH-IJKL` becomes
+`status.request.ovenabcd_efgh_ijkl`. Do not normalize only the actor segment.
+
+| Topic before normalization | Direction | Use |
 |-------|-----------|-----|
 | `status.request.<aid>` | app → oven | Request full status |
 | `telemetry.request.<aid>` | app → oven | Request telemetry stream |
 | `telemetry.data.<mode>.<rate>.<aid>` | oven → app | Telemetry (`full` / `oncepersecond` seen) |
 | `camera.request.<aid>` | app → oven | Request camera feed (chunked or framed) |
 | `camera.data.<aid>` | oven → app | Camera frame chunks (reassembled via `frameNumber`/`chunks`) |
-| `remotecontrol.<aid>` | app → oven | **All control commands** |
+| `remotecontrol.<aid>` | app → oven | **All control commands — documentary only** |
 | `<env>.event.oven.devicenetd.cook_started.<aid>` | event | Cook started |
 | `<env>.event.oven.devicenetd.cook_completed.<aid>` | event | Cook completed |
 | `<env>.event.oven.devicenetd.error_occurred.<aid>` | event | Oven error |
 | `<env>.event.oven.coreui.cook_almost_complete.<aid>` | event | UI-level cook-nearly-done |
-| `<env>.event.backend.auth.actors_linked.<aid>` / `..._unlinked` | event | Account↔oven linking |
+| `<env>.event.backend.auth.actors_linked.<aid>` / `..._unlinked` | event | Account-scoped link events |
 | `<env>.event.backend.prefs.preference_updated.<aid>` | event | Prefs sync |
 | `<env>.event.cms.publisher.custom_cook_updated.<aid>` | event | Content sync |
 
-**Control**: everything is a `PUB` to `remotecontrol.<aid>` with
-`{action, ...}`; actions are `start`, `stop`, `pause`, `step`, `reset`,
-`acknowledgeStatus`, `enqueue`, `none`. Enqueue variants include
-`enqueueCook` (`recipeV2Id` + variant ids), `enqueueCustomCook`,
-`enqueueCombo`, `enqueuePreset`, `enqueueRecipeV3`, `enqueueManualMode`,
-`enqueueMultiStep`, `enqueueCustomCookV3`. **Safety interlock**: remote
-commands only *enqueue* a cook — a human must press the oven's physical
-start button to begin heating.
+**Control safety boundary**: all actuation details are documentary,
+**advanced, attended and `generic_binding: false`**; the spec declares no
+executable oven controls. Do not expose `remotecontrol` publishes as generic
+buttons, switches, automations or discovery-time writes. Recovered actions
+are `start`, `stop`, `pause`, `step`, `reset`, `acknowledgeStatus`, `enqueue`
+and `none`. App-sent cooks require a person at the oven to press its
+**physical start button** before heating. A replacement must preserve that
+interlock, and an ACK is not proof of heating. Begin any replacement work
+with read-only status and telemetry.
 
 ### REST API (supporting services)
 
-Base `https://api-94063.brava.com`: auth (`/auth/mobile`,
-`/account/otp/`, `/account/auto_login/`, `/token`), recipes
-(`/recipes/`, `/recipev3/`, `/publisher`), custom cooks
-(`/custom_cooks/`, `/v2/custom_cook/`, `/v3/custom_cook/` — portable JSON,
-shareable via `shareCode` deep links), cook history and metrics
-(`/cooking/cooklog[s]/`, `/cooking/metrics/`), push registration
-(`/notifier/api/link_device/`), preferences on `prefs.brava.com`, and a
-cook-camera video relay on AWS API Gateway (`cookvideo-prod`, us-east-2).
+The mobile auth base is `https://api-94063.brava.com/auth/mobile`, with
+`POST /token` for email/password sign-in, `GET /token` for validation/refresh,
+and `PUT /xtoken?deny=false` for QR approval. Website OTP and auto-login use
+`/account/otp/` and `/account/auto_login/` on the separate website/shop base.
 
-### What does not exist
+Other services include recipes (`/recipes/`, `/recipev3/`, `/publisher`),
+custom cooks (`/custom_cooks/`, `/v2/custom_cook/`, `/v3/custom_cook/`),
+cook history and metrics (`/cooking/cooklog[s]/`, `/cooking/metrics/`), push
+registration (`/notifier/api/link_device/` — not oven linking), preferences
+on `prefs.brava.com`, and a cook-camera video relay on AWS API Gateway
+(`cookvideo-prod`, us-east-2).
 
-No mDNS advertisement, no SoftAP mode, no RFC1918 listener, no
-HTTP-to-oven code anywhere in the app. The FCC grant covers Wi-Fi client
-radios only. The oven is an outbound cloud client, full stop.
+### Scope of the no-local-surface finding
+
+The reviewed app contains no mDNS advertisement, SoftAP provisioning flow or
+direct HTTP-to-oven client. The FCC grant covers Wi-Fi client radios only
+and no Bluetooth. These facts establish no **app-visible** local surface;
+they do not establish that no undocumented oven-side listener exists.
 
 ## Cloud Dependency & Home Assistant Guidance
 
-**There is no Home Assistant, ESPHome, or other open-source integration for
-Brava, and as of this writing none is possible** — there is no local
-surface to integrate against. Anything claiming Brava support should be
-treated with suspicion.
+No Home Assistant, ESPHome or other open-source Brava integration was found.
+A cached bearer alone is not a complete local integration: the oven's TLS
+trust, oven token/actor binding and DeviceNet behavior must also be
+established.
 
-What dies with the cloud: app login, the entire recipe library (cook
-programs are cloud-delivered, not stored on the oven), remote
-enqueue/status/telemetry/camera, push notifications, account linking, and
-firmware updates (already frozen since 2026-03-06). What plausibly
-survives: manual cooking from the touchscreen — presumed, **not
-hardware-verified**; April 2026 third-party reporting describes the
-post-cloud Brava as "an expensive, dumb oven".
+Cloud loss removes fresh app sign-in and linking, cloud-delivered content and
+updates, and DeviceNet-mediated status, telemetry, camera and remote enqueue.
+Cached content does not create an offline DeviceNet mode. Vendor
+documentation says the oven works without Wi-Fi for ordinary on-device use;
+which recipes and active/queued cooks survive requires hardware testing.
 
-**The rescue path, and its one open gate**: the oven's `devicenetd` and the
-app both reach plain TLS hostnames under `brava.com`. Re-implementing the
-DeviceNet socket.io server (the full vocabulary is documented above) plus a
-minimal REST/auth surface, then DNS-redirecting `devicenet.brava.com` and
-`api-94063.brava.com` to it, would resurrect app control — **if** the oven
-does not pin the vendor's certificate. That is unknown and is the single
-most valuable experiment available: probe `devicenetd`'s TLS posture with a
-DNS redirect and a self-signed cert *while the real servers are still up
-for comparison*.
+**Preservation comes before server construction.** Export and encrypt the
+complete mobile auth JSON and owner content, then passively capture an
+already-linked oven's DeviceNet boot/auth, QR-link exchange and TLS metadata
+while the original service remains available. Do not publish tokens, xTokens,
+session links or device-identifying values.
 
-Second priority: **archive now**. The recipe library and custom-cook JSON
-(`/recipes/`, `/v3/custom_cook/`, `/publisher`) are still being served by a
-zombie cloud that the vendor says may disappear at any time; a local recipe
-library is feasible because custom cooks are portable JSON. Third: capture
-the oven's outbound traffic during a firmware update to learn the OTA URL
-and whether images are signed — no firmware URL exists anywhere in the app,
-because OTA is entirely oven-side.
-
-Failing all software paths, the oven runs Linux (`devicenetd` + `coreui`);
-serial or eMMC access would yield the client configuration, certificates,
-and update URLs directly.
+A replacement must satisfy three independent gates: the oven accepts its TLS
+certificate; the oven's credential can be mapped to the expected oven actor
+with any additional checks understood; and the service reproduces legacy
+EIO3, `HI`/`BRAVA-TOKEN`, ACKs, normalized topics and the link roster. Test
+with synthetic mobile credentials first, then read-only oven exchanges. Do
+not start a cook to test connectivity. Firmware-update capture and
+hardware/firmware examination are separate follow-up tasks.
 
 ## Tools Used
 
 - [x] jadx (native shell + manifest)
 - [x] hbc-file-parser / hbc-decompiler (Hermes v94 bundle → pseudo-JS)
 - [x] Live HTTPS probes of the vendor cloud (2026-08-18)
+- [x] Focused offline auth/transport/topic re-review (2026-11-30; no new requests)
 - [ ] Hardware capture of DeviceNet traffic (requires a linked oven)
 - [ ] DNS-redirect TLS-pinning probe against the oven
 - [ ] Firmware-update traffic capture / eMMC dump

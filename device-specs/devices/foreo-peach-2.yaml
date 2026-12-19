@@ -99,9 +99,11 @@ device:
       from looking into a flash. Always follow FOREO's own instructions —
       patch-test first, match the intensity level to your skin tone (darker skin
       needs a lower level), never treat broken, tanned, tattooed or moled skin,
-      and keep it away from the eyes. This app only sets intensity and mode over
-      Bluetooth; the flash itself is triggered on the device against its
-      skin-contact interlock. This app is EXPERIMENTAL and is not affiliated
+      and keep it away from the eyes. The IPL intensity level is chosen only on
+      the handset's +/- buttons; no Bluetooth command for it was found. Over
+      Bluetooth this app can set only the removal mode (Basic or Pro), the
+      cooling profile and the T-Sonic massage-motor level. The flash itself is
+      triggered on the device against its skin-contact interlock. This app is EXPERIMENTAL and is not affiliated
       with, endorsed by, or supported by FOREO — the manufacturer's manual and
       safety guidance govern.
     acknowledge_required: true
@@ -424,7 +426,7 @@ services:
               New-firmware removal mode: Pro, which the app describes as five
               extra boost intensities for experienced users and recommends
               for non-sensitive body areas. The stock app permits this write
-              only with an active eligible subscription or its testing flag,
+              only with an active eligible subscription or a vendor test-device flag,
               but the firmware does not check: on 2026-11-14 a replacement
               client with no account wrote it to a PEACH2 F.REV.K, got the
               usual 01 acknowledgement, read back 06, and still read 06 after
@@ -436,7 +438,7 @@ services:
             value: [0x0A, 0xD0, 0x06]
             verification: "confirmed"
             advanced: true
-            advanced_reason: "Switches an IPL device to its higher-output Pro removal mode, which unlocks boost intensities above the Basic range on the handset. Pro is for non-sensitive body areas and experienced users; patch-test, and match the handset intensity to your skin tone per the vendor manual."
+            advanced_reason: "Switches an IPL device to its higher-output Pro removal mode, which unlocks boost intensities above the Basic range on the handset. Pro persists in the handset after disconnect (the replay read 06 again after reconnecting), so later handset-only use stays in Pro until set_removal_mode_basic is sent. In Pro the handset still offers five levels, which most likely select the higher entries of the ten-entry flash voltage table (unconfirmed, see remaining_unknowns), so level 1 in Pro is not Basic level 1: patch-test again. Pro is for non-sensitive body areas and experienced users; match the handset level to your skin tone per the vendor manual."
           get_removal_mode:
             description: "Read removal mode; a read-back value >= 6 means Pro. Basic returned 01 in the capture and the replay; Pro returned 06 in the replay."
             value: [0x0B, 0xD0]
@@ -947,7 +949,9 @@ protocol_details:
       Duo has a separate mode-command path using repeated 0AA2 bytes even
       though the broader new-dialect family rules apply to it. A plain Peach 2
       uses the OLD dialect when the last character of its SW revision string
-      (2A28) is in a–c, otherwise the new dialect. Old vs new differs in
+      (2A28), after trimming trailing NUL padding and whitespace, is a letter
+      a–c compared case-insensitively, otherwise the new dialect. Real
+      revisions are uppercase ("PEACH2 F.REV.K"), so F.REV.A–C are old. Old vs new differs in
       removal/flash mode (0AA2 flash-mode bytes vs 0AD0 removal mode) and
       cooling (0AC0 vs 0AC4, 0BC0 vs 0BC4 0007). Duo Basic is
       0AA2 02 02 02 02 02 and Duo Pro is 0AA2 03 03 03 03 03; neither was
@@ -1004,8 +1008,8 @@ protocol_details:
       through an in-app web flow — the app has no in-app-purchase store
       integration. Entitlement is fetched from the vendor API, cached locally
       and checked in the UI. Normal Pro selection requires both the
-      subscription flag and an active subscription state. A separate
-      testing == 1 flag bypasses the inactive-subscription UI branch; that is
+      subscription flag and an active subscription state. A separate vendor
+      test-device flag bypasses the inactive-subscription UI branch; that is
       a vendor-test exception, not an ordinary registration requirement.
     gated_features:
       - "Pro removal mode and its five additional boost intensities (Peach 2 family UI)"
@@ -1023,7 +1027,9 @@ protocol_details:
       connection setup, not a Pro unlock token. Basic mode, cooling and the
       T-Sonic level are not paywalled. The Basic/Pro
       switch is shown for Peach 2 go / Pro MAX always and for a plain Peach 2
-      on new firmware (SW revision not ending in a–g); it is hidden on Duo.
+      on new firmware (SW revision, trimmed of trailing NUL padding and
+      whitespace, ending in a letter outside a–g, compared case-insensitively:
+      real revisions are uppercase, so F.REV.H and later); it is hidden on Duo.
       Duo uses repeated 0AA2 mode bytes instead of 0AD0; its Pro command was
       not captured either. 'Peach 2 Pro MAX' is a separate hardware SKU.
     verification: "confirmed"
@@ -1105,7 +1111,7 @@ evidence:
       description: >
         Two connections to an already-active PEACH2 running PEACH2 F.REV.K.
         Confirms the FFF0 service map, MAC-derived security write, no-pairing
-        session, 0A20 state 01, serial read from 0A02, intensity/mode writes,
+        session, 0A20 state 01, serial read from 0A02, T-Sonic/removal-mode writes,
         automatic fan and seven-byte cooling profile. Establishes the negative
         findings that 0A30, 0A07, Battery Service, TI OAD and D0FF were absent
         from this normal-mode table and 0A08 was read + notify. No locked-unit

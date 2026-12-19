@@ -1,0 +1,782 @@
+# Nura Nuraphone (original over-ear) Classic SPP control — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Nura-Windows/NuraLib at 184d9204dd52786658472889a669e63a6a061a93,
+# jura_ai at 0cddae18533426d2dc5cb6fb3d074c9095f178d2, OpenNura at
+# 246fce787e36af1129bcdcd0dc2bb51df7d62822, and the official v2.0 manual.
+# Firmware-606 CONFIRMED operations only. No headset, real key, hearing profile,
+# account, audio stream or provisioning request was used for this spec.
+
+device:
+  name: "Nura Nuraphone (original over-ear)"
+  manufacturer: "Nura Operations Pty Ltd"
+  manufacturer_status: "unsupported"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/CallumCarmicheal/Nura-Windows/tree/184d9204dd52786658472889a669e63a6a061a93"
+    license: "Apache-2.0 for the NuraLib framing/crypto evidence; other cited clients retain their own licenses"
+    notes: >
+      Scope is the original over-ear Nuraphone on firmware 606. NuraLoop,
+      NuraTrue, NuraTrue Pro, NuraBuds, Denon PerL and other models are excluded.
+      The official protocol is unpublished; public clients provide the evidence.
+  testing:
+    status: "untested"
+    notes: >
+      This project did not connect to a headset, recover a key or play audio.
+      Jura reports exercising the included operations on original-Nuraphone
+      firmware 606; those are upstream results and remain verification: reported.
+      Offline synthetic vectors prove encoding only, not hardware compatibility.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "earbuds"
+  type: "over-ear-headphones"
+  integration: "identify_only"
+  aliases: ["Nuraphone Classic", "original Nuraphone"]
+  safety_advisory:
+    severity: "warning"
+    summary: "Test sound-changing controls off-head with ear tips out; wrong opcodes have caused sustained loud tones upstream."
+    detail: >
+      Keep the first session attended and the volume low. Stop using the headset if
+      it emits a loud or unusual noise. Audiometer/tone, capsense/fit, destructive,
+      other-model and unconfirmed commands are not included. Only the named writes
+      are documented, each advanced and attended; an empty write acknowledgement is
+      not evidence that an unknown command is safe or implemented.
+    acknowledge_required: true
+    advisory_url: "https://cdn.nurasound.com/manuals/NuraPhone%20Manual_2.0_eng.pdf"
+  notes: >
+    The original Nuraphone's control surface is Qualcomm-GAIA-derived framing on
+    Bluetooth Classic RFCOMM/SPP, normally resolved to channel 1, with a custom
+    AES-128-GCM session. A valid existing 16-byte device key permits ongoing local
+    control without Nura's backend. Fresh key recovery is different: reviewed
+    clients relay an owner-authenticated backend exchange with the headset. No
+    reviewed public flow installs an arbitrary host-generated key after reset.
+
+    Consumer integration is identify_only because RFCOMM, bidirectional counters,
+    challenge validation, strict stream reassembly and timeout invalidation require
+    a dedicated handler. Top-level rfcomm commands are deliberately absent: their
+    plaintext command catalog lives in protocol_details and is not directly writable
+    as static bytes. iOS/iPadOS CoreBluetooth cannot open this SPP link. The vendor's
+    separate BLE path is outside this spec and is not claimed as MFi/iAP2 access.
+
+    Do not generalize offline personalisation/profile creation from the existence
+    of local profile reads and selection. Official Android static review also found
+    local selection and a local delete path without an offline gate; their full
+    UI/runtime outcome is unverified, and profile deletion remains excluded here.
+    Do not claim every profile operation fails offline. No audiometer, tone,
+    capsense/fit, reset, pairing-list, firmware or other-model command is exposed.
+  variants:
+    - model: "Original Nuraphone, firmware 606 evidence"
+      notes: "The only model/firmware combination for which Jura marks the included command set CONFIRMED. Other firmware needs read-only revalidation; other Nura models are not variants of this spec."
+  identification:
+    notes: >
+      Classic inquiry name has the form 'nuraphone XXX' in the official manual;
+      require SPP as well as the name prefix. The separate 'nuraphone XXX [LE]'
+      entry is not this Classic control link. Do not use a BLE local-name matcher
+      to claim this SPP spec, and do not retain a real address/serial in examples.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "nuraphone "
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: >
+          Remove cables and wake the headset to enter its documented discoverable
+          window. Resolve SPP through SDP; channel 1 is the reported usual value,
+          not a substitute for reading the unit's SDP record.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Use the address only for the current owner-authorized session; do not publish it. Correlate with the owner's stored key without logging either."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Ongoing local use needs an existing 16-byte key and a Classic host bond.
+      Backend recovery is an alternative owner-authenticated relay, not an offline
+      enrollment algorithm or a replacement Nura service. Key preservation/rotation
+      across factory reset is unknown.
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Existing owner key, Classic bond and fresh local session"
+        role: "primary"
+        verified: false
+        description: >
+          Pair the original headset in host Bluetooth settings, supply the existing
+          16-byte key through secure storage, then generate a fresh 12-byte nonce
+          and complete challenge validation before any application command.
+        steps:
+          - action: "Remove cables and wake the original Nuraphone; select the Classic 'nuraphone XXX' entry, not the separate [LE] entry, in host Bluetooth settings."
+            actor: "user"
+            expect: "The host has the ordinary headset bond; no product-wide application key or PIN is inferred."
+          - action: "Resolve SPP 00001101-0000-1000-8000-00805f9b34fb (normally channel 1) and open an insecure RFCOMM control socket, serializing all exchanges."
+            actor: "client"
+            expect: "A byte stream with no message boundaries. Community clients report that dropping A2DP before opening control can avoid a channel conflict; this was not reproduced here."
+          - action: "Load exactly 16 existing owner-key bytes from secure storage and generate a fresh cryptographically random 12-byte session nonce."
+            actor: "client"
+            expect: "No nonce or long-term key is hard-coded, logged or reused across production sessions."
+          - action: "Perform the GenerateChallenge/ValidateChallengeResponse exchange and require both challenge GMAC and the headset's validation GMAC to match exactly."
+            actor: "client"
+            expect: "Outbound and inbound authenticated-packet counters both advance from 1 to 2 before the first application command; any mismatch rebuilds the session."
+          - action: "Start with battery/profile reads. Keep any later sound-changing write advanced, attended and off-head with ear tips out."
+            actor: "client"
+            expect: "Valid authenticated responses with exact declared lengths; timeout or tag failure drops the session rather than continuing on shifted counters."
+        troubleshooting:
+          - symptom: "The headset is not discoverable."
+            causes:
+              - "Cables are attached, the headset is asleep, or its two-minute initial discoverable window ended. Wake it and use the vendor app's discoverable-mode route if available."
+              - "The scanner selected the [LE] entry rather than the Classic SPP entry."
+          - symptom: "Every decrypt fails after a command timeout."
+            causes:
+              - "A late reply was consumed by the next request and shifted a counter. Discard the entire session; reconnect with a fresh nonce and repeat challenge validation."
+          - symptom: "A read returns status zero and an empty payload."
+            causes:
+              - "Firmware 606 uses the same answer for unknown and unimplemented reads, so empty is failure, not success. A required profile-id byte may also be missing."
+      - type: "cloud_account"
+        name: "Owner-authenticated backend relay to recover an existing key"
+        role: "alternative"
+        verified: false
+        description: >
+          Reviewed community clients create/validate an owner session, start the
+          server-encrypted end-to-end relay with the headset, relay each action,
+          and save only a returned value that decodes to exactly 16 bytes. This is
+          a vendor-service dependency, not a public replacement server or proof
+          that current account/key issuance works for a particular unit.
+        cloud:
+          provider: "Nura owner-authenticated end-to-end provisioning relay"
+          local_alternative: >
+            Ongoing control is local once a valid 16-byte key exists. For a reset
+            headset without that key, none known: no public offline persistent-key
+            setter, direct enrollment exchange or replacement backend was found.
+        steps:
+          - action: "Use an owner-authorized existing Nura account and a reviewed relay client; do not disable TLS validation or reuse another person's credentials."
+            actor: "user"
+            expect: "The vendor service, not a self-hosted substitute, authorizes recovery."
+          - action: "Relay the server-provided encrypted actions to the headset until the service ends the exchange; accept only a final 16-byte device key."
+            actor: "client"
+            expect: "Store that key securely and use a fresh local nonce thereafter. Account tokens are not the device key."
+          - action: "Disconnect the backend relay and verify local battery access before depending on offline operation."
+            actor: "client"
+            expect: "Later local sessions need only the saved key, Classic bond and fresh nonce; no portable cloud preference export is implied."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Official guidance says factory reset removes hearing profiles and restores
+        factory settings. It does not say whether the 16-byte control key or every
+        Classic bond is preserved or rotated; no offline re-keying method is known.
+      description: >
+        Factory reset is available through the official app, not through a command
+        exposed by this spec. The manual's USB-A welcome-back procedure is a simpler
+        reset/restart, not proof of the profile-erasing factory reset. No destructive
+        opcode, pairing-list clear or discoverability command is documented here.
+      procedures:
+        - name: "Official-app factory reset"
+          verified: false
+          basis: "Official 'Resetting your Nuraphone' help page and v2.0 user manual; only the profile-erasing app route is called factory reset."
+          power_state: "on"
+          indicator: "Official guidance gives no distinct LED/byte confirmation; verify the resulting state in the app."
+          steps:
+            - action: "Back up any owner key and understand that hearing profiles will be removed; do not use reset to solve profile-creation problems."
+              actor: "user"
+              expect: "The owner accepts profile erasure and the unresolved key/bond consequences."
+            - action: "Perform Factory Reset under Settings in the official Nura app."
+              actor: "user"
+              expect: "Profiles are removed and settings return to factory defaults according to the official guidance."
+            - action: "Do not generate a random replacement key. Establish whether the existing key still works; if not, use the owner-authenticated recovery route if available."
+              actor: "client"
+              expect: "No unsupported self-keying or portable-preference claim is made."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        A bonded host with the valid existing key reconnects with a fresh 12-byte
+        nonce and new challenge exchange. Forgetting an OS bond does not itself
+        establish that the device key changed. Reset is not an ordinary rejoin step.
+      steps:
+        - action: "Wake the headset, reconnect the bonded Classic host and open SPP by SDP UUID."
+          actor: "client"
+          expect: "A fresh challenge-validated session, never reuse of old counters or a timed-out socket."
+        - action: "Read battery and current profile before any write."
+          actor: "client"
+          expect: "Local operation resumes without a backend while the key remains valid."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "16-byte device control key (reset persistence/rotation unknown)"
+        - "Classic bonds and on-device hearing-profile slots/settings"
+      issued_to_client:
+        - "Existing 16-byte device key, manually supplied or recovered through the owner-authenticated relay"
+        - "Fresh 12-byte session nonce and direction-specific counters, never long-term credentials"
+      notes: >
+        Keep keys in platform secure storage and do not log nonces, keys or auth tokens.
+        Official Android 4.5.4 normally uses EncryptedSharedPreferences protected by
+        an Android Keystore master key; those secure preferences are non-portable.
+        A rare exception path can use separate plaintext SharedPreferences, which may
+        survive secure-storage deletion and remain usable. Prefer reviewed third-party
+        owner export over app-preference backup/restore. Current OpenNura can also
+        persist keys/tokens in a mode-0600 JSON file rather than Keychain-only storage,
+        while Nura-Windows uses JSON and Jura uses a single Keychain item. Treat the
+        plaintext fallback and every config/log/export as sensitive.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        Disconnect other companions/A2DP if the reported control-channel conflict
+        appears, then reconnect SPP. A timed-out application session must be discarded
+        even when the underlying Classic bond remains valid.
+    enter_pairing_mode:
+      required: true
+      window_seconds: 120
+      advertised_name: "nuraphone "
+      advertised_name_match: "prefix"
+      indicator: "Official manual: removing cables and placing the headset on the head enters discoverable mode; no numeric application key is shown."
+      procedures:
+        - name: "Cable-free headset wake"
+          verified: false
+          basis: "Official Nuraphone User Manual v2.0, Bluetooth connection section."
+          power_state: "on"
+          steps:
+            - action: "Remove every cable and place the headset on the head to wake it."
+              actor: "user"
+              expect: "The original headset enters its documented discoverable window; select the non-[LE] Classic entry."
+            - action: "For first sound-changing protocol tests, remove the headset and keep ear tips out before any advanced write."
+              actor: "user"
+              expect: "Testing remains attended without exposing the listener to an unexpected tone or level."
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "Host-side bond only when forgotten in OS settings; no claim that the device control key rotates."
+      notes: "The profile/pairing-list erase commands are deliberately outside this spec."
+    notes: >
+      The headset bonds for ordinary Bluetooth audio while the reviewed control
+      client opens an insecure RFCOMM socket. secure: false describes that socket,
+      not a claim that no bond exists. No universal control PIN is documented.
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: >
+        CoreBluetooth exposes no RFCOMM/SPP socket. This spec documents only that
+        Classic control link and does not establish an MFi/iAP2 route.
+      notes: "Applies to iOS/iPadOS; macOS IOBluetooth is a separate stack verdict."
+    - stack: "corebluetooth"
+      link: "ble"
+      status: "unknown"
+      verification: "reported"
+      basis: >
+        The official iOS app and OpenNura have a BLE transport, but its characteristic
+        map and session details were not established for this bounded spec.
+      notes: "Do not treat this as a working alternative or as proof of MFi; use the Classic-capable host paths below."
+    - stack: "iobluetooth"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        OpenNura and Jura implement original-Nuraphone control through macOS
+        RFCOMM; Jura reports the firmware-606 command verification used here.
+      notes: "A resident long-lived client is recommended because opening control can interrupt A2DP."
+    - stack: "windows"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        Nura-Windows/NuraLib implements the same SPP/crypto session and reports
+        live RFCOMM/ANC checks upstream; this project did not repeat them.
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "secondary_control"
+  address_shared_with_ble: "unknown"
+  wake_required: true
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      channel: 1
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: >
+        Standard SPP, usually community-reported channel 1; resolve SDP first.
+        The socket is opened insecure by reviewed clients even though the headset
+        has a normal Bluetooth audio bond. A2DP may need to be dropped before control.
+    - profile: "a2dp"
+      role: "audio"
+      secure: true
+      verification: "reported"
+      notes: "Audio is outside this spec. Community sources report a control-channel conflict while streaming; do not test new controls while listening."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    profile_channel: 1
+    encoding: "binary"
+    correlation: "prefix"
+    max_in_flight: 1
+    response_timeout_ms: 20000
+    framing:
+      length_prefix: true
+      length_offset: 3
+      length_size: 1
+      length_endianness: "big"
+      length_adjust: 8
+      max_frame_bytes: 65544
+      checksum: "none"
+      tx_start_bytes: "FF"
+      rx_start_bytes: ["FF"]
+      resync: "scan_to_start_bytes"
+      notes: >
+        Normal header is eight bytes and length is payload-only. If flags bit 0x02
+        is set, use a nine-byte header with uint16-BE length at offset 3, vendor at
+        5 and raw command at 7; payload starts at 9 and total = 9 + length. All
+        vendor/command integers are big-endian. Buffer arbitrary RFCOMM splits and
+        coalescing, require exact frame consumption, and add NO trailing GAIA CRC.
+    notes: >
+      One encrypted command at a time. A 20-second response timeout is a session
+      failure, not a retry trigger: close/discard the stream and crypto state,
+      rebuild with a fresh nonce and repeat challenge validation. Never consume a
+      late reply as the next command's response.
+  verification: "reported"
+
+protocol_details:
+  official_android:
+    verification: "reported"
+    version: "4.5.4 (build 1410)"
+    evidence: "Static app review only; no active-session, firmware, backup-restore or hardware behavior was exercised."
+    offline_gates:
+      scope: "Official-app offline-mode offering and new offline connection establishment only. Neither gate is a demonstrated active-session timer or firmware lease; the reviewed third-party local-connect path does not evaluate them."
+      token_expiry:
+        controls: "Whether offline mode is offered"
+        predicate: "token_expiry > now"
+        requires: "Persisted user and access token, client key and auth UID; expiry is server-set and its lifetime is unknown"
+        test_vectors:
+          - {name: "Future expiry", expiry_delta_microseconds: 1, offered: true}
+          - {name: "Expiry equals now", expiry_delta_microseconds: 0, offered: false}
+          - {name: "Past expiry", expiry_delta_microseconds: -1, offered: false}
+      last_online_age:
+        controls: "Whether a new offline connection may proceed"
+        predicate: "difference.inDays <= 30"
+        in_days: "Integer truncation toward zero of DateTime.difference microseconds divided by 86400000000"
+        accept_through_age_microseconds: 2678399999999
+        reject_from_age_microseconds: 2678400000000
+        boundary: "A nonnegative age of 30 days plus less than 24 hours is accepted; rejection begins at exactly 31 x 24 hours. Future timestamps pass."
+        timestamp_write: "Written after the server exchange and key write but before headset challenge/GMAC authentication succeeds; not evidence of a successful online connection or authenticated headset session."
+        test_vectors:
+          - {name: "30 days exactly", age_microseconds: 2592000000000, accepted: true}
+          - {name: "One microsecond before 31 days", age_microseconds: 2678399999999, accepted: true}
+          - {name: "31 days exactly", age_microseconds: 2678400000000, accepted: false}
+          - {name: "Future timestamp", age_microseconds: -1, accepted: true}
+    storage:
+      normal: "The key and last-online value use Keystore-backed EncryptedSharedPreferences and are non-portable; a raw secure preferences file is not an owner export."
+      fallback: "A rare exception path may write/read the key in separate ordinary plaintext SharedPreferences. Attempted secure-storage deletion does not clear that separate file, so a prior plaintext fallback may survive and remain usable; trigger frequency and deletion success are unknown."
+      owner_export: "Prefer reviewed third-party owner export while provisioning is available rather than relying on app-preference backup/restore. Treat the plaintext fallback and every exported config as sensitive."
+    profile_paths:
+      local_selection: "Present without an offline gate in static review; the spec's firmware-606 profile_set selection has separate upstream evidence."
+      local_delete: "A local delete path exists without an offline gate, but its full UI/runtime outcome is unverified and profile deletion remains excluded from this spec."
+      boundary: "Do not claim all profile management fails offline. Audiometer, personalisation/profile creation and server-dependent operations remain outside this spec."
+  gaia_frame:
+    verification: "reported"
+    sof: 255
+    version: 1
+    vendor_id: {value: 0x6872, endianness: "big"}
+    command: {width_bytes: 2, endianness: "big", comparison_mask: 0x1fff, acknowledgment_bit: 0x8000}
+    normal: "ff | 01 | flags | payload_length:u8 | vendor:u16be | raw_command:u16be | payload; header 8"
+    extended: "ff | 01 | flags|0x02 | payload_length:u16be | vendor:u16be | raw_command:u16be | payload; header 9"
+    checksum: "none; no trailing CRC is generated or accepted"
+    stream_rules:
+      - "Preserve raw command, then compare raw_command & 0x1fff. Authenticated app response is 0x000a after masking; raw 0x800a carries the acknowledgment bit."
+      - "Reject wrong SOF/version/vendor, short header, length mismatch, and trailing bytes. A generic GAIA checksum byte is a trailing malformed byte, not optional padding."
+      - "For authenticated responses remove exactly one outer status byte before decryption; nonzero status fails before any plaintext is accepted."
+      - "After authenticated decryption discard exactly one plaintext wrapper byte, then require the command's exact application payload length."
+    transport_commands:
+      generate_challenge: 0x0002
+      validate_challenge_response: 0x0003
+      authenticated_request: 0x0006
+      authenticated_response: 0x000a
+      unauthenticated_request_documented_not_used: 0x0007
+      unauthenticated_response_documented_not_used: 0x000b
+      headset_indication: 0x000e
+    extended_example_hex: "ff0102000468720006aabbccdd"
+  session_crypto:
+    verification: "reported"
+    key: {algorithm: "AES-128", length_bytes: 16, source: "existing owner device key"}
+    nonce: {length_bytes: 12, generation: "fresh cryptographically random per session"}
+    initial_counters: {outbound: 1, inbound: 1}
+    counter_block:
+      layout: "nonce[0:12] || counter:u32be"
+      direction: "bit31=0 outbound encryption, bit31=1 inbound decryption; only low31 bits increment"
+      direct_j0: true
+      warning: "This 16-byte value is J0 directly. Do not pass it to a generic AES-GCM API as an arbitrary-length nonce, which would be hashed to derive a different J0."
+      overflow: "Reject any increment beyond 0x7fffffff; never wrap into the direction bit or silently reuse a counter."
+    authenticated_packet:
+      encryption: "AES-128-CTR starting at increment(J0), no padding"
+      authentication: "tag = AES_ECB(J0) XOR GHASH(empty_AAD, ciphertext), using ordinary big-endian AAD/ciphertext bit lengths"
+      wire_order: "16-byte tag || ciphertext; NOT the ciphertext||tag order returned by many AES-GCM APIs"
+      counter_advance: "1 + floor(plaintext_length / 16) after each authenticated packet: two-byte payload advances once; 16-byte and 17-byte payloads each advance twice"
+      decryption: "Require at least 16 bytes, recompute and constant-time compare the tag BEFORE returning plaintext or advancing the inbound counter. Tampering leaves the counter unchanged and invalidates the session."
+    challenge:
+      generate_request_hex: "ff01000068720002"
+      response: "Require raw command 0x8002 after masking, zero outer status and exactly 16 challenge bytes."
+      response_gmac: "AES_ECB(outbound_J0) XOR GHASH(challenge_as_AAD, empty_ciphertext); advance outbound counter once"
+      validate_request: "GAIA command 0x0003 with nonce[12] || response_gmac[16]"
+      headset_validation: "Compute expected GMAC over public protocol phrase 4b796c6520697320617765736f6d6521 using inbound_J0, advance inbound once, and require an exact 16-byte match. Failure rebuilds the session; do not continue merely because the headset accepted our response."
+      first_application_command: "After both validations, outbound and inbound counters are 2. The primitive battery vectors below intentionally use a fresh counter-1 context without a preceding handshake."
+    timeout_and_failure_lifecycle:
+      - "Serialize one request/response at a time. Do not pipeline encrypted commands."
+      - "On response timeout, malformed frame, nonzero outer status, tag mismatch, counter overflow or challenge mismatch, discard socket and crypto context; do not retry on the same counters."
+      - "Reconnect with a newly generated 12-byte nonce, counters reset to 1, and a complete challenge exchange. Reject late replies from the discarded session."
+    synthetic_vectors:
+      provenance: "Public synthetic key/nonce from NuraLib plus newly computed independent outputs. No real device key, challenge log or hearing data."
+      key_hex: "00112233445566778899aabbccddeeff"
+      nonce_hex: "0102030405060708090a0b0c"
+      challenge_hex: "000102030405060708090a0b0c0d0e0f"
+      challenge_response_gmac_hex: "23edf9463d826a54abc4f618f05e29d3"
+      validate_request_frame_hex: "ff01001c687200030102030405060708090a0b0c23edf9463d826a54abc4f618f05e29d3"
+      headset_validation_gmac_hex: "09411ff71fb357a1b1a70402fd9136d9"
+      headset_validation_response_frame_hex: "ff010011687280030009411ff71fb357a1b1a70402fd9136d9"
+      battery_request:
+        initial_outbound_counter: 1
+        plaintext_hex: "007f"
+        next_outbound_counter: 2
+        header_hex: "ff01001268720006"
+        tag_ciphertext_hex: "fcee78399b12e5f2668823950f63cf37e6f9"
+        frame_hex: "ff01001268720006fcee78399b12e5f2668823950f63cf37e6f9"
+      battery_response:
+        initial_inbound_counter: 1
+        plaintext_with_wrapper_hex: "000fa05550010012cc01f488"
+        next_inbound_counter: 2
+        header_and_outer_status_hex: "ff01001d6872800a00"
+        tag_ciphertext_hex: "58219043b875eb790ccab01d19a3971ad0ea63cbfb1103265925d4a0"
+        frame_hex: "ff01001d6872800a0058219043b875eb790ccab01d19a3971ad0ea63cbfb1103265925d4a0"
+        application_payload_after_wrapper_hex: "0fa05550010012cc01f488"
+        expected: {battery_mv: 4000, battery_level_raw: 85, percent: 80, charger_state_raw: 1, charger_mv: 18, charger_level_raw: 204, ntc_mv: 500, ntc_level_raw: 136}
+      post_handshake_battery_request:
+        outbound_counter: 2
+        plaintext_hex: "007f"
+        next_outbound_counter: 3
+        tag_ciphertext_hex: "28a050ff2dcf294912509670618a05199655"
+  application_protocol:
+    execution: "documentation_only until a dedicated encrypted-session handler exists; do not write these plaintext payloads directly to RFCOMM"
+    request_envelope: "Authenticated GAIA raw command 0x0006 containing tag||ciphertext of the listed plaintext request"
+    response_envelope: "Raw command 0x800a (masked 0x000a), outer status 0, authenticated decryption, then remove one plaintext wrapper byte"
+    empty_read_rule: "An empty application payload on a read means unsupported/failed, never a successful default. Writes can legitimately acknowledge empty, so the same inference is forbidden for writes."
+    profile_id: {type: "uint8", min: 0, max: 7, source: "caller-selected existing slot; do not assume every slot is occupied or create/delete slots"}
+    write_safety: "Every set/select write is advanced and attended. Sound-affecting writes require off-head, ear-tips-out testing and read-back where a corresponding get exists."
+    persistence_boundary: >
+      Jura reports sleep timeout persists across reconnects on firmware 606. ANC
+      and immersion are per-profile. The manual stores up to three hearing profiles
+      on the headset, while Jura permits ids 0-7. No claim is made that settings or
+      profiles survive reset/firmware changes, transfer between models, or provide a
+      portable preference export.
+    command_catalog:
+      battery_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "007f"
+        response:
+          length_bytes: 11
+          fields:
+            - {offset: 0, length: 2, name: "battery_mv", type: "uint16", endianness: "big", scale: 1, unit: "mV"}
+            - {offset: 2, length: 1, name: "battery_level_raw", type: "uint8", scale: 1, unit: "raw", notes: "Distinct from percentage; scale unknown"}
+            - {offset: 3, length: 1, name: "percent", type: "uint8", scale: 1, unit: "%", min: 0, max: 100}
+            - {offset: 4, length: 1, name: "charger_state_raw", type: "uint8", scale: 1, unit: "raw", notes: "No enum inferred"}
+            - {offset: 5, length: 2, name: "charger_mv", type: "uint16", endianness: "big", scale: 1, unit: "mV"}
+            - {offset: 7, length: 1, name: "charger_level_raw", type: "uint8", scale: 1, unit: "raw"}
+            - {offset: 8, length: 2, name: "ntc_mv", type: "uint16", endianness: "big", scale: 1, unit: "mV", notes: "Voltage only; no temperature conversion established"}
+            - {offset: 10, length: 1, name: "ntc_level_raw", type: "uint8", scale: 1, unit: "raw"}
+      sleep_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "006c"
+        response:
+          length_bytes: 2
+          fields: [{offset: 0, length: 2, name: "seconds", type: "uint16", endianness: "big", scale: 1, unit: "s", min: 0, max: 65535}]
+      sleep_set:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "write"
+        advanced: true
+        advanced_reason: "Changes idle power-down behavior and can keep the headset on unexpectedly; read and save the current timeout first."
+        attended: "user present; read back the timeout"
+        plaintext_request_template: "006d {seconds:u16be}"
+        parameters: {seconds: {type: "uint16", endianness: "big", scale: 1, unit: "s", min: 0, max: 65535, notes: "65535 is the upstream effectively-disabled value, not infinite time"}}
+        response: {length_bytes: 0, read_back: "sleep_get"}
+      anc_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_template: "0049 {profile_id:u8}"
+        response:
+          length_bytes: 2
+          fields:
+            - {offset: 0, length: 1, name: "anc", type: "uint8", values: {0: "off", 1: "on"}}
+            - {offset: 1, length: 1, name: "passthrough", type: "uint8", values: {0: "off", 1: "on"}}
+          validation: "off=(0,0), anc=(1,0), passthrough=(0,1); reject (1,1) as non-mutually-exclusive"
+      anc_set:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "write"
+        advanced: true
+        advanced_reason: "Changes active noise cancellation or passes outside sound into the ears; test off-head and read back the selected profile."
+        attended: "off-head with ear tips out"
+        plaintext_request_template: "0048 {profile_id:u8} {anc:u8} {passthrough:u8}"
+        parameters:
+          profile_id: {type: "uint8", min: 0, max: 7}
+          anc: {type: "uint8", allowed: [0, 1]}
+          passthrough: {type: "uint8", allowed: [0, 1], validation: "anc and passthrough must not both be 1"}
+        response: {length_bytes: 0, read_back: "anc_get"}
+      immersion_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_template: "004d {profile_id:u8}"
+        parameters:
+          profile_id: {type: "uint8", min: 0, max: 7}
+        response:
+          length_bytes: 3
+          fields:
+            - {offset: 0, length: 1, name: "drc_raw", type: "uint8", unit: "raw"}
+            - {offset: 1, length: 1, name: "lpf_raw", type: "uint8", unit: "raw"}
+            - {offset: 2, length: 1, name: "gain_raw", type: "uint8", unit: "raw"}
+          level_table: {-2: [0, 4, 0], -1: [0, 4, 1], 0: [0, 4, 2], 1: [1, 2, 2], 2: [2, 2, 2], 3: [3, 0, 2], 4: [4, 0, 2]}
+          notes: "[drc_raw, lpf_raw, gain_raw] per level. Jura (firmware-606 codecs), NuraLib and OpenNura publish the same seven triplets at their pinned revisions. Negative levels lower gain_raw at the neutral DRC/LPF; positive levels raise drc_raw and lower lpf_raw."
+      immersion_set:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "write"
+        advanced: true
+        advanced_reason: "Changes bass immersion and perceived loudness; begin low, test off-head with ear tips out, and read back the profile."
+        attended: "off-head with ear tips out"
+        plaintext_request_template: "004c {profile_id:u8} {drc_raw:u8} {lpf_raw:u8} {gain_raw:u8}"
+        parameters:
+          profile_id: {type: "uint8", min: 0, max: 7}
+          level: {type: "int8", allowed: [-2, -1, 0, 1, 2, 3, 4], encoding: "Map through immersion_get.response.level_table; do not put the signed level byte on the wire"}
+          drc_raw: {type: "uint8", derived_from: "level", rule: "immersion_get.response.level_table[level][0]; not user input"}
+          lpf_raw: {type: "uint8", derived_from: "level", rule: "immersion_get.response.level_table[level][1]; not user input"}
+          gain_raw: {type: "uint8", derived_from: "level", rule: "immersion_get.response.level_table[level][2]; not user input"}
+        response: {length_bytes: 0, read_back: "immersion_get"}
+      personalisation_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "00b4"
+        response: {length_bytes: 1, fields: [{offset: 0, length: 1, name: "enabled", type: "uint8", values: {0: "neutral", 1: "personalised"}}]}
+      personalisation_set:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "write"
+        advanced: true
+        advanced_reason: "Switches between the existing personalised hearing profile and neutral sound; test off-head and read back. It does not create a profile."
+        attended: "off-head with ear tips out"
+        plaintext_request_template: "00b3 {enabled:u8}"
+        parameters: {enabled: {type: "uint8", allowed: [0, 1], labels: ["neutral", "personalised"], notes: "Original Nuraphone uses 1 for on; newer-model 0x000c/2 is forbidden here"}}
+        response: {length_bytes: 0, read_back: "personalisation_get"}
+      generic_mode_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "0042"
+        response: {length_bytes: 1, fields: [{offset: 0, length: 1, name: "enabled", type: "uint8", values: {0: "off", 1: "on"}}], notes: "Distinct from the personalisation flag; preserve both rather than merging them"}
+      hearing_signature:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_template: "00b8 {profile_id:u8}"
+        response:
+          length_bytes: 101
+          fields:
+            - {offset: 0, length: 1, name: "valid", type: "uint8", values: {0: "invalid", 1: "valid"}}
+            - {offset: 1, length: 4, name: "colour_raw", type: "float32", endianness: "big", unit: "raw", notes: "Presentation value, not dB"}
+            - {offset: 5, length: 48, name: "left_db", type: "12 float32 values", endianness: "big", scale: 1, unit: "dB", notes: "Ascending-frequency points; exact frequencies are not declared"}
+            - {offset: 53, length: 48, name: "right_db", type: "12 float32 values", endianness: "big", scale: 1, unit: "dB", notes: "Sensitive hearing-profile data; no real example is shipped"}
+          validation: "Require exact length and finite floats. This is the existing signature only, not an audiometer result or clinical hearing measurement."
+      profile_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "0041"
+        response: {length_bytes: 1, fields: [{offset: 0, length: 1, name: "profile_id", type: "uint8", min: 0, max: 7}]}
+      profile_set:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "write"
+        advanced: true
+        advanced_reason: "Selects another existing hearing profile and changes sound; confirm the slot with profile_name_get and test off-head."
+        attended: "off-head with ear tips out"
+        plaintext_request_template: "001b {profile_id:u8}"
+        parameters: {profile_id: {type: "uint8", min: 0, max: 7}}
+        response: {length_bytes: 0, read_back: "profile_get"}
+      profile_name_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_template: "001a {profile_id:u8}"
+        response:
+          length_bytes: 33
+          fields:
+            - {offset: 0, length: 1, name: "valid", type: "uint8", values: {0: "invalid", 1: "valid"}}
+            - {offset: 1, length: 32, name: "name_utf8", type: "string", encoding: "utf-8", notes: "NUL-terminated when shorter than 32; no rename command is exposed"}
+          validation: "Decode UTF-8 strictly and do not log a real profile name in public fixtures"
+      buttons_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_template: "00b7 {profile_id:u8}"
+        response:
+          length_bytes: 6
+          firmware: ">510 double-tap/hold layout used by firmware 606; buttons_set is LIKELY and deliberately omitted"
+          fields:
+            - {offset: 0, length: 1, name: "left_single_tap", type: "uint8", values: {0: "none", 1: "play_pause", 2: "next_track", 3: "previous_track", 4: "volume_up", 5: "volume_down", 6: "voice_assistant", 7: "toggle_anc", 8: "toggle_social"}}
+            - {offset: 1, length: 1, name: "right_single_tap", type: "uint8", values: "same function table"}
+            - {offset: 2, length: 1, name: "left_double_tap", type: "uint8", values: "same function table"}
+            - {offset: 3, length: 1, name: "right_double_tap", type: "uint8", values: "same function table"}
+            - {offset: 4, length: 1, name: "left_hold", type: "uint8", values: "same function table"}
+            - {offset: 5, length: 1, name: "right_hold", type: "uint8", values: "same function table"}
+      cable_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "0046"
+        response: {length_bytes: 4, type: "bytes", unit: "raw", notes: "Preserve raw; no cable-state enum is inferred"}
+      eu_attenuation_get:
+        upstream_status: "CONFIRMED"
+        verification: "reported"
+        access: "read"
+        plaintext_request_hex: "0087"
+        response: {length_bytes: 2, type: "bytes", unit: "raw", notes: "Preserve raw; no attenuation scale or setter is exposed"}
+    excluded_commands:
+      - "Audiometer start/stop/configure/abort/poll, prompt/tone, capsense and fit/insertion operations"
+      - "Factory reset, clear paired devices, discoverability, forced codec, profile deletion and every destructive command"
+      - "ANC level/global, spatial, dial, voice gain, ProEQ and all other-model commands"
+      - "Buttons setter, temporary ANC and every LIKELY/ABSENT/UNSAFE/OTHER_MODEL/DESTRUCTIVE registry entry"
+      - "Firmware upgrade, DSP access, sensor debug and unidentified 0x007d"
+      - "NuraLoop, NuraTrue, NuraBuds, Denon PerL and all non-original-Nuraphone command variants"
+    codec_vectors:
+      anc_request_profile_0_hex: "004900"
+      anc_response_off_hex: "0000"
+      anc_response_anc_hex: "0100"
+      anc_response_passthrough_hex: "0001"
+      immersion_level_2_request_profile_0_hex: "004c00020202"
+      immersion_level_2_response_hex: "020202"
+      sleep_60_request_hex: "006d003c"
+      sleep_response_hex: "003c"
+      personalisation_on_request_hex: "00b301"
+      profile_2_name_request_hex: "001a02"
+      buttons_example_hex: "080100000000"
+      buttons_expected: {left_single_tap: "toggle_social", right_single_tap: "play_pause", left_double_tap: "none", right_double_tap: "none", left_hold: "none", right_hold: "none"}
+      malformed_examples:
+        anc_both_flags_hex: "0101"
+        short_battery_hex: "0fa0"
+        long_battery_note: "Exactly 11 bytes are required after wrapper removal; trailing bytes are rejected"
+        unknown_button_code: 255
+  battery_wire_example:
+    plaintext_with_wrapper_hex: "000fa05550010012cc01f488"
+    note: "Synthetic protocol fixture, not a headset measurement. After wrapper removal the 11-byte application payload decodes as battery_get.response.fields."
+
+local_access:
+  status: "native"
+  summary: >
+    With an existing valid device key, local Classic control needs no Nura backend.
+    Fresh recovery still uses the owner-authenticated vendor relay. identify_only
+    remains until a consumer implements RFCOMM plus this exact session state machine.
+  covers:
+    - "Original Nuraphone SPP discovery, owner-key challenge and encrypted local sessions"
+    - "Firmware-606 CONFIRMED battery/ANC/immersion/profile/name/personalisation/sleep/button/hearing-signature operations, plus raw cable/EU-attenuation reads"
+    - "Advanced attended sound writes with read-back and strict timeout/session invalidation"
+  not_covered:
+    - "Other Nura models, iOS BLE details, fresh offline enrollment or a replacement backend"
+    - "Audiometer/tone/capsense/fit/destructive/other-model/unconfirmed commands and firmware"
+    - "Portable preference migration, offline personalisation/profile creation or reset key preservation"
+
+evidence:
+  public_implementation: >
+    Nura-Windows/NuraLib at 184d9204dd52786658472889a669e63a6a061a93 supplied
+    SPP framing, direct-J0 AES-GCM, counters, challenge and battery wrappers.
+    Jura at 0cddae18533426d2dc5cb6fb3d074c9095f178d2 supplied firmware-606
+    CONFIRMED statuses, codecs, timeout poisoning and safety exclusions. OpenNura
+    at 246fce787e36af1129bcdcd0dc2bb51df7d62822 corroborates recovery boundaries;
+    its older opcode table is not used where Jura corrected it.
+  official_documentation: >
+    Nuraphone User Manual v2.0 supplies Classic pairing, two-minute discovery,
+    profile storage and hearing/offline-mode limits. Official reset guidance says
+    profiles are removed but does not answer control-key persistence. Both URLs
+    resolved during spec preparation.
+  official_app_static_review: >
+    Official Android 4.5.4 (build 1410) supplied the token-offering and exact
+    last-online-age gates, pre-authentication timestamp write, secure/plaintext
+    preference behavior, and local selection/delete paths. These are host-side
+    reported boundaries, not demonstrated active-session timers, firmware leases
+    or new enrollment/profile-delete capabilities.
+  negative_findings: >
+    No public offline persistent-key setter or replacement provisioning backend was
+    established. Firmware-606 fit data is a static placeholder and capsense can
+    poison a session by never answering. No firmware image or current-backend
+    success is claimed.
+  open_questions: >
+    Reset key/bond behavior, other firmware, exact SDP/A2DP behavior, hearing-signature
+    frequencies, raw cable/EU/charger/NTC fields, immersion triplets on firmware
+    other than 606 and
+    long-term settings persistence. Official token lifetime, active-session or
+    firmware expiry enforcement, plaintext-fallback triggers and local-delete
+    UI/runtime outcomes remain unverified.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "CallumCarmicheal/Nura-Windows at 184d9204dd52786658472889a669e63a6a061a93"
+      url: "https://github.com/CallumCarmicheal/Nura-Windows/tree/184d9204dd52786658472889a669e63a6a061a93"
+      description: "NuraLib GAIA/crypto/battery sources and public synthetic fixtures; Apache-2.0."
+    - type: "public_implementation"
+      artifact: "RohitJacob/jura_ai at 0cddae18533426d2dc5cb6fb3d074c9095f178d2"
+      url: "https://github.com/RohitJacob/jura_ai/tree/0cddae18533426d2dc5cb6fb3d074c9095f178d2"
+      description: "Firmware-606 command status, codecs, hardware findings, timeout invalidation and safety gates."
+    - type: "public_implementation"
+      artifact: "jamesy0ung/opennura at 246fce787e36af1129bcdcd0dc2bb51df7d62822"
+      url: "https://github.com/jamesy0ung/opennura/tree/246fce787e36af1129bcdcd0dc2bb51df7d62822"
+      description: "Backend recovery and host-transport context; stale opcode/storage claims are not inherited."
+    - type: "vendor_documentation"
+      artifact: "Nuraphone User Manual v2.0 and official reset guidance"
+      url: "https://cdn.nurasound.com/manuals/NuraPhone%20Manual_2.0_eng.pdf"
+      description: "Official model setup, offline-mode, profile and safety instructions; manual content verified."
+
+remaining_unknowns:
+  - "Whether factory reset preserves or rotates the device key and every Classic bond; no offline re-enrollment route is known."
+  - "Behavior on firmware other than 606 and all other Nura models; no cross-model opcode should be sent speculatively."
+  - "Exact hearing-signature frequency points and raw cable/EU-attenuation/charger/NTC semantics; NTC voltage is not temperature."
+  - "Current backend account/key recovery success, official iOS BLE transport, A2DP conflict frequency and multi-client limits."
+  - "Which settings survive reboot, firmware update, reset or model migration; no portable preference export is claimed."
+
+helpful_urls:
+  - title: "Nura-Windows / NuraLib (pinned)"
+    url: "https://github.com/CallumCarmicheal/Nura-Windows/tree/184d9204dd52786658472889a669e63a6a061a93"
+    kind: "implementation"
+    description: "Apache-2.0 GAIA, direct-J0 AES-GCM, challenge and battery implementation used for protocol facts."
+  - title: "Jura firmware-606 protocol findings (pinned)"
+    url: "https://github.com/RohitJacob/jura_ai/blob/0cddae18533426d2dc5cb6fb3d074c9095f178d2/docs/PROTOCOL-FINDINGS.md"
+    kind: "protocol_writeup"
+    description: "Original-Nuraphone hardware findings, corrected opcodes, empty-read rules and session-timeout evidence."
+  - title: "Jura API command registry and codecs (pinned)"
+    url: "https://github.com/RohitJacob/jura_ai/tree/0cddae18533426d2dc5cb6fb3d074c9095f178d2/api"
+    kind: "implementation"
+    description: "CONFIRMED command statuses and payload codecs used to bound this spec."
+  - title: "Nuraphone User Manual v2.0 (PDF)"
+    url: "https://cdn.nurasound.com/manuals/NuraPhone%20Manual_2.0_eng.pdf"
+    kind: "manual"
+    description: "Official original-Nuraphone manual covering Classic pairing, offline-mode limits, profile storage and hearing safety; verified 2026-11-18."
+  - title: "Official Nuraphone reset guidance"
+    url: "https://help.nurasound.com/en/nuraphone/Resetting-your-Nuraphone-6c9c"
+    kind: "vendor_support"
+    description: "Distinguishes USB restart from profile-erasing app factory reset; key persistence is not documented. Verified 2026-11-18."

@@ -1,4 +1,4 @@
-# QardioArm (A100) BLE blood-pressure monitor — Device Specification
+# QardioArm (A100/A101) BLE blood-pressure monitor — Device Specification
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -18,30 +18,32 @@
 #     20-24 — power behaviour, pairing, pinhole reset, batteries, ranges
 #   - technodabbler.com post-mortem (2026-05-19) and two Apple Support
 #     Community threads (255768352, 256006237) for the shutdown timeline
-#   - DEX string triage of the vendor Android app (package
-#     com.getqardio.android 2.5.1) — UUID cross-check and the DFU library
-#     presence only; no code was read
+#   - Qardio Android app 2.5.1 dedicated-transport audit (2026-11-26) —
+#     scoped A100/A101 cross-check only; the concrete DFU payload is A200-only
 
 device:
-  name: "QardioArm (A100) Wireless Blood Pressure Monitor"
+  name: "QardioArm (A100/A101) Wireless Blood Pressure Monitor"
   manufacturer: "Qardio, Inc. (San Francisco); built by Ya Horng Electronic, Taiwan"
   manufacturer_status: "shutdown"
   testing:
     status: untested
     notes: >
-      Not driven against hardware by this project. Every byte here is read
-      from two open-source clients that are used daily against real cuffs
-      (LibreArm on iOS, its Android port), cross-checked against the vendor
-      app's string table and the Bluetooth SIG characteristic definition.
-      The worked payload examples in payload_formats are constructed from
-      the SIG layout, not captured from a cuff; no raw QardioArm frame has
-      been published.
+      Not driven against hardware by this project. A100/A101 byte evidence
+      comes from two open-source clients used against real cuffs (LibreArm on
+      iOS and its Android port), cross-checked against the Bluetooth SIG
+      definition and the 2026-11-26 dedicated app transport audit. The worked
+      payload examples in payload_formats are constructed from the SIG layout,
+      not captured from a cuff; no raw QardioArm frame has been published.
   protocol: "ble"
   transport: "ble-gatt"
   category: "health"
   category_hierarchy: ["measurement", "health", "blood_pressure"]
   type: "blood-pressure-monitor"
   notes: >
+    SCOPE: original QardioArm A100/A101 only. QardioArm 2/A200 has its own
+    qardio-arm-2.yaml; its application login, status responses and bundled
+    firmware image are not facts about this device.
+
     An upper-arm oscillometric blood-pressure cuff that folds around its own
     pump unit and runs on four AAA cells. It has no screen and no button:
     unwrapping the cuff switches it on, wrapping it back switches it off,
@@ -99,32 +101,29 @@ device:
       published Blood Pressure Measurement characteristic.
 
   identification:
-    local_name_prefix: "Qardio"
-    service_uuids:
-      - "00001810-0000-1000-8000-00805f9b34fb"
-
+    local_names: ["QardioARM", "QardioArm"]
+    notes: >
+      Original-family names only. QardioARM 2/A200 is explicitly outside this
+      spec; shared Blood Pressure Service 0x1810 is not a sufficient model
+      matcher. Confirm A100/A101 through Device Information where available
+      before control.
   discovery:
     methods:
       - type: "ble_scan"
         ble:
-          service_uuids:
-            - "00001810-0000-1000-8000-00805f9b34fb"
           local_name:
-            match: "prefix"
-            value: "Qardio"
+            match: "exact"
+            values: ["QardioARM", "QardioArm"]
         notes: >
-          Both open clients scan on the advertised 0x1810 service alone and
-          use no name filter, so the service match is the one that is
-          known to work. 0x1810 is shared with every SIG-profile blood
-          pressure monitor (Beurer, Omron and others in this catalogue), so
-          the name narrows it: the vendor manual's phone screenshots list
-          the bonded cuff as "QardioARM" / "QardioArm" (the manual itself
-          spells it both ways, hence the prefix match). A connected client
-          can confirm the model definitively by the presence of the vendor
-          control characteristic 583cb5b3-875d-40ed-9098-c39eb0c1983d. The
-          cuff advertises only while switched on, which means unwrapped from
-          the pump unit; wrapped, or after a few idle minutes, it is off
-          and invisible.
+          The open clients scan on advertised 0x1810 alone, and the app's
+          dedicated scanner establishes exact QardioARM for the original path.
+          This catalogue deliberately matches only the two original-family
+          spellings reported by the manual, not generic 0x1810 and not the
+          broad Qardio prefix, so QardioARM 2 cannot inherit this spec. A
+          connected client should confirm the model and the vendor control
+          characteristic 583cb5b3-875d-40ed-9098-c39eb0c1983d. The cuff
+          advertises only while switched on (unwrapped); wrapped or idle it
+          is off and invisible.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -446,6 +445,8 @@ services:
               no complete record within 180 s.
             encoding: "bytes"
             value: [0xf1, 0x01]
+            advanced: true
+            advanced_reason: "Inflates the cuff on a person. Confirm correct fitting and consent, attend until deflation, and keep cancel_measurement immediately available; never use start as a connection probe."
             verification: "reported"
           cancel_measurement:
             description: >
@@ -590,49 +591,6 @@ entities:
     commands:
       press: "cancel_measurement"
 
-features:
-  - type: "firmware_update"
-    dfu:
-      mechanisms: ["nordic_legacy_dfu"]
-      transport: "ble"
-      image:
-        signing: "unknown"
-        source: "unknown"
-        notes: >
-          The vendor Android app's string table carries the complete Nordic
-          legacy DFU UUID set (service 00001530-1212-efde-1523-785feabcd123
-          and its 1531/1532/1534 characteristics) and part of the Secure
-          DFU 8ec9... family, i.e. it bundles Nordic's DFU client library.
-          Where it fetched images from, and whether it ever updated the
-          cuff rather than a sibling product, is not established.
-      enter:
-        how: "unknown"
-        notes: >
-          Nothing here says the cuff honours the stack's buttonless entry
-          (01 04 on the legacy control point) or carries the DFU service at
-          all in application mode — see dfu.notes. No entry command is
-          declared.
-      dfu_mode:
-        notes: >
-          Not observed. A stock legacy bootloader advertises "DfuTarg" and
-          may or may not move address; nothing yet binds such an advert
-          back to a QardioArm.
-      recovery:
-        interrupted: "unknown"
-      verification: "hypothesis"
-      notes: >
-        Declared to the extent the sources establish it and no further. The
-        evidence is the DFU library inside a vendor app that served the
-        QardioArm, the QardioBase scale and the QardioCore ECG patch alike;
-        neither open client discovers a DFU service on the cuff (they only
-        look for 0x1810 and 0x180f), and no GATT dump has been published.
-        So: the cuff's radio is very likely a Nordic nRF5 part and the app
-        could flash Nordic devices, but which Qardio product that applied
-        to is unknown. A GATT explorer should treat
-        00001530-1212-efde-1523-785feabcd123 as read-only if it appears.
-        With the vendor gone no new image will ever ship; the only use of
-        this block is recognising a cuff stranded in its bootloader.
-
 cloud:
   required: false
   vendor_service: "Qardio cloud (account, measurement history, sharing) — offline since 2025-04-29"
@@ -667,12 +625,22 @@ local_access:
     - "Bond reset at the device (pinhole)"
   not_covered:
     - "Measurement history: the cuff stores none, so a client keeps its own (LibreArm writes to Apple Health / Google Fit)"
-    - "Firmware updates: the vendor's images, if any, are gone with the vendor"
+    - "Firmware updates: no A100/A101 image or OTA path is established; the concrete app-bundled ZIP belongs only to QardioArm 2/A200"
   notes: >
     No bridge, no hub, no replacement part. The only thing a user needs that
     they no longer have is a client, and two exist.
 
 protocol_details:
+  firmware_update_evidence:
+    dedicated_ota_path_found_in_reviewed_sources: false
+    mechanism: "unknown"
+    hypothetical_feature_declared: false
+    a200_zip_applies: false
+    notes: >
+      The shared Nordic library and the A200-only 1.26.11 firmware package do
+      not establish an A100/A101 update path, image, service or chipset. No
+      dedicated A100/A101 OTA path was found in the November 2026 app audit;
+      that is a scoped source result, not proof of absence.
   control_commands:
     characteristic: "583cb5b3-875d-40ed-9098-c39eb0c1983d"
     frame: "two bytes: f1 <opcode>"
@@ -768,16 +736,16 @@ evidence:
         status bits and the C1-C6 presence conditions used for the format
         and payload_formats blocks.
     - type: "static_analysis"
-      artifact: "com.getqardio.android 2.5.1 (vendor Android app, delisted; third-party mirror, 2026-08-03)"
+      artifact: "com.getqardio.android 2.5.1 dedicated QardioArm transport audit (2026-11-26)"
       sha256: "50681c026b9ef2987b14a82307804b03e6e9b31bf319d58a4ce40197bf5e5b95"
-      obtained_via: "third-party APK mirror, 2026-08"
+      obtained_via: "third-party APK mirror; static read-only analysis"
       description: >
-        String-table triage only, no decompiled code read. Confirms the
-        0x1810 / 0x2a35 pair and the 583cb5b3 control UUID, and shows the
-        Nordic legacy DFU UUID set plus part of the Secure DFU family — the
-        basis for the hedged firmware_update feature. The same app served
-        the QardioBase scale and QardioCore patch, so nothing in it is
-        attributable to the cuff alone.
+        Scoped A100/A101 cross-check: the common transport uses the
+        0x1810 / 0x2a35 pair and 583cb5b3 control UUID with f1 01 / f1 02.
+        No dedicated A100/A101 firmware-update activity, image or command was
+        found. The concrete Secure DFU ZIP and its additional security/status
+        behavior are explicitly QardioArm 2/A200-only and are not evidence for
+        this spec. Shared Nordic library presence is not a device mechanism.
     - type: "community_thread"
       url: "https://discussions.apple.com/thread/256006237"
       description: >
@@ -801,23 +769,26 @@ evidence:
     that the current iOS client waits for the configuration callback. The
     Android port's direct notification CCCD write receives records, so 0x2a35 is declared notify and indicate until a GATT dump says which.
     Its incomplete SFLOAT/optional-field handling is a client limitation, not
-    a protocol fact.
-    The clients share an author lineage, so they count as one recovery checked
-    twice, not two independent recoveries. The vendor app's string table was
-    used only to confirm UUIDs and to note the DFU library.
+    a protocol fact. The clients share an author lineage, so they count as one
+    recovery checked twice, not two independent recoveries.
+    The 2026-11-26 dedicated app transport audit cross-checked the common
+    A100/A101 path and exact QardioARM scanner name. Its concrete A200 firmware
+    ZIP, A200 login/status behavior and shared Nordic libraries are not treated
+    as A100/A101 evidence. No dedicated A100/A101 OTA path was found; the
+    mechanism remains unknown rather than disproved.
   open_questions: >
     Which flags the cuff actually sets in its 0x2a35 records (timestamp?
     user ID? status?), and therefore where pulse sits; whether the
     characteristic is declared notify, indicate or both; whether the
     control characteristic is write, write-without-response or both; the
     exact ATT error the cuff returns on an unbonded measurement-update enable;
-    whether the Battery Service is present on every hardware revision;
-    whether any DFU service appears in the cuff's own GATT table; and the
-    advertised local name, which rests on the manual's phone screenshots.
+    whether the Battery Service is present on every hardware revision; whether
+    A101 differs from A100; and whether any A100/A101 DFU service or image
+    exists. The A200 image and package answer none of those A100/A101 questions.
 
 remaining_unknowns:
   - "No raw 0x2a35 record from a QardioArm has been published, so which optional fields the cuff includes is unknown. Pulse rate is therefore documented in payload_formats with its flag-dependent offset and has no sensor entity; one captured record would let it be bound at a fixed offset."
-  - "The advertised local name. The manual's screenshots show the bonded cuff as QardioARM / QardioArm in the phone's Bluetooth list; neither open client filters on a name. The prefix matcher 'Qardio' rests on that."
+  - "Live advertisement properties and A101 naming. The app scanner uses exact QardioARM and the manual shows QardioARM / QardioArm; those are the only accepted names here, while the open clients themselves filter on 0x1810 and a live A100/A101 capture is still absent."
   - "Whether the cuff exposes Blood Pressure Feature (0x2a49), Intermediate Cuff Pressure (0x2a36), Device Information (0x180a) or any DFU service: no GATT dump has been published and the open clients discover only 0x1810 and 0x180f."
   - "What an in-progress (inflating) record carries in its pressure fields — zeros, special values or rising partial values. The clients only establish that such records exist and fail the completeness rule."
   - "The pairing method in detail: Just Works is inferred from a code-free prompt and the ATT error pattern, not from a capture. LE legacy vs LE Secure Connections is unknown."

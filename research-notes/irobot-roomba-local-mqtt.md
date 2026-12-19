@@ -17,7 +17,7 @@ more than ever.
 - Discovery: UDP 5678 — robots announce via broadcast ("irobot" msg with
   robotname, IP, MAC, BLID); mDNS 5353 also seen in traffic captures.
 - Control: MQTT over TLS, TCP 8883 on the robot. Auth: username = BLID
-  (80-bit robot id), password = per-device 7+ char secret.
+  (the robot's hex id), password = per-device 7+ char secret.
 - Publish command topics (`cmd` JSON: `{"command":"start"...}` /
   `{"command":"dock"}`), robot publishes full state on `$aws/things/...`-like
   shadow topics. Libraries: koalazak/dorita980 (Node), rest980 (REST shim),

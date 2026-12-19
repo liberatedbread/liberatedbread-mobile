@@ -1,0 +1,851 @@
+# QardioArm 2 (A200) BLE blood-pressure monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from the 2026-11-26 static Android transport audit and the
+# 2026-11-27 static analysis of the app-bundled A200 1.26.11 application.
+# No hardware, patient data, firmware update, device write or cloud account was
+# used. Vendor binaries, decompiled source, signature material and credentials
+# are not distributed here.
+
+device:
+  name: "QardioArm 2 (A200) Wireless Blood Pressure Monitor"
+  manufacturer: "Qardio, Inc."
+  manufacturer_status: "shutdown"
+  aliases: ["QardioArm2", "A200"]
+  testing:
+    status: untested
+    notes: >
+      No QardioArm 2 was connected, no cuff was inflated and no patient data
+      was available. All byte-level protocol facts are reported from static
+      analysis of Qardio 2.5.1 and its A200 application image 1.26.11, checked
+      against the retained artifacts. The two firmware review passes were
+      reconciled, including Blood Pressure Feature 0x2a49, Bond Management
+      Control Point 0x2aa4 versus Feature 0x2aa5, and I/O capability 3 = No
+      I/O. Every payload example is synthetic and contains no device identity
+      or measurement from a person. Static analysis is not an on-air test.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "blood_pressure"]
+  type: "blood-pressure-monitor"
+  integration: "identify_only"
+  notes: >
+    SCOPE: QardioArm 2, model A200, with direct evidence for application
+    1.26.11. This is a separate protocol and firmware target from the original
+    QardioArm A100/A101 in qardio-arm.yaml. The A200 ZIP, security policy and
+    response formats must not be applied to A100/A101, and A100/A101 pinhole
+    reset instructions must not be applied here.
+
+    The device advertises as QardioARM 2 and exposes standard Blood Pressure,
+    Battery and Device Information services, a vendor status service, and the
+    583cb5b3 control characteristic. Normal control writes require an
+    encrypted link. If an application login has been provisioned, the same
+    control channel must also complete a per-connection four-byte login before
+    ordinary commands. An optional application-level single-device lock can
+    reject a different peer. That conditional credential/session lifecycle is
+    why this entry is identify_only: no generic scanner may provision, guess,
+    erase or replay credentials during discovery.
+
+    The Blood Pressure Measurement record is the standard SIG layout with
+    flag-dependent optional fields. The separate A200 notification stream is
+    opaque except for the exact three-byte cuff-size and charging responses
+    below. It is not an ECG format and no ECG entity is declared.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Qardio published no local control specification. Facts here come from
+      the signed vendor app's dedicated transport and the A200 application
+      image it bundled; only derived protocol facts and original prose are
+      committed.
+  safety_advisory:
+    severity: "warning"
+    summary: >
+      Starting a measurement inflates a medical cuff around a person's arm.
+      Inflation requires an attended, consenting adult; cancellation must stay
+      immediately accessible.
+    detail: >
+      A bespoke handler must treat start measurement as an advanced, attended
+      operation, never as discovery, a probe, an automation trigger or a
+      connectivity test. Fit the correct cuff as the A200 manual directs, with
+      the adult sitting still and the arm supported at heart level, and remain
+      present until the cuff deflates. Keep cancel measurement available
+      throughout the attempt; a failed command, disconnected session or missing
+      notification is not proof that inflation stopped, so follow the manual's
+      physical safety instructions rather than repeatedly sending start.
+
+      The FDA indications for A200 cover adult spot-checking with an upper-arm
+      circumference of 22-47 cm and do not make a third-party decoder a
+      diagnostic instrument. Display reported values and units without altering
+      them, and surface the irregular-pulse status when present. Readings are a
+      personal log, not medical advice and never the sole basis for medication
+      or care decisions. This experimental, unaffiliated specification has not
+      been validated against hardware; the manufacturer's instructions for use
+      and the owner's care context govern.
+    acknowledge_required: true
+    advisory_url: "https://manuals.plus/m/d1a4a5ac8b485997cfb89dab94947e675089f5de46d7b056df9d5d2dc40f380a"
+
+  identification:
+    local_names: ["QardioARM 2"]
+    notes: >
+      The A200 image sets the exact name QardioARM 2 and Model Number A200.
+      The standard Blood Pressure Service (0x1810) is deliberately NOT an
+      identification matcher: consumers OR service UUIDs with names, so it
+      would select this spec for every SIG blood-pressure cuff in range. The
+      exact name is a candidate signal only:
+      after connecting, require Model Number A200 and the documented service
+      set before offering any bespoke operation. Do not select this spec for
+      QardioARM without the 2, and do not infer A200 from 0x1810 alone.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "QardioARM 2"
+        notes: >
+          The app's dedicated scanner uses the exact QardioARM 2 name; another
+          onboarding path also filters on 0x1810. The executable matcher here
+          deliberately requires the exact name so a generic blood-pressure
+          monitor is not enough to select the A200 security/control surface.
+          Confirm A200 through Device Information after connection.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        Address stability is not established. A bespoke handler may reconcile
+        identity with the Device Information serial, but must treat that serial
+        as private owner data and never put it in examples or logs.
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      There is no Wi-Fi, network credential or cloud account to provision on
+      an unprovisioned cuff. Firmware initializes the login gate as satisfied
+      when no application-login record exists. A cuff that already has such a
+      record instead needs its existing four-byte credential on each
+      connection; obtaining that credential is outside generic setup. Initial
+      login provisioning exists in the image but its owner-facing rollout and
+      recovery flow were not recovered, so no automatic provisioning method is
+      asserted.
+    methods:
+      - type: "ble_direct"
+        name: "Identify, bond, then use a bespoke session handler"
+        verified: false
+        description: >
+          Identification and read-only setup for A200 1.26.11. This is not a
+          generic control wizard: a bespoke handler must implement the
+          conditional application-login state and the attended measurement
+          boundary before any start write.
+        ble:
+          advertised_name: "QardioARM 2"
+          pairing_required: true
+          pin_source: "No BLE passkey; legacy bonding with No I/O capabilities."
+        steps:
+          - action: "Wake the QardioArm 2 as its own A200 manual directs. Do not use the A100/A101 pinhole procedure."
+            actor: "user"
+          - action: "Scan for the exact name QardioARM 2, connect, and discover the Blood Pressure, Battery and Device Information services."
+            actor: "client"
+            timeout_seconds: 30
+          - action: "Read Model Number 00002a24-0000-1000-8000-00805f9b34fb and Firmware Revision 00002a26-0000-1000-8000-00805f9b34fb; require A200 and treat versions other than 1.26.11 as outside this spec's direct evidence."
+            actor: "client"
+          - action: "Complete legacy Just Works bonding and require an encrypted link before any vendor control write. No passkey, numeric comparison or DisplayYesNo prompt is part of the static security configuration."
+            actor: "client"
+          - action: "Enable notifications on 00002a35-0000-1000-8000-00805f9b34fb and 712f0003-6ce1-4447-994c-d85e078f6bf5. Battery Level 00002a19-0000-1000-8000-00805f9b34fb can be read or subscribed as its CCCD permits."
+            actor: "client"
+          - action: "If an application-login record exists, a bespoke handler must verify the provisioned four-byte credential before normal control writes. Do not provision during discovery and do not treat pairing status as proof that no login record exists."
+            actor: "client"
+          - action: "Before any measurement, fit the correct cuff on a consenting adult and keep a person and the cancellation control attending until deflation."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No safe owner-level factory reset is established. Static handlers can
+        erase application records, bonds and the application login, but their
+        exact record inventory, completion and reboot behavior are unresolved.
+      description: >
+        Destructive erase paths exist in the A200 image, but no safe physical
+        or BLE factory-reset procedure was tested and no recovery procedure is
+        supplied. Their command bytes are deliberately not exposed as generic
+        controls. Do not probe them, do not substitute Bond Management writes,
+        and do not transfer the A100/A101 pinhole instructions to A200.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Preserve the existing bond and any application-login credential when
+        moving clients. An optional single-device lock can reject a different
+        peer even after bonding; no owner-level bypass or recovery for that
+        state is established. Rejoin means a bespoke encrypted session and
+        login where required, not automatic re-provisioning or bond erasure.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device:
+        - "BLE bond state"
+        - "Optional provisioned four-byte application-login record"
+        - "Optional single-device peer lock"
+      issued_to_client: []
+      notes: >
+        No Wi-Fi credential or fixed BLE passkey exists in this evidence. No
+        application-login value, Bond Management authorization value or real
+        device identifier is reproduced. A bespoke handler must keep any
+        provisioned login in owner-controlled secret storage and must not log
+        it. The initial owner-facing issuance/export flow is unknown.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close other centrals and retry the existing bond and application login.
+        If the optional single-device lock rejects the peer, stop: no safe
+        lock reset, bond erase or factory recovery is established here.
+      notes: >
+        The optional single-device lock is application logic over stored peer
+        state, not proof that the firmware always holds only one bond and not
+        proof of a GAP whitelist.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        No separate pairing-button procedure was recovered. The image enables
+        legacy bonding with MITM and LE Secure Connections disabled and I/O
+        capability 3, which is No I/O, consistent with Just Works. The exact
+        negotiated runtime result still needs a capture.
+    unpair:
+      supported: "unknown"
+      requires_factory_reset: false
+      clears: "Bond Management deletion handlers exist statically, but no safe owner-level unpair procedure is declared."
+      notes: >
+        Bond Management Control Point is 00002aa4-0000-1000-8000-00805f9b34fb;
+        readable Bond Management Feature is 00002aa5-0000-1000-8000-00805f9b34fb.
+        The fixed authorization value embedded in this image is intentionally
+        withheld and no BMS write is exposed. An OS Forget action alone does
+        not prove the cuff's bond or peer lock was cleared.
+    notes: >
+      The static security word sets bond=1, MITM=0, LESC=0, keypress=0, OOB=0,
+      I/O capability=3 and 7-16-byte keys. Normal vendor dispatch separately
+      checks the encrypted-link bit. These are image configuration facts, not
+      a hardware-negotiated capture and not an application-login bypass.
+  variants:
+    - model: "A200"
+      identification:
+        model_prefix: "A200"
+      verification: "reported"
+      notes: "Direct firmware evidence is application 1.26.11; other A200 firmware needs fresh service and command verification."
+
+initialization:
+  - characteristic: "583cb5b3-875d-40ed-9098-c39eb0c1983d"
+    description: >
+      Host security operation, not a GATT write: complete legacy bonding and
+      require an encrypted link before using this control characteristic.
+  - characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+    notes: "Enable Blood Pressure Measurement notifications; this image registers notify, not an indications-only characteristic."
+  - characteristic: "712f0003-6ce1-4447-994c-d85e078f6bf5"
+    subscribe: true
+    notes: "Enable before requesting cuff size or charging state. Preserve unknown values as unknown and do not label the raw stream ECG."
+  - characteristic: "583cb5b3-875d-40ed-9098-c39eb0c1983d"
+    description: >
+      Bespoke session step with deliberately no executable write: if a login
+      record exists, verify its four-byte provisioned value using the shape in
+      protocol_details.application_login before ordinary commands. If none
+      exists, the image marks login satisfied. Never auto-provision here.
+
+services:
+  - uuid: "00001810-0000-1000-8000-00805f9b34fb"
+    name: "Blood Pressure Service"
+    verification: "reported"
+    notes: >
+      Application 1.26.11 registers Blood Pressure Measurement, readable
+      two-byte Blood Pressure Feature, and the vendor control characteristic.
+      It does not register Intermediate Cuff Pressure 0x2a36 or Record Access
+      Control Point 0x2a52. No on-demand pressure or history command is
+      invented. The app engineering UUID 107efd5d-de10-4f30-8c1f-3730687fd3ef
+      is also absent from this image and is not part of this spec.
+    characteristics:
+      - uuid: "00002a35-0000-1000-8000-00805f9b34fb"
+        name: "Blood Pressure Measurement"
+        properties: ["notify"]
+        verification: "reported"
+        notes: >
+          Standard little-endian SIG record: flags, three IEEE-11073 SFLOAT
+          pressures, then timestamp, pulse, user ID and measurement status in
+          flag order. Minimum length 7 bytes. The firmware encoder supports
+          the optional fields; which fields a production reading enables was
+          not captured. Use payload_formats.BloodPressureMeasurement rather
+          than the vendor app's fixed-offset shortcuts.
+        format:
+          - offset: 0
+            length: 1
+            name: "flags_unit_kpa"
+            type: "uint8"
+            mask: 0x01
+            values: {0: "mmHg", 1: "kPa"}
+          - offset: 0
+            length: 1
+            name: "flags_timestamp_present"
+            type: "uint8"
+            mask: 0x02
+            values: {0: "absent", 1: "present"}
+          - offset: 0
+            length: 1
+            name: "flags_pulse_present"
+            type: "uint8"
+            mask: 0x04
+            values: {0: "absent", 1: "present"}
+          - offset: 0
+            length: 1
+            name: "flags_user_id_present"
+            type: "uint8"
+            mask: 0x08
+            values: {0: "absent", 1: "present"}
+          - offset: 0
+            length: 1
+            name: "flags_status_present"
+            type: "uint8"
+            mask: 0x10
+            values: {0: "absent", 1: "present"}
+          - offset: 1
+            length: 2
+            name: "systolic_sfloat"
+            type: "uint16"
+            endianness: "little"
+            unit: "mmHg"
+            unit_source: "device_setting"
+            unit_reference: "00002a35-0000-1000-8000-00805f9b34fb.flags_unit_kpa"
+            unit_values: {0: "mmHg", 1: "kPa"}
+            notes: "IEEE-11073 SFLOAT, not a linear uint16; apply the record's unit flag."
+          - offset: 3
+            length: 2
+            name: "diastolic_sfloat"
+            type: "uint16"
+            endianness: "little"
+            unit: "mmHg"
+            unit_source: "device_setting"
+            unit_reference: "00002a35-0000-1000-8000-00805f9b34fb.flags_unit_kpa"
+            unit_values: {0: "mmHg", 1: "kPa"}
+            notes: "Same SFLOAT and unit rule as systolic_sfloat."
+          - offset: 5
+            length: 2
+            name: "map_sfloat"
+            type: "uint16"
+            endianness: "little"
+            unit: "mmHg"
+            unit_source: "device_setting"
+            unit_reference: "00002a35-0000-1000-8000-00805f9b34fb.flags_unit_kpa"
+            unit_values: {0: "mmHg", 1: "kPa"}
+            notes: "Mean arterial pressure as SFLOAT; a special mantissa means no value."
+      - uuid: "00002a49-0000-1000-8000-00805f9b34fb"
+        name: "Blood Pressure Feature"
+        properties: ["read"]
+        verification: "reported"
+        notes: >
+          Present in the A200 1.26.11 BP registration with read property and
+          length 2. No feature value was read from hardware; presence does not
+          imply support for intermediate pressure or stored-history access.
+        format:
+          - offset: 0
+            length: 2
+            name: "blood_pressure_feature"
+            type: "uint16"
+            endianness: "little"
+            notes: "Static registration length; the live feature bit value is unknown."
+      - uuid: "583cb5b3-875d-40ed-9098-c39eb0c1983d"
+        name: "QardioArm 2 control"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: >
+          Raw command writes with no added length, checksum or sequence
+          wrapper. The firmware registration enables both write properties;
+          the app uses its platform default. All normal writes require an
+          encrypted link and the applicable application-login state. These
+          commands are documentary under identify_only, not a generic control
+          surface. Destructive, login, engineering and unknown opcodes are not
+          declared.
+        commands:
+          start_measurement:
+            description: >
+              Request cuff inflation and measurement. A bespoke handler may
+              send this only after the encrypted/login gates, an explicit
+              advanced confirmation and the attended medical-safety checks.
+              Never use it as a connection probe or replay it after a timeout.
+            encoding: "bytes"
+            value: [0xf1, 0x01]
+            advanced: true
+            advanced_reason: "Inflates a cuff on a person. Confirm correct fitting and consent, attend until deflation, and keep cancel_measurement immediately available; a timeout is not proof of safety."
+            verification: "reported"
+          cancel_measurement:
+            description: >
+              Request cancellation of the active measurement. This safe-stop
+              operation is deliberately not advanced and must remain accessible
+              during an attended session. A successful write is not proof that
+              pressure was released; observe the cuff and follow the A200
+              manual if the session fails.
+            encoding: "bytes"
+            value: [0xf1, 0x02]
+            advanced: false
+            verification: "reported"
+          request_cuff_size:
+            description: "Request one three-byte A200CuffSizeResponse on 712f0003-6ce1-4447-994c-d85e078f6bf5."
+            encoding: "bytes"
+            value: [0x03, 0x01]
+            verification: "reported"
+          request_charging_state:
+            description: "Request one three-byte A200ChargingStateResponse on 712f0003-6ce1-4447-994c-d85e078f6bf5."
+            encoding: "bytes"
+            value: [0x05, 0x01]
+            verification: "reported"
+
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery Service"
+    verification: "reported"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "Standard uint8 percentage. The app's A200 low-battery threshold of 30 is app policy, not a wire-format rule."
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+            notes: "Valid percentage range is 0-100; reject values above 100."
+
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information Service"
+    verification: "reported"
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer Name"
+        properties: ["read"]
+        verification: "reported"
+        notes: "The image supplies Qardio, Inc."
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number"
+        properties: ["read"]
+        verification: "reported"
+        notes: "The image supplies A200. Require this model before any A200-specific operation."
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial Number"
+        properties: ["read"]
+        verification: "reported"
+        notes: "Unit-specific identifier; do not log, publish or use it in synthetic examples."
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision"
+        properties: ["read"]
+        verification: "reported"
+        notes: "The bundled application supplies 1.26.11. The app's 1.26.9 comparison constant is not this image's version."
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Revision"
+        properties: ["read"]
+        verification: "reported"
+        notes: "The image supplies 1.02 here. This is not Software Revision."
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision"
+        properties: ["read"]
+        verification: "reported"
+        notes: "Registration is conditional on a separate runtime string whose production presence and value are unknown. Do not substitute 1.02."
+      - uuid: "712f6949-6ce1-4447-994c-d85e078f6bf5"
+        name: "Qardio pairing status"
+        properties: ["read"]
+        verification: "reported"
+        notes: >
+          One-byte vendor characteristic inside DIS. App-side labels are
+          reported, not fully recovered from firmware: 0 not paired, 2 needs
+          reset, 3 paired; value 1 is unlabeled. A read failure is not value 0.
+          This byte is not a reliable query for application-login existence.
+        format:
+          - offset: 0
+            length: 1
+            name: "pairing_status"
+            type: "uint8"
+            values: {0: "not_paired_app_label", 2: "needs_reset_app_label", 3: "paired_app_label"}
+            notes: "Other values, including 1, are unknown; do not invent a state."
+
+  - uuid: "712f0001-6ce1-4447-994c-d85e078f6bf5"
+    name: "QardioArm 2 status and opaque data service"
+    verification: "reported"
+    notes: >
+      The image also registers vendor characteristics 712f0002 and 712f1212,
+      whose roles are unresolved and therefore not declared as controls.
+    characteristics:
+      - uuid: "712f0003-6ce1-4447-994c-d85e078f6bf5"
+        name: "A200 status and opaque notifications"
+        properties: ["notify"]
+        verification: "reported"
+        notes: >
+          Exactly three-byte values with byte 1 = 0x03 or 0x05 are the cuff-size
+          and charging responses declared in payload_formats. Their byte 0 is
+          0x00. The app also concatenates notifications from this characteristic
+          into an opaque blob. No framing beyond those three-byte responses,
+          sample width, rate, channels, compression or waveform meaning is
+          established. Do not infer ECG or publish the blob as patient-ready
+          telemetry.
+
+  - uuid: "0000181e-0000-1000-8000-00805f9b34fb"
+    name: "Bond Management Service (non-generic, read-only documentation)"
+    verification: "reported"
+    notes: >
+      Present in A200 1.26.11. No Bond Management operation is exposed as a
+      generic control. The fixed four-byte authorization value embedded in
+      this image is not reproduced. Live feature bits and runtime authorization
+      behavior were not tested.
+    characteristics:
+      - uuid: "00002aa5-0000-1000-8000-00805f9b34fb"
+        name: "Bond Management Feature"
+        properties: ["read"]
+        verification: "reported"
+        notes: "Readable feature characteristic, registered with length 3; its live value is unknown. This is not the control point."
+      - uuid: "00002aa4-0000-1000-8000-00805f9b34fb"
+        name: "Bond Management Control Point (no commands declared)"
+        properties: ["write"]
+        verification: "reported"
+        notes: >
+          Correct control-point UUID, distinct from Feature 0x2aa5. It can
+          delete bonds after feature/authorization checks. No commands,
+          authorization bytes, write examples or recovery procedure are
+          supplied; generic consumers must not write it.
+
+  - uuid: "0000fe59-0000-1000-8000-00805f9b34fb"
+    name: "Nordic Secure DFU application registration"
+    verification: "reported"
+    notes: >
+      The A200 application registers 0xfe59. This proves application-side DFU
+      support only. No characteristic-level entry command, bootloader service
+      behavior or update-mode identity is asserted, so no characteristics are
+      documented and a generic explorer keeps the service read-only.
+
+payload_formats:
+  BloodPressureMeasurement:
+    description: >
+      One standard Blood Pressure Measurement notification. Offsets 0-6 are
+      fixed; optional fields follow in flag order. The examples are newly
+      constructed from the SIG layout, not captures and not patient data.
+    fields:
+      - name: "flags"
+        description: "Byte 0: bit0 kPa, bit1 timestamp, bit2 pulse, bit3 user ID, bit4 measurement status; bits 5-7 reserved."
+      - name: "systolic"
+        description: "Bytes 1-2, SFLOAT little-endian."
+        unit: "mmHg or kPa according to flags bit0"
+      - name: "diastolic"
+        description: "Bytes 3-4, SFLOAT little-endian."
+        unit: "mmHg or kPa according to flags bit0"
+      - name: "mean_arterial_pressure"
+        description: "Bytes 5-6, SFLOAT little-endian."
+        unit: "mmHg or kPa according to flags bit0"
+      - name: "timestamp"
+        description: "Seven bytes after offset 7 when bit1 is set: year uint16 LE, month, day, hour, minute, second."
+      - name: "pulse_rate"
+        description: "Two-byte SFLOAT after any timestamp when bit2 is set."
+        unit: "bpm"
+      - name: "user_id"
+        description: "One byte after any pulse when bit3 is set; 255 = unknown user."
+      - name: "measurement_status"
+        description: "Uint16 LE at the end when bit4 is set; bit2 = irregular pulse, other bits per SIG."
+    parse_rules:
+      - "Require at least 7 bytes and reject flags bits 5-7. Decode pressures as little-endian SFLOAT: low 12 bits signed mantissa, high 4 bits signed decimal exponent."
+      - "Mantissas 0x07ff NaN, 0x0800 NRes, 0x07fe +INF, 0x0802 -INF and 0x0801 reserved carry no value regardless of exponent."
+      - "Walk from offset 7 in this exact order: 7-byte timestamp if bit1, 2-byte SFLOAT pulse if bit2, 1-byte user ID if bit3, 2-byte LE status if bit4. Every field must fit and the walk must end exactly at the record length."
+      - "If bit0 is set, pressures are kPa; multiply by 7.500617 only when explicitly converting to mmHg. Pulse remains bpm."
+      - "Publish a result only when systolic and diastolic are finite, positive and systolic exceeds diastolic. Do not use pulse-presence as a protocol completion flag."
+      - "Worked synthetic: 1e 78 00 50 00 5f 00 e9 07 0a 0b 08 1e 00 48 00 ff 04 00 = 120/80 mmHg, MAP 95, 2025-10-11 08:30:00, pulse 72, unknown user, irregular-pulse status 0x0004."
+      - "Worked synthetic in-progress: 04 ff 07 ff 07 ff 07 48 00 = NaN pressures with pulse 72, not a result."
+    example: "04 78 00 50 00 5f 00 48 00"
+
+  A200CuffSizeResponse:
+    description: "Synthetic three-byte response shape established by the image and the app parser; values 0 and 1 map to standard and large cuffs."
+    fields:
+      - {name: "prefix", offset: 0, length: 1, type: "uint8", values: {0: "status response"}}
+      - {name: "response_type", offset: 1, length: 1, type: "uint8", values: {3: "cuff size"}}
+      - {name: "cuff_size", offset: 2, length: 1, type: "uint8", values: {0: "standard", 1: "large"}, notes: "Every other value is unknown, not standard."}
+    parse_rules:
+      - "Require exactly 00 03 <value>. Decode 0 standard, 1 large and every other value unknown; reject a different length, prefix or type as this format."
+    example: "00 03 00"
+
+  A200ChargingStateResponse:
+    description: "Synthetic three-byte charging response shape established by the image and the app parser."
+    fields:
+      - {name: "prefix", offset: 0, length: 1, type: "uint8", values: {0: "status response"}}
+      - {name: "response_type", offset: 1, length: 1, type: "uint8", values: {5: "charging state"}}
+      - {name: "charging_state", offset: 2, length: 1, type: "uint8", values: {0: "not_charging", 1: "charging"}, notes: "Every other value is unknown, not charging."}
+    parse_rules:
+      - "Require exactly 00 05 <value>. Decode 0 not charging, 1 charging and every other value unknown; reject a different length, prefix or type as this format."
+    example: "00 05 01"
+
+protocol_details:
+  consumer_limitations:
+    integration: "identify_only"
+    generic_commands: false
+    generic_entities: false
+    required_handler: "Exact A200/1.26.11 identification + legacy encrypted bond + conditional provisioned-login state + per-connection credential storage + standard BP parser + status dispatcher + attended inflation with always-accessible cancellation."
+    automatic_provisioning: false
+    automatic_inflation: false
+    attended_inflation: true
+    generic_inflation_binding: false
+    cancellation_advanced: false
+  application_login:
+    characteristic: "583cb5b3-875d-40ed-9098-c39eb0c1983d"
+    encrypted_link_required: true
+    value_length_bytes: 4
+    values_reproduced: false
+    unprovisioned_behavior: "When no login record exists, normal commands are not held for application login after encryption."
+    verification_shape: "00 <four provisioned bytes> (total length 5), only when a record exists and this connection is not yet verified"
+    initial_provisioning_shape: "The same five-byte shape can store a first record when none exists; owner-facing provisioning and recovery are unknown, so this is not an executable command here."
+    mismatch_behavior: "Repeated mismatches disconnect. Do not brute-force, retry blindly or treat a disconnect as success."
+    generic_initialization_write: false
+    erase_operation: "A login-erasure path exists but is deliberately not declared or exposed."
+  single_device_lock:
+    optional: true
+    behavior: "When enabled, the secured-connection path compares stored and current peer identifiers and disconnects a mismatch."
+    gap_whitelist_established: false
+    enable_command_exposed: false
+    recovery: "unknown"
+  status_responses:
+    length_bytes: 3
+    prefix: 0
+    response_types:
+      3:
+        request: [0x03, 0x01]
+        payload_format: "A200CuffSizeResponse"
+        values: {0: "standard", 1: "large"}
+        other_values: "unknown"
+      5:
+        request: [0x05, 0x01]
+        payload_format: "A200ChargingStateResponse"
+        values: {0: "not_charging", 1: "charging"}
+        other_values: "unknown"
+    malformed_rule: "Only decode exact length 3, prefix 0 and a known type. Unknown payload values stay unknown; all other notification lengths/types are opaque, not ECG."
+  non_generic_operations:
+    policy: "No characteristic command, initialization write, entity or recovery procedure is declared for these paths."
+    excluded:
+      - "Factory/application-record erase and broader engineering-state wipe"
+      - "Bond erase and all Bond Management Control Point writes"
+      - "Application-login provisioning/verification as a generic command, and login erasure"
+      - "Single-device-lock enable or reset"
+      - "Engineering, continuous/factory modes and unknown opcodes"
+      - "The app-only 107efd5d engineering UUID, which is absent from this A200 image"
+  dfu_package:
+    scope: "A200 application 1.26.11 only; no A100/A101 OTA path or payload was established."
+    app_resource: "the app's bundled A200 1.26.11 firmware package"
+    container: "nrfutil Nordic Secure DFU ZIP"
+    zip_sha256: "791a0ab934b0b8ede7185bc12a4ca35fc3c6b6eb47f7bf2a6a84ff1cf22cee65"
+    manifest:
+      filename: "manifest.json"
+      sha256: "2d231380bdfd121102ec82399f428899fba9e0fdd3dbdd27a7af13f953461691"
+      application:
+        bin_file: "the application image (.bin)"
+        dat_file: "the init packet (.dat)"
+      names_note: "The manifest names one application image and one init packet; the vendor file names are not reproduced."
+      version_field_present: false
+    application:
+      filename: "the application image (.bin) named by the manifest"
+      firmware_revision: "1.26.11"
+      size_bytes: 156104
+      sha256: "a89b18a11369fd65bbe097468d3302c019d9d49d17bc3da9fb5768c413d167d9"
+      image_type: 0
+      hardware_version: 52
+      softdevice_requirement: 168
+      softdevice_label: "S132 6.0.0"
+      dfu_numeric_fw_version: 2
+    init_packet:
+      filename: "the init packet (.dat) named by the manifest"
+      size_bytes: 141
+      sha256: "5eedb6b1d7d2e7af3d134411acf4259a4b65e191c3642ce9e3fcca93718a95a0"
+      outer_shape: "Packet.signed_command -> Command(INIT) -> InitCommand"
+      signature:
+        type_value: 0
+        algorithm: "ECDSA-P256-SHA256"
+        length_bytes: 64
+        contents: "redacted; not reproduced"
+        cryptographic_verification: "not performed"
+      hash:
+        type_value: 3
+        algorithm: "SHA-256"
+        length_bytes: 32
+        linkage: "embedded hash bytes equal the byte-reversed ordinary SHA-256 digest of the application BIN"
+        reversed_sha256: "d967d113c46857fba93dbc179dd4d919c002338d4697e0bb65fd6913a1189ba8"
+      app_size_matches: true
+    synthetic_vector:
+      description: "New 32-byte input for offline tests; not vendor firmware, not an installable image and not a signature vector."
+      application_hex: "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f"
+      sha256: "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd"
+      reversed_sha256: "dd10d71b58b8c1abc8b22d739ca412f44f5bb2bb485412916633c46629cd0d63"
+      fw_version: 2
+      hardware_version: 52
+      softdevice_requirement: 168
+      image_type: 0
+      hash_type: 3
+      signature_type: 0
+      signature_length_bytes: 64
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      image:
+        signing: "signed"
+        algorithm: "ecdsa_p256"
+        source: "bundled_in_app"
+        format: "nrfutil Secure DFU ZIP: manifest.json, application BIN and signed DAT init packet"
+        notes: >
+          Signed describes the source-verified DAT container shape, not a
+          completed cryptographic signature verification or a promise that an
+          installed bootloader enforces it. The DAT declares application size
+          156104 and its 32 hash bytes equal the reversed SHA-256 of the BIN.
+          Resource and artifact hashes are in protocol_details.dfu_package;
+          no firmware, APK, signature bytes or key material is committed.
+      enter:
+        how: "unknown"
+        notes: >
+          The app hands the A200 ZIP to Nordic's DFU library and the image
+          registers 0xfe59, but neither fact establishes a device-specific
+          entry command. Do not emit the generic Nordic buttonless opcode from
+          this spec. No upload/reboot command is declared; any future handler
+          must keep the entire operation advanced and attended.
+      dfu_mode:
+        notes: >
+          No live update was run. Bootloader advertisement name, address
+          offset and service behavior are unknown; generic DfuTarg/address+1
+          defaults are not attributed to A200 and cannot identify this device.
+      services: ["0000fe59-0000-1000-8000-00805f9b34fb"]
+      recovery:
+        interrupted: "unknown"
+        notes: >
+          Installed bootloader version, public verification key, signature
+          enforcement, anti-rollback, bank layout, interruption behavior and
+          recovery procedure are all unknown. No live update success is
+          claimed and no recovery write is supplied.
+      verification: "reported"
+      notes: >
+        Source-verified facts are limited to the APK-bundled A200 ZIP,
+        manifest, application identity, signed init-packet shape, application
+        size and reversed-hash linkage, plus application 0xfe59 registration.
+        The bootloader and its policy are outside the application image.
+
+cloud:
+  required: false
+  vendor_service: "Qardio account/history service (historical; offline)"
+  failure_mode: >
+    The evidence establishes direct BLE transport and does not require a
+    backend request. A provisioned application-login credential is still
+    required when present, but no cloud dependency for that record is
+    established. Vendor history sync is not local cuff history transfer.
+  data_leaves_device:
+    - "Blood-pressure records, device information and vendor notifications go to the connected phone; any later upload is outside this local spec."
+  notes: "No backend was contacted and no patient data was used."
+
+local_access:
+  status: "native"
+  summary: >
+    Direct BLE is technically documented for A200, but this catalogue remains
+    identify_only until a bespoke encrypted/login/session handler exists.
+  covers:
+    - "Exact-name discovery and A200/1.26.11 Device Information checks"
+    - "Standard Blood Pressure Measurement parsing with synthetic vectors"
+    - "Battery, cuff-size and charging-state reads/notifications"
+    - "Documentary advanced start, non-advanced cancellation and status requests for a bespoke handler"
+    - "A200-only Nordic Secure DFU package identification and offline integrity metadata"
+  not_covered:
+    - "Generic provisioning, login, bond management, factory erase or engineering controls"
+    - "Raw-stream physiology/ECG interpretation and any 0x2a36/0x2a52 history surface"
+    - "DFU entry, upload, reboot, installed signature/key/rollback policy or recovery"
+    - "Other A200 firmware versions and every A100/A101 operation"
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Qardio Android app 2.5.1 (version code 745), dedicated QardioArm transport audit dated 2026-11-26"
+      sha256: "50681c026b9ef2987b14a82307804b03e6e9b31bf319d58a4ce40197bf5e5b95"
+      obtained_via: "Third-party APK mirror; signer/hash verified by the retained research, no first-party byte identity claimed"
+      description: >
+        Establishes exact scanner name, standard/vendor GATT roles, command
+        frames, three-byte response parser, standard battery/model/serial
+        reads and the A200-only resource passed to Nordic's DFU library. No
+        app code, internal symbol names, raw resources or patient data are
+        committed. The app-only engineering UUID is not applied to this image.
+    - type: "static_analysis"
+      artifact: "A200 1.26.11 Nordic Secure DFU ZIP bundled in that app, analyzed 2026-11-27 with two independent review passes"
+      sha256: "791a0ab934b0b8ede7185bc12a4ca35fc3c6b6eb47f7bf2a6a84ff1cf22cee65"
+      obtained_via: "Read-only extraction and disassembly of the retained app resource; no device operation"
+      description: >
+        Directly establishes the A200 application identity, GATT registration,
+        encrypted/login gates, optional peer lock, exact responses and signed
+        DAT structure. Independently rechecked corrections include BP Feature
+        0x2a49, BMS Control Point 0x2aa4 versus Feature 0x2aa5, and I/O
+        capability 3 = No I/O. Bootloader policy and live behavior remain open.
+    - type: "standard"
+      url: "https://raw.githubusercontent.com/NordicSemiconductor/pc-nrfutil/master/nordicsemi/dfu/dfu-cc.proto"
+      description: "Nordic's public Packet/SignedCommand/InitCommand schema used to interpret the DAT fields and signature/hash type values."
+    - type: "standard"
+      url: "https://raw.githubusercontent.com/NordicSemiconductor/pc-ble-driver/master/include/sd_api_v6/ble_gap.h"
+      description: "Nordic S132 API v6 security-parameter layout and I/O capability constants, including NONE=3 and DISPLAY_YESNO=1."
+    - type: "standard"
+      url: "https://raw.githubusercontent.com/oesmith/gatt-xml/master/org.bluetooth.characteristic.blood_pressure_measurement.xml"
+      description: "Blood Pressure Measurement flags, SFLOAT fields, optional-field order and measurement-status definition."
+    - type: "vendor_documentation"
+      url: "https://manuals.plus/m/d1a4a5ac8b485997cfb89dab94947e675089f5de46d7b056df9d5d2dc40f380a"
+      artifact: "QardioArm 2 (A200) Wireless Blood Pressure Monitor User Manual"
+      description: "Arm 2-specific manual used for owner/safety context; not a source for unobserved BLE commands or reset procedures."
+    - type: "vendor_documentation"
+      url: "https://www.accessdata.fda.gov/cdrh_docs/pdf22/K220106.pdf"
+      artifact: "FDA 510(k) K220106, QardioArm 2"
+      description: "Official model identity and adult indications, including the 22-47 cm upper-arm range; no protocol evidence."
+  documentation_review: >
+    The November 26 app audit and November 27 firmware report were read in
+    full. Load-bearing encoded claims were independently rechecked against the
+    retained decompiled transport, raw A200 BIN/DAT, manifest and Nordic public
+    schemas. The DAT's app_size equals 156104 and its hash equals the BIN's
+    reversed SHA-256; signature contents were suppressed. The second review's
+    0x2a49, 0x2aa4/0x2aa5 and No-I/O corrections are incorporated. No hardware
+    or patient data was available, so verification remains reported everywhere.
+  open_questions: >
+    Live advertisement/service properties and negotiation; other A200 firmware;
+    production login rollout/export/recovery and pairing-status value 1;
+    single-device-lock recovery; optional Software Revision; opaque-stream
+    framing/meaning; DFU entry and installed bootloader signature/key/rollback,
+    update success and recovery.
+
+remaining_unknowns:
+  - "No on-air GATT dump, pairing negotiation, measurement, cancellation or status exchange was captured. Static registrations and handlers are not hardware verification."
+  - "Only A200 application 1.26.11 is directly covered. Other A200 firmware must be re-established; nothing here proves or disproves an A100/A101 OTA mechanism."
+  - "The provisioned login's owner-facing initial setup, export, reset and production rollout are unknown. No credential value or bypass is supplied."
+  - "The optional single-device lock's enable history and owner recovery are unknown; it is not treated as universal single-bond behavior."
+  - "The A200 opaque notification stream has no established sample layout, rate, channel count, compression or physiological meaning and is not ECG evidence."
+  - "Blood Pressure Feature's live two-byte value and the production Software Revision value/presence are unknown."
+  - "No Intermediate Cuff Pressure 0x2a36 or Record Access Control Point 0x2a52 is registered in this image; no history-download behavior is inferred."
+  - "The app engineering UUID 107efd5d-de10-4f30-8c1f-3730687fd3ef is not registered in this image; other firmware cannot be inferred from the app path."
+  - "The installed bootloader, verification key, signature enforcement, anti-rollback, update-mode advertisement, live update outcome and interrupted-update recovery are unknown."
+
+helpful_urls:
+  - title: "QardioArm 2 (A200) Wireless Blood Pressure Monitor User Manual"
+    url: "https://manuals.plus/m/d1a4a5ac8b485997cfb89dab94947e675089f5de46d7b056df9d5d2dc40f380a"
+    kind: "manual"
+    description: >
+      Arm 2-specific manual for model A200, not the original A100/A101 guide.
+      Use it for fitting, attended measurement and physical safety. The site
+      may require a browser fingerprint; no BLE command is inferred from it.
+  - title: "FDA 510(k) K220106 — QardioArm 2"
+    url: "https://www.accessdata.fda.gov/cdrh_docs/pdf22/K220106.pdf"
+    kind: "other"
+    description: "Official A200 identity, intended adult use and 22-47 cm arm range; regulatory context rather than protocol evidence."
+  - title: "Bluetooth SIG Blood Pressure Service 1.1.1"
+    url: "https://www.bluetooth.com/specifications/specs/blood-pressure-service-1-1-1/"
+    kind: "standard"
+    description: "Published standard for the 0x1810 service and the measurement/feature characteristics used by A200."
+  - title: "Nordic Secure DFU protobuf schema"
+    url: "https://raw.githubusercontent.com/NordicSemiconductor/pc-nrfutil/master/nordicsemi/dfu/dfu-cc.proto"
+    kind: "standard"
+    description: "Public schema for checking the signed init-packet field shape; it does not establish the installed A200 bootloader policy."

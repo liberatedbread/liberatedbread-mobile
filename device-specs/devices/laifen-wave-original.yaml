@@ -1,0 +1,457 @@
+# Laifen Wave (LFTB01) — original short-AA BLE dialect
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Laifen Wave (LFTB01, original short-AA dialect)"
+  manufacturer: "Laifen"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No toothbrush, Bluetooth radio, motor, reset, calibration, history, account
+      or firmware operation was accessed. The November 27, 2026 research reviewed
+      the official Android companion 2.3.1 and two pinned open-source projects;
+      the vectors here were reconstructed and checked offline only. No raw capture
+      is retained by this project.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "personal_care"
+  type: "electric-toothbrush"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/matissrapsa/laifen-toothbrush-ble"
+    notes: >
+      The short-AA command builders are established by static analysis and
+      independently represented in open-source clients. That is not hardware
+      verification by this project.
+  variants:
+    - model: "LFTB01-P / LFTB01-A / LFTB01-S"
+      notes: >
+        Models named together in the vendor manual and covered by the evidenced
+        original-protocol prefixes below. LFTB01-SE and LFTB01-Mini are excluded:
+        the reviewed app routes them to newer device handlers, not this original
+        short-AA spec. Community clients also describe different status lengths;
+        this spec decodes only its bounded 26-byte example.
+  safety_advisory:
+    severity: "caution"
+    summary: >-
+      Commands in this spec can start the brush motor, change vibration
+      strength and reach calibration and emergency-control paths.
+    detail: >-
+      Use any motor start, vibration-strength, calibration or
+      emergency-control write only in an attended session with the brush in
+      hand, not in someone's mouth, and keep the matching stop immediately
+      available. A brush left running on a surface can walk off it, and a
+      strength change while brushing can hurt gums. Calibration and
+      emergency control have unknown effect and recovery and are not
+      executable here. This spec is not affiliated with Laifen, whose manual
+      governs.
+    advisory_url: "https://cdn.shopify.com/s/files/1/0641/2831/9725/files/Wave_Toothbrush.pdf?v=1741146369"
+  companion_apps:
+    - name: "Laifen"
+      package: "com.lf.home"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.lf.home"
+      notes: >
+        Version 2.3.1 was reviewed for this spec. Close the companion before an
+        independent connection attempt; connection exclusivity is not established.
+  notes: >
+    IDENTIFY ONLY. Only the evidenced LFTB01-P-, LFTB01-A- and LFTB01-S-
+    advertisement prefixes locate candidates, and none is a licence to write.
+    Original short-AA commands, newer/TB92 16-bit-AA commands, and community
+    0x5A status frames are different protocol surfaces. A future handler must
+    pin the exact model/firmware and observed frame dialect before subscribing,
+    decoding or writing, and must reject a bad XOR before using any field. No
+    generic command or entity is exposed because the current consumer cannot
+    make that selection safely. SE and Mini names never match this spec.
+
+    The one-byte XOR detects accidental corruption only. It is not pairing,
+    authentication, authorization, a cryptographic integrity check or proof that
+    a write succeeded.
+  identification:
+    local_name_prefixes: ["LFTB01-P-", "LFTB01-A-", "LFTB01-S-"]
+    notes: >
+      Match only the three evidenced original-Wave model prefixes, followed by
+      per-unit material that is deliberately not reproduced. LFTB01-SE and
+      LFTB01-Mini do not match: the reviewed app assigns them newer handlers.
+      Do not require the control service UUID in the advertisement: its GATT
+      presence is known, but advertisement service data was not established.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["LFTB01-P-", "LFTB01-A-", "LFTB01-S-"]
+        notes: >
+          Wake the brush, identify the candidate, then stop unless a dedicated
+          handler has established the exact original-Wave dialect. Never match
+          LFTB01-SE or LFTB01-Mini, and never fall back to the LFTB02/TB92
+          command set after a timeout.
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Keep per-unit suffixes and addresses out of public captures and fixtures."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: >
+      BLE needs no Wi-Fi provisioning. A vendor account is not part of the
+      recovered command builders, but link-layer pairing and application-layer
+      authorization were not established; see pairing.required: unknown.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: >
+          Direct GATT is the documentary route. The reviewed companion uses one
+          service and one read/write/notify characteristic. A generic client must
+          not send a command merely because those UUIDs are present.
+        steps:
+          - action: "Wake the toothbrush without starting the motor and close other BLE clients."
+            actor: "user"
+          - action: "Scan only for the evidenced LFTB01-P-, LFTB01-A- or LFTB01-S- prefix and connect without issuing a protocol command."
+            actor: "client"
+            expect: "A candidate original Wave; SE and Mini names are rejected, and no prefix alone selects a write handler."
+          - action: "Discover service 0000ff01-0000-1000-8000-00805f9b34fb and characteristic 0000ff02-0000-1000-8000-00805f9b34fb, then leave protocol selection to a version-aware handler."
+            actor: "client"
+            expect: "The common GATT endpoints are present; no reset, calibration, motor or settings write is used for identification."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        The reviewed app contains default-configuration and work-mode restoration
+        paths, but their complete effect on settings, history and any bond is not
+        established. No physical factory-reset procedure was found in the manual,
+        and no reset write is offered as an onboarding step.
+      description: >
+        protocol_details.destructive_operations records the distinct opcodes for
+        an attended future implementation. They are not executable commands in
+        this identify-only spec and must not be used to probe identity.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        There is no Wi-Fi network membership to replace. Disconnect the old
+        central and reconnect; whether any bond must also be cleared is unknown.
+      steps:
+        - action: "Close the previous client and the companion app, then wake the brush."
+          actor: "user"
+        - action: "Reconnect and repeat exact dialect identification before any read or write."
+          actor: "client"
+          expect: "A direct GATT connection without network provisioning; do not factory-reset merely to change clients."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Mode settings and brushing duration"
+        - "Any bond, history or account-associated state is outside the established scope"
+      issued_to_client: []
+      notes: >
+        No client credential is established by the recovered short-AA writers.
+        The XOR byte is not a credential.
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The manual says to wake the brush for app connection; it does not establish a BLE pairing-mode procedure."
+    unpair:
+      supported: "unknown"
+      notes: "No source establishes bond revocation separately from default restoration."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close the companion and other clients before retrying. This is a
+        connection-conflict precaution, not a claim about bond storage.
+    notes: >
+      No pairing capture or ATT permission matrix is retained. Open-source local
+      clients are evidence of a direct-GATT implementation, not proof that every
+      LFTB01 firmware accepts an unpaired connection.
+
+services:
+  - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+    name: "Laifen Wave control service"
+    notes: >
+      Common to the reviewed original and newer companions. Its presence does
+      not distinguish the short-AA and 16-bit-AA dialects.
+    characteristics:
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Laifen command and notification characteristic"
+        properties: ["read", "write", "notify"]
+        notes: >
+          The official companion configures read, write and notify on this one
+          characteristic. Community documentation also reports write-without-
+          response; discover actual properties rather than assuming a write type.
+          Commands and response layouts are documentary under protocol_details
+          while integration is identify_only. No generic characteristic format
+          is declared because length, dialect and XOR gates come first.
+
+protocol_details:
+  original_short_aa:
+    verification: "reported"
+    scope: >
+      Original LFTB01 short-AA writes and the separately bounded 26-byte
+      community status example. Do not use this block for newer/TB92 16-bit
+      commands or any 0x5A packet.
+    frame:
+      layout: "AA [command:1] [report_or_direction:1] [payload_length:1] [payload:payload_length] [xor:1]"
+      total_length: "5 + payload_length"
+      checksum:
+        algorithm: "xor8"
+        initial_value: 0
+        coverage: "Every frame byte before the trailing checksum, including AA."
+        valid_frame_rule: "XOR of the complete frame, including its trailing byte, is zero."
+        authentication: false
+        security: "Accidental-corruption detection only; no identity, authorization or cryptographic integrity."
+      verification: "reported"
+    combined_mode_settings:
+      advanced: true
+      advanced_reason: "Changes the motor's vibration strength together with range and speed; an unexpected strength while brushing can hurt gums. Send only attended, with all current values read and preserved."
+      command: 4
+      report_or_direction: 1
+      payload_length: 4
+      layout:
+        - { offset: 0, length: 1, name: "header", value: 170 }
+        - { offset: 1, length: 1, name: "command", value: 4 }
+        - { offset: 2, length: 1, name: "report_or_direction", value: 1 }
+        - { offset: 3, length: 1, name: "payload_length", value: 4 }
+        - { offset: 4, length: 1, name: "mode_index", type: "uint8", allowed: [0, 1, 2, 3] }
+        - { offset: 5, length: 1, name: "vibration_strength", type: "uint8", notes: "Community range is 1-10 for modes 0-2 and 11-20 for mode 3; not hardware-verified here." }
+        - { offset: 6, length: 1, name: "oscillation_range", type: "uint8", notes: "Community range 1-10." }
+        - { offset: 7, length: 1, name: "oscillation_speed", type: "uint8", notes: "Community range 1-10." }
+        - { offset: 8, length: 1, name: "xor", type: "uint8" }
+      write_rule: >
+        Send mode and all three settings together in this nine-byte frame. Do
+        not revive the older independent six-byte strength/range/speed writes;
+        the current community client reports that those corrupted settings.
+      attended_only: true
+      verification: "reported"
+    duration:
+      command: 5
+      report_or_direction: 1
+      payload_length: 2
+      encoding: "Unsigned 16-bit seconds, big-endian."
+      unit: "s"
+      community_range: { min: 60, max: 300, step: 30 }
+      attended_only: true
+      verification: "reported"
+    power:
+      start:
+        frame_hex: "aa 0f 01 01 01 a4"
+        advanced: true
+        advanced_reason: "Starts the toothbrush motor; require an attended, exact-dialect session and keep the matching stop available."
+        verification: "reported"
+      stop:
+        frame_hex: "aa 0f 01 01 00 a5"
+        advanced: false
+        notes: "A safe stop may be readily accessible only after exact original-dialect selection; it is not exposed by this identify-only spec."
+        verification: "reported"
+    read_only_candidates:
+      notes: >
+        Request bytes are established. General response lengths and field offsets
+        are not; the only accepted status decode is the separately bounded
+        26-byte example below. These are not generic executable commands and must
+        not be used to infer a successful response layout. History is excluded.
+      requests:
+        - { operation: "version", frame_hex: "aa 01 00 00 ab", response: "unknown" }
+        - { operation: "clock", frame_hex: "aa 03 00 00 a9", response: "unknown" }
+        - { operation: "battery_related_info", frame_hex: "aa 08 00 00 a2", response: "unknown" }
+        - { operation: "synchronization", frame_hex: "aa 0a 00 00 a0", response: "unknown" }
+    community_status_26:
+      verification: "reported"
+      scope: >
+        Only the 26-byte AA 0A 02 15 community settings/status shape. Do not
+        apply it to the separately reported 20-byte LFTB01-P shape, newer/TB92
+        replies or 0x5A packets.
+      total_length: 26
+      payload_length_offset: 3
+      payload_length: 21
+      checksum_offset: 25
+      acceptance:
+        - "Require exactly 26 bytes, AA 0A 02 15 at offsets 0-3 and a valid whole-frame XOR."
+        - "Reject the frame before reading any field if its checksum or length is wrong."
+        - "Decode only accepted_fields below. Preserve other bytes as undecoded rather than inventing tail semantics."
+      accepted_fields:
+        - { offset: 4, length: 1, name: "mode_index", type: "uint8", allowed: [0, 1, 2, 3] }
+        - { offset: 18, length: 1, name: "battery_percent", type: "uint8", unit: "%", min: 0, max: 100 }
+      mode_slots:
+        first_offset: 5
+        slot_count: 4
+        slot_length: 3
+        fields: ["vibration_strength", "oscillation_range", "oscillation_speed"]
+        rule: "For zero-based mode M, its three bytes begin at 5 + 3*M; the example covers all four slots."
+      explicitly_undecoded:
+        - { offsets: "19-21", reason: "The older reminder and timer labels are not accepted by the current community parser; no duration or reminder is claimed." }
+        - { offsets: "22-24", reason: "Feature/running labels vary by source and were not validated by the retained example; do not expose them." }
+      vector:
+        frame_hex: "aa 0a 02 15 03 05 05 05 04 06 06 06 06 06 0b 06 06 00 63 01 00 78 01 00 00 a3"
+        expected:
+          mode_index: 3
+          battery_percent: 99
+          mode_settings: [[5, 5, 5], [4, 6, 6], [6, 6, 6], [11, 6, 6]]
+        evidence: "Community example with independently reproduced checksum and bounded field parse; not a retained raw capture."
+    test_vectors:
+      - { name: "original_combined_mode_0", kind: "combined_mode_settings", input: { mode_index: 0, vibration_strength: 2, oscillation_range: 5, oscillation_speed: 5 }, frame_hex: "aa 04 01 04 00 02 05 05 a9", evidence: "Official-builder reconstruction independently matches the community vector." }
+      - { name: "original_duration_120", kind: "duration", input: { seconds: 120 }, frame_hex: "aa 05 01 02 00 78 d4", evidence: "Official-builder reconstruction and community vector." }
+      - { name: "original_duration_300", kind: "duration", input: { seconds: 300 }, frame_hex: "aa 05 01 02 01 2c 81", evidence: "Official-builder reconstruction and community vector." }
+      - { name: "original_power_start", kind: "fixed_frame", frame_hex: "aa 0f 01 01 01 a4", evidence: "Official-builder and community constant; never sent during research." }
+      - { name: "original_power_stop", kind: "fixed_frame", frame_hex: "aa 0f 01 01 00 a5", evidence: "Official-builder and community constant; never sent during research." }
+  destructive_operations:
+    attendance: "Require an exact model/firmware match, a deliberate user action and a documented recovery expectation; never use these for discovery."
+    operations:
+      - name: "default_configuration_restore"
+        command: 13
+        frame_hex: "aa 0d 01 01 01 a6"
+        advanced: true
+        advanced_reason: "Restores default configuration with unknown full scope; it is not a substitute for a physical factory reset and has no established recovery."
+        effect: "The full scope is unknown; it is not established as a substitute for a physical factory reset."
+        executable: false
+        verification: "reported"
+      - name: "work_mode_restoration"
+        command: 12
+        advanced: true
+        advanced_reason: "Restores per-work-mode settings with unestablished selectors and effect; existing settings may be lost."
+        effect: "Per-work-mode restoration path; accepted selectors and complete effect are not established here."
+        executable: false
+        verification: "reported"
+      - name: "calibration"
+        command: 6
+        advanced: true
+        advanced_reason: "Alters motor/calibration state with no established sequence or recovery."
+        effect: "Can alter motor/calibration state; no calibration sequence is supplied."
+        executable: false
+      - name: "emergency_control"
+        command: 20
+        advanced: true
+        advanced_reason: "Changes safety-relevant emergency state with unknown semantics and recovery; never send outside an attended, recovery-planned session."
+        effect: "Safety-relevant state; semantics and recovery are not established."
+        executable: false
+  other_state_changing_command_ids:
+    notes: "Catalogue boundaries only, not generic controls or first-contact probes."
+    commands:
+      - { command: 7, name: "airplane_mode" }
+      - { command: 11, name: "reminder" }
+      - { command: 14, name: "high_frequency" }
+      - { command: 22, name: "constant_power" }
+  excluded_operations:
+    - "Brushing-history retrieval or decoding; opcode 0x09 exists but no history payload or privacy-safe need is established."
+    - "Independent six-byte strength/range/speed writes, which are superseded by the combined nine-byte settings frame."
+    - "Applying newer/TB92 16-bit-AA commands or any 0x5A parser to this dialect."
+    - "Executing the reported PHY update route or treating it as a ZIP/AA driver-update path; its entry and recovery are not established."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["phyplus_ota"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "unknown"
+        notes: >
+          The retained original-Wave companion contains a PHY OTA implementation
+          route. No firmware image was downloaded or inspected, and no image
+          format, signing, encryption or integrity claim is made.
+      enter:
+        how: "unknown"
+        notes: >
+          Entry is not established. No executable entry command, bootloader
+          command or flash instructions are supplied.
+      dfu_mode:
+        notes: >
+          Update-mode name, address, advertisement and service identity are
+          unknown. No PHY stack default is asserted as a device fact or matcher.
+      recovery:
+        interrupted: "unknown"
+        notes: "Old-image preservation, bootloader retention, timeout and recovery are not established."
+      verification: "reported"
+      notes: >
+        Non-executable evidence for the reported original-Wave PHY route only.
+        This is distinct from TB92's ZIP-based firmware DFU flow and from the
+        AA 0x3000-0x3003 driver updater. Do not borrow their chunking, fields,
+        XOR, update-mode or recovery behavior.
+
+evidence:
+  app_static_analysis: >
+    Reviewed the retained official Laifen Android companion 2.3.1
+    (versionCode 238) on November 27, 2026. Its original-Wave builders establish
+    short-AA reads, the nine-byte combined settings write, big-endian duration,
+    power/default/calibration opcodes and whole-frame XOR. A separate original-
+    Wave update route uses the reported PHY OTA implementation; its entry, mode,
+    image trust and recovery were not established. Byte-level findings are
+    reported, not confirmed against hardware.
+  community_review: >
+    Reviewed matissrapsa/laifen-toothbrush-ble at
+    71843f6176175fb454c732210ab5cf5a0581a9f5 and UrbanTechIO/Laifen at
+    389a793de8b3d9da9ddc9bfed12f63ecf1e0becb. The former supplies the original
+    vectors/status example; the latter corroborates combined settings and
+    duration while narrowing which legacy status tail fields it still decodes.
+    Its capture narratives are not represented as raw captures retained here.
+  offline_verification: >
+    Reconstructed AA04010400020505A9, AA0501020078D4 and AA050102012C81
+    exactly; checked whole-frame XOR on every published vector; and parsed the
+    26-byte example as mode index 3, battery 99 percent and fourth-mode strength
+    11. No hardware was contacted.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Laifen Android companion 2.3.1 (versionCode 238)"
+      sha256: "caf448cb36efe77e0d32330f00d3ca62abe6a10e57ad29734255b33dbea79dc5"
+      obtained_via: "Third-party APK mirror, retained research on 2026-11-27"
+      description: "Derived protocol facts only; no application package, decompiled tree, vendor strings or internal symbols are included."
+    - type: "public_implementation"
+      artifact: "matissrapsa/laifen-toothbrush-ble @ 71843f6176175fb454c732210ab5cf5a0581a9f5"
+      description: "Original command vectors and 26-byte community status example."
+    - type: "public_implementation"
+      artifact: "UrbanTechIO/Laifen @ 389a793de8b3d9da9ddc9bfed12f63ecf1e0becb"
+      description: "Current original-Wave builders and parser boundaries."
+    - type: "documentation"
+      artifact: "Laifen Wave Toothbrush user manual, models LFTB01-S/LFTB01-A/LFTB01-P"
+      description: "Vendor-hosted manual retrieved and checked as a PDF; model identity and app-connection wake requirement."
+  open_questions: >
+    Pairing/bonding and authorization, ATT permissions, connection exclusivity,
+    read-response layouts, the 20-byte status variant, every excluded status tail
+    field, reset scope and history records remain unresolved. The reported
+    original-Wave PHY route also lacks entry, update-mode, image signing and
+    interrupted-update recovery evidence. A raw, checksummed, version-matched
+    capture is required before a generic handler can be supported.
+
+remaining_unknowns:
+  - "No pairing, bonding, authentication or authorization model is established; XOR is not a security control."
+  - "Read commands have no established response lengths or offsets, and write success must not be inferred from an XOR-valid request."
+  - "The 20-byte original-Wave status shape and legacy reminder/timer/feature tails are not unified with the bounded 26-byte example."
+  - "Default/work-mode restoration, calibration and emergency operations lack complete effect and recovery evidence."
+  - "History records and account/cloud synchronization are outside this spec."
+  - "The reported original-Wave PHY route has unknown entry, update-mode identity, image format/signing and recovery; no flash instructions are supplied."
+  - "No retained raw capture or hardware replay verifies the community mappings."
+
+helpful_urls:
+  - title: "Laifen Wave LFTB01-S/A/P user manual (vendor PDF)"
+    url: "https://cdn.shopify.com/s/files/1/0641/2831/9725/files/Wave_Toothbrush.pdf?v=1741146369"
+    kind: "manual"
+    description: >
+      Vendor-hosted Wave manual for LFTB01-S, LFTB01-A and LFTB01-P, including
+      waking the handle for app connection. It does not document a factory reset.
+  - title: "matissrapsa/laifen-toothbrush-ble (reviewed revision)"
+    url: "https://github.com/matissrapsa/laifen-toothbrush-ble/tree/71843f6176175fb454c732210ab5cf5a0581a9f5"
+    kind: "implementation"
+    description: "Original short-AA vectors and the bounded 26-byte community status example."
+  - title: "UrbanTechIO/Laifen (reviewed revision)"
+    url: "https://github.com/UrbanTechIO/Laifen/tree/389a793de8b3d9da9ddc9bfed12f63ecf1e0becb"
+    kind: "implementation"
+    description: "Current open-source Wave/Wave Pro client; corroborates combined settings and documents version-specific parser boundaries."
+  - title: "Laifen Wave product specifications"
+    url: "https://www.laifentech.com/pages/product-launch-wave-electric-toothbrushes"
+    kind: "vendor_support"
+    description: "Vendor product context for the original Wave family."
+  - title: "Laifen companion app on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.lf.home"
+    kind: "other"
+    description: "Official companion listing; the app is not required to interpret the XOR byte as authentication."

@@ -119,9 +119,17 @@ device:
       1. Subscribe to 700b4325 first; wait about 500 ms (Breville+ does).
       2. On every 700b4325 notification, read 700b4323 and decode one
          envelope. Match replies to requests by handle.
-      3. The first message on every connection must be submit_key with the
-         key this device issued at pairing (device.pairing). It is the only
-         message the device accepts before authorisation.
+      3. On an already-paired reconnection, send submit_key with the stored K
+         first; ordinary requests wait for its successful reply. Fresh
+         enrollment is the explicit exception: start_key_exchange -> reply
+         containing K -> submit_key(K). Thus a client does not need K before
+         starting enrollment, and start_key_exchange may precede
+         authorisation to obtain it. After either path, ordinary requests
+         require submit-key result 0. Submit_key's variable-length nested
+         protobuf encoding is documentary only
+         (protocol_details.message_encodings.submit_key); a consumer without
+         a dedicated length-computing encoder must not fall back to 16-byte
+         templates or send ordinary requests unauthenticated.
       4. Use a fresh handle per request. Most replies arrive within 5 s; key
          exchange waits up to 35 s and a button-press request up to 300 s for
          a person (protocol_details.app_behaviour.reply_timeouts_s).
@@ -133,15 +141,16 @@ device:
       7. Read identify_circulator's API version once and gate the newer
          messages on it (protocol_details.api_version_capabilities).
 
-    PAIRING, RECONCILED. This is not ECDH, whatever earlier notes said (the
-    app merely bundles a curve25519 library). Start-key-exchange makes the
-    Joule blink white; when the owner presses its top button the Joule
-    returns a device-issued secret key in the clear. The app stores that key
-    (and uploads it to the vendor account) and presents it with submit_key on
-    every later connection. JouleUWP's 2016 "no pin or security requirement"
-    is true of the Bluetooth link, which never bonds and has no PIN; that
-    write-up had not decoded the BLE traffic, so it never saw the app-layer
-    key. Whether the earliest firmware skipped the check is unknown.
+    PAIRING, RECONCILED. This is not an application-layer ECDH exchange.
+    Start-key-exchange makes the Joule blink white; when the owner presses
+    its top button the Joule returns device-issued opaque key bytes. The app
+    stores those bytes (hex in legacy ChefSteps, base64 in Breville+) and
+    presents the decoded bytes directly with submit_key on later connections,
+    without a client public key, KDF or challenge signature in this path.
+    Neither reviewed app initiates Bluetooth bonding or requests a PIN here,
+    but that does not prove the radio link is unencrypted or that no bond can
+    persist. HCI/firmware evidence is needed for link-layer secrecy. Whether
+    the earliest firmware skipped the application check is also unknown.
 
     MODELS AND SCOPE. Covered: the original Joule, CS10001 (stainless) and
     CS20001 (white). Breville+ files these under its internal model code
@@ -299,10 +308,12 @@ device:
       applicable: true
       confidence: "medium"
       effect: >-
-        Erases the Joule's name, its Wi-Fi settings and its authentication and
-        ownership information (ChefSteps help centre), so every stored secret
-        key stops working and the unit must be paired again. Cook history in
-        the vendor account is not on the device.
+        Erases the Joule's name, Wi-Fi settings and authentication/ownership
+        information (ChefSteps help centre), invalidating the previous setup
+        and requiring fresh pairing. Do not assume a pre-reset exported key
+        will be accepted. Whether firmware generates a new K, erases only
+        authorization state, or re-enables issuance of the same K is unknown.
+        Cook history in the vendor account is not on the device.
       description: >-
         The vendor documents a power-on button hold. ChefSteps' 2020 article
         says at least 10 seconds; Breville's 2026 Bluetooth-only article says
@@ -356,20 +367,24 @@ device:
       issued_to_client:
         - "secret_key: returned by start_key_exchange after the top-button press; presented with submit_key on every connection"
       notes: >-
-        The Wi-Fi passphrase is a plain protobuf string inside the connect-Wi-Fi
-        request, and the BLE link is neither bonded nor encrypted by the apps,
-        so it crosses the air in the clear. The secret key is likewise
-        returned and resubmitted in the clear. The vendor apps also upload the
-        secret key to the owner's vendor account (the circulator record
-        carries it), which is how Breville+ carried ChefSteps-era pairings
-        forward, and how an owner whose account still works could recover
-        their own key without re-pairing. Never publish a key.
+        The Wi-Fi passphrase and secret key are plain values inside the
+        application protobuf; neither app initiates bonding in the reviewed
+        flow. That does not establish whether the BLE link is encrypted or
+        whether radio traffic is confidential, so no cleartext-over-the-air
+        claim is made. Legacy ChefSteps stores hex(K) and Breville+ stores
+        base64(K); decode either to the same opaque K before protobuf
+        encoding. Account-backed key recovery exists in both generations,
+        but actual migrated-account/device key continuity and acceptance are
+        unverified. Export before legacy sign-out, which can erase local
+        circulator records, and never publish a key or its identifier map.
+        See protocol_details.message_encodings.submit_key.owner_export for
+        the backup asymmetry and required record context.
 
   pairing:
     required: true
     confidence: "medium"
     security_mode: "app_layer"
-    bonding: "none"
+    bonding: "unknown"
     exclusivity:
       single_connection: true
       single_bond: "unknown"
@@ -408,23 +423,30 @@ device:
     unpair:
       supported: "unknown"
       requires_factory_reset: true
-      clears: "Every secret key the Joule has issued, plus its Wi-Fi settings, name and owner (factory reset)."
+      clears: "Authentication/ownership setup, Wi-Fi settings and name (factory reset); exact key erasure or rotation is unknown."
       notes: >-
-        The only documented way to revoke pairings is the factory reset.
-        Removing the Joule from a vendor account ("Disconnect Joule") is an
-        account-side operation; whether it clears the device's keys is not
-        established. A forget-device-pairing request exists in the message
-        set's debug/end-use group, but no app flow sends it and its effect is
+        Factory reset is the documented way to invalidate the previous setup
+        and require pairing again; do not assume either acceptance or rotation
+        of the old K without hardware evidence. Removing the Joule from a
+        vendor account ("Disconnect Joule") is an account-side operation;
+        whether it clears device keys is not established. A
+        forget-device-pairing request exists in the message set's
+        debug/end-use group, but no app flow sends it and its effect is
         unknown, so it is documented by role only.
     notes: >-
-      No link-layer pairing: the vendor instruction book says never to pair
-      from the phone's Bluetooth menu, and neither app bonds. The
-      authorisation is app-layer: a device-issued secret key, obtained once
-      with a physical top-button press and presented with submit_key on every
-      connection. Submit-key is the only message the vendor router lets
-      through before authorisation. On UL-listed units (identify's hardware
-      options bit 16) the app additionally asks for a button press before any
-      cook above 85 °C (request_button_press).
+      The vendor instruction book says not to pair from the phone's Bluetooth
+      menu, and neither reviewed app initiates bonding in this flow. That is
+      not evidence about every possible persisted bond, BLE encryption or
+      radio-layer secrecy, all of which remain unverified. The recovered
+      authorisation is app-layer and uses device-issued opaque K. On an
+      already-paired reconnection, submit_key(K) is first and ordinary
+      requests wait for its successful reply. Fresh enrollment is the
+      exception: start_key_exchange -> reply containing K -> submit_key(K),
+      with the physical top-button press gating issuance of K. Submit_key is
+      therefore not the first message of the enrollment exchange, but ordinary
+      requests still wait for submit-key result 0 in either path. On UL-listed
+      units (identify's hardware options bit 16) the app additionally asks for
+      a button press before any cook above 85 °C (request_button_press).
 
   host_compatibility:
     - stack: android
@@ -465,13 +487,19 @@ initialization:
       each notification means "read 700b4323-9836-4383-a2b2-31a9098d1473
       now". Breville+ waits 500 ms after the CCCD write before sending.
   - description: >-
-      Authorise: send submit_key with the secret key this device issued at
-      pairing (setup.methods issues_credentials.secret_key) and wait up to
-      5 s for a submit-key reply with result 0. Nothing else is accepted
-      before this. Then, on a new session, the vendor apps send
-      identify_circulator (to learn the API version and hardware options),
-      get_limits and begin_live_feed. The key is per device, so this step
-      cannot be stated as fixed bytes.
+      Choose the authorization path from credential state. On an
+      already-paired reconnection with stored K, send submit_key(K) first and
+      wait up to 5 s for result 0. Fresh enrollment is the exception: send
+      start_key_exchange, read its reply containing K, then send
+      submit_key(K); do not require K before starting the exchange. Both
+      paths use opaque variable-length K and the dedicated nested-length
+      protobuf encoding in protocol_details.message_encodings.submit_key.
+      The generic declarative command encoder cannot compute those varints,
+      so no executable submit_key template is declared and no fixed 16-byte
+      fallback is permitted. Ordinary requests wait for submit-key result 0
+      in either path. Then, on a new session, the vendor apps send
+      identify_circulator (to learn API version and hardware options),
+      get_limits and begin_live_feed.
 
 services:
   - uuid: "700b4321-9836-4383-a2b2-31a9098d1473"
@@ -524,37 +552,6 @@ services:
             parameters:
               handle: *handle
             verification: "reported"
-          submit_key:
-            description: >-
-              Authorise this connection with the stored secret key (oneof
-              field 130, inner field 1 = key bytes). Reply: oneof field 131,
-              result 0 on success, after which every other message is
-              accepted. The only message the vendor router allows before
-              authorisation. This template assumes a 16-byte key (the SDK
-              simulator's length): for a key of n bytes the two length bytes
-              are n+2 (0x12 here) and n (0x10 here).
-            template: [0x0d, "{handle}", 0x2a, 0x00, 0x32, 0x00, 0x92, 0x08, 0x12, 0x0a, 0x10, "{secret_key}"]
-            packet_layout:
-              "0": "envelope field 1 tag (fixed32)"
-              "1": "handle, uint32 LE"
-              "5": "envelope field 5 (sender address), empty"
-              "7": "envelope field 6 (recipient address), empty"
-              "9": "oneof field 130 tag (varint 0x92 0x08), then body length 0x12"
-              "12": "inner field 1 tag, key length 0x10"
-              "14": "secret key bytes"
-            parameters:
-              handle: *handle
-              secret_key:
-                type: "bytes"
-                min_length: 16
-                max_length: 16
-                source: "credential:secret_key"
-                description: >-
-                  The key this Joule returned in its start-key-exchange reply
-                  (setup.methods issues_credentials). Per device and secret;
-                  the vendor apps also store it in the owner's account. 16
-                  bytes is the simulator's length, not a hardware observation.
-            verification: "hypothesis"
           identify_circulator:
             description: >-
               Ask who and what the Joule is (oneof field 152, empty body).
@@ -1197,6 +1194,22 @@ protocol_details:
       schema. Replies are normally request + 1. The BLE-only column is the
       vendor router's rule; everything else may also travel over the cloud
       WebSocket.
+    authorization_order:
+      already_paired_reconnect:
+        - "submit_key(K)"
+        - "submit_key_reply result 0"
+        - "ordinary requests"
+      enrollment_exception:
+        - "start_key_exchange"
+        - "start_key_exchange_reply containing K"
+        - "submit_key(K)"
+        - "submit_key_reply result 0"
+        - "ordinary requests"
+      scope: >-
+        The first-message rule belongs only to an already-paired
+        reconnection. A fresh enrollment starts with start_key_exchange to
+        obtain K; it must not be rejected by the reconnect rule. Ordinary
+        requests remain gated on submit-key result 0 in both paths.
     basic:
       "14": "no-op"
       "15": "reply: unhandled message"
@@ -1228,9 +1241,9 @@ protocol_details:
       "48/49": "forget Wi-Fi profile / reply"
       "160/161": "disconnect Wi-Fi / reply (BLE only)"
     pairing_and_identity:
-      "120/121": "start key exchange / reply with secret key (BLE only)"
+      "120/121": "enrollment exception: start key exchange / reply containing K (BLE only; permitted before authorisation to obtain K)"
       "125/126": "cancel key exchange / reply"
-      "130/131": "submit key / reply (BLE only; the only message allowed before authorisation)"
+      "130/131": "submit key / reply (BLE only; first on already-paired reconnections and required before ordinary requests; follows the start-key-exchange reply containing K during enrollment)"
       "132/133": "submit cloud bearer token / reply (cloud_path)"
       "150/151": "rename / reply (reply field 2 = the name now set)"
       "152/153": "identify / reply"
@@ -1250,6 +1263,83 @@ protocol_details:
       several can leave a unit uncalibrated or unbootable. If ever declared,
       every one of them is `advanced`.
   message_encodings:
+    submit_key:
+      documentary_only: true
+      executable: false
+      verification: "reported"
+      description: >-
+        Authorise a connection with the device-issued key K: StreamMessage
+        oneof field 130 containing SubmitKeyRequest.secretKey bytes field 1.
+        Reply: oneof field 131, result 0 on success. The recovered schema
+        establishes opaque variable-length bytes, not a production 16-byte
+        credential. The only explicit 16-byte generator is the software
+        simulator and says nothing about hardware length or entropy.
+      executable_template_omitted_reason: >-
+        The generic declarative command encoder cannot compute the nested
+        length-of-key varints. A dedicated protobuf encoder is required;
+        consumers without one must report submit_key as unencodable rather
+        than substituting the old fixed 16-byte template or sending ordinary
+        requests before authorisation. This does not block the fresh-
+        enrollment start_key_exchange -> reply containing K -> submit_key(K)
+        exception.
+      fields:
+        envelope_handle: "field 1, fixed32 little-endian"
+        envelope_sender: "field 5, empty bytes in the legacy BLE form"
+        envelope_recipient: "field 6, empty bytes in the legacy BLE form"
+        submit_key_request: "oneof field 130, length-delimited"
+        secret_key: "SubmitKeyRequest field 1, length-delimited opaque bytes K"
+        submit_key_reply: "oneof field 131; inner result 0 means authorised"
+      encoding:
+        n: "len(K) in bytes; K is non-empty and has no established fixed production length"
+        varint: "ordinary unsigned protobuf base-128 varint (LEB128), including multi-byte lengths"
+        handle: "four-byte little-endian fixed32 correlation value"
+        submit_key_tag_hex: "92 08 (varint of 130 * 8 + 2)"
+        secret_key_tag_hex: "0a (field 1, wire type 2)"
+        secret_field: "0a || varint(n) || K"
+        secret_field_length: "1 + varint_length(n) + n"
+        frame: "0d || handle || 2a 00 || 32 00 || 92 08 || varint(secret_field_length) || secret_field"
+        algorithm_steps:
+          - "Decode the owner's legacy hex or Breville base64 text to the same raw K; do not protobuf-encode the textual export."
+          - "Build secret_field = 0a || varint(len(K)) || K."
+          - "Prefix oneof tag 92 08 and varint(len(secret_field)); both lengths are computed, never fixed at 0x12/0x10."
+          - "Prefix 0d, the four-byte handle, and empty sender/recipient fields 2a 00 32 00, then write the complete envelope as one request."
+          - "Wait for oneof field 131 and require result 0 before identification, live-feed or control requests."
+        worked_boundaries:
+          - "n=16: secret_field_length=18, so the legacy example happens to use 12 0a 10; this is not a general template."
+          - "n=127: secret_field_length=129, encoded 81 01; key length 127 is 7f."
+          - "n=128: secret_field_length=131, encoded 83 01; key length 128 is 80 01."
+      owner_export:
+        portable_unit: "K as opaque bytes; hex(K) and base64(K) are storage encodings, not different keys"
+        preserve:
+          - "original encoded value and its source encoding"
+          - "circulator ID/address plus serial/peripheral associations when available; do not assume a BLE MAC is the storage suffix"
+          - "Breville record timestamp and original record context"
+          - "successful submit-key authorization evidence separately from mere key storage"
+        legacy_chefsteps:
+          encoding: "hex(K), stored in the key field of the app's per-circulator JSON record"
+          storage_key: "the app's per-circulator localStorage record, keyed by the circulator's address"
+          storage_backend: "normally WebView DOM localStorage, with the library's cookie fallback"
+          cloud_recovery: "the legacy account API could return secretKey/secret_key while available; current availability is not asserted"
+          sign_out_risk: "legacy sign-out removes the local circulator storage namespace; export before sign-out or account cleanup"
+          backup_asymmetry: "the reviewed legacy manifest does not declare allowBackup, so platform-default backup eligibility may apply; actual Android/OEM backup and restore are unverified"
+        breville_plus:
+          encoding: "standard base64(K), stored in JSON {secretKey,timestamp}"
+          storage_key: "the app's per-circulator secret-key entry, keyed by the circulator ID"
+          storage_backend: "Android AsyncStorage RKStorage SQLite value, without application-level encryption of this record"
+          cloud_recovery: "the account-backed get-csj-secret-key path can return base64 K for eligible CSJ records; live entitlement and migrated-account results are unverified"
+          backup_asymmetry: "the reviewed Breville+ manifest declares allowBackup=false, so ordinary adb/cloud app-data backup is not a recovery path; privileged extraction or the account API is required"
+        migration_acceptance: >-
+          Both app generations can submit the same opaque K after decoding,
+          but format compatibility does not prove that migration preserved a
+          particular account's key or that a migrated device accepts it.
+          Hardware/account acceptance of a migrated key is unverified.
+        secrecy_and_handling: >-
+          Treat every export as a per-device bearer credential. Never publish
+          K, its hex/base64 form, cloud responses or identifier mappings.
+          Breville+ can persist a candidate before submit-key success, so a
+          stored value alone does not prove authorization. Application
+          protobuf carries K directly without a KDF/challenge response; this
+          says nothing about BLE link-layer encryption or radio confidentiality.
     program:
       notes: >-
         The program sub-message (start-program field 1; describe-feed reply
@@ -1458,7 +1548,7 @@ protocol_details:
     stop_cooking: "0d 01 00 00 00 2a 00 32 00 e2 03 00"
     stop_cooking_reply: "0d 01 00 00 00 20 01 2a 00 32 00 ea 03 02 08 00  (result 0, end set)"
     begin_live_feed: "0d 01 00 00 00 2a 00 32 00 b2 04 02 08 01"
-    submit_key: "16-byte key 00..0f: 0d 01 00 00 00 2a 00 32 00 92 08 12 0a 10 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f"
+    submit_key: "Synthetic 16-byte special case only, K=00..0f and handle 1: 0d 01 00 00 00 2a 00 32 00 92 08 12 0a 10 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f. Compute other lengths with message_encodings.submit_key; never reuse 12 0a 10 as a fixed template."
     request_button_press: "0d 01 00 00 00 2a 00 32 00 f2 0b 08 08 03 10 02 18 b8 91 02"
 
 evidence:
@@ -1491,9 +1581,11 @@ evidence:
     code and is deliberately not cited.
   open_questions: >-
     See remaining_unknowns. The first things to settle with a unit: the real
-    secret-key length, whether submit_key is truly required on current
-    firmware, whether the empty-address envelopes are accepted, and whether
-    the live feed dies without keep-alives.
+    secret-key length, whether an already-paired reconnect submit_key is
+    truly required before ordinary requests on current firmware, whether the
+    empty-address envelopes are accepted, and whether the live feed dies
+    without keep-alives. The fresh-enrollment start_key_exchange -> reply
+    containing K -> submit_key(K) exception is a separate recovered path.
   artifacts:
     - type: "static_analysis"
       artifact: "com.chefsteps.circulator 2.77.5 (versionCode 277050), XAPK/APK"
@@ -1520,8 +1612,11 @@ evidence:
       description: "Water depth limits, radio bands, the in-app pairing instruction, the no-manual-controls statement."
 
 remaining_unknowns:
-  - "The secret key's length on real hardware (the SDK simulator issues 16 bytes; submit_key's template assumes 16)."
-  - "Whether current firmware really refuses everything before submit_key, and whether the earliest (2016) firmware did (JouleUWP saw no BLE security, but never decoded the traffic)."
+  - "The production secret key's length, entropy and firmware generation algorithm; only the simulator's 16-byte generator is known"
+  - "Whether factory reset rotates K or merely invalidates setup and re-enables issuance; the old setup is invalidated either way"
+  - "Whether the BLE link is encrypted or bonded in either app generation; no app-initiated bonding does not establish radio-layer secrecy"
+  - "Whether a particular migrated ChefSteps/Breville account and device retain and accept the same K; hex/base64 compatibility alone does not prove it"
+  - "Whether current firmware rejects every ordinary request before an already-paired reconnect submit_key, and whether the earliest (2016) firmware skipped that check (JouleUWP saw no BLE security, but never decoded the traffic); the fresh-enrollment start_key_exchange -> reply containing K -> submit_key(K) exception is separately recovered and is not part of this unknown"
   - "Whether envelopes with empty address fields (the ChefSteps app's BLE form) and with filled ones (Breville+) are both accepted."
   - "Whether a new key exchange invalidates keys issued earlier, and whether the forget-device-pairing request revokes them."
   - "Whether the live feed ends without keep-alives, and after how long."
