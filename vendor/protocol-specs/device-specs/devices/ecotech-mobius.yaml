@@ -1,0 +1,1051 @@
+# EcoTech Marine Mobius equipment / Radion G6 BLE protocol
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Clean-room protocol facts from the pinned public implementations and vendor
+# product documentation cited below. No aquarium hardware was contacted.
+
+device:
+  name: "EcoTech Marine Mobius Equipment (Radion G6 focus)"
+  manufacturer: "EcoTech Marine"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No EcoTech equipment was scanned, connected, paired, reset or driven by
+      this project. The November 27, 2026 research exercised only public source
+      code and offline vectors. Third-party maintainers report live VorTech,
+      Vectra and Radion XR15/XR30 G6 work; those reports and their retained
+      capture-derived frames are reported evidence, not hardware confirmation
+      by this project. No raw packet-capture file is held.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "aquarium-equipment"
+  integration: "identify_only"
+  aliases:
+    - "EcoTech Mobius"
+    - "Radion G6"
+    - "Radion XR15 G6"
+    - "Radion XR30 G6"
+    - "VorTech Mobius"
+    - "Vectra Mobius"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://code.r3pek.org/r3pek/python-mobius"
+    license: "GPL-2.0-only"
+    upstream_docs:
+      - url: "https://code.r3pek.org/r3pek/python-mobius/src/commit/6199f65dd054dbf4e8f4bb2848eb7c58d45bdebcf1d43a88818a2d85fb754e12/documentation"
+        title: "python-mobius protocol documentation at the retained 0.13.0 commit"
+        covers: "BLE transport, framing/CRC, attributes, scenes, model IDs, Thread/CoAP relay and explicit unknowns."
+    notes: >
+      EcoTech does not publish this wire protocol. This file is an independent
+      transcription of public interoperability research, not an official API.
+  safety_advisory:
+    severity: "caution"
+    summary: >-
+      Scene, All Off and restart writes can stop the circulation pumps and
+      lights for the whole tank, and loss of flow can harm livestock.
+    detail: >-
+      A tank scene, the built-in All Off scene and the soft restart act on
+      every pump and light in the tank group, not just the device you
+      connected to. Stopped circulation lowers oxygenation and can harm fish
+      and corals within a short time. Confirm the target, scene and duration
+      before sending, keep cancel_scene_resume_schedule available as the
+      recovery, and verify afterwards that every pump has actually restarted.
+      This spec is not affiliated with EcoTech Marine, whose instructions
+      govern.
+    advisory_url: "https://ecotechmarine.com/wp-content/uploads/2020/04/Mobius_QSG_033020.pdf"
+  companion_apps:
+    - name: "Mobius"
+      package: "com.c2development.mobius"
+      role: "primary"
+      platform: "android"
+      notes: >
+        Official tank and device companion. The retained build was 2.27
+        (versionCode 122). Existing tanks can be read locally without signing
+        in; this spec does not recover factory-fresh tank commissioning.
+  variants:
+    - model: "Radion XR15 G6 Pro"
+      notes: "Model ID 179 (b3 00 in the current advertisement layout). Identity and shared transport only; no channel layout is asserted."
+      verification: "reported"
+    - model: "Radion XR15 G6 Blue"
+      notes: "Model ID 180 (b4 00)."
+      verification: "reported"
+    - model: "Radion XR30 G6 Pro"
+      notes: "Model ID 195 (c3 00); the older public integration observed this ID before naming it."
+      verification: "reported"
+    - model: "Radion XR30 G6 Blue"
+      notes: "Model ID 196 (c4 00)."
+      verification: "reported"
+    - model: "VorTech MP40w G3 QD"
+      notes: "Model ID 42 (2a 00), included because its public captured frames establish the shared scene transport. This does not make it a light variant."
+      verification: "reported"
+    - model: "Vectra L2"
+      notes: "Model ID 149 (95 00), included for shared Mobius relay and attribute behavior."
+      verification: "reported"
+  notes: >
+    Radion G6 is the primary target; VorTech and Vectra appear only where their
+    public captures establish the shared Mobius transport. The service UUID and
+    local name belong to the broader multi-vendor Mobius platform, so they do
+    not alone prove EcoTech manufacture or a Radion G6 model. Company ID
+    0x0202 is not EcoTech's either: the Bluetooth SIG assigns it to Rigado
+    LLC, the BLE module vendor, so any product built on a Rigado module may
+    carry it. Use active-scan company ID 0x0202 TOGETHER WITH a payload that
+    starts with one of the accepted little-endian model IDs below and is
+    exactly 23 bytes long, then confirm Model and PrimitiveType over GATT
+    before any dedicated-handler write.
+
+    Integration is identify_only. The generic consumer has no handler for the
+    two-channel fragment/final transport, CRC-covered attribute codec, group
+    bitmap, or token-matched Thread relay. There are no entities, executable
+    generic writes, generic light controls, brightness controls, or
+    protocol_handler declaration. Commands on TX_FINAL are documentary logical
+    operations with no value/template bytes; a dedicated attended handler is
+    required. In particular, a Mobius advertisement must never trigger a scene,
+    clock, reset, firmware, or locate action.
+  identification:
+    notes: >
+      No identification-level matcher is declared. The shared MOBIUS local
+      name and 01ff0100-ba5e-f4ee-5ca1-eb1e5e4b1ce0 service would misidentify
+      other Mobius vendors as EcoTech, and company ID 0x0202 alone belongs to
+      Rigado LLC (the BLE module vendor), not EcoTech, so a company-ID-only
+      matcher would claim unrelated Rigado-based products. The only automatic
+      matchers are the per-model discovery.methods, each requiring company ID
+      0x0202 AND a payload prefix carrying an accepted model ID. Actively
+      scan: the shared name and service can be present in the passive
+      advertisement, while model, serial and pan_id have been observed in the
+      scan response. A match is still only an EcoTech candidate until the
+      23-byte length and GATT Model/PrimitiveType are validated.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 514
+            match: "prefix"
+            pattern: "b300"
+            description: >
+              Radion XR15 G6 Pro: Rigado-assigned company ID 0x0202 plus a payload
+              starting with model ID 179 as uint16 little-endian. Require
+              active scanning and exactly 23 payload bytes before using
+              model, pan_id or serial fields.
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 514
+            match: "prefix"
+            pattern: "b400"
+            description: >
+              Radion XR15 G6 Blue: Rigado-assigned company ID 0x0202 plus a payload
+              starting with model ID 180 as uint16 little-endian. Require
+              active scanning and exactly 23 payload bytes before using
+              model, pan_id or serial fields.
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 514
+            match: "prefix"
+            pattern: "c300"
+            description: >
+              Radion XR30 G6 Pro: Rigado-assigned company ID 0x0202 plus a payload
+              starting with model ID 195 as uint16 little-endian. Require
+              active scanning and exactly 23 payload bytes before using
+              model, pan_id or serial fields.
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 514
+            match: "prefix"
+            pattern: "c400"
+            description: >
+              Radion XR30 G6 Blue: Rigado-assigned company ID 0x0202 plus a payload
+              starting with model ID 196 as uint16 little-endian. Require
+              active scanning and exactly 23 payload bytes before using
+              model, pan_id or serial fields.
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 514
+            match: "prefix"
+            pattern: "2a00"
+            description: >
+              VorTech MP40w G3 QD: Rigado-assigned company ID 0x0202 plus a payload
+              starting with model ID 42 as uint16 little-endian. Require
+              active scanning and exactly 23 payload bytes before using
+              model, pan_id or serial fields.
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 514
+            match: "prefix"
+            pattern: "9500"
+            description: >
+              Vectra L2: Rigado-assigned company ID 0x0202 plus a payload
+              starting with model ID 149 as uint16 little-endian. Require
+              active scanning and exactly 23 payload bytes before using
+              model, pan_id or serial fields.
+        verification: "reported"
+    notes: >
+      One method per accepted model ID. Company ID 0x0202 is Rigado LLC's
+      SIG assignment, so it is never sufficient alone: a 0x0202 advertisement
+      whose payload does not start with an accepted model ID must not select
+      this spec. MOBIUS and the shared service remain transport documentation
+      in services and setup, not automatic matchers. Another vendor using the
+      same name/service with company ID 0x0001, no company ID, or any ID other
+      than 0x0202 must not select this spec. No write is part of discovery.
+    identity:
+      stable_keys: ["serial"]
+      display: "model"
+      notes: >
+        Serial comes from the validated advertisement or attribute 3 and is
+        stable across BLE address changes. The address is only a connection
+        locator. Keep serials and tank identifiers out of public logs and use
+        placeholders in examples.
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      A direct BLE client needs no Wi-Fi provisioning, account, cloud token or
+      BLE pairing for the reported control surface. Tank-wide relay and group
+      operations do require an existing commissioned Thread tank and its
+      device-reported GroupBitmap. Factory-fresh tank commissioning is not
+      documented here and must not be inferred from the direct-connect flow.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: >
+          Existing equipment: actively scan, validate the EcoTech model, close
+          competing clients, connect, subscribe to both receive channels and
+          enumerate identity/capabilities before any operation. Documentary
+          until a dedicated Mobius handler exists.
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Power the equipment and fully close the Mobius app and other BLE clients."
+            actor: "user"
+            expect: "The selected device advertises and is available for one BLE connection."
+          - action: "Actively scan for MOBIUS and the Mobius service, then parse only the exact current EcoTech manufacturer payload."
+            actor: "client"
+            expect: "Company ID 0x0202 (Rigado's assignment, so not proof alone), a 23-byte payload and a supported model ID; otherwise remain identify-only and do not write."
+          - action: "Connect and subscribe to both RX fragment characteristics before sending any request."
+            actor: "client"
+            expect: "Notifications are enabled on RX_DATA and RX_FINAL."
+          - action: "Read Model, PrimitiveType and the supported-attribute table; for tank operations also read GroupBitmap and scene capability."
+            actor: "client"
+            expect: "A dedicated handler can select only attributes and operations the device reports; an unsupported attribute fails closed."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Unknown. The retained sources do not establish what a factory reset
+        clears or how to invoke one. Reset attribute 6 value 0 is a soft
+        restart, not a factory reset, and the quick-start's power-cycle
+        troubleshooting step is not a reset procedure.
+      description: >
+        No factory-reset procedure is offered. Do not send restart, remove
+        Thread credentials, erase scenes or power-cycle equipment in an attempt
+        to discover one. A future procedure needs model-specific vendor
+        documentation or a consented hardware test and an explicit recovery
+        path.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Moving a BLE controller is just disconnecting the old client and
+        reconnecting; no link-layer bond moves. This is not Thread
+        commissioning: joining a different tank, changing the PAN or replacing
+        the mesh credential has no established in-place procedure.
+      steps:
+        - action: "Disconnect the old client and fully close the vendor app."
+          actor: "user"
+        - action: "Repeat active scan and model/serial validation on the new controller, then connect and subscribe to both RX channels."
+          actor: "client"
+          expect: "The same device identity resumes local reads without pairing or factory reset."
+        - action: "Read the current GroupBitmap and mesh data again instead of reusing another tank's cached values."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Existing tank scenes, schedules, clock and Thread membership state; this setup flow provisions none of them"
+      issued_to_client: []
+      notes: >
+        No Wi-Fi passphrase, account token, pairing key or client-issued secret
+        is needed for direct BLE. Thread credential attributes exist but are
+        outside this spec and must not be read into logs or examples.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: >
+        Fully close the Mobius app and other clients, then reconnect to an
+        available tank member. A connected device commonly stops advertising.
+        Prefer one gateway per tank rather than holding every device connected.
+      notes: >
+        One connection per device is a repeated public implementation
+        observation, not a claim that every firmware rejects a second central
+        with the same ATT error.
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      clears: "Not applicable: the documented direct connection creates no BLE bond."
+      notes: >
+        Disconnecting is sufficient for a new controller. Removing a device
+        from a Thread tank is a different, unestablished operation.
+    notes: >
+      The older public integration reports plain, unencrypted connections with
+      no pairing or bonding on its test tank. This is reported test-tank
+      behavior, not proof that every attribute on every G6 firmware is
+      unauthenticated. No PIN, pairing mode or bond-clearing flow is inferred.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        notes: >
+          The public helper can query cloud firmware metadata for model/radio-
+          selected images. That metadata check is not an installation protocol;
+          package signing and image verification are unknown.
+      enter:
+        how: "unknown"
+        notes: >
+          No bootloader-entry bytes or update command is declared. QOTAP
+          opGroups are associated with update traffic but their payloads are
+          undocumented.
+      dfu_mode:
+        notes: >
+          Update-mode identity is unknown. The older research records only a
+          firmware-service UUID prefix, 01ff5550-…; no complete service UUID,
+          characteristic, property or matcher is inferred from that prefix.
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        No firmware write, download, install or rollback operation is exposed.
+        The prefix-only service must be left alone until complete public
+        evidence and a recovery path exist.
+
+services:
+  - uuid: "01ff0100-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+    name: "Mobius Fragmented Attribute Service"
+    verification: "reported"
+    notes: >
+      Four characteristics carry complete logical frames as ordered fragments.
+      RX_DATA/RX_FINAL are device-to-client; TX_DATA/TX_FINAL are client-to-
+      device. Subscribe before sending. This service is not a conventional
+      single-write GATT light endpoint and has no generic format decoding.
+    initialization:
+      - characteristic: "01ff0101-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+        subscribe: true
+        notes: "Open non-final response fragments before the first request."
+      - characteristic: "01ff0102-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+        subscribe: true
+        notes: "Open final response fragments before the first request."
+    characteristics:
+      - uuid: "01ff0101-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+        name: "RX_DATA (non-final response fragment)"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: >
+          Append each payload to the current receive buffer in arrival order.
+          It is not a complete frame and must not be parsed or delivered alone.
+      - uuid: "01ff0102-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+        name: "RX_FINAL (last response fragment)"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: >
+          Append this payload, then require exact declared length and valid
+          CRC before delivering the frame. Clear the buffer afterwards. Reject
+          malformed, truncated, trailing or bad-CRC data rather than decoding
+          a partial attribute response.
+      - uuid: "01ff0103-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+        name: "TX_DATA (non-final request fragment)"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: >
+          Write every non-final fragment here, in order. Never use it for the
+          last fragment. Concurrent writers must not interleave fragments:
+          the device reassembles into one buffer and mixed requests fail CRC.
+      - uuid: "01ff0104-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+        name: "TX_FINAL (last or sole request fragment)"
+        properties: ["write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: >
+          Write the last fragment here; a frame fitting one fragment goes here
+          directly. Receipt of the final fragment triggers processing. The
+          commands below deliberately carry no value/template: they document a
+          future dedicated handler and are not generic-consumer instructions.
+        commands:
+          get_model:
+            description: >
+              Narrow Get of Model attribute 4, index 0, count 1. Documentary
+              only; protocol_details.test_vectors.get_model gives the exact
+              complete frame, including its example message ID and CRC.
+            command_id: 0x17
+            verification: "reported"
+          start_scene:
+            description: >
+              Tank-group Set of CurrentScene 401 to one four-byte element
+              (scene ID u16 LE, duration u16 LE seconds). The scene must be
+              enumerated and the tank group derived from GroupBitmap. Duration
+              zero reuses the previous SceneTimeout; it does not mean infinite
+              or the configured default. No generic scene or light binding.
+            command_id: 0x18
+            parameters:
+              scene_id:
+                type: "uint16"
+                min: 1
+                max: 65535
+                endianness: "little"
+                description: "Existing configured/built-in scene ID; zero is an empty slot and is not startable."
+              duration_seconds:
+                type: "uint16"
+                min: 0
+                max: 65535
+                unit: "s"
+                endianness: "little"
+                description: "Explicit run time, or zero for the previous SceneTimeout semantics described above."
+            advanced: true
+            advanced_reason: >
+              A tank scene changes lights and pumps and can interrupt normal
+              circulation. Enumerate ConfiguredScenes and GroupBitmap, have the
+              owner confirm the scene and duration, and keep
+              cancel_scene_resume_schedule available as recovery. Read state
+              afterwards; the gateway acknowledgement does not prove every peer
+              applied it.
+            verification: "reported"
+          all_off:
+            description: >
+              Tank-group start of built-in scene 3 (All Off), encoded as
+              CurrentScene 401 = 03 00 00 00 with the app-compatible zero
+              duration. This is a scene, not a safe per-light turn_off command.
+            command_id: 0x18
+            advanced: true
+            advanced_reason: >
+              All Off can stop every pump and light in the tank. Require an
+              explicit owner confirmation after checking that scene 3 is
+              configured/supported across the intended tank. Use
+              cancel_scene_resume_schedule to restore schedules and verify the
+              result. Never bind this operation to locate or unattended use.
+            verification: "reported"
+          cancel_scene_resume_schedule:
+            description: >
+              Tank-group Set of OperationState 104 to one byte 03 (Schedule),
+              cancelling the active scene. This is the only documented scene
+              cancel; there is no separate cancel opcode.
+            command_id: 0x18
+            advanced: true
+            advanced_reason: >
+              Returning the whole tank to schedule can restart or change pumps
+              and lighting immediately. Confirm the intended tank group with
+              the owner and read CurrentScene/OperationState afterwards rather
+              than assuming the gateway acknowledgement reached every peer.
+            verification: "reported"
+          set_clock:
+            description: >
+              Set Epoch 201 to current Unix time as one u32 LE element with
+              reserved group 1 (all mesh devices). Public sources report group
+              zero is rejected. This is not the tank-group scene mechanism.
+            command_id: 0x18
+            parameters:
+              epoch:
+                type: "uint32"
+                min: 0
+                max: 4294967295
+                unit: "s"
+                endianness: "little"
+                description: "Current Unix seconds at the instant of the single intentional write."
+            advanced: true
+            advanced_reason: >
+              Changing the tank clock changes when schedules run on every mesh
+              device. Read existing Epoch and time-zone state, confirm the
+              controller clock with the owner, send once with group 1, then
+              read back Epoch/IsClockSet. Do not blindly retry a possibly
+              applied write.
+            verification: "reported"
+          restart_tank:
+            description: >
+              Tank-group Set of Reset 6 to one byte 00 (soft restart). The
+              gateway confirms before restarting; peer confirmations are not
+              supplied. This is not factory reset and clears no known state.
+            command_id: 0x18
+            advanced: true
+            advanced_reason: >
+              Restart interrupts every device in the selected tank group and
+              drops the BLE gateway. Confirm the group and owner intent, then
+              allow devices to reboot and rediscover them. Do not use restart
+              as an automatic connectivity retry, factory reset or locate.
+            verification: "reported"
+
+protocol_details:
+  consumer_limitations:
+    integration: "identify_only"
+    generic_commands: false
+    generic_entities: false
+    handler_implemented: false
+    required_handler: >
+      A dedicated Mobius handler must implement fragment/final reassembly,
+      strict frame/CRC validation, narrow/wide attribute codecs, capability
+      filtering, per-connection serialization, model and GroupBitmap guards,
+      token-matched relay, and explicit attended gates for every advanced Set.
+    protocol_handler_declared: false
+    generic_light_controls: false
+    discovery_writes: false
+    automatic_actuation: false
+    unattended_locate: false
+    note: >
+      Attribute 7 is named Identify upstream, but its duration, target and
+      self-termination semantics are not established here. No Identify,
+      All Off, scene, restart or other actuation is exposed as a one-tap
+      locate operation.
+  advertisement:
+    company_id: 514
+    company_id_hex: "0x0202"
+    payload_length: 23
+    company_bytes_excluded_from_offsets: true
+    integer_endianness: "little"
+    fields:
+      - {offset: 0, length: 2, name: "model", type: "uint16", endianness: "little"}
+      - {offset: 2, length: 1, name: "unused", type: "uint8", notes: "0x01 in retained samples; not a format-version permission to parse other lengths."}
+      - {offset: 3, length: 4, name: "device_specific", type: "uint32", endianness: "little", notes: "Zero on retained pumps/lights; semantics outside this spec."}
+      - {offset: 7, length: 2, name: "pan_id", type: "uint16", endianness: "little", notes: "Tank grouping hint; not a credential and not a substitute for mesh-prefix confirmation."}
+      - {offset: 9, length: 14, name: "serial", type: "bytes", encoding: "ASCII", notes: "Stable identity; redact in public output."}
+    accepted_model_ids:
+      - {id: 42, model: "VorTech MP40w G3 QD"}
+      - {id: 149, model: "Vectra L2"}
+      - {id: 179, model: "Radion XR15 G6 Pro"}
+      - {id: 180, model: "Radion XR15 G6 Blue"}
+      - {id: 195, model: "Radion XR30 G6 Pro"}
+      - {id: 196, model: "Radion XR30 G6 Blue"}
+    rejection_rules:
+      - "MOBIUS and the shared service never select this spec by themselves, including when another vendor uses company ID 0x0001 or no company ID."
+      - "Require company ID 0x0202 for an automatic candidate; any other or missing company ID fails closed. 0x0202 is Rigado LLC's SIG assignment (the BLE module vendor), so it also requires an accepted model ID at payload offset 0."
+      - "Ignore payload lengths other than 23 for this parser; do not pad or truncate."
+      - "Do not mix the older whole-AD-payload format/flags layouts with this post-company-ID layout."
+      - "Validate model/serial/pan against GATT identity before selecting a tank or performing a write."
+      - "Other Mobius manufacturers and model IDs remain unidentified, not assumed compatible controls."
+    synthetic_vector:
+      provenance: "Entirely invented model-179 payload with placeholder serial and PAN; no owner identifier or real advertisement."
+      company_id: 514
+      payload_hex: "b3 00 01 00 00 00 00 34 12 54 45 53 54 53 45 52 49 41 4c 30 30 30 31"
+      expected: {model: 179, device_specific: 0, pan_id: 0x1234, serial: "TESTSERIAL0001"}
+      other_vendor_negative: "The same MOBIUS name, shared service and payload under company ID 0x0001 or without company data must not select ecotech-mobius."
+  gatt_fragmentation:
+    baseline_fragment_bytes: 20
+    baseline_reason: >
+      Both independent implementations document 20-byte ATT payloads without a
+      larger-MTU assumption. This spec requires only that interoperable
+      baseline. One source uses negotiated ATT MTU minus 5 and the older one
+      uses MTU minus 3 (minimum 20); no larger-write rule is asserted here.
+    send_steps:
+      - "Build and CRC-check the complete logical frame before fragmentation."
+      - "Split it into consecutive chunks of at most 20 bytes, preserving order."
+      - "Write every chunk except the last to TX_DATA; write the last chunk to TX_FINAL. A one-chunk frame goes only to TX_FINAL."
+      - "Serialize a whole request and its response wait per connection; never interleave another request's fragments."
+    receive_steps:
+      - "Append RX_DATA notifications in arrival order."
+      - "Append RX_FINAL, then parse exactly one complete frame and validate magic, declared length and CRC."
+      - "Clear the reassembly buffer after success or rejection; bound buffering and stale waits in the dedicated handler."
+  frame:
+    magic: 0x02
+    minimum_bytes: 11
+    integer_endianness: "little"
+    layout:
+      - {offset: 0, length: 1, name: "magic", type: "uint8", required_value: 0x02}
+      - {offset: 1, length: 1, name: "opGroup", type: "uint8"}
+      - {offset: 2, length: 1, name: "opCode", type: "uint8"}
+      - {offset: 3, length: 2, name: "messageId", type: "uint16", endianness: "little", notes: "Unique among outstanding direct requests; confirm echoes it."}
+      - {offset: 5, length: 2, name: "reserved", type: "bytes"}
+      - {offset: 7, length: 2, name: "dataLength", type: "uint16", endianness: "little", notes: "N, payload bytes only; total frame length is N + 11."}
+      - {offset: 9, length: "N", name: "data", type: "bytes"}
+      - {offset: "9 + N", length: 2, name: "crc16", type: "uint16", endianness: "little"}
+    validation:
+      - "Require magic 0x02 and at least 11 bytes."
+      - "Require exactly dataLength + 11 bytes; reject truncation and trailing bytes."
+      - "Require CRC before parsing data or treating a response as success."
+    op_groups:
+      c2ci_request: 0xde
+      c2ci_confirm: 0xdf
+      fsci_request: 0xce
+      fsci_confirm: 0xcf
+      qotap_request: 0xbe
+      qotap_confirm: 0xbf
+      notes: >
+        C2CI request/confirm carry the ordinary attribute surface. FSCI is
+        unused by the current public client. QOTAP is associated with firmware
+        update only; no QOTAP payload or update behavior is declared.
+    opcodes:
+      - {value: 0x17, name: "Get attribute", index_count_length: "u8"}
+      - {value: 0x18, name: "Set attribute", index_count_length: "u8"}
+      - {value: 0x19, name: "CoAP relay request"}
+      - {value: 0x1a, name: "CoAP relay indication"}
+      - {value: 0x1c, name: "Get attribute wide", index_count_length: "u16"}
+      - {value: 0x1d, name: "Set attribute wide", index_count_length: "u16"}
+      - {value: 0x20, name: "Get attribute elements wide", count_index: "u16"}
+      - {value: 0x25, name: "Get attribute elements narrow", count_index: "u8"}
+      - {value: 0x29, name: "Get supported opcodes", notes: "Reported constant; not needed by the tested narrow-attribute path."}
+    reserved:
+      byte_0:
+        bits_0_1: "FSCI instance; zero for every operation here"
+        bits_2_7: "Group: 0 = addressed device only; 1 = every mesh device; 2-31 = tank group selected by GroupBitmap; 32-63 = light schedule sub-group"
+      byte_1:
+        bit_0: "doNotRespond; keep zero for operations requiring confirmation"
+        bit_1: "superuser; keep zero, semantics and authorization not established"
+      tank_group_derivation: >
+        Require exactly eight GroupBitmap 108 value bytes and decode them as
+        u64 LE. Mask to bits 1-30 only, then choose the lowest set bit and add
+        one to its position to obtain group 2-31. Encode reserved byte 0 as
+        (instance & 0x03) | (group << 2). Group 2 therefore produces 08 00 in
+        the captured example; never hardcode group 2.
+      fail_closed_rules:
+        - "Abort every scene, All Off, schedule-resume or restart write when GroupBitmap is missing, empty, shorter or longer than eight bytes, unsupported by capability enumeration, or otherwise unavailable."
+        - "Abort when no bit in positions 1-30 is set, including an all-zero mask, bit-0-only mask, or a mask containing only light subgroup bits 31-63."
+        - "Never substitute group 1, captured group 2, a cached group from another device/tank, or the pinned library's group-1 unknown-mask fallback. Group 1 means every mesh device and is not a safe failure default."
+      group_warning: >
+        Group 1 (all mesh) and the derived tank group are different mechanisms.
+        Epoch alone deliberately uses group 1. Scene start/cancel and restart
+        require a valid derived tank group. Ordinary per-target writes and CoAP
+        relay use group 0.
+    crc:
+      name: "CRC-16/CCITT-FALSE"
+      polynomial: 0x1021
+      initial_value: 0xffff
+      reflect_input: false
+      reflect_output: false
+      final_xor: 0x0000
+      stored_endianness: "little"
+      coverage: "Frame bytes 1 through 9 + N - 1 inclusive: opGroup through the final payload byte; excludes magic and the stored CRC."
+      bitwise_steps:
+        - "crc = 0xFFFF"
+        - "For each covered byte: crc ^= byte << 8."
+        - "Repeat eight times: if crc & 0x8000, crc = ((crc << 1) ^ 0x1021) & 0xFFFF; otherwise crc = (crc << 1) & 0xFFFF."
+      known_answer:
+        input_ascii: "123456789"
+        output: 0x29b1
+    direct_response:
+      op_group: 0xdf
+      correlation: "Same opCode and messageId as the direct request; match only after full frame/CRC validation."
+      status: "First data byte of every C2CI confirm. Nonzero means the request failed; do not decode subsequent attribute blocks as values."
+      set_response_note: >
+        Narrow Set success is the status byte; the newer reference documents no
+        further useful data. The older integration observed two additional
+        bytes whose meaning is unknown. Neither a status nor extra bytes prove
+        that every grouped peer applied a write; read state back.
+    fsci_status_values:
+      0: "Success"
+      1: "Failed"
+      2: "InvalidInstance"
+      3: "InvalidElement"
+      4: "NotPermitted"
+      5: "InvalidMode"
+      6: "NoMem"
+      7: "UnsupportedAttribute"
+      8: "EmptyEntry"
+      9: "InvalidValue"
+      20: "InvalidRange"
+      21: "InvalidSize"
+      255: "EntryNotFound; also observed for an unsupported opcode"
+  attribute_codec:
+    common:
+      attribute_id: "u16 LE in narrow and wide forms"
+      element_rule: "Attributes contain indexed fixed-length elements; most identity values use index 0. Preserve every returned block's own start index."
+      unsupported_rule: "An unsupported attribute can fail an entire batch. Enumerate capabilities first and fail closed rather than probing writes."
+    get:
+      narrow_opcode: 0x17
+      wide_opcode: 0x1c
+      request_layout: "attrId:u16 + index + count; narrow index/count are u8, wide are u16"
+      all_elements: "count = 0xFF narrow or 0xFFFF wide; return only elements present"
+      batch_rule: "Concatenate attribute triplets. No protocol maximum batch is declared; split relay reads rather than treating the observed size examples as constants."
+      confirm_layout: "status:u8, then zero or more blocks of attrId:u16 + index + count + elementLength + count × elementLength bytes; index/count/length widths follow the request opcode"
+      multi_block_rule: "One attribute may return several blocks. Element i of a block has index block.index + i; merge by attribute ID without losing indexes."
+      response_validation:
+        - "Require at least the one-byte status. Empty payloads are malformed."
+        - "For nonzero status, fail the operation with that FSCI status and never parse any remaining bytes as attribute values; discard them as opaque error context."
+        - "For status zero, let w be 1 narrow or 2 wide. Every block requires a complete 2 + 3 × w-byte header: attrId:u16, index:w, count:w and elementLength:w."
+        - "After each header require exactly count × elementLength value bytes within the remaining payload. Reject overflowing products, truncated values and every incomplete header."
+        - "Split each value span into count elements of elementLength bytes, preserving block.index + i. After the last complete block require the cursor to equal the payload length; reject any trailing byte, even 0x00."
+    set:
+      narrow_opcode: 0x18
+      wide_opcode: 0x1d
+      request_layout: "attrId:u16 + index + count + elementLength + count × elementLength bytes; narrow fields are u8, wide fields are u16"
+      padding_rule: "All values in one request share elementLength; zero-pad shorter values to the longest. Do not truncate an index, count or length above the selected field's range."
+      confirm_layout: "Leading status:u8; any older trailing bytes remain unknown and are not an effect verdict."
+    capability_enumeration:
+      request_data: "Empty payload means all supported attributes."
+      preferred_opcode: 0x20
+      fallback_opcode: 0x25
+      fallback_rule: "Some devices reject 0x20 with EntryNotFound (255); only that explicit response permits retry as 0x25, never an arbitrary timeout or another error."
+      confirm_layout: "status:u8, then repeated attrId:u16 + count + count × index; count/index are u16 for 0x20 and u8 for 0x25"
+      response_validation:
+        - "Apply the same empty/nonzero-status rules as Get responses: never decode entries after a nonzero status."
+        - "For status zero, let w be 2 for opcode 0x20 or 1 for 0x25. Every entry requires a complete 2 + w-byte attrId/count header followed by exactly count × w index bytes."
+        - "Reject truncated headers, overflowing products, truncated index arrays and every trailing byte. Return only fully consumed entries."
+      use: "Filter every later batch and Set against this device-reported table; cache per device, not across models or tanks."
+    response_vectors:
+      get_narrow_multiblock:
+        wide: false
+        payload_hex: "00 01 00 03 02 03 04 00 01 04 00 02 01 00 05 02 02 05 00 06 00 04 00 00 01 02 b3 00"
+        expected:
+          - {attribute_id: 1, index: 3, count: 2, element_length: 3, values_hex: ["04 00 01", "04 00 02"]}
+          - {attribute_id: 1, index: 5, count: 2, element_length: 2, values_hex: ["05 00", "06 00"]}
+          - {attribute_id: 4, index: 0, count: 1, element_length: 2, values_hex: ["b3 00"]}
+      get_wide_multiblock:
+        wide: true
+        payload_hex: "00 01 00 03 00 02 00 03 00 04 00 01 04 00 02 01 00 05 00 02 00 02 00 05 00 06 00 04 00 00 00 01 00 02 00 b3 00"
+        expected:
+          - {attribute_id: 1, index: 3, count: 2, element_length: 3, values_hex: ["04 00 01", "04 00 02"]}
+          - {attribute_id: 1, index: 5, count: 2, element_length: 2, values_hex: ["05 00", "06 00"]}
+          - {attribute_id: 4, index: 0, count: 1, element_length: 2, values_hex: ["b3 00"]}
+      capability_wide:
+        wide: true
+        payload_hex: "00 04 00 02 00 00 00 01 00 6c 00 01 00 00 00 91 01 02 00 00 00 02 00"
+        expected:
+          - {attribute_id: 4, indexes: [0, 1]}
+          - {attribute_id: 108, indexes: [0]}
+          - {attribute_id: 401, indexes: [0, 2]}
+      capability_narrow:
+        wide: false
+        payload_hex: "00 04 00 01 00 90 01 02 00 03"
+        expected:
+          - {attribute_id: 4, indexes: [0]}
+          - {attribute_id: 400, indexes: [0, 3]}
+    attributes:
+      - id: 1
+        name: "FirmwareVersion"
+        encoding: "List indexed by firmware component; each element is version bytes shown dot-separated. Read index 0 with all-elements count; preserve blocks."
+      - id: 2
+        name: "HardwareRevision"
+        encoding: "List indexed by hardware-information role; each element is an unsigned LE integer of its returned element length."
+      - id: 3
+        name: "SerialNumber"
+        encoding: "14 ASCII bytes; stable identity and private-owner data, never a public example value."
+      - id: 4
+        name: "Model"
+        encoding: "i16 LE; unknown values remain numeric and are not rejected as corrupt."
+      - id: 5
+        name: "Name"
+        encoding: "UTF-8, NUL-padded to returned element length; user-assigned and private."
+      - id: 6
+        name: "Reset"
+        encoding: "u8 write; 0 = soft restart only. Tank-group use is advanced restart_tank, never factory reset."
+      - id: 8
+        name: "PrimitiveType"
+        encoding: "u8; 1 = VisualV1 lights, 4 = VorTechV1, 5 = VectraV1. Other values do not inherit light controls."
+      - id: 104
+        name: "OperationState"
+        encoding: "u8; 0 = OOB, 1 = LiveDemo, 2 = Scene, 3 = Schedule. Tank-group write of 3 cancels a scene."
+      - id: 108
+        name: "GroupBitmap"
+        encoding: "u64 LE bitmap; derive tank group as frame.reserved describes. Do not substitute pan_id or assume group 2."
+      - id: 200
+        name: "IsClockSet"
+        encoding: "u8 Boolean; zero is false, nonzero true."
+      - id: 201
+        name: "Epoch"
+        encoding: "u32 LE Unix seconds. Write only with group 1; advanced set_clock."
+      - id: 400
+        name: "ConfiguredScenes"
+        encoding: "List. Each element starts id:u16 + timeout_seconds:u16 + 16-byte NUL-padded UTF-8 name, followed by device-specific primitive bytes. Read the common prefix only; do not infer or write the primitive."
+      - id: 401
+        name: "CurrentScene"
+        encoding: "id:u16 + duration:u16 seconds. Write starts a scene. Duration is the last written value, not a countdown; zero reuses previous SceneTimeout."
+        scene_ids:
+          0: "EmptyScene / unused slot, not startable"
+          1: "FeedMode"
+          2: "BatteryBackup"
+          3: "AllOff"
+          4: "ColorCycle"
+          5: "Disco"
+          6: "Thunderstorm"
+          7: "CloudCover"
+          8: "AllOn"
+          9: "All50"
+        custom_scene_rule: "User scenes have other tank-unique IDs; enumerate rather than guessing."
+      - id: 402
+        name: "SceneTimeout"
+        encoding: "u16 LE seconds; total run time of active/previous scene, not by itself proof a scene is active."
+      - id: 403
+        name: "SceneTimer"
+        encoding: "u16 LE seconds remaining; can briefly read zero after start or exceed SceneTimeout after ending. Read together with CurrentScene/SceneTimeout."
+      - id: 1001
+        name: "NetworkedThreadDevices"
+        encoding: "List of exactly 28-byte elements: interface identifier 8, age_ms:u32 LE at 8, model:i16 LE at 12, serial ASCII 14 at 14. Apply peer_decoding before address construction or de-duplication."
+      - id: 1005
+        name: "MeshLocalAddresses"
+        encoding: "16-byte mesh-local IPv6 address; all zero means no mesh membership. Connected gateway requests are direct, never relayed to self."
+      - id: 2101
+        name: "ShortAddress"
+        encoding: "u16 LE Thread RLOC16 where supported; capability-filter before use."
+      - id: 2128
+        name: "MLPrefix"
+        encoding: "24 bytes; first 8 are the mesh-local prefix used with peer interface identifiers."
+    peer_decoding:
+      prefix_rule: "Require an exact 8-byte mesh-local prefix before decoding any peer."
+      entry_rules:
+        - "Accept only entries exactly 28 bytes long; skip every shorter or longer entry without slicing it into a phantom peer."
+        - "Skip an entry whose complete 28 bytes are all 0x00."
+        - "For an otherwise candidate entry, strip only trailing NUL bytes from the 14-byte serial field, decode strict ASCII, and require a nonempty sequence of printable characters 0x20 through 0x7e. Skip invalid UTF/high-byte, control-character, embedded-NUL and empty serials."
+        - "Explicitly skip serial 00000000000000 (fourteen ASCII zero characters) even when interface, age or model bytes are nonzero. This is an unused slot, never a peer."
+        - "Only after those checks, construct address = prefix + entry[0:8], decode age and model, and de-duplicate accepted peers by their validated serial. Never construct an address for a skipped entry."
+      synthetic_vector:
+        provenance: "Invented prefix, interface IDs and placeholder serial; zero-serial entry deliberately has nonzero interface, age and model."
+        prefix_hex: "fd 00 00 00 00 00 00 00"
+        valid_entry_hex: "00 00 00 ff fe 00 12 34 01 00 00 00 b3 00 54 45 53 54 53 45 52 49 41 4c 30 30 30 31"
+        zero_serial_entry_hex: "00 00 00 ff fe 00 56 78 02 00 00 00 c3 00 30 30 30 30 30 30 30 30 30 30 30 30 30 30"
+        expected: {serial: "TESTSERIAL0001", model: 179, age_ms: 1, address_hex: "fd 00 00 00 00 00 00 00 00 00 00 ff fe 00 12 34"}
+  logical_group_operations:
+    common_rules:
+      - "Use narrow Set opcode 0x18, index 0 and count 1 for the operations below; build the full frame/CRC before fragmentation."
+      - "Derive the tank group from a current exact-eight-byte GroupBitmap with an eligible bit 1-30. Abort the write on missing, malformed or no-eligible-bit data; Epoch alone uses group 1. Never substitute captured group 2 or an unknown-mask group-1 fallback."
+      - "Require model, capability, scene and owner-intent checks before any Set. No operation is a discovery probe, generic light command or unattended locate."
+      - "Do not blindly retry an advanced write after a timeout: it may have been applied. Reconcile state with the owner and subsequent reads first."
+      - "A direct group Set is not a per-target CoAP relay. Only the connected gateway confirms a group write."
+    start_scene:
+      attribute_id: 401
+      element: "scene_id:u16 LE + duration_seconds:u16 LE"
+      group: "derived tank group"
+      bounds: "scene_id 1..65535, duration 0..65535 seconds; zero reuses previous SceneTimeout"
+      prerequisites: ["ConfiguredScenes common prefixes", "GroupBitmap", "explicit owner confirmation"]
+    all_off:
+      attribute_id: 401
+      element_hex: "03 00 00 00"
+      group: "derived tank group"
+      recovery: "cancel_scene_resume_schedule plus state read-back"
+    cancel_scene_resume_schedule:
+      attribute_id: 104
+      element_hex: "03"
+      group: "derived tank group"
+    set_clock:
+      attribute_id: 201
+      element: "epoch:u32 LE Unix seconds"
+      group: 1
+      prerequisites: ["Current Epoch/time-zone state", "trusted controller clock", "explicit owner confirmation"]
+    restart_tank:
+      attribute_id: 6
+      element_hex: "00"
+      group: "derived tank group"
+      recovery: "Wait for reboot and rediscover; never factory-reset or repeatedly restart to force discovery."
+  thread_coap_relay:
+    purpose: >
+      Reach another Thread mesh peer through one connected BLE gateway without
+      a client Thread radio. Use direct framing for the gateway itself and
+      group writes for tank scenes/clock/restart; relay is for a specific peer.
+    request:
+      outer_op_group: 0xde
+      outer_opcode: 0x19
+      payload_layout:
+        - {offset: 0, length: 16, name: "target mesh IPv6", type: "bytes", order: "reverse all 16 bytes"}
+        - {offset: 16, length: 4, name: "token", type: "int32", endianness: "little", notes: "Client-selected correlation token; unique among outstanding relay requests."}
+        - {offset: 20, length: 2, name: "method", type: "int16", endianness: "little", required_value: 1, notes: "GET = 1 even when the complete inner frame is a Set."}
+        - {offset: 22, length: 2, name: "inner_length", type: "int16", endianness: "little", notes: "Length of the complete inner frame including magic and CRC."}
+        - {offset: 24, length: 1, name: "request_type", type: "uint8", required_value: 0, notes: "Confirmable."}
+        - {offset: 25, length: "inner_length", name: "inner_frame", type: "bytes", notes: "Complete ordinary request with its own valid length and CRC."}
+      gateway_confirm: "An outer 0xDF/0x19 confirm is not the target answer and carries no useful data; do not wait for or decode it as one."
+    response:
+      outer_op_group: 0xdf
+      outer_opcode: 0x1a
+      correlation: "Match token, not the outer messageId. The outer ID covers only the BLE hop."
+      payload_layout:
+        - {offset: 0, length: 16, name: "source mesh IPv6", type: "bytes", order: "wire order; NOT reversed"}
+        - {offset: 16, length: 4, name: "token", type: "int32", endianness: "little"}
+        - {offset: 20, length: 2, name: "response_code", type: "int16", endianness: "little", notes: "Usually RFC 7252 class × 100 + detail. ProxyingNotSupported = 512 is an explicit exception, not RFC 5.05 (which would be 505). Unknown codes remain numeric."}
+        - {offset: 22, length: 2, name: "inner_length", type: "int16", endianness: "little", notes: "Signed field; reject negative values and require exactly this many following bytes."}
+        - {offset: 24, length: 1, name: "request_type", type: "uint8"}
+        - {offset: 25, length: "inner_length", name: "inner_frame", type: "bytes", notes: "May be empty only for a CoAP error >= 400. When present, require a complete target frame with valid inner length, CRC and FSCI status."}
+      address_order_warning: "Only the request target address is reversed in the current public documentation. Do not reverse the response source address."
+      response_validation:
+        - "Require the complete 25-byte header before reading any inner bytes."
+        - "Decode inner_length as signed i16 LE, reject negative values, and require total payload length == 25 + inner_length exactly. Reject truncated inner data and trailing bytes."
+        - "For response_code >= 400 and inner_length == 0, return that CoAP error without attempting inner frame/CRC/FSCI parsing. ProxyingNotSupported 512 is one valid example."
+        - "For response_code < 400, require a nonempty complete inner frame. For response_code >= 400 with nonempty inner data, still require a complete valid inner frame; an invalid or empty success payload is malformed, not a device error."
+      response_vectors:
+        content:
+          provenance: "Synthetic Get Model response and documentation-only source/token; no real mesh identity."
+          payload_hex: "fd 00 00 00 00 00 00 00 00 00 00 ff fe 00 12 34 04 03 02 01 cd 00 13 00 02 02 df 17 02 00 00 00 08 00 00 04 00 00 01 02 b3 00 9b ac"
+          expected: {response_code: 205, token: 0x01020304, inner_length: 19, inner_frame_hex: "02 df 17 02 00 00 00 08 00 00 04 00 00 01 02 b3 00 9b ac"}
+        proxying_not_supported_empty:
+          provenance: "Synthetic valid CoAP error with no inner frame; 512 deliberately differs from RFC 5.05 = 505."
+          payload_hex: "fd 00 00 00 00 00 00 00 00 00 00 ff fe 00 12 34 04 03 02 01 00 02 00 00 02"
+          expected: {response_code: 512, token: 0x01020304, inner_length: 0, error: true, inner_frame_hex: ""}
+        malformed_examples:
+          - "Reject any header shorter than 25 bytes."
+          - "Reject inner_length = -1 (ff ff) and any length whose signed value does not exactly match the remaining bytes."
+          - "Reject an empty inner payload for Content 205, a nonempty invalid inner payload for an error, and every trailing byte after a valid response."
+    retry_and_size:
+      read_retry: "For a read-only relay, wait 5 seconds and send the SAME CoAP payload with the SAME token once more, but build a new outer frame with a FRESH outer messageId. Accept a late response to either send by token during the second wait; the outer frames are not byte-identical."
+      write_retry: "Do not automatically retry an advanced Set. A late response may mean the first actuation succeeded."
+      observed_sizes: "One XR15 G6-through-MP40 case succeeded at about 1.05 KB and failed at about 2 KB. These are observations, not protocol limits."
+      timeout_rule: "An oversized reply can look like an unreachable peer. Split reads and retain small batches; never infer a universal byte or batch limit."
+      route_rule: "A gateway can lose one peer route while others work. There is no recovered mesh-rebuild command; use another gateway after read-only diagnosis."
+    synthetic_vector:
+      provenance: "Invented documentation-only IPv6/token around the public Get Model vector; no real mesh address, pan_id, serial or credential."
+      target_ipv6: "fd00::ff:fe00:1234"
+      token: 0x01020304
+      inner_frame_hex: "02 de 17 02 00 00 00 04 00 04 00 00 01 a5 aa"
+      expected_payload_hex: "34 12 00 fe ff 00 00 00 00 00 00 00 00 00 00 fd 04 03 02 01 01 00 0f 00 00 02 de 17 02 00 00 00 04 00 04 00 00 01 a5 aa"
+      outer_message_id: 9
+      expected_outer_frame_hex: "02 de 19 09 00 00 00 28 00 34 12 00 fe ff 00 00 00 00 00 00 00 00 00 00 fd 04 03 02 01 01 00 0f 00 00 02 de 17 02 00 00 00 04 00 04 00 00 01 a5 aa 9a ab"
+      retry:
+        outer_message_id: 10
+        same_coap_payload_and_token: true
+        expected_outer_frame_hex: "02 de 19 0a 00 00 00 28 00 34 12 00 fe ff 00 00 00 00 00 00 00 00 00 00 fd 04 03 02 01 01 00 0f 00 00 02 de 17 02 00 00 00 04 00 04 00 00 01 a5 aa b0 42"
+  test_vectors:
+    crc_ccitt_false:
+      provenance: "Standard CRC-16/CCITT-FALSE known-answer check; source-level verification only."
+      input_ascii: "123456789"
+      expected_crc: 0x29b1
+      expected_stored_le_hex: "b1 29"
+    get_model:
+      provenance: "Documented public source vector reproduced offline on November 27, 2026; not a new hardware capture."
+      op_group: 0xde
+      op_code: 0x17
+      message_id: 2
+      reserved_hex: "00 00"
+      attribute_id: 4
+      index: 0
+      count: 1
+      expected_payload_hex: "04 00 00 01"
+      expected_frame_hex: "02 de 17 02 00 00 00 04 00 04 00 00 01 a5 aa"
+    captured_set_scene:
+      provenance: >
+        Sanitized capture-derived VorTech Feed Mode vector retained in the
+        public python-mobius frame test. It contains no serial, address, tank
+        name or credential. Group 2 is example data, not a constant or a Radion
+        G6 hardware test by this project.
+      op_group: 0xde
+      op_code: 0x18
+      message_id: 12
+      reserved_hex: "08 00"
+      group: 2
+      attribute_id: 401
+      index: 0
+      count: 1
+      scene_id: 1
+      duration_seconds: 0
+      expected_payload_hex: "91 01 00 01 04 01 00 00 00"
+      expected_frame_hex: "02 de 18 0c 00 08 00 09 00 91 01 00 01 04 01 00 00 00 f6 b1"
+
+remaining_unknowns:
+  - "Factory-fresh Mobius/Thread commissioning, moving a device to another tank, factory reset and their exact state-clearing/recovery behavior."
+  - "Radion brightness, color-channel, Intensity and PhysicalValues index/layout semantics. The public sources disagree or mark them unresolved; no sensor or light entity is declared."
+  - "ConfiguredScenes primitive bytes, schedule-point layouts and safe schedule/scene creation or editing. Only the common scene prefix and start/cancel mappings are declared."
+  - "Full firmware service UUID/characteristics, QOTAP payloads, package signing, installation, update-mode identity and interrupted-update recovery. Cloud metadata checks do not answer these."
+  - "A safe larger-than-20-byte ATT fragment rule: retained implementations differ on MTU overhead. Use the common 20-byte baseline until hardware evidence selects another."
+  - "Universal batch and relay-response size limits, and whether NetworkedThreadDevices includes the gateway on every firmware. Only bounded observations are recorded."
+  - "Identify attribute 7 semantics and whether any operation is suitable as a self-terminating locate. None is exposed."
+  - "Independent raw captures and project-run direct/relayed G6 reads, scene behavior, group derivation, clock sync and restart. All such wire behavior remains reported."
+
+evidence:
+  documentation_review: >
+    November 27, 2026 research read r3pek/python-mobius at commit
+    6199f65dd054dbf4e8f4bb2848eb7c58d45bdebcf1d43a88818a2d85fb754e12
+    (0.13.0), denov/home-assistant-ecotech-mobius at
+    da45853116a6fe925b1d10f40ce87565bdf3c25d, r3pek/ha-mobius at
+    caa77f039d5b069b4273e2a75bb59feaad58d6ff, vendor product/app pages and
+    the retained Mobius quick-start. Protocol facts here are derived from the
+    public documentation, wire codecs and tests, not vendor source copied into
+    this repository.
+  reported_hardware_evidence: >
+    The denov project reports a six-device tank with two VorTech MP40s, three
+    current-generation Radions (model 195) and a Vectra L2, including a captured
+    group-2 Feed Mode Set and observed schedule resumption. The current
+    python-mobius maintainer reports XR15 G6 and other hardware testing and
+    retains sanitized advertisement/frame tests. Those are third-party
+    hardware reports. No independent raw pcap was found, and this project has
+    not repeated any hardware operation.
+  app_static_analysis: >
+    The official Mobius Android bundle 2.27 (versionCode 122) was locally
+    identified and analyzed during the November research. That work has a
+    decompiled/reported confidence boundary, not hardware-confirmed status.
+    This spec deliberately relies on retained public/open protocol sources for
+    its byte-level declarations and names no vendor internal classes, methods
+    or source paths.
+  offline_verification: >
+    The retained protocol-verification log records the standard CRC check and
+    byte-exact Get Model build/parse with public source. The new independent
+    scripts/test_ecotech_mobius_spec.py transcribes only the algorithm in this
+    YAML using the Python standard library and reproduces the CRC, Get Model,
+    sanitized captured Set/scene and synthetic relay vectors. No BLE stack or
+    aquarium hardware is used.
+  open_questions: >
+    No brightness/channel/PhysicalValues controls are inferred from conflicting
+    public mappings; no prefix-only firmware service is expanded; no reset or
+    commissioning flow is guessed. See remaining_unknowns for the complete
+    implementation boundary.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "r3pek/python-mobius 0.13.0 at 6199f65dd054dbf4e8f4bb2848eb7c58d45bdebcf1d43a88818a2d85fb754e12"
+      obtained_via: "Retained public source checkout, November 27, 2026"
+      url: "https://code.r3pek.org/r3pek/python-mobius"
+      description: "Primary current protocol documentation, frame/CRC/attribute/relay codecs, model table, explicit gaps and sanitized capture-derived tests."
+    - type: "public_implementation"
+      artifact: "denov/home-assistant-ecotech-mobius at da45853116a6fe925b1d10f40ce87565bdf3c25d"
+      obtained_via: "Retained public source checkout, November 27, 2026"
+      url: "https://github.com/denov/home-assistant-ecotech-mobius/tree/da45853116a6fe925b1d10f40ce87565bdf3c25d"
+      description: "Independent transport and attribute implementation, live test-tank narrative, pairing/single-connection observations and prefix-only firmware-service boundary."
+    - type: "static_analysis"
+      artifact: "Mobius Android 2.27 (versionCode 122), com.c2development.mobius"
+      sha256: "51078cb450c103b42f03d0ec716955ebc64240dab1dc640879c701ae2cfffbcf"
+      obtained_via: "Third-party app bundle mirror, November 27, 2026; bundle retained outside the repository"
+      description: "Official package/version identity and reported static-analysis context only; no bundle or decompiled tree is included."
+    - type: "vendor_documentation"
+      artifact: "Mobius quick-start guide, two-page image-based PDF"
+      sha256: "a1309823bdb0e0b597fa3172c6491c1e9b0cf45263389dc2b33735389ccf78f6"
+      obtained_via: "Vendor documentation index, November 27, 2026"
+      url: "https://ecotechmarine.com/wp-content/uploads/2020/04/Mobius_QSG_033020.pdf"
+      description: "Generic Mobius app onboarding/troubleshooting. It supplies no byte-level protocol or model-specific G6 reset claim."
+
+helpful_urls:
+  - title: "python-mobius protocol documentation and implementation"
+    url: "https://code.r3pek.org/r3pek/python-mobius"
+    kind: "implementation"
+    description: >
+      Current public Mobius client, protocol documents and sanitized tests;
+      primary source for framing, attributes, scenes, model IDs and relay.
+  - title: "FullStack Systems EcoTech Mobius implementation at the retained commit"
+    url: "https://github.com/denov/home-assistant-ecotech-mobius/tree/da45853116a6fe925b1d10f40ce87565bdf3c25d"
+    kind: "implementation"
+    description: >
+      Independent public codec and live EcoTech test-tank documentation,
+      including plain connections and the intentionally untouched update
+      service prefix.
+  - title: "Reverse engineering EcoTech Mobius Bluetooth"
+    url: "https://fullstacksystems.com/post/reverse-engineering-ecotech-mobius-bluetooth"
+    kind: "protocol_writeup"
+    description: >
+      Public account of the GATT, CRC, scene and Thread relay research and its
+      hardware verification boundary.
+  - title: "EcoTech Marine Radion G6 product family"
+    url: "https://ecotechmarine.com/radion"
+    kind: "vendor_support"
+    description: >
+      Vendor page identifying XR15/XR30 G6 Blue and Pro hardware and wireless
+      control; not a byte-level protocol source.
+  - title: "Mobius quick-start guide (PDF)"
+    url: "https://ecotechmarine.com/wp-content/uploads/2020/04/Mobius_QSG_033020.pdf"
+    kind: "manual"
+    description: >
+      Vendor-hosted quick-start for Mobius-compatible equipment and the Mobius
+      app, verified to resolve on November 29, 2026. It is generic app
+      guidance, not an XR15/XR30 G6-specific hardware manual; no retained
+      model-specific G6 manual was available.

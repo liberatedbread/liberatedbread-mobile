@@ -1,0 +1,747 @@
+# Apple AirPods Pro 3 — bounded Bluetooth Classic AAP specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from public Apple documentation, two independent open Android clients,
+# and CAPod's non-identifying Pro 3 capture-attributed unit vectors. No hardware,
+# radio, private capture, identity packet or key material was used by this project.
+
+device:
+  name: "Apple AirPods Pro 3 (Bluetooth Classic AAP)"
+  manufacturer: "Apple Inc."
+  manufacturer_status: "active"
+  aliases: ["AirPods Pro 3 AAP", "A3063", "A3064", "A3065", "A3122"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Apple does not publish this AAP command surface. The bounded transport,
+      session and packet layouts here come from the pinned CAPod and LibrePods
+      open implementations. Pro 3 examples are CAPod's upstream capture-attributed
+      test vectors, not raw captures independently reviewed by this project.
+  testing:
+    status: "untested"
+    notes: >
+      This project has not opened a socket to or driven AirPods Pro 3. Standard-
+      library tests exercise the document's non-identifying upstream vectors and
+      synthetic malformed inputs only. CAPod labels the source Pro 3 vectors as
+      capture-attributed; the underlying raw Pro 3 capture is not retained here.
+  protocol: "bluetooth_classic"
+  transport: "l2cap"
+  category: "earbuds"
+  type: "bluetooth-audio"
+  integration: "identify_only"
+  notes: >
+    SCOPE. Only AirPods Pro 3 earbuds A3063, A3064 and A3065 with MagSafe
+    Charging Case A3122 are covered. The control path is Apple Accessory Protocol
+    (AAP) over Bluetooth Classic BR/EDR L2CAP PSM 0x1001 (4097), on an Android
+    host that is already bonded to the earbuds. It is not RFCOMM, BLE GATT or an
+    iOS/CoreBluetooth integration.
+
+    SOCKET FLAG. The reported Android transport uses an insecure L2CAP socket on
+    the existing bond. `secure: false` records that socket-construction property;
+    it is not an instruction to disable authentication/encryption, remove a bond,
+    weaken Bluetooth settings, spoof a host identity or bypass an OS permission.
+
+    MANUAL IDENTITY. Require the owner to select this exact model after checking
+    Apple's model numbers. Do not auto-select Pro 3 from a shared AirPods name,
+    H2 chip, USB-C case, Bluetooth version, Connect Response, battery layout or
+    listening-mode layout. Those signals are shared with other generations. A
+    safe model-number parser needs a separately reviewed, redacted fixture; this
+    spec deliberately declares no identity-message parser or identity packet.
+
+    INTEGRATION. `identify_only` is deliberate until a dedicated bonded-Android
+    AAP/L2CAP session handler exists. It is not a generic claim that Bluetooth
+    Classic or this hardware is unsupported. A handler must implement SEQPACKET
+    framing, the session gate, strict notification parsing and matching listening-
+    mode echoes before exposing controls. No generic entities are declared.
+
+    BOUNDED SURFACE. Declared writes are only Connect, the two current notification
+    filters, current InitExt D7 and set_listening_mode. Battery and ear placement
+    are notifications. Do not request or distribute private keys, IRK or ENC
+    material, and do not send historical notification variants as negotiation.
+    BLE Proximity Pairing, heart rate, Adaptive Audio Noise 0x2E, Dynamic End of
+    Charge 0x3B, case information, firmware and key distribution are deferred.
+
+  identification:
+    notes: >
+      No automatic matcher is safe yet. Apple's identify article establishes
+      earbud models A3063/A3064/A3065 and case A3122. Shared product names and
+      shared AAP layouts are candidate signals only, never Pro 3 identity.
+  discovery:
+    none: >
+      Manual model selection is required. No name, advertisement or shared AAP
+      layout distinguishes Pro 3 safely, and this spec has no reviewed redacted
+      model-number fixture from which to build an automatic parser.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        The already-bonded Android host supplies the BR/EDR address. Treat it as
+        the host-scoped connection identity; do not replace it with serials,
+        per-device UUIDs or key material from an identity exchange.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Ordinary Bluetooth pairing is required before this scoped AAP path. Apple
+      supplies the Pro 3 front-case pairing gesture; the open clients establish
+      the bonded-Android control path. Neither the physical procedure nor the AAP
+      session has been replayed by this project.
+    methods:
+      - name: "Pair with Android, manually select Pro 3, then start bounded AAP"
+        role: "primary"
+        type: "bt_classic_pairing"
+        verified: false
+        basis: >
+          Apple guide dev499c9718b for pairing AirPods Pro 3 with a non-Apple
+          device, plus CAPod d7817d713691fa7601256eef6bdbdcf2cf0e8426 and
+          LibrePods 89356c08cea3db0b6b54792d9329d09a87cc85fa for the bonded
+          Android L2CAP path. Not run by this project.
+        description: >
+          Pair in the host's own Bluetooth settings, then use a dedicated handler
+          on that existing bond. No cloud account, private-key request or host
+          security downgrade is part of this method.
+        steps:
+          - action: "Check the earbud and case model numbers and manually select AirPods Pro 3 only for A3063/A3064/A3065 with case A3122."
+            actor: "user"
+          - action: "With the earbuds inside, open the case and double-tap the front of the case until the status light flashes white."
+            actor: "user"
+            expect: "The case is in pairing mode; do not use an older rear-button procedure."
+          - action: "Select the earbuds in Android Bluetooth settings and complete ordinary bonding."
+            actor: "user"
+            expect: "Android reports the earbuds as paired/bonded for Bluetooth audio."
+          - action: "On the existing bond, open the reported insecure L2CAP socket to PSM 0x1001 using the Android socket path available on that host, without changing host security settings."
+            actor: "client"
+            timeout_seconds: 5
+          - action: "Run top-level initialization in order and require the exact successful Connect Response before any further write; do not send private-key requests or alternate notification filters."
+            actor: "client"
+            expect: "A valid session accepts one complete AAP frame per SEQPACKET SDU and can receive battery, ear and listening-mode reports."
+          - action: "Keep the integration identify-only until a dedicated handler enforces this session gate and matching listening-mode echoes; do not route generic writes."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Apple directs the owner to reconnect after reset. The exact inventory of
+        cleared pairing and settings state is not enumerated in the cited guide.
+      description: >
+        Use only the current Pro 3 front-case procedure. It has not been run by
+        this project. Do not substitute the rear-button/15-second procedure for
+        older AirPods generations.
+      procedures:
+        - name: "Reset AirPods Pro 3 with three front-case double-taps"
+          verified: false
+          basis: >
+            Apple Support article 118531, current AirPods Pro 3 path: close the
+            case for 30 seconds, open it, then perform three double-taps with the
+            stated light transitions until amber and then white. Not hardware-
+            verified by this project.
+          power_state: "any"
+          indicator: "The status light flashes amber and then flashes white."
+          steps:
+            - action: "Put both earbuds in the charging case, close the lid, and wait 30 seconds."
+              actor: "user"
+              timeout_seconds: 30
+            - action: "Open the lid. If an Apple host offers a Forget This Device step for the existing pairing, use it; otherwise continue."
+              actor: "user"
+            - action: "Double-tap the front of the case while the status light is on."
+              actor: "user"
+            - action: "When the status light flashes white, double-tap the front again."
+              actor: "user"
+            - action: "When the status light flashes faster, double-tap the front a third time."
+              actor: "user"
+              expect: "The status light flashes amber and then white; reconnect afterward."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        There is no Wi-Fi join. To move hosts, pair the earbuds with the new
+        Android host using the front-case gesture, manually select Pro 3 there,
+        and start a fresh bounded AAP session. Reset is not required merely to
+        change clients unless the existing pairing itself needs recovery.
+      steps:
+        - action: "Disconnect competing AAP clients and pair from the new host's Bluetooth settings using the Pro 3 front-case gesture."
+          actor: "user"
+        - action: "Confirm manual model selection and the existing bond, then rerun initialization; never resume writes on a stale session."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Ordinary Bluetooth host bonding record managed by the OS/device"]
+      issued_to_client: []
+      notes: >
+        The bounded AAP session needs no application credential and requests no
+        private key, IRK or ENC material. Any ordinary Bluetooth link keys remain
+        under the host/device Bluetooth stacks and are not represented here.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close competing AAP clients. For pairing recovery, forget the earbuds in
+        the host's Bluetooth settings and repeat the current Pro 3 pairing
+        procedure; use factory reset only when device-side recovery is needed.
+    enter_pairing_mode:
+      required: true
+      indicator: "The front status light flashes white."
+      procedures:
+        - name: "AirPods Pro 3 non-Apple Bluetooth pairing"
+          verified: false
+          basis: >
+            Apple guide dev499c9718b, AirPods Pro 3 branch: earbuds in the case,
+            open the lid, hold the case near the non-Apple device and double-tap
+            the front until the light flashes white. Not run by this project.
+          power_state: "any"
+          indicator: "The front status light flashes white."
+          steps:
+            - action: "Put the earbuds in the case, open the lid, and hold the case next to the Android host."
+              actor: "user"
+            - action: "Double-tap the front of the case until the status light flashes white, then select the earbuds in Android Bluetooth settings."
+              actor: "user"
+      notes: >
+        This is the Pro 3 procedure, not the rear setup-button procedure for
+        earlier generations. The pairing exchange's authentication association
+        model was not established by the reviewed evidence.
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "The host-side Bluetooth pairing record; the device-side pairing-list effect is not established."
+      procedures:
+        - name: "Forget the earbuds on the Android host"
+          verified: false
+          basis: "Apple's non-Apple pairing guide and ordinary Android Bluetooth settings; not run by this project."
+          steps:
+            - action: "In Android Bluetooth settings, forget/unpair the earbuds, then pair again with the front-case double-tap if needed."
+              actor: "user"
+      notes: "This host-side action is not represented as a device-side factory reset."
+    notes: >
+      Bonding is a precondition of this bounded path, even though the AAP socket
+      itself is opened with the reported insecure socket property. The two facts
+      describe different layers and are not contradictory.
+
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        CAPod d7817d713691fa7601256eef6bdbdcf2cf0e8426 and LibrePods
+        89356c08cea3db0b6b54792d9329d09a87cc85fa implement bonded-Android
+        L2CAP PSM 0x1001. Not run against hardware by this project.
+      notes: >
+        Socket construction differs by Android release: the reviewed CAPod code
+        uses the current API where available and a platform-specific fallback on
+        older releases. A dedicated handler must select only an API available on
+        the actual host; this is not a claim of a universal public Android API.
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "l2cap"
+      workaround: "none_known"
+      verification: "reported"
+      basis: >
+        CoreBluetooth exposes BLE GATT, not an application API for Bluetooth
+        Classic BR/EDR L2CAP PSM sockets. This spec declares no BLE AAP route or
+        third-party MFi route.
+      notes: >
+        Apple's own iOS support does not make this third-party CoreBluetooth
+        transport available. macOS IOBluetooth is outside this verdict.
+
+  variants:
+    - model: "AirPods Pro 3 (A3063/A3064/A3065; MagSafe Charging Case A3122)"
+      notes: >
+        Apple's 2025 Pro 3 generation. H2, USB-C and Bluetooth 5.3 are hardware
+        facts, not unique protocol discriminators. All other AirPods and Beats
+        models are outside this spec.
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  address_shared_with_ble: "unknown"
+  profiles:
+    - profile: "vendor"
+      psm: 4097
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: >
+        Apple AAP over raw BR/EDR L2CAP PSM 0x1001 (4097), not RFCOMM. Open the
+        socket with the reported insecure property on an already bonded Android
+        host. This flag neither removes the existing bond nor requests weaker
+        host security. No SDP UUID is needed for this fixed-PSM profile.
+  serial:
+    profile_psm: 4097
+    encoding: "binary"
+    correlation: "prefix"
+    max_in_flight: 1
+    read_chunk_bytes: 2048
+    response_timeout_ms: 10000
+    connect_timeout_ms: 5000
+    unsolicited:
+      - name: "battery_report"
+        prefix: "04 00 04 00 04 00"
+        notes: >
+          Variable length: one count byte followed by exactly count five-byte
+          entries, ending at this SEQPACKET SDU's boundary. Parse strictly with
+          payload_formats.AapBattery; do not read bytes 2-3 as a length.
+        verification: "reported"
+      - name: "ear_detection_report"
+        prefix: "04 00 04 00 06 00"
+        length: 8
+        format:
+          - offset: 6
+            length: 1
+            name: "primary_placement"
+            type: "uint8"
+            values:
+              0: "in-ear"
+              1: "out-of-ear"
+              2: "in-case"
+            notes: "Primary placement byte; preserve any other value as unknown."
+          - offset: 7
+            length: 1
+            name: "secondary_placement"
+            type: "uint8"
+            values:
+              0: "in-ear"
+              1: "out-of-ear"
+              2: "in-case"
+            notes: "Secondary placement byte; exactly two payload bytes are required."
+        notes: "Exactly two placement bytes; primary/secondary are not relabelled as left/right without further evidence."
+        verification: "reported"
+      - name: "listening_mode_report"
+        prefix: "04 00 04 00 09 00 0d"
+        length: 11
+        format:
+          - offset: 6
+            length: 1
+            name: "control_id"
+            type: "uint8"
+            values:
+              13: "listening mode"
+          - offset: 7
+            length: 1
+            name: "mode"
+            type: "uint8"
+            values:
+              1: "off"
+              2: "active noise cancellation"
+              3: "transparency"
+              4: "adaptive"
+          - offset: 8
+            length: 3
+            name: "padding"
+            type: "bytes"
+            notes: "Must be exactly 00 00 00."
+        notes: >
+          Device-originated mode report and the shape required for a write echo.
+          Any other payload length, padding, control ID or mode is malformed.
+        verification: "reported"
+    verification: "reported"
+    notes: >
+      L2CAP SEQPACKET supplies message boundaries: each socket read/SDU is one
+      complete AAP frame. Do not concatenate SDUs, apply RFCOMM stream framing,
+      or split one SDU into multiple AAP frames. The four-byte header is
+      type:u16le then service:u16le; bytes 2-3 are the service (0x0004 here), NOT
+      payload length. Message type 0x0004 adds opcode:u16le. The 2048-byte buffer
+      is the reviewed client's buffer, not a length-prefix contract.
+  verification: "reported"
+  wake_required: "unknown"
+  notes: >
+    BLE Proximity Pairing is a separate deferred surface. `ble_role: unknown`
+    avoids claiming that the deferred advertisements are a GATT control channel
+    or a safe discovery route for this Classic spec.
+
+initialization:
+  - command: "aap_connect"
+    expect_response: true
+    notes: >
+      Require exactly 18 bytes, type 0x0001/service 0x0004 and status zero before
+      continuing. A short/long, nonzero-status or wrong-service response leaves
+      the session invalid. The retained successful response reports version 1.3
+      and zero features but is shared with Pro 2 and is not Pro 3 identity.
+  - command: "aap_notification_filter_primary"
+    expect_response: false
+    notes: "Send only after the successful Connect Response. Capability-bit meanings are not claimed."
+  - command: "aap_notification_filter_all"
+    expect_response: false
+    notes: "Second current filter, in this order. Do not spray historical alternatives."
+  - command: "aap_init_ext_d7"
+    expect_response: false
+    notes: "Current D7 InitExt only; no FF variant and no private-key request follows."
+  - description: "Mark the AAP session valid only after the successful Connect Response and all three initialization writes. A dedicated handler must require this valid state before set_listening_mode; any disconnect, reconnect or failed Connect Response resets it."
+    notes: "Initialization frames and device notifications remain separate SEQPACKET SDUs."
+
+commands:
+  aap_connect:
+    description: "Start bounded AAP: Connect version 1.2 with all 64 feature bits zero (16 bytes)."
+    transport: "l2cap"
+    value: [0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      prefix: "01 00 04 00"
+      length: 18
+      format:
+        - offset: 4
+          length: 2
+          name: "status"
+          type: "uint16"
+          endianness: "little"
+          values:
+            0: "success; any other value invalidates the session"
+        - offset: 6
+          length: 2
+          name: "major"
+          type: "uint16"
+          endianness: "little"
+          notes: "Retained successful response: 1."
+        - offset: 8
+          length: 2
+          name: "minor"
+          type: "uint16"
+          endianness: "little"
+          notes: "Retained successful response: 3."
+        - offset: 10
+          length: 8
+          name: "features"
+          type: "bytes"
+          notes: "Feature bits as uint64 little-endian in the packet grammar; retained successful response is eight zero bytes."
+      notes: "Exactly one 18-byte SDU. Status zero is mandatory; this response is not a Pro 3 discriminator."
+      verification: "reported"
+    verification: "reported"
+  aap_notification_filter_primary:
+    description: "Enable the first current notification filter, FF FF EF FF; bit meanings remain unmapped."
+    transport: "l2cap"
+    value: [0x04, 0x00, 0x04, 0x00, 0x0f, 0x00, 0xff, 0xff, 0xef, 0xff]
+    response:
+      expected: false
+      notes: "No command-specific reply is required; subsequent device messages arrive as independent SDUs."
+      verification: "reported"
+    verification: "reported"
+  aap_notification_filter_all:
+    description: "Enable the second current notification filter, FF FF FF FF, immediately after the primary filter."
+    transport: "l2cap"
+    value: [0x04, 0x00, 0x04, 0x00, 0x0f, 0x00, 0xff, 0xff, 0xff, 0xff]
+    response:
+      expected: false
+      notes: "No command-specific reply is required. Never substitute or append historical filter variants."
+      verification: "reported"
+    verification: "reported"
+  aap_init_ext_d7:
+    description: "Send the current 14-byte InitExt message with opcode 0x004D and D7 followed by seven zero bytes."
+    transport: "l2cap"
+    value: [0x04, 0x00, 0x04, 0x00, 0x4d, 0x00, 0xd7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: false
+      notes: "No command-specific reply is required. The D7 capability bits are transported verbatim, not decoded."
+      verification: "reported"
+    verification: "reported"
+  set_listening_mode:
+    description: "On a valid initialized session, set listening mode with Message 0x0009/control 0x0D; success requires the matching device echo."
+    transport: "l2cap"
+    template: [0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x0d, "{mode}", 0x00, 0x00, 0x00]
+    parameters:
+      mode:
+        type: "uint8"
+        required: true
+        min: 1
+        max: 4
+        allowed: [1, 2, 3, 4]
+        labels: ["Off", "Active Noise Cancellation", "Transparency", "Adaptive"]
+        description: "Single-byte listening-mode value; no other value is valid in this bounded spec."
+    response:
+      prefix: "04 00 04 00 09 00 0d ?? 00 00 00"
+      length: 11
+      format:
+        - offset: 7
+          length: 1
+          name: "mode"
+          type: "uint8"
+          values:
+            1: "off"
+            2: "active noise cancellation"
+            3: "transparency"
+            4: "adaptive"
+          notes: "Must equal the requested mode parameter; a different value is not success."
+      notes: >
+        Require the entire exact five-byte control payload [0D][requested mode]
+        [00 00 00]. A mismatched echo, timeout, wrong padding or malformed report
+        leaves the resulting state unknown; never display the write as successful
+        merely because the socket accepted it. Unsolicited reports can also update
+        the mode after a physical control changes it.
+      verification: "reported"
+    notes: "Refuse to encode or send unless the dedicated handler's session state is valid."
+    verification: "reported"
+
+payload_formats:
+  AapPacket:
+    description: "One complete AAP frame carried by exactly one L2CAP SEQPACKET SDU."
+    parse_rules:
+      - "Reject fewer than four bytes. Read packet_type as uint16 little-endian at offset 0 and service as uint16 little-endian at offset 2."
+      - "For this bounded spec require service 0x0004. Bytes 2-3 are service, never payload length or total frame length; the SDU already supplies the boundary."
+      - "Connect type 0x0000 is exactly 16 bytes: major:u16le at 4, minor:u16le at 6, features:u64le at 8."
+      - "Connect Response type 0x0001 is exactly 18 bytes: status:u16le at 4, major:u16le at 6, minor:u16le at 8, features:u64le at 10; require status zero for a valid session."
+      - "Message type 0x0004 requires at least six bytes: opcode:u16le at 4, then opcode-specific payload through the end of this SDU."
+      - "Reject truncation, trailing bytes beyond an exact fixed layout, or a second frame concatenated into the same SDU; do not invent an RFCOMM resynchronisation rule."
+  AapBattery:
+    description: "Whole Message 0x0004 frame: count plus exactly count five-byte entries."
+    example: "04 00 04 00 04 00 03 04 01 50 05 01 02 01 4F 05 01 08 01 30 01 01"
+    fields:
+      - name: "count"
+        index: 0
+        description: "Payload byte 0 (frame offset 6), unsigned entry count."
+      - name: "component"
+        index: 1
+        description: "Entry offset 0; decode with AapBatteryComponent."
+      - name: "reserved_1"
+        index: 2
+        description: "Entry offset 1; retained examples contain 01, but its meaning is not established."
+      - name: "percent"
+        index: 3
+        description: "Entry offset 2, integer percent. Omit this component when greater than 100; never clamp or display it."
+        unit: "%"
+        min: 0
+        max: 100
+      - name: "charging"
+        index: 4
+        description: "Entry offset 3; decode with AapBatteryChargingState and preserve unknown codes as unknown."
+      - name: "reserved_2"
+        index: 5
+        description: "Entry offset 4; retained examples contain 01, but its meaning is not established."
+    parse_rules:
+      - "Require Message type 0x0004, service 0x0004 and opcode 0x0004, then require a count byte."
+      - "Require payload length exactly 1 + (5 * count). Reject a missing count, truncated entry, trailing byte or false count before publishing any component."
+      - "For entry i, start at payload offset 1 + (5 * i) and consume exactly five bytes in the declared field order."
+      - "Ignore an entry whose percent exceeds 100; continue parsing other exact entries. Do not display 101-255, clamp them to 100, or treat them as valid charge."
+      - "Known components and charging states use the sibling value tables. Unknown component/state codes remain unknown rather than being reassigned."
+  AapBatteryComponent:
+    values:
+      "1": "single"
+      "2": "right"
+      "4": "left"
+      "8": "case"
+  AapBatteryChargingState:
+    values:
+      "0": "undefined/transient"
+      "1": "charging"
+      "2": "not charging"
+      "4": "disconnected"
+      "5": "optimized charging"
+  AapEarDetection:
+    description: "Whole Message 0x0006 frame with exactly two placement bytes."
+    parse_rules:
+      - "Require Message type 0x0004, service 0x0004, opcode 0x0006 and payload length exactly two; reject one-byte, three-byte or concatenated payloads."
+      - "Decode primary then secondary placement with AapEarPlacement. Do not infer left/right labels from primary/secondary."
+      - "Preserve an unlisted placement as unknown instead of inventing a new state."
+  AapEarPlacement:
+    values:
+      "0": "in-ear"
+      "1": "out-of-ear"
+      "2": "in-case"
+  AapListeningModeControl:
+    description: "Whole Message 0x0009 frame with one exact five-byte single-value control payload."
+    parse_rules:
+      - "Require Message type 0x0004, service 0x0004, opcode 0x0009 and payload length exactly five."
+      - "Require control ID 0x0D at payload offset 0, mode 1-4 at offset 1, and exactly 00 00 00 at offsets 2-4."
+      - "For a write result require the echoed mode to equal the requested mode. A different valid mode report is state information, not acknowledgement of that write."
+      - "Reject malformed padding, invalid mode, wrong length or wrong control ID rather than treating the frame as success."
+
+protocol_details:
+  scope:
+    earbud_models: ["A3063", "A3064", "A3065"]
+    case_models: ["A3122"]
+    transport: "bonded Android BR/EDR L2CAP PSM 0x1001"
+    autodetection: false
+    manual_model_selection_required: true
+    model_number_parser: "deferred until a safe redacted Information-message fixture is reviewed"
+  consumer_limitations:
+    integration: "identify_only"
+    dedicated_handler_required: true
+    generic_entities: false
+    generic_writes: false
+    required_gates:
+      - "Manual exact model selection"
+      - "Already bonded Android host"
+      - "Successful 18-byte Connect Response with status zero"
+      - "Current filters and D7 InitExt in declared order"
+      - "One complete SEQPACKET SDU per AAP frame"
+      - "Matching listening-mode echo before reporting write success"
+  packet_grammar:
+    header:
+      length: 4
+      fields:
+        - {name: "packet_type", offset: 0, length: 2, type: "uint16", endianness: "little"}
+        - {name: "service", offset: 2, length: 2, type: "uint16", endianness: "little", required_value: 4, not: "payload length"}
+    message_opcode: {offset: 4, length: 2, type: "uint16", endianness: "little"}
+    connect:
+      packet_type: 0
+      total_length: 16
+      version: "1.2"
+      features: 0
+    connect_response:
+      packet_type: 1
+      total_length: 18
+      required_status: 0
+      retained_version: "1.3"
+      retained_features: 0
+    battery:
+      message_opcode: 4
+      count_offset: 6
+      entry_length: 5
+      entry_fields:
+        - {name: "component", entry_offset: 0, length: 1, type: "uint8", enum: "payload_formats.AapBatteryComponent"}
+        - {name: "reserved_1", entry_offset: 1, length: 1, type: "uint8"}
+        - {name: "percent", entry_offset: 2, length: 1, type: "uint8", unit: "%", valid_min: 0, valid_max: 100, invalid_rule: "omit component"}
+        - {name: "charging", entry_offset: 3, length: 1, type: "uint8", enum: "payload_formats.AapBatteryChargingState"}
+        - {name: "reserved_2", entry_offset: 4, length: 1, type: "uint8"}
+      exact_payload_length: "1 + count * 5"
+    ear_detection:
+      message_opcode: 6
+      payload_length: 2
+      placement_enum: "payload_formats.AapEarPlacement"
+    listening_mode:
+      message_opcode: 9
+      control_id: 13
+      payload_length: 5
+      values: {1: "off", 2: "active noise cancellation", 3: "transparency", 4: "adaptive"}
+      trailing_padding: "00 00 00"
+      echo_must_match_request: true
+  test_vectors:
+    evidence_label: "upstream_capture_attributed"
+    boundary: >
+      Exact non-identifying vectors retained by the upstream research log. Pro 3
+      attribution belongs to CAPod's tests; this project did not independently
+      review raw Pro 3 captures. Connect request/current initialization bytes are
+      shared current-client encodings, not proof of Pro 3 identity.
+    connect_request:
+      hex: "00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00"
+      expected: {packet_type: 0, service: 4, major: 1, minor: 2, features: 0, length: 16}
+    connect_response_pro3:
+      hex: "01 00 04 00 00 00 01 00 03 00 00 00 00 00 00 00 00 00"
+      expected: {packet_type: 1, service: 4, status: 0, major: 1, minor: 3, features: 0, length: 18}
+    battery_pro3:
+      hex: "04 00 04 00 04 00 03 04 01 50 05 01 02 01 4F 05 01 08 01 30 01 01"
+      expected:
+        left: {percent: 80, charging: "optimized charging", reserved: [1, 1]}
+        right: {percent: 79, charging: "optimized charging", reserved: [1, 1]}
+        case: {percent: 48, charging: "charging", reserved: [1, 1]}
+    service_is_not_length:
+      vector: "battery_pro3"
+      expected: {service: 4, frame_length: 22, four_plus_service: 8}
+    ear_pro3_one_in_ear_one_case:
+      hex: "04 00 04 00 06 00 00 02"
+      expected: ["in-ear", "in-case"]
+    ear_pro3_removed_from_case:
+      hex: "04 00 04 00 06 00 01 02"
+      expected: ["out-of-ear", "in-case"]
+    listening_mode_values: {"off": 1, active_noise_cancellation: 2, transparency: 3, adaptive: 4}
+    listening_mode_transparency_pro3:
+      hex: "04 00 04 00 09 00 0d 03 00 00 00"
+      expected: {control_id: 13, mode: 3}
+    notification_filter_primary:
+      hex: "04 00 04 00 0f 00 ff ff ef ff"
+    notification_filter_all:
+      hex: "04 00 04 00 0f 00 ff ff ff ff"
+    init_ext_d7:
+      hex: "04 00 04 00 4d 00 d7 00 00 00 00 00 00 00"
+  deferred:
+    - "BLE Proximity Pairing advertisements and any BLE autodetection"
+    - "Heart-rate transport, samples, commands and any standard BLE Heart Rate Service claim"
+    - "Adaptive Audio Noise control 0x2E, whose wire direction conflicts between sources"
+    - "Dynamic End of Charge control 0x3B, whose boolean semantics remain an assumption"
+    - "Case information requests and response fields"
+    - "Firmware metadata, update and recovery surfaces"
+    - "MagicPairing, private-key/IRK/ENC requests and all key distribution"
+    - "Identity-message parsing and automatic model-number selection"
+    - "Every other settings write"
+
+evidence:
+  source_review: >
+    CAPod and LibrePods independently establish raw L2CAP PSM 0x1001, the little-
+    endian header, current session frames and the bounded battery/ear/listening
+    layouts. CAPod's production connection reads one complete SEQPACKET frame at
+    a time. Its separate test-only length framer is not adopted: service is not
+    length. LibrePods' older notification/InitExt alternatives are deliberately
+    excluded rather than sprayed.
+  vector_boundary: >
+    Pro 3 battery, ear, Connect Response and listening-mode echo vectors are
+    upstream capture-attributed CAPod unit vectors. The research store has no
+    underlying raw Pro 3 PacketLogger/btsnoop capture. Offline parsing proves the
+    transcription and rejection behavior, not acceptance by this project's hardware.
+  documentation_review: >
+    Apple identify article 109525 supplies the model allowlist; article 125135
+    supplies generation/hardware context. Apple guide dev499c9718b supplies the
+    front-case non-Apple pairing gesture and article 118531 supplies the current
+    three-double-tap reset. No older rear-button procedure is inherited.
+  open_questions: >
+    Obtain a redacted raw current Pro 3 session to independently confirm response,
+    filter and InitExt ordering and capability bits. Separately obtain a redacted
+    model-number-only fixture before implementing autodetection. The deferred
+    surfaces require their own evidence reviews and are not implied by this spec.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "CAPod v5.7.0-rc0, commit d7817d713691fa7601256eef6bdbdcf2cf0e8426"
+      obtained_via: "Public GitHub source and retained offline research tree"
+      url: "https://github.com/d4rken-org/capod/tree/d7817d713691fa7601256eef6bdbdcf2cf0e8426"
+      description: "Bonded Android L2CAP transport, current initialization, strict packet shapes and non-identifying Pro 3 test vectors."
+    - type: "public_implementation"
+      artifact: "LibrePods v1.0.4, commit 89356c08cea3db0b6b54792d9329d09a87cc85fa"
+      obtained_via: "Public GitHub source and retained offline research tree"
+      url: "https://github.com/librepods-org/librepods/tree/89356c08cea3db0b6b54792d9329d09a87cc85fa"
+      description: "Independent PSM and shared AAP layouts; older variants and experimental heart-rate code are outside this bounded spec."
+    - type: "vendor_documentation"
+      artifact: "Apple AirPods model identification and Pro 3 technical specifications"
+      obtained_via: "Apple public support pages, links verified 2026-12-01"
+      url: "https://support.apple.com/en-us/109525"
+      description: "Model/case allowlist and generation boundary; not an AAP specification."
+    - type: "vendor_documentation"
+      artifact: "Apple non-Apple pairing guide and current reset guide"
+      obtained_via: "Apple public support pages, links verified 2026-12-01"
+      url: "https://support.apple.com/en-us/118531"
+      description: "Pro 3 front-case pairing/reset procedures, marked verified false here."
+
+remaining_unknowns:
+  - "No raw Pro 3 capture was independently reviewed; exact current filter/InitExt capability bits and negotiation rules remain unmapped."
+  - "A safe automatic model-number parser awaits a redacted fixture that excludes serials, per-device UUIDs, timestamps and other private identity material."
+  - "Pairing association model, control-channel connection exclusivity and device-side pairing-list behavior are not established."
+  - "BLE Proximity Pairing, heart rate and any BLE Heart Rate Service exposure remain open and are not inferred from Classic AAP."
+  - "Adaptive Audio Noise 0x2E direction, Dynamic End of Charge 0x3B semantics, case information and firmware behavior need separate evidence."
+  - "No hardware verification of pairing, reset, initialization, notifications or listening-mode writes has been performed by this project."
+
+helpful_urls:
+  - title: "Apple: Identify your AirPods (Pro 3 models and A3122 case)"
+    url: "https://support.apple.com/en-us/109525"
+    kind: "vendor_support"
+    description: "Apple's model table for AirPods Pro 3 earbuds A3063/A3064/A3065 and MagSafe Charging Case A3122."
+  - title: "Apple: AirPods Pro 3 technical specifications"
+    url: "https://support.apple.com/en-us/125135"
+    kind: "vendor_support"
+    description: "Vendor hardware reference for AirPods Pro 3 only; H2, USB-C and heart-rate context, not AAP wire documentation."
+  - title: "Apple: Pair AirPods Pro 3 with a non-Apple device"
+    url: "https://support.apple.com/en-mt/guide/airpods/dev499c9718b/web"
+    kind: "vendor_support"
+    description: "Current Pro 3 procedure: open the case and double-tap its front until the status light flashes white."
+  - title: "Apple: Reset AirPods Pro 3"
+    url: "https://support.apple.com/en-us/118531"
+    kind: "vendor_support"
+    description: "Current Pro 3 reset path using three front-case double-taps and amber-then-white completion, not an older rear-button reset."
+  - title: "CAPod Pro 3 AAP session tests (pinned)"
+    url: "https://github.com/d4rken-org/capod/blob/d7817d713691fa7601256eef6bdbdcf2cf0e8426/app/src/test/java/eu/darken/capod/pods/core/apple/aap/devices/airpods/AirPodsPro3AapSessionTest.kt"
+    kind: "protocol_writeup"
+    description: "Source attribution for the exact non-identifying Pro 3 handshake, battery, ear and listening-mode vectors used here."
+  - title: "CAPod Android AAP implementation (pinned)"
+    url: "https://github.com/d4rken-org/capod/tree/d7817d713691fa7601256eef6bdbdcf2cf0e8426"
+    kind: "implementation"
+    description: "Bonded Android L2CAP transport, current session initialization and production packet parsers."
+  - title: "LibrePods open AAP implementation (pinned)"
+    url: "https://github.com/librepods-org/librepods/tree/89356c08cea3db0b6b54792d9329d09a87cc85fa"
+    kind: "implementation"
+    description: "Independent open implementation used for shared transport and packet-layout corroboration, not for deferred heart-rate writes."

@@ -1,0 +1,265 @@
+# Original DJI Power 1000 encrypted local BLE transport boundary
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: zuyan9/ha-dji-power-ble at
+# 01a5be914f31d718cfd27c27b67b1dad34f7f104. This is deliberately a boundary
+# document, not an implementable encrypted-client profile.
+
+device:
+  name: "DJI Power 1000 (original) — encrypted BLE transport boundary"
+  manufacturer: "DJI"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      This project did not contact an original Power 1000 or use an owner key.
+      The pinned public implementation has deterministic AES/DUML tests and a
+      broader hardware-tested README label, but its protocol reference says
+      physical-device validation of this encrypted implementation is pending.
+      This spec takes that narrower evidence boundary and declares no generic
+      telemetry or control support.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "energy"
+  type: "portable-power-station"
+  integration: "identify_only"
+  pictogram: "power-station"
+  aliases: ["DJI Power 1000 (original)"]
+  notes: >
+    ONLY the original Power 1000, manufacturer model 0x91, belongs here. Power
+    1000 V2 0x97, Power 1000 Mini 0x98 and Power 2000 0x94 use the plaintext
+    dji-power-ble spec. Auro 2000 Elite 0x9e is unqualified. Power 500 is not
+    assigned model 0x91 by the retained implementation and is excluded even
+    though it shares the linked owner manual.
+
+    Original Power 1000 uses the same outer DUML framing and complete GATT
+    layout choices as the plaintext models, but a distinct AES-256-CBC payload
+    transport with PKCS#7 padding and attributes encryption type 0x06. Its
+    fixed vendor transport key and IV are intentionally not reproduced. An
+    implementable encrypted-client profile therefore is not claimed: this file
+    records model routing, wire-status boundaries and the evidence gap so a
+    scanner does not send the plaintext profile or interpret ciphertext as an
+    authentication result.
+
+    The fixed transport material is separate from the owner-exported
+    pair_key; neither substitutes for the other. Runtime in the public client
+    is local after owner provisioning, one central at a time. No account
+    password, member token, captured credential, fixed transport key,
+    ciphertext vector, control operation or firmware/recovery path is supplied.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/zuyan9/ha-dji-power-ble/tree/01a5be914f31d718cfd27c27b67b1dad34f7f104"
+    notes: >
+      Source and deterministic public tests establish the transport shape.
+      The retained RESEARCH.md and protocol-verification.log corroborate the
+      pinned offline checks, including synthetic encrypted-auth vectors and
+      102 test_duml checks. DJI Home 1.7.5 strings do not independently prove
+      current byte offsets or model behavior. No fixed key material or private
+      capture is carried into this boundary document.
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not experiment with plaintext or encrypted writes on a power station. Outputs and connected loads must remain attended."
+    detail: >
+      This identify-only boundary supplies no control path. Do not send the
+      plaintext model's authentication/configuration writes, guess fixed key
+      material, or replay captured encrypted frames. Use the original model's
+      physical controls and DJI manual for owner operation and recovery.
+    acknowledge_required: true
+    advisory_url: "https://dl.djicdn.com/downloads/DJI_Power_1000_Power_500/UM/20240411/DJI_Power_1000_500_User%20Manual_v1.0_EN.pdf"
+  identification:
+    manufacturer_data:
+      company_id: 2218
+      company_id_hex: "0x08AA"
+      description: >
+        Candidate ranking only. Require the exact original-model 0x91 and bound
+        bit in device.discovery before routing here; company ID alone must not
+        select an encrypted or plaintext handler.
+    notes: >
+      Require company 0x08aa with exact model 0x91 in device.discovery. The
+      company alone covers other DJI products; the local name, bare
+      0000fff0-0000-1000-8000-00805f9b34fb and either GATT layout are not
+      sufficient model evidence. Bound bit 4 is required for the existing-owner
+      route but is not evidence that the encrypted implementation is validated.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "9110"
+            mask: "ff10"
+            description: "DJI 0x08aa; original Power 1000 model 0x91 and bound bit 4 set. Other status bits are ignored."
+        notes: "Route to this encrypted boundary only. Never route 0x91 to the plaintext DUML handler."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Do not publish optional advertised address bytes or treat them as a reusable shared identifier."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: >
+      No provisioning is performed by this spec. Existing owner binding and
+      pair_key are required by the public client, but this document does not
+      claim a validated encrypted session. Low confidence reflects the
+      explicitly pending physical validation, not a suggestion to try another
+      model's plaintext path.
+    methods:
+      - type: "ble_direct"
+        name: "Identify original model and stop at the encrypted boundary"
+        role: "primary"
+        verified: false
+        description: "Confirm model 0x91 and the bound bit, then use a validated owner implementation; no session bytes are provided here."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Select an original Power 1000 from exact manufacturer model 0x91, close other BLE centrals and keep the owner's exported pair_key private."
+            actor: "user"
+          - action: "Do not send the plaintext profile's frames. A future dedicated client must implement and physically validate the distinct encrypted transport before telemetry or controls."
+            actor: "client"
+            expect: "The model is identified without writes; no generic authenticated session or state is claimed."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No original-model reset sequence or cleared-state list was established. Power cycling is not a factory reset and pair_key rotation must not be inferred."
+      description: "Consult the original model's vendor flow. This boundary supplies no reset or rekey operation."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Changing a local reader in the public implementation reuses the current owner pair_key. This spec does not validate the encrypted reconnect itself; Wi-Fi/router changes are outside scope."
+      steps:
+        - action: "Close the old central, preserve the current pair_key and reconfirm exact model 0x91 before using a separately validated client."
+          actor: "user"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Existing DJI owner binding and pair_key", "Distinct fixed transport material, not exported here"]
+      issued_to_client: ["Owner-exported 32-character pair_key for a validated client"]
+      notes: "No account password, member token, fixed transport key/IV, challenge, address, serial or captured encrypted payload is published."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the other central and use the original model's attended physical recovery. Do not delete a nonexistent OS bond or fall back to plaintext."
+    enter_pairing_mode:
+      required: false
+      notes: "The public client authenticates an already-bound station above ordinary GATT; this boundary does not validate that encrypted handshake."
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "No OS bond exists and no pair_key-revocation/reset route is established."
+    notes: "Fixed payload encryption and owner pair_key authentication are separate gates; neither is link-layer bonding."
+
+services:
+  - uuid: "0000a002-0000-1000-8000-00805f9b34fb"
+    name: "Preferred DUML layout (encrypted original-model profile)"
+    notes: "Complete-layout selection is shared with the plaintext models, but payloads on original 0x91 use encryption type 0x06. No generic command is declared."
+    characteristics:
+      - uuid: "0000c305-0000-1000-8000-00805f9b34fb"
+        name: "Encrypted DUML notifications"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Reassemble outer DUML before block-aligned payload decoding. Ciphertext is never a status byte or plaintext telemetry."
+        verification: "reported"
+      - uuid: "0000c304-0000-1000-8000-00805f9b34fb"
+        name: "Encrypted DUML writes (not implemented here)"
+        properties: ["write"]
+        role: "command"
+        notes: "No writes are supplied. A future validated client would write with response after model selection and payload encryption."
+        verification: "reported"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Alternate DUML layout (encrypted original-model profile)"
+    notes: "Alternate only when complete with both sibling characteristics. Bare 0000fff0-0000-1000-8000-00805f9b34fb is never identity and is shared with unrelated devices."
+    characteristics:
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Alternate encrypted DUML notifications"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Same outer stream and encrypted payload boundary; no fixed offsets or plaintext status interpretation."
+        verification: "reported"
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "Alternate encrypted DUML writes (not implemented here)"
+        properties: ["write"]
+        role: "command"
+        notes: "No writes are supplied."
+        verification: "reported"
+
+protocol_details:
+  transport_boundary:
+    model_code: 0x91
+    outer_protocol: "The DUML v1 length/version, CRC8 0x8c/init 0x77, CRC16 0x8408/init 0x3692 LE, sequence matching and arbitrary stream reassembly documented in dji-power-ble apply outside the encrypted payload."
+    command_set: 0x5a
+    encryption_type_mask: 0x0f
+    encryption_type: 0x06
+    attributes: {requests: 0x26, responses: 0x86, pushes: 0x06}
+    payload_cipher: "AES-256-CBC with PKCS#7 padding, whole command payload including authentication, keyed configuration and telemetry. Frame lengths and CRC16 cover ciphertext."
+    fixed_material: "A vendor-fixed transport key and IV exist in the public implementation, separate from pair_key. Their values are deliberately omitted; no ciphertext or key-check vector is published."
+    validation_rules:
+      - "Select this profile from exact model 0x91 before the first request. Never try plaintext first and infer encryption from a failure."
+      - "Require nonempty ciphertext with length divisible by 16 and validate every PKCS#7 padding byte before parsing decoded command fields."
+      - "Reject other encryption types and malformed ciphertext without interpreting the first wire byte as authentication status, telemetry or state."
+      - "Decoded auth challenge/status semantics resemble the plaintext command path, but physical validation of this implementation remains pending. No success is claimed from synthetic decryption alone."
+      - "Owner pair_key remains required after decryption and is not the fixed transport key. Never log either credential, challenge or private payload."
+    client_status: "identify_only; no generic supported claim, encrypted command catalogue, entity or recovery operation"
+  excluded_operations:
+    control: "No AC/SDC/car/USB switching, charge limit, Energy Saver, schedule or station power-off command is declared."
+    firmware: "No local BLE update, bootloader, image or recovery support is declared."
+    semantics: "No cell-level BMS, unrecognized SDC consumer or HMS 0x66 meaning is inferred."
+  sibling_profile: "Power 1000 V2, Mini and Power 2000 are routed to dji-power-ble, whose implemented request/response/push attributes are 0x20/0x80/0x00 with plaintext payload type 0. Do not apply those attributes to 0x91."
+
+evidence:
+  public_implementation: >
+    zuyan9/ha-dji-power-ble at 01a5be914f31d718cfd27c27b67b1dad34f7f104
+    supplies the encrypted codec, model-selected attributes and synthetic AES
+    known-answer tests. Its protocol reference states firmware 01.00.15.00
+    through 01.00.18.00 was examined and physical-device validation of this
+    implementation is pending. This spec therefore does not turn the README's
+    broader hardware-tested label into a validated client claim.
+  evidence_boundary: >
+    The retained RESEARCH.md and protocol-verification.log corroborate the
+    pinned public source, synthetic encrypted-auth/frame checks and 102
+    test_duml checks. DJI Home 1.7.5 strings do not independently establish
+    current byte offsets or model behavior. Private captured credentials and
+    incomplete string reconstruction were not used. Fixed key material visible
+    in the public codec is deliberately not repeated, and no cipher vector is
+    needed for this routing boundary.
+  documentation_review: >
+    The DJI-hosted Power 1000/500 User Manual v1.0 English resolved as the
+    correct PDF on 2026-11-29. It covers original Power 1000 physical operation
+    and updates, not this BLE cipher. Power 500 protocol/model identity is not
+    inferred from the shared manual.
+  open_questions:
+    - "Physical validation of encrypted authentication, keyed configuration, telemetry and every write on original Power 1000."
+    - "Firmware coverage beyond the examined range, fixed-material rotation, reset/key rotation and actual GATT layout distribution."
+  artifacts:
+    - type: "public_implementation"
+      artifact: "zuyan9/ha-dji-power-ble@01a5be914f31d718cfd27c27b67b1dad34f7f104"
+      obtained_via: "Retained public source repository reviewed offline, 2026-11"
+      url: "https://github.com/zuyan9/ha-dji-power-ble/tree/01a5be914f31d718cfd27c27b67b1dad34f7f104"
+      description: "Encrypted transport shape and synthetic tests, with the upstream physical-validation caveat preserved."
+    - type: "vendor_documentation"
+      artifact: "DJI Power 1000/500 User Manual v1.0 English"
+      obtained_via: "DJI CDN; correct model PDF returned 2026-11-29"
+      description: "Original Power 1000 owner manual; no BLE protocol evidence and no Power 500 identity claim."
+
+remaining_unknowns:
+  - "Physical-device validation of the encrypted implementation is pending; no local telemetry/control claim is made here."
+  - "Fixed key/IV lifecycle, firmware coverage, authenticated retry behavior on hardware and malformed-ciphertext handling on device."
+  - "Factory reset, pair_key rotation, firmware update/recovery and unknown SDC/HMS semantics."
+  - "Power 500 and every model code other than original 0x91 remain outside this boundary."
+
+helpful_urls:
+  - title: "zuyan9/ha-dji-power-ble encrypted transport implementation (pinned)"
+    url: "https://github.com/zuyan9/ha-dji-power-ble/tree/01a5be914f31d718cfd27c27b67b1dad34f7f104"
+    kind: "implementation"
+    description: "Source of the original model's distinct transport boundary and pending-validation caveat; fixed key material is not reproduced in this spec."
+  - title: "DJI Power 1000/500 User Manual v1.0 (English PDF)"
+    url: "https://dl.djicdn.com/downloads/DJI_Power_1000_Power_500/UM/20240411/DJI_Power_1000_500_User%20Manual_v1.0_EN.pdf"
+    kind: "manual"
+    description: "Vendor-hosted original Power 1000/500 owner manual; used here only for original Power 1000 physical controls and safety, not to claim Power 500 BLE compatibility. Correct PDF verified 2026-11-29."

@@ -1,0 +1,68 @@
+{
+  "description": "Wholly synthetic read-only device-to-host PUT with one accepted sensor delta and one shared-bucket CAS conflict; no HVAC control write is represented.",
+  "serial": "02AA0EXAMPLE0001",
+  "request": {
+    "session": "loopback-session-0001",
+    "objects": [
+      {
+        "object_key": "device.02AA0EXAMPLE0001",
+        "base_object_revision": 7,
+        "value": {
+          "current_humidity": 47,
+          "battery_level": 3.91
+        }
+      },
+      {
+        "object_key": "shared.02AA0EXAMPLE0001",
+        "if_object_revision": 3,
+        "value": {
+          "current_temperature": 21.25,
+          "hvac_heater_state": true
+        }
+      }
+    ]
+  },
+  "server_state": {
+    "device.02AA0EXAMPLE0001": {
+      "object_revision": 7,
+      "object_timestamp": 1786051203000,
+      "object_key": "device.02AA0EXAMPLE0001",
+      "value": {
+        "current_humidity": 46,
+        "battery_level": 3.9,
+        "leaf": false
+      }
+    },
+    "shared.02AA0EXAMPLE0001": {
+      "object_revision": 5,
+      "object_timestamp": 1786051203100,
+      "object_key": "shared.02AA0EXAMPLE0001",
+      "value": {
+        "current_temperature": 20.75,
+        "hvac_heater_state": false
+      }
+    }
+  },
+  "server_now": 1786051204000,
+  "expected_receipts": [
+    {
+      "object_revision": 8,
+      "object_timestamp": 1786051204000,
+      "object_key": "device.02AA0EXAMPLE0001"
+    },
+    {
+      "object_revision": 5,
+      "object_timestamp": 1786051203100,
+      "object_key": "shared.02AA0EXAMPLE0001"
+    }
+  ],
+  "expected_stored_device_value": {
+    "current_humidity": 47,
+    "battery_level": 3.91,
+    "leaf": false
+  },
+  "expected_stored_shared_value": {
+    "current_temperature": 20.75,
+    "hvac_heater_state": false
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "description": "Wholly synthetic paired v7 subscription with read-only state and pairing buckets; timestamps and all identifiers are invented.",
+  "serial": "02AA0EXAMPLE0001",
+  "request": {
+    "chunked": true,
+    "session": "loopback-session-0001",
+    "objects": [
+      {
+        "object_key": "device.02AA0EXAMPLE0001",
+        "object_revision": 0,
+        "object_timestamp": 0
+      },
+      {
+        "object_key": "shared.02AA0EXAMPLE0001",
+        "object_revision": 1,
+        "object_timestamp": 1786051201000
+      }
+    ]
+  },
+  "server_state": {
+    "device.02AA0EXAMPLE0001": {
+      "object_revision": 4,
+      "object_timestamp": 1786051200000,
+      "object_key": "device.02AA0EXAMPLE0001",
+      "value": {
+        "current_humidity": 47,
+        "battery_level": 3.91,
+        "leaf": false
+      }
+    },
+    "shared.02AA0EXAMPLE0001": {
+      "object_revision": 9,
+      "object_timestamp": 1786051201000,
+      "object_key": "shared.02AA0EXAMPLE0001",
+      "value": {
+        "current_temperature": 21.25,
+        "hvac_heater_state": false,
+        "hvac_ac_state": false,
+        "hvac_fan_state": false
+      }
+    }
+  },
+  "owner_state": {
+    "user.loopback-owner": {
+      "object_revision": 1,
+      "object_timestamp": 1786051202000,
+      "object_key": "user.loopback-owner",
+      "value": {
+        "name": "loopback-owner"
+      }
+    },
+    "structure.loopback-home": {
+      "object_revision": 1,
+      "object_timestamp": 1786051202000,
+      "object_key": "structure.loopback-home",
+      "value": {
+        "name": "Loopback Home",
+        "devices": [
+          "02AA0EXAMPLE0001"
+        ]
+      }
+    }
+  },
+  "expected_push_keys": [
+    "device.02AA0EXAMPLE0001",
+    "user.loopback-owner",
+    "structure.loopback-home"
+  ],
+  "equal_timestamp_key_not_pushed": "shared.02AA0EXAMPLE0001",
+  "sync_cases": [
+    {"server_timestamp": 1000, "client_timestamp": 0, "expected_push": true, "case": "client zero requests resync"},
+    {"server_timestamp": 0, "client_timestamp": 0, "expected_push": true, "case": "client zero is handled before server zero"},
+    {"server_timestamp": 0, "client_timestamp": 1000, "expected_push": false, "case": "server zero has no data"},
+    {"server_timestamp": 1000, "client_timestamp": 1000, "expected_push": false, "case": "equal nonzero timestamps are synchronized"},
+    {"server_timestamp": 2000, "client_timestamp": 1000, "expected_push": true, "case": "newer server timestamp pushes"},
+    {"server_timestamp": 1000, "client_timestamp": 2000, "expected_push": false, "case": "newer client timestamp does not push"}
+  ]
+}

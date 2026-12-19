@@ -1,0 +1,745 @@
+device:
+  name: "Sony Smart Tennis Sensor (SSE-TN1W)"
+  manufacturer: "Sony"
+  manufacturer_status: "unsupported"
+  model: "SSE-TN1W"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Sony published an SDK and owner guides, but not the ARIAKE/ATCAP byte
+      protocol. The protocol here is derived from static analysis of the final
+      Android companion build; the public SDK supplies setup and product scope,
+      not wire evidence.
+  testing:
+    status: "untested"
+    notes: >
+      No sensor, radio session, account, capture, firmware operation or real
+      shot history was used. All frames are static-analysis-derived or synthetic;
+      the independent codec tests prove transcription, not hardware behavior.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "fitness"
+  type: "smart-tennis-sensor"
+  integration: "identify_only"
+  aliases: ["Sony Smart Tennis Sensor SSE-TN1", "SSE-TN1", "SSE-TN1W"]
+  notes: >
+    A racket-mounted sports sensor reached over Bluetooth Classic BR/EDR
+    RFCOMM, not BLE GATT and not generic SPP. Inquiry identification requires an
+    SSE-TN1 name prefix AND the vendor SDP service
+    188607e4-ae98-4db6-8cce-6624c3015ddd. A Sony name, Sony OUI, or the SPP
+    UUID alone is not a match.
+
+    SCOPE. This bounded spec covers Identify compatibility negotiation, RTC
+    connect, read-only 80-83 information/status queries, status decoding, the
+    non-destructive 93 live-stop command, and ATCAP framing for raw live samples.
+    It deliberately declares no live-start/configuration command, derived shot
+    metric, Memory import, 96 delete, f2 firmware operation, or generic entity.
+    A dedicated session/framing handler is required; identify_only prevents a
+    generic consumer from treating the documentary commands as a supported
+    control surface.
+
+    EVIDENCE. Every byte layout is reported from static analysis, not confirmed
+    against hardware. Shot classification, impact location, speeds, spin,
+    energy, and probabilities are phone-side analysis products, not fixed fields
+    in a sensor packet. Raw channel axes and engineering units are not assigned.
+  identification:
+    notes: >
+      The official SDK guide gives inquiry names of the form SSE-TN1 XXXX,
+      where the final four digits identify the physical unit. Match the SSE-TN1
+      prefix, retain the complete name only for local display, and narrow the
+      result through SDP. Never publish the suffix or use a generic Sony/SPP
+      match. No BLE local-name matcher or MAC prefix is asserted.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "SSE-TN1"
+          service_uuids: ["188607e4-ae98-4db6-8cce-6624c3015ddd"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: >
+          Both conditions are required. The custom UUID is the ARIAKE RFCOMM
+          control service, not SPP. Pairing mode is time-limited; a previously
+          paired host may instead select its existing bonded entry. The guide
+          documents the name pattern, while the service and socket are from the
+          Android app's transport implementation.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        Keep the address and suffixed name in local private storage only. Do not
+        use the 16-byte UDID returned by get_sensor_info as a public example or
+        stable catalogue identifier.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The official SDK guide requires host Bluetooth pairing before use and then
+      Bluetooth mode on the sensor. No Wi-Fi, account token, or application-layer
+      credential is provisioned by this protocol. Confidence is medium because
+      the physical flow is vendor-documented but was not replayed here.
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair SSE-TN1 in host settings, then open ARIAKE"
+        role: "primary"
+        verified: false
+        description: >
+          Vendor-documented power/pairing button flow, model-and-SDP-checked
+          inquiry, then the statically recovered insecure RFCOMM/Identify flow.
+          No PIN or pairing authentication model is asserted.
+        steps:
+          - action: "With the sensor off, hold the power button for about one second to turn it on."
+            actor: "user"
+            expect: "The red light turns on briefly."
+          - action: "Hold the power button for about seven seconds, continuing through the initial pulsating indication until the blue light blinks slowly."
+            actor: "user"
+            expect: "The sensor is in pairing mode and discoverable as SSE-TN1 followed by a unit suffix."
+          - action: "Run a Bluetooth Classic inquiry and select only a result whose name starts SSE-TN1 and whose SDP data contains 188607e4-ae98-4db6-8cce-6624c3015ddd; for an already known unit, confirm the suffix locally against its hardware."
+            actor: "client"
+            expect: "An SSE-TN1W candidate, not a generic Sony or SPP device."
+          - action: "Complete pairing in the host Bluetooth settings; do not invent a PIN when the host asks for an association model."
+            actor: "user"
+            expect: "The host reports pairing complete. Android units blink blue rapidly four times according to the guide; the authentication model and bond persistence are otherwise unestablished."
+          - action: "After power-on, hold the sensor's Bluetooth button for two to three seconds to select Bluetooth mode."
+            actor: "user"
+            expect: "The blue light blinks intermittently. Without a connection, the product guide says the sensor returns to Memory Mode after about five minutes."
+          - action: "Open an insecure RFCOMM socket to 188607e4-ae98-4db6-8cce-6624c3015ddd and run initialization before any query."
+            actor: "client"
+            expect: "Identify succeeds, RTC connect returns status zero, and version plus sensor information are available."
+            notes: >
+              Insecure describes the Android socket API choice, not a claim that
+              every host/controller leaves the link unencrypted. The vendor guide
+              separately requires pairing; actual link-layer behavior is untested.
+        troubleshooting:
+          - symptom: "No inquiry result or a five-minute connection timeout."
+            fix: >
+              Repeat the pairing-mode hold and keep the sensor in Bluetooth
+              mode. The product guide says an unsuccessful app connection falls
+              back to Memory Mode after about five minutes.
+          - symptom: "Another client is connected."
+            fix: >
+              Close the other app/host first. The official SDK guide says the
+              companion and SDK Host cannot use one sensor simultaneously.
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No factory-reset procedure or reset command is established. Effects on
+        pairing state, stored records, and settings are unknown.
+      description: >
+        Basis: the retained official owner/SDK guides and the bounded Android
+        protocol audit establish no factory reset. A power cycle, host-side
+        unpair, live stop, or Memory import is not a factory reset. Do not borrow
+        a procedure from another Sony product.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        A replacement host pairs through the same button flow. Close the old
+        client, remove only that host's stale Bluetooth entry if necessary, and
+        repeat inquiry with both matchers. No factory reset is needed.
+      steps:
+        - action: "Disconnect the old host and enter pairing mode with the approximately seven-second power-button hold."
+          actor: "user"
+        - action: "Pair the replacement host, select Bluetooth mode with the two-to-three-second Bluetooth-button hold, and open the ARIAKE service."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth pairing state (exact persistence unknown)"]
+      issued_to_client: []
+      notes: >
+        Identify is a protocol-version check, not authentication. No challenge,
+        app-layer key, Wi-Fi secret, account token, or derived credential is used.
+        Real Bluetooth addresses, name suffixes, and UDIDs stay out of examples.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: >
+        Close the companion/SDK Host or other RFCOMM client before connecting.
+        If a host's pairing is stale, remove that host's Bluetooth entry and pair
+        again; no sensor-side selective unpair command is known.
+    enter_pairing_mode:
+      required: true
+      advertised_name: "SSE-TN1"
+      advertised_name_match: "prefix"
+      indicator: "Blue light blinks slowly; Android completion is four rapid blue blinks."
+      procedures:
+        - name: "Power-button pairing hold"
+          verified: false
+          basis: >
+            Sony Smart Tennis Sensor SDK Developer's Guide 1.0, section 6.1,
+            and the SSE-TN1W Help Guide. Not run by this project.
+          hold_seconds: 7
+          power_state: "on"
+          steps:
+            - action: "Hold the power button for about seven seconds, continuing if the blue light is already pulsating, until it blinks slowly."
+              actor: "user"
+              expect: "The sensor is discoverable with an SSE-TN1-prefixed name."
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "Only the bond on the host where the owner removes the Bluetooth entry; sensor-side selective deletion is unknown."
+      notes: >
+        Host-side removal is a recovery step, not a factory reset. No remote
+        unpair command or sensor-side per-host erase is declared.
+    notes: >
+      The official guide requires pairing, whereas the Android transport opens
+      an insecure RFCOMM socket. These are different layers; the socket flag does
+      not disprove the documented pairing flow, and the actual SSP/PIN/bond
+      behavior remains an open hardware question.
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        The final Android companion opens an RFCOMM socket by the custom SDP
+        UUID through the platform Bluetooth API. Static evidence only; this
+        project did not run it against a sensor.
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: >
+        CoreBluetooth exposes no RFCOMM transport for the ARIAKE control path.
+        The historical vendor iOS app was not analyzed, so it does not establish
+        an independent MFi/iAP2 route or a BLE fallback.
+      notes: >
+        This verdict is for an independent CoreBluetooth client. It does not
+        deny the historical vendor app, and it does not cover macOS IOBluetooth.
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  wake_required: true
+  profiles:
+    - profile: "vendor"
+      uuid: "188607e4-ae98-4db6-8cce-6624c3015ddd"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: >
+        Vendor RFCOMM service named ARIAKE. Resolve its channel through SDP; no
+        fixed channel is known and no SPP profile is used. The Android client
+        uses the insecure socket constructor. Pairing behavior is described
+        separately under device.pairing.
+  serial:
+    profile_uuid: "188607e4-ae98-4db6-8cce-6624c3015ddd"
+    encoding: "binary"
+    correlation: "prefix"
+    max_in_flight: 1
+    framing:
+      length_prefix: true
+      length_offset: 6
+      length_size: 1
+      length_endianness: "big"
+      length_adjust: 11
+      checksum: "none"
+      tx_start_bytes: "ff ff"
+      rx_start_bytes: ["ff ff fd", "ff ff ff"]
+      resync: "scan_to_start_bytes"
+      max_frame_bytes: 394
+      notes: >
+        Two grammars share the stream. Identify is exactly 20 bytes and starts
+        ff ff fd. Normal ATCAP starts ff ff ff 00 16, then opcode and an
+        UNESCAPED payload length N at offset 6, payload, required zero, and
+        ff ff fe. Decoded size is N+11; encoded size is N+11+E, where E is the
+        number of inserted payload escapes. Therefore length_adjust=11 applies
+        only AFTER payload unescaping, not directly to an on-wire slice.
+        Single-byte length has no endianness; big is explicit for the schema.
+        The reserved zero is not a checksum. Identify and ATCAP headers,
+        reserved byte, and trailer are never escaped. All response prefixes and
+        format offsets below count decoded bytes. Preserve one buffer across
+        arbitrary RFCOMM reads, split on the unescaped trailer, unescape, then
+        validate exact decoded length and reserved/trailer bytes. Reject the
+        N=255/leading-ff defect described in protocol_details.atcap.escape.
+    response_timeout_ms: 10000
+    unsolicited:
+      - name: "identify_sensor_hello"
+        prefix: "ff ff fd 00 01 00"
+        length: 20
+        format:
+          - {offset: 6, length: 1, name: "atcap_major", type: "uint8", values: {0: "supported ATCAP major"}}
+          - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", notes: "Accept only values below 0x17 (23); the stock client emits 0x16 (22)."}
+          - {offset: 16, length: 1, name: "reserved_unchecked", type: "uint8", notes: "Zero in app-built Identify frames, but the recovered receive path does not check this byte."}
+        notes: >
+          Sensor command 0 during Identify. It is also identify_request's
+          response. Validate Identify major 0, Identify minor at most 1, data[0]
+          zero, and data[1] below 23 before identify_ack.
+        verification: "reported"
+      - name: "vibration_samples_30"
+        prefix: "ff ff ff 00 16 30"
+        format: &vibration_sample_format
+          - {offset: 7, length: 1, name: "rtc_year", type: "uint8", value_offset: 2000, notes: "Calendar year = raw + 2000."}
+          - {offset: 8, length: 1, name: "rtc_month", type: "uint8", notes: "1-12."}
+          - {offset: 9, length: 1, name: "rtc_day", type: "uint8", notes: "1-31."}
+          - {offset: 10, length: 1, name: "rtc_hour", type: "uint8", unit: "h", notes: "0-23."}
+          - {offset: 11, length: 1, name: "rtc_minute", type: "uint8", unit: "min", notes: "0-59."}
+          - {offset: 12, length: 1, name: "rtc_second", type: "uint8", unit: "s", notes: "0-59."}
+          - {offset: 13, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", unit: "ms", notes: "0-999."}
+          - {offset: 15, length: 3, name: "sequence", type: "uint24", endianness: "big", notes: "24-bit wrapping sequence; reset/gap rules are in protocol_details.raw_samples.sequence."}
+          - {offset: 18, length: 1, name: "time_sample_count", type: "uint8", notes: "T in protocol_details.raw_samples."}
+          - {offset: 19, length: 1, name: "channel_mask", type: "uint8", notes: "C=popcount(mask) for vibration."}
+          - {offset: 20, length: 2, name: "sample_rate", type: "uint16", endianness: "big", unit: "Hz"}
+          - {offset: 22, length: 1, name: "encoding", type: "uint8", values: {0: "unsigned 8-bit", 1: "packed unsigned 12-bit pairs", 2: "unsigned 16-bit big-endian"}}
+        notes: >
+          Variable decoded length, N at least 16. Sample bytes start at decoded
+          offset 23 and are defined under protocol_details.raw_samples, not as
+          shot fields. Opcode 30 requires sequence zero after reset.
+        verification: "reported"
+      - name: "vibration_samples_40"
+        prefix: "ff ff ff 00 16 40"
+        format: *vibration_sample_format
+        notes: >
+          Same payload layout as 30, different sequence-reset/discontinuity
+          behavior. Sequence zero re-arms the start state; see
+          protocol_details.raw_samples.sequence.
+        verification: "reported"
+      - name: "motion_samples_31"
+        prefix: "ff ff ff 00 16 31"
+        format: &motion_sample_format
+          - {offset: 7, length: 1, name: "rtc_year", type: "uint8", value_offset: 2000, notes: "Calendar year = raw + 2000."}
+          - {offset: 8, length: 1, name: "rtc_month", type: "uint8", notes: "1-12."}
+          - {offset: 9, length: 1, name: "rtc_day", type: "uint8", notes: "1-31."}
+          - {offset: 10, length: 1, name: "rtc_hour", type: "uint8", unit: "h", notes: "0-23."}
+          - {offset: 11, length: 1, name: "rtc_minute", type: "uint8", unit: "min", notes: "0-59."}
+          - {offset: 12, length: 1, name: "rtc_second", type: "uint8", unit: "s", notes: "0-59."}
+          - {offset: 13, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", unit: "ms", notes: "0-999."}
+          - {offset: 15, length: 3, name: "sequence", type: "uint24", endianness: "big", notes: "24-bit wrapping sequence; reset/gap rules are in protocol_details.raw_samples.sequence."}
+          - {offset: 18, length: 1, name: "time_sample_count", type: "uint8", notes: "T in protocol_details.raw_samples."}
+          - {offset: 19, length: 1, name: "channel_mask", type: "uint8", notes: "R=popcount(mask & 0xf7), A=(mask >> 3) & 1; each regular group has three scalars and auxiliary has four."}
+          - {offset: 20, length: 2, name: "sample_rate", type: "uint16", endianness: "big", unit: "Hz"}
+          - {offset: 22, length: 1, name: "encoding", type: "uint8", values: {0: "signed 8-bit regular and auxiliary", 1: "signed 8-bit regular then signed 16-bit big-endian auxiliary", 2: "signed 16-bit big-endian regular and auxiliary"}}
+        notes: >
+          Variable decoded length, N at least 16. Sample bytes start at decoded
+          offset 23. Physical axis names and units are unknown. Opcode 31
+          requires sequence zero after reset.
+        verification: "reported"
+      - name: "motion_samples_41"
+        prefix: "ff ff ff 00 16 41"
+        format: *motion_sample_format
+        notes: >
+          Same payload layout as 31, different sequence-reset/discontinuity
+          behavior. Sequence zero re-arms the start state; see
+          protocol_details.raw_samples.sequence.
+        verification: "reported"
+    verification: "reported"
+    notes: >
+      The vendor reader/writer threads pass arbitrary RFCOMM chunks to the native
+      packet detector. One in-flight command is a conservative replacement-client
+      choice: startup is ordered and periodic 82/83 requests are asynchronous in
+      the stock app. No stock timing claim is made by the 10-second reply budget.
+  verification: "reported"
+  notes: >
+    There is no GATT characteristic to subscribe to and no generic SPP channel.
+    Raw samples can arrive asynchronously once a session is already streaming;
+    this spec deliberately supplies stop, not live start or stream configuration.
+
+initialization:
+  - command: "identify_request"
+    expect_response: true
+    notes: >
+      Wait for the fixed 20-byte sensor Identify command 0, not an ATCAP reply to
+      command 2. The app-to-sensor request and ACK are distinct frames.
+  - description: "Validate Identify major 0, Identify minor <=1, sensor data[0]=0 and sensor data[1]<0x17 before sending identify_ack; on mismatch use ACK result 2 and abort the session."
+    notes: >
+      This conditional compatibility gate requires the dedicated handler. It is
+      not authentication and does not negotiate a different emitted ATCAP 0.22
+      version. Do not continue to RTC connect on failure.
+  - command: "identify_ack"
+    expect_response: false
+    notes: "Send only after the preceding compatibility gate accepts sensor command 0."
+  - command: "connect_rtc"
+    expect_response: true
+    notes: "Require status zero in opcode 10 before reading version/info. The second response field is intentionally unlabelled."
+  - command: "get_sensor_version"
+    expect_response: true
+  - command: "get_sensor_info"
+    expect_response: true
+    notes: "Treat the returned 16-byte UDID as private owner data; never log it into public examples."
+
+commands:
+  identify_request:
+    description: "Begin the fixed-frame Identify compatibility exchange (command 2)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xfd, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      prefix: "ff ff fd 00 01 00"
+      length: 20
+      format:
+        - {offset: 6, length: 1, name: "atcap_major", type: "uint8", values: {0: "supported ATCAP major"}}
+        - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", notes: "Must be below 0x17; 0x16 is the stock ATCAP 0.22 minor."}
+      notes: "Also declared as unsolicited identify_sensor_hello because direction/session state matters. Apply the initialization compatibility gate, not prefix matching alone."
+      verification: "reported"
+    notes: "Fixed Identify grammar, not an N-length ATCAP frame and not escaped. This is not a locator/identify-beep command."
+    verification: "reported"
+  identify_ack:
+    description: "Acknowledge a compatible sensor Identify command 0 with result zero (command 1)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xfd, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      expected: false
+      notes: "The next expected stock-session frame is the opcode 10 response to connect_rtc, not a reply to this ACK."
+    advanced: true
+    advanced_reason: >
+      Handshake lifecycle only. Sending this ACK without first accepting a
+      sensor command 0 creates an invalid session state; close and reopen the
+      RFCOMM socket to recover rather than issuing it as a user control.
+    notes: "For a compatibility failure the native ACK uses result 2 in data[0] (offset 6) and the session aborts; that failure ACK is not a standalone command."
+    verification: "reported"
+  connect_rtc:
+    description: "Connect and set the sensor RTC from local wall time (opcode 90)."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0xff, 0x00, 0x16, 0x90, 0x08, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", "{milliseconds}", 0x00, 0xff, 0xff, 0xfe]
+    parameters:
+      year:
+        type: "uint8"
+        required: true
+        value_offset: 2000
+        min: 0
+        max: 255
+        description: "Calendar year minus 2000; 2020 has raw value 20. min/max bound the raw byte."
+      month: {type: "uint8", required: true, min: 1, max: 12}
+      day: {type: "uint8", required: true, min: 1, max: 31, notes: "Also validate the real calendar date before sending."}
+      hour: {type: "uint8", required: true, min: 0, max: 23, unit: "h"}
+      minute: {type: "uint8", required: true, min: 0, max: 59, unit: "min"}
+      second: {type: "uint8", required: true, min: 0, max: 59, unit: "s"}
+      milliseconds: {type: "uint16", endianness: "big", required: true, min: 0, max: 999, unit: "ms"}
+    example_body: "ff ff ff 00 16 90 08 14 01 02 03 04 05 00 06 00 ff ff fe"
+    example_notes: "Synthetic local wall time 2020-01-02 03:04:05.006."
+    response:
+      prefix: "ff ff ff 00 16 10"
+      format:
+        - {offset: 7, length: 1, name: "status", type: "uint8", values: {0: "success"}}
+        - {offset: 8, length: 4, name: "unknown_u32", type: "uint32", endianness: "big", notes: "Recovered width and byte order only; semantics and unit are unknown."}
+      notes: "Decoded response payload is exactly five bytes (decoded frame length 16), but the unescaped length prefix and trailer delimit the wire frame."
+      verification: "reported"
+    advanced: true
+    advanced_reason: >
+      Writes the sensor clock and changes session state. Use the host's current
+      local wall time after Identify, not an arbitrary timestamp; reconnect and
+      send the correct time to recover from a wrong write.
+    notes: >
+      The Android client computes epoch milliseconds plus the current default-
+      timezone offset and the native encoder serializes that as UTC calendar
+      fields, yielding local wall time. This mechanism does not establish the
+      intended timezone of every stored sample. The template yields a DECODED
+      frame: the dedicated ATCAP sender must apply protocol_details.atcap.escape
+      before writing, because valid RTC bytes can contain ff ff.
+    verification: "reported"
+  get_sensor_version:
+    description: "Read model, firmware-version bytes, and region (empty opcode 80 request)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xff, 0x00, 0x16, 0x80, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      prefix: "ff ff ff 00 16 00"
+      format:
+        - {offset: 7, length: 16, name: "model", type: "bytes", notes: "Fixed 16-byte model field; text encoding and padding rules were not established."}
+        - {offset: 23, length: 3, name: "firmware_version", type: "bytes", notes: "Three opaque version bytes; no dotted-decimal formatting is inferred."}
+        - {offset: 26, length: 16, name: "region", type: "bytes", notes: "Fixed 16-byte region field; encoding/padding unknown."}
+      notes: "Decoded response payload is exactly 35 bytes (decoded frame length 46)."
+      verification: "reported"
+    verification: "reported"
+  get_sensor_info:
+    description: "Read the private 16-byte UDID and storage-size field (empty opcode 81 request)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xff, 0x00, 0x16, 0x81, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      prefix: "ff ff ff 00 16 01"
+      format:
+        - {offset: 7, length: 16, name: "udid", type: "bytes", notes: "Private per-unit identifier. Never commit, log publicly, or use a real value in a vector."}
+        - {offset: 23, length: 4, name: "storage_size", type: "uint32", endianness: "big", notes: "Exact width/byte order; capacity semantics and unit are not established."}
+      notes: "Decoded response payload is exactly 20 bytes (decoded frame length 31)."
+      verification: "reported"
+    verification: "reported"
+  get_sensor_status:
+    description: "Read battery/charge/RTC/storage/voltage status (empty opcode 82 request)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xff, 0x00, 0x16, 0x82, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      prefix: "ff ff ff 00 16 02"
+      format:
+        - {offset: 7, length: 1, name: "battery_raw", type: "uint8", notes: "Dimensionless raw byte. Percent = floor(battery_raw * 100 / 255), with integer arithmetic; do not divide by 256 or round."}
+        - {offset: 8, length: 1, name: "charge_raw", type: "uint8", notes: "The app recognizes 0, 1, and 2, defaulting other values to state 0. Their human meanings were not recovered; no charging labels are asserted."}
+        - {offset: 9, length: 4, name: "temperature_raw", type: "uint32", endianness: "big", notes: "Exact 32-bit representation and byte order only. Unit, signed interpretation, and scale are not established; do not label C or F."}
+        - {offset: 13, length: 1, name: "rtc_year", type: "uint8", value_offset: 2000, notes: "Calendar year = raw + 2000."}
+        - {offset: 14, length: 1, name: "rtc_month", type: "uint8", notes: "1-12."}
+        - {offset: 15, length: 1, name: "rtc_day", type: "uint8", notes: "1-31."}
+        - {offset: 16, length: 1, name: "rtc_hour", type: "uint8", unit: "h", notes: "0-23."}
+        - {offset: 17, length: 1, name: "rtc_minute", type: "uint8", unit: "min", notes: "0-59."}
+        - {offset: 18, length: 1, name: "rtc_second", type: "uint8", unit: "s", notes: "0-59."}
+        - {offset: 19, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", unit: "ms", notes: "0-999."}
+        - {offset: 21, length: 1, name: "storage_raw", type: "int8", notes: "Signed when marshalled by the app. Meaning and unit are unknown."}
+        - {offset: 22, length: 4, name: "voltage_raw", type: "float32", endianness: "big", notes: "IEEE-754 binary32 bit pattern in big-endian order, passed directly as a float with no integer scaling. The source names it voltage but does not establish V or another engineering unit."}
+      notes: "Decoded response payload is exactly 19 bytes (decoded frame length 30). See protocol_details.status_decoding for derived values and explicit unit boundaries."
+      verification: "reported"
+    verification: "reported"
+  get_sync_info:
+    description: "Read synchronization status and total record count without importing records (empty opcode 83 request)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xff, 0x00, 0x16, 0x83, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      prefix: "ff ff ff 00 16 03"
+      format:
+        - {offset: 7, length: 1, name: "status", type: "uint8", notes: "Raw status byte; only zero is treated as success by the stock sync flow."}
+        - {offset: 8, length: 2, name: "total_count", type: "uint16", endianness: "big", unit: "records", notes: "Count only. This command does not transfer, clear, or authorize deletion of records."}
+      notes: "Decoded response payload is exactly three bytes (decoded frame length 14)."
+      verification: "reported"
+    verification: "reported"
+  stop_live:
+    description: "Stop live sensing without importing or deleting records (empty opcode 93 request)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xff, 0x00, 0x16, 0x93, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      prefix: "ff ff ff 00 16 13"
+      notes: "Opcode 13 has an empty payload (decoded frame length 11)."
+      verification: "reported"
+    advanced: true
+    advanced_reason: >
+      Ends the current live stream for this and any attached consumer. It does
+      not erase stored shots or firmware, but this bounded spec has no start
+      command; use the owner's chosen client to restart live mode.
+    notes: >
+      Safe lifecycle stop only: no payload, no record range, and no delete or
+      firmware semantics. It is not bound to a generic entity. A dedicated
+      handler may issue it during attended shutdown and wait for opcode 13.
+    verification: "reported"
+
+protocol_details:
+  scope:
+    included: ["Identify 0/1/2 compatibility", "90 RTC connect", "80-83 read-only queries", "02/03 response decoding", "93 live stop", "30/31/40/41 raw sample framing"]
+    excluded:
+      derived_metrics: "No swing type, impact point, hit/swing speed, spin, energy, probability, or shot record: those are phone-side analysis outputs, not wire fields."
+      memory_and_delete: "No Memory import/descriptors/chunks, no batch lifecycle, and no 96 delete."
+      firmware: "No f2 firmware data/cancel path and no firmware feature."
+      live_start: "No a0/a1 stream configuration or 92 start; raw receive framing does not imply a generic start control."
+      features: "No optional impact-feature interpretation and no invented channel/feature names or physical units."
+    entity_coverage: >
+      No entities are declared. The surface needs a dedicated stateful RFCOMM
+      handler; raw channels have no established physical axes/units, charge and
+      storage have no recovered labels, and temperature/voltage engineering
+      units are not proven. A generic battery, temperature, shot, or start/stop
+      entity would promise more than the evidence supports.
+  identify:
+    frame:
+      length: 20
+      layout: ["0-2: ff ff fd", "3: Identify major 00", "4: Identify minor 01", "5: command 0/1/2", "6-15: ten data bytes", "16: zero in app-built frames, unchecked by the recovered receiver", "17-19: ff ff fe"]
+      escaping: "none"
+    session:
+      - "Client sends command 2 with ten zero data bytes."
+      - "Sensor sends command 0; require Identify major 0, Identify minor <=1, data[0]=0 and data[1]<0x17."
+      - "Client answers command 1 with data[0]=0 on success or 2 on failure. The ACK answers sensor command 0, never the client's command 2."
+      - "On success send 90 RTC connect, then 80 and 81. The emitted normal ATCAP version remains 0.22."
+    security: "Compatibility check only: no nonce, challenge, password, signature, key agreement, app-layer encryption, or payload cipher was found in this path."
+    verification: "reported"
+  rtc:
+    length: 8
+    fields: ["year_since_2000:u8", "month:u8 1-12", "day:u8 1-31", "hour:u8 0-23", "minute:u8 0-59", "second:u8 0-59", "milliseconds:u16be 0-999"]
+    connect_time_rule: "The Android client adds the current default-timezone offset to epoch milliseconds before native gmtime serialization, producing local wall-time fields. Treat sample timezone semantics as unknown beyond that mechanism."
+    validation: "Reject invalid calendar dates and out-of-range fields before building 90 or decoding an RTC for presentation."
+  atcap:
+    decoded_frame:
+      layout: ["0-2: ff ff ff", "3: major 00", "4: minor 16 (22)", "5: opcode", "6: unescaped payload length N 0-255", "7..7+N-1: payload", "7+N: required 00 reserved byte, not a checksum", "8+N..10+N: ff ff fe"]
+      decoded_size: "11+N"
+      encoded_size: "11+N+E, where E is inserted payload escapes"
+      offset_convention: "P+n means payload-relative; every commands/unsolicited format offset is decoded-frame-relative."
+    escape:
+      encode: "Copy the seven-byte header. For each payload byte, append it; after appending ff, if the immediately preceding ENCODED payload byte is also ff, append 00. Append reserved 00 and ff ff fe unchanged. Header, reserved byte, and trailer are not escaped."
+      decode: "Copy the header and first two encoded payload positions, then remove 00 only when its two immediately preceding ENCODED bytes are ff ff; preserve every other zero, including an original payload zero after an escape. Append the final reserved/trailer four bytes unchanged."
+      round_trip_requirement: "After decoding, require header/version, exact decoded size 11+N, reserved zero, and trailer. Re-encode to verify a canonical supported frame."
+      n255_leading_ff_defect: "When N=255 and payload[0]=ff, the stock sender mistakenly treats the ff length byte as look-behind and emits ff 00 at the first payload positions. The stock receiver pre-copies those positions before applying escapes, yielding 256 decoded payload bytes. Reject this combination for new clients; do not assume it round-trips or repair it silently."
+      supported_limit: "Each inserted 00 breaks the ff look-behind, so E is at most floor(N/2), or ceil(N/2) in the defective N=255/leading-ff case. All other N=255 payloads are allowed; 394 is the absolute encoded-frame bound including the defect, and a conforming supported frame is at most 393 bytes."
+    reassembly: "Buffer across arbitrary RFCOMM reads. Identify consumes exactly 20 bytes. For ATCAP, locate the unescaped ff ff fe trailer, bounded by max_frame_bytes, then unescape and validate. Properly escaped payload cannot contain an unescaped ff ff fe sequence. On malformed data scan forward to a fresh ff ff fd/ff ff ff marker rather than treating a socket read as one frame."
+  status_decoding:
+    response_02:
+      payload_length: 19
+      battery_percent: "floor(battery_raw * 100 / 255), integer arithmetic"
+      charge: "Raw byte; app recognizes 0/1/2 but source does not establish their human labels."
+      temperature: "u32be raw bit pattern; unit, signed interpretation, and scale unknown."
+      rtc: "Eight bytes in protocol_details.rtc order; milliseconds u16be."
+      storage: "Signed int8 raw value; meaning unknown."
+      voltage: "f32be IEEE-754 binary32, no integer scale. Engineering unit not stated by the evidence."
+    response_03:
+      payload_length: 3
+      layout: "status:u8, total_count:u16be records"
+      boundary: "Read-only count/status. No Memory transfer or delete follows implicitly."
+    response_00: "model:bytes[16], firmware_version:bytes[3], region:bytes[16]; N=35."
+    response_01: "udid:bytes[16] private, storage_size:u32be with unknown unit; N=20."
+    response_10: "status:u8, unknown_u32:u32be; N=5. Only status is consumed by the stock connect callback."
+  raw_samples:
+    common_prefix:
+      decoded_offsets: ["7-14: RTC[8]", "15-17: sequence:u24be", "18: T time-sample count:u8", "19: channel mask:u8", "20-21: sampling rate:u16be Hz", "22: encoding:u8 0/1/2", "23...: encoded sample bytes"]
+      minimum_payload_length: 16
+      scalar_order: "Time-major: all scalars for time sample 0, then time sample 1, through T-1. Within a motion time sample, regular scalars precede auxiliary scalars."
+      physical_units: "None established. Normalized full-scale ratios are dimensionless and must not be labelled g, m/s², degrees/s, swing speed, spin, or impact energy."
+    vibration:
+      opcodes: [0x30, 0x40]
+      channels: "C=popcount(channel_mask); C scalars per time sample."
+      encodings:
+        0: {wire: "C*T unsigned u8 values", required_sample_bytes: "C*T", normalized: "(x-128)/128"}
+        1: {wire: "Packed unsigned 12-bit pairs: s0=(b0<<4)|(b1>>4), s1=b2|((b1&0x0f)<<8)", required_sample_bytes: "3*C*T/2; reject odd C*T and truncation", normalized: "(x-2048)/2048"}
+        2: {wire: "C*T unsigned u16be values", required_sample_bytes: "2*C*T", normalized: "(x-32768)/32768"}
+    motion:
+      opcodes: [0x31, 0x41]
+      channels: "R=popcount(channel_mask & 0xf7); A=(channel_mask>>3)&1; S=3*R+4*A scalars per time sample. Regular groups occupy bits 0/1/2/4/5/6/7 and bit 3 is the four-scalar auxiliary group. Axis names are unknown."
+      encodings:
+        0: {wire: "Per time sample: 3R signed int8 regular values followed by 4A signed int8 auxiliary values", required_sample_bytes: "S*T", normalized: "regular x/128; auxiliary x/128"}
+        1: {wire: "Per time sample: 3R signed int8 regular values followed by 4A signed int16be auxiliary values", required_sample_bytes: "(3*R+8*A)*T", normalized: "regular x/128; auxiliary x/32768"}
+        2: {wire: "Per time sample: S signed int16be values, regular then auxiliary", required_sample_bytes: "2*S*T", normalized: "regular x/32768; auxiliary x/32768"}
+      vendor_conversion_defect: >
+        The recovered app manager resets its source index before mixed
+        regular+auxiliary conversion. For R>0,A=1 it computes auxiliary outputs
+        from regular source slots (and the fourth from the first auxiliary),
+        rather than the parsed post-regular fields. This is an app-side indexing
+        defect, not a different wire layout. A clean raw decoder preserves the
+        field-wise order above and does not reproduce that corruption.
+    sequence:
+      modulus: 16777216
+      first_stream_30_31: "After reset, the first 30/31 frame must have sequence 0; nonzero is rejected. Forward gaps repeat prior scalars. Backward jumps use (sequence-expected) mod 2^24."
+      first_stream_40_41: "Sequence zero re-arms start state. Forward gaps repeat prior scalars. A backward jump resets history and synthesizes sequence gap samples from zeroed history."
+      gap_timestamps: "Synthetic gap samples are timestamped backwards from frame RTC by integer-divided gap*1000/rate milliseconds."
+      vector_boundary: "The retained opcode 30 vector has sequence 2 and is valid only mid-stream when the next expected sequence is 2, not as the first frame after reset."
+    verification: "reported"
+  test_vectors:
+    provenance: >
+      Fifteen bounded, static-analysis-derived/synthetic vectors selected for
+      this spec. None is a capture or contains a real address, UDID, credential,
+      shot, or owner record. The escape example uses made-up opcode aa and is not
+      a stock request. The independent stdlib test constructs the large defect
+      vector from its declared input rather than storing 255 repetitive bytes.
+    entries:
+      - name: "identify_request"
+        hex: "ff ff fd 00 01 02 00 00 00 00 00 00 00 00 00 00 00 ff ff fe"
+        expected: "Client command 2; fixed length 20."
+      - name: "identify_ack_ok"
+        hex: "ff ff fd 00 01 01 00 00 00 00 00 00 00 00 00 00 00 ff ff fe"
+        expected: "Client command 1 answering sensor command 0, result data[0]=0."
+      - name: "identify_sensor_hello"
+        hex: "ff ff fd 00 01 00 00 16 00 00 00 00 00 00 00 00 00 ff ff fe"
+        expected: "Sensor command 0 advertising ATCAP 0.22; passes compatibility."
+      - name: "escape_decoded"
+        hex: "ff ff ff 00 16 aa 07 ff ff 01 ff ff 00 ff 00 ff ff fe"
+        expected: "Seven-byte payload ff ff 01 ff ff 00 ff; reserved zero at decoded offset 14."
+      - name: "escape_encoded"
+        hex: "ff ff ff 00 16 aa 07 ff ff 00 01 ff ff 00 00 ff 00 ff ff fe"
+        expected: "Inserted zeros at wire offsets 9 and 13; original payload zero at 14; reserved zero at 16; decodes to escape_decoded."
+      - name: "escape_n255_leading_ff"
+        input: {opcode: 0xaa, payload_length: 255, first_payload_byte: 0xff, remaining_payload_byte: 0x00}
+        expected: {encoded_payload_prefix: "ff 00 00", native_decoded_payload_length: 256, round_trips: false, supported: false}
+      - name: "connect_rtc"
+        hex: "ff ff ff 00 16 90 08 14 01 02 03 04 05 00 06 00 ff ff fe"
+        expected: "RTC 2020-01-02 03:04:05.006 local wall time; N=8."
+      - name: "get_sensor_version"
+        hex: "ff ff ff 00 16 80 00 00 ff ff fe"
+        expected: "Empty 80 request; expected 00 response N=35."
+      - name: "get_sensor_info"
+        hex: "ff ff ff 00 16 81 00 00 ff ff fe"
+        expected: "Empty 81 request; expected 01 response N=20; no real UDID vector."
+      - name: "get_sensor_status"
+        hex: "ff ff ff 00 16 82 00 00 ff ff fe"
+        expected: "Empty 82 request; expected 02 response N=19."
+      - name: "get_sync_info"
+        hex: "ff ff ff 00 16 83 00 00 ff ff fe"
+        expected: "Empty 83 request; expected 03 response N=3."
+      - name: "sensor_status_response"
+        hex: "ff ff ff 00 16 02 13 cc 01 00 00 00 1a 14 01 02 03 04 05 00 06 fb 40 70 00 00 00 ff ff fe"
+        expected: {battery_raw: 204, battery_percent: 80, charge_raw: 1, temperature_raw: 26, rtc: "2020-01-02 03:04:05.006", storage_raw: -5, voltage_raw: 3.75, engineering_units: "temperature/storage/voltage unknown"}
+      - name: "sync_info_response"
+        hex: "ff ff ff 00 16 03 03 00 12 34 00 ff ff fe"
+        expected: {status: 0, total_count: 4660, unit: "records", side_effects: "none"}
+      - name: "stop_live"
+        hex: "ff ff ff 00 16 93 00 00 ff ff fe"
+        expected: "Empty non-destructive 93 stop; expected empty 13 response."
+      - name: "vibration_sample"
+        hex: "ff ff ff 00 16 30 13 14 01 02 03 04 05 00 06 00 00 02 02 01 08 00 01 ab cd ef 00 ff ff fe"
+        expected: {rtc: "2020-01-02 03:04:05.006", sequence: 2, time_samples: 2, channel_mask: 1, sample_rate_hz: 2048, encoding: 1, raw_scalars: [2748, 3567], normalized_scalars: [0.341796875, 0.74169921875], stream_position: "mid-stream only"}
+
+evidence:
+  app_static_analysis: >
+    Sony Smart Tennis Sensor Android companion 1.10.0 (versionCode 30), APK
+    SHA-256 c0fdf35a8fc38ba6da7b654a73b8f75dd00d8b8419ba19d66183567caca9fc30,
+    and its ARM64 protocol library were audited statically. The retained deep
+    report and independent checker passed on 2026-12-02. They establish the
+    transport, Identify/ATCAP grammar, command/response layouts, status fields,
+    escape defect, raw sample layouts/scaling, and exclusions. No vendor class
+    or method names are needed to implement this document.
+  documentation_review: >
+    Sony's official Apache-2.0 SDK repository at pinned commit
+    be780ab2d726370b734878fd71ebaa3f9fa5cbbf and Help Guide
+    4-535-938-11(3) establish model scope, SSE-TN1 XXXX naming, physical
+    pairing/Bluetooth-mode steps, one-client-at-a-time behavior, and Memory-mode
+    limitations. The SDK is a Host-app API and does not document ATCAP or supply
+    an independent direct client.
+  synthetic_validation: >
+    The retained checker validated its 15 report frames, 200,000 deterministic
+    escape round trips, the N=255 leading-ff failure, sample scaling, and native
+    lookup tables. This spec's separate stdlib test validates its own bounded 15
+    vectors, arbitrary stream fragmentation/coalescing, status/RTC decoding,
+    Identify gating, malformed frames, and field-wise motion normalization.
+    Neither checker contacted hardware.
+  open_questions:
+    - "Actual on-wire Identify direction/order, response timing, socket security, and pairing/bond persistence on a controlled Android/controller combination."
+    - "Human meanings of charge 0/1/2; temperature representation/unit; storage semantics; voltage engineering unit; storage-size unit."
+    - "Physical channel/axis assignments and engineering conversions beyond normalized full-scale raw values."
+    - "Behavior of sequence discontinuities, all response status values, and raw sample lengths against real firmware."
+    - "Whether another firmware/app version changes Identify negotiation or emits a version other than ATCAP 0.22."
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Sony Smart Tennis Sensor Android companion 1.10.0 (versionCode 30), static deep audit completed 2026-12-01"
+      description: "Derived protocol facts only; no decompiled tree, APK, disassembly, or capture is included in this repository."
+    - type: "vendor_documentation"
+      artifact: "Sony Smart Tennis Sensor SDK Developer's Guide 1.0 (2016-09-22)"
+      url: "https://github.com/sony/smarttennissensorsdk/blob/be780ab2d726370b734878fd71ebaa3f9fa5cbbf/SmartTennisSensor_SDK_Developers_Guide.pdf"
+      description: "Official model/setup/Host-architecture guide, not evidence for ATCAP bytes."
+    - type: "vendor_documentation"
+      artifact: "Sony SSE-TN1W Help Guide 4-535-938-11(3)"
+      url: "https://helpguide.sony.net/sports/tn1/v1/en/cover/level1_04.html"
+      description: "Official model-specific owner guide for controls, lights, connection, and charging."
+
+remaining_unknowns:
+  - "All byte layouts and command behavior remain reported until an owner-authorized RFCOMM capture or hardware replay confirms them."
+  - "Exact Bluetooth SSP/PIN/bond behavior despite the documented pairing flow and insecure Android socket constructor."
+  - "Charge-state labels, temperature unit/signedness/scale, storage meaning, voltage unit, and storage-size unit."
+  - "Physical raw-channel axes and units; no derived shot fields can be inferred from the sample frames."
+  - "Whether other firmware versions alter Identify compatibility, raw sample handling, or response lengths."
+  - "Live start/configuration, notifications, optional impact features, Memory compression/import, delete, and firmware are deliberately outside this bounded spec."
+
+helpful_urls:
+  - title: "Sony SSE-TN1W Smart Tennis Sensor Help Guide"
+    url: "https://helpguide.sony.net/sports/tn1/v1/en/cover/level1_04.html"
+    kind: "manual"
+    description: >
+      Official model-specific SSE-TN1W owner guide (4-535-938-11(3)): charging,
+      power, lights, Bluetooth pairing/connection, and modes. Resolved when
+      checked 2026-12-02; it is not a protocol-byte reference.
+  - title: "Sony Smart Tennis Sensor SDK Developer's Guide 1.0 (PDF)"
+    url: "https://github.com/sony/smarttennissensorsdk/blob/be780ab2d726370b734878fd71ebaa3f9fa5cbbf/SmartTennisSensor_SDK_Developers_Guide.pdf"
+    kind: "manual"
+    description: >
+      Official SSE-TN1W SDK guide with the seven-second pairing hold,
+      two-to-three-second Bluetooth-mode hold, and SSE-TN1 XXXX name pattern.
+      Requires the separate Host app and does not publish ATCAP.
+  - title: "Sony Smart Tennis Sensor official SDK repository (pinned)"
+    url: "https://github.com/sony/smarttennissensorsdk/tree/be780ab2d726370b734878fd71ebaa3f9fa5cbbf"
+    kind: "implementation"
+    description: "Apache-2.0 Host-API client, sample, Javadocs, and guide; useful for setup/data-model boundaries, not a direct RFCOMM implementation."
+  - title: "Sony SSE-TN1W Bluetooth connection guide"
+    url: "https://helpguide.sony.net/sports/tn1/v1/en/contents/TP0000599204.html"
+    kind: "vendor_support"
+    description: "Official model-specific connection steps and the approximately five-minute fallback to Memory Mode."
+  - title: "Android Bluetooth HCI snoop logging"
+    url: "https://source.android.com/docs/core/connect/bluetooth/verifying_debugging"
+    kind: "other"
+    description: "Owner-authorized capture route for future on-wire verification of the reported Identify, queries, stop, and raw sample frames."

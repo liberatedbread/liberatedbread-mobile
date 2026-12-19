@@ -1,0 +1,431 @@
+# Fitbit Aria FB201 firmware v37 / protocol v3 — owner-run replacement server
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Fitbit Aria (FB201) — protocol v3 replacement server"
+  manufacturer: "Fitbit"
+  manufacturer_status: "unsupported"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/micolous/helvetic/tree/62a3564cb3abba15126f47e87f977635f458364c"
+    notes: >
+      The wire profile comes from 20 public setup/upload exchanges, not from a
+      vendor protocol document. helvetic and aria2mqtt are cross-checks and the
+      only sources for the nonzero measurement record and SoftAP request; this
+      project did not replay either against a scale.
+  testing:
+    status: "untested"
+    detail: "capture-verified"
+    notes: >
+      No scale or replacement server was driven by this project. Independent
+      parsing of all 20 public FB201 firmware-v37 exchanges found 20 48-byte
+      empty upload requests and 20 104-byte one-user responses; every request
+      and response CRC-16/XMODEM value validated. All had measurement_count=0,
+      protocol_version=3, offset-34 value 33, units=2, status=0x32, flag=1,
+      eight zero bytes before the response CRC and final bytes 66 00. Nonzero
+      measurements, SoftAP onboarding and other response tails were not in
+      those captures.
+  protocol: "wifi"
+  transport: "http"
+  category: "scale"
+  category_hierarchy: ["measurement", "health", "body_composition"]
+  type: "body-composition-scale"
+  integration: "identify_only"
+  aliases: ["Fitbit Aria", "FB201", "FB201B", "FB201W"]
+  notes: >
+    SCOPE: original Aria FB201, firmware v37, protocol v3 only. Aria 2 FB202
+    is explicitly unsupported; do not infer compatibility from this spec or
+    from the separate FB203 BLE protocol. This is NOT a scale-hosted phone or
+    LAN API. The scale resolves the hard-coded name www.fitbit.com and opens
+    cleartext HTTP to TCP 80. An owner must redirect that name, scoped to the
+    scale, to a trusted replacement HTTP server that receives the scale's
+    requests. Generic mobile weight controls cannot consume this surface.
+
+    Consumer integration is identify_only because this project ships no DNS
+    policy or bounded replacement-server handler. The routes below run on the
+    owner-operated server, never on the scale. A replacement must return a
+    current Unix server_time, a syntactically valid user table, the captured
+    eight-zero-byte/final-66-00 tail and XMODEM CRC with init 0. Returning a
+    CCITT-FALSE checksum or omitting server_time breaks the exchange.
+
+    SECURITY: setup and runtime use no TLS or server authentication. Wi-Fi
+    credentials during community-reported SoftAP setup, SSID, account-link
+    token, static 16-byte auth_code, scale MAC and health measurements are
+    exposed to anyone who can observe the traffic. Restrict the DNS override
+    and port-80 listener to the owner's scale and trusted LAN; never expose
+    the receiver publicly or log real credentials and health records.
+  identification:
+    ssid_prefix: "Aria "
+    notes: >
+      The open `Aria XXXXXX` SoftAP name is community-reported onboarding
+      evidence only; XXXXXX is the last three MAC bytes in uppercase hex. It
+      is not a runtime LAN identity or proof of FB201 versus another Aria.
+      No mDNS, SSDP or device-hosted HTTP discovery is established. Identify
+      an incoming upload as this profile only after checking protocol_version
+      3, firmware_version 37, exact body bounds and CRC; the six-byte MAC is
+      the device identity, not a documentation example or static IP.
+  discovery:
+    none: >
+      No runtime discovery protocol or scale-hosted API is documented. DHCP
+      is required by the vendor manual and static scale IP configuration is
+      unsupported. The scale initiates connections to www.fitbit.com:80;
+      the replacement server learns its address from that connection and its
+      identity from the validated upload. SoftAP scanning is setup-only.
+    identity:
+      stable_keys: ["macaddress"]
+      display: "macaddress"
+      notes: "Use the raw six-byte upload MAC after envelope validation; never ship an observed owner or dataset address."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The 20 captures start after Wi-Fi provisioning. The SoftAP path and
+      /scale/setup request below are community-reported, while the subsequent
+      register/validate/upload requests are capture-backed. The vendor manual
+      corroborates the Aria plus six-hex-digit setup network and the physical
+      Wi-Fi re-entry sequence. No exact SoftAP gateway address, encoding
+      beyond ordinary URL query/cookie encoding, or reset-card end-to-end
+      local flow was independently replayed.
+    methods:
+      - type: "softap_http"
+        name: "Community SoftAP join plus scoped replacement service"
+        role: "primary"
+        verified: false
+        basis: "helvetic protocol notes at 62a3564cb3abba15126f47e87f977635f458364c for SoftAP; 20 public FB201 exchanges for register/validate/upload; vendor FB201 Rev C manual for physical setup/rejoin."
+        description: >
+          One route with required phases, not independent choices: enter setup
+          mode, join the open Aria AP, submit network credentials and a local
+          account-link token, then let the scale contact the owner server via
+          the scoped www.fitbit.com DNS answer. The Wi-Fi passphrase and token
+          cross the open setup network in cleartext.
+        softap:
+          ssid_prefix: "Aria "
+          open_network: true
+          notes: "Suffix is six uppercase hexadecimal digits derived from the scale MAC. No fixed gateway address is asserted."
+        steps:
+          - action: "Install a bounded protocol-v3 receiver on trusted LAN TCP 80 and configure a scale-only DNS override for www.fitbit.com; do not redirect other clients or publish the listener."
+            actor: "user"
+            expect: "The scale alone resolves www.fitbit.com to the owner-operated receiver."
+          - action: "Remove and reinsert one battery. If the old SSID and Tap to change appear instead of Set Up Active, press briefly and firmly on the two corners farthest from the display."
+            actor: "user"
+            expect: "The display says Set Up Active and the open Aria plus six-hex-digit AP appears. This is Wi-Fi re-provisioning, not a proven full factory reset."
+          - action: "Join the scale's open setup AP, accepting that the home SSID, Wi-Fi passphrase and token will not be encrypted."
+            actor: "user"
+          - action: "Choose a new local account-link token and send GET /scale/setup with ssid and custom_password URL-query parameters and Cookie token=<local-token>, using ordinary percent-encoding and without logging secrets."
+            actor: "client"
+            request:
+              protocol: "http"
+            expect: "The scale saves the home network credentials. This exact SoftAP request is community-only, not one of the 20 captures."
+          - action: "Rejoin the home network and wait for the scale to issue register, validate and upload to www.fitbit.com over cleartext HTTP TCP 80."
+            actor: "device"
+            expect: "The receiver answers register 200 with an empty body, validate 200 with body T, and upload 200 with Content-Length and the exact v3 response envelope."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No complete factory-reset operation or erased-state list is established. The manual's battery/corner-press sequence re-enters Wi-Fi setup; it must not be represented as proof that user history, auth_code or all configuration is erased."
+      description: "Use the rejoin steps for a router or SSID change. Do not erase a working scale merely to test an unverified reset claim."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "The vendor FB201 Rev C manual documents physical re-entry into Wi-Fi setup after a battery cycle; it does not document an in-place LAN credential-write API or establish a full factory reset."
+      steps:
+        - action: "Keep the old network available if possible, prepare the replacement receiver and scoped DNS override, then remove and reinsert one battery."
+          actor: "user"
+        - action: "If the old SSID and Tap to change appear, press briefly and firmly on the two corners farthest from the display; if the display blanks or shows a measurement, repeat the battery cycle."
+          actor: "user"
+          expect: "Set Up Active appears; continue with the single SoftAP setup method above."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["home Wi-Fi SSID and passphrase (community-reported SoftAP)", "16-byte static auth_code", "account-link token"]
+      issued_to_client: ["Locally chosen account-link token; replacement-server record of the scale's auth_code only if the operator elects to validate it"]
+      notes: "No transport encryption protects provisioning or uploads. A replacement can learn and accept the auth_code from a valid first upload, but cleartext possession is not strong authentication. All examples use invented values."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "There is no client bond or scale-hosted pairing API to revoke. Removing a replacement-server user/scale record is server-local and does not erase the scale."
+    notes: >
+      No Bluetooth or LAN pairing occurs. The account-link token and static
+      auth_code are cleartext application data, not a client pairing bond;
+      the replacement server decides whether to accept them. No vendor app
+      credential is needed merely to synthesize the captured responses.
+
+cloud:
+  required: false
+  vendor_service: "Fitbit scale receiver at the hard-coded www.fitbit.com name"
+  failure_mode: "Without the vendor receiver or an owner-run replacement and scoped DNS override, register/validate/upload has no destination. The scale has no direct phone/LAN control API."
+  egress:
+    - host: "www.fitbit.com"
+      contacted_by: "device"
+      roles: ["device_cloud", "provisioning"]
+      ports: [{port: 80, protocol: "tcp"}]
+      when_blocked:
+        impact: "breaks"
+        effect: "The scale cannot register, validate, upload measurements, obtain its user table or synchronize its clock."
+        workaround: "Resolve only the scale's www.fitbit.com queries to the trusted local protocol-v3 receiver on TCP 80; do not use TLS interception or a global DNS rewrite."
+      verification: "confirmed"
+      basis: "All 20 public FB201 v37 captures queried this name and used cleartext HTTP TCP 80."
+  data_leaves_device: ["SSID, account-link token, scale MAC/auth_code, settings and health measurements in cleartext to whichever server the DNS name selects"]
+
+local_access:
+  status: "native"
+  summary: "Stock firmware can use an owner-run local replacement receiver after a scale-scoped DNS override. Local means device-initiated cleartext HTTP to that server, not a phone directly controlling the scale."
+  covers:
+    - "Capture-backed register, validate and empty-upload response exchange"
+    - "Current Unix-time synchronization, configured units/status and exact one-user response synthesis"
+    - "Community-reported 32-byte measurement decoding, clearly separated from capture-backed behavior"
+  not_covered:
+    - "Generic mobile weight controls, scale-hosted REST control, mDNS/SSDP discovery or internet-independent vendor setup"
+    - "Aria 2 FB202, Aria Air FB203, unobserved response tails and firmware-download implementation"
+
+protocol_details:
+  replacement_server:
+    direction: "scale -> owner-operated HTTP server"
+    executable_as_device_endpoint: false
+    host: "www.fitbit.com"
+    host_header: "www.fitbit.com"
+    scheme: "http"
+    port: 80
+    tls: false
+    server_authentication: false
+    dns_override_required: true
+    dns_scope: "Only the owner's FB201; preserve every other client's resolution and never expose the unauthenticated receiver to untrusted networks."
+    exchange:
+      - order: 1
+        method: "GET"
+        path: "/scale/register"
+        query_parameters_in_order: ["serialNumber", "token", "ssid"]
+        serialNumber: "Twelve uppercase MAC hex digits without separators"
+        token: "Account-link value supplied during setup; length/general grammar not established beyond the examples"
+        ssid: "URL-encoded home SSID"
+        success: {status: 200, body_length: 0}
+        verification: "confirmed"
+      - order: 2
+        method: "GET"
+        path: "/scale/validate"
+        query_parameters_in_order: ["serialNumber", "token"]
+        success: {status: 200, body_ascii: "T", body_hex: "54", observed_transfer_encoding: "chunked"}
+        verification: "confirmed"
+      - order: 3
+        method: "POST"
+        path: "/scale/upload"
+        request_content_type: "application/x-www-form-urlencoded"
+        request_encoding: "Raw binary protocol-v3 envelope despite the historical MIME type; do not form-encode or base64 it"
+        success: {status: 200, required_headers: {Content-Length: "Exact binary response length"}, body_format: "response_envelope below"}
+        verification: "confirmed"
+    synthetic_exchange_paths:
+      provenance: "Invented documentation MAC, token and SSID; no capture credential or identity is reproduced."
+      register: "/scale/register?serialNumber=00005E005357&token=ExampleToken00000001&ssid=ExampleHome"
+      validate: "/scale/validate?serialNumber=00005E005357&token=ExampleToken00000001"
+    softap_setup:
+      verification: "reported"
+      capture_boundary: "Not present in any of the 20 captures; from community protocol documentation only."
+      method: "GET"
+      path: "/scale/setup"
+      query_parameters_in_order: ["ssid", "custom_password"]
+      cookie_name: "token"
+      transport_security: "Open setup AP and cleartext HTTP; SSID, passphrase and token are exposed."
+      gateway_ip: "unknown; do not hard-code an address from a community example"
+  binary_common:
+    endianness: "little"
+    crc:
+      name: "CRC-16/XMODEM"
+      width: 16
+      polynomial: "0x1021"
+      initial_value: "0x0000"
+      reflect_input: false
+      reflect_output: false
+      final_xor: "0x0000"
+      serialization: "u16 little-endian"
+      coverage: "Every envelope byte before the CRC, including all measurement or user records; exclude the CRC itself and any following trailer"
+      rejection: "Recompute and compare before accepting any fields. Do not substitute CRC-16/CCITT-FALSE (init 0xffff)."
+      check_vector: {input_ascii: "123456789", expected: "0x31c3"}
+      verification: "confirmed on all 20 request and all 20 response bodies"
+  upload_request:
+    capture_profile: "48 bytes with measurement_count=0 in all 20 captures"
+    length_formula: "48 + 32 * measurement_count bytes"
+    crc_offset_formula: "46 + 32 * measurement_count"
+    strict_decode:
+      - "Require at least 48 bytes and protocol_version=3 before using records."
+      - "Read measurement_count at offset 42 and require len(body) == 48 + 32 * count; reject truncation, trailing bytes and count/length disagreement."
+      - "Verify the final little-endian u16 as XMODEM over every preceding byte, then parse records. Do not allocate count records before checking the actual body length."
+      - "The capture-backed profile has count=0. A nonzero record uses the community-reported layout below and is not capture-confirmed."
+    header_fields:
+      - {offset: 0, length: 4, name: "protocol_version", type: "uint32", endianness: "little", observed_value: 3, verification: "confirmed"}
+      - {offset: 4, length: 4, name: "battery_percent", type: "uint32", endianness: "little", unit: "%", notes: "Observed values 54..100 are not an established valid range.", verification: "confirmed"}
+      - {offset: 8, length: 6, name: "mac_address", type: "bytes", endianness: "not_applicable", notes: "Raw address bytes in ordinary display order; serialNumber is these bytes as uppercase hex.", verification: "confirmed"}
+      - {offset: 14, length: 16, name: "auth_code", type: "bytes", endianness: "not_applicable", notes: "Static per-scale cleartext secret; never reuse an observed value.", verification: "confirmed"}
+      - {offset: 30, length: 4, name: "firmware_version", type: "uint32", endianness: "little", observed_value: 37, verification: "confirmed"}
+      - {offset: 34, length: 4, name: "unknown_34", type: "uint32", endianness: "little", observed_value: 33, notes: "Value confirmed in all 20; semantics unknown.", verification: "confirmed"}
+      - {offset: 38, length: 4, name: "device_clock", type: "uint32", endianness: "little", unit: "s", epoch: "Unix", notes: "Scale's possibly stale clock; replace it for measurement correction with response server_time.", verification: "confirmed"}
+      - {offset: 42, length: 4, name: "measurement_count", type: "uint32", endianness: "little", observed_value: 0, verification: "confirmed"}
+    measurement_record:
+      length: 32
+      verification: "reported"
+      capture_boundary: "No nonzero measurement exists in the 20 captures. This layout comes only from helvetic and aria2mqtt; weight units are community-reported and the remaining raw semantics are not independently established."
+      fields:
+        - {offset: 0, length: 4, name: "id2", type: "uint32", endianness: "little", reported_value: 2}
+        - {offset: 4, length: 4, name: "impedance_raw", type: "uint32", endianness: "little", unit: "unknown"}
+        - {offset: 8, length: 4, name: "weight", type: "uint32", endianness: "little", unit: "g", scale: 1, notes: "Community decoder converts grams to kilograms by dividing by 1000."}
+        - {offset: 12, length: 4, name: "timestamp", type: "uint32", endianness: "little", unit: "s", epoch: "Unix"}
+        - {offset: 16, length: 4, name: "user_id", type: "uint32", endianness: "little", notes: "Community notes report zero for guest; not observed in this capture set."}
+        - {offset: 20, length: 4, name: "fat1_raw", type: "uint32", endianness: "little", unit: "unknown"}
+        - {offset: 24, length: 4, name: "covariance_raw", type: "uint32", endianness: "little", unit: "unknown"}
+        - {offset: 28, length: 4, name: "fat2_raw", type: "uint32", endianness: "little", unit: "unknown"}
+  upload_response:
+    capture_profile: "104 bytes with user_count=1 in all 20 captures"
+    length_formula: "23 + 81 * user_count bytes"
+    crc_offset_formula: "19 + 81 * user_count"
+    final_trailer_offset_formula: "21 + 81 * user_count"
+    final_trailer_formula: "uint16 little-endian 0x19 + 0x4d * user_count (helvetic, reported). For user_count=1 this is 0x66, i.e. 66 00, the only value captured."
+    strict_decode:
+      - "Require at least 23 bytes, then read the unaligned little-endian user_count at offset 7 and require len(body) == 23 + 81 * count. Reject count/length disagreement and trailing data."
+      - "Require the captured eight reserved bytes after all users to be zero. For user_count=1 require final bytes 66 00 exactly (capture-confirmed). For any other count the final u16 LE is 0x19 + 0x4d * user_count per helvetic (00 users: 19 00); that is reported, not captured. Other community-described tails are unsupported, not aliases to accept."
+      - "Verify XMODEM over bytes up to but excluding the CRC at 19 + 81 * count. The final trailer is after the CRC and is not checksummed."
+      - "Only one-user responses were captured. Zero and multiple users follow the declared length grammar but need hardware confirmation; no maximum user_count is invented."
+    fixed_fields:
+      - {offset: 0, length: 4, name: "server_time", type: "uint32", endianness: "little", unit: "s", epoch: "Unix", notes: "Return the replacement server's current correct time; the scale uses it to repair its stale clock and measurement timestamps.", verification: "confirmed"}
+      - {offset: 4, length: 1, name: "units", type: "uint8", observed_value: 2, values: {0: "lb (community-reported)", 1: "stone (community-reported)", 2: "kg (capture-observed)"}}
+      - {offset: 5, length: 1, name: "status", type: "uint8", observed_value: 50, values: {50: "configured (0x32, capture-observed)", 100: "unconfigured (0x64, community-reported)"}}
+      - {offset: 6, length: 1, name: "flag", type: "uint8", observed_value: 1, notes: "Value confirmed; semantics unknown.", verification: "confirmed"}
+      - {offset: 7, length: 4, name: "user_count", type: "uint32", endianness: "little", observed_value: 1, verification: "confirmed"}
+    user_record:
+      length: 81
+      layout_verification: "confirmed against all 20 responses; field meanings are capture/community interpretation"
+      fields:
+        - {offset: 0, length: 4, name: "user_id", type: "uint32", endianness: "little"}
+        - {offset: 4, length: 16, name: "zero_padding", type: "bytes", required_hex: "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"}
+        - {offset: 20, length: 20, name: "name", type: "bytes", notes: "Fixed-width bytes; synthetic vectors use ASCII padded on the right with spaces. Broader character encoding is unknown."}
+        - {offset: 40, length: 4, name: "min_weight_tolerance", type: "uint32", endianness: "little", unit: "g"}
+        - {offset: 44, length: 4, name: "max_weight_tolerance", type: "uint32", endianness: "little", unit: "g"}
+        - {offset: 48, length: 4, name: "age", type: "uint32", endianness: "little", unit: "years"}
+        - {offset: 52, length: 1, name: "gender_code", type: "uint8", notes: "Preserve as a raw code. No enum is declared: the capture value is not adequately mapped by the older community table."}
+        - {offset: 53, length: 4, name: "height", type: "uint32", endianness: "little", unit: "mm"}
+        - {offset: 57, length: 4, name: "weight1", type: "uint32", endianness: "little", unit: "g", notes: "Previous known weight field 1; distinction from weight2 is unresolved."}
+        - {offset: 61, length: 4, name: "body_fat", type: "uint32", endianness: "little", scale: 0.001, unit: "%", notes: "Reported thousandths of a percent; retain raw precision."}
+        - {offset: 65, length: 4, name: "covariance_raw", type: "uint32", endianness: "little", unit: "unknown"}
+        - {offset: 69, length: 4, name: "weight2", type: "uint32", endianness: "little", unit: "g", notes: "Previous known weight field 2 used in the recognition window interpretation."}
+        - {offset: 73, length: 4, name: "timestamp", type: "uint32", endianness: "little", unit: "s", epoch: "Unix"}
+        - {offset: 77, length: 4, name: "trailing", type: "uint32", endianness: "little", observed_value: 0, notes: "Semantics unknown."}
+    captured_tail:
+      reserved_length: 8
+      reserved_hex: "00 00 00 00 00 00 00 00"
+      crc_length: 2
+      final_hex: "66 00"
+      verification: "confirmed in all 20 responses (all user_count=1); equals 0x19 + 0x4d * 1, so it is count-dependent, not a constant"
+      variants: "No alternate tail or update-available field is specified. Longer community response models and other final-byte values must not be emitted or parsed as this capture-backed v37 profile without new captures."
+  firmware_update_boundary:
+    mechanism_reported: "Community notes say an empty upload can poll for an update and that an update response contains a NUL-terminated URL."
+    capture_boundary: "No update was present in the 20 captures. Update-field offsets, longer response variants, image URL behavior, signing, entry and recovery are not specified here."
+    implementation: "Do not synthesize an update offer or firmware URL from this document. Do not fetch or ship firmware."
+
+  test_vectors:
+    provenance: "All bytes are synthetic. MAC 00:00:5e:00:53:57 is documentation-range; token, SSID, auth_code, user ID/name/profile, timestamps and measurements are invented. No dataset request, response, credential, user record or health datum is copied."
+    empty_upload:
+      verification: "confirmed layout; synthetic values"
+      fields: {protocol_version: 3, battery_percent: 87, mac_address_hex: "00 00 5e 00 53 57", auth_code_hex: "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af", firmware_version: 37, unknown_34: 33, device_clock: 1700000000, measurement_count: 0}
+      body_hex: "03 00 00 00 57 00 00 00 00 00 5e 00 53 57 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af 25 00 00 00 21 00 00 00 00 f1 53 65 00 00 00 00 6f 15"
+    reported_measurement_upload:
+      verification: "reported record layout only; no nonzero capture exists"
+      fields: {protocol_version: 3, battery_percent: 87, mac_address_hex: "00 00 5e 00 53 57", auth_code_hex: "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af", firmware_version: 37, unknown_34: 33, device_clock: 1700000000, measurement_count: 1}
+      measurements:
+        - {id2: 2, impedance_raw: 1234, weight: 65000, timestamp: 1700000050, user_id: 424242, fat1_raw: 20000, covariance_raw: 0, fat2_raw: 19900}
+      body_hex: "03 00 00 00 57 00 00 00 00 00 5e 00 53 57 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af 25 00 00 00 21 00 00 00 00 f1 53 65 01 00 00 00 02 00 00 00 d2 04 00 00 e8 fd 00 00 32 f1 53 65 32 79 06 00 20 4e 00 00 00 00 00 00 bc 4d 00 00 de 0b"
+    empty_user_response:
+      verification: "non-normative: structural zero-user example, not capture-observed. Its trailer 19 00 follows helvetic's 0x19 + 0x4d * user_count formula; do not treat it as a conformance vector."
+      normative: false
+      fields: {server_time: 1700000100, units: 2, status: 50, flag: 1, user_count: 0}
+      users: []
+      body_hex: "64 f1 53 65 02 32 01 00 00 00 00 00 00 00 00 00 00 00 00 e9 12 19 00"
+    one_user_response:
+      verification: "confirmed 104-byte/one-user layout; synthetic values"
+      fields: {server_time: 1700000100, units: 2, status: 50, flag: 1, user_count: 1}
+      users:
+        - {user_id: 424242, name: "Example User", min_weight_tolerance: 60000, max_weight_tolerance: 75000, age: 30, gender_code: 0, height: 1750, weight1: 0, body_fat: 20000, covariance_raw: 0, weight2: 70000, timestamp: 1700000000, trailing: 0}
+      body_hex: "64 f1 53 65 02 32 01 01 00 00 00 32 79 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 45 78 61 6d 70 6c 65 20 55 73 65 72 20 20 20 20 20 20 20 20 60 ea 00 00 f8 24 01 00 1e 00 00 00 00 d6 06 00 00 00 00 00 00 20 4e 00 00 00 00 00 00 70 11 01 00 00 f1 53 65 00 00 00 00 00 00 00 00 00 00 00 00 ff 4b 66 00"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_cloud"]
+      transport: "cloud"
+      image:
+        signing: "unknown"
+        source: "unknown"
+        notes: "No image was fetched or reviewed and no image format or signature claim is made."
+      enter:
+        how: "unknown"
+        notes: "An empty-upload poll is community-reported only; no update-entry command or response field is declared."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "Declared only to mark the community-reported vendor-pull surface as out of scope. No DFU mode, response-tail variant, firmware URL or update implementation is asserted."
+
+evidence:
+  capture_review: >
+    Twenty public Aalto IoT Sentinel 2017 Aria setup/upload exchanges were
+    parsed and every request/response XMODEM CRC recomputed successfully.
+    This establishes the FB201 v37 transport, empty-upload and one-user
+    response layouts, captured tail and server-time behavior without exposing
+    the source unit's identifiers in this spec.
+  public_implementations: >
+    helvetic at 62a3564cb3abba15126f47e87f977635f458364c and aria2mqtt at
+    6f7d688c74ef811422bc4526cc0b06b4e77e0255 cross-check offsets and the
+    replacement-server architecture. Their 32-byte measurement layout and
+    SoftAP request remain reported because neither appears in the 20 captures.
+  documentation_review: >
+    Fitbit Aria User Manual Rev C 114-0019 covers FB201/FB201B, setup AP
+    naming and battery/corner-press Wi-Fi re-entry. It is not evidence for
+    binary fields and does not establish a full factory-reset operation.
+  open_questions:
+    - "A real nonzero weigh-in is required to confirm the community 32-byte record, ordering, guest semantics and body-fat fields."
+    - "A SoftAP onboarding capture is required for gateway, exact request/response behavior and token grammar."
+    - "Offset-34 value 33, response flag 1 and user-record trailing semantics remain unknown."
+    - "Zero/multiple users, maximum counts, other response tails and update offers need captures; no firmware fields are inferred."
+    - "Aria 2 FB202 is unsupported and needs independent evidence rather than either sibling protocol."
+  artifacts:
+    - type: "packet_capture"
+      artifact: "Aalto IoT Sentinel 2017 Aria set, 20 setup/upload exchanges"
+      description: "FB201 firmware v37/protocol v3; 20 empty 48-byte requests and 20 one-user 104-byte responses, all CRCs valid. Captures are not committed."
+    - type: "source_review"
+      artifact: "micolous/helvetic at 62a3564cb3abba15126f47e87f977635f458364c"
+      url: "https://github.com/micolous/helvetic/tree/62a3564cb3abba15126f47e87f977635f458364c"
+      description: "Replacement-server and protocol cross-check; sole source with aria2mqtt for community-only SoftAP and nonzero measurement details."
+    - type: "source_review"
+      artifact: "bigbadbob2003/aria2mqtt at 6f7d688c74ef811422bc4526cc0b06b4e77e0255"
+      url: "https://github.com/bigbadbob2003/aria2mqtt/tree/6f7d688c74ef811422bc4526cc0b06b4e77e0255"
+      description: "MIT decoder cross-check for request offsets and community-reported gram weights."
+    - type: "vendor_documentation"
+      artifact: "Fitbit Aria User Manual Rev C 114-0019 (FB201/FB201B)"
+      url: "https://staticcs.fitbit.com/content/assets/help/manuals/manual_aria_en_US.pdf"
+      description: "Model-specific setup and Wi-Fi rejoin reference; not a protocol specification."
+
+remaining_unknowns:
+  - "Nonzero measurements, their ordering and all semantics not explicit in the community layout."
+  - "SoftAP exchange verification and a fully local first-time/reset-owner flow."
+  - "Response user counts other than one, alternate tails, update fields and all firmware compatibility beyond v37."
+  - "Whether auth_code or token validation is required by particular replacement policy; the captures expose them but do not provide secure authentication."
+  - "Aria 2 FB202 is not supported; Aria Air FB203 uses the separate BLE spec."
+
+helpful_urls:
+  - title: "Fitbit Aria FB201/FB201B user manual (vendor PDF)"
+    url: "https://staticcs.fitbit.com/content/assets/help/manuals/manual_aria_en_US.pdf"
+    kind: "manual"
+    description: "Original Aria Rev C 114-0019 guide, including the Aria setup network and battery/corner-press Wi-Fi rejoin procedure; not for Aria 2 or Aria Air. HTTP/PDF resolution verified during this spec pass."
+  - title: "helvetic original-Aria protocol notes (pinned)"
+    url: "https://github.com/micolous/helvetic/blob/62a3564cb3abba15126f47e87f977635f458364c/protocol.md"
+    kind: "protocol_writeup"
+    description: "Community v3 framing and SoftAP notes; nonzero measurements and response variants are not treated as capture-confirmed here."
+  - title: "aria2mqtt original-Aria decoder (pinned)"
+    url: "https://github.com/bigbadbob2003/aria2mqtt/blob/6f7d688c74ef811422bc4526cc0b06b4e77e0255/DataInterpreter.cs"
+    kind: "implementation"
+    description: "MIT request-layout and gram-weight cross-check. It is not imported by the independent tests."

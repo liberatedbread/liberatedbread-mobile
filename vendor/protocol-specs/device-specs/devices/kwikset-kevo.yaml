@@ -85,6 +85,23 @@ device:
     and the trailing bytes of the lock advertisement need one over-the-air
     capture (no link-layer encryption, so any LE sniffer works).
 
+  safety_advisory:
+    severity: "warning"
+    summary: "A pending toggle (0x10) or unlock (0x14) moves a real deadbolt the next time the lock connects. Queue it only as one deliberate, attended action, never from discovery, automation or a timeout retry."
+    detail: >
+      The roles are inverted: the lock connects to the controller and acts on
+      whatever 4-byte command the COMMAND characteristic holds when it reads
+      it, so a controller left advertising with toggle or unlock pending will
+      open the door on the lock's next touch-to-open session, whoever is
+      standing there. Queue one operation with a person at the door holding
+      the physical key or a fob, read the 0x04 verdict, then put the null
+      command (0x00) back before advertising again. A denied verdict, a
+      session that stops partway or no session at all is not permission to
+      re-queue: let the person decide. The per-lock shared secret derived at
+      enrollment authorises every operation on its own, so store it like a
+      house key and never log it. Nothing in this spec has been replayed
+      against a lock yet.
+
   identification:
     # Moved out of a top-level `identification:` block, which is not the key
     # any consumer reads -- the schema's identification is
@@ -536,6 +553,8 @@ protocol_details:
         direction: "client_to_device (read by lock from COMMAND characteristic)"
         description: "Toggle lock/unlock — the touch-to-open command"
         verification: "reported"
+        advanced: true
+        advanced_reason: "Unlocks a locked deadbolt the next time the lock reads COMMAND (it is the touch-to-open command). Queue it only as one deliberate act with a person at the door, and clear COMMAND back to the null command afterwards; unreplayed against hardware."
       bolt_position_query:
         id: 18
         hex: "0x12"
@@ -557,6 +576,8 @@ protocol_details:
         direction: "client_to_device"
         description: "Unlock the deadbolt"
         verification: "reported"
+        advanced: true
+        advanced_reason: "Opens the deadbolt the next time the lock reads COMMAND. Queue it only as one deliberate act with a person at the door, and clear COMMAND back to the null command afterwards; unreplayed against hardware."
       tap_to_enroll:
         id: 21
         hex: "0x15"

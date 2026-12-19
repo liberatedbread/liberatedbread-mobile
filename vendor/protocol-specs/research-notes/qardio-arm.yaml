@@ -1,10 +1,10 @@
-# QardioArm (A100) Smart Blood Pressure Monitor — Research Note
-# APK source: apkeep (APKPure mirror), package com.getqardio.android (delisted from Play)
+# QardioArm (A100/A101) Smart Blood Pressure Monitor — Research Note
+# APK source: third-party mirror, package com.getqardio.android (delisted from Play)
 # APK SHA-256: 50681c026b9ef2987b14a82307804b03e6e9b31bf319d58a4ce40197bf5e5b95
 
 device:
   id: qardio-arm
-  name: QardioArm (A100) Smart Blood Pressure Monitor
+  name: QardioArm (A100/A101) Smart Blood Pressure Monitor
   manufacturer: Qardio, Inc. (bankrupt ~2024; cloud down 2025-04-29)
   category: blood_pressure_monitor
   safety_class: MEDIUM  # Readings inform medication decisions; client must not alter or interpret them
@@ -26,8 +26,8 @@ cloud_status:
 
 ble:
   advertising:
-    name_patterns: ["QardioArm"]  # probable; confirm with live scan
-    service_uuids: ["00001810-0000-1000-8000-00805f9b34fb"]
+    name_patterns: ["QardioARM", "QardioArm"]  # original family only; QardioARM 2/A200 excluded
+    service_uuids: ["00001810-0000-1000-8000-00805f9b34fb"]  # shared BP service, not sufficient model identity
 
   services:
     - uuid: "00001810-0000-1000-8000-00805f9b34fb"
@@ -73,8 +73,9 @@ prior_art:
 
 status:
   apk_acquired: true
-  apk_decompiled: false  # DEX strings triage only; protocol already public via LibreArm
-  uuids_recovered: true  # 0x1810/0x2A35 + vendor control 583cb5b3 confirmed in APK strings
-  protocol_recovered: true  # via LibreArm source (start/cancel bytes + BLP parsing)
+  apk_decompiled: true  # 2026-11-26 dedicated transport audit; no vendor source or assets committed
+  uuids_recovered: true  # 0x1810/0x2a35 + vendor control 583cb5b3 confirmed in APK strings
+  protocol_recovered: true  # A100/A101 via LibreArm; A200 is separately scoped in qardio-arm-2.yaml
   hci_snoop_needed: false
-  community_client_works: true
+  community_client_works: true  # A100/A101 LibreArm only; no A200 hardware/client test claimed
+  firmware_scope: "The bundled Nordic Secure DFU ZIP is QardioArm 2/A200 1.26.11 only. No A100/A101 OTA path was established; absence was not proven."

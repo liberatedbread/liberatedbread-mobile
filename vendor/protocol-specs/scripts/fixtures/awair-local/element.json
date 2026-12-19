@@ -1,0 +1,38 @@
+{
+  "description": "Wholly synthetic Awair Element fixture; identifiers, network values and measurements are invented.",
+  "model": "element",
+  "firmware": "1.2.8",
+  "config_path": "/settings/config/data",
+  "config_content_type": "application/json",
+  "config": {
+    "device_uuid": "awair-element_10001",
+    "wifi_mac": "02:00:00:00:10:01",
+    "ssid": "ExampleNet",
+    "ip": "192.0.2.10",
+    "netmask": "255.255.255.0",
+    "gateway": "192.0.2.1",
+    "fw_version": "1.2.8",
+    "timezone": "Etc/UTC",
+    "display": "score",
+    "led": {"mode": "auto", "brightness": 100},
+    "voc_feature_set": "32"
+  },
+  "latest_content_type": "application/json",
+  "latest": {
+    "timestamp": "2026-01-02T03:04:05.006Z",
+    "score": 91,
+    "dew_point": 10.25,
+    "temp": 21.5,
+    "humid": 45.5,
+    "abs_humid": 8.35,
+    "co2": 640,
+    "co2_est": 701,
+    "co2_est_baseline": 36000,
+    "voc": 120,
+    "voc_baseline": 37000,
+    "voc_h2_raw": 20,
+    "voc_ethanol_raw": 30,
+    "pm25": 3,
+    "pm10_est": 4
+  }
+}

@@ -35,7 +35,7 @@ credentials:
   x2_start_session: MD5_bytes(mac + cnonce + upload_key)
   x2_photo_status: MD5_bytes(mac + upload_key + snonce)
   reviewed_mobi_placeholder: 32 ASCII zeroes, decoded as 16 zero bytes
-  mobi_pro_infrastructure: real existing key may replace placeholder; direct o 0xfd only on Mobi Pro 5.3008 (or X2 5.2010/5.2011 for X2), never generic SetToken
+  mobi_pro_infrastructure: real existing key may replace placeholder; direct o 0xfd only on Mobi Pro 5.3008 (or X2 5.2010/5.2011 for X2), never a generic key write
   test_vectors:
     mac: "00005e005301"
     cnonce: "0102030405060708090a0b0c0d0e0f10"
@@ -78,7 +78,41 @@ direct_mode:
   dhcp_supplied_by: card
   listener_selection: active/profile_and_global_hints_then_bounded_subnet_candidates
   manual_listener_provisioning_candidate: "O 0x06; not first-party or hardware-verified"
-  reset_card_upload_key_creation: unsolved
+  truly_keyless_board_upload_key_creation: unsolved
+
+board_data:
+  verification: reported
+  storage: raw_flash_slots_and_redundant_copies_outside_public_and_private_fat
+  record_bytes: 0x94
+  desktop_agent_upload_key:
+    offset: 0x40
+    length: 32
+    encoding: 32_ascii_hex_characters_for_existing_16_byte_key
+  layout:
+    card_registration_key: {offset: 0x00, length: 32}
+    cloud_upload_key: {offset: 0x20, length: 32}
+    desktop_agent_upload_key: {offset: 0x40, length: 32}
+    firmware_version_data: {offset: 0x60, length: 32}
+    board_marker: {offset: 0x80, length: 8, value_hex: c0decafeaa526922}
+    board_feature_flags: {offset: 0x88, length: 1}
+    mac: {offset: 0x89, length: 6}
+    remaining_board_fields: {offset: 0x8f, length: 5}
+  reset_semantics:
+    configuration_reset: does_not_imply_key_erasure
+    camera_format: does_not_imply_key_erasure
+    public_or_private_fat_reformat: does_not_imply_raw_board_erasure
+  activation_verdicts:
+    board_intact: recover_existing_desktop_agent_key_then_local_receiver
+    truly_keyless_erased_or_invalid: no_complete_owner_selected_activation_recipe_in_reviewed_evidence
+  server_disclosure_of_existing_desktop_agent_key: likely_no_response_dump_equality_capture
+  server_minting_during_activation: unsupported_factory_entropy_unknown
+  research_only_board_image:
+    path: /public/eyefibrd.bin
+    image_bytes: 4096
+    live_record_prefix_bytes: 0x94
+    integrity_digest_offset: 0xfec
+    unresolved_additional_integrity_input_bytes: 60
+    owner_write_procedure: false
 
 configuration:
   verification: reported
@@ -86,7 +120,7 @@ configuration:
   buffer_bytes: 16384
   padding: zero
   information_request: ASCII o + one-byte subcommand
-  one_byte_write: ASCII O + subcommand + 01 + value; shape only, not generic SetToken evidence
+  one_byte_write: ASCII O + subcommand + 01 + value; shape only, not generic key-write evidence
   sequence:
     reseed_values: [0x00000000, 0xffffffff]
     reseed_to: 0x1234
@@ -105,7 +139,7 @@ configuration:
     "0x23": direct_mode_passphrase_private
     "0x24": direct_mode_wait_for_connection
     "0x25": direct_mode_wait_after_transfer
-    "0xfd": existing_key_read_only_on_exact_direct_query_firmware_not_generic_set_token
+    "0xfd": existing_key_read_only_on_exact_direct_query_firmware_not_generic_key_write
   firmware_key_recovery:
     x2_5_0018:
       direct_o_0xfd: empty
@@ -127,15 +161,17 @@ configuration:
       dump_recovery: existing_dump_and_question_trigger_static_analysis_only_no_live_4x_test
     firmware_5_0020:
       direct_o_0xfd: no_lowercase_key_read
+      empty_read_proves_key_absent: false
       write_O_0xfd: uppercase_rejected
-      generic_set_token: false
-      offline_activation: not_established
+      generic_key_write: false
+      offline_activation: not_established_for_truly_keyless_erased_or_invalid_board
       dump_recovery: not_established
   mailbox_recreation:
     operation: recreate_EyeFi_and_four_zero_filled_16KiB_control_files_after_format
     effect: restores_channel_to_recover_existing_key
     creates_upload_key: false
-    activates_reset_card: false
+    activates_truly_keyless_card: false
+    format_implies_raw_board_erasure: false
   cautions:
     - backup_and_owner_consent_before_any_write
     - compiler_reported_possible_use_after_free_in_mount_path_handling
@@ -147,4 +183,4 @@ status:
   app_transport: secure receiver required, not an outbound camera client
   validated_spec: device-specs/devices/eye-fi-cards.yaml
   remaining_milestone: single_card_jpeg_only_read_only_network_receiver_with_strict_session_and_archive_handling
-  reset_card_offline_activation: unsolved
+  truly_keyless_erased_or_invalid_board_offline_activation: unsolved

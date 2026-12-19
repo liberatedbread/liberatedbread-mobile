@@ -45,14 +45,15 @@ device:
     notes: >
       No dependable advertised-name prefix was established. Nordic UART is
       shared with the Ninebot Z and many unrelated serial modules, so it is
-      deliberately not a scan matcher. Manual model selection and a read-only
-      TRBT response are required before any other write.
+      deliberately not a scan matcher. Manual model selection is required. The
+      source-derived zero-filled vehicle-status frame is documentary only
+      because it may be interpreted as a write.
   discovery:
     none: >
       Manually select the exact Truma iNet Box before any GATT write. NUS alone
-      never selects this spec. After manual selection, use only the documented
-      vehicle-status request and validate the TRBT response before any
-      configuration, pairing, switch or firmware write.
+      never selects this spec. Do not send the zero-filled vehicle-status frame
+      during identification: no hardware capture establishes that it is
+      read-only. No configuration, pairing, switch or firmware write is offered.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -65,30 +66,28 @@ device:
       No Wi-Fi provisioning is involved. The app's local connection flow was
       recovered statically, but link-layer bonding and first-run requirements
       were not established on hardware. NUS is not identity: manually select
-      the exact box before any write, then confirm TRBT read-only.
+      the exact box. Setup subscribes to notifications but automates no TRBT
+      write, including the possibly-write zero-filled status frame.
     methods:
       - type: "ble_direct"
-        name: "Read-only Nordic UART confirmation"
+        name: "Nordic UART connection without status writes"
         role: "primary"
         verified: false
         basis: "Legacy app protocol analysis; no box was connected by this project."
         description: >
           Manually select the exact Truma iNet Box before any GATT write.
-          Connect, subscribe to 6e400003-b5a3-f393-e0a9-e50e24dcca9e and use
-          only the documented status request after that selection. Do not run
-          configuration, pairing, switch or firmware messages during
-          identification.
+          Connect and subscribe to 6e400003-b5a3-f393-e0a9-e50e24dcca9e. The
+          source-derived zero-filled vehicle-status frame remains documentary
+          until a capture establishes that it is read-only; setup does not send
+          it or any configuration, pairing, switch or firmware message.
         steps:
           - action: "Manually select the exact Truma iNet Box; do not rely on NUS or the Ninebot Z name."
             actor: "user"
-          - action: "Connect and confirm 6e400002-b5a3-f393-e0a9-e50e24dcca9e write plus 6e400003-b5a3-f393-e0a9-e50e24dcca9e notify, without writing yet."
+          - action: "Connect and confirm 6e400002-b5a3-f393-e0a9-e50e24dcca9e write plus 6e400003-b5a3-f393-e0a9-e50e24dcca9e notify, without writing."
             actor: "client"
-          - action: "Subscribe to notifications and, only after manual family confirmation, issue the documented vehicle-status request."
+          - action: "Subscribe to notifications and reassemble unsolicited messages; leave the documentary zero-filled vehicle-status frame unsent."
             actor: "client"
-            request:
-              protocol: "ble_gatt"
-              action: "query_vehicle_status"
-            expect: "A TRBT response with message ID 0017 and response flag 0004; stop on another dialect and do not issue configuration, pairing, switch or firmware writes."
+            expect: "No vehicle-status request or other TRBT write is sent during setup; no status response is solicited or required."
     factory_reset:
       applicable: "unknown"
       confidence: "low"
@@ -152,15 +151,13 @@ services:
         name: "TRBT Write"
         properties: ["write"]
         verification: "reported"
-        commands:
-          query_vehicle_status:
-            description: "Source-derived vehicle-status request: 13-segment zero template with MORE flag; expect ID 0017 with RESPONSE flag 0004."
-            value: [0x54, 0x52, 0x42, 0x54, 0x3A, 0x30, 0x30, 0x33, 0x45, 0x3A, 0x30, 0x30, 0x31, 0x37, 0x3A, 0x30, 0x30, 0x30, 0x32, 0x3A, 0x30, 0x44, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A]
-            verification: "reported"
         notes: >
           The header's LEN is the ASCII PAYLOAD byte count, excluding the
-          20-byte header. This request has a 62-byte payload and therefore LEN
-          003E. Do not compute LEN over the complete 82-byte frame.
+          20-byte header. The documentary zero-filled vehicle-status frame has
+          a 62-byte payload and therefore LEN 003E. Do not compute LEN over the
+          complete 82-byte frame. Its bytes are retained under
+          protocol_details.trbt.test_vectors, not as an executable command,
+          because hardware might accept them as a vehicle-status write.
       - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
         name: "TRBT Notify"
         properties: ["notify"]
@@ -179,7 +176,7 @@ payload_formats:
       - { index: 4, name: "water_temperature", type: "uint16", scale: 0.1, value_offset: -273.15, unit: "temperature_c", description: "Raw unsigned value in 0.1 K steps." }
       - { index: 5, name: "starter_battery_voltage", type: "uint16", scale: 0.1, unit: "voltage_v" }
       - { index: 6, name: "leisure_battery_voltage", type: "uint16", scale: 0.1, unit: "voltage_v" }
-      - { index: 7, name: "leisure_battery_current", type: "uint16", scale: 0.01, unit: "current_a" }
+      - { index: 7, name: "leisure_battery_current", type: "uint16", scale: 0.01, unit: "current_a", description: "Signedness unverified: the reviewed source (the closed vendor app) shows an unsigned field, but a battery current may be two's-complement for discharge. Not confirmed on hardware." }
       - { index: 8, name: "leisure_battery_soc", type: "uint8", scale: 0.5, unit: "%" }
       - { index: 9, name: "mains_available", type: "uint8", description: "Bit 0 is present/on; preserve other bits and sentinels." }
       - { index: 10, name: "eis_ex_on", type: "uint8", description: "Bit 0 is on." }
@@ -192,7 +189,8 @@ payload_formats:
     parse_rules:
       - "Check the complete message ID and flags before using this layout; expect ID 0017 and RESPONSE flag 0004 for the query."
       - "Old format has indices 0..15 plus the trailing delimiter; new format adds ambient light at index 16."
-      - "For every numeric/switch field, low byte FD means invalid, FE no value, FF device unavailable; FB/FC are reserved. Do not scale a sentinel into a plausible reading."
+      - "For uint8 fields only, FD means invalid, FE no value, FF device unavailable; FB/FC are reserved. Do not scale a sentinel into a plausible reading."
+      - "The uint16 sentinel encoding is unknown (unverified source: the closed vendor app). Do not apply the uint8 rule to a uint16's low byte: that would discard valid readings such as inside_temperature 0x0BFD (33.75 C). An all-ones FFFF is a plausible but unconfirmed 'unavailable'."
       - "Tank and ambient-light units remain unknown; keep those values raw."
 
 protocol_details:
@@ -211,7 +209,7 @@ protocol_details:
       "0x0008": "ACCEPT"
       "0x0010": "REJECT"
       "0x0020": "INFO"
-    query_note: "The vehicle-status query uses a 62-byte zero-value 13-segment template with MORE (0002), not an empty REQUEST frame; the successful answer uses RESPONSE (0004)."
+    vehicle_status_zero_frame_note: "Documentary only, not an executable query: the source-derived candidate uses a 62-byte zero-value 13-segment template with MORE (0002), not an empty REQUEST frame. Hardware might instead accept the zeros as a vehicle-status write (ACCEPT 0008). Do not send it until a capture establishes read-only behavior; a successful query answer would use RESPONSE (0004)."
     message_ids:
       "0x0001": "bring-up configuration"
       "0x0002": "system configuration"
@@ -241,7 +239,7 @@ protocol_details:
       "0x001b": "production data / iNet Box details"
     firmware_start_payload: "vvMa:vvMi:vvPa:TOTAL(8 hex):btlMa:btlMi:btlPa:hwMa:hwMi:hwPa:"
     test_vectors:
-      vehicle_status_request: "TRBT:003E:0017:0002:0D:0000:0000:0000:0000:0000:0000:0000:00:00:00:00:00:00:00:00:"
+      vehicle_status_zero_frame: "TRBT:003E:0017:0002:0D:0000:0000:0000:0000:0000:0000:0000:00:00:00:00:00:00:00:00:"
       expected: { header_bytes: 20, payload_bytes: 62, total_bytes: 82, message_id: "0x0017", flags: "0x0002" }
 
 cloud:
@@ -287,6 +285,7 @@ features:
       notes: "Advanced documentary capability only; wrong/interrupted images and exact hardware-version checks are unverified."
 
 remaining_unknowns:
+  - "Uint16 sentinel encoding in VehicleStatus, and whether leisure_battery_current is signed."
   - "Advertised name, bonding, first-run behavior and live confirmation of the Nordic UART service and vehicle-status request."
   - "Tank/ambient-light units, all remaining message layouts and safe read-only behavior across box/vehicle firmware generations."
   - "Factory reset, standalone unpairing, firmware image/signature validation and interrupted-update recovery."

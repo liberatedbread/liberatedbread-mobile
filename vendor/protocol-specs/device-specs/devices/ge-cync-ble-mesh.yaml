@@ -1,0 +1,794 @@
+# GE Cync / C by GE Bluetooth lights, plugs and switches (Telink BLE mesh) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (public, clean-room; derived facts only, no code copied):
+#   - juanboro/cync2mqtt (Apache-2.0) at commit
+#     63dee1203a173d54425d0feda92abad6b7c9f7ba (2026-03-27):
+#     src/acync/mesh.py (login, packet crypto, opcodes, 0xdc status parse),
+#     src/acync/__init__.py (what the credential export holds),
+#     src/cync2mqtt (brightness and colour-temperature scaling),
+#     cync_mesh_example.yaml and README.md.
+#   - google/python-laurel (Apache-2.0) at 76c703f10a1857dbe0a4cd2ef59f7be03a38efce:
+#     laurel/__init__.py (vendor id 0x0211, opcodes, status query to 0xffff).
+#   - google/python-dimond (Apache-2.0) at 9a97700cd888cb495f1f2e6489dffc8877d91768:
+#     dimond/__init__.py (Telink login, session key and packet crypto).
+#   - Leiaz/python-awox-mesh-light (MIT) at 491bf8414f493ee6b1221dec20d03c0984bc0048:
+#     awoxmeshlight/packetutils.py and __init__.py (the same Telink mesh on
+#     AwoX lights: login reply codes, notification MAC check, OTA framing).
+#   - vpaeder/telinkpp (GPL-3.0) at d238fdfdbbcbe3af82b227508b103f1ae9e0a2c6:
+#     telink_mesh.h/.cxx, telink_light.h (service UUID, group and broadcast
+#     addressing, generic Telink opcode names). Facts only; no code copied.
+#   - Cync support: factory reset for Bluetooth and direct-connect bulbs.
+#
+# Scope: the phone-direct Telink BLE mesh only. Every mesh name, password,
+# random, session key, MAC, address and sequence in this file is invented.
+
+device:
+  name: "GE Cync / C by GE Bluetooth lights, plugs and switches (Telink BLE mesh)"
+  manufacturer: "GE Lighting, a Savant company"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The login, key derivation
+      and packet encryption are the stock Telink mesh scheme, and four open
+      clients agree on it: python-dimond, python-laurel and cync2mqtt (all
+      one lineage, all addressing Cync with vendor id 0x0211) and the
+      independent AwoX client python-awox-mesh-light. telinkpp is a fifth,
+      independent C++ transcription. The Cync opcodes and the 0xdc status
+      layout come from the laurel/cync2mqtt lineage only. Every vector in
+      protocol_details.test_vectors is built from invented values with this
+      document's rules; none is a capture.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "telink-ble-mesh-lighting"
+  integration: "identify_only"
+  aliases: ["Cync", "C by GE", "C-Life", "C-Sleep", "Cync Direct Connect (BLE side only)", "Savant Cync"]
+  companion_apps:
+    - name: "Cync"
+      package: "com.ge.cbyge"
+      role: "primary"
+      platform: "android"
+      notes: "The Play listing calls it the new name of C by GE. It creates the mesh, holds the mesh credentials in the owner's account, and pushes firmware."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/juanboro/cync2mqtt"
+    license: "Apache-2.0"
+    notes: >
+      GE publishes nothing about the radio protocol. The mesh is Telink's
+      proprietary (pre-SIG) BLE mesh, the same one AwoX, EGLO, Briloner and
+      Lidl Livarno lights use; only the vendor id, the opcode set and the
+      credentials differ. Facts are restated here in our own words.
+  notes: >
+    GE Lighting (a Savant company) still sells Cync and runs its app and
+    cloud, so the status is active; the C by GE brand was renamed Cync, and
+    the original C by GE bulbs remain in large numbers in US homes, which is
+    why the phone-direct path is worth writing down. A local client needs no
+    cloud at run time, only the mesh credentials, which exist in the owner's
+    Cync account.
+
+    SCOPE: the phone-direct Telink BLE mesh only. Cync Wi-Fi ("Direct
+    Connect") products also have this BLE radio and join the same mesh, and
+    that BLE side is covered. Their Wi-Fi path is NOT covered: it talks TLS to
+    the Cync cloud, and a local replacement needs a LAN server that
+    impersonates the cloud plus a DNS override (see baudneo/cync-lan). That
+    belongs in a separate spec.
+
+    How it works, in one paragraph. Connect to ANY node of the mesh by its BLE
+    address; that one connection reaches every node, because the node relays
+    over the mesh. Log in on characteristic ...1914 with a challenge built
+    from the mesh name and password (protocol_details.login), derive a
+    16-byte session key, then write 20-byte AES-encrypted command packets to
+    ...1912 and receive encrypted status packets on ...1911
+    (protocol_details.packet_crypto). Each packet carries a 16-bit
+    destination: one node's mesh address, a group (0x8000 | group), 0xffff
+    for all, or 0x0000 for only the connected node.
+
+    Consumer integration is identify_only: no Telink-mesh handler ships here.
+    The commands below are the PLAINTEXT inner payload; protocol_handler
+    telink_mesh names the code path that must add the sequence, the
+    two-byte MAC and the encryption before any byte reaches the radio.
+    Supported status needs that handler.
+  identification:
+    mac_prefixes:
+      - prefix: "A4:C1:38"
+        confidence: "low"
+        notes: >
+          Telink Semiconductor's OUI. cync2mqtt's example configuration lists
+          Cync bulbs under it; it also matches every other Telink product
+          (Xiaomi thermometers, AwoX lights), so it only ranks a candidate.
+          Not every Cync node uses it.
+    notes: >
+      No source documents what a Cync node advertises, so there is no
+      reliable scan matcher. The connect-time service
+      00010203-0405-0607-0809-0a0b0c0d1910 is Telink's generic mesh service
+      and is not shown to be advertised. In practice every open client
+      connects by the BLE addresses listed in the owner's credential export
+      and never scans. A node that accepts the owner's mesh login is a member
+      of the owner's mesh; nothing weaker identifies one.
+  discovery:
+    none: >
+      Not discoverable from advertisements by any documented signal. A client
+      takes the node addresses from the owner's credential export and
+      connects to them directly, preferring mains-powered bulbs; any one node
+      gives access to the whole mesh. cync2mqtt tries the listed addresses in
+      a priority order and moves on when one refuses.
+    identity:
+      stable_keys: ["mesh_name", "node_address"]
+      display: "device name from the credential export"
+      notes: "The mesh name selects the mesh; the 16-bit mesh address selects the node. The BLE MAC is needed only to connect and to build the nonce."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The devices must already be set up in the Cync app on the owner's
+      account; that is when the mesh name and password are created and each
+      device gets its mesh address. A local client then needs, once: the mesh
+      name, the mesh password, and for each device its BLE address, mesh
+      address and device type. Nothing later needs the cloud.
+    methods:
+      - type: "cloud_account"
+        name: "Owner exports their own mesh credentials once"
+        role: "primary"
+        verified: false
+        description: >
+          The owner exports their own mesh credentials once from their Cync
+          account, using an open tool such as cync2mqtt's exporter. The
+          export holds, per mesh, the mesh name (in the exports seen, a
+          12-character hex string) and the mesh password (a short decimal
+          number, which open clients call the access key), and per device
+          its display name, BLE address, mesh address and device type.
+        cloud:
+          provider: "Cync cloud (GE Lighting / Savant)"
+          local_alternative: >
+            None for a mesh whose credentials were never exported. The name
+            and password live only on the nodes, in the Cync app's storage
+            and in the account; no BLE request reads them back, and a login
+            without them is refused. See setup.credentials.notes for what is
+            left when the export is no longer possible.
+        issues_credentials:
+          mesh_name:
+            user_entered: true
+            notes: "ASCII, at most 16 bytes, zero-padded to 16 for the login. Shared by every node of the mesh."
+          mesh_password:
+            user_entered: true
+            notes: "ASCII, at most 16 bytes, zero-padded to 16. Use it exactly as the export prints it (the decimal digits as text). Treat it as a secret: with the name it opens every light on the mesh."
+          ble_address:
+            user_entered: true
+            notes: "Per device: its six-octet BLE address from the export. Selects the node to connect to and, reversed, supplies packet_crypto.address_bytes for that connection."
+          device_type:
+            user_entered: true
+            notes: "Per device: the export's numeric device type. Resolve capabilities through protocol_details.device_types before offering controls."
+          node_address:
+            user_entered: true
+            notes: "Per device: its 16-bit mesh address (1-255 in every export seen). The destination of every command aimed at that device."
+        steps:
+          - action: "Set every device up in the Cync app on the owner's account, if that has not been done."
+            actor: "user"
+          - action: "Export the account's mesh credentials once and store them in the local client: mesh name, mesh password, and per device the BLE address, mesh address and device type."
+            actor: "user"
+            expect: "One record per mesh with its name and password and a device list; no secret is printed anywhere else."
+          - action: "Re-export after adding or replacing a device, so the new node's address and BLE MAC are known."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Removes the bulb from its mesh, so the old mesh name and password no
+        longer log in to it, and returns it to the state in which the Cync app
+        can add it again. What credentials a reset bulb answers to is not
+        published for Cync (the Telink SDK default is telink_mesh1 / 123,
+        AwoX uses unpaired / 1234; neither is shown to apply).
+      procedures:
+        - name: "Bulb, current firmware: five quick power cycles"
+          verified: false
+          basis: "Cync support article 'Factory Reset Smart Light Bulbs (Bluetooth + Direct Connect)', primary process for latest firmware, read 2026-11-29."
+          power_state: "off"
+          press_count: 5
+          indicator: "The bulb flashes when the reset has taken."
+          steps:
+            - action: "Use a fixture on a plain on/off switch or a switched power strip (not a dimmer, three-way lamp or multi-function switch), and start with it off."
+              actor: "user"
+            - action: "Switch on for 1 second, then off for 1 second; do this 5 times."
+              actor: "user"
+              expect: "The bulb flashes."
+        - name: "Bulb, older firmware: 8 s on / 2 s off, five times"
+          verified: false
+          basis: "Same Cync support article, alternate process 1 for older bulbs or firmware."
+          power_state: "off"
+          press_count: 5
+          indicator: "The bulb flashes 3 times."
+          steps:
+            - action: "Leave the bulb off for 5 seconds."
+              actor: "user"
+            - action: "Switch on for 8 seconds, then off for 2 seconds; repeat 5 times, then switch on one last time."
+              actor: "user"
+              expect: "The bulb flashes 3 times."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Nothing is bonded and no router is involved on the BLE side. A new
+        local client needs only the exported credentials; nodes do not know
+        or care which central logs in.
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Mesh name and mesh password (16 bytes each)"
+        - "The node's own 16-bit mesh address and its group memberships"
+        - "Very likely a mesh long-term key (Telink's set-mesh exchange writes one); not documented for Cync"
+      issued_to_client:
+        - "mesh_name (from the owner's export)"
+        - "mesh_password (from the owner's export)"
+        - "ble_address, per device (from the owner's export; connected-node nonce input)"
+        - "device_type, per device (from the owner's export; capability selection)"
+        - "node_address, per device (from the owner's export)"
+      notes: >
+        WHEN THE EXPORT IS NO LONGER POSSIBLE (the account is lost, the cloud
+        is shut down, or the export path is withdrawn): a mesh whose
+        credentials were saved keeps working with this spec indefinitely,
+        because nothing here touches the cloud. A mesh whose credentials were
+        never saved cannot be logged in to; there is no BLE route to read
+        the name or password, and the vendor app's own copy is not reachable
+        without a rooted phone. The only way out is a factory reset of every
+        device, after which a reset bulb needs re-provisioning. The Cync app
+        does that through the cloud. An open re-provisioning path exists on
+        generic Telink meshes (log in with the factory default name and
+        password, then write a new name, password and long-term key with
+        records 0x04, 0x05 and 0x06 on ...1914; protocol_details.provisioning),
+        but Cync's factory default credentials are not published, so for Cync
+        it is a hypothesis. Export the credentials while the account still
+        works, and keep the export somewhere safe.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        cync2mqtt calls the connection finicky: if login or notifications
+        fail, try another node, or power-cycle the node; it also finds some
+        Wi-Fi-capable nodes hard to use from Linux BlueZ and prefers a
+        BLE-only bulb as the entry node.
+      notes: "Whether a node takes a second central while the Cync app is connected is not recorded."
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing window. An already-provisioned node accepts the mesh login at any time."
+    unpair:
+      supported: "unknown"
+      requires_factory_reset: false
+      clears: "Not established. A local client stores nothing on the node, so there is nothing of its own to unpair."
+      notes: "Removing a device from the mesh is done in the Cync app or by factory reset; the Telink mesh-reset opcode 0xe3 is not established for Cync and is not declared here."
+    notes: >
+      No link-layer pairing or bonding. Security is the mesh name and
+      password, turned into a per-connection session key by the login on
+      ...1914. Connect with the public address type, as every open client
+      does.
+
+protocol_handler: "telink_mesh"
+
+initialization:
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1914"
+    description: >
+      Login, once per connection; its bytes are not fixed data. Write, with
+      response, 0x0c || R_c || proof (17 bytes), where R_c is 8 fresh random
+      bytes and proof = first 8 bytes of TE(R_c padded to 16, name16 XOR
+      pass16). Then read ...1914. Byte 0 = 0x0d: logged in, and bytes 1-8
+      are the device random R_d. Byte 0 = 0x0e: wrong name or password.
+      Session key = TE(name16 XOR pass16, R_c || R_d). See
+      protocol_details.login; TE is the byte-reversed AES defined there.
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    subscribe: true
+    notes: "Enable notifications after the login succeeds."
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    write: [0x01]
+    notes: >
+      Write 01 with response. Every open client does this right after login;
+      it starts the 0xdc status reports from the mesh. cync2mqtt repeats it
+      as its status refresh. Its reply is not decoded.
+
+services:
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
+    name: "Telink mesh service"
+    notes: >
+      Telink's generic proprietary-mesh service, the same UUIDs on AwoX and
+      other Telink-mesh lights. Address characteristics by UUID. Packets on
+      ...1911 and ...1912 are always 20 bytes, which fits the default ATT
+      MTU.
+    characteristics:
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1911"
+        name: "Status (notifications)"
+        properties: ["read", "write", "notify"]
+        role: "notify"
+        encryption:
+          algorithm: "aes-128-ctr"
+          key_derivation: "handshake"
+        notes: >
+          Encrypted 20-byte packets from the mesh: bytes 0-2 sequence, 3-4
+          source mesh address (little-endian), 5-6 MAC, 7-19 ciphertext.
+          Decrypt per protocol_details.packet_crypto.notification and require
+          its MAC check before accepting the plaintext or updating state; drop
+          mismatches. The plaintext is opcode (byte 7), vendor 11 02 (bytes
+          8-9), parameters (bytes 10-19). The enum value aes-128-ctr is the nearest the
+          schema offers: the real scheme is a Telink CCM-like construction
+          over byte-reversed AES-128 (see schema gaps).
+        format_match:
+          offset: 7
+          value: 0xdc
+          notes: "Applies only after decryption AND notification-MAC verification; never match ciphertext or an unverified plaintext. Opcode 0xdc layout is payload_formats.Status_Report_DC."
+        format:
+          - {offset: 10, length: 1, name: "record1_node", type: "uint8", notes: "Mesh address (low byte) of the first device in this report."}
+          - {offset: 11, length: 1, name: "record1_online", type: "uint8", notes: "0 means the record is empty or the device is offline; skip it."}
+          - {offset: 12, length: 1, name: "record1_level", type: "uint8", notes: "Bit 7 set = RGB mode; bits 0-6 = brightness 0-100 (0 = off)."}
+          - {offset: 13, length: 1, name: "record1_colour", type: "uint8", notes: "White mode: colour temperature 0-100. RGB mode: packed RRRGGGBB."}
+          - {offset: 14, length: 1, name: "record2_node", type: "uint8", notes: "Second record; same layout as the first."}
+          - {offset: 15, length: 1, name: "record2_online", type: "uint8"}
+          - {offset: 16, length: 1, name: "record2_level", type: "uint8"}
+          - {offset: 17, length: 1, name: "record2_colour", type: "uint8"}
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1912"
+        name: "Command"
+        properties: ["read", "write", "write_without_response"]
+        role: "command"
+        encryption:
+          algorithm: "aes-128-ctr"
+          key_derivation: "handshake"
+        notes: >
+          NOTHING HERE IS WRITTEN RAW. Each command below is the plaintext of
+          packet bytes 5 onward: destination (uint16 little-endian), opcode,
+          vendor id 0x0211 as 11 02, parameters. The handler zero-pads it to
+          15 bytes, prefixes a 3-byte sequence and a 2-byte MAC, and
+          encrypts bytes 5-19 (protocol_details.packet_crypto.command).
+          Open clients write without response. The properties list is the
+          Telink default and is not enumerated from a Cync unit.
+        commands:
+          power_on:
+            description: "Opcode 0xd0, parameter 01: switch the device on. Works on bulbs, plugs and switches."
+            encoding: "bytes"
+            template: ["{node_address}", 0xd0, 0x11, 0x02, 0x01]
+            parameters:
+              node_address:
+                type: "uint16"
+                endianness: "little"
+                source: "credential:node_address"
+                description: "Destination mesh address: one node, 0x8000 | group, or 0xffff for all."
+            verification: "reported"
+          power_off:
+            description: "Opcode 0xd0, parameter 00: switch the device off."
+            encoding: "bytes"
+            template: ["{node_address}", 0xd0, 0x11, 0x02, 0x00]
+            parameters:
+              node_address:
+                type: "uint16"
+                endianness: "little"
+                source: "credential:node_address"
+                description: "Destination mesh address."
+            verification: "reported"
+          set_brightness:
+            description: >
+              Opcode 0xd2, one byte: brightness in percent. cync2mqtt sends
+              1-4 as 5 (a workaround reported by a tester); 0 is off. Does
+              not switch the device on by itself in cync2mqtt's usage, which
+              sends power_on first when the light is off.
+            encoding: "bytes"
+            template: ["{node_address}", 0xd2, 0x11, 0x02, "{brightness}"]
+            parameters:
+              node_address:
+                type: "uint16"
+                endianness: "little"
+                source: "credential:node_address"
+                description: "Destination mesh address."
+              brightness:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+                description: "Brightness 0-100. Values 1-4 may not take; send 5."
+            verification: "reported"
+          set_color_temperature:
+            description: >
+              Opcode 0xe2, mode byte 05, then one byte 1-100 on the bulb's
+              white range: 1 = warmest, 100 = coolest. cync2mqtt maps it
+              linearly in mireds onto 2000-7000 K, which is its own
+              hard-coded assumption, not a published range.
+            encoding: "bytes"
+            template: ["{node_address}", 0xe2, 0x11, 0x02, 0x05, "{color_temp}"]
+            parameters:
+              node_address:
+                type: "uint16"
+                endianness: "little"
+                source: "credential:node_address"
+                description: "Destination mesh address."
+              color_temp:
+                type: "uint8"
+                min: 1
+                max: 100
+                description: "Position on the white range, 1 (warm) to 100 (cool). Not kelvin."
+            verification: "reported"
+          set_rgb:
+            description: "Opcode 0xe2, mode byte 04, then red, green, blue (0-255 each). Full-colour devices only."
+            encoding: "bytes"
+            template: ["{node_address}", 0xe2, 0x11, 0x02, 0x04, "{red}", "{green}", "{blue}"]
+            parameters:
+              node_address:
+                type: "uint16"
+                endianness: "little"
+                source: "credential:node_address"
+                description: "Destination mesh address."
+              red:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Red channel."
+              green:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Green channel."
+              blue:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Blue channel."
+            verification: "reported"
+          query_status:
+            description: >
+              Opcode 0xda, no parameters. python-laurel sends it to 0xffff to
+              ask every node for its state; the replies its parser handles
+              are 0xdc reports. Whether Cync also answers with Telink's 0xdb
+              status reply, and in what layout, is not recorded.
+            encoding: "bytes"
+            template: ["{node_address}", 0xda, 0x11, 0x02]
+            parameters:
+              node_address:
+                type: "uint16"
+                endianness: "little"
+                source: "credential:node_address"
+                description: "Destination mesh address; 0xffff asks the whole mesh."
+            verification: "reported"
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1913"
+        name: "Telink OTA"
+        properties: ["write", "write_without_response"]
+        role: "bulk"
+        notes: >
+          Telink mesh firmware channel, from the AwoX client; not shown to be
+          used by the Cync app. Never write it from a control client. See
+          features.
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1914"
+        name: "Pairing / login"
+        properties: ["read", "write"]
+        role: "command"
+        notes: >
+          Login challenge (record 0x0c) and its reply (0x0d success, 0x0e
+          failure); see initialization and protocol_details.login. On Telink
+          meshes the same characteristic also takes the set-mesh records
+          0x04/0x05/0x06 (protocol_details.provisioning), which are not
+          declared as commands because they rewrite the mesh credentials.
+
+payload_formats:
+  Command_Packet:
+    description: "The 20 bytes written to ...1912, before and after encryption."
+    fields:
+      - {index: 0, name: "sequence", description: "3 bytes, little-endian, sent in clear. Open clients keep a 16-bit counter in bytes 0-1 (random start, 1-0xffff, wrapping to 1) and leave byte 2 at 0; AwoX uses 3 random bytes. Never reuse one within a session."}
+      - {index: 3, name: "mac", description: "2 bytes, in clear: the first two bytes of the CBC-MAC over bytes 5-19 (protocol_details.packet_crypto.command)."}
+      - {index: 5, name: "destination", description: "uint16 little-endian mesh address; encrypted from here on."}
+      - {index: 7, name: "opcode", description: "d0 power, d2 brightness, e2 colour (sub-mode 04 RGB, 05 white temperature), da status query."}
+      - {index: 8, name: "vendor", description: "Vendor id 0x0211, little-endian: 11 02. AwoX uses 0x0160 (60 01) on the same mesh."}
+      - {index: 10, name: "parameters", description: "Up to 10 bytes, zero-padded."}
+    parse_rules:
+      - "Only bytes 5-19 are encrypted; the sequence and MAC stay in clear."
+      - "The nonce uses the BLE address of the node this connection is to, not the destination's."
+  Notification_Packet:
+    description: "The 20 bytes notified on ...1911."
+    fields:
+      - {index: 0, name: "sequence", description: "3 bytes, in clear."}
+      - {index: 3, name: "source", description: "uint16 little-endian mesh address of the reporting node, in clear."}
+      - {index: 5, name: "mac", description: "2 bytes, in clear; see packet_crypto.notification.mac_check."}
+      - {index: 7, name: "opcode", description: "Encrypted from here on. 0xdc is the status report."}
+      - {index: 8, name: "vendor", description: "11 02 on Cync."}
+      - {index: 10, name: "parameters", description: "10 bytes."}
+    parse_rules:
+      - "cync2mqtt ignores notifications shorter than 19 bytes."
+      - "Decrypt bytes 7 to the end with the keystream built from the connected node's credential:ble_address, bytes 0-2 and bytes 3-4."
+      - "Verify packet_crypto.notification.mac_check before interpreting the opcode or updating any consumer state. Drop the whole packet on mismatch; do not pass it to Status_Report_DC or the characteristic format decoder."
+  Status_Report_DC:
+    description: "Opcode 0xdc: up to two device records of 4 bytes each, at bytes 10-13 and 14-17."
+    fields:
+      - {index: 10, name: "node", description: "Low byte of the reporting device's mesh address."}
+      - {index: 11, name: "online", description: "0 = empty or offline record; skip it."}
+      - {index: 12, name: "level", description: "Bit 7: 1 = RGB mode. Bits 0-6: brightness 0-100; 0 means off."}
+      - {index: 13, name: "colour", description: "White mode: colour temperature 0-100 on the set_color_temperature scale. RGB mode: RRRGGGBB, scaled red = r3 x 255 / 7, green = g3 x 255 / 7, blue = b2 x 255 / 3."}
+      - {index: 14, name: "second record", description: "Bytes 14-17, same layout."}
+    parse_rules:
+      - "The RGB echo is 8-bit packed, so it is coarser than what set_rgb wrote."
+      - "Reports arrive for changes made by any controller, the Cync app and wall switches included."
+
+protocol_details:
+  scope: >
+    Phone-direct Telink BLE mesh only. Cync Wi-Fi devices' cloud and LAN path
+    (TLS to the Cync cloud; local use needs a cloud-impersonating LAN server
+    and a DNS override) is out of scope.
+  telink_aes:
+    name: "TE"
+    rule: >
+      TE(key, data) = reverse(AES-128-ECB-encrypt(reverse(key), reverse(data))),
+      where reverse() reverses the order of the 16 bytes and short inputs are
+      zero-padded to 16 bytes first. Every AES use in this protocol is TE.
+      Telink's hardware works least-significant byte first; skipping the
+      reversals gives a key that looks plausible and never logs in.
+  login:
+    inputs: "credential:mesh_name, credential:mesh_password (ASCII, each at most 16 bytes)"
+    name16: "mesh_name zero-padded to 16 bytes"
+    pass16: "mesh_password zero-padded to 16 bytes"
+    np: "name16 XOR pass16"
+    client_random: "R_c, 8 fresh random bytes per connection"
+    proof: "TE(R_c || 00 x 8, np)[0:8]"
+    write: "0x0c || R_c || proof (17 bytes), with response, to 00010203-0405-0607-0809-0a0b0c0d1914"
+    read: "00010203-0405-0607-0809-0a0b0c0d1914 after the write (the open clients wait about 0.3 s)"
+    reply:
+      0x0d: "Success. Bytes 1-8 are the device random R_d."
+      0x0e: "Authentication failure: wrong mesh name or password (AwoX client)."
+      other: "Unexpected; disconnect."
+    reply_bytes_9_16: "Present in the reply; no open client checks them. Telink's scheme suggests a device-side proof; unverified."
+    session_key: "SK = TE(np, R_c || R_d)"
+  packet_crypto:
+    address_bytes:
+      source: "credential:ble_address"
+      rule: "A = the six bytes of the CONNECTED node's BLE address, least-significant first (aa:bb:cc:dd:ee:ff gives ff ee dd cc bb aa). Use the connected entry node's credential, not the command destination's address."
+    command:
+      auth_block: "A[0:4] || 01 || P[0:3] || 0f || 00 x 7   (0x0f = 15, the encrypted length)"
+      mac: "T = TE(SK, auth_block); T[0:15] ^= P[5:20]; M = TE(SK, T); P[3:5] = M[0:2]"
+      keystream: "KS = TE(SK, 00 || A[0:4] || 01 || P[0:3] || 00 x 7)"
+      encrypt: "C[5:20] = P[5:20] XOR KS[0:15]; C[0:5] = P[0:5]"
+      order: "Compute the MAC over the plaintext first, then encrypt."
+    notification:
+      nonce: "N = A[0:3] || D[0:3] || D[3:5]   (8 bytes: address, sequence, source)"
+      keystream: "KS = TE(SK, 00 || N || 00 x 7)"
+      decrypt: "plaintext[7:] = D[7:] XOR KS[0:len(D)-7]"
+      mac_check: >
+        T = TE(SK, N || len || 00 x 7) with len = len(D) - 7 (13 for a
+        20-byte packet); T[0:len] ^= plaintext[7:]; M = TE(SK, T); expect
+        M[0:2] == D[5:7]. The AwoX client checks this and drops mismatches;
+        the Cync clients do not check. A conforming client MUST verify this
+        MAC before accepting the packet or any of its status into consumer
+        state. On mismatch, drop the whole notification without parsing its
+        opcode or records; logging a mismatch is not a substitute for dropping it.
+    sequence: >
+      Bytes 0-2 of every command. Open clients keep a 16-bit counter starting
+      at a random value, write it low byte first into bytes 0-1, leave byte 2
+      at 0, and wrap to 1 after 0xffff. Telink nodes are believed to drop a
+      packet whose sequence they have just relayed (mesh flooding
+      de-duplication); that is a hypothesis, so never reuse a value.
+  addressing:
+    unicast: "1-0x7fff: one node. Cync exports give 1-255."
+    connected_node: "0x0000: only the node this connection is to (telinkpp)."
+    group: "0x8000 | group id (telinkpp; Telink convention). Cync's group ids are not documented."
+    broadcast: "0xffff: every node (python-laurel's status query)."
+    byte_order: "little-endian in bytes 5-6 of a command and 3-4 of a notification."
+    export_mapping: "Open clients take a device's mesh address from its export record; both laurel and cync2mqtt use the last three decimal digits of the cloud device id."
+  opcodes:
+    cync_reported:
+      0xd0: "power, 1 byte: 01 on, 00 off"
+      0xd2: "brightness, 1 byte 0-100"
+      0xe2: "colour: 04 r g b, or 05 temperature 1-100"
+      0xda: "status query, no parameters"
+      0xdc: "status report (notification), two 4-byte records"
+    telink_generic_not_established_for_cync:
+      0xd7: "group edit"
+      0xdd: "group id query (reply 0xd4)"
+      0xe0: "set mesh address (reply 0xe1)"
+      0xe3: "mesh reset: restore factory name and password (AwoX)"
+      0xe4: "set time"
+      0xe8: "time query (reply 0xe9)"
+      0xea: "device info query (reply 0xeb)"
+      0xc6: "OTA control"
+    warning: "Do not send the generic opcodes to a Cync mesh from a control client; 0xe0 and 0xe3 change mesh membership."
+  provisioning:
+    status: "hypothesis for Cync; reported on generic Telink and AwoX meshes"
+    steps:
+      - "Log in with the factory default name and password (unknown for Cync)."
+      - "Write 04 || TE(SK, new_name16), 05 || TE(SK, new_pass16), 06 || TE(SK, new_long_term_key16) to ...1914."
+      - "Read ...1914: 0x07 means the new settings were accepted."
+    note: "Documented so the route is not lost; nothing here applies it to Cync."
+  device_types:
+    source: "Device-type numbers from the export, mapped to capabilities by cync2mqtt (which credits nikshriv/cync_lights). Selected rows only."
+    rgb: [6, 7, 8, 21, 22, 23, 30, 31, 32, 33, 34, 35, 131, 132, 133, 137, 138, 139, 140, 141, 142, 143, 146, 147, 153, 154, 156, 158, 159, 160, 161, 162, 163, 164, 165]
+    colour_temperature_without_rgb: [5, 10, 11, 14, 15, 19, 20, 25, 26, 28, 29, 80, 82, 83, 85, 129, 130, 135, 136, 144, 145]
+    dimmable_only: [1, 9, 13, 17, 18, 24, 27, 36, 37, 48, 49, 55, 56, 81, 128, 134, 148, 149, 150, 151, 152]
+    plug: [64, 65, 66, 67, 68]
+    on_off_only_switches: [38, 39, 40, 51, 52, 53, 54, 57, 58, 59, 61, 62, 63]
+    fan: [81]
+    multi_element: {67: 2}
+    note: "Plugs and on_off_only_switches take power_on/power_off only; dimmable_only adds set_brightness. Types 37, 49 and 54 also carry motion and ambient-light sensors, which this spec does not cover. The table is the clients' knowledge, not GE's, and new products are missing from it."
+  colour_temperature_scale:
+    wire: "1-100, 1 = warmest"
+    cync2mqtt_mapping: "linear in mireds, 1 -> 500 mired (2000 K), 100 -> 143 mired (7000 K); its own assumption"
+  test_vectors:
+    note: "Invented values, built from the rules above; not captures."
+    mesh_name: "b7d0e2c4a615"
+    mesh_password: "246813"
+    np_hex: "50035208540163346136313500000000"
+    client_random_hex: "0123456789abcdef"
+    login_write_hex: "0c0123456789abcdef41184f0c182f52f1"
+    device_random_hex: "fedcba9876543210"
+    login_reply_hex: "0dfedcba98765432100000000000000000"
+    session_key_hex: "d62b4b6a9fbfc2267e4a9898307ff0f4"
+    connected_mac: "00:00:5e:00:53:2a"
+    commands:
+      power_on: {sequence: 0x1234, destination: 0x0007, plain_hex: "34120000000700d0110201000000000000000000", wire_hex: "341200f7d0b9dbbbd5cfad0c10af08150fdbf2dc"}
+      power_off: {sequence: 0x1235, destination: 0x0007, plain_hex: "35120000000700d0110200000000000000000000", wire_hex: "351200f2d067973d4944b7caefe36d0eefcc018a"}
+      set_brightness_50: {sequence: 0x1236, destination: 0x0007, plain_hex: "36120000000700d2110232000000000000000000", wire_hex: "361200efbcd018750fddc78bbdc860b1ec1e87d2"}
+      set_color_temperature_30: {sequence: 0x1237, destination: 0x0007, plain_hex: "37120000000700e21102051e0000000000000000", wire_hex: "371200a72d3e9eddeefc60bab19d3fad3c7cfd3d"}
+      set_rgb_ff8000: {sequence: 0x1238, destination: 0x0007, plain_hex: "38120000000700e2110204ff8000000000000000", wire_hex: "3812007a58db2111d943b0a97402d76f5fa9e074"}
+      query_status_all: {sequence: 0x1239, destination: 0xffff, plain_hex: "3912000000ffffda110200000000000000000000", wire_hex: "391200ea457db6f660b5370e21b5dbc476bd5c86"}
+      group_3_off: {sequence: 0x123a, destination: 0x8003, plain_hex: "3a120000000380d0110200000000000000000000", wire_hex: "3a120062ff9a3cdd2829aae30616508f9c0a5714"}
+    notification_dc:
+      wire_hex: "b2a1000700774faf63b19b356d46f1af9027f79a"
+      plain_hex: "b2a1000700774fdc11020701321e0901cbb60000"
+      records:
+        - {node: 7, online: 1, rgb_mode: false, brightness: 50, color_temp: 30}
+        - {node: 9, online: 1, rgb_mode: true, brightness: 75, red: 182, green: 182, blue: 170}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["unknown"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        notes: >
+          The Cync app checks for and pushes firmware (its support pages tell
+          owners to update before retrying a reset). How the image reaches a
+          node is not documented by any source used here. No public image is
+          known.
+      enter:
+        how: "unknown"
+        notes: >
+          The Telink mesh service carries an OTA characteristic,
+          00010203-0405-0607-0809-0a0b0c0d1913. The AwoX client writes an
+          image to it in place after login, as packets of a 2-byte
+          little-endian index, 16 image bytes (0xff-padded) and a CRC-16
+          (poly 0xa001, init 0xffff, little-endian), ending with an
+          index-only packet. Whether Cync uses that channel, Telink's other
+          OTA service, or a mesh-relayed update (Telink opcode 0xc6) is not
+          known.
+      dfu_mode:
+        notes: "Not established. On stock Telink OTA a node keeps its name and address while it takes an image."
+      recovery:
+        interrupted: "unknown"
+        notes: "Not established for Cync."
+      verification: "hypothesis"
+      notes: >
+        A firmware update may change the mesh behaviour this spec relies on,
+        and nothing documents a rollback. A control client must never write
+        ...1913 or send opcode 0xc6.
+
+entities:
+  - platform: "light"
+    name: "Light"
+    state_characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+      set_color: "set_rgb"
+    notes: >
+      One entity per exported device, addressed by its node_address. Offer
+      only the controls its exported device type supports
+      (protocol_details.device_types): plugs and plain switches get on/off
+      only. State comes from notification-MAC-verified decrypted 0xdc records
+      whose node byte matches (payload_formats.Status_Report_DC), never from a
+      plain read or an unverified packet; level 0 means off.
+
+local_access:
+  status: "native"
+  summary: "Phone-direct control and status of the whole Cync BLE mesh from one BLE connection, once the owner's mesh credentials have been exported."
+  covers:
+    - "On/off for bulbs, plugs and switches"
+    - "Brightness, white colour temperature and RGB on capable bulbs"
+    - "Status reports for every node, including changes made elsewhere"
+  not_covered:
+    - "Cync Wi-Fi cloud/LAN path (needs a cloud-impersonating LAN server and DNS override)"
+    - "Adding new devices, groups, scenes, schedules and firmware update"
+    - "Motion and ambient-light sensors, fans and multi-element devices"
+  notes: "Needs a one-time export of the mesh credentials from the owner's account; see setup.credentials.notes for when that is no longer possible."
+
+cloud:
+  required: false
+  notes: >
+    Not needed at run time. The mesh credentials come from the owner's own
+    Cync account once; after that nothing here contacts the cloud.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      url: "https://github.com/juanboro/cync2mqtt/blob/63dee1203a173d54425d0feda92abad6b7c9f7ba/src/acync/mesh.py"
+      artifact: "cync2mqtt mesh layer at 63dee1203a173d54425d0feda92abad6b7c9f7ba (Apache-2.0)"
+      description: "UUIDs, login, session key, command and notification crypto, vendor 0x0211, opcodes d0/d2/e2, 0xdc parse, device-type table."
+    - type: "public_implementation"
+      url: "https://github.com/juanboro/cync2mqtt/blob/63dee1203a173d54425d0feda92abad6b7c9f7ba/src/cync2mqtt"
+      artifact: "cync2mqtt MQTT bridge at the same commit"
+      description: "Brightness 0-100 with the 1-4 workaround; colour temperature 1-100 mapped in mireds onto 2000-7000 K."
+    - type: "public_implementation"
+      url: "https://github.com/google/python-laurel/blob/76c703f10a1857dbe0a4cd2ef59f7be03a38efce/laurel/__init__.py"
+      artifact: "python-laurel at 76c703f10a1857dbe0a4cd2ef59f7be03a38efce (Apache-2.0)"
+      description: "Earliest C by GE client: vendor 0x0211, opcodes, status query 0xda to 0xffff, mesh address from the export."
+    - type: "public_implementation"
+      url: "https://github.com/google/python-dimond/blob/9a97700cd888cb495f1f2e6489dffc8877d91768/dimond/__init__.py"
+      artifact: "python-dimond at 9a97700cd888cb495f1f2e6489dffc8877d91768 (Apache-2.0)"
+      description: "Generic Telink mesh transport used by laurel: TE, login, session key, packet crypto."
+    - type: "public_implementation"
+      url: "https://github.com/Leiaz/python-awox-mesh-light/blob/491bf8414f493ee6b1221dec20d03c0984bc0048/awoxmeshlight/packetutils.py"
+      artifact: "python-awox-mesh-light at 491bf8414f493ee6b1221dec20d03c0984bc0048 (MIT)"
+      description: "Independent transcription of the same Telink crypto for AwoX; login reply codes 0x0d/0x0e, notification MAC check, set-mesh records, OTA packets."
+    - type: "public_implementation"
+      url: "https://github.com/vpaeder/telinkpp/tree/d238fdfdbbcbe3af82b227508b103f1ae9e0a2c6"
+      artifact: "telinkpp at d238fdfdbbcbe3af82b227508b103f1ae9e0a2c6 (GPL-3.0; facts only)"
+      description: "Service UUID ...1910, group (0x8000 | id) and connected-node (0) addressing, generic Telink opcode names; mentions C by GE as Telink-based."
+    - type: "vendor_documentation"
+      url: "https://cyncsupport.gelighting.com/factory-reset-your-device"
+      description: "Cync factory-reset sequences for Bluetooth and direct-connect bulbs, current and older firmware."
+  documentation_review: >
+    Reviewed 2026-11-29. The crypto was checked line by line across dimond,
+    cync2mqtt, AwoX and telinkpp, which agree. Every vector in
+    protocol_details.test_vectors was rebuilt by scripts/test_ge_cync_ble_mesh_spec.py
+    from the stated rules with a stdlib AES checked against FIPS-197.
+  open_questions: >
+    What a Cync node advertises; whether the 0xda query gets a 0xdb reply;
+    Cync group ids; factory-default credentials after reset; how firmware
+    is delivered; whether the login reply's bytes 9-16 are a device proof.
+
+remaining_unknowns:
+  - "No source documents Cync advertisement contents, so there is no scan matcher; clients connect by exported address."
+  - "The meaning of the login reply's bytes 9-16 (probably a device proof) is unverified; no client checks it."
+  - "Whether nodes reject repeated sequence numbers, and over what window."
+  - "Cync group ids and how the app assigns them; whether 0xffff and 0x0000 behave on Cync as on generic Telink meshes."
+  - "Whether Cync answers opcode 0xda with a 0xdb reply, and that reply's layout."
+  - "The kelvin range behind the 1-100 colour-temperature scale, per product."
+  - "Cync factory-default mesh credentials after reset, and so whether an open re-provisioning path exists."
+  - "How firmware reaches a node; whether ...1913 is used."
+  - "Opcodes for sensors, fans, multi-element switches and scenes."
+  - "Whether a node accepts a second central while the Cync app is connected."
+  - "No Cync hardware was used by this project."
+
+helpful_urls:
+  - title: "cync2mqtt"
+    url: "https://github.com/juanboro/cync2mqtt"
+    kind: "implementation"
+    description: "Apache-2.0 bridge from the Cync BLE mesh to MQTT, with a credential exporter and Home Assistant discovery."
+  - title: "python-laurel"
+    url: "https://github.com/google/python-laurel"
+    kind: "implementation"
+    description: "Apache-2.0 original C by GE BLE mesh client."
+  - title: "python-dimond"
+    url: "https://github.com/google/python-dimond"
+    kind: "implementation"
+    description: "Apache-2.0 generic Telink BLE mesh transport used by laurel."
+  - title: "python-awox-mesh-light"
+    url: "https://github.com/Leiaz/python-awox-mesh-light"
+    kind: "implementation"
+    description: "MIT client for AwoX lights on the same Telink mesh; an independent check of the crypto."
+  - title: "telinkpp"
+    url: "https://github.com/vpaeder/telinkpp"
+    kind: "implementation"
+    description: "GPL-3.0 C++ Telink mesh library covering Briloner, Livarno and C by GE lights."
+  - title: "Cync: factory reset smart light bulbs (Bluetooth + Direct Connect)"
+    url: "https://cyncsupport.gelighting.com/factory-reset-your-device"
+    kind: "manual"
+    description: >
+      Vendor reset instructions for Cync and C by GE Bluetooth and
+      direct-connect bulbs: the five quick power cycles for current firmware
+      and the 8 s on / 2 s off sequences for older firmware used in this
+      spec.
+  - title: "cync-lan (Wi-Fi path, out of scope)"
+    url: "https://github.com/baudneo/cync-lan"
+    kind: "implementation"
+    description: "Local server for Cync Wi-Fi devices via cloud impersonation and a DNS override; the path this spec excludes."

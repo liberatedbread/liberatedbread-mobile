@@ -40,7 +40,8 @@ def test_fff0_is_not_an_identity_signal():
     )
 
 
-def matches(spec, advertised_name, advertised_services):
+def matches(spec, advertised_name, advertised_services, manufacturer_company_id=None,
+            manufacturer_payload=None):
     device = spec["device"]
     identity = device.get("identification") or {}
     prefixes = list(identity.get("local_name_prefixes") or [])
@@ -53,6 +54,11 @@ def matches(spec, advertised_name, advertised_services):
         for value in identity.get("local_names") or []
     ):
         return True
+    company_ids = set()
+    manufacturer = identity.get("manufacturer_data") or {}
+    if "company_id" in manufacturer:
+        company_ids.add(manufacturer["company_id"])
+    company_ids.update(manufacturer.get("additional_company_ids") or [])
     for method in device.get("discovery", {}).get("methods") or []:
         if method.get("type") != "ble_scan":
             continue
@@ -71,7 +77,50 @@ def matches(spec, advertised_name, advertised_services):
                 return True
         if set(ble.get("service_uuids") or []) & set(advertised_services):
             return True
-    return bool(set(identity.get("service_uuids") or []) & set(advertised_services))
+        manufacturer = ble.get("manufacturer_data") or {}
+        method_ids = set(manufacturer.get("additional_company_ids") or [])
+        if "company_id" in manufacturer:
+            method_ids.add(manufacturer["company_id"])
+        if manufacturer.get("pattern") and manufacturer.get("match", "prefix") == "prefix":
+            # A payload prefix narrows the company ID; both must agree.
+            if (
+                manufacturer_company_id in method_ids
+                and manufacturer_payload is not None
+                and manufacturer_payload.startswith(bytes.fromhex(manufacturer["pattern"]))
+            ):
+                return True
+            continue
+        company_ids.update(method_ids)
+    if set(identity.get("service_uuids") or []) & set(advertised_services):
+        return True
+    return manufacturer_company_id is not None and manufacturer_company_id in company_ids
+
+
+def test_ecotech_requires_company_id_despite_shared_mobius_name_and_service():
+    spec = specs()["ecotech-mobius"]
+    identity = spec["device"]["identification"]
+    assert "local_names" not in identity
+    assert "local_name_prefix" not in identity
+    assert "service_uuids" not in identity
+    # 0x0202 is Rigado LLC's SIG ID (a module vendor), so it is never a
+    # matcher on its own: only discovery methods narrowed by a model prefix.
+    assert "manufacturer_data" not in identity
+    service = "01ff0100-ba5e-f4ee-5ca1-eb1e5e4b1ce0"
+    for method in spec["device"]["discovery"]["methods"]:
+        ble = method["ble"]
+        assert "local_name" not in ble
+        assert "service_uuids" not in ble
+        assert ble["manufacturer_data"]["pattern"]
+
+    radion = bytes.fromhex("b300010000000034125445535453455249414c30303031")
+    assert not matches(spec, "MOBIUS", [service])
+    assert not matches(spec, "MOBIUS", [service], 0x0001, radion)
+    assert not matches(spec, "MOBIUS", [service], 0xFFFF, radion)
+    assert matches(spec, "MOBIUS", [service], 0x0202, radion)
+    assert matches(spec, "", [], 0x0202, radion)
+    # Another Rigado-module product: right company ID, unrelated payload.
+    assert not matches(spec, "", [], 0x0202)
+    assert not matches(spec, "", [], 0x0202, bytes.fromhex("0102030405"))
 
 
 def test_loy_advertisement_selects_only_loypro():
@@ -228,32 +277,33 @@ def test_ninebot_z_nus_observation_activates_no_incompatible_spec():
 
 
 def test_fixd_profiles_cannot_resolve_to_generic_obd_control_surface():
-    expected_profiles = {
-        "FIXD2",
-        "SETOSMART",
-        "VIECAR",
-        "VIECAR_V2",
-        "APPRAISAL_PRO",
-        "VIECAR_AUTHENTICATED",
-        "OLD_KICKSTARTER",
-    }
     note = (ROOT / "research-notes" / "fixd-obd-adapter.md").read_text(
         encoding="utf-8"
     )
     assert "IDENTIFICATION-ONLY RESEARCH" in note
-    for profile_id in expected_profiles:
-        assert profile_id in note
+    # Seven profiles under neutral labels: six BLE rows and the legacy one.
+    rows = re.findall(r"^\| ([A-G]) \| ([^|]+?) \| BLE FFF0/FFF1/FFF2 \|$", note, re.M)
+    assert [label for label, _ in rows] == list("ABCDEF")
+    assert {name for _, name in rows} == {"FIXD2", "FIXD", "Appraisal PRO", "Auto Assist"}
+    assert "Profile G" in note
+    # The app's internal profile constants (SCREAMING_SNAKE identifiers) are
+    # vendor-app internals and must not come back as backticked labels.
+    internal = [
+        token
+        for token in re.findall(r"`([^`]+)`", note)
+        if re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*", token)
+        and token not in {"OBDII"}
+    ]
+    assert internal == []
 
     # No executable spec may resolve a FIXD profile. Consequently none can
     # inherit generic ATI setup, ATZ/ATD reset, FFF2 commands or OBD requests.
-    for profile_id in expected_profiles:
-        surfaces = []
-        for stem, spec in specs().items():
-            details = spec.get("protocol_details") or {}
-            fixd = details.get("fixd_profiles") or {}
-            if profile_id in (fixd.get("profiles") or {}):
-                surfaces.append(stem)
-        assert surfaces == []
+    surfaces = [
+        stem
+        for stem, spec in specs().items()
+        if (spec.get("protocol_details") or {}).get("fixd_profiles")
+    ]
+    assert surfaces == []
 
     obd_path = ROOT / "device-specs" / "devices" / "obd2-bluetooth-adapter.yaml"
     assert "FIXD" not in obd_path.read_text(encoding="utf-8")

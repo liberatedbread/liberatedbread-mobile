@@ -1,4 +1,4 @@
-# QardioArm (A100) Blood Pressure Monitor
+# QardioArm (A100/A101) Blood Pressure Monitor
 
 > **Status**: Spec Available (unverified)
 > **Protocol**: BLE (standard Blood Pressure Service + one vendor command)
@@ -22,6 +22,11 @@ characteristic in the same service that takes a two-byte command to inflate or
 cancel. Two open-source clients, LibreArm (iOS) and its Android port, drive it
 daily with no cloud or account, and this spec is read from them.
 
+This page is scoped to **A100/A101**. [QardioArm 2/A200](qardio-arm-2.md) has
+separate status responses, application-login rules and concrete firmware
+evidence; none of those A200 findings is applied here. Start measurement is an
+advanced, attended command; cancellation remains non-advanced and accessible.
+
 !!! warning "Medical device"
     Starting a measurement inflates the cuff on whoever is wearing it; only do
     so for a consenting adult who is ready, and stay with them. Readings from a
@@ -33,8 +38,8 @@ daily with no cloud or account, and this spec is read from them.
 
 | Property | Value |
 |----------|-------|
-| Model Number | A100 (FDA 510(k) K140067); the manual also lists an A101 |
-| Radio | Bluetooth 4.0 LE; chipset not established (the vendor app bundles a Nordic DFU library) |
+| Model Number | A100 (FDA 510(k) K140067); the manual also lists an A101; A200 is out of scope |
+| Radio | Bluetooth 4.0 LE; chipset not established (shared app DFU libraries are not A100/A101 evidence) |
 | FCC ID | 2ABF2-888ARM (IC 11885A-888ARM00) |
 | Power | 4 × AAA alkaline; the manual excludes rechargeables |
 | Measurement range | 40–250 mmHg, 40–200 bpm, 1 mmHg / 1 bpm resolution; cuff 22–37 cm |
@@ -45,7 +50,7 @@ daily with no cloud or account, and this spec is read from them.
 |----------|-------|
 | Setup required | No — no account, no network, no cloud |
 | Method | `ble_direct`: unwrap, connect, bond, enable measurement updates, write start |
-| Advertised | Service `00001810-0000-1000-8000-00805f9b34fb`; name believed to begin `Qardio` |
+| Advertised | Original-family name `QardioARM` (manual variant `QardioArm`); generic `0x1810` alone is not accepted as model identity |
 | Passphrase protection | not_applicable |
 | Confidence | medium (two working open clients; not replayed here) |
 
@@ -143,13 +148,14 @@ walk from the standard library and holds the spec's worked examples to them.
 
 ### Firmware update
 
-The vendor Android app bundles a Nordic legacy DFU client, but nothing ties it
-to the cuff rather than the QardioBase scale or QardioCore patch the same app
-served, and neither open client finds a DFU service on the cuff. The spec
-declares a `firmware_update` feature at `verification: hypothesis` with no
-entry command, so a GATT explorer knows to leave
-`00001530-1212-efde-1523-785feabcd123` alone if it ever appears. No new image
-will ever ship.
+No A100/A101 firmware image or OTA path is established. The vendor app contains
+Nordic DFU library code shared with other products, but that library presence
+is not device evidence, so this spec no longer declares a hypothetical DFU
+feature. The November 2026 audit found a concrete Secure DFU ZIP only for
+**QardioArm 2/A200**, documented separately in the
+[A200 spec](qardio-arm-2.md#nordic-secure-dfu-package-facts-versus-device-policy).
+This scoped negative finding does not prove that A100/A101 has no update
+mechanism; its firmware support remains unknown.
 
 See `device-specs/devices/qardio-arm.yaml` for the full machine-readable spec.
 
@@ -163,3 +169,4 @@ See `device-specs/devices/qardio-arm.yaml` for the full machine-readable spec.
 - [Apple Support Community: Qardio servers down](https://discussions.apple.com/thread/256006237)
 - [Bluetooth SIG Blood Pressure Service 1.1.1](https://www.bluetooth.com/specifications/specs/blood-pressure-service-1-1-1/)
 - [FDA 510(k) K140067 — QardioArm A100](https://fda.innolitics.com/device/K140067)
+- [QardioArm 2/A200 protocol and firmware evidence](qardio-arm-2.md) (separate model; not evidence for this A100/A101 entry)

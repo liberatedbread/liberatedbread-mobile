@@ -1,0 +1,705 @@
+# eufy Robot Lawn Mower E15 / E15 Solo (T2880/T2880B) bounded Tuya 3.5 LAN
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Community-reported hardware semantics plus independent OFFLINE synthetic codec
+# checks. No mower, account, live LAN session, BLE radio or firmware was used by
+# this project. The synthetic key, device ID and address below are invented.
+
+device:
+  name: "eufy Robot Lawn Mower E15 / E15 Solo (Tuya 3.5 LAN)"
+  manufacturer: "eufy (Anker Innovations)"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      No E15 was contacted or driven from this document. Command and DP
+      semantics come from Thomvanoorschot/ha-eufy-e15 at commit
+      88585f35e7c623d807621a744eec1c38a6355c71, whose author reports hardware
+      testing. This project independently reproduced only the synthetic Tuya
+      3.5 dock frame, GCM tamper rejection and DP 107/108 parser fixtures in
+      protocol_details. That offline evidence is not live-hardware verification.
+  protocol: "wifi"
+  category: "robot"
+  type: "robot-lawn-mower"
+  transport: "tcp"
+  integration: "identify_only"
+  aliases:
+    - "eufy E15"
+    - "eufy E15 Solo"
+    - "T2880"
+    - "T2880B"
+  variants:
+    - model: "E15 / E15 Solo (T2880)"
+      notes: "Original E15 family only; no E18 or later-generation equivalence is claimed."
+    - model: "E15 / E15 Solo (T2880B)"
+      notes: "T2880B is included as an original-E15 product-code variant; no DP difference is asserted."
+  companion_apps:
+    - name: "Anker eufy"
+      package: "com.oceanwing.battery.cam"
+      role: "primary"
+      platform: "cross_platform"
+      url: "https://play.google.com/store/apps/details?id=com.oceanwing.battery.cam"
+      notes: "Vendor onboarding and account/key bootstrap. The legacy eufy Clean app is not a substitute."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Thomvanoorschot/ha-eufy-e15/tree/88585f35e7c623d807621a744eec1c38a6355c71"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/Thomvanoorschot/ha-eufy-e15"
+        title: "ha-eufy-e15 community local integration"
+        covers: "E15/T2880 DP registry, command semantics, persistent-session behavior and DP 107/108 decoding."
+      - url: "https://github.com/jasonacox/tinytuya"
+        title: "TinyTuya"
+        covers: "Generic Tuya 3.5 session negotiation, 0x6699 framing, AES-GCM and message payloads; not E15 identity or safety rules."
+    notes: >
+      The mower API is not published by eufy. Device-specific behavior is
+      community-reported; generic Tuya framing is independently implemented in
+      the open ecosystem. No vendor application artifact or shared application
+      credential is included here.
+  safety_advisory:
+    severity: "danger"
+    summary: "A remotely started or redirected mower has moving blades and can injure people, pets and property."
+    detail: >
+      Keep the lawn clear of people, pets and obstacles and keep the mower under
+      direct observation with immediate access to its physical STOP control for
+      start, resume and dock. Dock ends the task and drives home; it is not a
+      stop-in-place or emergency-stop command. Pause is an ordinary safety
+      control only while the derived state is mowing. A socket write is never
+      proof of movement or stopping. This experimental, unaffiliated protocol
+      description does not replace the official E15 guide or the mower's own
+      safety mechanisms.
+    acknowledge_required: true
+    advisory_url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000024835/en_US/000024835.pdf"
+  notes: >
+    SCOPE: original E15 and E15 Solo, product codes T2880 and T2880B only.
+    E18/T2801 and E15 Gen 2/Pro T280L are excluded until independent evidence
+    establishes DP equivalence. Manual host, device ID and 16-character local
+    key are required. There is no model-specific discovery matcher: never
+    auto-select an arbitrary Tuya device, a device with DP 8, or another mower
+    for this spec.
+
+    Consumer integration is identify_only because a dedicated Tuya 3.5 session,
+    strict DP parser and mower-safety handler is not shipped. There are no
+    generic entities or generic commands. A future handler starts observe-only;
+    the owner must explicitly enable control. Start, resume and dock are
+    advanced, attended operations; pause remains an ordinary control only while
+    mowing. Every actuation requires subsequent DP confirmation and no blind
+    replay is permitted. DP 3 is not dock and no established LAN stop-in-place
+    command exists.
+
+    Maps and map editing, cloud-only work parameters, GPS/anti-theft, OTA,
+    boundary-wire/RTK protocols, runtime GATT control and BLE/offline
+    provisioning are outside this entry. Optional writes for volume (26),
+    height (110), smart no-go (132) and sparse lawn (141) are deferred for a
+    separate safety review; their current values are read-only here.
+  identification:
+    default_port: 6668
+    notes: >
+      TCP 6668 and Tuya 3.5 identify a platform, not an E15. No E15-specific
+      product key, OUI or unique discovery matcher was established. Select the
+      exact model manually and key the stored unit by its manually supplied
+      device ID. Do not use the presence of battery DP 8 as identity proof.
+  discovery:
+    none: >
+      No automatic E15 discovery is declared. The owner supplies the mower's
+      host, device ID and local key after exact model selection. Generic Tuya
+      UDP beacons and TCP 6668 do not distinguish this mower from other Tuya
+      products and must not route a device here automatically.
+    identity:
+      stable_keys: ["device_id"]
+      display: "host"
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Initial onboarding needs the official app, an account and vendor/Tuya
+      cloud services. The official E15/E15 Solo/E18 guide confirms 2.4 GHz
+      app onboarding; this project did not replay it. No offline third-party
+      activation flow is established. Runtime LAN works without the cloud only
+      after the device ID and local key have been acquired.
+    methods:
+      - type: "cloud_account"
+        name: "Vendor onboarding, external key bootstrap, then observe-only LAN"
+        role: "primary"
+        verified: false
+        description: >
+          Complete the official app flow, use the externally linked community
+          bootstrap helper once to obtain owner-specific credentials, then
+          enter them manually into a dedicated local handler. The helper makes
+          eufy/Tuya cloud calls and contains shared application credentials;
+          none of those constants is transcribed into this spec.
+        cloud:
+          provider: "Anker eufy and Tuya"
+          local_alternative: "No offline provisioning route is established; already-keyed LAN operation is the local-only phase."
+        steps:
+          - action: "Install the official Anker eufy app, create or open the owner account, enable the router's 2.4 GHz band, then add the E15 as a lawn mower and follow the in-app setup."
+            actor: "user"
+            expect: "The exact T2880/T2880B mower is bound to the owner account and joins Wi-Fi; no third-party BLE or AP protocol is implied."
+          - action: "Use the externally linked get-local-key.sh bootstrap helper to retrieve this mower's device ID and 16-character local key, and store both in a secret store."
+            actor: "user"
+            expect: "Owner-specific credentials are available without recording an account token, shared app credential or real key in this spec."
+          - action: "Reserve the mower's address at the router and manually select E15/E15 Solo T2880/T2880B; supply its host, device ID and local key to the dedicated client."
+            actor: "user"
+            expect: "The client is configured for one identified mower, not a network-wide Tuya scan."
+          - action: "Open one persistent session in observe-only mode, request DP 107/108 and retain unknown activity until valid pushed reports arrive."
+            actor: "client"
+            expect: "No control write is enabled by default; a separate owner opt-in and every command's safety gates are still required."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        The official guide describes clearing user data. Re-pairing afterwards
+        requires fresh cloud-backed key retrieval because the local key changes;
+        already stored LAN credentials cannot be assumed to survive.
+      description: >
+        Use the vendor-app factory-reset route rather than an inferred LAN or
+        button sequence. Reset is not a mowing control, a discovery probe or a
+        way to stop the mower. The official guide also illustrates physical
+        Wi-Fi/factory resets, but their button icons are not transcribed here.
+      procedures:
+        - name: "Factory reset from the official app"
+          verified: false
+          basis: "Official eufy Auto Robot Lawn Mower E15/E15 Solo/E18 User Guide, section 3.1; not performed by this project."
+          power_state: "on"
+          steps:
+            - action: "In the mower's official-app settings, open Advanced Settings and choose the factory-reset action."
+              actor: "user"
+              expect: "User data is cleared and the mower must be onboarded again; obtain the replacement local key after re-pairing."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        The official guide documents Wi-Fi reconfiguration separately from full
+        factory reset, but this spec does not implement BLE/AP provisioning.
+        Follow the vendor flow for a network change and update the manually
+        supplied host if the address changes. Actual re-pairing rotates the
+        local key and requires fresh cloud-backed retrieval. Loss of the cloud
+        prevents new onboarding/key recovery, not already-keyed LAN operation.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi credentials"
+        - "Per-pairing device identity and local key"
+      issued_to_client:
+        - "Manually supplied device ID and 16-character local key"
+      notes: >
+        The Wi-Fi provisioning protection is not established. The local key is
+        password-equivalent: do not log it or commit it. The external bootstrap
+        helper's shared application credentials are deliberately not copied.
+        Re-pairing requires a new key; already-keyed LAN sessions need no cloud.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      length: 16
+      notes: >
+        The per-device local key is the application-layer credential and AES
+        root key, not a Bluetooth PIN. It is obtained from the owner's cloud
+        bootstrap and manually supplied; no real value appears here.
+    exclusivity:
+      single_connection: true
+      recovery: >
+        Stop every other local integration or watcher for this mower and close
+        any vendor local connection before retrying. Keep exactly one
+        persistent client session; do not open a second connection for writes.
+    unpair:
+      supported: false
+      requires_factory_reset: true
+      notes: >
+        There is no per-client key revocation. Re-pairing replaces the local
+        key, so all local clients need the newly retrieved value.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        An already-onboarded mower needs no hardware action for an ordinary
+        keyed LAN connection. Vendor onboarding after reset is covered by setup.
+    notes: >
+      Authorization is possession of the per-pairing local key. Cloud loss does
+      not stop an existing keyed LAN client, but it does prevent a new unit from
+      being onboarded or a replaced key from being recovered.
+
+protocol_details:
+  consumer_limitations:
+    integration: "identify_only"
+    generic_commands: false
+    generic_entities: false
+    generic_tcp_json_permitted: false
+    observe_only_default: true
+    required_handler:
+      name: "eufy_e15_tuya35_lan"
+      exact_models: ["T2880", "T2880B"]
+      manual_credentials: ["host", "device_id", "local_key"]
+      capabilities:
+        - "Tuya 3.5 session negotiation and 0x6699 AES-128-GCM framing"
+        - "One persistent session with serialized writes and command-8 push handling"
+        - "Strict DP 107/108 Base64/varint parsing and ambiguity-preserving activity derivation"
+        - "Observe-only default, DP 118/activity guards and attended advanced-control UX"
+        - "Post-write DP confirmation, stale state on reconnect and zero blind actuation retries"
+      forbidden_shortcuts:
+        - "Generic TCP-JSON without Tuya 3.5 encryption/session handling"
+        - "Generic one-tap entities for start, resume or dock"
+        - "DP 3 as dock or any invented stop-in-place write"
+        - "Autodiscovery based only on Tuya, port 6668 or DP 8"
+    reason: >
+      The schema has no lawn-mower entity platform, and generic TCP-JSON cannot
+      provide the encrypted session, raw-DP parsers or physical-safety gates.
+      promote integration only with the dedicated handler above.
+
+  tuya35_lan:
+    verification: "reported"
+    connection:
+      protocol_version: "3.5"
+      transport: "tcp"
+      port: 6668
+      host: "Manually supplied IPv4/IPv6 address or hostname; no arbitrary Tuya autodiscovery"
+      device_id: "Manually supplied stable per-pairing identifier"
+      local_key:
+        length_characters: 16
+        encoding: "Latin-1 bytes, exactly 16; reject a value that does not encode to exactly 16 bytes"
+        storage: "Secret store, never logs or protocol examples"
+      single_persistent_session: true
+    session_negotiation:
+      verification: "reported"
+      required_before_status: true
+      source: "TinyTuya 1.20.0 generic Tuya 3.5 transport used by the retained E15 integration"
+      commands:
+        client_start: {decimal: 3, hex: "0x03", payload: "Fresh 16-byte client nonce, without the 3.5 plaintext header"}
+        device_response: {decimal: 4, hex: "0x04", payload: "16-byte device nonce followed by 32-byte HMAC-SHA256"}
+        client_finish: {decimal: 5, hex: "0x05", payload: "32-byte HMAC-SHA256, without the 3.5 plaintext header"}
+      steps:
+        - "Generate a fresh cryptographically random 16-byte client nonce for every connection and encrypt command 3 with the supplied local key."
+        - "Require command 4 and at least 48 decrypted bytes: device nonce bytes 0..15, then HMAC-SHA256(supplied local key, client nonce) bytes 16..47. Reject a wrong command, short payload or HMAC mismatch."
+        - "Send command 5 containing HMAC-SHA256(supplied local key, device nonce)."
+        - "Compute xor = client_nonce XOR device_nonce bytewise. Encrypt xor with AES-128-GCM under the supplied local key, IV client_nonce[0:12], no AAD and no padding. The 16-byte ciphertext is the session key; discard the 16-byte tag and transmitted IV for key derivation."
+        - "Use that session key for subsequent 0x6699 data frames. Generate a fresh random 16-byte client nonce and renegotiate on every reconnect; never reuse a session key across connections."
+      vector_boundary: >
+        The deterministic dock vector below uses the supplied 16-byte key
+        directly so it independently checks the envelope, not negotiation.
+        It does not prove a live negotiated session or mower acceptance.
+    framing:
+      byte_order: "big-endian for every integer"
+      header:
+        - {offset: 0, length: 4, name: "prefix", type: "uint32", required_value: "0x00006699"}
+        - {offset: 4, length: 2, name: "unknown", type: "uint16", required_value: 0}
+        - {offset: 6, length: 4, name: "sequence", type: "uint32"}
+        - {offset: 10, length: 4, name: "command", type: "uint32"}
+        - {offset: 14, length: 4, name: "length", type: "uint32"}
+      length_rule: >
+        length = total_frame_bytes - 22 = 12-byte IV + optional return-code
+        bytes + plaintext ciphertext + 16-byte GCM tag. Total frame bytes =
+        18-byte header + length + 4-byte suffix. The four suffix bytes are not
+        included in length.
+      iv: {offset: 18, length: 12, requirement: "Fresh cryptographically random and unique per key/message for writers; fixed only in the synthetic vector"}
+      ciphertext_and_tag: "Ciphertext follows the IV. The final 16 bytes before the suffix are the GCM tag; no CBC/ECB padding is added."
+      aad: "Header bytes 4 through 17 inclusive (zero-based offsets): unknown, sequence, command and length, exactly 14 bytes. Exclude the four prefix bytes."
+      cipher: "AES-128-GCM under the current session key, with a 16-byte authentication tag"
+      suffix: {offset: "final 4 bytes", required_hex: "00 00 99 66"}
+      return_code: "A received frame may carry a four-byte big-endian return code at the start of the decrypted payload before any 3.5/JSON header; handle it before JSON parsing rather than treating it as JSON."
+      validation:
+        - "Require the exact prefix, zero unknown field, coherent declared length and exact suffix before decrypting."
+        - "Require a 12-byte IV and at least a 16-byte tag; reject truncation."
+        - "Authenticate with AAD header bytes 4..17 and reject any ciphertext, tag or AAD modification. Never parse unauthenticated plaintext."
+        - "Do not substitute 0x55AA/0xAA55 CRC/HMAC framing, AES-ECB or decimal/hex command 0x13 for CONTROL_NEW 0x0D."
+    plaintext:
+      control_version_header:
+        ascii_prefix: "3.5"
+        zero_bytes: 12
+        length: 15
+        hex: "332e35000000000000000000000000"
+        applies_to: "CONTROL_NEW (decimal 13); not heartbeat, DP_QUERY_NEW or UPDATEDPS"
+      control_json:
+        encoding: "UTF-8 without spaces"
+        template: '{"protocol":5,"t":<unix_seconds_integer>,"data":{"dps":<dp_map>}}'
+        notes: "protocol is the numeric JSON value 5, not the string '3.5'; t is a JSON integer. DP IDs are decimal strings."
+      no_version_header_commands:
+        - {name: "HEART_BEAT", decimal: 9, payload_template: '{"gwId":<device_id>,"devId":<device_id>}'}
+        - {name: "DP_QUERY_NEW", decimal: 16, payload: "{}"}
+        - {name: "UPDATEDPS", decimal: 18, payload: '{"dpId":[107,108]}'}
+      reports: "Command 8 pushed reports and status replies carry DP maps keyed by decimal strings. Do not require pushed DP 107/108 in a status reply."
+    message_ids:
+      control: {name: "CONTROL_NEW", decimal: 13, hex: "0x0D", direction: "client to device"}
+      status_push: {name: "STATUS", decimal: 8, hex: "0x08", direction: "device to client, unsolicited DP reports"}
+      heartbeat: {name: "HEART_BEAT", decimal: 9, hex: "0x09"}
+      status_query: {name: "DP_QUERY_NEW", decimal: 16, hex: "0x10"}
+      updatedps: {name: "UPDATEDPS", decimal: 18, hex: "0x12", requested_dps: [107, 108]}
+      sequence_note: "Increment the outbound sequence per frame. Do not treat a same-sequence reply as actuation confirmation; v3.5 devices can use a separate global sequence."
+    session_policy:
+      persistent_sessions: 1
+      heartbeat_interval_seconds: 10
+      status_interval_seconds: 60
+      after_connect:
+        - "Complete negotiation and issue an initial status query."
+        - "Send UPDATEDPS for DP 107 and DP 108 so pushed-only state can become known without waiting for a change."
+        - "Receive and merge command-8 pushed reports continuously."
+      write_queue:
+        serialized_on_session_thread: true
+        parallel_connections_for_writes: false
+        fail_pending_on_disconnect: true
+        replay_after_reconnect: false
+      reconnect:
+        strategy: "exponential backoff"
+        initial_seconds: 5
+        maximum_seconds: 300
+        factor: 2
+        reset_after_stable_seconds: 300
+        stale_after_seconds: 90
+        state_rule: "Mark cached activity and DPs stale/unavailable after a lost connection; never turn silence into idle, docked or a successful write. Reconnect and obtain fresh DP reports before enabling control."
+      actuation_retries: 0
+    synthetic_dock_vector:
+      provenance: "Invented offline fixture; no real key, device ID, host, account or capture"
+      local_key_ascii: "0123456789abcdef"
+      device_id: "offline-fixture"
+      host: "192.0.2.1"
+      sequence: 42
+      command_decimal: 13
+      timestamp: 1700000000
+      iv_ascii: "0123456789ab"
+      dps: {"1": false}
+      plaintext_json: '{"protocol":5,"t":1700000000,"data":{"dps":{"1":false}}}'
+      plaintext_hex: "332e350000000000000000000000007b2270726f746f636f6c223a352c2274223a313730303030303030302c2264617461223a7b22647073223a7b2231223a66616c73657d7d7d"
+      tuya35_dock_expected_hex: "0000669900000000002a0000000d00000063303132333435363738396162516c38fb2e602d89030377e484daa388b4f804071ed4266c08bd4b455bb0afacc1c89937b3bcb9e8301af88cf315f5fd4d93d41b2fbd04b041d2cd2a5e368df35b9d92a77454fb7d81d9791cd742169df677721398998c00009966"
+      expected:
+        sequence: 42
+        command: 13
+        protocol: 5
+        dps: {"1": false}
+      independent_decryption: "AES-128-GCM decrypt IV frame[18:30], ciphertext+tag frame[30:-4], AAD frame[4:18], then require the 15-byte 3.5 header and exact JSON."
+      tamper_rejection: "XOR one bit at frame offset 35 (ciphertext) and require AES-GCM authentication failure."
+
+  data_points:
+    verification: "reported"
+    envelope: "DPS object keys are decimal DP IDs encoded as JSON strings. Preserve unknown DPs and unknown enum integers rather than guessing."
+    access_legend:
+      ro: "Observe-only in this bounded spec, even if the vendor schema permits a write"
+      bounded_control: "Writable only through the named dedicated command and all its guards"
+      pushed_only: "Observed only in pushed reports in the retained integration; absence from status is not a value"
+    table:
+      - {dp: 1, code: "switch_go", type: "boolean", access: "bounded_control", commands: ["start", "dock"], notes: "true starts a task; false ends it and drives home. Never a generic on/off entity."}
+      - {dp: 2, code: "pause", type: "boolean", access: "bounded_control", commands: ["pause", "resume"], notes: "true pauses only while mowing; false resumes and is also used for a start request while paused."}
+      - {dp: 8, code: "battery", type: "integer", access: "ro", unit: "%", min: 0, max: 100}
+      - {dp: 26, code: "volume", type: "integer", access: "ro", unit: "%", min: 0, max: 100, notes: "Optional write deferred."}
+      - {dp: 47, code: "child_lock", type: "boolean", access: "ro"}
+      - {dp: 101, code: "rain_auto_return", type: "boolean", access: "ro"}
+      - {dp: 107, code: "robot_status", type: "base64_varint_message", access: "pushed_only", format: "DP107 below"}
+      - {dp: 108, code: "battery_status", type: "base64_varint_message", access: "pushed_only", format: "DP108 below"}
+      - {dp: 109, code: "signal", type: "integer", access: "ro", unit: "%", min: 0, max: 100}
+      - {dp: 110, code: "mow_height", type: "integer", access: "ro", unit: "mm", min: 25, max: 75, step: 5, notes: "Optional write deferred."}
+      - {dp: 118, code: "save_map_process", type: "integer", access: "ro", unit: "%", min: 0, max: 100, guard: "Refuse start/resume/dock whenever 0 < value < 100", notes: "Map-save progress, never mowing progress."}
+      - {dp: 125, code: "base_station_used", type: "integer", access: "ro", unit: "min", min: 0}
+      - {dp: 126, code: "blade_used", type: "integer", access: "ro", unit: "min", min: 0}
+      - {dp: 132, code: "smart_forbid_zone", type: "boolean", access: "ro", notes: "Optional write deferred."}
+      - {dp: 134, code: "net_media_type", type: "string_enum", access: "ro", values: ["None", "Wifi", "Cellular"], notes: "Preserve case and any unrecognized string; no numeric mapping is established."}
+      - {dp: 141, code: "sparse_lawn", type: "boolean", access: "ro", notes: "Optional write deferred."}
+    forbidden:
+      - {dp: 3, code: "switch_charge", reason: "Reported accepted but ignored by the E15; never substitute it for dock."}
+      - {operation: "stop_in_place", reason: "No established LAN command exists. Dock is not stop-in-place; use the physical STOP control for immediate safety."}
+
+  raw_dp_parser:
+    verification: "reported"
+    base64:
+      alphabet: "RFC 4648 standard Base64 with required padding"
+      strict: true
+      rules:
+        - "Require a string and decode with strict alphabet/padding validation; reject whitespace, URL-safe substitutions, non-Base64 bytes and truncated padding."
+        - "Do not silently repair malformed input or coerce a bytes/list/number value to text."
+    varint_message:
+      description: "A protobuf-like sequence of key/value fields. Every key and value is an unsigned varint; only wire type 0 is accepted."
+      key_rule: "key = (field_number << 3) | wire_type. Require field_number 1..536870911 and wire_type 0."
+      repeated_fields: "Reject every repeated field number, including unknown fields; do not keep the first or last silently."
+      varint_bounds:
+        max_bytes: 10
+        value_max: 18446744073709551615
+        overflow_rule: "Reject an unterminated varint, an eleventh byte, or a tenth byte greater than 0x01. A continuation bit on the tenth byte is always invalid."
+      default_rule: "Exactly empty bytes or the single byte 00 decode as no fields and therefore numeric zero defaults. Any other field-zero key is malformed."
+      malformed_rejections:
+        - "Invalid strict Base64"
+        - "Truncated or uint64-overflowing varints"
+        - "Field number zero outside the single-00 default exception"
+        - "Any non-varint wire type (1 through 7)"
+        - "Repeated fields"
+        - "DP 108 charger contact other than 0 or 1"
+      unknown_fields: "Allow a well-formed nonrepeated unknown varint field, preserve its raw number/value and derive nothing from it."
+    dp107:
+      fields:
+        - {field: 1, name: "mission", type: "uint64", default: 0, enum: "missions"}
+        - {field: 2, name: "phase", type: "uint64", default: 0, enum: "phases"}
+        - {field: 3, name: "state", type: "uint64", default: 0, enum: "states"}
+        - {field: 4, name: "power_mode", type: "uint64", default: 0, enum: "Preserve raw; no mapping established"}
+        - {field: 5, name: "error", type: "zero_false_nonzero_true", default: 0}
+        - {field: 6, name: "saving_data", type: "zero_false_nonzero_true", default: 0}
+      missions:
+        mowing_values: [2, 4, 5, 7, 8, 9, 10, 16, 17, 18, 22]
+        values:
+          0: "none"
+          1: "recharge"
+          2: "whole_lawn"
+          3: "mapping"
+          4: "mapping_while_mowing"
+          5: "temporary"
+          7: "remote_control"
+          8: "scheduled_whole_lawn"
+          9: "scheduled_mapping"
+          10: "zone"
+          16: "scheduled_zone"
+          17: "box"
+          18: "edge"
+          22: "scheduled_edge"
+        unknown: "other (preserve the raw integer and do not infer a new mowing mission)"
+      phases:
+        values:
+          0: "none"
+          1: "relocating"
+          3: "leaving_station"
+          5: "saving_map"
+          6: "setting_blade_height"
+          9: "defogging"
+        unknown: "other (preserve the raw integer)"
+      states:
+        values:
+          0: "idle"
+          1: "running"
+          2: "paused"
+          3: "aborted"
+          4: "complete"
+        unknown: "other (preserve the raw integer)"
+    dp108:
+      fields:
+        - {field: 1, name: "charge_state", type: "uint64", default: 0, enum: "Preserve raw; numeric charge-state mapping is not established"}
+        - {field: 2, name: "charger_connected", type: "uint64", default: 0, allowed: [0, 1], mapping: {0: false, 1: true}}
+    activity_derivation:
+      pushed_only: true
+      absence_rule: "DP 107/108 absent from a status reply causes no state transition and never means idle or docked. Only a valid pushed DP 107 default (empty or 00) is an explicit empty mission, not an absent mission."
+      explicit_default_rule: "Carry explicit_default=true from raw DP 107 decoding only when the bytes are empty or exactly 00. Never infer this marker from decoded mission=0: GAE= (state only) and CAA= (explicit mission zero) remain unknown away from the charger, not idle."
+      charger_invalidation_rule: "On every valid DP 107 report whose mission is a mowing value or recharge (1), set charger_connected=false before deriving activity. A stale earlier DP 108 contact must not make a departing mower docked; require a subsequent DP 108 contact report before docking."
+      malformed_rule: "Reject the malformed report, retain the last valid activity, charger contact and idle-settle timer; never replace good state with a parser default."
+      unknown_rule: "When a rule yields unknown, retain the previous activity for display with an ambiguity marker; do not invent idle. Clear it to stale after the reconnect policy expires."
+      ordered_rules:
+        - {when: "DP 107 error is nonzero", result: "error"}
+        - {when: "mission is a mowing value and state is paused (2)", result: "paused"}
+        - {when: "mission is a mowing value and state is idle (0) or running (1)", result: "mowing"}
+        - {when: "mission is a mowing value and state is aborted (3) or complete (4)", result: "docked if charger_connected is true, otherwise unknown"}
+        - {when: "mission is recharge (1) and state is not paused (2)", result: "docked if charger_connected is true, otherwise returning"}
+        - {when: "mission is none (0) and phase is saving_map (5) or saving_data is nonzero, and charger_connected is not true", result: "unknown; map save does not establish location or stopping"}
+        - {when: "mission is none (0) without the map-save condition", result: "docked if charger_connected is true; idle only when explicit_default=true and charger_connected is false; a non-default zero-mission payload with no contact is unknown"}
+        - {when: "mission is absent or unknown", result: "docked if charger_connected is true, otherwise unknown; absence never implies idle"}
+      idle_settle:
+        seconds: 15
+        applies_to_previous_activities: ["mowing", "paused"]
+        start_rule: "When the derived candidate is idle and the current activity is mowing or paused, retain the current activity and start one 15-second timer instead of publishing idle."
+        repeated_candidate_rule: "Repeated idle candidates do not reset or extend the original deadline."
+        cancellation_rule: "A subsequent non-idle derived result cancels the timer and applies that result immediately. In particular, recharge cancels pending idle and publishes returning."
+        unknown_during_wait_rule: "An ambiguous result retains the previous mowing/paused display and leaves the deadline intact; it never starts a second timer or publishes idle early."
+        expiry_recheck_rule: "At the deadline, recompute from the latest valid mission and charger contact. Publish idle only if the candidate is still idle; otherwise cancel without publishing idle. This recheck is mandatory, not a blind timer callback."
+        explicit_default_required: true
+        regression_sequence:
+          initial: {dp: 108, base64: "CAIQAQ==", expected_activity: "docked", charger_connected: true}
+          steps:
+            - {dp: 107, base64: "CAIYAQ==", expected_activity: "mowing", charger_connected: false}
+            - {dp: 107, base64: "EAUYAQ==", expected_activity: "mowing"}
+            - {dp: 107, base64: "MAE=", expected_activity: "mowing"}
+            - {dp: 107, base64: "AA==", expected_activity: "mowing", idle_pending: true}
+            - {dp: 107, base64: "CAE=", expected_activity: "returning", idle_pending: false, charger_connected: false}
+            - {dp: 107, base64: "CAEQARgB", expected_activity: "returning"}
+            - {dp: 108, base64: "EAEYAQ==", expected_activity: "docked", charger_connected: true}
+            - {dp: 108, base64: "CAEQARgB", expected_activity: "docked"}
+            - {dp: 107, base64: "EAUYAQ==", expected_activity: "docked"}
+            - {dp: 107, base64: "MAE=", expected_activity: "docked"}
+            - {dp: 107, base64: "AA==", expected_activity: "docked"}
+          forbidden_transient_activity: "idle"
+    synthetic_vectors:
+      - {dp: 107, base64: "CAIYAQ==", decoded_hex: "08021801", expected: {mission: "whole_lawn", state: "running", activity: "mowing"}}
+      - {dp: 108, base64: "CAIQAQ==", decoded_hex: "08021001", expected: {charge_state: 2, charger_connected: true}}
+      - {dp: 107, base64: "EAUYAQ==", decoded_hex: "10051801", expected: {mission: "none", phase: "saving_map", activity_away_from_charger: "unknown"}}
+    non_default_idle_vectors:
+      - {dp: 107, base64: "GAE=", decoded_hex: "1801", expected: {mission: 0, state: 1, explicit_default: false, activity_away_from_charger: "unknown"}}
+      - {dp: 107, base64: "CAA=", decoded_hex: "0800", expected: {mission: 0, state: 0, explicit_default: false, activity_away_from_charger: "unknown"}}
+    malformed_vectors:
+      - {name: "invalid_base64", input: "not base64!", reject: true}
+      - {name: "truncated_varint", decoded_hex: "08", reject: true}
+      - {name: "non_varint_wire_type", decoded_hex: "0a0100", reject: true}
+      - {name: "repeated_field", decoded_hex: "08010802", reject: true}
+      - {name: "varint_over_ten_bytes", decoded_hex: "08ffffffffffffffffffff01", reject: true}
+      - {name: "uint64_overflow", decoded_hex: "08ffffffffffffffffff02", reject: true}
+      - {name: "field_zero_not_default", decoded_hex: "0000", reject: true}
+      - {name: "invalid_charger_contact", dp: 108, decoded_hex: "1002", reject: true}
+
+  control_surface:
+    verification: "reported"
+    default_mode: "observe_only"
+    owner_opt_in_required: true
+    generic_entities: false
+    generic_one_tap_controls: false
+    common_requirements:
+      control_enabled_by_owner: true
+      fresh_connected_session: true
+      state_not_stale: true
+      serialized_write_on_existing_session: true
+      subsequent_dp_confirmation_required: true
+      socket_write_is_actuation_proof: false
+      automatic_actuation_retries: 0
+      on_disconnect_or_uncertain_result: "Fail the pending operation, mark state stale/unknown and require fresh DP reports plus a new attended owner decision; never replay automatically."
+    dp118_guard:
+      applies_to: ["start", "resume", "dock"]
+      rule: "Refuse when 0 < DP 118 < 100. DP 118 is map-save progress, not mowing progress."
+    commands:
+      start:
+        dp_write: {"1": true}
+        advanced: true
+        advanced_reason: "Starts blade and drive actuation; requires owner confirmation, a clear lawn, direct observation and immediate physical STOP access."
+        attended: true
+        required_activity: "Known non-paused state eligible to start; unknown/stale state is refused"
+        paused_start_selection: "If derived activity is paused, do not send this command; select resume with DP 2=false instead."
+        guards: ["owner_control_opt_in", "not_map_saving", "not_paused", "fresh_state", "clear_lawn", "direct_observation", "physical_stop_access"]
+        confirmation: {source: "subsequent valid pushed DP report", require: "DP 107 establishes mowing; a sent frame or DP 1 echo alone is insufficient"}
+      pause:
+        dp_write: {"2": true}
+        advanced: false
+        attended: false
+        ordinary_safety_control: true
+        required_activity: "mowing"
+        guards: ["owner_control_opt_in", "fresh_state", "activity_is_mowing"]
+        confirmation: {source: "subsequent valid pushed DP report", require: "DP 107 establishes paused; refusal whenever activity is not mowing"}
+      resume:
+        dp_write: {"2": false}
+        advanced: true
+        advanced_reason: "Resumes blade and drive actuation; requires owner confirmation, a clear lawn, direct observation and immediate physical STOP access."
+        attended: true
+        required_activity: "paused"
+        guards: ["owner_control_opt_in", "not_map_saving", "activity_is_paused", "fresh_state", "clear_lawn", "direct_observation", "physical_stop_access"]
+        confirmation: {source: "subsequent valid pushed DP report", require: "DP 107 establishes mowing; also selected by a start request while paused"}
+      dock:
+        dp_write: {"1": false}
+        advanced: true
+        advanced_reason: "Ends the current task and drives the mower home; movement and map saving make this attended-only, never a stop-in-place substitute."
+        attended: true
+        required_activity: "Known state eligible to end the task; unknown/stale state is refused"
+        guards: ["owner_control_opt_in", "not_map_saving", "fresh_state", "clear_lawn", "direct_observation", "physical_stop_access"]
+        confirmation: {source: "subsequent valid pushed DP report", require: "DP 107 recharge/returning followed by DP 108 charger contact establishes progress/arrival; socket success alone confirms nothing"}
+        not_stop_in_place: true
+    optional_writes_deferred:
+      - {dp: 26, reason: "Volume write needs separate safety review"}
+      - {dp: 110, reason: "Height write needs separate range/safety review"}
+      - {dp: 132, reason: "Smart no-go behavior needs separate review"}
+      - {dp: 141, reason: "Sparse-lawn behavior needs separate review"}
+
+cloud:
+  required: false
+  vendor_service: "Anker eufy and Tuya clouds"
+  status: "alive"
+  failure_mode: >
+    Already-keyed Tuya 3.5 LAN monitoring and bounded control continue without
+    cloud contact. Cloud loss prevents new vendor onboarding and fresh local-key
+    retrieval after re-pairing; maps, cloud-only work parameters, anti-theft and
+    OTA are not rescued by this LAN spec.
+  notes: >
+    The only cloud-dependent phase in this entry is initial onboarding/key
+    bootstrap and any later re-pairing. No runtime cloud endpoint is used or
+    required for an already-keyed manual LAN session.
+
+local_access:
+  status: "native"
+  summary: "Manual, owner-keyed Tuya 3.5 LAN on TCP 6668. identify_only until the dedicated transport/parser/safety handler exists."
+  covers:
+    - "One persistent encrypted session with heartbeat, status, UPDATEDPS and command-8 reports"
+    - "Observe-only DP registry and strict DP 107/108 parsing with explicit unknown/stale states"
+    - "Documentary bounded start, pause, resume and dock with attended gates and DP confirmation"
+  not_covered:
+    - "E18/T2801, E15 Gen 2/Pro T280L or arbitrary Tuya autodiscovery"
+    - "Maps/map editing, cloud-only work parameters, GPS/anti-theft, OTA and boundary-wire/RTK protocols"
+    - "BLE/offline provisioning, runtime GATT control or a LAN stop-in-place command"
+    - "Optional DP 26/110/132/141 writes and generic entity bindings"
+
+helpful_urls:
+  - title: "Official eufy E15/E15 Solo/E18 user guide (T2880/T2801, PDF)"
+    url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000024835/en_US/000024835.pdf"
+    kind: "manual"
+    description: >
+      Official 34-page guide covering E15/E15 Solo (T2880): safety and physical
+      STOP, 2.4 GHz app onboarding and the app factory-reset route. E18 material
+      in the same PDF is not evidence for this spec's protocol scope.
+  - title: "Official E15/E18 app-control support article"
+    url: "https://service.eufy.com/article-description/eufy-E15-E18-Lawn-Mower-How-to-Control-Your-Device-via-the-eufy-App"
+    kind: "vendor_support"
+    description: "Vendor support page linking the E15/E15 Solo T2880 guide and the unified Anker eufy app."
+  - title: "Thomvanoorschot/ha-eufy-e15"
+    url: "https://github.com/Thomvanoorschot/ha-eufy-e15"
+    kind: "implementation"
+    description: "Community E15/T2880 local integration: hardware-reported commands, session behavior and strict DP decoders; not this project's hardware test."
+  - title: "External owner-credential bootstrap helper (get-local-key.sh)"
+    url: "https://github.com/Thomvanoorschot/ha-eufy-e15/blob/88585f35e7c623d807621a744eec1c38a6355c71/tools/get-local-key.sh"
+    kind: "implementation"
+    description: >
+      External one-time eufy/Tuya cloud bootstrap for device ID/local key.
+      Review before use with the owner's account. Shared app credentials stay
+      external and are not transcribed into this spec.
+  - title: "TinyTuya generic Tuya LAN implementation"
+    url: "https://github.com/jasonacox/tinytuya"
+    kind: "implementation"
+    description: "Generic Tuya 3.5 negotiation, 0x6699 AES-GCM framing and message payload reference; not an E15 identity/safety reference."
+  - title: "Official eufy E15/E18 product page"
+    url: "https://www.eufy.com/robot-lawn-mower-e-series"
+    kind: "vendor_support"
+    description: "Vendor product architecture: vision navigation without boundary wire or RTK; no LAN protocol documentation."
+
+evidence:
+  offline_verification: >
+    The dock vector exactly matches the retained protocol-verification.log
+    tuya35_dock_expected_hex. scripts/test_eufy_mower_e15_spec.py independently
+    rebuilds it from struct/json/AESGCM, decrypts it, rejects a one-bit
+    ciphertext change, and checks DP 107 CAIYAQ==, DP 108 CAIQAQ==, DP 107
+    EAUYAQ== plus malformed Base64/varint/wire/repeat/range cases. Stateful
+    reductions prove 15-second idle settling/cancellation, stale-contact
+    invalidation, the retained AA==-then-recharge sequence without transient
+    idle, non-default GAE=/CAA= ambiguity, and paused-start DP 2 routing inside
+    the write guard. No TinyTuya or repository client code is imported by that test.
+  hardware_boundary: >
+    The community integration reports hardware-tested E15/T2880 command
+    semantics. This project did not contact a mower, open a live LAN session,
+    run onboarding, retrieve a real local key or actuate any motor. Every
+    device-specific DP and command therefore remains verification: reported,
+    and device.testing stays untested.
+  documentation_review: >
+    The official support page links the 34-page E15/E15 Solo/E18 guide. The PDF
+    was retrieved successfully and reviewed for model identity, safety,
+    onboarding and reset. It documents E15/E15 Solo (T2880), 2.4 GHz app setup,
+    people/pet and blade warnings, physical STOP and the app factory-reset
+    route. It does not document this LAN DP protocol.
+  open_questions:
+    - "Which firmware versions preserve the reported DPs, mission enums and single-session behavior?"
+    - "Can E18/T2801 or T280L be shown independently to be byte-for-byte equivalent? They remain excluded until then."
+    - "What are the map/GPS/OTA formats and complete post-setup GATT roles? They are not inferred from provisioning crypto."
+    - "What numeric charge-state and power-mode values beyond the synthetic examples mean?"
+    - "Can start/pause/resume/dock and reconnect behavior be replayed safely on owner-authorized hardware from this spec?"
+  artifacts:
+    - type: "public_implementation"
+      artifact: "Thomvanoorschot/ha-eufy-e15 commit 88585f35e7c623d807621a744eec1c38a6355c71"
+      url: "https://github.com/Thomvanoorschot/ha-eufy-e15/tree/88585f35e7c623d807621a744eec1c38a6355c71"
+      description: "E15-specific DP schema, controls, persistent transport, parsers and synthetic tests; hardware claims remain external to this project."
+    - type: "public_implementation"
+      artifact: "TinyTuya 1.20.0"
+      url: "https://github.com/jasonacox/tinytuya"
+      description: "Generic Tuya 3.5 negotiation and envelope used to cross-check the independent offline dock vector; not imported by the spec test."
+    - type: "vendor_documentation"
+      artifact: "eufy Auto Robot Lawn Mower E15/E15 Solo/E18 User Guide, 34 pages"
+      url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000024835/en_US/000024835.pdf"
+      obtained_via: "Official eufy support article's manual link; PDF retrieved and text reviewed"
+      description: "Model, safety, onboarding and reset documentation only; no LAN protocol evidence."
+    - type: "static_analysis"
+      artifact: "Unified Anker eufy app 6.1.40_33274 (versionCode 33274)"
+      sha256: "1eaafd31f87c3984ade0cd56eee34096e2e23a62034e71fd36e744ab9ec20a66"
+      obtained_via: "Prior clean-room research on the acquired XAPK; no APK or decompiled source committed"
+      description: "Model distinctions and excluded BLE/map/OTA surfaces. T280L is separately recognized and is not merged into original-E15 conclusions."
+
+remaining_unknowns:
+  - "Live confirmation of every command, confirmation timing and stale/reconnect behavior on T2880 and T2880B."
+  - "DP equivalence on E18/T2801 and E15 Gen 2/Pro T280L; this spec deliberately makes none."
+  - "Complete mower GATT service/characteristic roles and any offline provisioning flow; recovered crypto primitives do not establish them."
+  - "Map/edit/save wire schemas, mower GPS/anti-theft payloads, OTA package/signature rules and cloud-only work parameters."
+  - "Numeric enum meanings for charge state and power mode beyond preserving their raw values."
+  - "Safe semantics and confirmation requirements for optional DP 26/110/132/141 writes."

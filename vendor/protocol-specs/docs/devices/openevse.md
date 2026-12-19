@@ -13,6 +13,12 @@ An open-source EV charging station: an ESP32 Wi-Fi gateway wraps a controller th
 
 HTTP API (`/status`, `/config`, `/override`) + WebSocket + MQTT (`openevse-xxxx/...`), optional OCPP. `/status` and MQTT `amp` are milliamps: divide by 1000 for A (32120 mA = 32.12 A). Resume uses `POST /override` with `{"state":"active"}` and retains the override rather than clearing it. The controller RAPI serial protocol underneath sets current (`$SC`), pause/resume (`$FS`/`$FE`), etc.
 
+## Control safety
+
+`set_current`, `resume`, and generic `POST /override` are advanced controls: their active-state bodies can start or resume EV charging. `pause` remains an ordinary safe-stop control and sends the API-documented force-stop body `{"state":"disabled"}`.
+
+Clamp requested current to the lower of the installation's approved continuous-current limit and the device's configured or rated capacity; the 48 A family maximum is not an installation rating. After every `POST /override`, require `GET /override` or `GET /status` readback and check the resulting state and current before reporting success or retrying. HTTP 200 alone is not confirmation.
+
 See `device-specs/devices/openevse.yaml` for the full machine-readable spec.
 
 ## References

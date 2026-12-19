@@ -5,6 +5,7 @@ are transcribed from the specs. PyYAML is used only to read the specification;
 no repository helper or client implementation is imported.
 """
 
+import hashlib
 import shutil
 import subprocess
 from pathlib import Path
@@ -153,11 +154,6 @@ def test_yale_application_frames_are_not_executable_bindings():
     assert "Persist each direction's CBC state" in crypto["chaining"]
     assert "A reconnect tears down both contexts" in crypto["reconnect"]
     assert "zero-IV encryptions" not in crypto["key_installation"]
-    assert spec["device"]["identification"]["manufacturer_data"][
-        "additional_company_ids"
-    ] == [302]
-    scan = spec["device"]["discovery"]["methods"][0]["ble"]
-    assert scan["manufacturer_data"]["additional_company_ids"] == [302]
 
 
 def test_yale_secure_handshake_checksum_known_answer():
@@ -370,6 +366,11 @@ def test_switchbot_discovery_and_model_specific_layouts():
     assert commands["find_device"]["value"] == [0x57, 0x01, 0x03]
     assert "push-stop" in commands["find_device"]["description"]
     assert "0x04 to back" in commands["find_device"]["description"]
+    assert commands["find_device"]["advanced"] is True
+    assert "not a locator" in commands["find_device"]["advanced_reason"].lower()
+    assert "locate" not in commands["find_device"]
+    for press in ("bot_press", "bot_turn_on", "bot_turn_off"):
+        assert "advanced" not in commands[press]
 
 
 def test_ttlock_battery_service_parent():
@@ -457,6 +458,181 @@ def test_chamberlain_wired_generation_scope_keeps_no_pairing_requirement():
     assert "No learn-button press is needed" in setup_steps[-1]["action"]
 
 
+# Every lock-category spec carries a physical-safety banner, and every command
+# that can open the lock -- in a characteristic's `commands`, in
+# protocol_details.command_protocol.commands, or in nested additional-device
+# command records -- is advanced with a reason: unlocking is the one thing a
+# user must not trip into. Commands whose name
+# contains "unlock" or an "open" word are gated automatically; the tuples
+# below add the ones whose names do not say so, including Nuki's documentary
+# action records, which are gated for any future dedicated handler.
+LOCK_SPECS = sorted(
+    path.stem
+    for path in (ROOT / "device-specs" / "devices").glob("*.yaml")
+    if (yaml.safe_load(path.read_text(encoding="utf-8")).get("device") or {}).get(
+        "category"
+    )
+    == "lock"
+)
+EXTRA_OPENING_COMMANDS = {
+    "kwikset-kevo": ("toggle",),
+    "nuki-smart-lock": (
+        "lock_action",
+        "simple_lock_action",
+        "opener_lock_action",
+    ),
+    "schlage-smart-locks": ("lock_unlock",),
+}
+
+
+def _all_characteristic_commands(spec):
+    result = {}
+    for service in spec.get("services") or []:
+        for characteristic in service.get("characteristics") or []:
+            result.update(characteristic.get("commands") or {})
+    return result
+
+
+def _protocol_detail_commands(spec):
+    details = spec.get("protocol_details") or {}
+    commands = (details.get("command_protocol") or {}).get("commands") or {}
+    result = dict(commands) if isinstance(commands, dict) else {}
+    for additional in (details.get("additional_devices") or {}).values():
+        nested = additional.get("commands") or {}
+        if isinstance(nested, dict):
+            result.update(nested)
+    return result
+
+
+def _opens_the_lock(command):
+    return "unlock" in command or "open" in command.split("_")
+
+
+def test_lock_catalogue_is_found():
+    # Guard against the glob silently matching nothing.
+    assert {"biokey-touchlock-fingerprint-lock", "kwikset-kevo", "nuki-smart-lock"} <= set(LOCK_SPECS)
+
+
+@pytest.mark.parametrize("name", LOCK_SPECS)
+def test_lock_specs_carry_a_safety_advisory_and_gate_unlock(name):
+    path = ROOT / "device-specs" / "devices" / f"{name}.yaml"
+    spec = SPECS.get(name) or yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert spec["device"]["category"] == "lock"
+    advisory = spec["device"].get("safety_advisory")
+    assert advisory, f"{name} has no device.safety_advisory"
+    assert advisory["severity"] in ("warning", "danger")
+    assert advisory["summary"].strip() and advisory["detail"].strip()
+    extra = set(EXTRA_OPENING_COMMANDS.get(name, ()))
+    for where, commands in (
+        ("characteristic", _all_characteristic_commands(spec)),
+        ("protocol_details", _protocol_detail_commands(spec)),
+    ):
+        gated = {command for command in commands if _opens_the_lock(command)}
+        gated |= extra & set(commands)
+        for command in gated:
+            label = f"{name} {where}.{command}"
+            assert commands[command].get("advanced") is True, label
+            assert (commands[command].get("advanced_reason") or "").strip(), label
+
+
+def test_extra_opening_commands_exist():
+    # A renamed command must not silently drop out of the gate above.
+    for name, extra in EXTRA_OPENING_COMMANDS.items():
+        spec = yaml.safe_load(
+            (ROOT / "device-specs" / "devices" / f"{name}.yaml").read_text(encoding="utf-8")
+        )
+        known = set(_all_characteristic_commands(spec)) | set(_protocol_detail_commands(spec))
+        assert set(extra) <= known, name
+
+
+def test_ttlock_key_provenance_and_owner_archive_are_not_universal_recipes():
+    spec = SPECS["ttlock-sciener-ble"]
+    path = ROOT / "device-specs" / "devices" / "ttlock-sciener-ble.yaml"
+    doc = ROOT / "docs" / "devices" / "ttlock-sciener-ble.md"
+    combined = (path.read_text(encoding="utf-8") + doc.read_text(encoding="utf-8")).lower()
+    for stale in (
+        "lock itself generates",
+        "lock generates",
+        "no cloud is needed for this",
+        "provisions the per-lock aes key material",
+    ):
+        assert stale not in combined
+
+    details = spec["protocol_details"]
+    provenance = details["credential_provenance"]
+    assert provenance["verification"] == "reported"
+    assert "lock returns" in provenance["aes"].lower()
+    assert "locally" in provenance["numeric_values"].lower()
+    assert "cloud binding follows" in provenance["cloud_sequence"].lower()
+    assert "cid" in provenance["vendor_token_boundary"].lower()
+    assert "not a universal" in provenance["vendor_token_boundary"].lower()
+    assert "unknown" in provenance["rotation"].lower()
+    assert "unknown" in spec["device"]["setup"]["factory_reset"]["effect"].lower()
+
+    archive = details["owner_archival"]
+    archive_text = yaml.safe_dump(archive, sort_keys=False)
+    assert {
+        "original_encoded_fields",
+        "decoded_numeric_values",
+        "identity_and_state",
+        "validity_and_timezone",
+        "admin_material",
+    } <= set(archive)
+    for field in (
+        "aesKeyStr",
+        "lockKey",
+        "adminPwd",
+        "unlockKey",
+        "adminPs",
+        "uid",
+        "lockFlagPos",
+        "lockVersion",
+        "validity",
+        "timezone",
+        "userType",
+        "noKeyPwd",
+        "deletePwd",
+    ):
+        assert field in archive_text, field
+    assert "not universal" in archive["reduced_client_limits"]
+    assert "zero" in archive["reduced_client_limits"]
+    assert "default" in archive["reduced_client_limits"]
+    assert not _all_characteristic_commands(spec)
+    assert "commands" not in spec
+    assert "initialization" not in spec
+    assert all(
+        "request" not in step
+        for method in spec["device"]["setup"]["methods"]
+        for step in method.get("steps", [])
+    )
+
+
+def test_yale_group_company_id_is_not_a_matcher():
+    spec = SPECS["yale-august-ble"]
+    blocks = [spec["device"]["identification"]["manufacturer_data"]]
+    blocks += [
+        method["ble"]["manufacturer_data"]
+        for method in spec["device"]["discovery"]["methods"]
+        if "manufacturer_data" in method.get("ble", {})
+    ]
+    for block in blocks:
+        assert block["company_id"] == 0x01D1
+        assert 0x012E not in block.get("additional_company_ids", [])
+    assert "0x012E" in blocks[0]["description"]
+
+
+def test_chamberlain_door_toggle_is_advanced_with_a_safety_advisory():
+    spec = SPECS["chamberlain-garage-opener-secplus"]
+    advisory = spec["device"]["safety_advisory"]
+    assert advisory["severity"] == "warning"
+    assert "door_command" in advisory["summary"]
+    assert "SAFETY:" not in spec["device"]["notes"]
+    (toggle,) = [m for m in spec["bus"]["messages"] if m["name"].startswith("door_command")]
+    assert toggle["advanced"] is True
+    reason = toggle["advanced_reason"]
+    assert "crush" in reason and "door in view" in reason
+
+
 def test_kevo_gen2_doc_matches_existing_ten_second_procedure():
     spec = yaml.safe_load(
         (ROOT / "device-specs" / "devices" / "kwikset-kevo.yaml").read_text(
@@ -468,3 +644,46 @@ def test_kevo_gen2_doc_matches_existing_ten_second_procedure():
     doc = (ROOT / "docs" / "devices" / "kwikset-kevo.md").read_text(encoding="utf-8")
     assert "Reset button on the back panel for **ten seconds**" in doc
     assert "~20 s" not in doc
+
+
+# Vendor-app internal names these lock specs used to carry. Listing them in
+# plain text would put them back in the repository, so each is kept as
+# (length, SHA-256 of the lowercased name) and every window of that length in
+# the lowercased text is hashed: a case-insensitive substring test.
+SCRUBBED_APP_LABELS = {
+    "ttlock-sciener-ble": (
+        (11, "1730e1012a8635d7e28b7e8bd5dd60d4a9e700225f9bdff57729d02a68714412"),
+    ),
+    # A camelCase spelling of lock state 4 found in no cited source; the
+    # spec now uses the cited schlage-uweave PROTOCOL.md names instead.
+    "schlage-smart-locks": (
+        (11, "8d965de4d4a3139f19e6acbdcf90b2a934995fb2b517fc7c90423eaa495193ca"),
+    ),
+}
+
+
+def _scrubbed_label_hits(text, labels):
+    lowered = text.lower().encode("utf-8")
+    hits = []
+    for length, digest in labels:
+        for start in range(len(lowered) - length + 1):
+            if hashlib.sha256(lowered[start : start + length]).hexdigest() == digest:
+                hits.append((start, digest))
+    return hits
+
+
+def test_scrubbed_label_scanner_finds_a_planted_name():
+    planted = "ExampleFieldName"
+    label = (len(planted), hashlib.sha256(planted.lower().encode()).hexdigest())
+    assert _scrubbed_label_hits("a " + planted + " b", (label,)) == [(2, label[1])]
+    assert _scrubbed_label_hits("Example Field Name", (label,)) == []
+
+
+@pytest.mark.parametrize("name", sorted(SCRUBBED_APP_LABELS))
+def test_lock_vendor_app_internal_names_stay_scrubbed(name):
+    paths = [
+        ROOT / "device-specs" / "devices" / f"{name}.yaml",
+        ROOT / "docs" / "devices" / f"{name}.md",
+    ]
+    text = "".join(path.read_text(encoding="utf-8") for path in paths if path.exists())
+    assert _scrubbed_label_hits(text, SCRUBBED_APP_LABELS[name]) == []

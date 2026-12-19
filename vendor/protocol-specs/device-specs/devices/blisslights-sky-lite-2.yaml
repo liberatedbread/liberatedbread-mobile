@@ -1,0 +1,696 @@
+# BlissLights Sky Lite 2.0 legacy Telink projector — identify-only secure BLE spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "BlissLights Sky Lite 2.0 (legacy Telink)"
+  manufacturer: "BlissLights LLC"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No project hardware test, fresh provisioning run, control write or OTA was
+      performed. A third-party integration author reports one read-only live
+      session on 2026-09-13 with deviceType 0x34 and firmware V001.14: login,
+      state/config/version queries and notification decryption succeeded. That
+      unit's retail SKU is not established. Offline provisioning, QR sharing and
+      all writes are source-derived; the vectors below are synthetic.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  category_hierarchy: ["light", "other"]
+  type: "galaxy_projector"
+  integration: "identify_only"
+  aliases: ["Sky Lite 2.0", "QS17ABG", "QS17ABW"]
+  safety_advisory:
+    severity: "caution"
+    summary: >-
+      This projector contains a laser emitter. Do not look into the aperture
+      or aim the beam at people, pets, vehicles or aircraft.
+    detail: >-
+      Turning the laser on, raising its brightness or changing its pattern
+      from an app does not change the hazard of the emitter itself. Never
+      look directly into the projection aperture, keep it out of children's
+      reach, and do not point it at anyone's eyes, at animals, out of a
+      window or toward vehicles or aircraft. Check the laser-class label on
+      your own unit, since colour variants differ, and follow the
+      manufacturer's manual, which governs over this independent spec.
+    advisory_url: "https://cdn.shopify.com/s/files/1/0336/3763/0092/files/SKYLite_RGB_MULTI_additional_languages.pdf?v=1726783836"
+  companion_apps:
+    - name: "BlissLights (legacy Bluetooth generation)"
+      package: "com.quhwa.mesh"
+      role: "primary"
+      platform: "android"
+      url: "https://blisslights.com/pages/blisslights-apps"
+      notes: >
+        The 2021-era legacy app, not BlissHome. Version 3.3.67 is the analysed
+        release. Source supports account-free local provisioning/control and
+        local QR sharing, but a fresh offline installation was not tested here.
+  variants:
+    - model: "Sky Lite 2.0 / QS17ABG"
+      identification:
+        fcc_id: "2AAV8QS-17ABG"
+      verification: "reported"
+      notes: >
+        Green-laser FCC variant whose 2021 manual documents Bluetooth app
+        pairing. Treat it as a candidate for this protocol only after the
+        authenticated deviceType query returns 0x34; the manual is not a
+        command-level compatibility test.
+    - model: "Sky Lite 2.0 / QS17ABW"
+      identification:
+        fcc_id: "2AAV8QS-17ABW"
+      verification: "reported"
+      notes: >
+        Blue-laser FCC variant with the same documented app generation and the
+        same post-login 0x34 gate. No independent command capture exists for
+        this retail variant.
+  notes: >
+    Scope is deliberately narrow: the legacy BlissLights app generation and a
+    projector that answers the authenticated deviceType query with 0x34. The
+    third-party live session ran firmware V001.14; older projector firmware is
+    source-supported but not live-tested by that author or this project.
+
+    This is not a generic Telink LED spec. The GATT service, company ID 0x0211,
+    factory mesh constants and 12-hex local-name shape occur in the broader
+    Telink ecosystem and do not establish a BlissLights model. Manual candidate
+    selection and the 0x34 check are mandatory. No identity or command evidence
+    is inherited from another Telink product.
+
+    BlissGlow uses the same app generation but has a different device type and
+    command family; projector integration compatibility is unvalidated and it
+    is not covered. Original Sky Lite, Evolve, Cloud, Radia, Ember, Velarus,
+    Oblivia, H2Orb and pre-2021 products are also outside this spec.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/vik-pfqld/blisslights-telink-ha/tree/27614384c5b27557354bc2bd4f458fbdfc807404"
+    license: "MIT"
+    notes: >
+      Derived from the preserved legacy app's protocol behaviour, the pinned
+      public protocol write-up and its MIT implementation. Vendor private
+      symbols are intentionally not reproduced.
+  identification:
+    manufacturer_data:
+      description: >
+        Company 529 / 0x0211 and the short payload beginning 11 02 are candidate
+        Telink mesh evidence only. They are deliberately not executable product
+        matchers: other Telink products can share every scan-visible signal.
+    notes: >
+      Do not identify on service 00010203-0405-0607-0809-0a0b0c0d1910, a
+      Telink OUI, company 0x0211, or a factory/12-lowercase-hex local name.
+      Manually choose the exact legacy projector, complete login, then require
+      the read-only 0x44 FD response deviceType == 0x34 before claiming support.
+  discovery:
+    none: >
+      No safe pre-connection automatic product matcher exists. The advertised
+      service, company ID, OUI and mesh-shaped local name are shared Telink
+      signals. A dedicated client may rank these as candidates, but must require
+      manual exact-model selection and post-login deviceType 0x34 validation.
+    identity:
+      stable_keys: ["mesh_name"]
+      display: "manual Sky Lite 2.0 / FCC variant selection"
+      notes: >
+        Mesh name is stable only until re-provisioning and is also an owner
+        credential; do not expose it in logs. A BLE address may be used for the
+        current connection, never as a public or permanent product identity.
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      A factory-mesh unit needs no provisioning before a dedicated client can
+      log in. An already provisioned unit needs its current owner-held mesh
+      name/password instead. Optional local provisioning moves the unit to a
+      phone-derived mesh credential; it is not needed merely to create a
+      per-connection session key. Fresh offline provisioning is source-supported
+      but unverified on hardware.
+    methods:
+      - type: "ble_direct"
+        name: "Use current factory or owner-exported mesh credentials"
+        role: "primary"
+        verified: false
+        description: >
+          Non-destructive route for a factory unit or an owner who already has
+          the current mesh name/password. The factory name/password are protocol
+          constants below; a provisioned 12-hex name and its password are owner
+          secrets and must come from the owner's private credential store or
+          vendor share flow.
+        steps:
+          - action: "Confirm the unit is a Bluetooth-compatible Sky Lite 2.0 made for the legacy BlissLights app, not an Evolve or a pre-2021 model."
+            actor: "user"
+          - action: "Obtain the current mesh name/password privately; use the documented factory constants only if the unit is actually still on the factory mesh."
+            actor: "user"
+            expect: "Credentials are available without printing them in logs or issue reports."
+          - action: "Manually select the candidate, subscribe to notifications, complete the encrypted login and send only the read-only deviceType query."
+            actor: "client"
+            expect: "A valid response with deviceType 0x34. Stop on authentication failure, malformed framing or any other device type."
+          - action: "Query firmware, LED state and global config before considering any source-derived write."
+            actor: "client"
+            expect: "Authenticated, length-checked state responses; no write is triggered by discovery or identification."
+      - type: "ble_direct"
+        name: "Share an existing mesh to another phone with the vendor QR flow"
+        role: "alternative"
+        verified: false
+        description: >
+          Vendor-documented multi-phone route that preserves the existing mesh.
+          The app locally serializes and compresses its mesh record into a QR
+          share. Treat the entire QR payload and decoded record as owner secrets;
+          this spec does not publish a real share or a generic QR decoder.
+        steps:
+          - action: "On the already authorized phone, use the legacy app's Share action to generate a QR code locally."
+            actor: "user"
+          - action: "Transfer the QR only to the intended second phone and scan it with the legacy app; do not post, upload or commit it."
+            actor: "user"
+            expect: "Both phones hold the same mesh membership without re-provisioning the projector."
+          - action: "Close the first phone's app before connecting the second client, then run the same read-only 0x34 identity gate."
+            actor: "client"
+            expect: "One active central and a valid authenticated session."
+      - type: "ble_provisioning"
+        name: "Fresh or replacement local provisioning with the preserved legacy app"
+        role: "alternative"
+        verified: false
+        description: >
+          Source-supported account-free route for a factory unit or when the old
+          mesh credential is unrecoverable. On an already used unit this is a
+          destructive membership change: the projector forgets the prior phone's
+          mesh and joins the new phone's mesh. Use Share instead when possible.
+          The exact re-provisioning write sequence is not declared for generic
+          consumers.
+        steps:
+          - action: "Preserve the existing mesh with Share if any authorized phone remains; otherwise accept that the prior phone will lose access."
+            actor: "user"
+          - action: "Open the preserved legacy app without signing in, choose the exact projector model and begin adding a device with Bluetooth available; WAN is not part of the source-derived provisioning path."
+            actor: "user"
+          - action: "Press and hold the projector's top button while it flashes six times, releasing when the flashing stops as the vendor manual/app instructions describe."
+            actor: "user"
+            expect: "The projector enters provisioning; this is not evidence of a full factory reset."
+          - action: "Use the app to replace the factory/old mesh record with its phone-derived 12-hex mesh name while retaining the mesh password."
+            actor: "client"
+            expect: "The new phone can control the projector locally; previous-mesh clients cannot until they receive the new share."
+          - action: "Export or record the resulting mesh name/password and store it privately; do not expose it in logs, screenshots or issue reports."
+            actor: "user"
+            expect: "The owner has a private copy of the current credential for later replacement-client use."
+          - action: "For a replacement client, complete login and require deviceType 0x34 before any control write."
+            actor: "client"
+        troubleshooting:
+          - symptom: "Adding the projector to a second phone made the first phone lose access."
+            causes:
+              - "The second phone re-provisioned instead of scanning the first phone's Share QR. Restore multi-phone access through the currently authorized phone's Share flow."
+          - symptom: "A central connects intermittently or times out after QR sharing."
+            causes:
+              - "Only one app/client can actively control the light at a time. Close every other central before reconnecting."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No full factory-default reset is established. The six-flash top-button
+        procedure enters provisioning and replaces mesh membership; it is not
+        proven to clear scenes, timers or every setting. Power-cycling is a
+        troubleshooting step, not a demonstrated factory reset.
+      description: >
+        Do not represent re-provisioning, app-side Remove Device, or unplugging
+        the projector as a verified full reset. App-side removal clears the
+        app's local device record; it does not prove that the projector's mesh
+        or settings were erased.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        BLE has no router to rejoin. Reuse the current credentials in a fresh
+        encrypted session, and use the local Share QR to authorize another phone
+        without changing mesh membership. Re-provision only after accepting the
+        membership replacement described above.
+      steps:
+        - action: "Close the vendor app and other centrals, select the same unit manually and reuse the privately stored current mesh credentials."
+          actor: "user"
+        - action: "Establish a new session with fresh random values, validate deviceType 0x34 and refresh state before any write."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Current Telink mesh name/password and mesh address"
+        - "Projector scenes, timer/configuration and physical-control settings"
+      issued_to_client:
+        - "Current mesh name/password, transferred owner-to-owner through the local QR share or private export"
+        - "Fresh ephemeral session key derived independently on every connection"
+      notes: >
+        Factory mesh name/password are product-generation constants, not owner
+        secrets. A provisioned mesh name, password, QR share, session key and
+        real BLE address are owner data: never commit or log them. No real
+        credential appears in this spec or its tests.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "derived"
+      notes: >
+        The application-layer credential is the current mesh name/password, not
+        an OS Bluetooth PIN. The initial key is their zero-padded XOR. A new
+        random challenge and response derive a different session key on every
+        connection; no link-layer bond is required by the documented client.
+    exclusivity:
+      single_connection: true
+      recovery: >
+        Close the legacy app and every other local controller before connecting.
+        The vendor sharing instructions explicitly allow only one active
+        controller at a time. Do not re-provision merely to clear a busy link.
+      notes: >
+        Sharing authorizes multiple phones but does not make simultaneous
+        connections safe. No persistent link-layer bond is involved.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        Normal encrypted sessions need no pairing button beyond the device
+        advertising. The six-flash hold is provisioning/membership replacement,
+        not an ordinary per-connection authentication step.
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: >
+        No selective device-side client revocation is documented because clients
+        share the mesh credential. App-side removal deletes that app's record.
+        Re-provisioning replaces mesh membership but is not claimed to be a full
+        factory reset; use QR sharing to avoid unnecessary re-provisioning.
+    notes: >
+      `required: true` refers to the application-layer login, not Bluetooth
+      bonding. Reject short responses, any success opcode other than 0x0d and
+      any check-byte mismatch before deriving or using a session key.
+
+initialization:
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    subscribe: true
+    notes: "Subscribe before login or commands. Each ordinary encrypted notification is exactly 20 bytes and must authenticate before parsing."
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1914"
+    description: >
+      Dedicated handler only: generate eight fresh random bytes, construct the
+      dynamic 17-byte login write from protocol_details.session, read and verify
+      the 17-byte response, then derive the ephemeral session key. No fixed
+      login bytes are executable because the challenge must be fresh.
+    notes: "Stop on every authentication/framing failure. A generic consumer performs no command-channel writes."
+
+services:
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
+    name: "Legacy BlissLights Telink mesh service"
+    verification: "reported"
+    notes: >
+      Service layout is established by the public protocol source. Its presence
+      is not product identity and is shared with unrelated Telink devices.
+    characteristics:
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1914"
+        name: "Encrypted session login"
+        properties: ["read", "write"]
+        verification: "reported"
+        notes: "Dynamic 17-byte challenge write and 17-byte challenge-response read; see protocol_details.session."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1912"
+        name: "Encrypted mesh commands"
+        properties: ["write", "write_without_response"]
+        verification: "reported"
+        notes: "Exactly 20 bytes after session encryption. Only the dedicated validated handler may write; no generic characteristic commands are declared."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1911"
+        name: "Encrypted mesh notifications"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Exactly 20-byte authenticated packets. Decrypt and verify the two-byte MAC before inspecting the payload."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1913"
+        name: "OTA data (documentary, write-disabled)"
+        properties: []
+        verification: "reported"
+        notes: >
+          Firmware-transfer endpoint identified by the public protocol source.
+          No properties, entry command, image or upload sequence are exposed to
+          a generic client. See the advanced-only boundaries in
+          features[firmware_update] and protocol_details.ota_safety.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["telink_ota"]
+      transport: "ble"
+      services: ["00010203-0405-0607-0809-0a0b0c0d1910"]
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "vendor_cloud"
+        format: >
+          Raw Telink images in two incompatible layouts: the older projector
+          branch stores body length at 0x18 and a big-endian CRC-32 trailer;
+          the newer projector/strip layout stores whole-file length at 0x18 and
+          has an unresolved four-byte trailer algorithm. Target version bytes
+          are read from offsets 2..5 by the app.
+        notes: >
+          The app and firmware metadata contain no image hash or signature;
+          packet CRCs and the older branch's CRC-32 are integrity checks, not
+          authenticity. Device-side acceptance and downgrade checks are unknown.
+          Some older images are also bundled in the analysed app; the newer
+          projector branch depends on a downloaded image. No image is shipped.
+      enter:
+        how: "in_place"
+        notes: >
+          Source-derived Telink transfer through 1913 in the running application.
+          This is not an executable entry declaration: no OTA command or upload
+          is implemented, and no generic OTA button is permitted.
+      dfu_mode:
+        notes: >
+          No separate update-mode name/address is established. Do not infer a
+          different product or make normal controls available from a Telink OTA
+          signature alone.
+      recovery:
+        interrupted: "unknown"
+        notes: >
+          No rollback, interrupted-update or wired recovery test exists. No
+          device flash backup or demonstrated restore exists for any branch.
+      verification: "reported"
+      notes: >
+        No OTA was run. Exact devType, productUUID, current version, intended
+        target/version/format and branch compatibility must all be recorded
+        before any future attended advanced implementation. Never select by
+        filename alone and never cross projector branches or projector/strip
+        families. See protocol_details.ota_safety for the mandatory gate.
+
+protocol_details:
+  consumer_limitations:
+    integration: "identify_only"
+    generic_commands: false
+    generic_entities: false
+    generic_ota: false
+    required_handler: >
+      Manual exact-model selection + owner credential store + fresh login +
+      Telink packet authentication/encryption + deviceType 0x34 gate + safe
+      response parsing. Control writes are reported, not project-live-tested.
+  candidate_filter:
+    service_uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
+    bluetooth_company_id: 529
+    bluetooth_company_id_hex: "0x0211"
+    manufacturer_payload_prefix_hex: "11 02"
+    local_name_patterns:
+      - {value: "telink_mesh0", match: "exact", role: "factory mesh candidate"}
+      - {value: "^[0-9a-f]{12}$", match: "regex", role: "provisioned mesh candidate"}
+    product_identity: false
+    mandatory_post_login_check: {query_params_hex: "44 fd", response_command_hex: "44 fd", expected_device_type: 52}
+    stop_conditions: ["login failure", "response authentication failure", "deviceType != 0x34", "unknown firmware branch"]
+  credentials:
+    factory:
+      mesh_name_ascii: "telink_mesh0"
+      mesh_password_ascii: "123"
+      status: "Published Telink/app-generation constants; use only on a unit actually still at factory state."
+    provisioned:
+      mesh_name_format: "12 lowercase hexadecimal ASCII characters, derived by the provisioning phone"
+      password_rule: "The analysed provisioning flow retains the mesh password."
+      secrecy: "Current name/password and all QR shares are owner secrets; no real values are documented."
+    qr_share:
+      transport: "Local vendor-app Share flow; no cloud upload is required for QR generation/scanning."
+      encoding_evidence: "Source serializes the mesh record, gzip-compresses it and hex-encodes it for QR display."
+      consumer_rule: "Use the vendor app for transfer unless a dedicated implementation has a validated schema/parser. Never log or commit QR contents."
+  aes:
+    primitive: >
+      Let AES(key, block) mean ordinary one-block AES-128-ECB encryption with no
+      padding. RAW(key, block) = AES(reverse(key), reverse(block)), with no final
+      reversal. E(key, block) = reverse(RAW(key, block)). All inputs are 16 bytes.
+    credential_padding: "ASCII/UTF-8 bytes right-padded with NUL to 16 bytes. A safe client rejects inputs longer than 16 rather than silently truncating them."
+    known_answer:
+      description: "Ordinary AES-128 known answer, useful for validating the primitive before applying Telink reversal."
+      key_hex: "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f"
+      plaintext_hex: "00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff"
+      ciphertext_hex: "69 c4 e0 d8 6a 7b 04 30 d8 cd b7 80 70 b4 c5 5a"
+  session:
+    derivation: >
+      key0 = pad16(mesh_name) XOR pad16(mesh_password). Generate rand1 as eight
+      cryptographically random bytes. Compute auth = RAW(pad16(rand1), key0);
+      note the intentional argument order. Write 0c || rand1 || reverse(auth[8..15])
+      to 1914 (17 bytes total).
+    response: >
+      Read exactly 17 bytes as op || rand2[8] || check[8]. Require op == 0x0d;
+      0x0c is rejection and every other value is invalid. Compute expected =
+      reverse(RAW(pad16(rand2), key0)[8..15]) and compare check in constant time.
+      Only then derive session_key = E(key0, rand1 || rand2). Discard all state
+      and disconnect on failure.
+    address_byte_order: "Reverse the six display-order BLE address octets to obtain mac_le. Do not use a real address in shared vectors."
+    command_iv: "mac_le[0..3] || 01 || sequence_u24_le (8 bytes total)."
+    notify_iv: "mac_le[0..2] || encrypted_packet[0..4] (8 bytes total), including the plaintext sequence and packet bytes 3..4."
+    freshness: "Sequence is an unsigned 24-bit little-endian counter on the wire. Never reuse a sequence within a session; use fresh login randomness on reconnect."
+  command_frame:
+    length: 20
+    plaintext_layout:
+      - {offset: 0, length: 3, name: "sequence", type: "uint24", endianness: "little", remains_plaintext: true}
+      - {offset: 3, length: 2, name: "auth_mac", type: "bytes", plaintext_before_encryption: "00 00"}
+      - {offset: 5, length: 2, name: "mesh_address", type: "uint16", endianness: "little", validated_value: 0}
+      - {offset: 7, length: 1, name: "opcode", type: "uint8", validated_value: 240, hex: "f0"}
+      - {offset: 8, length: 2, name: "vendor_id", type: "uint16", endianness: "little", validated_value: 529, hex: "0x0211"}
+      - {offset: 10, length: 10, name: "params", type: "bytes", padding: "right NUL; reject params longer than 10"}
+    encryption: >
+      Start with the 20-byte plaintext frame and the command IV. Set a =
+      E(session_key, iv || 0f || seven_NUL). For i=0..14, xor plaintext[i+5]
+      into a[i], then replace a with E(session_key, a). Store a[0..1] at packet
+      offsets 3..4. Form a 16-byte zero counter, copy iv to counter offsets
+      1..8, compute ks = E(session_key, counter), and xor ks[0..14] into packet
+      offsets 5..19. Sequence offsets 0..2 remain unchanged. Write all 20 bytes
+      to 1912. Only one CTR block is needed.
+    mesh_address_policy: >
+      The third-party live 0x34 unit answered at 0x0000 and broadcast 0xffff.
+      Use 0x0000 for this bounded implementation. Do not send broadcast control
+      writes or guess random mesh addresses.
+  notify_frame:
+    length: 20
+    authenticated_layout:
+      - {offset: 0, length: 5, name: "sequence_and_prefix", type: "bytes", remains_plaintext: true}
+      - {offset: 5, length: 2, name: "auth_mac", type: "bytes"}
+      - {offset: 7, length: 13, name: "encrypted_payload", type: "bytes"}
+    decryption_and_authentication: >
+      Require exactly 20 bytes and derive notify_iv from the encrypted packet.
+      Form the same zero counter with iv at offsets 1..8, compute ks =
+      E(session_key, counter), and xor ks[0..12] into packet offsets 7..19.
+      Then set a = E(session_key, iv || 0d || seven_NUL), xor the decrypted
+      bytes 7..19 into a[0..12], and replace a with E(session_key, a). Compare
+      packet[5] to a[0] and packet[6] to a[1] in constant time. Reject the whole
+      packet on mismatch; never parse unauthenticated plaintext.
+    payload_envelope: >
+      Ordinary live responses have a three-byte ea 11 02 prefix inside the
+      authenticated 13-byte payload, followed by the vendor response and NUL
+      padding. Require that exact prefix for this bounded parser. The separate
+      plaintext post-mesh-reset notification form is provisioning-only and is
+      not accepted as an ordinary control response.
+    response_lengths:
+      - {response: "48", response_bytes: 8, nul_padding: 2, meaning: "LED state"}
+      - {response: "44 ff", response_bytes: 10, nul_padding: 0, meaning: "global config"}
+      - {response: "44 fd", response_bytes: 3, nul_padding: 7, meaning: "device type"}
+      - {response: "44 fb", response_bytes: "2 + version length", nul_padding: "8 - version length", meaning: "printable ASCII version, stop at first NUL"}
+    malformed_policy: "Reject wrong packet/prefix lengths, wrong envelope/vendor bytes, wrong response selector, nonzero declared padding, invalid version ASCII, and every authentication failure."
+  projector_commands:
+    transport: "Values below are the params field of command_frame, before zero padding and session encryption. Every write is source-derived/reported and requires the 0x34 identity gate."
+    read_first: "Query 48, 44 ff, 44 fd and 44 fb; preserve all unchanged fields in a 47 write instead of substituting zeroes."
+    entries:
+      - name: "query_led_state"
+        params_hex: "48"
+        access: "read_only"
+        verification: "reported"
+      - name: "query_global_config"
+        params_hex: "44 ff"
+        access: "read_only"
+        verification: "reported"
+      - name: "query_device_type"
+        params_hex: "44 fd"
+        access: "read_only"
+        verification: "reported"
+      - name: "query_firmware_version"
+        params_hex: "44 fb"
+        access: "read_only"
+        verification: "reported"
+      - name: "set_power"
+        params: [{command: 65, hex: "41"}, {name: "on", type: "uint8", min: 0, max: 1, values: {0: "off", 1: "on"}}, {constant: 1, hex: "01"}]
+        access: "write_reported"
+        verification: "reported"
+      - name: "select_scene"
+        params: [{command: 65, hex: "41"}, {name: "scene_id", type: "uint8", values: {1: "Stars against nebula", 2: "Fading", 3: "Stars", 4: "Nebula", 5: "Ocean", 6: "Space", 8: "Sunrise", 9: "RGB auto", 10: "DIY 1", 11: "DIY 2", 12: "DIY 3", 13: "DIY 4", 14: "DIY 5", 15: "DIY 6", 16: "DIY 7", 17: "DIY 8", 18: "DIY 9", 19: "DIY 10"}}, {constant: 0, hex: "00"}]
+        access: "write_reported"
+        verification: "reported"
+        notes: "Scene 7 is intentionally absent. Selecting an existing DIY slot does not document DIY creation/editing. Use set_power for off rather than scene 0."
+      - name: "set_full_led_control"
+        params: [{command: 71, hex: "47"}, {name: "red", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw"}, {name: "green", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw"}, {name: "blue", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw"}, {name: "laser", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw"}, {name: "motor", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw", semantics: "zero stops rotation; nonzero enables it"}, {name: "brightness", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw"}, {name: "breathe", type: "uint8", min: 0, max: 255, scale: 1, unit: "raw", semantics: "zero disables breathing/fading; nonzero enables it"}]
+        access: "write_reported"
+        verification: "reported"
+        notes: "All values are unscaled device bytes, not percentages. Read current state and carry forward every field the user did not intentionally change."
+  state_parsing:
+    led_state_48:
+      envelope: "After ea 11 02, require exactly 48 plus seven value bytes and two NUL padding bytes."
+      fields:
+        - {offset_after_command: 0, name: "red", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_command: 1, name: "green", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_command: 2, name: "blue", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_command: 3, name: "laser", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_command: 4, name: "motor", type: "uint8", scale: 1, unit: "raw", boolean_meaning: "rotation_on = motor != 0"}
+        - {offset_after_command: 5, name: "brightness", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_command: 6, name: "breathe", type: "uint8", scale: 1, unit: "raw", boolean_meaning: "breathing_on = breathe != 0"}
+      power_caveat: "No authoritative on/off bit is present. Nonzero output channels are only a heuristic used by the third-party integration, not a verified off-state parser."
+    global_config_44ff:
+      envelope: "After ea 11 02, require exactly 44 ff plus eight value bytes with no remaining bytes."
+      fields:
+        - {offset_after_selector: 0, name: "motor", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_selector: 1, name: "brightness", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_selector: 2, name: "on_time", type: "uint8", scale: 1, unit: "h", notes: "App presents countdown hours; zero/disabled semantics are not asserted."}
+        - {offset_after_selector: 3, name: "off_time", type: "uint8", scale: 1, unit: "h", notes: "App presents countdown hours; zero/disabled semantics are not asserted."}
+        - {offset_after_selector: 4, name: "default_scene", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_selector: 5, name: "last_scene", type: "uint8", scale: 1, unit: "raw"}
+        - {offset_after_selector: 6, name: "loop_time", type: "uint8", scale: 1, unit: "raw", notes: "No time unit is asserted without stronger evidence."}
+        - {offset_after_selector: 7, name: "is_loop", type: "uint8", scale: 1, unit: "raw", boolean_meaning: "loop enabled when nonzero"}
+    device_type_44fd:
+      envelope: "After ea 11 02, require 44 fd, one deviceType byte and seven NUL bytes."
+      supported_value: 52
+      supported_value_hex: "34"
+      action_on_mismatch: "Not this spec's validated projector; expose no commands."
+    version_44fb:
+      envelope: "After ea 11 02, require 44 fb then 1..8 printable ASCII bytes followed only by NUL padding."
+      live_example: "V001.14"
+      note: "The example names the third-party live firmware, not a project test or permission to select an OTA image."
+  test_vectors:
+    provenance: "Synthetic fixed inputs created for this spec and independently cross-checked against the pinned implementation. The mesh name, challenges, session key and state are invented; 00:00:5e:00:53:01 is documentation-range. No capture or owner credential is included."
+    inputs:
+      mesh_name_ascii: "001122334455"
+      mesh_password_ascii: "123"
+      ble_address: "00:00:5e:00:53:01"
+      mac_le_hex: "01 53 00 5e 00 00"
+      key0_hex: "01 02 02 31 32 32 33 33 34 34 35 35 00 00 00 00"
+      rand1_hex: "00 01 02 03 04 05 06 07"
+      rand2_hex: "08 09 0a 0b 0c 0d 0e 0f"
+      session_key_hex: "2e 5c 90 67 82 ab 4f 27 bc 36 3a 9d e7 7b 57 42"
+    login:
+      request_hex: "0c 00 01 02 03 04 05 06 07 d9 f5 cc ea 69 06 f4 95"
+      success_response_hex: "0d 08 09 0a 0b 0c 0d 0e 0f 0e 70 53 25 ed a5 28 da"
+      expected_check_hex: "0e 70 53 25 ed a5 28 da"
+    command_query_led_state:
+      sequence_decimal: 66051
+      mesh_address: 0
+      iv_hex: "01 53 00 5e 01 03 02 01"
+      plaintext_hex: "03 02 01 00 00 00 00 f0 11 02 48 00 00 00 00 00 00 00 00 00"
+      encrypted_hex: "03 02 01 19 8b bf f3 f4 27 0c 4c 78 0b 94 8b 30 d7 42 02 c4"
+    notify_led_state:
+      sequence_decimal: 66052
+      iv_hex: "01 53 00 04 02 01 00 00"
+      authenticated_plaintext_hex: "04 02 01 00 00 4d ff ea 11 02 48 11 22 33 44 55 66 77 00 00"
+      encrypted_hex: "04 02 01 00 00 4d ff 12 59 1a d7 4f 70 cb 6a 13 5d d4 09 6d"
+      expected: {red: 17, green: 34, blue: 51, laser: 68, motor: 85, brightness: 102, breathe: 119, rotation_on: true, breathing_on: true}
+    notify_global_config:
+      sequence_decimal: 66053
+      iv_hex: "01 53 00 05 02 01 00 00"
+      authenticated_plaintext_hex: "05 02 01 00 00 e4 86 ea 11 02 44 ff 55 66 01 02 03 04 05 06"
+      encrypted_hex: "05 02 01 00 00 e4 86 ad f5 3a 79 bb c4 23 22 20 b9 03 d4 97"
+      expected: {motor: 85, brightness: 102, on_time: 1, off_time: 2, default_scene: 3, last_scene: 4, loop_time: 5, is_loop: 6}
+    notify_device_type:
+      sequence_decimal: 66054
+      iv_hex: "01 53 00 06 02 01 00 00"
+      authenticated_plaintext_hex: "06 02 01 00 00 bf 14 ea 11 02 44 fd 34 00 00 00 00 00 00 00"
+      encrypted_hex: "06 02 01 00 00 bf 14 e9 16 c2 4b 48 63 95 45 65 f6 3f 89 90"
+      expected_device_type: 52
+  ota_safety:
+    exposure: "advanced_documentary_only"
+    executable_entry: false
+    executable_upload: false
+    generic_button: false
+    required_before_any_future_write:
+      - "Exact retail SKU and hardware revision recorded."
+      - "Authenticated devType recorded and matched to the intended projector branch."
+      - "productUUID recorded; it is currently unknown, so selection is not implementable."
+      - "Current firmware version and target version/direction recorded; reject unversioned targets."
+      - "Exact target image format and integrity/trailer algorithm validated for that branch."
+      - "Verified wired full-flash backup with read-back hash and a demonstrated restore on the same hardware/firmware batch."
+      - "Explicit informed owner approval, isolated low-voltage probing and an attended recovery plan."
+    current_blocker: "productUUID, recovery and newer-branch integrity/target selection are unresolved; therefore no OTA entry or upload is implementable."
+    prohibitions: ["filename-only selection", "cross-branch projector images", "projector images on BlissGlow or vice versa", "unversioned/test-named images", "generic OTA buttons", "automatic update retries"]
+
+local_access:
+  status: "native"
+  summary: >
+    Direct local BLE is implementable with current mesh credentials and a
+    dedicated encrypted-session handler. The catalogue remains identify_only;
+    the pinned third-party integration is the executable reference. Only its
+    projector evidence is in scope.
+  covers:
+    - "Factory/current credential login and ephemeral session-key derivation"
+    - "Authenticated command framing and notification decryption with synthetic vectors"
+    - "Read-only device type, firmware, LED state and global config queries"
+    - "Source-derived projector power, scene and full LED/rotation writes behind the 0x34 gate"
+    - "Owner-preserving QR sharing and destructive-membership-change warnings"
+  not_covered:
+    - "Generic Telink discovery/identity or control of any other Telink product"
+    - "BlissGlow/strip commands, DIY scene editing, music, timer writes or mesh provisioning bytes"
+    - "An OTA uploader, image selection, firmware recovery or authenticity proof"
+    - "Project hardware verification, fresh offline installation or write validation"
+
+remaining_unknowns:
+  - "Retail SKU/FCC variant of the third-party 0x34 V001.14 live unit and command compatibility of each QS17ABG/QS17ABW revision."
+  - "Fresh offline provisioning and QR sharing on physical hardware, and the complete mesh-update/provisioning wire sequence."
+  - "Authoritative power/off state, off-state readback, timer zero semantics and behavior of source-derived writes across firmware branches."
+  - "BlissGlow devType/command support is separate and unvalidated; no strip support is inferred."
+  - "productUUID, newer-image trailer algorithm, device-side signature/rollback checks and all OTA backup/recovery behavior."
+
+evidence:
+  app_static_analysis: >
+    Preserved legacy BlissLights Android 3.3.67 research establishes optional
+    account use, local factory-mesh provisioning, local QR generation/scanning,
+    GATT/session/command formats and OTA branch selection. These are reported
+    facts, not project hardware validation. No vendor private class/method names
+    or decompiled source are committed.
+  third_party_live: >
+    The pinned public integration author reports a read-only 2026-09-13 session
+    on firmware V001.14 with deviceType 0x34, successful session/check derivation,
+    state/config/version responses and mesh address 0x0000. No live write or
+    second retail variant is claimed, and this project did not perform the test.
+  open_source_review: >
+    Reviewed the pinned MIT protocol document and implementation at commit
+    27614384c5b27557354bc2bd4f458fbdfc807404. The pinned snapshot contains no
+    test suite. Independent synthetic calculations were cross-checked against
+    it; the committed tests do not import it.
+  firmware_analysis: >
+    Preserved firmware research covers two projector image layouts, per-packet
+    CRC-16 and the absence of image hash/signature metadata. It explicitly
+    records unknown productUUID, target selection, newer-branch integrity and
+    recovery. No firmware was flashed or included here.
+  documentation_review: >
+    Sky Lite 2.0 vendor and FCC manuals establish model/app generation, top
+    button pairing and physical controls. Vendor app instructions establish
+    six-flash re-provisioning, QR sharing and one active controller. They do not
+    prove a full factory reset or command compatibility by SKU.
+  open_questions: >
+    Hardware tests must start read-only, record exact SKU/devType/productUUID/
+    firmware, and separately validate each branch. A successful Telink login is
+    not sufficient model identity; 0x34 is mandatory for this spec.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Legacy BlissLights Android app 3.3.67 research corpus"
+      sha256: "f1adaf3b147f0ca8597137a21ff779cca9759a5c7cd0a95631809b8a6a719362"
+      obtained_via: "Vendor-linked public archive and independently matching public mirror, preserved by the research project"
+      description: "Source-derived local setup, sharing, session, command and firmware-selection behavior. Digest identifies provenance only; no APK is committed."
+    - type: "open_source_implementation"
+      artifact: "vik-pfqld/blisslights-telink-ha at 27614384c5b27557354bc2bd4f458fbdfc807404"
+      obtained_via: "Pinned public MIT repository snapshot"
+      description: "Protocol document, client implementation and author's live read-only evidence."
+
+helpful_urls:
+  - title: "BlissLights Sky Lite 2.0 user guide (PDF)"
+    url: "https://cdn.shopify.com/s/files/1/0336/3763/0092/files/SKYLite_RGB_MULTI_additional_languages.pdf?v=1726783836"
+    kind: "manual"
+    description: "Vendor manual for Sky Lite 2.0, including physical controls and holding the top button through pairing flashes."
+  - title: "FCC QS17ABG Sky Lite 2.0 user manual"
+    url: "https://fccid.io/2AAV8QS-17ABG/User-Manual/USER-MANUAL-5277768"
+    kind: "manual"
+    description: "Model-specific FCC alternative for the green-laser QS17ABG / 2AAV8QS-17ABG variant."
+  - title: "FCC QS17ABW Sky Lite 2.0 user manual"
+    url: "https://fccid.io/2AAV8QS-17ABW/User-Manual/Users-Manual-5139253"
+    kind: "manual"
+    description: "Model-specific FCC alternative for the blue-laser QS17ABW / 2AAV8QS-17ABW variant."
+  - title: "Legacy BlissLights app instructions"
+    url: "https://blisslights.com/pages/app-tips"
+    kind: "vendor_support"
+    description: "Vendor setup, six-flash re-provisioning, QR sharing, single-controller and app-side removal guidance."
+  - title: "Choose the legacy BlissLights app"
+    url: "https://blisslights.com/pages/blisslights-apps"
+    kind: "vendor_support"
+    description: "Vendor distinction between legacy Bluetooth products and BlissHome Wi-Fi products."
+  - title: "Pinned BlissLights Telink protocol document"
+    url: "https://github.com/vik-pfqld/blisslights-telink-ha/blob/27614384c5b27557354bc2bd4f458fbdfc807404/PROTOCOL.md"
+    description: "Public protocol derivation and the third-party author's bounded V001.14 read-only live evidence."
+  - title: "Pinned MIT direct-BLE implementation"
+    url: "https://github.com/vik-pfqld/blisslights-telink-ha/tree/27614384c5b27557354bc2bd4f458fbdfc807404"
+    kind: "implementation"
+    description: "Reference implementation for login, framing, state reads and the limited projector controls; not a project hardware verification."

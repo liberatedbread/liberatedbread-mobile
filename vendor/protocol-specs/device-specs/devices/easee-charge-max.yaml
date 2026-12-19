@@ -340,6 +340,8 @@ commands:
     description: "COMMAND 29 with Value string true. Confirm code 1 and Config isEnabled=1."
     characteristic: "f4ef9f9e-540e-0497-1449-84fe940045be"
     body: '{"Id":29,"Arguments":[{"Id":1,"Value":"true"}]}'
+    advanced: true
+    advanced_reason: "Re-enables charging, so a connected vehicle can start drawing current with nobody at the charger, the same consequence as a positive dynamic current. Confirm the cable, vehicle and installation limits first, then verify command code 1 and Config isEnabled=1."
     verification: "reported"
   set_charger_disabled:
     description: "COMMAND 29 with Value string false. Confirm code 1 and Config isEnabled absent/0. Does not replace emergency electrical isolation."

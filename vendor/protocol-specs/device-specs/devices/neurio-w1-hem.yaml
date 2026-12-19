@@ -1,0 +1,589 @@
+# Neurio W1-HEM / Generac PWRview Home Energy Monitor — local /current-sample read
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Neurio W1-HEM / Generac PWRview Home Energy Monitor"
+  manufacturer: "Neurio Technology (Generac)"
+  manufacturer_status: "abandoned"
+  testing:
+    status: untested
+    notes: >
+      Derived from Neurio's public developer documentation (the "Sensor Local
+      Access" section of api-docs.neur.io), the vendor W1 user guide and
+      installation guide, the open-source jordanh/neurio-python client, a
+      community Hubitat driver, and owner-posted /current-sample bodies in the
+      Home Assistant community thread. No Neurio hardware was contacted. The
+      tests serve invented, synthetic JSON on loopback; they are not captures
+      and establish no hardware compatibility.
+  protocol: "wifi"
+  transport: "http"
+  type: "whole-home-energy-monitor"
+  category: "energy"
+  aliases:
+    - "Neurio Sensor W1"
+    - "Neurio W1"
+    - "W1-HEM"
+    - "W1-S"
+    - "W1-3P"
+    - "Generac PWRview"
+    - "PWRview Home Energy Monitor"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/jordanh/neurio-python"
+    license: "Apache-2.0"
+    upstream_docs:
+      - url: "https://api-docs.neur.io/"
+        title: "Neurio API documentation — Sensor Local Access"
+        covers: >
+          GET http://<sensor-ip>/current-sample, the sensorId/timestamp/
+          channels/cts response shape, the channel type enum, field units and
+          the NOT_SYNCHRONIZED timestamp sentinel.
+    notes: >
+      The local read is vendor-documented, so nothing here was reverse
+      engineered. The vendor page itself is inconsistent about field casing
+      (channel voltage printed as V_V, CT reactive power printed as q_Var);
+      owner-posted bodies from real units use v_V and q_VAR throughout. The
+      spec declares the observed spelling as primary and the documented
+      spelling as a fallback. The license above is the neurio-python
+      repository's; the vendor documentation carries no open licence.
+  notes: >
+    SCOPE: the W1 sensor's one local read, GET /current-sample over plain HTTP
+    on port 80. It returns a full snapshot: per-logical-channel cumulative
+    import/export energy, real and reactive power and voltage, plus raw
+    readings for the four CT ports. The sensor measures at 1 Hz (vendor user
+    guide). There are no controls and no writes.
+
+    WHY IT MATTERS: Generac (which acquired Neurio in 2019 and sold the sensor
+    as the PWRview Home Energy Monitor) ended support for the W1-HEM and the
+    PWRview app on 2025-03-10 and withdrew the app from the stores. The cloud
+    (api.neur.io, the my.neur.io dashboard and appliance disaggregation) is
+    what is at risk. /current-sample is served by the sensor itself and never
+    depended on the cloud.
+
+    CHANNELS ARE INSTALL-DEPENDENT: which logical channels exist, and in what
+    order, depends on how the installer configured the sensor (split phase,
+    three phase, solar, submeter). Select a channel by its `type` (and
+    `label` for SUBMETER), never by its array position; community templates
+    that indexed channels by position broke on a three-phase install. The
+    `cts` array is always the four physical CT ports and is the only part of
+    the reply a fixed index can address, which is why the entities below bind
+    CT readings only.
+
+    AUTH: the documented read is unauthenticated. One community driver
+    reports that some units run a "Basic Authentication mode" in which
+    /current-sample needs HTTP Basic credentials set locally on the sensor;
+    how that mode is enabled and what the credentials are is not established
+    (see pairing and protocol_details.local_http).
+
+    SAFETY: the sensor sits inside the main breaker panel on CTs and voltage
+    taps rated to 240 V line-to-neutral. Installation and removal are
+    qualified-electrician work. Nothing in this spec requires opening the
+    panel; it is measurement only and the vendor states it is not for billing.
+
+    FCC ID W72-W1, IC 8253A-W1 (vendor user guide).
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      No mDNS/DNS-SD or SSDP advertisement is documented or reported. Find the
+      sensor from the owner's records or the router's DHCP lease table. An
+      open port 80 is only a candidate: confirm by a GET /current-sample whose
+      body is a JSON object carrying a 0x-prefixed sensorId string and a cts
+      array. Do not sweep the LAN with requests to arbitrary hosts.
+  discovery:
+    none: >
+      No automatic discovery is declared. The sensor advertises nothing known;
+      the address comes from the owner or the router. Validate a candidate with
+      the read-only /current-sample probe described under identification.
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      The sensor must be on the owner's 2.4 GHz Wi-Fi (802.11b/g/n) before it
+      can be read. The vendor flow had the homeowner join a Wi-Fi network the
+      sensor hosts and hand it the home network's credentials using the Neurio
+      app; that app is withdrawn. The setup AP's SSID, address and the
+      provisioning request format were not established, so this spec cannot
+      yet replace the app for a factory-fresh or re-homed sensor. A sensor
+      that is already on the network needs no setup for reads.
+    methods:
+      - type: "none"
+        name: "Already-networked sensor: read directly"
+        role: "primary"
+        verified: false
+        description: >
+          The common rescue case: the sensor was set up while the vendor app
+          still existed and is still on the home Wi-Fi. Nothing is provisioned;
+          the client only needs the sensor's address.
+        steps:
+          - action: "Find the sensor's IPv4 address in the router's DHCP lease list (or an owner record) and preferably reserve it there."
+            actor: "user"
+            expect: "One address for the sensor, e.g. 192.168.1.50."
+          - action: "GET http://<sensor-ip>/current-sample with no credentials."
+            actor: "client"
+            expect: "HTTP 200 with a JSON object holding sensorId, timestamp, channels and cts. A 401 means the unit is in the reported Basic-auth mode."
+          - action: "Poll the same request no faster than once per second."
+            actor: "client"
+            expect: "Fresh readings each poll; the sensor samples at 1 Hz."
+      - type: "softap_http"
+        name: "Sensor-hosted Wi-Fi network (vendor app flow)"
+        role: "historical"
+        verified: false
+        description: >
+          How a new or re-homed sensor was put on Wi-Fi. On power-up without a
+          joinable network the sensor starts its own Wi-Fi network (one short
+          chime); the homeowner joined it and entered the home Wi-Fi details in
+          the Neurio app. A long chime about a minute later means it joined; a
+          falling tone means it failed and has restarted its own network for
+          another try. The app is withdrawn; whether the same pages can be
+          driven from a browser is reported by owners but not documented.
+        softap:
+          open_network: true
+        cloud:
+          provider: "Neurio / Generac PWRview app (withdrawn 2025-03-10)"
+          local_alternative: >
+            None established. The sensor-hosted network is local, but its SSID,
+            gateway address and request format were never recorded here. Treat
+            open_network as unverified.
+        steps:
+          - action: "Power the sensor (panel breaker on) and listen for the short chime that means its own Wi-Fi network is up."
+            actor: "user"
+            expect: "Short chime; the sensor-hosted network appears in a phone's Wi-Fi list."
+          - action: "Join the sensor-hosted network and submit the home 2.4 GHz SSID and passphrase through the vendor flow."
+            actor: "user"
+            expect: "Long chime about a minute later; falling tone means the join failed and the sensor reopens its own network."
+          - action: "Find the new DHCP address and GET /current-sample."
+            actor: "client"
+            expect: "JSON snapshot as in the primary method."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not established. No reset button or reset sequence appears in the
+        vendor user guide or installation guide reviewed.
+      description: >
+        No factory-reset procedure is documented in the sources reviewed, and
+        none is invented here. The sensor lives inside the breaker panel, so
+        any power-cycle or hardware procedure is panel work for a qualified
+        person. A reset is not needed to read the sensor.
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        Reported vendor behaviour: when the sensor cannot join its saved
+        network (for example after a router or SSID change) it plays a falling
+        tone and starts hosting its own Wi-Fi network again so new credentials
+        can be entered. That is the rejoin route; it does not need a reset, but
+        it does need the (withdrawn) provisioning flow, whose wire format is
+        unknown. Keeping the old SSID and passphrase on a new router avoids the
+        question entirely.
+      steps:
+        - action: "If possible, configure the new router with the old SSID and passphrase on 2.4 GHz."
+          actor: "user"
+          expect: "The sensor rejoins on its own and needs no reprovisioning."
+        - action: "Otherwise, power-cycle the sensor's breaker and wait for the short chime of its own network, then reprovision."
+          actor: "user"
+          expect: "Sensor-hosted network appears; provisioning format is unestablished."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Home Wi-Fi SSID and passphrase"
+        - "Vendor cloud association (now defunct)"
+        - "Optional local HTTP Basic credentials, if the reported Basic-auth mode is enabled"
+      issued_to_client: []
+      notes: >
+        The documented read needs no token. In the reported Basic-auth mode the
+        client stores the owner's local username and password, which are not
+        the cloud account login. Do not publish real sensor IDs; the sensorId
+        may embed the Wi-Fi MAC (unconfirmed).
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "No per-client bond exists; there is nothing to revoke."
+    notes: >
+      The vendor-documented /current-sample read uses no pairing and no
+      credentials; LAN reachability is the only gate. Exception, reported by
+      one community driver and not by the vendor: some units answer 401 until
+      HTTP Basic credentials configured locally on the sensor are supplied.
+      That is an owner-set login, not a pairing exchange.
+  companion_apps:
+    - name: "Neurio / Generac PWRview"
+      role: "primary"
+      platform: "android"
+      notes: "Withdrawn from the stores after support ended 2025-03-10. Was used for Wi-Fi provisioning and cloud dashboards; not needed for /current-sample."
+
+commands:
+  read_current_sample:
+    description: >
+      Read the latest sample. Plain HTTP GET on port 80, no query string, no
+      body. No credentials on the documented path; HTTP Basic only for units
+      reported to run in Basic-auth mode.
+    transport: "http"
+    method: "GET"
+    path: "/current-sample"
+    headers:
+      Accept: "application/json"
+    returns:
+      - {name: "sensorId", type: "string"}
+      - {name: "timestamp", type: "string"}
+      - {name: "channels", type: "array"}
+      - {name: "cts", type: "array"}
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/current-sample"
+    name: "Current sample"
+    description: >
+      Latest measurement snapshot from the sensor itself, independent of the
+      cloud. Not a REST resource family: this is the only documented local
+      path. Parse the body as JSON. See payload_formats.CurrentSample for every
+      field, unit and sign rule.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "sensorId", type: "string", description: "0x-prefixed 16-hex-digit sensor identity. Owner-specific; redact in retained notes."}
+        - {name: "timestamp", type: "string", description: "UTC ISO-8601 time of the sample, or the literal NOT_SYNCHRONIZED when the sensor clock has no time yet."}
+        - {name: "channels", type: "array", description: "Up to six logical channels, configured at install time. Select by type, not position."}
+        - {name: "cts", type: "array", description: "Exactly the four physical CT ports, ct 1..4."}
+      example: '{"sensorId":"0x0000AABBCCDDEEFF","timestamp":"2026-01-02T03:04:05Z","channels":[{"type":"PHASE_A_CONSUMPTION","ch":1,"eImp_Ws":3600000000,"eExp_Ws":0,"p_W":640,"q_VAR":80,"v_V":120.5},{"type":"PHASE_B_CONSUMPTION","ch":2,"eImp_Ws":7200000000,"eExp_Ws":0,"p_W":900,"q_VAR":-20,"v_V":121.0},{"type":"CONSUMPTION","ch":3,"eImp_Ws":10800000000,"eExp_Ws":0,"p_W":1540,"q_VAR":60,"v_V":120.75}],"cts":[{"ct":1,"p_W":640,"q_VAR":80,"v_V":120.5},{"ct":2,"p_W":900,"q_VAR":-20,"v_V":121.0},{"ct":3,"p_W":0,"q_VAR":0,"v_V":0.0},{"ct":4,"p_W":0,"q_VAR":0,"v_V":120.9}]}'
+    verification: "reported"
+
+payload_formats:
+  CurrentSample:
+    description: "One JSON object returned by GET /current-sample."
+    fields:
+      - {name: "sensorId", description: "String, 0x followed by 16 hex digits. Identity only; not a credential."}
+      - {name: "timestamp", description: "String; UTC ISO-8601 with Z suffix, or NOT_SYNCHRONIZED."}
+      - {name: "channels[].type", description: "String enum: PHASE_A_CONSUMPTION, PHASE_B_CONSUMPTION, PHASE_C_CONSUMPTION, NET, GENERATION, CONSUMPTION, SUBMETER."}
+      - {name: "channels[].ch", description: "Integer channel number, 1-based."}
+      - {name: "channels[].label", description: "String; owner-defined name, present only on SUBMETER channels."}
+      - {name: "channels[].eImp_Ws", unit: "Ws", description: "Integer; cumulative imported energy in watt-seconds. Divide by 3 600 000 for kWh."}
+      - {name: "channels[].eExp_Ws", unit: "Ws", description: "Integer; cumulative exported energy in watt-seconds. Divide by 3 600 000 for kWh."}
+      - {name: "channels[].p_W", unit: "W", description: "Number; real power, signed."}
+      - {name: "channels[].q_VAR", unit: "var", description: "Number; reactive power, signed."}
+      - {name: "channels[].v_V", unit: "V", description: "Number; RMS voltage. Vendor docs spell it V_V; read v_V first and fall back to V_V."}
+      - {name: "cts[].ct", description: "Integer CT port number 1..4."}
+      - {name: "cts[].p_W", unit: "W", description: "Number; real power on this CT, signed."}
+      - {name: "cts[].q_VAR", unit: "var", description: "Number; reactive power on this CT. Vendor docs also print q_Var; accept either."}
+      - {name: "cts[].v_V", unit: "V", description: "Number; voltage of the phase this CT port is paired with (CT 1 with phase A, and so on)."}
+      - {name: "cts[].i_A", unit: "A", description: "Number; current on this CT. Present only on some firmware; absent is not zero."}
+    parse_rules:
+      - "Require a JSON object with a string sensorId, a string timestamp, an array channels and an array cts."
+      - "If timestamp is NOT_SYNCHRONIZED, keep the readings but stamp them with the client's own receive time and flag the sensor clock as unsynchronised."
+      - "Select a channel by type (plus label for SUBMETER), never by array index. The set and order of channels depend on the installation."
+      - "Address CTs by their ct field. Observed replies list them in order 1..4, which is what the fixed-index entity bindings rely on; a client that can should still check ct."
+      - "Energy counters are cumulative watt-seconds since the sensor was commissioned; kWh = Ws / 3 600 000. Treat a decrease as a counter reset, not negative energy."
+      - "Field spellings vary between the vendor page and real replies: prefer v_V and q_VAR, fall back to V_V and q_Var."
+      - "An unused CT reports p_W 0 and may report voltage 0 or the phase voltage; do not treat zero as an error."
+      - "A field that is absent (i_A, label) is unavailable, never zero."
+    example: '{"sensorId":"0x0000AABBCCDDEEFF","timestamp":"NOT_SYNCHRONIZED","channels":[{"type":"NET","ch":1,"eImp_Ws":7200000,"eExp_Ws":3600000,"p_W":-250,"q_VAR":10,"V_V":230.0},{"type":"GENERATION","ch":2,"eImp_Ws":0,"eExp_Ws":18000000,"p_W":1200,"q_VAR":0,"V_V":230.0},{"type":"SUBMETER","ch":3,"label":"Heat pump","eImp_Ws":1800000,"eExp_Ws":0,"p_W":450,"q_VAR":30,"V_V":230.0}],"cts":[{"ct":1,"p_W":-250,"q_Var":10,"v_V":230.0,"i_A":1.2},{"ct":2,"p_W":1200,"q_Var":0,"v_V":230.0,"i_A":5.25},{"ct":3,"p_W":450,"q_Var":30,"v_V":230.0,"i_A":2.0},{"ct":4,"p_W":0,"q_Var":0,"v_V":0.0}]}'
+
+entities:
+  - platform: "sensor"
+    name: "CT 1 Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[0].p_W"}
+    notes: "Physical CT port 1 (phase A voltage reference). Signed; the sign convention is not documented."
+  - platform: "sensor"
+    name: "CT 2 Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[1].p_W"}
+  - platform: "sensor"
+    name: "CT 3 Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[2].p_W"}
+    notes: "Unused on a stock split-phase install (reads 0); used by the solar and three-phase expansion kits."
+  - platform: "sensor"
+    name: "CT 4 Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[3].p_W"}
+    notes: "Unused on a stock split-phase install (reads 0)."
+  - platform: "sensor"
+    name: "CT 1 Reactive Power"
+    device_class: "reactive_power"
+    unit: "var"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping:
+      value: "cts[0].q_VAR"
+      value_fallback: {path: "cts[0].q_Var"}
+  - platform: "sensor"
+    name: "CT 2 Reactive Power"
+    device_class: "reactive_power"
+    unit: "var"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping:
+      value: "cts[1].q_VAR"
+      value_fallback: {path: "cts[1].q_Var"}
+  - platform: "sensor"
+    name: "CT 3 Reactive Power"
+    device_class: "reactive_power"
+    unit: "var"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping:
+      value: "cts[2].q_VAR"
+      value_fallback: {path: "cts[2].q_Var"}
+  - platform: "sensor"
+    name: "CT 4 Reactive Power"
+    device_class: "reactive_power"
+    unit: "var"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping:
+      value: "cts[3].q_VAR"
+      value_fallback: {path: "cts[3].q_Var"}
+  - platform: "sensor"
+    name: "CT 1 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[0].v_V"}
+  - platform: "sensor"
+    name: "CT 2 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[1].v_V"}
+  - platform: "sensor"
+    name: "CT 3 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[2].v_V"}
+  - platform: "sensor"
+    name: "CT 4 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[3].v_V"}
+  - platform: "sensor"
+    name: "CT 1 Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[0].i_A"}
+    notes: "i_A is present only on some firmware. When absent, leave the entity unavailable; do not derive it from p_W / v_V, which ignores power factor."
+  - platform: "sensor"
+    name: "CT 2 Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[1].i_A"}
+    notes: "Firmware-dependent, as CT 1 Current."
+  - platform: "sensor"
+    name: "CT 3 Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[2].i_A"}
+    notes: "Firmware-dependent, as CT 1 Current."
+  - platform: "sensor"
+    name: "CT 4 Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_current_sample"
+    state_endpoint: "/current-sample"
+    state_mapping: {value: "cts[3].i_A"}
+    notes: "Firmware-dependent, as CT 1 Current."
+
+protocol_details:
+  local_http:
+    scheme: "http"
+    port: 80
+    methods: ["GET"]
+    path: "/current-sample"
+    query_parameters: []
+    request_body: "none"
+    request_headers:
+      Accept: "application/json"
+    authentication: "none on the documented path"
+    authentication_variant:
+      scheme: "HTTP Basic"
+      verification: "reported"
+      basis: >
+        A community Hubitat driver for this sensor sends HTTP Basic credentials
+        when the owner configures a local username and password, and logs that
+        a failed read may mean the sensor is in Basic Authentication mode. The
+        vendor documentation does not mention it.
+      client_rule: >
+        Send no Authorization header first. Only on HTTP 401 retry once with
+        the owner-supplied local credentials; never guess defaults.
+      unknown: "How the mode is enabled, whether it has defaults, and which firmware has it."
+    poll_interval_min_s: 1
+    sensor_sample_rate_hz: 1
+    verification: "reported"
+  channel_selection:
+    rule: "Select logical channels by type (and label for SUBMETER). Their count (up to six) and order come from the install configuration."
+    observed_layouts:
+      - layout: "Split phase, stock kit"
+        channels: ["PHASE_A_CONSUMPTION", "PHASE_B_CONSUMPTION", "CONSUMPTION"]
+        verification: "reported"
+      - layout: "Three phase (expansion kit)"
+        channels: ["PHASE_A_CONSUMPTION", "PHASE_B_CONSUMPTION", "PHASE_C_CONSUMPTION", "CONSUMPTION"]
+        verification: "reported"
+    ct_to_phase: "CT port 1 pairs with voltage phase A (black wire), 2 with B (red), 3 with C (blue); the voltage cable's white wire is neutral."
+    whole_home_consumption: "The CONSUMPTION channel when present; with solar, NET and GENERATION carry grid and production."
+  energy_conversion:
+    unit_in: "Ws"
+    unit_out: "kWh"
+    divisor: 3600000
+    counter: "cumulative, unsigned; a decrease means the counter restarted"
+  test_vectors:
+    - name: "Split-phase consumption energy"
+      input_channel: {type: "CONSUMPTION", ch: 3, eImp_Ws: 10800000000, eExp_Ws: 0, p_W: 1540, q_VAR: 60, v_V: 120.75}
+      expect: {import_kwh: 3000.0, export_kwh: 0.0, power_w: 1540, voltage_v: 120.75}
+    - name: "Generation channel with the documented V_V spelling"
+      input_channel: {type: "GENERATION", ch: 2, eImp_Ws: 0, eExp_Ws: 18000000, p_W: 1200, q_VAR: 0, V_V: 230.0}
+      expect: {import_kwh: 0.0, export_kwh: 5.0, power_w: 1200, voltage_v: 230.0}
+    - name: "Fractional kWh"
+      input_channel: {type: "SUBMETER", ch: 3, label: "Heat pump", eImp_Ws: 1800000, eExp_Ws: 0, p_W: 450, q_VAR: 30, V_V: 230.0}
+      expect: {import_kwh: 0.5, export_kwh: 0.0, power_w: 450, voltage_v: 230.0}
+  excluded_surfaces:
+    local_web_ui:
+      declared: false
+      reason: "Owners report status/config pages on port 80; none is documented or recorded here."
+    modbus_expansion_port:
+      declared: false
+      reason: "The W1 has an expansion port and the datasheet mentions Modbus; its pinout and register map are not established."
+    cloud_api:
+      declared: false
+      reason: "api.neur.io (OAuth, history, appliances) is the vendor cloud and is out of scope; support ended 2025-03-10."
+    firmware_update:
+      declared: false
+      reason: "Firmware was cloud-delivered; no local update path is known and none is expected after end of support."
+
+local_access:
+  status: "native"
+  summary: >
+    The sensor serves its live readings on the LAN over unauthenticated HTTP
+    with the vendor cloud gone. Monitoring only.
+  covers:
+    - "GET /current-sample: per-channel energy, power, reactive power and voltage, per-CT readings"
+    - "Channel selection by type, Ws-to-kWh conversion and field-spelling fallbacks"
+  not_covered:
+    - "Wi-Fi provisioning of a new or re-homed sensor without the withdrawn app"
+    - "Local web UI pages, the reported Basic-auth mode's setup, Modbus expansion port"
+    - "Historical data, appliance disaggregation and anything else that lived in the cloud"
+
+cloud:
+  required: false
+  vendor_service: "Neurio cloud (api.neur.io, my.neur.io) / Generac PWRview"
+  notes: >
+    Not needed for /current-sample, which works with the sensor blocked from
+    the internet. The cloud only ever provided the app, history dashboards and
+    appliance disaggregation, and Generac ended support on 2025-03-10. Initial
+    Wi-Fi provisioning went through the withdrawn app.
+
+remaining_unknowns:
+  - "SSID pattern, gateway address and request format of the sensor-hosted setup network, and whether a browser can complete provisioning without the app."
+  - "How the reported HTTP Basic-auth mode is turned on, whether it has default credentials, and which firmware versions have it."
+  - "Sign convention of p_W on CT and NET channels (import vs export positive) across installs."
+  - "Which firmware adds cts[].i_A, and whether channel-level current exists anywhere."
+  - "Whether sensorId's low six bytes are the Wi-Fi MAC (one owner sample suggests so; unconfirmed)."
+  - "Any factory-reset procedure."
+  - "Local web UI pages owners mention on port 80."
+  - "Expansion-port Modbus pinout and register map."
+  - "Whether the vendor's V_V and q_Var spellings ever occur on real firmware, or are documentation typos."
+
+evidence:
+  documentation_review: >
+    Read the "Sensor Local Access" section of api-docs.neur.io (reviewed
+    2026-12-06): endpoint, response shape, channel enum, units and the
+    NOT_SYNCHRONIZED sentinel. Read the vendor W1 user guide (2015; models,
+    ratings, 1 Hz measurement, 2.4 GHz radio, buzzer meanings, CT port to phase
+    mapping) and the W1-HEM installation guide (chime table, setup-network
+    behaviour after a failed join). The Generac end-of-support date comes from
+    the repository's research note, which cites Generac support pages
+    retrieved 2026-08-07.
+  public_client_review: >
+    jordanh/neurio-python sends GET http://<ip>/current-sample with no token
+    and returns the parsed JSON. A community Hubitat driver reads the same
+    path, optionally with HTTP Basic credentials, and handles missing i_A.
+    Home Assistant community posts (2018-2021) show real bodies using v_V and
+    q_VAR, a four-channel three-phase layout and per-CT i_A on a 2021 unit.
+    No real sensor IDs or readings were copied into this spec or its tests.
+  open_questions: >
+    Provisioning without the app, the Basic-auth mode, reset, and the power
+    sign convention are open; see remaining_unknowns.
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Neurio API documentation, Sensor Local Access section"
+      url: "https://api-docs.neur.io/"
+      description: "Local endpoint, fields, units, channel types."
+    - type: "vendor_documentation"
+      artifact: "Neurio Sensor W1 User Guide (2015), distributor-hosted PDF"
+      url: "https://www.itm.com/pdfs/cache/www.itm.com/w1-hem/manual/w1-hem-manual.pdf"
+      description: "Ratings, 1 Hz measurement, 2.4 GHz 802.11b/g/n, buzzer table, FCC/IC IDs."
+    - type: "vendor_documentation"
+      artifact: "Neurio W1-HEM Installation Guide, distributor-hosted PDF"
+      url: "https://www.solaris-shop.com/content/W1-HEM%20Installation%20Guide.pdf"
+      description: "Wiring, CT orientation, chime meanings and setup-network fallback."
+    - type: "public_implementation"
+      artifact: "jordanh/neurio-python"
+      url: "https://github.com/jordanh/neurio-python"
+      description: "Token-free local current-sample client."
+    - type: "community_thread"
+      artifact: "Home Assistant community: Support for local Neurio power sensor"
+      url: "https://community.home-assistant.io/t/support-for-local-neurio-power-sensor/69946"
+      description: "Owner-posted reply bodies; REST-sensor polling at 1 s; channel-index pitfalls."
+    - type: "community_thread"
+      artifact: "Hubitat community: Neurio/PWRview Home Energy Monitor driver"
+      url: "https://community.hubitat.com/t/project-neurio-pwrview-home-energy-monitor-driver/74453"
+      description: "Driver reading /current-sample with optional HTTP Basic credentials."
+
+helpful_urls:
+  - title: "Neurio API documentation (Sensor Local Access)"
+    url: "https://api-docs.neur.io/"
+    kind: "protocol_writeup"
+    description: "Vendor developer docs; the Sensor Local Access section documents /current-sample."
+  - title: "Neurio Sensor W1 User Guide (PDF)"
+    url: "https://www.itm.com/pdfs/cache/www.itm.com/w1-hem/manual/w1-hem-manual.pdf"
+    kind: "manual"
+    description: "Vendor user guide for the W1 / W1-S / W1-3P sensor (2015), distributor-hosted: ports, buzzer meanings, ratings, radio and compliance."
+  - title: "Neurio W1-HEM Installation Guide (PDF)"
+    url: "https://www.solaris-shop.com/content/W1-HEM%20Installation%20Guide.pdf"
+    kind: "manual"
+    description: "Vendor installation booklet for the W1-HEM on a split-phase panel, distributor-hosted, including the chime table used for Wi-Fi setup."
+  - title: "jordanh/neurio-python"
+    url: "https://github.com/jordanh/neurio-python"
+    kind: "implementation"
+    description: "Python client with a token-free local current-sample read."
+  - title: "Home Assistant community: local Neurio power sensor"
+    url: "https://community.home-assistant.io/t/support-for-local-neurio-power-sensor/69946"
+    kind: "forum"
+    description: "REST-sensor recipes against /current-sample and real reply shapes."
+  - title: "Hubitat community: Neurio/PWRview driver"
+    url: "https://community.hubitat.com/t/project-neurio-pwrview-home-energy-monitor-driver/74453"
+    kind: "forum"
+    description: "Local polling driver; source of the Basic-auth mode report."

@@ -48,7 +48,7 @@ already makes that possible.
 | `GET /status` shape | flat | gateway facts under `gateway` |
 | `GET /device/{id}/state` | wrapped in `{"state": …}` | bare map |
 | Room setpoint property | `pointTemperature` | `setpointTemperature` |
-| Button confirmation at first setup | From software 3.1.1056.0 | Not stated |
+| Button confirmation at first setup | From software 3.1.1056.0; five-minute recovery window on 3.1.1111.0 | Present in the analyzed 1.2.44.498 accountless flow; no hold timing established |
 
 ## Initial Setup
 
@@ -57,15 +57,19 @@ already makes that possible.
 | Setup required | Yes |
 | Method | `wired`: Ethernet, then the controller's local web app |
 | Passphrase protection | not_applicable (Ethernet) |
-| Confidence | medium (vendor community posts + two open-source clients) |
+| Confidence | Initialized API: public clients/docs; accountless lifecycle: static evidence on two exact versions, no hardware |
 
-1. Wire the controller to the router and reserve its DHCP address.
-2. Open `http://<address>/`, log in with the label default (see the table),
-   set a new **local password** and accept the terms. Password rules: at
-   least 10 characters, with upper case, lower case, a digit and a special
-   character, and no `?`. An SHC 1 on software 3.1.1056.0 or later asks for
-   a button press on the controller.
-3. A client logs in as the fixed user **`admin`**:
+### Initialized controller and normal token login
+
+The established local API route is unchanged. Wire the controller, reserve its
+DHCP address, and check the Local SmartHome minimum in the generation table.
+Open `http://<address>/`, use the label default when the local web app asks,
+set the owner’s **local password**, and accept the terms. Password rules: at
+least 10 characters, with upper case, lower case, a digit and a special
+character, and no `?`. These minimums do not by themselves prove the
+accountless first-time route below on another firmware version.
+
+A client then logs in as the fixed user **`admin`**:
 
 ```http
 POST /auth/token HTTP/1.1
@@ -76,18 +80,91 @@ Content-Type: application/json
 {"username":"admin","password":"<local password>","grant_type":"password"}
 ```
 
-The Basic header is the fixed OAuth client `clientId:clientPass`. It appears
-in both openHAB's binding and the planbnet library and is not a secret. The
-reply's `access_token` (a JWT) goes into `Authorization: Bearer …` on every
+The Basic header is the fixed OAuth client `clientId:clientPass`, not an owner
+secret. The reply's `access_token` goes into `Authorization: Bearer …` on every
 later request. It expires: on `errorcode` 2007, log in again and retry once.
+This broader normal setup requires only `access_token`; `refresh_token` and
+`expires_in` are established only on the two held versions below and remain
+unknown on other firmware. Classic signs and validates JWTs locally with
+**RSA/SHA-256**. SHC 2 validates signature, expiry and issuer locally, but its
+production signing algorithm and key provenance/storage remain unresolved.
+Examples here and in the YAML use opaque synthetic placeholders and imply no
+SHC 2 algorithm.
 
-**Everything is plain HTTP.** The password and the token cross the LAN in
-clear. Keep the controller on a trusted network, and use a VPN rather than a
-port forward for remote access.
+### Accountless first-time setup on the analyzed versions only
 
-**Factory reset**: not established from any source read. Treat a lost local
-password as an open question rather than resetting blind (see Remaining
-unknowns).
+Static firmware/local-web-app evidence supports the following route only on
+**Classic 3.1.1111.0** and **SHC 2 `shca-core` 1.2.44.498**. Do not backport it
+to arbitrary older firmware. No fresh-unit physical cold boot was tested.
+
+**Cold-boot caveat:** a fresh Classic can attempt NTP/system-time validation,
+connectivity and mandatory-update retries, initial registration, and possible
+master-key retrieval before starting the local listener. Its local-only flag is
+not proof that the UI/API becomes reachable with WAN/DNS unavailable. SHC 2
+cold-boot timing is likewise unverified. “No cloud account in this sequence”
+is therefore **not a WAN-less cold-boot guarantee**.
+
+1. Confirm the exact version and open the controller-served web app if it
+   becomes reachable.
+2. Perform the **physical confirmation** requested by that app. No additional
+   button-hold timing is asserted.
+3. Change the label default to a new local admin password.
+4. Run the password grant above. Store its `access_token` response field as
+   **`pre_tac_access_token`**: it is restricted, not the final full-admin
+   credential. Retain the returned `refresh_token` as well.
+5. Initialize locally using the `pre_tac_bearer` scheme, whose header is
+   `Authorization: Bearer {pre_tac_access_token}`:
+
+   ```http
+   POST /user/initializeshc HTTP/1.1
+   Host: 192.168.1.50:8080
+   Authorization: Bearer <pre_tac_access_token>
+   Content-Type: application/json
+
+   {"tacAccepted":true}
+   ```
+
+6. Wait **12 seconds** before refreshing, matching both analyzed local UI
+   bundles. This is a reported initialize-to-refresh settling interval; whether
+   hardware requires it is unverified.
+7. Refresh locally before ordinary API use:
+
+   ```http
+   POST /auth/token HTTP/1.1
+   Host: 192.168.1.50:8080
+   Authorization: Basic Y2xpZW50SWQ6Y2xpZW50UGFzcw==
+   Content-Type: application/json
+
+   {"refresh_token":"<pre-T&C refresh token>","grant_type":"refresh_token"}
+   ```
+
+8. The refresh response supplies the final **`access_token`** with full-admin
+   authorization. Use it—not `pre_tac_access_token`—for the normal API and
+   event stream. Classic performs accountless initialization without a backend
+   request; SHC 2 skips its backend relationship request in this mode.
+
+A **registered SHC 2 with local access disabled rejects this password grant**.
+No bypass is documented, and the spec does not expose a generic runtime
+local-access enable/disable control.
+
+### Password recovery is not factory reset
+
+On those same held versions, lost-password recovery is local and physically
+gated. Classic opens a **five-minute** recovery window; the local flow starts
+and polls it before the reset request. SHC 2 can recreate its default local
+user and invalidate old tokens during recovery. The reset body carries
+`oldPassword` and `newPassword`, but the exact already-initialized old-password
+behavior was not exercised and no credential example is supplied. These facts
+do not establish any button-hold timing, and the Classic window must not be
+copied to SHC 2.
+
+**Factory reset remains unknown**: no reviewed source supplies its button
+procedure, timing, or state-erasure semantics. Password recovery is not a
+factory reset and must not be used to claim one.
+
+**Everything is plain HTTP.** The password and token cross the LAN in clear.
+Keep the controller on a trusted network, and use a VPN rather than a port
+forward for remote access.
 
 ## Control
 
@@ -122,15 +199,21 @@ command set but binds entities only for controller-level readings.
 
 ## Remaining unknowns
 
-- The token lifetime and the reply fields beyond `access_token`.
+- Actual token lifetime and SHC 2's production JWT algorithm and key
+  provenance/storage.
 - `controllerType` at the top level of `/status` on SHC 2. openHAB's fixture
   shows only `gateway`, but the planbnet library picks the SHC 2 event port
   from a top-level `Avatar`, so it is almost certainly there. The
   `SHC`/`SHCA` device type remains the fallback.
 - The namespace for a shutter `SetState`: `CosipDevices.RWE` (planbnet) or
   `core.RWE` (openHAB).
-- Factory reset, local-password recovery, and which button confirms setup on
-  SHC 1.
+- WAN-less physical cold boot on the two held versions, especially Classic's
+  NTP/update/registration/master-key sequence, and accountless behavior on any
+  other firmware.
+- Physical button identity/hold timing for setup or recovery. Factory-reset
+  procedure and erasure semantics remain separate and unknown; the five-minute
+  Classic recovery window and SHC 2 token invalidation are established only on
+  the held versions.
 - Discovery. No mDNS/SSDP announcement is documented, and clients take the
   host by hand.
 - LIVISI GmbH's status. It was registered 2018-12-11 at Amtsgericht Essen

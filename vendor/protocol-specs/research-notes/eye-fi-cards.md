@@ -14,10 +14,14 @@ computer, router or NAS listens for cleartext HTTP/SOAP on **TCP 59278**. This
 is not an outbound camera-control protocol and exposes no shutter, delete,
 format or firmware-control operation.
 
-This does not prove that a factory-reset card can be activated offline.
-Historical X2 Utility's fresh-activation path called the vendor registration
-service. Existing network/receiver configuration or working direct mode is a
-prerequisite for the receiver milestone.
+Configuration reset, camera format and FAT reformat are not evidence of key
+erasure: the live board record is in raw flash outside both FAT filesystems.
+A board-intact X2 can recover its existing desktop/agent key and use a local
+receiver without registration, although network/listener configuration or
+working direct mode remains a separate prerequisite. Only a truly keyless,
+erased or invalid board has no complete owner-selected activation recipe in
+the reviewed evidence. Historical X2 Utility registration saved a matching
+key on the host; it did not install an arbitrary new key on the card.
 
 ## Receiver contract
 
@@ -105,9 +109,49 @@ the card. Do not publish an owner's activation code, SSID suffix or key.
 Thumb-mode firmware analysis indicates active/profile and global listener
 hints followed by a bounded subnet-candidate loop. A historical `O 0x06` frame
 may permit manual listener provisioning, but it is not a first-party or
-hardware-verified recipe. Reset-card upload-key creation remains unsolved.
-Legacy Eye-Fi Center contains multicast/UDP configuration, but no proven
-Bonjour service or card-discovery exchange.
+hardware-verified recipe. Owner-selected upload-key creation on a truly
+keyless, erased or invalid board remains unsolved. Legacy Eye-Fi Center
+contains multicast/UDP configuration, but no proven Bonjour service or
+card-discovery exchange.
+
+## Raw-board key lifecycle
+
+The reported live X2 board record is **0x94 bytes**, loaded from raw-flash
+slots/redundant copies rather than either FAT filesystem. Its implementable
+layout is:
+
+| Offset | Length | Meaning |
+|---|---:|---|
+| `+0x00` | 32 | ASCII card/registration key |
+| `+0x20` | 32 | ASCII cloud upload key |
+| `+0x40` | 32 | ASCII desktop/agent upload key; hex-decodes to the existing 16-byte key |
+| `+0x60` | 32 | Firmware/version-related bytes |
+| `+0x80` | 8 | Board marker `c0decafeaa526922` |
+| `+0x88` | 1 | Board feature/flag byte |
+| `+0x89` | 6 | Raw card MAC |
+| `+0x8f` | 5 | Remaining board fields; exact subfields unresolved |
+
+Configuration reset, camera format and public/private FAT reformat do not by
+themselves erase this record. Check board presence and validity before choosing
+a verdict. **Board intact** means recover the existing `+0x40` key through the
+exact firmware-qualified route, then configure a local receiver; no registration
+service is needed. **Truly keyless, erased or invalid board** means no complete
+owner-controlled activation or owner-selected key-install recipe is supported
+by the reviewed evidence. That is an evidence-bounded unsolved case, not an
+impossibility claim for every firmware.
+
+The historical `/3/cards.json` response most plausibly discloses the existing
+`+0x40` value to the desktop host. This disclosure inference is only **likely**:
+no response/dump equality capture exists, server-side minting is unsupported by
+the reviewed clients, and original factory entropy is unknown. Saving an
+arbitrary host-side `agent_key` cannot rekey the card.
+
+A separate `/public/eyefibrd.bin` route is research-only. It is considered only
+for an all-`ff` board MAC and an exact 4096-byte image, whose first 0x94 bytes
+are the live record. Validation requires a 20-byte digest at `+0xfec` and an
+additional 60-byte runtime integrity input whose provenance is unresolved. No
+valid reference image or generator was recovered. This is **not** an owner-write
+procedure; do not construct or upload an image from this description.
 
 ## Mounted-card configuration and firmware-specific key recovery
 
@@ -115,7 +159,7 @@ Bonjour service or card-discovery exchange.
 settings file: `reqm`, `reqc`, `rspm`, `rspc`. Records are 16,384-byte
 zero-padded buffers. An information request is ASCII `o` plus a one-byte
 subcommand. The one-byte write shape is ASCII `O`, subcommand, length `01`,
-value, but that shape is **not** evidence of a generic key-writing SetToken
+value, but that shape is **not** evidence of a generic key-writing
 operation.
 
 Sequence handling has a reset trap. Read `RSPC`; when it is `0x00000000` or
@@ -141,18 +185,20 @@ project:
 | X2 5.2011 | Returns existing key | Same boundary as 5.2010 |
 | Mobi Pro 5.3008 | Returns existing key | No dump obtained in the reported command/reboot/slot tests |
 | 4.5166 | Not established | Existing-dump extraction and `?` trigger are static-analysis-derived only; no live 4.x card tested |
-| 5.0020 | No key/read | Uppercase `O 0xfd` is rejected; no generic SetToken, dump or offline-activation route is established |
+| 5.0020 | No key/read | Uppercase `O 0xfd` is rejected; no generic key write, dump or owner-selected activation route for a truly keyless board is established |
 
 Do not generalize these results to Pro X2, plain Mobi or any unlisted build.
 In particular, 5.0020 rejects the uppercase write and offers no lowercase key
-read, so neither the generic write shape nor a guessed SetToken invocation is
-an offline activation answer.
+read, so neither the generic write shape nor a guessed key-writing invocation is
+an owner-selected activation answer. An empty lowercase read does not prove that
+the raw-board key is absent, and board-intact recovery remains a separate case.
 
-Formatting can remove `EyeFi/` and its control files. Recreating the mailbox
-(directory plus four zero-filled 16 KiB files) restores the mounted-card request
-channel, allowing direct/dump operations to recover an **existing** key. It does
-not create or assign an upload key, activate a reset card, restore erased
-photos, or replace retired activation services.
+Formatting can remove `EyeFi/` and its control files without establishing raw-
+board erasure. Recreating the mailbox (directory plus four zero-filled 16 KiB
+files) restores the mounted-card request channel, allowing direct/dump
+operations to recover an **existing** key. It does not create or assign an
+upload key, activate a truly keyless card, restore erased photos, or replace
+retired activation services.
 
 Network scans, network changes, AP start, reboot and command sweeps are writes
 with no project hardware validation beyond the exact upstream reports cited.
@@ -176,8 +222,10 @@ unbounded retention.
 2. Receiver-IP selection after DHCP in direct and infrastructure modes.
 3. RAW/video/log variants, `filesignature`, and remaining transfer-mode bits.
 4. Real interruption/resume and multiple-card behavior.
-5. Mounted-utility coverage across Mobi firmware and a reset-card provisioning
-   route that does not depend on retired activation services.
+5. Mounted-utility coverage across Mobi firmware, exact low-level reset/board-
+   erasure semantics, and a truly-keyless-board provisioning route that does
+   not depend on retired activation services. The board image's additional
+   60-byte integrity input remains unresolved.
 
 The sensible first milestone is a **single-card, JPEG-only, read-only-network
 receiver** with strict session and archive handling, not a universal Eye-Fi

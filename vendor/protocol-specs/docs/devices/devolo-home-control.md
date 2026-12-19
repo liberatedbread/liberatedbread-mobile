@@ -42,14 +42,96 @@ recommends **manual migration to Z-Wave JS** instead.
 but the APK still downloads via the Play API by package id (checked
 2026-08-04 with apkeep; sha256 starts `d6115cd03e19ae69`). Static inspection
 shows REST + WebSocket clients against `homecontrol.mydevolo.com` and
-`*.devolo.net`, **plus a real LAN fallback**: mDNS discovery, a local portal
-request, then gateway JSON-RPC and event WebSockets. That path authenticates
-with the account UUID and a per-gateway local passkey issued by the cloud;
-once cached, those credentials work without contacting the cloud. Fresh
-credential acquisition still depends on the account backend. The local API is
-also documented by
+`*.devolo.net`, **plus a real LAN path**. Its cached account UUID and
+per-gateway local passkey can establish local management without contacting
+the cloud. Fresh acquisition of those credentials still depends on mydevolo.
+The local API is also documented by
 [devolo_home_control_api](https://github.com/2Fake/devolo_home_control_api),
-the library behind the HA integration.
+the library behind the HA integration. These are reported client findings,
+not a hardware-replayed session.
+
+## Cached-credential local gateway session
+
+Pin the intended MT2600 by an owner-known address associated with the exported
+`gateway_id`. Do not accept the first discovery or portal response: the stock
+app tries its cached pair against discovered hosts and accepts the first
+usable link without verifying the gateway ID.
+
+Discovery evidence differs by client generation. The reviewed Android app
+queries `_http._tcp.` (canonical `_http._tcp.local.`) services whose names
+start `Home Control`, ignores the advertised port and uses **HTTP port 80**.
+The independent Python client uses
+`_dvl-deviceapi._tcp.local.`. Do not silently treat those advertisements as
+interchangeable or as proof of gateway identity; firmware routing and ID
+association remain open.
+
+With the pinned gateway and exported pair, the bounded local sequence is:
+
+1. `GET http://<pinned-gateway>:80/dhlp/portal/full` with HTTP Basic
+   `base64(UTF-8(account_uuid + ":" + local_passkey))`. Require a 2xx response
+   and a JSON `link`. Requiring 2xx is deliberately stricter than the stock
+   app, which parses a link without first checking status.
+2. Treat the link as session material. GET it with a persistent cookie jar,
+   retaining cookies through redirects and requiring final 2xx. For this
+   bounded client, reject a link or redirect that changes authority away from
+   the pinned gateway.
+3. Reduce the final link to `scheme://host:port/` and use that as the mPRM
+   base. POST JSON-RPC 2.0 to `remote/json-rpc`; events use
+   `/remote/events/` on the same cookie-retaining session.
+4. On session expiry, repeat the portal/link/cookie sequence with the Basic
+   pair. Cookies and portal links are not durable owner exports.
+
+A safe first verification is read-only `FIM/getItemsMetadata`. The initial
+channel is plaintext HTTP, so use only a trusted owner LAN and protect logs.
+This spec declares no pairing, reset, unregister or credential-write
+operation through the local session.
+
+### Export before logout or cache loss
+
+An **independent local client** needs only, per gateway:
+
+- `gateway_id` — outer key of the app's per-gateway cache, used to select the right pair;
+- `account_uuid` — inner `uuid`, the Basic username;
+- `local_passkey` — inner `passkey`, the Basic password.
+
+Preserve an export timestamp and owner mapping/role/firmware context when
+available. Do not assume a passkey length or character set. Treat the pair as
+a reusable bearer credential until revoked, reset or rotated, not as a proven
+perpetual key.
+
+A **stock-app restore** is different: preserve the app's complete default
+preferences file, including the whole per-gateway cache with each entry's
+nested gateway record and gateway address, the matching selected-gateway id,
+the stored user id, login state, the remember-login flag set to true, account
+metadata and the app's encrypted password blob. A pair-only export can make
+the stock local login fail while reconstructing its gateway list. The
+manifest permits backup, but actual adb/OEM backup and restore are unverified.
+
+Export before logout, disabling remember-login or account cleanup, all of
+which can erase cached credentials. A successful empty or invalid cloud
+gateway-list refresh can also replace the map. The nested gateway object
+duplicates the passkey, and the full preferences contain account/session and
+personal data: encrypt the entire export and never publish it. Portal cookies
+are conveniences, not a substitute for this backup.
+
+No local mint or rotation path was recovered **in the shipped client**.
+Gateway-served portal resources, dynamic mPRM metadata and firmware were not
+audited, so this is not a universal claim that no such endpoint can exist.
+Fresh acquisition remains cloud-dependent; a factory serial, label Security
+ID or Z-Wave node ID is not a substitute for the Basic pair.
+
+### Stock-app recovery traps
+
+The stock app does not fall back for every cloud failure. An HTTP error from
+the initial cloud UUID request — including 401, 403, 500 or 503 — returns a
+login failure without trying local recovery. Non-HTTP DNS, TCP, TLS or parse
+failures can reach the cached-credential LAN path. An independent client can
+avoid this distinction by starting directly with the pinned local session.
+
+Cold stock login also has an approximately **1.5-second** first-attempt
+budget covering discovery, service resolution and the portal round trip. A
+timeout maps to no-connection and the later untimed attempt is discarded, so
+valid restored state can fail intermittently on a slow LAN.
 
 ## SKU → OEM mapping
 
@@ -116,13 +198,14 @@ ROCKETHOME migrates any configuration at all, and only partially.
 
 ## Hub disposal
 
-The MT2600 Zentrale has no cloud-free onboarding path: its local API requires
-cloud-issued credentials. A client that already cached them can keep managing
-it locally; otherwise the choices are the ROCKETHOME subscription migration,
-the mydevolo-dependent stopgap, or replacement. Everything else in the estate
-should be migrated, not discarded — the used market is flooded (hubs ~10 €,
-thermostats 5–22 €), which also makes these devices cheap Z-Wave spares for
-anyone already on Z-Wave JS.
+Fresh stock MT2600 onboarding requires cloud-issued credentials, and no local
+mint/rotation path was recovered in the shipped client. A client with an
+exported UUID/passkey pair can keep managing the gateway locally without
+mydevolo; without that pair, the choices are the ROCKETHOME subscription
+migration, the mydevolo-dependent stopgap, or replacement. Everything else in
+the estate should be migrated, not discarded — the used market is flooded
+(hubs ~10 €, thermostats 5–22 €), which also makes these devices cheap Z-Wave
+spares for anyone already on Z-Wave JS.
 
 ## References
 

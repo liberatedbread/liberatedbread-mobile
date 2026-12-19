@@ -305,10 +305,113 @@ protocol_details:
       - "OpenZWave manufacturer_specific.xml: id=\"0175\" name=\"devolo Home Control\""
       - "openHAB Z-Wave device database (opensmarthouse.org), doc/devolo/ device set"
       - "Homey community: devolo-badged Philio devices report manufacturer ID 373 (0x0175)"
+  local_gateway:
+    verification: "reported"
+    hardware_verified: false
+    description: >
+      Bounded MT2600 local-session profile recovered statically from the
+      Android client and corroborated by an independent open-source client.
+      An exported account UUID/per-gateway localPasskey pair can establish a
+      local session without mydevolo. Fresh credential acquisition remains
+      cloud-dependent. No live gateway was contacted for this spec.
+    cloud_dependency:
+      cached_credential_local_management: false
+      fresh_credential_acquisition: true
+      local_mint_or_rotation: "No recovered path in the shipped client; dynamic gateway metadata, portal resources and firmware were not audited"
+      durability: "Treat the pair as a reusable bearer credential until revoked, reset or rotated; perpetual validity is not established"
+    credentials:
+      source: "the app's per-gateway cache (a JSON map) in its default preferences file; the outer key is the gateway_id, each entry holds the account id (uuid) and passkey fields"
+      encoding: "HTTP Basic base64(UTF-8(account_uuid + ':' + local_passkey))"
+      minimal_independent_client_export:
+        required: ["gateway_id", "account_uuid", "local_passkey"]
+        recommended: ["exported_at", "name", "role", "firmwareVersion"]
+        field_mapping:
+          gateway_id: "outer key of the app's per-gateway cache; selects the intended gateway and its credential pair"
+          account_uuid: "inner uuid; HTTP Basic username"
+          local_passkey: "inner passkey; HTTP Basic password, opaque with no fixed length or character set asserted"
+      stock_app_restore:
+        preserve: "the app's complete default preferences file, encrypted as a credential export"
+        required_context:
+          - "the complete per-gateway cache, including each entry's nested gateway-record and gateway-address strings"
+          - "the app's selected-gateway id matching the intended outer cache key"
+          - "the stored user id, username, the app's encrypted password blob and the remember-login flag set to true"
+          - "the stored cloud base URL and the original gateway/account metadata"
+        pair_only_result: "Insufficient for faithful stock restoration and can make its cached local login fail while reconstructing the gateway list"
+        backup_eligibility: "allowBackup=true makes preferences eligible; actual adb/OEM backup and restore are unverified"
+      cache_loss_and_handling:
+        - "Export before logout, disabling remember-login or account cleanup; these can erase the cache"
+        - "A successful empty/invalid cloud gateway-list refresh can replace or erase the map; export after a known-good refresh"
+        - "Each entry's nested gateway record duplicates localPasskey, and the full preferences also contain account/session/personal data; never publish them"
+        - "Portal links and cookies are session material, not durable substitutes for the Basic pair; do not log them"
+    discovery:
+      app_evidence:
+        service_type: "_http._tcp.local."
+        app_query_literal: "_http._tcp."
+        service_name_prefix: "Home Control"
+        advertised_port_used: false
+        effective_port: 80
+      independent_client_evidence:
+        service_type: "_dvl-deviceapi._tcp.local."
+        relationship: "Secondary evidence from a different client generation; firmware routing and gateway-ID association are unresolved, not a silent substitute for the app matcher"
+      selection:
+        pin_required: true
+        rule: "Select an owner-known address associated with the exported gateway_id before authenticating; never accept the first discovery or portal response"
+        response_identity: "The recovered app tries the pair against discovered hosts and accepts the first usable link without checking gateway ID; an independent client must not copy that ambiguity"
+    session:
+      scheme: "http"
+      port: 80
+      portal_method: "GET"
+      portal_path: "/dhlp/portal/full"
+      portal_auth: "HTTP Basic using the exported account_uuid/local_passkey"
+      portal_success: "Require a 2xx response and a JSON link field; this is deliberately stricter than the stock app, which parses link without first checking HTTP status"
+      link_method: "GET"
+      link_sensitivity: "Treat link and subsequent cookies as session secrets"
+      link_authority: "Require the link and every redirect to stay on the pinned gateway; reject an authority change"
+      retain_cookies: true
+      follow_redirects_with_cookie_jar: true
+      link_success: "Require 2xx after redirects"
+      base_from_final_link: "scheme://host:port/"
+      rpc_method: "POST"
+      rpc_path: "remote/json-rpc"
+      rpc_encoding: "JSON-RPC 2.0 over the cookie-retaining session"
+      events_path: "/remote/events/"
+      read_only_probe: "FIM/getItemsMetadata"
+      session_refresh: "On session expiry, repeat the portal/link/cookie sequence with the exported pair instead of treating old cookies as durable"
+      portal_timeouts_s:
+        connect: 5
+        read: 5
+        write: 5
+      transport_security: "Initial channel is plaintext HTTP on the trusted owner LAN; protect credentials, links, cookies and logs"
+      steps:
+        - "GET http://<pinned-gateway>:80/dhlp/portal/full with the Basic pair"
+        - "Require 2xx and parse the session-bootstrapping link; its exact format is unverified"
+        - "GET that link with a persistent cookie jar, retaining cookies through same-gateway redirects and requiring final 2xx"
+        - "Use scheme://host:port/ from the final link as the mPRM base; POST remote/json-rpc and attach /remote/events/ on that session"
+        - "Repeat from the portal on session expiry; never replay a cookie as a long-term owner export"
+    stock_app_recovery:
+      http_error_fallback: "An HTTP error from the initial cloud UUID request (including 401/403/500/503) returns login failure without attempting local recovery; non-HTTP DNS/TCP/TLS/parse failures can reach the cached-credential LAN path"
+      cold_login_budget_ms: 1500
+      cold_login_budget: "About 1.5 seconds covers cold discovery, service resolution and the portal round trip on the first login attempt; timeout maps to no-connection and the later untimed attempt is discarded, so valid restored state can fail intermittently"
+      independent_client: "Avoid the stock cloud-login dependency and first-response behavior by starting directly with the pinned local session"
+    allowed_operations:
+      - "local session establishment"
+      - "read-only FIM/getItemsMetadata verification"
+      - "existing mPRM JSON-RPC management transport and read-only event subscription"
+    excluded_operations:
+      - "gateway or device pairing/inclusion"
+      - "gateway or device reset"
+      - "gateway unregistration"
+      - "credential creation, installation, rotation or update"
+    note: >
+      This block declares a bounded session, not a generic HTTP command
+      surface. No pairing, reset, unregister or credential-write operation is
+      specified. Gateway-served portal code, dynamic mPRM metadata and firmware
+      could contain other operations but were not recovered and must not be
+      guessed.
 
 cloud:
-  required: true
-  vendor_service: "devolo Home Control cloud (mydevolo)"
+  required: false
+  vendor_service: "devolo Home Control cloud (mydevolo; required only for fresh credential acquisition and cloud features, not cached-credential local management)"
   hosts:
     - "https://homecontrol.mydevolo.com (mprm REST/WebSocket; hardcoded default in the app)"
     - "https://www.mydevolo.com/v1/ (dcloud account backend; hardcoded in the app's build configuration)"
@@ -316,19 +419,15 @@ cloud:
   auth:
     type: "session_cookie"
     notes: >
-      mydevolo account login; both the dcloud and mprm clients ride a
-      persistent OkHttp CookieJar, and the mprm event channel is an
-      RxWebSocket against /remote/events/. The account backend also
-      issues the credentials the gateway's local API requires: on the
-      LAN the app discovers the gateway via mDNS _http._tcp. (service
-      name prefix "Home Control") and GETs
-      http://<gateway>/dhlp/portal/full with HTTP Basic auth — username
-      the mydevolo account UUID, password the per-gateway localPasskey
-      from the gateway's cloud record. Shape only — no real tokens
-      recorded. The local API itself is documented by the
-      devolo_home_control_api Python library that powers the Home
-      Assistant integration. App facts read statically from the companion
-      app, not replayed against hardware.
+      Cloud mydevolo login uses cookies; the local gateway instead starts
+      with HTTP Basic account_uuid/local_passkey at port 80
+      /dhlp/portal/full, then retains cookies from the returned link for
+      remote/json-rpc and /remote/events/. Cached-credential local management
+      needs no cloud, while fresh acquisition of the pair depends on
+      mydevolo. Pin the intended gateway rather than accepting the first
+      response. See protocol_details.local_gateway for export, recovery,
+      discovery and failure boundaries. Shape only — no real credentials
+      recorded. App facts are statically recovered, not hardware-replayed.
     verification: "reported"
   failure_mode: >
     Shutdown executed 2025-12-31. Fresh app onboarding and the web portal are
@@ -358,15 +457,19 @@ local_access:
     hub with any third-party Z-Wave controller restores full local
     control. Exclude each device from the dead network (works without the
     old controller — exclusion is controller-agnostic), then include on
-    the new one. Keeping the hub requires
-    already-cached local-API credentials or a third-party migration service; fresh local credentials cannot be minted
-    without the cloud.
+    the new one. Keeping the hub also works with an exported account UUID
+    and per-gateway localPasskey: the pinned port-80 portal/link/cookie
+    session in protocol_details.local_gateway is local and does not require
+    mydevolo. Fresh acquisition of that pair remains cloud-dependent, and
+    no local mint or rotation path was recovered in the shipped client.
   covers:
     - "All ~14 slave devices: full control, configuration parameters, associations and automations on the new controller"
     - "Local, cloud-free operation via Z-Wave JS / openHAB / homee / Hubitat / Homey"
-    - "MT2600 gateway management over the local JSON-RPC API where the account UUID and gateway passkey are already cached"
+    - "MT2600 gateway management over the local JSON-RPC API with an exported account UUID and gateway passkey"
+    - "Local session establishment at /dhlp/portal/full on port 80, returned-link cookie GET, remote/json-rpc and /remote/events/"
   not_covered:
-    - "MT2600 gateway onboarding without cloud-issued credentials — fresh local credentials cannot be minted independently; reuse is otherwise via ROCKETHOME or the mydevolo-dependent stopgap"
+    - "Fresh MT2600 credential acquisition without mydevolo, or local mint/rotation; no such path was recovered in the shipped client, while gateway firmware/dynamic metadata remain unaudited"
+    - "Pairing, reset, unregister or credential-write operations through the documented local session"
     - "Existing rules/scenes on the gateway: not migratable anywhere except (partially) ROCKETHOME; automations are rebuilt from scratch"
   hardware:
     - name: "Home Assistant Green + Z-Wave USB stick (e.g. Home Assistant Connect ZWA-2)"

@@ -1,0 +1,708 @@
+# HYDRAO smart shower heads (First, Aloe and siblings) — connected BLE GATT
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "HYDRAO Smart Shower Head (First, Aloe)"
+  manufacturer: "Smart & Blue (HYDRAO)"
+  manufacturer_status: "shutdown"
+  testing:
+    status: untested
+    notes: >
+      No HYDRAO unit was connected by this project. The GATT table comes from
+      static analysis of the vendor app (1.7.3); byte layouts come from three
+      public community sources that did drive hardware (the adizanni/hydrao
+      Home Assistant integration, tested by its author on an Aloe; the
+      kamaradclimber/hydrao-dump capture dissector; and a Jeedom BLEA device
+      module with gatttool reads posted to the Jeedom forum). Nothing here
+      has been replayed by us.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "other"]
+  aliases:
+    - "HYDRAO First"
+    - "HYDRAO Aloe"
+    - "HYDRAO Aloé"
+    - "HYDRAO Yucca"
+    - "HYDRAO Cereus"
+    - "Smart & Blue smart shower"
+    - "HYDRAO Smart Shower"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/adizanni/hydrao"
+    notes: >
+      The vendor published only a cloud REST API (2020, key on request); the
+      shower head's own BLE protocol was never documented and was recovered
+      by the community from captures and by this project from the app's
+      attribute table.
+  companion_apps:
+    - name: "HYDRAO"
+      package: "com.smartandblue.hydrao"
+      role: "primary"
+      platform: "android"
+      notes: >
+        Version 1.7.3 was analysed (APK SHA-256 recorded under evidence). Not
+        needed for anything in this spec; it only added cloud history and
+        sharing on top of the same GATT reads. Its maintainer is in
+        liquidation.
+  notes: >
+    Turbine-powered BLE shower head: there is no battery, so the radio is only
+    alive while water flows through it. It lights an LED ring whose colour
+    steps through four user-set volume thresholds, and it measures the current
+    shower's volume, water temperature and running time. Everything readable
+    here is reachable with a plain, unbonded GATT connection; no account, key
+    or cloud is involved.
+
+    COMPANY STATUS: Smart & Blue SAS (SIREN 814 127 148, Grenoble commercial
+    court) entered receivership on 2025-07-02 and was converted to judicial
+    liquidation on 2026-06-02. The app and cloud have no maintainer.
+
+    POWER / CONNECTION MODEL: open the tap and the head boots and advertises
+    as HYDRAO_SHOWER; close it and the link drops within seconds. A client
+    must therefore connect during a shower, poll (the public integrations
+    read every 2 s), and treat disconnection as the normal end of a session,
+    not an error. Writes (thresholds) are only possible while water runs.
+
+    SERVICE: the vendor reused the 16-bit UUID 0x180f (normally the SIG
+    Battery Service) for its own data service. It does NOT carry a battery
+    level; do not hand it to a generic battery reader. Values are
+    little-endian unless stated.
+
+    UUID vs HANDLE: the Home Assistant integration and ESPHome example read by
+    UUID (ca1c, ca26, ca32). The Jeedom module and the Wireshark dissector
+    read by ATT handle (0x000e firmware, 0x0010 device id, 0x0012 volumes,
+    0x001a temperature, 0x001e flow, 0x0020 thresholds, 0x0032 hardware
+    version). The volume handle and the ca1c UUID carry byte-identical
+    layouts. The other handle-to-UUID pairings in this spec are inferred from
+    the app's role names and value shapes and are flagged per characteristic.
+
+    ROLLING TOTAL: the first half of ca1c is NOT a lifetime counter. Jeedom
+    testers found it is the volume of the last N showers, N being a setting
+    made in the app; it can go down. Model it as a measurement, not as a
+    monotonically increasing total.
+  identification:
+    local_name_prefix: "HYDRAO"
+    service_uuids:
+      - "0000180f-0000-1000-8000-00805f9b34fb"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "HYDRAO"
+          notes: >
+            The vendor app filters on the exact name HYDRAO_SHOWER; the Home
+            Assistant integration and the Jeedom module both match the looser
+            prefix HYDRAO, which this spec follows so sibling models are not
+            missed. Whether 0x180f appears in the advertisement (rather than
+            only in the GATT table) is not established, so do not require it
+            in a scan filter. The head is only discoverable while water is
+            running.
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        Address type is not established; one forum log shows a first octet
+        whose top bits mark a random address, so a per-unit identity should
+        prefer the 12-byte device id read from ca28 over the BLE address.
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      Nothing to provision. The head has no network membership and no stored
+      client credential; open the water and connect.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: >
+          Run water through the head, scan for HYDRAO*, connect without
+          pairing and poll the measurement characteristics until the link
+          drops.
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the water on so the turbine powers the shower head."
+            actor: "user"
+            expect: "The LED ring lights; the head begins advertising as HYDRAO_SHOWER."
+          - action: "Scan for a local name starting with HYDRAO and connect without bonding."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+          - action: "Read ca1c, ca32 and ca26 about every 2 seconds and decode them per this spec."
+            actor: "client"
+            expect: "Current and rolling-total volume, current and average temperature, and elapsed time."
+          - action: "Turn the water off."
+            actor: "user"
+            expect: "The head loses power and the connection drops; keep the last values client-side."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No physical reset is documented and the head has no buttons. The app's
+        attribute table contains two reset-related write characteristics (ca1f,
+        ca25) whose payloads and effect are unknown.
+      description: >
+        No reset procedure is established. Do not write ca1f or ca25 looking
+        for one: they may clear the stored shower history or the calibration,
+        neither of which can be restored without the defunct app.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No bond or network binding exists. Any new central connects the next time water runs."
+      steps:
+        - action: "Run water and connect from the new client."
+          actor: "client"
+          expect: "Readings arrive; the old phone is not needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No authentication of any kind on the GATT surface."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      All three public clients connect and read without pairing. Whether the
+      head accepts a second simultaneous central is unknown; close the vendor
+      app on any phone in range first, since it will otherwise race a new
+      client for the short powered window.
+  variants:
+    - model: "HYDRAO Aloe"
+      notes: >
+        The model the Home Assistant integration was tested on. Jeedom testers
+        report firmware strings 20180413, 20181118, 20200403 and 20210427 and
+        hardware version 8 on Aloe units.
+    - model: "HYDRAO First"
+      notes: "Same app and, per the vendor app's single attribute table, the same GATT service; no public capture from a First was found."
+    - model: "HYDRAO Yucca / Cereus"
+      notes: "Older retail models handled by the same app; Jeedom testers report Yucca behaves like Aloe (firmware 20181118)."
+    - model: "HYDRAO Origin (first generation)"
+      notes: "Reported by a Jeedom tester as unable to pair with the later app; whether it speaks this protocol at all is unknown."
+
+services:
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "HYDRAO Shower Service (reuses the Battery Service UUID)"
+    notes: >
+      Vendor data service. Property sets are as declared in the app's
+      attribute table unless a characteristic's notes say otherwise. ca31 is
+      referenced (unused) by the kamaradclimber client and is not in the app
+      table; it is left out here because nothing about it is established.
+    characteristics:
+      - uuid: "0000ca1c-0000-1000-8000-00805f9b34fb"
+        name: "Volumes"
+        properties: ["read", "notify"]
+        notes: >
+          4 bytes: rolling total then current shower, both uint16 LE litres.
+          ATT handle 0x0012 on the units captured by the community. A public
+          gatttool read returned 6a 00 04 00 = 106 L over the last N showers,
+          4 L this shower. The kamaradclimber MQTT script decodes only the low
+          byte of each half, which is a bug above 255 L; read both bytes.
+          Notification support comes from the app table only; every public
+          client polls.
+        format:
+          - offset: 0
+            length: 2
+            name: "rolling_total_volume"
+            type: "uint16"
+            endianness: "little"
+            unit: "L"
+            device_class: "water"
+            notes: "Sum over the last N showers (N set in the app); not monotonic."
+          - offset: 2
+            length: 2
+            name: "current_volume"
+            type: "uint16"
+            endianness: "little"
+            unit: "L"
+            device_class: "water"
+            notes: "Whole litres; resets at the start of each shower."
+      - uuid: "0000ca32-0000-1000-8000-00805f9b34fb"
+        name: "Temperature (current and shower average)"
+        properties: ["read"]
+        notes: >
+          4 bytes: current water temperature then the running average for this
+          shower, both uint16 LE in half-degree steps (raw / 2 = °C). Not in
+          app 1.7.3's attribute table; read by UUID in the Home Assistant
+          integration and ESPHome example, which were tested on an Aloe. The
+          Wireshark dissector reads the same two-field shape on handle 0x001a
+          but divides by 100 and its author marked that guess as uncertain;
+          this spec follows the hardware-tested /2 reading. The published
+          ESPHome lambda for the average only checks for 2 bytes before
+          reading bytes 2-3; require all 4. Whether it notifies is unknown.
+        format:
+          - offset: 0
+            length: 2
+            name: "current_temperature"
+            type: "uint16"
+            endianness: "little"
+            scale: 0.5
+            unit: "C"
+            device_class: "temperature"
+          - offset: 2
+            length: 2
+            name: "average_temperature"
+            type: "uint16"
+            endianness: "little"
+            scale: 0.5
+            unit: "C"
+            device_class: "temperature"
+      - uuid: "0000ca26-0000-1000-8000-00805f9b34fb"
+        name: "Shower Time Counter"
+        properties: ["read", "notify"]
+        notes: >
+          uint16 LE tick count for the current shower; the Home Assistant
+          integration divides by 50 to get seconds (20 ms ticks). The app
+          names this a turbine rotation counter, so it may count rotations at
+          a nominal rate rather than wall time. A uint16 at 50 per second
+          wraps after about 21.8 minutes; whether it wraps, saturates or the
+          head reports something else past that is unknown.
+        format:
+          - offset: 0
+            length: 2
+            name: "shower_duration"
+            type: "uint16"
+            endianness: "little"
+            scale: 0.02
+            unit: "s"
+            device_class: "duration"
+      - uuid: "0000ca1d-0000-1000-8000-00805f9b34fb"
+        name: "LED Thresholds"
+        properties: ["read", "write"]
+        notes: >
+          16 bytes: four 4-byte entries, each [volume litres uint8][red][green]
+          [blue]. The layout and the write are reported from the Jeedom module
+          and forum, which addressed ATT handle 0x0020; that this handle is
+          ca1d is inferred (the app names ca1d its threshold characteristic and
+          no other characteristic has this shape). Public example:
+          08 00 ff 00 10 00 00 ff 18 ff 00 ff 20 ff 00 00 = 8 L green, 16 L
+          blue, 24 L magenta, 32 L red. Always read-modify-write the full 16
+          bytes; the community client never wrote a partial value. Whether
+          the head requires ascending volumes, or persists the setting across
+          power loss, is unknown.
+        format:
+          - { offset: 0, length: 1, name: "threshold_1_volume", type: "uint8", unit: "L" }
+          - { offset: 1, length: 1, name: "threshold_1_red", type: "uint8" }
+          - { offset: 2, length: 1, name: "threshold_1_green", type: "uint8" }
+          - { offset: 3, length: 1, name: "threshold_1_blue", type: "uint8" }
+          - { offset: 4, length: 1, name: "threshold_2_volume", type: "uint8", unit: "L" }
+          - { offset: 5, length: 1, name: "threshold_2_red", type: "uint8" }
+          - { offset: 6, length: 1, name: "threshold_2_green", type: "uint8" }
+          - { offset: 7, length: 1, name: "threshold_2_blue", type: "uint8" }
+          - { offset: 8, length: 1, name: "threshold_3_volume", type: "uint8", unit: "L" }
+          - { offset: 9, length: 1, name: "threshold_3_red", type: "uint8" }
+          - { offset: 10, length: 1, name: "threshold_3_green", type: "uint8" }
+          - { offset: 11, length: 1, name: "threshold_3_blue", type: "uint8" }
+          - { offset: 12, length: 1, name: "threshold_4_volume", type: "uint8", unit: "L" }
+          - { offset: 13, length: 1, name: "threshold_4_red", type: "uint8" }
+          - { offset: 14, length: 1, name: "threshold_4_green", type: "uint8" }
+          - { offset: 15, length: 1, name: "threshold_4_blue", type: "uint8" }
+        commands:
+          set_led_thresholds:
+            description: >
+              Replace all four volume/colour thresholds with one 16-byte write
+              request (with response). Read the characteristic first and
+              re-send the entries you are not changing; the example in this
+              characteristic's notes is a valid value.
+            encoding: "bytes"
+            template:
+              - "{volume_1}"
+              - "{red_1}"
+              - "{green_1}"
+              - "{blue_1}"
+              - "{volume_2}"
+              - "{red_2}"
+              - "{green_2}"
+              - "{blue_2}"
+              - "{volume_3}"
+              - "{red_3}"
+              - "{green_3}"
+              - "{blue_3}"
+              - "{volume_4}"
+              - "{red_4}"
+              - "{green_4}"
+              - "{blue_4}"
+            parameters:
+              volume_1: { type: "uint8", min: 0, max: 255, unit: "L", description: "First threshold, litres." }
+              red_1: { type: "uint8", min: 0, max: 255, description: "First colour, red channel." }
+              green_1: { type: "uint8", min: 0, max: 255, description: "First colour, green channel." }
+              blue_1: { type: "uint8", min: 0, max: 255, description: "First colour, blue channel." }
+              volume_2: { type: "uint8", min: 0, max: 255, unit: "L", description: "Second threshold, litres." }
+              red_2: { type: "uint8", min: 0, max: 255, description: "Second colour, red channel." }
+              green_2: { type: "uint8", min: 0, max: 255, description: "Second colour, green channel." }
+              blue_2: { type: "uint8", min: 0, max: 255, description: "Second colour, blue channel." }
+              volume_3: { type: "uint8", min: 0, max: 255, unit: "L", description: "Third threshold, litres." }
+              red_3: { type: "uint8", min: 0, max: 255, description: "Third colour, red channel." }
+              green_3: { type: "uint8", min: 0, max: 255, description: "Third colour, green channel." }
+              blue_3: { type: "uint8", min: 0, max: 255, description: "Third colour, blue channel." }
+              volume_4: { type: "uint8", min: 0, max: 255, unit: "L", description: "Fourth threshold, litres." }
+              red_4: { type: "uint8", min: 0, max: 255, description: "Fourth colour, red channel." }
+              green_4: { type: "uint8", min: 0, max: 255, description: "Fourth colour, green channel." }
+              blue_4: { type: "uint8", min: 0, max: 255, description: "Fourth colour, blue channel." }
+            verification: "hypothesis"
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision String"
+        properties: ["read"]
+        notes: >
+          ASCII date code, e.g. 32 30 31 38 31 31 31 38 = "20181118". Read on
+          handle 0x000e in the community captures. Placed in this service by
+          the app's attribute table rather than in a Device Information
+          service.
+        format:
+          - offset: 0
+            length: 8
+            name: "firmware_revision"
+            type: "string"
+      - uuid: "0000ca24-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Version"
+        properties: ["read"]
+        notes: >
+          uint16 LE; 08 00 = 8 on Aloe units. The community read it on handle
+          0x0032; the pairing with ca24 is inferred from the app's role name.
+        format:
+          - offset: 0
+            length: 2
+            name: "hardware_version"
+            type: "uint16"
+            endianness: "little"
+      - uuid: "0000ca28-0000-1000-8000-00805f9b34fb"
+        name: "Device ID"
+        properties: ["read"]
+        notes: >
+          12 bytes rendered by the community as three little-endian 32-bit
+          words in hex joined by hyphens (each 4-byte group byte-reversed).
+          The vendor app's cloud keyed the unit by this value. Read on handle
+          0x0010 in the community captures; the pairing with ca28 is inferred.
+        format:
+          - offset: 0
+            length: 12
+            name: "device_id"
+            type: "bytes"
+      - uuid: "0000ca27-0000-1000-8000-00805f9b34fb"
+        name: "Turbine Voltage"
+        properties: ["read"]
+        notes: "Named for the turbine (generator) voltage in the app; encoding and scale unknown."
+      - uuid: "0000ca30-0000-1000-8000-00805f9b34fb"
+        name: "Calibration"
+        properties: ["read", "write"]
+        notes: >
+          Flow-meter calibration per the app's role name. Format unknown. Do
+          not write it: a wrong value silently corrupts every volume reading
+          and there is no vendor tool left to restore it.
+      - uuid: "0000ca21-0000-1000-8000-00805f9b34fb"
+        name: "History Index Range"
+        properties: ["read"]
+        notes: "Oldest and newest stored-shower index per the app's role name; encoding unknown."
+      - uuid: "0000ca22-0000-1000-8000-00805f9b34fb"
+        name: "History Request"
+        properties: ["write"]
+        notes: "Selects which stored shower ca23 returns, per the app's role name; payload unknown."
+      - uuid: "0000ca23-0000-1000-8000-00805f9b34fb"
+        name: "History Record"
+        properties: ["read"]
+        notes: "One stored shower record; layout unknown. See remaining_unknowns."
+      - uuid: "0000ca20-0000-1000-8000-00805f9b34fb"
+        name: "End Shower"
+        properties: ["write"]
+        notes: "The app's 'shower finished' signal; payload and effect unknown. Not needed to read data."
+      - uuid: "0000ca1e-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Update Request"
+        properties: ["write"]
+        notes: >
+          The app writes here to ask the head to enter its OTA mode (it then
+          advertises as OTAServiceMgr). Payload unknown. Part of the update
+          path, not a control.
+      - uuid: "0000ca1f-0000-1000-8000-00805f9b34fb"
+        name: "Reset Request"
+        properties: ["write"]
+        notes: "Reset-related per the app's role name; payload and what it clears are unknown. Do not probe."
+      - uuid: "0000ca25-0000-1000-8000-00805f9b34fb"
+        name: "Reset"
+        properties: ["write"]
+        notes: "Second reset-related characteristic in the app table; payload and effect unknown. Do not probe."
+
+  - uuid: "8a97f7c0-8506-11e3-baa7-0800200c9a66"
+    name: "OTA Update Service (CSR uEnergy family)"
+    notes: >
+      Firmware-update path, listed read-only. The same UUID family appears in
+      emazinglights-spectra, where it is attributed to the Qualcomm CSR101x
+      OTA service (MEDIUM). Characteristics and roles below are from the
+      app's attribute table; no update was exercised.
+    characteristics:
+      - uuid: "122e8cc0-8508-11e3-baa7-0800200c9a66"
+        name: "OTA Current Image"
+        properties: ["read"]
+        notes: "App-declared properties; unverified."
+      - uuid: "210f99f0-8508-11e3-baa7-0800200c9a66"
+        name: "OTA New Image"
+        properties: ["write"]
+        notes: "App-declared properties; unverified."
+      - uuid: "2691aa80-8508-11e3-baa7-0800200c9a66"
+        name: "OTA New Image Transfer Unit"
+        properties: ["write"]
+        notes: "Image data blocks. App-declared properties; unverified."
+      - uuid: "2bdc5760-8508-11e3-baa7-0800200c9a66"
+        name: "OTA Expected Transfer Unit"
+        properties: ["notify"]
+        notes: "Flow control for the block stream. App-declared properties; unverified."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["csr_ota"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        notes: "Images were delivered through the vendor app; with the company liquidated, no image source is known to remain."
+      enter:
+        how: "unknown"
+        notes: >
+          The app writes to ca1e to ask the head to switch to OTA mode, but
+          the payload is unknown, so no entry command is declared.
+      dfu_mode:
+        local_names: ["OTAServiceMgr"]
+        notes: "Name from the vendor app's scanner filter. A head showing this name is mid-update, not a new device."
+      services: ["8a97f7c0-8506-11e3-baa7-0800200c9a66"]
+      recovery:
+        interrupted: "unknown"
+        notes: "Power is lost whenever the water stops, so an interrupted update is a realistic hazard; behaviour afterwards is unknown."
+      verification: "reported"
+      notes: >
+        Mechanism rests on the UUID-family attribution shared with
+        emazinglights-spectra (MEDIUM). Nothing here was exercised.
+
+entities:
+  - platform: "sensor"
+    name: "Current Shower Volume"
+    device_class: "water"
+    unit: "L"
+    state_characteristic: "0000ca1c-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "current_volume"
+  - platform: "sensor"
+    name: "Rolling Total Volume"
+    device_class: "water"
+    unit: "L"
+    state_characteristic: "0000ca1c-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "rolling_total_volume"
+    notes: "Volume over the last N showers, not a lifetime meter; it can decrease."
+  - platform: "sensor"
+    name: "Water Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 1
+    state_characteristic: "0000ca32-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "current_temperature"
+  - platform: "sensor"
+    name: "Average Shower Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 1
+    state_characteristic: "0000ca32-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "average_temperature"
+  - platform: "sensor"
+    name: "Shower Duration"
+    device_class: "duration"
+    unit: "s"
+    state_characteristic: "0000ca26-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "shower_duration"
+
+protocol_details:
+  session:
+    powered_by: "water_turbine"
+    poll_interval_s: 2
+    notes: >
+      The head is unpowered between showers. Poll while connected; a
+      disconnect means the water stopped. Values are not readable afterwards,
+      so a client that wants per-shower totals keeps the last current_volume,
+      average_temperature and shower_duration it read before the drop.
+  handle_map:
+    verification: "reported"
+    notes: >
+      ATT handles seen in public captures and gatttool reads (Aloe units,
+      firmware 2018-2021). Handles are not guaranteed stable across firmware;
+      resolve by UUID where the UUID is known.
+    entries:
+      - { handle: "0x000e", role: "firmware_revision", uuid: "00002a26-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
+      - { handle: "0x0010", role: "device_id", uuid: "0000ca28-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
+      - { handle: "0x0012", role: "volumes", uuid: "0000ca1c-0000-1000-8000-00805f9b34fb", uuid_link: "reported" }
+      - { handle: "0x001a", role: "temperature", uuid: "0000ca32-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
+      - { handle: "0x001e", role: "water_flow", uuid: null, uuid_link: "unknown" }
+      - { handle: "0x0020", role: "led_thresholds", uuid: "0000ca1d-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
+      - { handle: "0x0032", role: "hardware_version", uuid: "0000ca24-0000-1000-8000-00805f9b34fb", uuid_link: "hypothesis" }
+  water_flow_candidate:
+    verification: "hypothesis"
+    handle: "0x001e"
+    notes: >
+      The kamaradclimber dissector decodes a uint16 LE at handle 0x001e as
+      flow in L/min with scale 0.01. Its UUID is not established (ca31 is
+      the obvious candidate, unconfirmed) and no hardware-tested client reads
+      it, so no characteristic or entity is declared for it.
+    field: { offset: 0, length: 2, type: "uint16", endianness: "little", scale: 0.01, unit: "L/min" }
+  temperature_scale_conflict:
+    adopted: "raw / 2 (0.5 C per count)"
+    adopted_basis: "adizanni/hydrao Home Assistant integration and its ESPHome example, author-tested on an Aloe"
+    rejected: "raw / 100"
+    rejected_basis: "kamaradclimber dissector, marked by its author as an uncertain early guess"
+    notes: "Both agree on two uint16 LE fields, current then average."
+  threshold_write:
+    verification: "reported"
+    write_type: "write_request"
+    length: 16
+    rule: "Read the 16-byte value, replace the 4-byte entries being changed, write all 16 bytes back."
+    entry_layout: "[volume_l uint8][red uint8][green uint8][blue uint8]"
+  device_id_rendering:
+    rule: "Split the 12 bytes into three 4-byte groups, reverse each group, hex-encode, join with '-'."
+  test_vectors:
+    - name: "volumes_public_gatttool"
+      characteristic: "0000ca1c-0000-1000-8000-00805f9b34fb"
+      hex: "6a000400"
+      expected: { rolling_total_volume_l: 106, current_volume_l: 4 }
+      evidence: "Public gatttool read posted to the Jeedom forum (Aloe)"
+      verification: "reported"
+    - name: "volumes_high_byte_matters"
+      characteristic: "0000ca1c-0000-1000-8000-00805f9b34fb"
+      hex: "d9030300"
+      expected: { rolling_total_volume_l: 985, current_volume_l: 3 }
+      evidence: "Byte string from a public client's code comment; that client's low-byte-only decode gives 217, which is the bug this vector guards"
+      verification: "reported"
+    - name: "thresholds_public_gatttool"
+      characteristic: "0000ca1d-0000-1000-8000-00805f9b34fb"
+      hex: "0800ff00100000ff18ff00ff20ff0000"
+      expected:
+        thresholds:
+          - { volume_l: 8, rgb: "00ff00" }
+          - { volume_l: 16, rgb: "0000ff" }
+          - { volume_l: 24, rgb: "ff00ff" }
+          - { volume_l: 32, rgb: "ff0000" }
+      evidence: "Public gatttool read on handle 0x0020 posted to the Jeedom forum"
+      verification: "reported"
+    - name: "thresholds_set_first_volume_to_10"
+      characteristic: "0000ca1d-0000-1000-8000-00805f9b34fb"
+      base_hex: "0800ff00100000ff18ff00ff20ff0000"
+      change: { entry: 1, volume_l: 10 }
+      expected_write_hex: "0a00ff00100000ff18ff00ff20ff0000"
+      evidence: "Synthetic; the read-modify-write rule applied to the public value"
+      verification: "hypothesis"
+    - name: "firmware_public_gatttool"
+      characteristic: "00002a26-0000-1000-8000-00805f9b34fb"
+      hex: "3230313831313138"
+      expected: { firmware_revision: "20181118" }
+      evidence: "Public gatttool read on handle 0x000e"
+      verification: "reported"
+    - name: "hardware_version_public_gatttool"
+      characteristic: "0000ca24-0000-1000-8000-00805f9b34fb"
+      hex: "0800"
+      expected: { hardware_version: 8 }
+      evidence: "Public gatttool read on handle 0x0032; a tester's app also showed hardware version 8"
+      verification: "reported"
+    - name: "temperature_synthetic"
+      characteristic: "0000ca32-0000-1000-8000-00805f9b34fb"
+      hex: "4d004800"
+      expected: { current_temperature_c: 38.5, average_temperature_c: 36.0 }
+      evidence: "Synthetic, built from the hardware-tested /2 decode"
+      verification: "hypothesis"
+    - name: "duration_synthetic"
+      characteristic: "0000ca26-0000-1000-8000-00805f9b34fb"
+      hex: "ee02"
+      expected: { shower_duration_s: 15.0 }
+      evidence: "Synthetic, built from the hardware-tested /50 decode"
+      verification: "hypothesis"
+    - name: "device_id_synthetic"
+      characteristic: "0000ca28-0000-1000-8000-00805f9b34fb"
+      hex: "0102030405060708090a0b0c"
+      expected: { device_id: "04030201-08070605-0c0b0a09" }
+      evidence: "Invented bytes, rendered per the community rule; identifies no unit"
+      verification: "hypothesis"
+  excluded_surfaces:
+    - "History download (ca21/ca22/ca23): record format unknown"
+    - "Calibration (ca30), reset (ca1f/ca25) and end-of-shower (ca20) writes"
+    - "Firmware update (ca1e and the OTA service)"
+    - "The HYDRAO Connect gateway and the vendor cloud REST API"
+
+evidence:
+  app_static_analysis: >
+    The HYDRAO Android app 1.7.3 was analysed statically for its GATT
+    attribute table, advertising-name filters and the role of each
+    characteristic. No byte layouts beyond names and properties were taken
+    from it.
+  documentation_review: >
+    Reviewed on 2026-12-06: adizanni/hydrao (README with ESPHome example,
+    integration parser, manifest), kamaradclimber/hydrao-dump (README, MQTT
+    client, Wireshark Lua dissector) and the Jeedom community thread
+    "Plugin Blea - HYDRAO" including the BLEA device module attached to post
+    36. All facts were re-expressed; no code was copied.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.smartandblue.hydrao 1.7.3"
+      sha256: "6c74dc2cb623e5aa45fe8db7b37591d274a453e362f4c312322d0a15140a97c3"
+      obtained_via: "Third-party APK mirror (APKPure via apkeep), 2026-08"
+      description: "GATT attribute table, name filters HYDRAO_SHOWER / OTAServiceMgr."
+    - type: "public_implementation"
+      artifact: "adizanni/hydrao (Home Assistant custom integration, parser 0.5.3)"
+      url: "https://github.com/adizanni/hydrao"
+      description: "UUID reads of ca1c, ca32, ca26 with the /2 and /50 scales; author-tested on an Aloe."
+    - type: "community_repo"
+      artifact: "kamaradclimber/hydrao-dump"
+      url: "https://github.com/kamaradclimber/hydrao-dump"
+      description: "Handle-based dissector built from the author's own captures (captures not used here); flow and temperature guesses."
+    - type: "community_thread"
+      artifact: "Jeedom community, Plugin Blea - HYDRAO (topic 11622)"
+      url: "https://community.jeedom.com/t/plugin-blea-hydrao/11622"
+      description: "gatttool reads with decoded volume, threshold, firmware and hardware values; BLEA module implementing threshold read-modify-write."
+    - type: "company_registry"
+      artifact: "Smart & Blue SAS, SIREN 814 127 148"
+      url: "https://www.societe.com/societe/smart-and-blue-814127148.html"
+      description: "Receivership 2025-07-02, liquidation 2026-06-02."
+  open_questions: >
+    History record layout; payloads of ca1e/ca1f/ca20/ca25; ca27 and ca30
+    encodings; flow characteristic UUID; duration counter wrap; threshold
+    persistence and ordering rules; behaviour of First and older models.
+
+remaining_unknowns:
+  - "History: the encodings of ca21 (index range), the ca22 request and the ca23 record are unknown. No public client downloads history; a capture of the app syncing after several showers is needed."
+  - "Handle-to-UUID mapping for thresholds (0x0020→ca1d), temperature (0x001a→ca32), hardware version (0x0032→ca24) and device id (0x0010→ca28) is inferred. One GATT enumeration of a live unit would settle all four."
+  - "Water flow: the dissector's handle 0x001e (uint16 LE / 100 L/min) has no established UUID; ca31 is a guess."
+  - "ca32 is absent from app 1.7.3's table, so it was added by firmware the app did not model or enumerated generically; whether First-generation firmware has it is unknown."
+  - "Shower duration: whether ca26 is wall time or turbine rotations at a nominal rate, and what happens after 65535 ticks (~21.8 min)."
+  - "Threshold writes: whether volumes must be ascending, whether the value survives power loss, and whether the head validates colours."
+  - "Payloads and effects of ca1e (OTA request), ca1f and ca25 (reset), ca20 (end shower); encodings of ca27 (turbine voltage) and ca30 (calibration)."
+  - "Rolling-total window N: where it is configured (app-side only, or a characteristic) and its default."
+  - "Whether 0x180f is advertised, the BLE address type, and whether a second central can connect concurrently."
+  - "Whether anything was sold in the liquidation (brand, app, cloud) that could resume support."
+
+helpful_urls:
+  - title: "HYDRAO Aloe quick start guide (ManualsLib)"
+    url: "https://www.manualslib.com/manual/2815052/Hydrao-Aloe.html"
+    kind: "manual"
+    description: >
+      Two-page English/French quick start for the Aloe: installation, the
+      optional flow limiter and the app's threshold/colour settings. The
+      site refuses non-browser clients.
+  - title: "adizanni/hydrao — Home Assistant integration"
+    url: "https://github.com/adizanni/hydrao"
+    kind: "implementation"
+    description: "BLE integration plus an ESPHome ble_client example; source of the temperature and duration scales."
+  - title: "kamaradclimber/hydrao-dump"
+    url: "https://github.com/kamaradclimber/hydrao-dump"
+    kind: "implementation"
+    description: "Original reverse engineering: MQTT bridge and a Wireshark dissector."
+  - title: "Jeedom community — Plugin Blea - HYDRAO"
+    url: "https://community.jeedom.com/t/plugin-blea-hydrao/11622"
+    description: "French thread with decoded gatttool reads (volumes, thresholds, firmware, hardware) and a BLEA module that writes thresholds."
+  - title: "Smart & Blue company record (societe.com)"
+    url: "https://www.societe.com/societe/smart-and-blue-814127148.html"
+    description: "Insolvency timeline of the vendor, in French."

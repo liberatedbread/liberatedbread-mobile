@@ -1,0 +1,630 @@
+# Nest Learning Thermostat Gen 2 — NoLongerEvil v7 host-server profile
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Nest Learning Thermostat Gen 2 (NoLongerEvil v7 host server)"
+  manufacturer: "Nest Labs"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: >
+      Derived from the retained public Nest protocol reference, NoLongerEvil
+      self-hosted server and documentation, and the completed credential/protocol
+      audit. This project connected to no thermostat, used no device credentials
+      and captured no packets. Loopback tests use invented serials, documentation
+      MAC addresses and synthetic read-only state; they establish conformance to
+      this document only, not hardware compatibility.
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  type: "thermostat"
+  pictogram: "thermostat"
+  integration: "identify_only"
+  aliases:
+    - "Nest Learning Thermostat 2nd generation"
+    - "Nest Gen 2 NoLongerEvil"
+    - "NoLongerEvil v7"
+    - "NLE Gen 2 host server"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/codykociemba/NoLongerEvil-SelfHosted/tree/bca8781012639c1cefc4a08c103fc892158fb630"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/cjserio/nest-thermostat-protocol-docs/tree/932286f92b50b9f727313b9c87fd3eaa142ea900"
+        title: "Nest device-to-server protocol reference (community, pinned)"
+        covers: "Bucket model, v7 subscribe/PUT shapes, timestamp synchronization, receipt constraints and long-poll behavior."
+      - url: "https://github.com/codykociemba/NoLongerEvil-docs/tree/c098848b04e4b8f7745e5f7cacd15bbe5f4c1784"
+        title: "NoLongerEvil protocol and API documentation (pinned)"
+        covers: "NLE service URLs, host routes, subscription timing and the experimental/heating-critical warning."
+    notes: >
+      These are community sources, not vendor protocol documentation. Wire facts
+      are reported from written protocol analysis and a public implementation;
+      they are not promoted to project-confirmed hardware behavior.
+  notes: >
+    SCOPE: only a Nest Learning Thermostat Gen 2 already running the documented
+    NoLongerEvil network-layer modification and speaking the v7 objects-array
+    dialect to an owner-run host. The thermostat is the HTTP CLIENT; this file
+    specifies the HOST SERVER it calls. It is not a thermostat LAN-listener API
+    and a phone must not probe the thermostat for these routes.
+
+    The bounded surface is service discovery, entry-key pairing enforcement,
+    subscriptions, device-to-server PUT receipts, metadata-only bucket listing,
+    and retained read-only sensor/HVAC-state fields. `identify_only` is deliberate:
+    this repository ships no host-server integration. A dedicated consumer would
+    need the three-tier authorization store, long-poll lifecycle, timestamp-only
+    synchronizer, shallow bucket store and read-only presentation before any
+    supported status could be considered.
+
+    EXCLUDED: stock-firmware redirection or trust claims, Gen 1, v3/userland
+    4.3.3, other thermostat generations, firmware flashing, model switching,
+    setpoint/mode/fan/schedule writes, weather, log upload, OTA and the NLE
+    control API. No setpoint, mode, fan or schedule command is declared at all.
+    Credential provenance is not asserted: an observed Basic-auth password is
+    not claimed to be cloud-issued, per-device or unrecoverable.
+
+    The exact suffix a stock Gen 2/v7 client appends to transport_url and the
+    entry form's Diamond-* versus Display-* model value remain open questions.
+    NLE's accepted direct/versioned routes below are implementation facts, not
+    a claim about the unobserved stock path suffix or a license to rewrite model.
+  safety_advisory:
+    severity: "warning"
+    summary: "Experimental NoLongerEvil software must not be used on a heating- or cooling-critical thermostat."
+    detail: >
+      NoLongerEvil warns that its software is experimental/testing-phase, may
+      brick the thermostat or cause unexpected behavior, and must not be used
+      where heating or cooling is critical. Proceed only with a backup thermostat
+      or if the unit can remain non-functional during testing. This documentary
+      profile supplies no firmware installation or recovery procedure.
+    acknowledge_required: true
+    advisory_url: "https://docs.nolongerevil.com/introduction"
+  identification:
+    default_port: 8000
+    default_scheme: "http"
+    notes: >
+      Port 8000 is NLE self-hosted's device-API default on the OWNER'S SERVER,
+      not a listener on the thermostat. Do not scan a thermostat for it. Use a
+      fixed owner-known server address and explicit port; no universal DNS-SD,
+      SSDP, hostname, OUI or open-port identity matcher is declared.
+  discovery:
+    none: >
+      There is no broadcast/mDNS/SSDP discovery exchange in this profile. The
+      host learns of a thermostat only when the already modified and configured
+      device initiates entry. An open port, model-looking form value, MAC or
+      serial prefix alone never selects this profile.
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+      notes: >
+        Identity comes from the authenticated request's serial, normally the
+        second dot-segment of the Basic-auth username. NLE also accepts documented
+        fallback identity headers/query/path sources. Treat the serial as opaque;
+        the examples' 02A prefix is not a substitute for the Gen 2/v7/NLE scope
+        preconditions. Do not publish an owner's serial, MAC or password.
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Setup starts AFTER the documented NLE network-layer modification and server
+      URL configuration already exist. No flashing, stock redirection, Wi-Fi
+      provisioning or model-change procedure is included. All steps are derived
+      from public sources and were not run against hardware by this project.
+    methods:
+      - type: "device_ui"
+        name: "Already modified Gen 2 calls the owner-run v7 host"
+        role: "primary"
+        verified: false
+        basis: "Pinned NLE server entry/passphrase/transport implementation and community Nest protocol reference; no project hardware replay."
+        description: >
+          Run the bounded host at a fixed LAN address with an explicit port, let
+          the thermostat discover services through entry, then claim its physical
+          entry key before allowing full transport. This is one route with ordered
+          steps, not a provisioning alternative for an unmodified thermostat.
+        steps:
+          - action: "Confirm the unit is a Gen 2 already running the documented NLE network-layer modification and v7 userland; stop for stock firmware, Gen 1, v3/4.3.3 or any heating-critical installation."
+            actor: "user"
+            expect: "The strict compatibility and safety preconditions are met without changing firmware or model identity."
+          - action: "Run the host server on a fixed owner-known LAN address and explicit port (NLE default 8000), with pairing required and persistent ownership/bucket state."
+            actor: "client"
+            expect: "The host listens on the trusted LAN; no thermostat listener is contacted and no cloud credential is needed."
+          - action: "POST the form-urlencoded entry request with Basic identity and X-nl-protocol-version: 1 to the configured server."
+            actor: "device"
+            expect: "The host parses the serial and treats mac/model/software_version as opaque metadata; it does not rewrite Diamond-* or Display-* values."
+          - action: "Return the entry service URLs with the same explicit host and port, including transport_url and passphrase_url; leave software_update_url empty."
+            actor: "client"
+            expect: "The thermostat can construct subsequent requests without an implicit-port fallback."
+          - action: "GET passphrase_url and display the returned seven-character entry key while polling."
+            actor: "device"
+            expect: "The serial requests an active unclaimed key and is pending, not paired."
+          - action: "Return the same unexpired key with a numeric expires value on every poll; issue a fresh key only when none is unexpired."
+            actor: "client"
+            expect: "Initial issuance has at least 30 minutes before expiry; an existing key remains stable into its final 30 minutes and is reused only until expiration."
+          - action: "Read the key on the thermostat and claim that exact pending serial through the NLE owner/admin interface; the admin claim protocol is outside this profile."
+            actor: "user"
+            expect: "An ownership record changes the serial from pending to paired; no Basic-auth password provenance or recovery is assumed."
+          - action: "Subscribe again and send read-only device state through PUT."
+            actor: "device"
+            expect: "Paired subscribe receives the user bucket (name completes pairing) and structure bucket; full transport is limited to the read-only surface below."
+          - action: "Accept the read-only PUT deltas and return value-free receipts."
+            actor: "client"
+            expect: "Every success and CAS-conflict receipt contains only revision, timestamp and key."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not established for this bounded host profile. Server-side ownership
+        deletion is not asserted to reset the thermostat or its NLE configuration.
+      description: >
+        No factory-reset, firmware-recovery or network-layer modification procedure
+        is supplied. Do not use a reset to recover a Basic-auth password or to
+        force a model change; neither is part of this specification.
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        No in-place Wi-Fi/server reconfiguration operation is declared here, and
+        no factory-reset route is asserted. Preserve the existing host address and
+        explicit port or use the already documented NLE network-settings flow
+        outside this profile. False for in_place_supported means no such operation
+        is specified here, not proof that NLE lacks one.
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Existing Wi-Fi and NLE endpoint configuration; provisioning and storage format are outside scope"
+        - "An existing Basic-auth credential whose issuance, uniqueness and recoverability are not established"
+      issued_to_client: []
+      notes: >
+        Pairing-required NLE authorization uses the parsed serial and ownership /
+        active-entry-key state, not recovery of the Basic-auth password. Never log
+        or publish a real password. This spec makes no cloud-issued, per-device,
+        shared/default or unrecoverable-password claim.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "device_screen"
+      notes: >
+        The host returns seven alphanumeric characters with numeric epoch-ms
+        expiry. The device displays them as XXX-XXXX. The owner must read and
+        claim the active key; possession of the serial or Basic password alone
+        does not complete pairing.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        If a serial remains unknown, request/claim a new active entry key through
+        the normal NLE owner flow. Do not bypass 401, disable pairing enforcement
+        silently or manufacture credential provenance. Concurrent-device limits
+        were not established.
+      notes: "The ownership record is server state, not a Bluetooth-style bond or a one-password-per-device assertion."
+    enter_pairing_mode:
+      required: false
+      notes: >
+        No link-layer pairing mode exists. Pending state begins when the host has
+        an active unexpired unclaimed entry key for the serial after the normal
+        passphrase request; physical claiming is the authorization gate.
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "No unpair operation is declared in this bounded profile. Owner-record administration and thermostat reset are separate, out-of-scope operations."
+    notes: >
+      With REQUIRE_DEVICE_PAIRING=true, unknown serials receive HTTP 401 on gated
+      transport POSTs (subscribe and PUT). Pending serials may subscribe only to
+      restricted pairing state; their PUT receives 200 {"objects":[]} and is not
+      merged. Paired serials receive full subscribe/PUT transport and metadata
+      reads. Entry and passphrase remain reachable so an unknown unit can become
+      pending. Do not repeat the older blanket advice to never return 401.
+      NLE's metadata-only GET route is not middleware-gated and returns no value;
+      this profile does not broaden that exception into state or control access.
+
+http_endpoints:
+  - method: "POST"
+    path: "/nest/entry"
+    name: "Discover NLE services"
+    status: "unverified"
+    description: >
+      Thermostat-to-host service discovery. NLE also accepts GET and legacy /entry
+      normalization, but the fixture uses the documented form POST. Return URLs
+      with an explicit port. The model form value is opaque because Diamond-* and
+      Display-* reports are unresolved; never switch it to obtain service.
+    request_body:
+      content_type: "application/x-www-form-urlencoded"
+      fields:
+        - {name: "reset", type: "string", required: true, description: "Device reset reason, normally TRUE or FALSE; opaque to this profile."}
+        - {name: "mac", type: "string", required: true, description: "Twelve hexadecimal Wi-Fi MAC digits; redact real values."}
+        - {name: "model", type: "string", required: true, description: "Opaque reported model field; Diamond-* versus Display-* is unresolved."}
+        - {name: "request_id", type: "string", required: true, description: "Device-monotonic request identifier; not an authorization token."}
+        - {name: "software_version", type: "string", required: true, description: "Reported userland version; v7 scope still requires the NLE/Gen 2 preconditions."}
+        - {name: "wireless_reg_domain", type: "string", required: false, description: "Optional regulatory-domain string."}
+        - {name: "backplate_model", type: "string", required: false, description: "Optional backplate identifier, distinct from the unresolved model field."}
+      example: "reset=FALSE&mac=00005E005301&model=Diamond-2.6&request_id=1&software_version=5.9.3-5&backplate_model=Backplate-2.1"
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "transport_url / czfe_url / direct_transport_url", type: "string", description: "Explicit-port host transport base URLs."}
+        - {name: "passphrase_url", type: "string", description: "Explicit-port entry-key URL used for pairing."}
+        - {name: "ping_url / pro_info_url / weather_url / upload_url", type: "string", description: "NLE discovery values; those auxiliary services are outside this bounded profile."}
+        - {name: "software_update_url", type: "string", description: "Empty string; no OTA endpoint or firmware procedure is declared."}
+        - {name: "server_version / tier_name", type: "string", description: "NLE server metadata, locally defined rather than stock-cloud identity."}
+      example: '{"transport_url":"http://192.0.2.50:8000/nest/transport","passphrase_url":"http://192.0.2.50:8000/nest/passphrase","software_update_url":"","server_version":"1.0.0","tier_name":"local"}'
+    verification: "reported"
+  - method: "GET"
+    path: "/nest/passphrase"
+    name: "Issue or return the active entry key"
+    status: "unverified"
+    description: >
+      Return the same unexpired unclaimed seven-character key on every poll,
+      including its final 30 minutes. Only initial issuance requires expires to
+      be at least 30 minutes in the future. NLE reuses an existing key until
+      expiration, then issues a fresh one. A new key creates pending state and
+      the NLE pairing dialog, not ownership. Late-life reuse is inherited NLE
+      behavior; Gen 2 acceptance of a near-expiry claim remains unverified.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "value", type: "string", description: "Seven alphanumeric characters; presentation on device is XXX-XXXX."}
+        - {name: "expires", type: "integer", unit: "ms", description: "Unix epoch milliseconds as a JSON number. At initial issuance this is at least 30 minutes ahead; later polls may legitimately have less remaining."}
+      example: '{"value":"ABC1234","expires":1786054800000}'
+    verification: "reported"
+  - method: "POST"
+    path: "/nest/transport"
+    name: "Subscribe to v7 bucket updates"
+    status: "unverified"
+    description: >
+      Thermostat-to-host long poll. NLE also accepts /nest/transport/v7/subscribe
+      and other {version} route segments; that accepted route is not evidence for
+      the exact stock suffix. Send response object_revision and object_timestamp
+      before object_key. Unknown serials get 401 when pairing is required;
+      pending gets restricted pairing state; paired gets full read-only updates.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "chunked", type: "boolean", required: true, description: "True selects chunked long-poll; false requires an immediate response within seven seconds."}
+        - {name: "session", type: "string", required: true, description: "Device-scoped reusable session value; never use it as the subscription key."}
+        - {name: "objects", type: "array", required: true, description: "Bucket descriptors with object_key, object_revision and object_timestamp; optional inline read-only value only at rev=ts=0."}
+      example: '{"chunked":true,"session":"loopback-session-0001","objects":[{"object_key":"device.02AA0EXAMPLE0001","object_revision":0,"object_timestamp":0}]}'
+    response_body:
+      content_type: "application/json chunks"
+      fields:
+        - {name: "objects", type: "array", description: "Newer read-only buckets plus pairing user/structure buckets; each object carries rev/ts/key in that order, then value."}
+      example: '{"objects":[{"object_revision":4,"object_timestamp":1786051200000,"object_key":"device.02AA0EXAMPLE0001","value":{"current_humidity":47,"battery_level":3.91,"leaf":false}}]}'
+    verification: "reported"
+  - method: "POST"
+    path: "/nest/transport/put"
+    name: "Accept read-only v7 device state and issue receipts"
+    status: "unverified"
+    description: >
+      Device-to-host shallow state merge, not a host HVAC control write. NLE also
+      accepts /nest/transport/v7/put. Accept objects-array and bucket-keyed inline
+      forms. Successful and CAS-conflict receipts contain exactly object_revision,
+      object_timestamp and object_key, never value. Pending PUT returns an empty
+      objects array without merging; unknown PUT gets 401 when pairing is required.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "session", type: "string", required: true, description: "Device-scoped session value."}
+        - {name: "objects / bucket-keyed members", type: "array|object", required: true, description: "Read-only value deltas with key and base_object_revision or shared-bucket if_object_revision."}
+      example: '{"session":"loopback-session-0001","objects":[{"object_key":"device.02AA0EXAMPLE0001","base_object_revision":7,"value":{"current_humidity":47,"battery_level":3.91}}]}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "objects[].object_revision", type: "integer", description: "Current server revision after merge, or current unchanged revision on CAS conflict."}
+        - {name: "objects[].object_timestamp", type: "integer", unit: "ms", description: "Current server epoch-millisecond timestamp; duplicate values do not advance it."}
+        - {name: "objects[].object_key", type: "string", description: "Bucket key. No fourth member and no value is permitted."}
+      example: '{"objects":[{"object_revision":8,"object_timestamp":1786051204000,"object_key":"device.02AA0EXAMPLE0001"}]}'
+    verification: "reported"
+  - method: "GET"
+    path: "/nest/transport/device/{serial}"
+    name: "List bucket metadata without values"
+    status: "unverified"
+    description: >
+      Bootstrap/reconnect metadata listing for the serial. NLE also handles legacy
+      /nest/transport/v7/device/device.{serial}. Every returned object contains
+      only revision/timestamp/key; it never exposes stored values. NLE middleware
+      does not gate this GET as it gates transport POSTs, so an implementation
+      must not treat it as authorization or as a full-state read.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "objects[].object_revision", type: "integer", description: "Stored bucket revision."}
+        - {name: "objects[].object_timestamp", type: "integer", unit: "ms", description: "Stored bucket timestamp in Unix epoch milliseconds."}
+        - {name: "objects[].object_key", type: "string", description: "Stored bucket key; value is always omitted."}
+      example: '{"objects":[{"object_revision":8,"object_timestamp":1786051204000,"object_key":"device.02AA0EXAMPLE0001"}]}'
+    verification: "reported"
+
+payload_formats:
+  BucketDescriptor:
+    description: "v7 bucket identity and synchronization metadata. Revisions are int32; timestamps are int64 Unix epoch milliseconds. JSON numbers need no byte endianness or scaling."
+    fields:
+      - {name: "object_key", type: "string", description: "{type}.{id}, for example device.SERIAL or shared.SERIAL."}
+      - {name: "object_revision", type: "integer", description: "Conditional-write and duplicate-detection revision, not a timestamp tiebreaker."}
+      - {name: "object_timestamp", type: "integer", unit: "ms", description: "Unix epoch milliseconds; zero is the no-data/resync sentinel."}
+  ReadOnlyBucketState:
+    description: "The only retained thermostat values in this bounded profile. All are device-originated state, never host-issued HVAC commands."
+    fields:
+      - {name: "device.SERIAL.value.current_humidity", type: "number", unit: "%", description: "Current relative humidity; JSON number, no scaling."}
+      - {name: "device.SERIAL.value.battery_level", type: "number", unit: "V", description: "Current battery voltage; JSON number, no scaling."}
+      - {name: "device.SERIAL.value.leaf", type: "boolean", description: "Current Leaf indicator state; read-only presentation."}
+      - {name: "shared.SERIAL.value.current_temperature", type: "number", unit: "C", description: "Current measured temperature in Celsius; JSON number, no scaling."}
+      - {name: "shared.SERIAL.value.hvac_heater_state", type: "boolean", description: "Whether heat is currently active; not a mode or setpoint command."}
+      - {name: "shared.SERIAL.value.hvac_ac_state", type: "boolean", description: "Whether cooling is currently active; not a mode or setpoint command."}
+      - {name: "shared.SERIAL.value.hvac_fan_state", type: "boolean", description: "Whether the fan is currently active; not a fan-control command."}
+    parse_rules:
+      - "Accept only exact device.{serial} and shared.{serial} keys and the per-bucket fields declared above. Reject an entire incoming object before CAS or merge if its key is unrelated, a bucket-keyed outer/member key differs, or any value field is undeclared; produce no receipt and make no mutation."
+      - "Merge accepted device-originated deltas shallowly. Absent fields are unavailable, not zero or false."
+      - "Do not add target_temperature, target_temperature_type, fan_timer_timeout, schedule days or any setter binding. Even read-back of those fields is outside this first profile."
+      - "Bounded subscribe responses emit only exact buckets whose entire stored value passes the same allowlist; skip unrelated or tainted stored buckets. Pairing user/structure buckets are separate explicit lifecycle values, not thermostat state."
+      - "PUT receipts and bucket-metadata GET responses must not contain value at all."
+  PutReceipt:
+    description: "Success and per-bucket CAS-conflict receipt. The ordered member set is exhaustive."
+    fields:
+      - {name: "object_revision", type: "integer", description: "Current server revision."}
+      - {name: "object_timestamp", type: "integer", unit: "ms", description: "Current server timestamp in epoch milliseconds."}
+      - {name: "object_key", type: "string", description: "Bucket key; no value, updatedAt or unrelated bucket may be piggybacked."}
+    parse_rules:
+      - "Require exactly these three members in every receipt object, for both accepted and conflicted buckets."
+      - "Never echo value: the thermostat would apply it as authoritative and could overwrite newer local state or clear dirty flags needed for retry."
+  EntryKey:
+    description: "Stable pending-pairing response."
+    fields:
+      - {name: "value", type: "string", description: "Exactly seven alphanumeric characters."}
+      - {name: "expires", type: "integer", unit: "ms", description: "Numeric Unix epoch expiry. The minimum 30-minute lifetime applies at initial issuance, not to subsequent polls of the same unexpired key."}
+
+protocol_details:
+  host_server:
+    role: "Owner-run HTTP server; thermostat initiates every connection"
+    profile: "Gen 2 + documented NLE network-layer modification + v7 objects-array dialect"
+    integration: "identify_only; no consumer host integration or generic HVAC control surface"
+    verification: "reported"
+    trusted_boundary: "Keep the explicit-port plain-HTTP device API on the owner-controlled LAN; do not expose it to the Internet."
+  routing:
+    entry: "/nest/entry"
+    passphrase: "/nest/passphrase"
+    subscribe: "/nest/transport"
+    put: "/nest/transport/put"
+    bucket_metadata: "/nest/transport/device/{serial}"
+    accepted_nle_aliases:
+      subscribe: "/nest/transport/{version}/subscribe (including v7)"
+      put: "/nest/transport/{version}/put (including v7)"
+      bucket_metadata: "/nest/transport/{version}/device/device.{serial} and catch-all legacy transport GET"
+      legacy_normalization: "/entry, /passphrase, /czfe/* and /transport/* are normalized by NLE; aliases are not separate stock-firmware claims"
+    explicit_port_required: true
+    port_reason: "The community reference reports stale-port/WoWLAN failures when URLs omit the port; NLE therefore forces an explicit port."
+    stock_transport_suffix:
+      status: "unknown"
+      rule: "Do not hard-code /v7/subscribe, /v7/put or a GET suffix as observed stock behavior. The accepted NLE routes above are server implementation facts pending a Gen 2/5.9.x capture."
+    entry_model_field:
+      status: "unresolved"
+      reported_examples: ["Diamond-2.6", "Display-2.8"]
+      rule: "Parse and retain as opaque metadata only. Do not rewrite model, switch generation or use either example as a universal matcher."
+  request_identity:
+    required_headers:
+      Authorization: "Basic base64(userid:password); userid normally d.{serial}.{suffix}, with serial in the second dot-segment"
+      X-nl-protocol-version: "1"
+    optional_headers: ["X-nl-device-swversion", "X-nl-longest-wake", "x-nl-weave-device-id"]
+    nle_fallback_order: ["Authorization", "X-nl-client-id", "X-nl-device-id", "X-NL-Device-Serial", "serial query parameter", "serial path parameter"]
+    serial_rule: "NLE sanitizes to uppercase alphanumerics with minimum length 10; keep the full sanitized serial opaque and scope-limit access to its own buckets."
+    password_rule: "Use the parsed serial and pairing tier for this profile. Do not assert password issuance, uniqueness, recovery or stock-cloud semantics; never include real passwords in logs or fixtures."
+    credential_assignment: "The community reference describes X-nl-set-client-credentials only on a 200 response. This bounded profile does not assign, rotate or recover credentials and sends no such header."
+  pairing_enforcement:
+    require_device_pairing: true
+    open_mode: "Excluded; disabling pairing must not be presented as the recommended or default profile."
+    tiers:
+      unknown:
+        definition: "No ownership record and no active unexpired unclaimed entry key"
+        entry_passphrase: "allowed so the device can become pending"
+        subscribe: 401
+        put: 401
+        state_merge: false
+      pending:
+        definition: "Active unexpired unclaimed entry key, no ownership record"
+        subscribe: "200 restricted to pending pairing/default state; no owner user bucket"
+        put: "200 {\"objects\":[]} without processing or state mutation"
+        owner_pairing_buckets: false
+        state_merge: false
+      paired:
+        definition: "Ownership record exists for the parsed serial"
+        subscribe: "200 full read-only subscription plus user and structure pairing buckets"
+        put: "200 merge accepted read-only deltas and return value-free per-bucket receipts"
+        bucket_metadata: "200 revision/timestamp/key only"
+        state_merge: true
+    entry_key:
+      length: 7
+      alphabet: "alphanumeric"
+      display: "XXX-XXXX"
+      expires_type: "JSON integer epoch milliseconds"
+      initial_issuance_minimum_remaining_ms: 1800000
+      polling: "Return the same unexpired unclaimed key on every poll, including its final 30 minutes; never rotate a valid key between polls."
+      expiration: "When expires <= current host time, issue a fresh key with the initial-issuance minimum lifetime."
+      late_life_limitation: "This inherits pinned NLE reuse behavior. Near-expiry pairing acceptance on a real Gen 2/v7 is unverified and remains an open question."
+      claim: "Owner physically reads the device screen and claims the matching serial in NLE owner/admin UI; that separate admin API is not declared here."
+    pairing_completion:
+      user_bucket: "user.{uid} with value {name: uid}; the name field completes pairing on the device"
+      structure_bucket: "structure.{sid} with value {name, devices:[serial]}; structure alone is insufficient"
+      pending_default: "NLE may supply structure.default and device_alert_dialog.{serial} for pending pairing; these carry no owner claim"
+    metadata_get_exception: "NLE gates transport POSTs and upload, not the metadata-only device GET. That GET returns no value and is not full transport authorization."
+  subscriptions:
+    request: "{chunked, session, objects:[BucketDescriptor]}; NLE also accepts named bucket members, but the v7 objects array is the bounded form"
+    session_rule: "Device-scoped and reused across reconnects; key subscriptions by connection/device/bucket state, never by session alone."
+    inline_update: "A device value with object_revision=0 and object_timestamp=0 is a device-to-server update. Apply the exact bucket-key/per-field allowlist before merge; reject disallowed objects with no mutation and no forbidden push."
+    response_shape: "One or more complete JSON documents, each {objects:[{object_revision, object_timestamp, object_key, value}]}"
+    json_member_order: ["object_revision", "object_timestamp", "object_key", "value"]
+    order_rule: "Revision and timestamp must precede key in every serialized subscribe object or the device may ignore the update."
+    response_headers:
+      Transfer-Encoding: "chunked for chunked=true"
+      X-nl-suspend-time-max: "seconds; NLE configuration accepts 5-350, recommended device profile 250-350, default 300"
+      X-nl-service-timestamp: "server Unix epoch milliseconds"
+      X-nl-defer-device-window: "optional seconds"
+      X-nl-disable-defer-window: "optional seconds, maximum 3599; not needed for this read-only profile"
+    timing:
+      configuration_accepted_seconds: {minimum: 5, maximum: 350, default: 300}
+      recommended_device_profile_seconds: {minimum: 250, maximum: 350, default: 300}
+      send_headers_immediately: true
+      inter_chunk_batch_seconds: 3
+      device_inter_chunk_close_seconds: 5
+      idle_close_seconds: "suspend_time_max - 10 (290 with the NLE default)"
+      absolute_idle_limit_seconds: 360
+      non_chunked_response_limit_seconds: 7
+      server_tcp_keepalive: false
+      empty_tickle: "Administrative reconnect only, not normal timeout behavior; close an idle timed-out stream without a JSON body."
+    sync_algorithm:
+      authority: "object_timestamp only; object_revision is never a synchronization tiebreaker"
+      ordered_rules:
+        - "If client_timestamp == 0, return the server bucket for resync, including the server_timestamp == 0 placeholder case."
+        - "Otherwise, if server_timestamp == 0, send nothing because the server has no data."
+        - "Otherwise, if server_timestamp > client_timestamp, send the server bucket."
+        - "If timestamps are equal and nonzero, treat the bucket as synchronized regardless of revisions."
+        - "If client_timestamp > server_timestamp, do not push; merge only a supplied read-only inline value under the host policy."
+      zero_zero_clarification: "The ordered NLE rule deliberately handles client zero first, so zero/zero requests resync rather than comparing revisions or treating the values as ordinary equal timestamps."
+  put_receipts:
+    accepted_forms:
+      objects_array: "{session, objects:[{object_key, base_object_revision|if_object_revision, value:{read-only fields}}]}"
+      bucket_keyed: "{session, \"shared.SERIAL\":{object_key, if_object_revision, read-only fields inline}}"
+    ingress_policy: "Before CAS or merge, reject an object whose key is not exact, whose bucket-keyed outer/member key differs, or whose value contains any undeclared field. Return no receipt for that object and do not mutate state."
+    merge: "Shallow per-bucket merge for accepted objects; process every other allowed bucket even when another allowed bucket has a CAS conflict."
+    base_object_revision: "Informational for non-shared buckets; not a CAS rejection guard."
+    if_object_revision: "Conditional write guard used by shared; on mismatch reject only that bucket and return the server's current rev/ts/key."
+    changed_value: "Increment revision and timestamp only when merged value differs from stored value."
+    duplicate_value: "Preserve both revision and timestamp; do not cause a spurious later subscribe push."
+    receipt_members_exactly: ["object_revision", "object_timestamp", "object_key"]
+    value_echo: false
+    conflict_value_echo: false
+    piggyback_unrelated_buckets: false
+    notify_subscribers_after_put: false
+    reason: "Any returned value is authoritative to the device and can overwrite newer local state; stale echoes also risk clearing retry state and schedule-derived behavior."
+  read_only_bucket_state:
+    allowed_keys: ["device.{serial}", "shared.{serial}"]
+    allowed_fields:
+      device: ["current_humidity", "battery_level", "leaf"]
+      shared: ["current_temperature", "hvac_heater_state", "hvac_ac_state", "hvac_fan_state"]
+    storage: "Only exact serial-scoped keys and declared values from payload_formats.ReadOnlyBucketState; no host-originated HVAC state changes"
+    bucket_metadata_get: "Return only rev/ts/key for every stored bucket; values remain in the host store and are never exposed by this route."
+    subscribe_values: "Only newer read-only buckets and the pairing user/structure values required for authorization lifecycle."
+    subscribe_filter: "Independently of ingress filtering, skip any exact bucket with an undeclared stored value field and every unrelated stored bucket. Never let tainted storage become a bounded push."
+    full_state_caveat: "The public implementation notes that after a server change a device may send only deltas. This profile does not prescribe a thermostat reboot or reset to manufacture a full upload."
+  excluded_surfaces:
+    stock_firmware_redirection: "No stock trust, CA pinning, DNS redirection or non-reflash feasibility claim; only absence of a documented owner-controlled non-reflash route in the reviewed corpus."
+    gen1_v3_and_other_models: "Gen 1, v3/4.3.3 and all other generations/dialects are unsupported by this profile."
+    firmware_and_model_changes: "No flashing, bootloader/kernel installation, recovery or model-string switching instructions."
+    hvac_writes: "No setpoint, target mode, fan control, schedule write or generic command/entity binding."
+    auxiliary_services: "Weather, log upload, pro-info, OTA, NLE settings API and control API are not implemented despite discovery aliases/URLs."
+    credential_provenance: "No observed-password cloud-issued/per-device/unrecoverable assertion and no credential extraction."
+  loopback_evidence:
+    fixtures: "scripts/fixtures/nest-gen2-nolongerevil/{entry,subscribe,put,pairing}.json"
+    test: "scripts/test_nest_learning_thermostat_gen2_nolongerevil_spec.py"
+    boundary: "Real HTTP requests only to 127.0.0.1 on an ephemeral port; wholly synthetic values, no retained capture, hardware connection or external device request."
+
+local_access:
+  status: "firmware_replacement"
+  summary: >
+    Medium-feasibility, not reproduced: after the documented NLE network-layer
+    modification, an owner-run host can provide the bounded v7 discovery/pairing/
+    subscription/PUT/read-only-state service without the vendor cloud. The enum
+    records the required modification; no installation procedure is included.
+  covers:
+    - "Thermostat-initiated entry with explicit-port service URLs"
+    - "Physical entry-key pending/paired/unknown enforcement"
+    - "v7 subscriptions, timestamp-only synchronization and pairing buckets"
+    - "Read-only device/shared state ingestion, value-free PUT/CAS receipts and metadata listing"
+  not_covered:
+    - "Stock firmware, Gen 1, v3/4.3.3 or other models"
+    - "Any setpoint, mode, fan, schedule or other HVAC write"
+    - "Firmware modification, model switching, stock trust/redirection or credential recovery"
+    - "Weather, upload, OTA, NLE control/settings APIs and a ready-made consumer server integration"
+  notes: >
+    `identify_only` means the protocol is documented for a future dedicated host
+    integration, not that this repository operates one. Manual dial/on-device
+    schedule behavior after cloud loss was not observed and is not claimed here.
+
+cloud:
+  required: false
+  vendor_service: "No vendor cloud participates in this bounded owner-run host profile after the NLE precondition is met."
+  failure_mode: "If the owner host is unavailable, this profile provides no remote state ingestion or subscription service. Local manual/schedule behavior and weather continuity were not tested."
+  notes: "Auxiliary Google/NLE weather and upload services are excluded; discovery fields for them do not assert continuing vendor acceptance or availability."
+
+remaining_unknowns:
+  - "Exact path suffix a Gen 2/5.9.x v7 thermostat appends to transport_url for subscribe, PUT and metadata GET; accepted NLE aliases do not settle it."
+  - "Whether/when the entry model field is Diamond-* versus Display-*; no model rewrite or universal matcher is justified."
+  - "Actual Gen 2/v7 Basic-auth username variants and presence of x-nl-weave-device-id; do not import v3 observations into this profile."
+  - "The complete device-bucket field set and units on a real Gen 2 first-boot upload; only the small read-only subset declared here is covered."
+  - "Live long-poll sleep/wake, timing, reconnect, offline queueing and low-battery behavior; loopback timing checks are not hardware evidence."
+  - "Pinned NLE reuses entry keys into their final 30 minutes and replaces them only once expired; near-expiry pairing acceptance and exact expiration behavior on a real Gen 2/v7 remain unverified."
+  - "Basic-password issuance, per-device uniqueness and recoverability remain unresolved and irrelevant to serial/tier authorization."
+  - "Stock trust material, owner-controllable non-reflash routes, factory-reset effects and NLE rebind persistence were not established."
+
+evidence:
+  documentation_review: >
+    Reviewed the pinned community protocol reference and NLE documentation for
+    entry, v7 subscribe/PUT, bucket metadata, timestamp synchronization, receipt
+    hazards, pairing buckets and timing. Contradictory older advice to avoid all
+    401 responses and to include values in receipts was not followed.
+  implementation_review: >
+    Reviewed retained NLE server entry, passphrase, serial parsing, device-auth
+    middleware and transport code plus its PUT-receipt and timestamp-comparison
+    tests at bca8781012639c1cefc4a08c103fc892158fb630. The three authorization
+    tiers and exact value-free receipt shapes come from that implementation.
+  credential_review: >
+    The completed key review narrows password and stock-trust claims: Basic-auth
+    password provenance is provisional, firmware trust/pinning is unresolved, and
+    only the documented NLE network-layer route is in scope. No observed password
+    is called cloud-issued, per-device or unrecoverable.
+  execution_boundary: >
+    Only independent standard-library loopback transcription was executed. No
+    thermostat, vendor cloud, credential, firmware image or NLE settings/control
+    endpoint was contacted. Synthetic tests prove document implementability, not
+    device compatibility, heating safety or stock behavior.
+  open_questions: >
+    A future consented Gen 2/5.9.x capture against a logging NLE instance is still
+    needed for the exact stock paths, model field, auth variants and full bucket
+    inventory. That capture is not part of this change and no real identifiers
+    should be committed if it later occurs.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "codykociemba/NoLongerEvil-SelfHosted bca8781012639c1cefc4a08c103fc892158fb630"
+      url: "https://github.com/codykociemba/NoLongerEvil-SelfHosted/tree/bca8781012639c1cefc4a08c103fc892158fb630"
+      obtained_via: "Retained public source repository"
+      description: "Entry URLs, pairing tiers, v7 parsing, timestamp-only sync, value-free receipts and metadata-only GET."
+    - type: "protocol_documentation"
+      artifact: "cjserio/nest-thermostat-protocol-docs 932286f92b50b9f727313b9c87fd3eaa142ea900"
+      url: "https://github.com/cjserio/nest-thermostat-protocol-docs/tree/932286f92b50b9f727313b9c87fd3eaa142ea900"
+      obtained_via: "Retained public protocol reference"
+      description: "Community Gen 2-derived wire reference; reported rather than project-confirmed."
+    - type: "public_documentation"
+      artifact: "codykociemba/NoLongerEvil-docs c098848b04e4b8f7745e5f7cacd15bbe5f4c1784"
+      url: "https://github.com/codykociemba/NoLongerEvil-docs/tree/c098848b04e4b8f7745e5f7cacd15bbe5f4c1784"
+      obtained_via: "Retained public documentation source"
+      description: "NLE API routes, long-poll behavior and experimental/heating-critical warning."
+    - type: "offline_conformance"
+      artifact: "Synthetic loopback entry/subscribe/PUT/pairing fixtures and standard-library tests in this repository"
+      obtained_via: "Created for this specification; not a capture"
+      description: "Exercises the bounded contract without hardware, real identifiers, external requests or HVAC writes."
+
+helpful_urls:
+  - title: "Nest Learning Thermostat 2nd gen installation guide (PDF)"
+    url: "https://storage.googleapis.com/support-kms-prod/boGcKCWL27iRfzxAvpa8HAw1yTV7vLOjvky8"
+    kind: "manual"
+    description: "Official six-page guide specifically for the Gen 2 model, covering wiring/backplate installation; it does not document NLE or this host protocol."
+  - title: "Nest Learning Thermostat 2nd gen welcome guide (PDF)"
+    url: "https://storage.googleapis.com/support-kms-prod/eotsNXyNM9LcSgMdWoHNCzyfjmd2xjYulFbF"
+    kind: "manual"
+    description: "Official ten-page Gen 2 user guide for the display, ring controls, status and on-device functions; no host-server operation is implied."
+  - title: "Download documents included with your thermostat"
+    url: "https://support.google.com/googlehome/answer/9373007"
+    kind: "vendor_support"
+    description: "Google's model-labelled document index; use only the Nest Learning Thermostat 2nd gen installation and welcome guides for this profile."
+  - title: "NoLongerEvil introduction and experimental-software warning"
+    url: "https://docs.nolongerevil.com/introduction"
+    kind: "other"
+    description: "Upstream safety warning and high-level network-layer modification context; this spec deliberately omits flashing instructions."
+  - title: "NoLongerEvil self-hosted server (pinned evidence revision)"
+    url: "https://github.com/codykociemba/NoLongerEvil-SelfHosted/tree/bca8781012639c1cefc4a08c103fc892158fb630"
+    kind: "implementation"
+    description: "Public host implementation supporting the reported entry, pairing-tier, subscription, PUT-receipt and metadata rules."
+  - title: "Nest thermostat device-to-server protocol reference (pinned)"
+    url: "https://github.com/cjserio/nest-thermostat-protocol-docs/tree/932286f92b50b9f727313b9c87fd3eaa142ea900"
+    kind: "protocol_writeup"
+    description: "Community Gen 2-derived protocol reference for v7 bucket transport, synchronization and long-poll quirks; not vendor-official documentation."
