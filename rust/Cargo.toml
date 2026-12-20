@@ -75,6 +75,11 @@ regex = { version = "1", default-features = false, features = [
 ] }
 thiserror = "2"
 anyhow = "1"
+# EXPORT COMPLIANCE: everything below is a standard, published algorithm, which
+# is what the iOS App Store filing claims (ITSAppUsesNonExemptEncryption in
+# ios/Runner/Info.plist). Adding a proprietary or non-standard scheme — as a
+# crate here or hand-rolled in protocol:: — means updating the iOS vendor
+# settings first: docs/APP_STORE_SUBMISSION.md, Step 6.
 # The Rabbit Air LAN protocol's wire crypto: AES-128-CBC with PKCS7 padding,
 # a random IV per message. Pure-Rust RustCrypto crates — the cipher lives here
 # under test rather than being re-implemented (and mis-implemented) per client.
