@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- iOS: `ITSAppUsesNonExemptEncryption` is now `false`. With `true` and no
+  compliance code App Store Connect rejected the 0.0.3 upload.
+- Release tooling: the iOS release no longer regenerates FRB bindings in its
+  worktree, asks Apple to validate the IPA before the tag is pushed, prefers a
+  registered iPhone, and helps with the API key, profile name and App Store
+  version number.
+
 ## [0.0.3] - 2026-12-18
 
 ### Added

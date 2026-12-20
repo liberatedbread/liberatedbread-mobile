@@ -1191,6 +1191,11 @@ prepare_worktree() {
       die "git worktree add failed."
   fi
   cd "$RELEASE_DIR" || die "cd $RELEASE_DIR failed."
+  # A release never regenerates source. regen-bindings.sh (sourced by the
+  # device runners) goes by mtimes, which are arbitrary in a fresh worktree,
+  # so it always fired here, and a rustc newer than the committed bindings'
+  # rewrites a header comment in them: the worktree then fails require_clean.
+  export LB_FRB_REGEN=0
   local actual
   actual="$(pubspec_version <pubspec.yaml)"
   [[ "$actual" == "$VERSION" ]] || die "Worktree pubspec.yaml says $actual, expected $VERSION."
@@ -1203,6 +1208,11 @@ require_clean() {
   if [[ -n "$dirty" ]]; then
     err "$1 has changes, so no commit describes what would ship:"
     printf '%s\n' "$dirty" | sed 's/^/  /' >&2
+    if ! grep -qv '^ M lib/src/rust/' <<<"$dirty"; then
+      err "Only generated FRB bindings differ: a test or device run regenerated them"
+      err "under a different rustc. If the diff is the header comment alone, put them"
+      err "back and re-run: git -C \"$PWD\" checkout -- lib/src/rust"
+    fi
     die "Anything source-controlled that must change is a new commit through CI and a new run."
   fi
 }
