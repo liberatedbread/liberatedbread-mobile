@@ -109,9 +109,8 @@ optional here — they're a feature.
   (sessions: serial, and the radio's own BLE in `baofeng_ble_programmer.dart`,
   all implementing `RadioProgrammer`) and `*serial_port_service.dart` (cables).
 - **A non-standard encryption scheme changes the iOS export-compliance
-  filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = true`
-  and the App Store answers claim the mass-market exemption for *standard,
-  published* algorithms only. Before merging a cipher, KDF or key agreement
+  filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = false`,
+  which holds only while the app uses *standard, published* algorithms. Before merging a cipher, KDF or key agreement
   that is proprietary or not published by a standards body (IETF, IEEE, ITU,
   NIST…) — including a vendor's home-grown obfuscation we have to reproduce —
   update the vendor settings per

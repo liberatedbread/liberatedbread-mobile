@@ -24,12 +24,12 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
-	<!-- Export compliance: true = "uses encryption", filed in App Store Connect
-	     as standard published algorithms under the mass-market exemption. If
-	     the app gains a proprietary / non-standard encryption scheme, that
-	     filing is no longer accurate: redo the questionnaire and add the
-	     ITSEncryptionExportComplianceCode Apple issues here. See
-	     docs/APP_STORE_SUBMISSION.md, Step 6. -->
+	<!-- Export compliance: false holds only while the app uses standard,
+	     published algorithms (and is not distributed in France). A
+	     proprietary / non-standard encryption scheme needs export
+	     documentation: set this true and add the
+	     ITSEncryptionExportComplianceCode Apple issues (true with no code is
+	     refused at upload, 409). See docs/APP_STORE_SUBMISSION.md, Step 6. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

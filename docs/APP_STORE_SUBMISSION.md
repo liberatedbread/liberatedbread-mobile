@@ -297,8 +297,9 @@ self-classification report — a once-a-year email (template at the bottom) to
 > 2. Upload whatever documentation Apple then asks for (it may include a BIS
 >    classification rather than self-classification, and a French encryption
 >    declaration if the app is distributed in France).
-> 3. Add the `ITSEncryptionExportComplianceCode` Apple issues to
->    `ios/Runner/Info.plist`, next to `ITSAppUsesNonExemptEncryption`.
+> 3. In `ios/Runner/Info.plist`, set `ITSAppUsesNonExemptEncryption` to `true`
+>    and add the `ITSEncryptionExportComplianceCode` Apple issues — `true`
+>    with no code is refused at upload (`409`, as 0.0.3 was).
 > 4. Re-check that 740.17(b)(1) and ECCN 5D992.c still apply, and update the
 >    annual self-classification email template below to describe the new
 >    scheme.
