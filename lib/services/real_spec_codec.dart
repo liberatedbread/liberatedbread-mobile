@@ -161,11 +161,20 @@ class RealSpecCodec implements SpecCodec {
     List<int> bytes,
   ) {
     final result = _decodeTail.then((_) async {
-      // A parse failure propagates with the parser's own diagnostic.
-      final held = await _streamHandles.putIfAbsent(
-        yaml,
-        () => handles.loadStreamSpec(yaml: yaml),
-      );
+      // A parse failure propagates with the parser's own diagnostic, and is
+      // not kept: held, it would be served to every later packet.
+      final held = await _streamHandles.putIfAbsent(yaml, () {
+        final loading = handles.loadStreamSpec(yaml: yaml);
+        loading.then<void>(
+          (_) {},
+          onError: (Object _, StackTrace _) {
+            if (identical(_streamHandles[yaml], loading)) {
+              _streamHandles.remove(yaml);
+            }
+          },
+        );
+        return loading;
+      });
       return held.decodeValue(
         serviceUuid: serviceUuid,
         charUuid: charUuid,
@@ -243,6 +252,9 @@ class RealSpecCodec implements SpecCodec {
 
   @visibleForTesting
   int get heldParseCount => _handles.length;
+
+  @visibleForTesting
+  int get streamParseCount => _streamHandles.length;
 
   /// Parse [yaml] now and hold it, so later calls about this same string
   /// instance ship a handle. For a caller that knows a spec is about to be

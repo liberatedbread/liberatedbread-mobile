@@ -214,4 +214,26 @@ void main() {
       throwsA(isNot(isA<StateError>())),
     );
   });
+
+  test('a stream spec that fails to parse is not held', () async {
+    // A rejected parse kept would be served to every later packet for the
+    // life of the connection, and its spec text with it.
+    final codec = RealSpecCodec(streamDecoding: true);
+    for (final bytes in [
+      [0x40],
+      [0x41],
+    ]) {
+      await expectLater(
+        codec.decodeValue(
+          specYaml: 'device: [not, a, mapping',
+          charUuid: uuid,
+          bytes: bytes,
+        ),
+        throwsA(anything),
+      );
+      expect(codec.streamParseCount, 0);
+    }
+    await codec.decodeValue(specYaml: yaml, charUuid: uuid, bytes: frame);
+    expect(codec.streamParseCount, 1);
+  });
 }
