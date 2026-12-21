@@ -3,12 +3,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/radio_profile.dart';
 import '../providers/ble_pairing_guide_provider.dart';
 import '../widgets/catalogue_search.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/numbered_step.dart';
 import 'adopt_device_screen.dart' show adoptDrivesBleProvisioning;
+import 'radio_screen.dart';
 import 'setup_instructions_screen.dart';
+
+/// The handheld radios [query] names. They are not in the BLE catalogue
+/// (each family has its own codec, set up from the Radio tab), so a search
+/// for "baofeng" used to say the app might not know the device, about a
+/// radio it programs over Bluetooth. Not for one or two letters, which are in
+/// some radio's name whatever is being typed.
+List<RadioProfile> radiosMatchingSearch(String query) => [
+  if (query.trim().length >= 3)
+    for (final radio in radioProfiles)
+      if (catalogueSearchMatches(
+        query,
+        deviceName: radio.displayName,
+        manufacturer: 'radio handheld walkie-talkie ham',
+      ))
+        radio,
+];
 
 /// How to get a new Bluetooth device ready to connect, per device, from the
 /// catalogue's own `device.setup` prose — the Nearby tab's counterpart of the
@@ -125,6 +143,7 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
         ))
           entry,
     ];
+    final radios = radiosMatchingSearch(_query);
     return [
       CatalogueSearchField(
         onChanged: (value) => setState(() => _query = value),
@@ -132,16 +151,68 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
       const SizedBox(height: 20),
       SectionHeader(label: 'Which device?', count: shown.length),
       const SizedBox(height: 12),
-      if (shown.isEmpty)
+      if (radios.isNotEmpty) ...[
+        _radioCard(context, radios),
+        const SizedBox(height: 10),
+      ] else if (shown.isEmpty)
         CatalogueNote(
           'Nothing matches "${_query.trim()}". The catalogue may not know '
-          'this device yet — it can still be scanned for and connected to.',
+          'this device yet — it can still be scanned for and connected to. '
+          'Handheld radios are set up from the Radio tab.',
         ),
       for (final entry in shown) ...[
         _deviceCard(entry),
         const SizedBox(height: 10),
       ],
     ];
+  }
+
+  /// Radios are not paired like the rest: say so, name the ones the search
+  /// found, and open the Radio screen.
+  Widget _radioCard(BuildContext context, List<RadioProfile> radios) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.settings_input_antenna, color: scheme.secondary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Handheld radios',
+                    style: text.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Set up from the Radio tab rather than paired here: '
+              '${radios.map((r) => r.displayName).join('; ')}.',
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton.tonal(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const RadioScreen()),
+                ),
+                child: const Text('Open Radio'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _deviceCard(BlePairingGuideEntry entry) => CatalogueDeviceCard(
