@@ -382,15 +382,25 @@ FindAlertKind? locateAlertKind(String? locate) => switch (locate) {
 /// reading the name can. Only when nothing was declared does this fall back to
 /// [classifyAlertCommandByName].
 ///
+/// An [advanced] command is never one: the spec wants its warning shown
+/// before it is sent, and a find button sends on one tap with none.
+///
 /// Exposed for tests; [detectAlertActions] applies it to full specs.
-FindAlertKind? classifyAlertCommand(String commandName, {String? locate}) {
+FindAlertKind? classifyAlertCommand(
+  String commandName, {
+  String? locate,
+  bool advanced = false,
+}) {
+  // An `advanced` command is not a locator whatever it declares or is called:
+  // SwitchBot's `find_device` reads as one by name, but on a Bot it is the
+  // arm's push-and-hold. The schema forbids `locate` on an `advanced`
+  // command, but a third-party pack is not obliged to have run the schema.
+  if (advanced) return null;
   // The one thing a declaration does not get to override. A `locate` on a
   // command whose name says `firmware`/`dfu`/`erase` is either a mistake or a
   // hostile spec pack, and the cost of being wrong is asymmetric: refusing a
   // real locator loses a convenience button, honouring a fake one puts a
-  // firmware wipe one tap away with no confirmation. The schema forbids
-  // `locate` on an `advanced` command, but a third-party pack is not obliged
-  // to have run the schema.
+  // firmware wipe one tap away with no confirmation.
   if (_tokensOf(commandName).any(_dangerTokens.contains)) return null;
   return locateAlertKind(locate) ?? classifyAlertCommandByName(commandName);
 }
@@ -449,7 +459,8 @@ Map<String, ({String serviceUuid, String charUuid})> discoveredWritablePairs(
 
 /// Detect every alert action this device supports, from two sources:
 ///
-/// 1. **Spec commands** — fixed, encodable commands the spec declares as
+/// 1. **Spec commands** — fixed, encodable, non-`advanced` commands the spec
+///    declares as
 ///    locators, or failing that whose name says they make the device
 ///    beep/blink (see [classifyAlertCommand]). The command's
 ///    characteristic must also have been *discovered* on this device
@@ -485,6 +496,7 @@ List<FindAlertAction> detectAlertActions({
           final kind = classifyAlertCommand(
             command.name,
             locate: command.locate,
+            advanced: command.advanced,
           );
           if (kind == null) continue;
           actions.add(

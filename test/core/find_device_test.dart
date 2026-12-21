@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/find_device.dart';
 import 'package:liberated_bread_mobile/core/value_format.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
+import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+
+import '../helpers/host_rust_lib.dart';
 
 // -- DTO builders -----------------------------------------------------------
 
@@ -14,13 +18,16 @@ CommandDto _command(
   String name, {
   bool isFixed = true,
   bool isEncodable = true,
+  bool advanced = false,
+  String? locate,
 }) => CommandDto(
   name: name,
   description: '',
   parameters: const [],
   isFixed: isFixed,
   isEncodable: isEncodable,
-  advanced: false,
+  locate: locate,
+  advanced: advanced,
 );
 
 DeviceSpecDto _spec({
@@ -86,6 +93,8 @@ const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('estimateDistanceMeters', () {
     test('is 1 m at the measured power', () {
       expect(estimateDistanceMeters(kDefaultMeasuredPower), closeTo(1.0, 1e-9));
@@ -351,6 +360,15 @@ void main() {
       expect(classifyAlertCommand('set_mode', locate: 'haptic'), isNull);
     });
 
+    test('an advanced command is never a locator', () {
+      expect(classifyAlertCommand('find_device', advanced: true), isNull);
+      expect(
+        classifyAlertCommand('blink_led', locate: 'flash', advanced: true),
+        isNull,
+      );
+      expect(classifyAlertCommand('find_device'), FindAlertKind.alert);
+    });
+
     test('a declaration cannot make a dangerous command a locator', () {
       // Defence in depth against a mistaken or hostile third-party pack: the
       // schema forbids `locate` on an `advanced` command, but nothing obliges
@@ -549,6 +567,61 @@ void main() {
       );
       expect(actions, isEmpty);
     });
+
+    test('never offers an advanced command, whatever its name or locate', () {
+      // An advanced command wants the command list's warning first; a find
+      // button sends with one tap and no warning. SwitchBot's `find_device`
+      // is the case that bit: on a Bot it is the arm's push-and-hold.
+      final actions = detectAlertActions(
+        spec: _spec(
+          serviceUuid: _svc,
+          charUuid: _chr,
+          commands: [
+            _command('find_device', advanced: true),
+            _command('vendor_opcode_7', advanced: true, locate: 'both'),
+          ],
+        ),
+        specYaml: 'yaml',
+        services: [_discovered(_svc, _chr)],
+      );
+      expect(actions, isEmpty);
+    });
+
+    test(
+      'the vendored SwitchBot spec offers no find action for a Bot',
+      () async {
+        if (!await initHostRustLib()) {
+          markTestSkipped('Rust lib not loaded');
+          return;
+        }
+        final yaml = await rootBundle.loadString(
+          'vendor/protocol-specs/device-specs/devices/switchbot-ble.yaml',
+        );
+        final spec = await RealSpecCodec().loadDeviceSpec(yaml);
+        final findDevice = spec.services
+            .expand((s) => s.characteristics)
+            .expand((c) => c.commands)
+            .where((c) => c.name == 'find_device')
+            .single;
+        // The premise: the name alone would classify it as a locator.
+        expect(classifyAlertCommandByName(findDevice.name), isNotNull);
+        expect(findDevice.advanced, isTrue);
+        // Every spec characteristic discovered writable: the most a Bot could
+        // expose.
+        final actions = detectAlertActions(
+          spec: spec,
+          specYaml: yaml,
+          services: [
+            for (final s in spec.services)
+              for (final c in s.characteristics) _discovered(s.uuid, c.uuid),
+          ],
+        );
+        expect(
+          actions.map((a) => a.commandName),
+          isNot(contains('find_device')),
+        );
+      },
+    );
 
     test('a spec command on the Alert Level replaces the generic action', () {
       final actions = detectAlertActions(
