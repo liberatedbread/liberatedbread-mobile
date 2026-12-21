@@ -122,17 +122,78 @@ pub(crate) fn applies(spec: &DeviceSpec, service_uuid: Option<&str>, char_uuid: 
 
 /// Receive-side ceiling on a long frame's declared payload length.
 ///
-/// The spec puts every reply under 150 bytes; its one documented long frame
-/// is the 256-byte firmware block, which travels the other way (the write
-/// path never goes through here). 1 KiB covers both with room to spare, and
-/// keeps a stray 0x40 followed by a garbage length from holding up to 64 KiB
-/// of real frames hostage: a length past this is not a frame start, and the
-/// scan moves on to the next start byte at once.
-const MAX_PAYLOAD: usize = 1024;
+/// The spec puts every reply under 150 bytes (its largest documented dash
+/// field sits at frame offset 63) and says only firmware blocks exceed that —
+/// and those travel the other way: the write path never goes through here.
+/// 255 leaves the replies room to grow with firmware, as the spec says they
+/// do, while bounding how long a stray 0x40 followed by a plausible length
+/// can make the stream wait: a length past this is not a frame start, and the
+/// scan moves on to the next start byte at once. A candidate under the cap is
+/// not trusted blindly either — see [`FrameStream::push`].
+const MAX_PAYLOAD: usize = 255;
 
 /// The most a [`FrameStream`] ever holds: one incomplete long frame.
 #[cfg(test)]
 const MAX_PENDING: usize = MAX_PAYLOAD + 6;
+
+/// What one candidate at the head of a buffer is.
+enum Candidate {
+    /// Not a frame start: give up the start byte and rescan.
+    Reject,
+    /// Plausible, but `needed` bytes are not all here yet.
+    Incomplete,
+    /// A whole frame of `needed` bytes; `valid` says whether its checksum
+    /// holds, `long` whether it is a 0x40 frame.
+    Complete {
+        needed: usize,
+        long: bool,
+        valid: bool,
+    },
+}
+
+/// Judge the candidate frame starting at `buf[0]`, a start byte.
+fn candidate(buf: &[u8]) -> Candidate {
+    let long = buf[0] == 0x40;
+    let needed = if long {
+        if buf.len() < 3 {
+            return Candidate::Incomplete;
+        }
+        let payload = usize::from(u16::from_le_bytes([buf[1], buf[2]]));
+        if payload > MAX_PAYLOAD {
+            return Candidate::Reject;
+        }
+        payload + 7
+    } else {
+        if buf.len() < 2 {
+            return Candidate::Incomplete;
+        }
+        if buf[1] > 100 {
+            return Candidate::Reject;
+        }
+        usize::from(buf[1]) + 4
+    };
+    if buf.len() < needed {
+        return Candidate::Incomplete;
+    }
+    let checksum_at = needed - if long { 2 } else { 1 };
+    let sum = buf[1..checksum_at]
+        .iter()
+        .fold(0u16, |sum, &byte| sum.wrapping_add(u16::from(byte)));
+    let valid = if long {
+        sum == u16::from_le_bytes([buf[checksum_at], buf[checksum_at + 1]])
+    } else {
+        sum as u8 == buf[checksum_at]
+    };
+    Candidate::Complete {
+        needed,
+        long,
+        valid,
+    }
+}
+
+fn is_start(byte: u8) -> bool {
+    matches!(byte, 0x40 | 0x21)
+}
 
 /// One connection's receive buffer for the envelope [`declared`] describes.
 ///
@@ -150,63 +211,61 @@ impl FrameStream {
     /// Feed one notification's bytes; returns every complete, checksum-valid
     /// long frame they finish, in order. Short frames (ACKs) are validated
     /// and consumed but carry no telemetry, so they are not returned.
+    ///
+    /// While an incomplete candidate waits at the head, a later start byte
+    /// whose frame has just COMPLETED with a valid checksum wins: the head
+    /// was a stray 0x40 with a plausible length (a desync, a dropped
+    /// notification) and the real frame behind it would otherwise wait for
+    /// the stray's whole declared length to arrive. Checked as each byte
+    /// lands, so only a frame ending at that byte can be new.
     pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
         let mut frames = Vec::new();
         for &byte in bytes {
             self.pending.push(byte);
             loop {
-                let Some(start) = self.pending.iter().position(|b| matches!(b, 0x40 | 0x21)) else {
+                let Some(start) = self.pending.iter().position(|&b| is_start(b)) else {
                     self.pending.clear();
                     break;
                 };
                 self.pending.drain(..start);
-                let long = self.pending[0] == 0x40;
-                let needed = if long {
-                    if self.pending.len() < 3 {
-                        break;
-                    }
-                    let payload =
-                        usize::from(u16::from_le_bytes([self.pending[1], self.pending[2]]));
-                    if payload > MAX_PAYLOAD {
+                match candidate(&self.pending) {
+                    Candidate::Reject => {
                         self.pending.remove(0);
-                        continue;
                     }
-                    payload + 7
-                } else {
-                    if self.pending.len() < 2 {
-                        break;
+                    Candidate::Incomplete => {
+                        let len = self.pending.len();
+                        let later = (1..len).find(|&at| {
+                            is_start(self.pending[at])
+                                && matches!(
+                                    candidate(&self.pending[at..]),
+                                    Candidate::Complete { needed, valid: true, .. }
+                                        if at + needed == len
+                                )
+                        });
+                        match later {
+                            Some(at) => {
+                                self.pending.drain(..at);
+                            }
+                            None => break,
+                        }
                     }
-                    if self.pending[1] > 100 {
+                    Candidate::Complete { valid: false, .. } => {
+                        // The candidate can contain the next real frame.
+                        // Retain its bytes and rescan instead of losing that
+                        // start byte.
                         self.pending.remove(0);
-                        continue;
                     }
-                    usize::from(self.pending[1]) + 4
-                };
-                if self.pending.len() < needed {
-                    break;
+                    Candidate::Complete {
+                        needed,
+                        long,
+                        valid: true,
+                    } => {
+                        if long {
+                            frames.push(self.pending[..needed].to_vec());
+                        }
+                        self.pending.drain(..needed);
+                    }
                 }
-                let checksum_at = needed - if long { 2 } else { 1 };
-                let sum = self.pending[1..checksum_at]
-                    .iter()
-                    .fold(0u16, |sum, &byte| sum.wrapping_add(u16::from(byte)));
-                let valid = if long {
-                    sum == u16::from_le_bytes([
-                        self.pending[checksum_at],
-                        self.pending[checksum_at + 1],
-                    ])
-                } else {
-                    sum as u8 == self.pending[checksum_at]
-                };
-                if !valid {
-                    // The candidate can contain the next real frame. Retain
-                    // its bytes and rescan instead of losing that start byte.
-                    self.pending.remove(0);
-                    continue;
-                }
-                if long {
-                    frames.push(self.pending[..needed].to_vec());
-                }
-                self.pending.drain(..needed);
             }
         }
         frames
@@ -251,7 +310,7 @@ mod tests {
         assert!(b.push(&FRAME[4..]).is_empty());
         assert_eq!(a.push(&FRAME[4..]), vec![FRAME]);
         // The largest acceptable candidate is held whole...
-        a.push(&[0x40, 0, 4]);
+        a.push(&[0x40, 0xff, 0]);
         a.push(&vec![0; MAX_PAYLOAD + 3]);
         assert_eq!(a.pending.len(), MAX_PENDING);
         // ...and once complete and invalid it is rescanned, not kept.
@@ -276,13 +335,46 @@ mod tests {
         assert!(stream.pending.is_empty());
     }
 
+    /// A stray 0x40 whose length is under the cap no longer parks the real
+    /// frame behind it until that length has arrived: 0x40 c8 00 declares a
+    /// 200-byte payload, and the dash reply that follows completes first.
+    #[test]
+    fn a_stray_start_under_the_cap_does_not_hold_a_complete_frame() {
+        let mut stream = FrameStream::default();
+        assert!(stream.push(&[0x40, 0xc8, 0x00]).is_empty());
+        assert_eq!(stream.push(FRAME), vec![FRAME]);
+        assert!(stream.pending.is_empty());
+        // Split, and followed by a second frame: both still come out.
+        assert!(stream.push(&[0x40, 0xc8, 0x00, 0x40, 1]).is_empty());
+        assert_eq!(
+            stream.push(&[&FRAME[2..], FRAME].concat()),
+            vec![FRAME, FRAME]
+        );
+        // A short ACK behind a stray head is consumed the same way.
+        stream.push(&[0x40, 0xc8, 0x00, 0x21, 2, 1, 0x3c, 0x10, 0x4f]);
+        assert!(stream.pending.is_empty(), "{:?}", stream.pending);
+    }
+
+    /// The receive cap: no reply the spec documents comes near it (only
+    /// firmware blocks, sent TO the bike, exceed 150 bytes), so a length past
+    /// 255 is a stray, never a frame worth waiting for.
+    #[test]
+    fn a_length_past_the_receive_cap_is_not_a_frame_start() {
+        let mut stream = FrameStream::default();
+        assert_eq!(
+            stream.push(&[&[0x40, 0x00, 0x01][..], FRAME].concat()),
+            vec![FRAME]
+        );
+        assert!(stream.pending.is_empty());
+    }
+
     #[test]
     fn the_buffer_never_exceeds_one_incomplete_frame() {
         let mut stream = FrameStream::default();
         // Every byte a start byte, every length the cap: the worst case.
         for chunk in 0..200 {
             let noise: Vec<u8> = (0..64)
-                .map(|i| [0x40, 0x00, 0x04, 0x21][(chunk + i) % 4])
+                .map(|i| [0x40, 0xff, 0x00, 0x21][(chunk + i) % 4])
                 .collect();
             stream.push(&noise);
             assert!(
