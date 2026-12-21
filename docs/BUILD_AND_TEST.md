@@ -975,9 +975,10 @@ request and are not released — no signing, notarization, installer or store.
 | | macOS | Windows |
 |---|---|---|
 | Run | `./scripts/run-macos.sh [--mock]` | `flutter run -d windows [--dart-define=LIBERATED_BREAD_MOCK=true]` |
-| Needs | full Xcode, CocoaPods, Rust | Visual Studio 2022 with "Desktop development with C++", Rust (`x86_64-pc-windows-msvc`), Git for Windows |
+| Needs | full Xcode, CocoaPods, Rust | Visual Studio 2022 or later with "Desktop development with C++", Rust (`x86_64-pc-windows-msvc`), Git for Windows |
 | Bluetooth | real, through CoreBluetooth (`flutter_blue_plus_darwin`, as on iOS) | **none** — see below |
 | Wi-Fi/LAN devices | yes | yes |
+| Saved secrets (HA token, hub credentials) | release builds signed with a team only — see below | yes (Windows Credential Manager) |
 | USB serial (radio cables) | yes, `/dev/cu.*` | yes, `COM` ports |
 | In-app camera video | HLS | none (as on Linux) |
 | CI job | `macos-desktop` | `windows-desktop` |
@@ -992,6 +993,21 @@ devices, location and the keychain — and
 raises the system Bluetooth prompt; on macOS 15+ the first Wi-Fi scan raises
 the local-network one. `pod install` runs as part of the build; there is no
 committed `macos/Podfile.lock` yet, so pods resolve fresh on each machine.
+
+**A debug build on a Mac does not save secrets.** The macOS project signs
+ad-hoc (no `DEVELOPMENT_TEAM`, unlike `ios/`), and `flutter_secure_storage`
+needs `keychain-access-groups`, a *restricted* entitlement that macOS honours
+only from a signature a provisioning profile vouches for. An ad-hoc build that
+claims it is killed at exec — no window, and `flutter run` says only "The log
+reader stopped unexpectedly" — so `DebugProfile.entitlements` leaves it out and
+`Release.entitlements` keeps it. In a debug build the Home Assistant token and
+hub credentials are therefore not stored; Bluetooth, the Wi-Fi scan, device
+control and serial cables are unaffected. To get the keychain while developing,
+open `macos/Runner.xcworkspace`, give the Runner target your team under
+Signing & Capabilities (which replaces the ad-hoc identity), and add
+`keychain-access-groups` (an empty array) back to `DebugProfile.entitlements`
+— locally: committed, either change stops the build launching for everyone
+without that team, CI included. That signed path is not exercised by CI.
 
 **Windows has no Bluetooth.** `flutter_blue_plus` is pinned at 1.36.8, the last
 BSD-licensed release (pubspec.yaml explains the ceiling), and that release
@@ -1008,7 +1024,7 @@ ship; nothing here blocks it.
 
 Setting Windows up by hand (there is no `setup.sh` for it):
 
-1. Install Visual Studio 2022 with the "Desktop development with C++"
+1. Install Visual Studio 2022 or later with the "Desktop development with C++"
    workload, [rustup](https://rustup.rs) (default `stable-x86_64-pc-windows-msvc`)
    and Git for Windows.
 2. Install the Flutter version `FLUTTER_VERSION` names in

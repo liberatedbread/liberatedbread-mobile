@@ -42,7 +42,13 @@
 	     keychain-access-groups entitlement (an empty array is enough — it makes
 	     the app use its own default access group) every SecItem* call fails with
 	     errSecMissingEntitlement (-34018), so the Home Assistant token can be
-	     neither stored nor read. See lib/services/secure_settings_store.dart. -->
+	     neither stored nor read. See lib/services/secure_settings_store.dart.
+
+	     A RESTRICTED entitlement: macOS honours it only from a signature a
+	     provisioning profile vouches for, and kills an ad-hoc-signed process
+	     that claims it. A release build therefore has to be signed with a
+	     team to launch at all, which distributing one requires anyway;
+	     DebugProfile.entitlements leaves the key out for that reason. -->
 	<key>keychain-access-groups</key>
 	<array/>
 </dict>

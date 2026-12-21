@@ -126,7 +126,7 @@ addresses and points you there.
 | Xcode | 15+ | macOS only, for iOS and macOS desktop builds |
 | CocoaPods | latest | macOS only |
 | GTK 3 + CMake/Ninja/clang | — | Linux desktop builds only — see below |
-| Visual Studio 2022, "Desktop development with C++" | — | Windows desktop builds only; Rust's `x86_64-pc-windows-msvc` toolchain uses the same install |
+| Visual Studio 2022+, "Desktop development with C++" | — | Windows desktop builds only; Rust's `x86_64-pc-windows-msvc` toolchain uses the same install |
 | Android emulator | API 34 `aosp_atd` x86-64 | Needs KVM on Linux; `./scripts/setup.sh` creates the AVD. `aosp_atd` is Google's CI image — no launcher or Play Services, which is what CI wants; `flutter run` starts the activity directly so it works locally too |
 
 What the built app runs on, as opposed to what builds it: Android 7.0
@@ -206,6 +206,9 @@ needs that operating system, and one directory is a leftover:
   Wi-Fi/LAN transport and USB serial cables. It has a committed `Podfile`,
   entitlements audited by `test/platform/macos_entitlements_test.dart`, and a
   `macos-desktop` CI job that builds it, inspects the bundle and launches it.
+  One gap: a debug build is ad-hoc signed and so has no keychain — the Home
+  Assistant token and hub credentials are not saved unless you sign it with a
+  development team.
 - `windows/` builds and runs (`flutter run -d windows`) with the Wi-Fi/LAN
   transport, USB serial cables (COM ports, through the same Rust `serialport`
   path as Linux and macOS) and mock mode. **It has no Bluetooth**: the pinned

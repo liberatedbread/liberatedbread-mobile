@@ -14,7 +14,12 @@
 # same backend as iOS, with the Mac's own radio. The first scan raises the
 # system Bluetooth prompt. The app is sandboxed; what it may reach is
 # macos/Runner/*.entitlements (Bluetooth, the local network, serial cables,
-# location, the keychain).
+# location).
+#
+# NO KEYCHAIN IN A DEBUG BUILD: the project signs ad-hoc, and macOS kills an
+# ad-hoc build that claims the keychain entitlement, so debug builds leave it
+# out. The Home Assistant token and hub credentials are not saved here unless
+# you sign with a development team — docs/BUILD_AND_TEST.md, "Desktop targets".
 #
 # Usage:
 #   ./scripts/run-macos.sh                 # Real BLE via CoreBluetooth

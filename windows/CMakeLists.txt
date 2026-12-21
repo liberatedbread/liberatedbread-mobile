@@ -53,6 +53,19 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# For the plugins below, not for the runner. permission_handler_windows
+# (and geolocator_windows) are C++/WinRT code compiled with /await, which
+# pulls in <experimental/coroutine>. From Visual Studio 2026 (MSVC 14.5x) that
+# header is a hard error unless this is defined — "STL1011: The /await
+# compiler option ... will be REMOVED SOON" — and that is how the first
+# windows-desktop CI build ended. The plugins are pinned by pubspec.lock and
+# are not ours to patch; the definition is the suppression Microsoft's own
+# message names, it is inert on toolsets that have no such check, and it sits
+# here, ahead of the include, because a directory-scoped definition reaches
+# only the subdirectories added after it. Drop it when the plugins move to
+# C++20 <coroutine>.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
