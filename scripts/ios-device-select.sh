@@ -21,7 +21,8 @@
 #   list_ios_devices                 prints the paired iPhones, one per line.
 #   provisioned_ios_udids            prints the UDIDs this Mac's installed
 #                                    development profiles for the project's
-#                                    team name, one per line. With no filter
+#                                    team name, one per line (expired profiles
+#                                    skipped). With no filter
 #                                    pick_ios_device prefers those: a paired
 #                                    phone the developer account has never
 #                                    registered cannot be signed for, and
@@ -48,13 +49,15 @@ provisioned_ios_udids() {
   python3 - "$root/ios/Runner.xcodeproj/project.pbxproj" \
     "$HOME/Library/MobileDevice/Provisioning Profiles" \
     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" <<'PY' 2>/dev/null || true
-import glob, os, plistlib, re, subprocess, sys
+import datetime, glob, os, plistlib, re, subprocess, sys
 
 try:
     with open(sys.argv[1], encoding="utf-8") as handle:
         teams = set(re.findall(r"DEVELOPMENT_TEAM = ([A-Z0-9]+);", handle.read()))
 except OSError:
     teams = set()
+# plistlib reads <date> as a naive UTC datetime.
+now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 udids = set()
 for directory in sys.argv[2:]:
     for path in glob.glob(os.path.join(directory, "*.mobileprovision")):
@@ -65,6 +68,11 @@ for directory in sys.argv[2:]:
         except Exception:
             continue
         if teams and not teams & set(profile.get("TeamIdentifier") or []):
+            continue
+        # An expired profile signs for nothing: the phones it names are not
+        # provisioned any more unless a current profile names them too.
+        expires = profile.get("ExpirationDate")
+        if isinstance(expires, datetime.datetime) and expires <= now:
             continue
         udids.update(profile.get("ProvisionedDevices") or [])
 print("\n".join(sorted(udids)))
