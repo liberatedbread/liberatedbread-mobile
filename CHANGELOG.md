@@ -29,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   staged changes and `rust/src/frb_generated.rs`; the store screenshot run
   clears the simulator's 9:41 status bar even when it fails; and the iOS
   device pick ignores expired development profiles.
+- A Wi-Fi control bound to a command its spec marks advanced is no longer
+  drawn as a one-tap control, matching Bluetooth.
+- Any Tuya device on the network is no longer named a BlissLights Sky Lite
+  Evolve; a spec that narrows a shared LAN beacon by its product key now
+  claims only beacons that carry it, and the generic Tuya entry steps aside
+  for it.
+- A Bluetooth device is no longer matched to a spec on the GAP, GATT, Device
+  Information or Battery service alone (any device with a battery service
+  came back as a HYDRAO shower head after connecting).
+- Gocycle: a stray frame header no longer holds back the dash data behind it.
+- iBBQ thermometers: a notification that ends partway through a probe's
+  reading is rejected instead of shown as a temperature.
 
 ## [0.0.3] - 2026-12-18
 
