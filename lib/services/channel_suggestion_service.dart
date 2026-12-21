@@ -225,7 +225,12 @@ class ChannelSuggestionService {
   _listingsForState(RepeaterSource source, String state) async {
     final cached = await _cache.read(source.id, state);
     if (cached != null && !cached.isStale(cacheTtl)) {
-      return (listings: cached.listings, failure: null, stale: false);
+      // A copy of a short fetch is still short, and must still say so.
+      return (
+        listings: cached.listings,
+        failure: _cachedShortfall(source, cached),
+        stale: false,
+      );
     }
 
     final List<RepeaterListing> fetched;
@@ -263,8 +268,29 @@ class ChannelSuggestionService {
         ),
       );
     }
-    await _cache.write(source.id, state, fetched);
+    await _cache.write(
+      source.id,
+      state,
+      fetched,
+      shortfall: shortfall?.message,
+    );
     return (listings: fetched, failure: shortfall, stale: false);
+  }
+
+  /// The shortfall [cached] was stored with, as the failure the live fetch
+  /// reported, or null when the fetch that filled it was whole.
+  static SourceFailure? _cachedShortfall(
+    RepeaterSource source,
+    CachedListings cached,
+  ) {
+    final message = cached.shortfall;
+    if (message == null) return null;
+    return SourceFailure(
+      sourceId: source.id,
+      displayName: source.displayName,
+      kind: SourceFailureKind.incomplete,
+      message: message,
+    );
   }
 
   /// A failed fetch: the stale cache if there is one, and the failure.

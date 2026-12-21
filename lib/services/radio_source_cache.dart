@@ -16,7 +16,21 @@ class CachedListings {
   final List<RepeaterListing> listings;
   final DateTime fetchedAt;
 
-  const CachedListings({required this.listings, required this.fetchedAt});
+  /// The message of the [SourceFailureKind.incomplete] shortfall the fetch
+  /// that produced [listings] reported, or null when that fetch was whole.
+  ///
+  /// Kept with the listings because the copy is exactly as short as the
+  /// fetch was. Without it a fresh-cache hit answered for the whole TTL as
+  /// though the state were complete, and a directory that dropped half a
+  /// state looked like a state with half the repeaters: the thing the
+  /// shortfall exists to say.
+  final String? shortfall;
+
+  const CachedListings({
+    required this.listings,
+    required this.fetchedAt,
+    this.shortfall,
+  });
 
   bool isStale(Duration ttl, {DateTime? now}) =>
       (now ?? DateTime.now()).difference(fetchedAt) > ttl;
@@ -143,7 +157,13 @@ class RadioSourceCache {
         final listing = RepeaterListing.fromJson(entry);
         if (listing != null) listings.add(listing);
       }
-      return CachedListings(listings: listings, fetchedAt: parsedAt);
+      // Absent in a copy an earlier build wrote, which never recorded one.
+      final shortfall = decoded['shortfall'];
+      return CachedListings(
+        listings: listings,
+        fetchedAt: parsedAt,
+        shortfall: shortfall is String ? shortfall : null,
+      );
     } catch (error) {
       Log.radio.debug(
         'cache read failed for $sourceId/$stateCode',
@@ -153,12 +173,15 @@ class RadioSourceCache {
     }
   }
 
-  /// Store [listings]. A write failure is logged and swallowed: failing a
-  /// search because its results could not be cached would be absurd.
+  /// Store [listings], with the [shortfall] message the fetch reported when
+  /// it was not whole (see [CachedListings.shortfall]). A write failure is
+  /// logged and swallowed: failing a search because its results could not be
+  /// cached would be absurd.
   Future<void> write(
     String sourceId,
     String stateCode,
     List<RepeaterListing> listings, {
+    String? shortfall,
     DateTime? now,
   }) async {
     try {
@@ -168,6 +191,7 @@ class RadioSourceCache {
         jsonEncode({
           'fetchedAt': (now ?? DateTime.now()).toIso8601String(),
           'listings': [for (final listing in listings) listing.toJson()],
+          'shortfall': ?shortfall,
         }),
         flush: true,
       );

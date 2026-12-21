@@ -552,6 +552,79 @@ void main() {
       expect(result.sourceFailures.single.isActionable, isFalse);
     });
 
+    test(
+      'a short answer is still short when it comes from the cache',
+      () async {
+        // D2: the shortfall was reported on the live fetch only. The second
+        // search hit the fresh cache and answered for the whole TTL as though
+        // the state were complete.
+        final source = ShortfallRepeaterSource(
+          id: 'short',
+          byState: {
+            'CT': [
+              _repeater(
+                name: 'Kept',
+                rxHz: 462625000,
+                txHz: 467625000,
+                at: _hartford,
+                category: SuggestionCategory.gmrs,
+              ),
+            ],
+          },
+          shortfallByState: {'CT': shortfall('Using 1 of 3')},
+        );
+        final engine = service([source]);
+
+        final first = await engine.suggest(request(sources: {'short'}));
+        final fetchedAfterFirst = source.fetched.length;
+        final second = await engine.suggest(request(sources: {'short'}));
+
+        expect(
+          source.fetched.length,
+          fetchedAfterFirst,
+          reason: 'the second search must come from the cache',
+        );
+        expect(second.gmrs, hasLength(first.gmrs.length));
+        expect(second.sourceFailures.single.kind, SourceFailureKind.incomplete);
+        expect(second.sourceFailures.single.message, 'Using 1 of 3');
+        expect(second.sourceFailures.single.sourceId, 'short');
+      },
+    );
+
+    test(
+      'a whole answer after a short one clears the cached shortfall',
+      () async {
+        await cache.write(
+          'short',
+          'CT',
+          const [],
+          shortfall: 'Using 1 of 3',
+          now: DateTime.now().subtract(const Duration(days: 30)),
+        );
+        final source = ShortfallRepeaterSource(
+          id: 'short',
+          byState: {
+            'CT': [
+              _repeater(
+                name: 'Kept',
+                rxHz: 462625000,
+                txHz: 467625000,
+                at: _hartford,
+                category: SuggestionCategory.gmrs,
+              ),
+            ],
+          },
+        );
+        final engine = service([source]);
+
+        await engine.suggest(request(sources: {'short'}));
+        final second = await engine.suggest(request(sources: {'short'}));
+
+        expect(second.sourceFailures, isEmpty);
+        expect((await cache.read('short', 'CT'))!.shortfall, isNull);
+      },
+    );
+
     test('a real failure outranks a shortfall from the same source', () async {
       final source = ShortfallRepeaterSource(
         id: 'short',
