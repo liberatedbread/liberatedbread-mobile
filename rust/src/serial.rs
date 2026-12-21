@@ -3,9 +3,9 @@
 //
 //! Serial ports on the desktop: the one transport in the Rust core.
 //!
-//! AGENTS.md names the exception and why it exists: on Linux and macOS the
-//! way to a serial port without a copyleft runtime library is the
-//! `serialport` crate. What stays true of the house split is that nothing
+//! AGENTS.md names the exception and why it exists: on Linux, macOS and
+//! Windows the way to a serial port without a copyleft runtime library is
+//! the `serialport` crate. What stays true of the house split is that nothing
 //! here knows what goes over the port. The radio conversation is the Dart
 //! programmer's, built from frames `radio_api` computes.
 //!
@@ -112,7 +112,11 @@ pub fn close(handle: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+// Windows rides the same module: the crate hides CreateFile/COMMTIMEOUTS
+// behind the same trait, a port is named `COM3` where the others have a
+// /dev path, and a read that times out there is a TimedOut error like the
+// others', never the zero-length read [fill] takes for a hangup.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod imp {
     use super::{PortInfo, Read};
     use serialport::{
@@ -255,7 +259,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 mod imp {
     use super::{PortInfo, Read};
 

@@ -20,11 +20,13 @@
 // The artwork is mascot-only on transparency; this script owns the background,
 // the per-platform padding, and the platform-specific shaping rules (iOS must
 // be opaque, Android adaptive foregrounds must sit inside the 66% safe zone,
-// maskable web icons inside the 80% circle, macOS inside a squircle).
+// maskable web icons inside the 80% circle, macOS inside a squircle, Windows
+// as one multi-size .ico).
 //
 // Icons are committed, so CI never runs this — it is a local authoring tool.
 import sharp from 'sharp';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -133,6 +135,73 @@ async function render(master, size, variantName, dest, { opaque = false } = {}) 
   await out.png().toFile(dest);
 }
 
+// An .ico is a directory of images. Laid out the way Windows' own tools
+// write one, because that is the layout nothing has to be lenient about:
+// every size below 256 is a 32-bit BGRA bitmap (a BITMAPINFOHEADER whose
+// height counts the colour rows AND the 1-bit mask rows after them, stored
+// bottom-up), and 256 is a PNG with an alpha channel — the one size whose
+// width does not fit the directory's single byte, written there as 0.
+// All-PNG is smaller and modern shells read it, but rc.exe and the shell's
+// small-icon path have both, at various times, not.
+async function renderIco(master, sizes, variantName, dest) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lb-ico-'));
+  const images = [];
+  for (const size of sizes) {
+    const file = path.join(tmp, `${size}.png`);
+    await render(master, size, variantName, file, { opaque: true });
+    const rgba = sharp(file).ensureAlpha();
+    if (size >= 256) {
+      images.push({ size, data: await rgba.png().toBuffer() });
+      continue;
+    }
+    const pixels = await rgba.raw().toBuffer();
+    const head = Buffer.alloc(40);
+    head.writeUInt32LE(40, 0); // biSize
+    head.writeInt32LE(size, 4); // biWidth
+    head.writeInt32LE(size * 2, 8); // biHeight: colour rows + mask rows
+    head.writeUInt16LE(1, 12); // biPlanes
+    head.writeUInt16LE(32, 14); // biBitCount
+    const colour = Buffer.alloc(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const from = (y * size + x) * 4;
+        const to = ((size - 1 - y) * size + x) * 4;
+        colour[to] = pixels[from + 2]; // B
+        colour[to + 1] = pixels[from + 1]; // G
+        colour[to + 2] = pixels[from]; // R
+        colour[to + 3] = pixels[from + 3]; // A
+      }
+    }
+    // The mask: one bit per pixel, rows padded to 32 bits, all zero (opaque
+    // — the alpha channel above is what a 32-bit icon is drawn from).
+    const mask = Buffer.alloc((Math.ceil(size / 32) * 4) * size);
+    images.push({ size, data: Buffer.concat([head, colour, mask]) });
+  }
+  fs.rmSync(tmp, { recursive: true });
+
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type: icon
+  header.writeUInt16LE(images.length, 4);
+  const entries = [];
+  let offset = 6 + 16 * images.length;
+  for (const { size, data } of images) {
+    const entry = Buffer.alloc(16);
+    entry.writeUInt8(size >= 256 ? 0 : size, 0); // width
+    entry.writeUInt8(size >= 256 ? 0 : size, 1); // height
+    entry.writeUInt8(0, 2); // palette size: none
+    entry.writeUInt8(0, 3); // reserved
+    entry.writeUInt16LE(1, 4); // colour planes
+    entry.writeUInt16LE(32, 6); // bits per pixel
+    entry.writeUInt32LE(data.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    offset += data.length;
+    entries.push(entry);
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, Buffer.concat([header, ...entries, ...images.map((x) => x.data)]));
+}
+
 // --- Platform size tables -------------------------------------------------
 
 const IOS_DIR = 'ios/Runner/Assets.xcassets/AppIcon.appiconset';
@@ -170,6 +239,14 @@ const MAC = [16, 32, 64, 128, 256, 512, 1024];
 // inside every Linux build.
 const LINUX_DIR = 'linux/resources';
 const LINUX = [16, 24, 32, 48, 64, 128, 256];
+
+// Windows wants one .ico holding every size the shell draws: 16 in a title
+// bar, 24-48 on the taskbar and in Explorer's lists, 256 in its large-icon
+// views. windows/runner/Runner.rc names this file as IDI_APP_ICON, and the
+// window class in win32_window.cpp loads it from there, so the one file is
+// the executable's icon and the window's.
+const WINDOWS_ICO = 'windows/runner/resources/app_icon.ico';
+const WINDOWS = [16, 24, 32, 48, 64, 128, 256];
 
 const ANDROID_RES = 'android/app/src/main/res';
 // Legacy launcher icons are in dp-scaled buckets; adaptive foregrounds are the
@@ -232,6 +309,9 @@ async function main() {
     jobs.push(render(master, fg, 'adaptiveFg', p(ANDROID_RES, bucket, 'ic_launcher_foreground.png')));
     jobs.push(render(master, fg, 'monochrome', p(ANDROID_RES, bucket, 'ic_launcher_monochrome.png')));
   }
+  // Flattened like Linux, and for its reason: the taskbar composites the icon
+  // over whatever accent colour the user picked.
+  jobs.push(renderIco(master, WINDOWS, 'fullbleed', p(WINDOWS_ICO)));
   jobs.push(render(master, 192, 'fullbleed', p('web/icons/Icon-192.png')));
   jobs.push(render(master, 512, 'fullbleed', p('web/icons/Icon-512.png')));
   jobs.push(render(master, 192, 'maskable', p('web/icons/Icon-maskable-192.png')));
