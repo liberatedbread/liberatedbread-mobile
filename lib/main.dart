@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/log.dart';
+import 'core/rust_licenses.dart';
 import 'demo/demo.dart';
 import 'providers/ble_provider.dart' show isMockMode;
 import 'providers/saved_device_provider.dart';
@@ -19,6 +20,8 @@ import 'src/rust/frb_generated.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The native core's crates, beside the Dart packages on the licence page.
+  registerRustLicenses();
   // Uncaught errors into the diagnostics log buffer. Without these two hooks
   // a framework error or an unhandled async error went to the console only,
   // which on a phone is nowhere — the Diagnostics screen (the one place a
