@@ -193,6 +193,42 @@ expect "device_preflight: --skip-device-tests skips without asking" "/abc123/no"
 expect "device_preflight: No at the prompt skips" "/abc123/no" "$(preflight_case false n)"
 expect "device_preflight: Yes runs and marks done" "abc123//yes" "$(preflight_case false y)"
 
+# ── require_clean: the generated-bindings hint ───────────────────────────────
+
+# clean_out SETUP — in a throwaway repo holding both generated-binding paths
+# and one source file, run SETUP, then print what require_clean says.
+clean_out() {
+  local repo="$TMP/clean-$RANDOM$RANDOM"
+  mkdir -p "$repo/lib/src/rust" "$repo/rust/src" "$repo/lib/app"
+  (
+    cd "$repo" || exit 1
+    git init -q . && git config user.email t@example.com && git config user.name t
+    echo a >lib/src/rust/frb_generated.dart
+    echo a >rust/src/frb_generated.rs
+    echo a >lib/app/main.dart
+    git add -A && git commit -qm init
+    eval "$1"
+    (require_clean "Here") 2>&1
+  )
+}
+clean_hint() { # clean_hint SETUP — "hint" when the bindings hint appeared
+  [[ "$(clean_out "$1")" == *"Only generated FRB bindings differ"* ]] && echo hint || echo none
+}
+expect "require_clean: unstaged Dart bindings get the hint" hint \
+  "$(clean_hint 'echo b >lib/src/rust/frb_generated.dart')"
+expect "require_clean: staged Dart bindings get the hint" hint \
+  "$(clean_hint 'echo b >lib/src/rust/frb_generated.dart && git add -A')"
+expect "require_clean: the Rust-side binding gets the hint" hint \
+  "$(clean_hint 'echo b >rust/src/frb_generated.rs')"
+expect "require_clean: both sides, staged and not, get the hint" hint \
+  "$(clean_hint 'echo b >rust/src/frb_generated.rs && git add -A && echo c >lib/src/rust/frb_generated.dart')"
+expect "require_clean: a source change among them gets none" none \
+  "$(clean_hint 'echo b >lib/src/rust/frb_generated.dart && echo b >lib/app/main.dart')"
+[[ "$(clean_out 'echo b >rust/src/frb_generated.rs && git add -A')" == \
+  *"checkout HEAD -- lib/src/rust rust/src/frb_generated.rs"* ]] &&
+  pass "require_clean: the hint restores both paths, staged or not" ||
+  fail "require_clean: the hint restores both paths, staged or not"
+
 # ── tag resolution against a throwaway origin ────────────────────────────────
 
 git_q() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
