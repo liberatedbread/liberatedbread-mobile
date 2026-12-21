@@ -259,9 +259,17 @@ fn a_narrowed_probe_lets_the_handler_name_stand_in() {
         both_narrowed.lan_protocols,
         vec!["limitlessled_legacy_8899"]
     );
-    let matches = match_network_device(vec![both_narrowed], answered("limitlessled_legacy_8899"));
+    // The narrowing is executed now, on the reply's fields as the catalogue
+    // probe path files them (the display field `csv:2` under "2"): a reply
+    // that carries the module name matches, one that does not cannot.
+    let mut bridge_reply = answered("limitlessled_legacy_8899");
+    bridge_reply.txt = HashMap::from([("2".to_string(), "HF-LPB130".to_string())]);
+    let matches = match_network_device(vec![both_narrowed.clone()], bridge_reply);
     assert_eq!(matches.len(), 1);
     assert!(matches[0].device_name.contains("LimitlessLED"));
+    let mut other_module = answered("limitlessled_legacy_8899");
+    other_module.txt = HashMap::from([("2".to_string(), "HF-A11".to_string())]);
+    assert!(match_network_device(vec![both_narrowed], other_module).is_empty());
 }
 
 #[test]
@@ -500,4 +508,68 @@ fn a_probes_response_match_is_parsed() {
     let probes = bridge.device.udp_broadcast_probes();
     assert_eq!(probes.len(), 2);
     assert!(probes.iter().all(|p| !p.declares_response_match()));
+}
+
+/// Every bundled spec's identity, in catalogue order — what the scan matches
+/// a device against.
+fn catalogue() -> Vec<SpecIdentityDto> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../vendor/protocol-specs/device-specs/devices");
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("the catalogue is vendored")
+        .map(|e| e.expect("readable").path())
+        .filter(|p| p.extension().is_some_and(|e| e == "yaml"))
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|p| load_device_spec(fs::read_to_string(p).ok()?).ok())
+        .map(|spec| SpecIdentityDto::from(&spec))
+        .collect()
+}
+
+/// A Tuya beacon as the listener reports it: the `tuya-udp` token and the
+/// beacon's own JSON fields.
+fn tuya_beacon(product_key: &str) -> NetworkDeviceDto {
+    let mut device = answered("tuya-udp");
+    device.txt = HashMap::from([
+        ("gwId".to_string(), "bf0000000000000000xxxx".to_string()),
+        ("version".to_string(), "3.3".to_string()),
+        ("productKey".to_string(), product_key.to_string()),
+    ]);
+    device
+}
+
+/// Two specs declare `tuya-udp`: the generic Tuya catch-all
+/// (`udp_broadcast.platform_fallback`) and BlissLights, which narrows the
+/// token to one `productKey` with a `response_match`. A beacon from any other
+/// Tuya product is the generic device and nothing else; BlissLights' own
+/// beacon is BlissLights, and the catch-all stands aside for it.
+#[test]
+fn a_tuya_beacon_matches_a_product_spec_only_on_its_response_match() {
+    let names = |device: NetworkDeviceDto| -> Vec<String> {
+        match_network_device(catalogue(), device)
+            .into_iter()
+            .map(|m| m.device_name)
+            .collect()
+    };
+
+    let other = names(tuya_beacon("keyxxxxxxxxxxxxx"));
+    assert_eq!(other.len(), 1, "{other:?}");
+    assert!(other[0].contains("Tuya"), "{other:?}");
+
+    let bliss = names(tuya_beacon("jteg9ktrhbxtiicz"));
+    assert!(
+        bliss.first().is_some_and(|n| n.contains("BlissLights")),
+        "{bliss:?}"
+    );
+    assert!(!bliss.iter().any(|n| n.contains("Tuya")), "{bliss:?}");
+
+    // A beacon that carries no productKey (an older firmware) proves nothing
+    // about which product sent it: the generic device, not BlissLights.
+    let mut bare = answered("tuya-udp");
+    bare.txt = HashMap::from([("gwId".to_string(), "bf00".to_string())]);
+    let bare = names(bare);
+    assert_eq!(bare.len(), 1, "{bare:?}");
+    assert!(bare[0].contains("Tuya"), "{bare:?}");
 }
