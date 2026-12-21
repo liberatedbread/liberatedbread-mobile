@@ -484,6 +484,7 @@ class SpecPackService {
     required Future<Map<String, String>> Function() bundledSpecs,
   }) {
     Future<Map<(String, String), String>>? byIdentity;
+    Future<Set<String>>? verbatim;
     Future<Map<(String, String), String>> load() async {
       final catalogue = await codec.loadCatalogue(await bundledSpecs());
       return {
@@ -492,6 +493,19 @@ class SpecPackService {
     }
 
     return (yaml) async {
+      // A verbatim copy of a bundled spec cannot be weaker than it. The
+      // default pack is the bundled catalogue republished, so this is almost
+      // every spec it carries — and each one skipped here is a parse and six
+      // FFI comparisons not made, at install and on every cache read. Those
+      // were most of a ~3.5 minute default-pack install, and the half-minute
+      // the screen sat on "Installing..." after it finished.
+      final texts = await (verbatim ??= bundledSpecs()
+          .then((m) => m.values.toSet())
+          .catchError((Object e) {
+            verbatim = null;
+            throw e;
+          }));
+      if (texts.contains(yaml)) return null;
       final spec = await codec.loadDeviceSpec(yaml);
       // Not latched on failure: a bundle read that failed once must not
       // refuse every pack for the life of the process.
