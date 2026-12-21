@@ -2058,7 +2058,6 @@ class RealBleService
   ) {
     final controller = StreamController<List<int>>();
     final ready = Completer<void>();
-    StreamSubscription<List<int>>? sub;
     // Set when the consumer cancels while setup is still awaiting: onCancel
     // finds sub null then and can tear nothing down, so setup itself must
     // notice on its next step and stop — otherwise a listener nobody reads
@@ -2166,8 +2165,8 @@ class RealBleService
             // must stay out of.
             Log.ble.debug('notifications enabled for $charUuid on $deviceId');
             // Fill the recent-notification ring from HERE — once per share,
-            // not once per subscriber. Every subscriber listens to the same
-            // broadcast onValueReceived, so recording in each of them would
+            // not once per subscriber. Every subscriber is fed by the same
+            // onValueReceived, so recording in each of them would
             // enter one physical notification N times and evict the buffer N
             // times faster: with six sensor tiles on a characteristic, the
             // 16-deep ring would hold under three real pushes. Torn down
@@ -2188,17 +2187,9 @@ class RealBleService
           }();
           final char = await claimed.enable!;
           if (cancelled) return; // onCancel already released this interest.
-          // Use onValueReceived rather than lastValueStream: the latter
-          // replays the last cached value on listen, which would surface a
-          // stale reading as if it were a fresh notification. onValueReceived
-          // only emits genuinely fresh reads/notifications.
-          sub = char.onValueReceived.listen(
-            (value) => controller.add(value),
-            onError: (Object error) => controller.addError(error),
-            onDone: () async {
-              if (!controller.isClosed) await controller.close();
-            },
-          );
+          // Through the share's one upstream listener, not a listener of our
+          // own: see [_NotifyShare.addSink].
+          claimed.addSink(char, controller);
           if (!ready.isCompleted) ready.complete();
         } catch (e) {
           controller.addError(e);
@@ -2215,13 +2206,9 @@ class RealBleService
     controller.onCancel = () async {
       cancelled = true;
       if (!ready.isCompleted) ready.complete();
-      try {
-        await sub?.cancel();
-      } catch (_) {
-        // Ignore — a throw from cancel() must not prevent the interest
-        // release (and its last-subscriber CCCD disable) below from running.
-      }
-      sub = null;
+      // Never throws: a throw from the upstream cancel must not prevent the
+      // interest release (and its last-subscriber CCCD disable) below.
+      await share?.removeSink(controller);
       await releaseInterest();
     };
 
@@ -2480,6 +2467,68 @@ class _NotifyShare {
   /// that opened the subscription.
   // ignore: cancel_subscriptions
   StreamSubscription<List<int>>? recorder;
+
+  /// The subscriber controllers [upstream] feeds.
+  final Set<StreamController<List<int>>> _sinks = {};
+
+  /// The one `onValueReceived` listener feeding every subscriber of this
+  /// share, attached by the first [addSink] and cancelled by the last
+  /// [removeSink].
+  ///
+  /// One listener fanned out, rather than one per subscriber, so every
+  /// subscriber is handed the SAME `List<int>` per notification on every
+  /// platform. The stream codec counts on that identity to push a fragment
+  /// shared by several widgets into its reassembly buffer once, and
+  /// flutter_blue_plus_linux breaks it per listener: it reads the value out
+  /// of BlueZ once per listener, a fresh copy each time, so a split frame
+  /// went in once per subscriber (head, head, tail, tail) and never decoded.
+  ///
+  /// Kept apart from [recorder], whose lifetime follows the link (an expired
+  /// share drops it at once) where this one follows the subscribers.
+  // ignore: cancel_subscriptions
+  StreamSubscription<List<int>>? upstream;
+
+  /// Start feeding [sink] this characteristic's notifications.
+  ///
+  /// `onValueReceived` rather than `lastValueStream`: the latter replays the
+  /// last cached value on listen, which would surface a stale reading as if
+  /// it were a fresh notification.
+  void addSink(BluetoothCharacteristic char, StreamController<List<int>> sink) {
+    _sinks.add(sink);
+    upstream ??= char.onValueReceived.listen(
+      (value) {
+        for (final s in List.of(_sinks)) {
+          if (!s.isClosed) s.add(value);
+        }
+      },
+      onError: (Object error) {
+        for (final s in List.of(_sinks)) {
+          if (!s.isClosed) s.addError(error);
+        }
+      },
+      onDone: () {
+        upstream = null;
+        final ended = List.of(_sinks);
+        _sinks.clear();
+        for (final s in ended) {
+          if (!s.isClosed) unawaited(s.close());
+        }
+      },
+    );
+  }
+
+  /// Stop feeding [sink]; the last one out cancels [upstream]. Idempotent,
+  /// and tolerant of a cancel that throws.
+  Future<void> removeSink(StreamController<List<int>> sink) async {
+    if (!_sinks.remove(sink) || _sinks.isNotEmpty) return;
+    final attached = upstream;
+    upstream = null;
+    try {
+      await attached?.cancel();
+    } catch (_) {
+      // Best-effort: the device may already be gone.
+    }
+  }
 
   /// Stop recording for this share. Idempotent, and tolerant of a cancel that
   /// throws: a recorder left attached would keep filling the ring for a link

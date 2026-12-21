@@ -838,6 +838,7 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     // may emit from here on. Cancelling covers the timers; the generation
     // covers a microtask already queued and a call resuming from an await.
     _cancelPending();
+    copyValuesPerListener = false;
     systemConnected.clear();
     lastSystemDevicesFilter = null;
     for (final peripheral in _peripherals.values) {
@@ -1051,9 +1052,29 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
   Stream<BmDiscoverServicesResult> get onDiscoveredServices =>
       _discoverController.stream;
 
+  /// Hand every listener its own copy of each value, the way
+  /// flutter_blue_plus_linux does: it builds a fresh stream per access and
+  /// reads the value out of BlueZ (a new list each time) per listener. Other
+  /// platforms deliver one instance to every listener. Cleared by [reset].
+  bool copyValuesPerListener = false;
+
   @override
   Stream<BmCharacteristicData> get onCharacteristicReceived =>
-      _charReceivedController.stream;
+      _charReceivedController.stream.map(
+        (data) => !copyValuesPerListener
+            ? data
+            : BmCharacteristicData(
+                remoteId: data.remoteId,
+                serviceUuid: data.serviceUuid,
+                characteristicUuid: data.characteristicUuid,
+                instanceId: data.instanceId,
+                primaryServiceUuid: data.primaryServiceUuid,
+                value: List<int>.of(data.value),
+                success: data.success,
+                errorCode: data.errorCode,
+                errorString: data.errorString,
+              ),
+      );
 
   @override
   Stream<BmCharacteristicData> get onCharacteristicWritten =>
