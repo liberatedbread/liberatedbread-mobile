@@ -461,6 +461,50 @@ void main() {
       expect(find.textContaining('Weather (7)'), findsOneWidget);
     });
 
+    testWidgets('a directory that sent listings it could not use says so', (
+      tester,
+    ) async {
+      // A source whose whole state was unusable fails, and one that lost
+      // part of a state reports a shortfall. Either way there is a row,
+      // because "nothing here" and "nothing readable here" are different.
+      final empty = FakeRepeaterSource(
+        id: 'mygmrs',
+        displayName: 'myGMRS',
+        failure: const SourceFailure(
+          sourceId: 'mygmrs',
+          displayName: 'myGMRS',
+          kind: SourceFailureKind.parse,
+          message: 'myGMRS listed 12 repeaters in CT but none could be used',
+        ),
+      );
+      final partial = ShortfallRepeaterSource(
+        id: 'other',
+        displayName: 'Other',
+        byState: {
+          'CT': [_repeater('W1AW', 146940000, 146340000)],
+        },
+        shortfallByState: {
+          'CT': const SourceFailure(
+            sourceId: 'other',
+            displayName: 'Other',
+            kind: SourceFailureKind.incomplete,
+            message: 'Using 1 of 4 repeaters listed in CT',
+          ),
+        },
+      );
+      await _pump(
+        tester,
+        location: FakeLocationService(position: _hartford),
+        sources: [empty, partial],
+      );
+      await search(tester);
+
+      expect(find.textContaining('none could be used'), findsOneWidget);
+      expect(find.text('Using 1 of 4 repeaters listed in CT'), findsOneWidget);
+      expect(find.byIcon(Icons.info_outline), findsOneWidget);
+      expect(find.text('W1AW'), findsOneWidget);
+    });
+
     testWidgets('selecting channels reveals the add bar', (tester) async {
       final source = FakeRepeaterSource(
         id: 'test',

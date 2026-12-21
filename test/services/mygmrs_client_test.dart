@@ -66,6 +66,9 @@ void main() {
       expect(seen.url.host, 'api.mygmrs.com');
       expect(seen.url.path, '/repeaters');
       expect(seen.url.queryParameters['state'], 'RI');
+      // 25 is the default page; 50 is the most an anonymous caller may ask.
+      expect(seen.url.queryParameters['limit'], '50');
+      expect(seen.url.queryParameters, isNot(contains('skip')));
       expect(seen.headers['User-Agent'], _userAgent);
       expect(seen.headers['Accept'], contains('json'));
     },
@@ -115,23 +118,83 @@ void main() {
     test('flags a repeater that is not online', () async {
       final listings = await _answering(fixture).fetchByState('RI');
       final offline = listings.firstWhere(
-        (l) => l.channel.name == 'Far Ridge 6500',
+        (l) => l.channel.name == 'Far Ridge Ch 17',
       );
       expect(offline.details, contains('Offline'));
     });
 
     test('drops listings that cannot be placed or tuned', () async {
-      // Four items in the fixture; two are unusable. A listing with no
+      // Five items in the fixture; two are unusable. A listing with no
       // position cannot be distance-ranked, and offering it unranked would
-      // put a repeater 400 km away at the top of the list.
+      // put a repeater 400 km away at the top of the list. One whose name
+      // points at no channel cannot be programmed at all.
       final listings = await _answering(fixture).fetchByState('RI');
-      expect(listings, hasLength(2));
-      expect([
-        for (final l in listings) l.channel.name,
-      ], isNot(contains('No Position')));
-      expect([
-        for (final l in listings) l.channel.name,
-      ], isNot(contains('No Frequency')));
+      expect(
+        [for (final l in listings) l.channel.name],
+        ['Test Hill 625', 'Far Ridge Ch 17', 'Bayview_462.575'],
+      );
+    });
+
+    test('reads the channel from the name, since the feed has no '
+        'Frequency field any more', () async {
+      final listings = await _answering(fixture).fetchByState('RI');
+      expect(
+        {for (final l in listings) l.channel.name: l.channel.rxFreqHz},
+        {
+          'Test Hill 625': 462625000,
+          'Far Ridge Ch 17': 462600000,
+          'Bayview_462.575': 462575000,
+        },
+      );
+      for (final listing in listings) {
+        expect(listing.details, contains('read from the listing name'));
+      }
+    });
+
+    test('still honours a Frequency field if the feed sends one', () async {
+      final listings = await _answering('''
+        {"success": true, "info": {"total": 1}, "items": [
+          {"ID": 1, "Name": "Hill 700", "Frequency": "462.650",
+           "Latitude": 41.5, "Longitude": -71.3}
+        ]}
+      ''').fetchByState('RI');
+      // The field wins over the name, and nothing claims it was inferred.
+      expect(listings.single.channel.rxFreqHz, 462650000);
+      expect(listings.single.details, isNot(contains('listing name')));
+    });
+
+    test('says how much of the state it could not use', () async {
+      final report = await _answering(fixture).fetchStateReporting('RI');
+      expect(report.listings, hasLength(3));
+      final shortfall = report.shortfall!;
+      expect(shortfall.kind, SourceFailureKind.incomplete);
+      expect(shortfall.sourceId, 'mygmrs');
+      expect(shortfall.message, contains('3 of 5'));
+      expect(shortfall.message, contains('1 names no channel'));
+      expect(shortfall.message, contains('1 has no map position'));
+    });
+
+    test('a state where nothing is usable is a failure, not an empty '
+        'state', () async {
+      // The regression this guards: the feed dropped its Frequency field
+      // and every state silently became "no repeaters here".
+      SourceFailure? failure;
+      try {
+        await _answering('''
+          {"success": true, "info": {"total": 2}, "items": [
+            {"ID": 1, "Name": "Waco", "Latitude": 31.5, "Longitude": -97.1},
+            {"ID": 2, "Name": "Hood County", "Latitude": 32.4,
+             "Longitude": -97.8}
+          ]}
+        ''').fetchByState('TX');
+      } on RepeaterSourceException catch (error) {
+        failure = error.failure;
+      }
+      expect(failure, isNotNull);
+      expect(failure!.kind, SourceFailureKind.parse);
+      expect(failure.message, contains('listed 2 repeaters in TX'));
+      expect(failure.message, contains('2 name no channel'));
+      expect(failure.message.toLowerCase(), contains('cached'));
     });
 
     test('is wideband: both halves of a pair are 20 kHz main channels '
@@ -150,6 +213,143 @@ void main() {
         '{"success": true, "items": []}',
       ).fetchByState('WY');
       expect(listings, isEmpty);
+    });
+  });
+
+  group('paging', () {
+    /// A feed of [total] items served [served] at a time, honouring `skip`
+    /// unless [ignoreSkip]. Every request is recorded.
+    MyGmrsClient paged(
+      List<Uri> requests, {
+      required int total,
+      int served = 50,
+      bool ignoreSkip = false,
+    }) => _client(
+      MockClient((request) async {
+        requests.add(request.url);
+        final skip = ignoreSkip
+            ? 0
+            : int.parse(request.url.queryParameters['skip'] ?? '0');
+        final end = (skip + served).clamp(0, total);
+        final items = [
+          for (var i = skip; i < end; i++)
+            '{"ID": $i, "Name": "Site $i 550", '
+                '"Latitude": 41.5, "Longitude": -71.3}',
+        ];
+        return http.Response(
+          '{"success": true, "info": {"total": $total}, '
+          '"items": [${items.join(',')}]}',
+          200,
+        );
+      }),
+    );
+
+    test('walks every page with skip until the total is reached', () async {
+      final requests = <Uri>[];
+      final report = await paged(
+        requests,
+        total: 120,
+      ).fetchStateReporting('TX');
+      expect(report.listings, hasLength(120));
+      expect(report.shortfall, isNull);
+      expect(
+        [for (final uri in requests) uri.queryParameters['skip']],
+        [null, '50', '100'],
+      );
+    });
+
+    test('copes with a smaller page than it asked for', () async {
+      // If the anonymous cap drops below 50 the API may send fewer; skip
+      // advances by what actually arrived, so nothing is jumped over.
+      final requests = <Uri>[];
+      final report = await paged(
+        requests,
+        total: 60,
+        served: 25,
+      ).fetchStateReporting('TX');
+      expect(report.listings, hasLength(60));
+      expect(requests, hasLength(3));
+    });
+
+    test('stops, and says so, when the API ignores skip', () async {
+      final requests = <Uri>[];
+      final report = await paged(
+        requests,
+        total: 80,
+        served: 25,
+        ignoreSkip: true,
+      ).fetchStateReporting('TX');
+      // The second page repeated the first: stop rather than loop, and
+      // report the 55 the API never sent instead of passing 25 off as 80.
+      expect(requests, hasLength(2));
+      expect(report.listings, hasLength(25));
+      expect(report.shortfall!.message, contains('25 of 80'));
+      expect(report.shortfall!.message, contains('55 were not sent'));
+    });
+
+    test('a refused request says what the API said', () async {
+      SourceFailure? failure;
+      try {
+        await _answering(
+          '{"success": false, "message": "limit cannot exceed 50 for '
+          'anonymous requests"}',
+        ).fetchByState('TX');
+      } on RepeaterSourceException catch (error) {
+        failure = error.failure;
+      }
+      expect(failure?.kind, SourceFailureKind.parse);
+      expect(failure?.message, contains('limit cannot exceed 50'));
+    });
+  });
+
+  group('channel from the name', () {
+    // Every name here is shaped like one seen in the live feed.
+    const cases = <String, int?>{
+      'Paris 700': 462700000,
+      'Addicks-Howell 700': 462700000,
+      'Flintrock Hill-625': 462625000,
+      'Taylor725': 462725000,
+      'LV650': 462650000,
+      'Weslaco GMRS 650': 462650000,
+      'HASLET_462.575': 462575000,
+      'Lake 462.7250': 462725000,
+      // The input of a pair names the same pair.
+      'Ridge 467.600': 462600000,
+      'Carlos 725 - Ch 22': 462725000,
+      'Lubbock 575 GMRS 16': 462575000,
+      'GMRS19R': 462650000,
+      'GMRS22R': 462725000,
+      'Summit Channel 15': 462550000,
+      // Nothing to read.
+      'Henderson': null,
+      'Portsmouth EMA': null,
+      'SA GMRS Northeast': null,
+      // Not a repeater output, or not GMRS at all.
+      'DTO 770': null,
+      'X370 Energy Corridor HTX': null,
+      'Dallas County REACT Ch 1': null,
+      'DCR Channel 3': null,
+      'Hill 462.5625': null,
+      'KJ7RF 442.600': null,
+      // GMRS callsigns are four letters and three digits.
+      'WRPG595 POC': null,
+      'WTST625': null,
+      'WTST625 Hill 700': 462700000,
+      // Two channels named: which one is a guess, so neither.
+      'Hill 550 / Peak 600': null,
+      'Carlos 725 - Ch 15': null,
+      // Digits that are part of a longer number.
+      'Route 1550': null,
+      'Ch 222': null,
+    };
+    for (final MapEntry(key: name, value: hz) in cases.entries) {
+      test('"$name" -> ${hz ?? 'none'}', () {
+        expect(MyGmrsClient.outputHzFromName(name), hz);
+      });
+    }
+
+    test('no name is no channel', () {
+      expect(MyGmrsClient.outputHzFromName(null), isNull);
     });
   });
 

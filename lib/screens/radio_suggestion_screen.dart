@@ -565,9 +565,12 @@ class _FailureTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: Icon(
-      failure.isActionable ? Icons.settings_outlined : Icons.cloud_off_outlined,
-    ),
+    leading: Icon(switch (failure.kind) {
+      SourceFailureKind.auth => Icons.settings_outlined,
+      // It answered; some of what it listed could not be used.
+      SourceFailureKind.incomplete => Icons.info_outline,
+      _ => Icons.cloud_off_outlined,
+    }),
     title: Text(failure.displayName),
     subtitle: Text(failure.message),
     trailing: onFix == null

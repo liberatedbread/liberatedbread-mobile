@@ -187,10 +187,17 @@ class ChannelSuggestionService {
     }
 
     // One failure per source, not one per state: three states failing the same
-    // way is one problem, and three identical rows is noise.
+    // way is one problem, and three identical rows is noise. A real failure
+    // outranks a shortfall: "could not reach it" explains more of what is
+    // missing than "some of its listings were unusable".
     final deduplicatedFailures = <String, SourceFailure>{};
     for (final failure in failures) {
-      deduplicatedFailures.putIfAbsent(failure.sourceId, () => failure);
+      final kept = deduplicatedFailures[failure.sourceId];
+      if (kept == null ||
+          (kept.kind == SourceFailureKind.incomplete &&
+              failure.kind != SourceFailureKind.incomplete)) {
+        deduplicatedFailures[failure.sourceId] = failure;
+      }
     }
 
     final online = _rank(_dedupe(_judgeAll(listings, request)));
@@ -222,8 +229,17 @@ class ChannelSuggestionService {
     }
 
     final List<RepeaterListing> fetched;
+    SourceFailure? shortfall;
     try {
-      fetched = await source.fetchByState(state);
+      if (source is ReportsShortfall) {
+        final report = await (source as ReportsShortfall).fetchStateReporting(
+          state,
+        );
+        fetched = report.listings;
+        shortfall = report.shortfall;
+      } else {
+        fetched = await source.fetchByState(state);
+      }
     } on RepeaterSourceException catch (error) {
       return _fallBack(source, state, cached, error.failure);
     } on Exception catch (error) {
@@ -248,7 +264,7 @@ class ChannelSuggestionService {
       );
     }
     await _cache.write(source.id, state, fetched);
-    return (listings: fetched, failure: null, stale: false);
+    return (listings: fetched, failure: shortfall, stale: false);
   }
 
   /// A failed fetch: the stale cache if there is one, and the failure.

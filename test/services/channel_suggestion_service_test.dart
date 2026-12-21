@@ -515,6 +515,66 @@ void main() {
       );
       expect(result.sourceFailures, hasLength(1));
     });
+
+    SourceFailure shortfall(String message) => SourceFailure(
+      sourceId: 'short',
+      displayName: 'Short',
+      kind: SourceFailureKind.incomplete,
+      message: message,
+    );
+
+    test('a short answer is shown beside its results, not instead of '
+        'them', () async {
+      // The myGMRS regression: a directory that drops listings it cannot
+      // read must say so, or a thinned-out list passes for the whole state.
+      final source = ShortfallRepeaterSource(
+        id: 'short',
+        byState: {
+          'CT': [
+            _repeater(
+              name: 'Kept',
+              rxHz: 462625000,
+              txHz: 467625000,
+              at: _hartford,
+              category: SuggestionCategory.gmrs,
+            ),
+          ],
+        },
+        shortfallByState: {'CT': shortfall('Using 1 of 3')},
+      );
+      final result = await service([
+        source,
+      ]).suggest(request(sources: {'short'}));
+
+      expect(result.gmrs, hasLength(1));
+      expect(result.sourceFailures.single.kind, SourceFailureKind.incomplete);
+      expect(result.sourceFailures.single.message, 'Using 1 of 3');
+      expect(result.sourceFailures.single.isActionable, isFalse);
+    });
+
+    test('a real failure outranks a shortfall from the same source', () async {
+      final source = ShortfallRepeaterSource(
+        id: 'short',
+        shortfallByState: {
+          'CT': shortfall('Using 1 of 3'),
+          'MA': shortfall('Using 2 of 4'),
+        },
+        failureByState: {
+          'RI': const SourceFailure(
+            sourceId: 'short',
+            displayName: 'Short',
+            kind: SourceFailureKind.network,
+            message: 'offline',
+          ),
+        },
+      );
+      final result = await service([
+        source,
+      ]).suggest(request(sources: {'short'}, radiusKm: 160));
+
+      expect(source.fetched, containsAll(['CT', 'MA', 'RI']));
+      expect(result.sourceFailures.single.message, 'offline');
+    });
   });
 
   group('caching', () {
