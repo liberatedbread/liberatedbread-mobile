@@ -57,6 +57,40 @@ void main() {
     expect(find.text('Connect'), findsOneWidget);
   });
 
+  for (final scale in [1.0, 3.1]) {
+    testWidgets('each field is announced by its label (text x$scale)', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      // Tall enough that the lazy form builds both fields at 3.1x.
+      tester.view.physicalSize = const Size(800, 4000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        _wrap(store: InMemorySettingsStore(), api: FakeHaApiClient()),
+      );
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextField);
+      expect(fields, findsNWidgets(2));
+      for (final (i, label) in [
+        'Home Assistant URL',
+        'Long-lived access token',
+      ].indexed) {
+        final node = tester.getSemantics(fields.at(i));
+        expect(
+          node.getSemanticsData().flagsCollection.isTextField,
+          isTrue,
+          reason: 'the label is on the editable node itself',
+        );
+        expect(node.label, contains(label));
+      }
+      semantics.dispose();
+    });
+  }
+
   testWidgets('at the largest text size the labels sit above their fields, '
       'whole', (tester) async {
     // Inside an outlined field a label is one line: "Home Assistant …",

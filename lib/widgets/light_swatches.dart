@@ -166,11 +166,15 @@ class SwatchButton extends StatelessWidget {
     // tappable node, so the swatch was announced twice — once by colour
     // name, once as a nameless button. Merging keeps the InkWell's tap
     // action on the node the label rides.
+    //
+    // A radio group, as Flutter's own Radio describes itself: each swatch a
+    // checkable choice of one ("Red, not checked, radio button" on Android),
+    // so which colour is on is part of every swatch's announcement.
     return MergeSemantics(
       child: Semantics(
         label: colorSwatchName(color),
-        button: true,
-        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
         enabled: enabled,
         child: _swatch(scheme, luminance),
       ),
