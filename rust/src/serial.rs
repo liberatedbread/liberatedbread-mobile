@@ -95,29 +95,58 @@ enum Link {
 /// Whether the port at `path`, attached by `link`, could be a programming
 /// cable.
 ///
-/// A USB port always is. PCI and Bluetooth ports never are: the first are
-/// the motherboard's own UARTs, the second a paired phone or headset. A port
-/// the OS could not classify is kept only when its node is one only a USB
-/// serial driver creates, which covers a Linux box whose sysfs did not yield
-/// the USB attributes: `ttyUSB*` (FTDI, CH340, CP210x, PL2303 - the chips
-/// in programming cables) and `ttyACM*` (CDC-ACM) on Linux, and the
-/// `usbserial`, `usbmodem`, `SLAB_USBtoUART` and `wchusbserial` nodes their
-/// macOS drivers make. Everything else unclassified - `ttyS*`, `ttyHS*`,
-/// `ttyAMA*`, `ttyprintk` - is a legacy or on-board UART.
+/// A USB port always is. A Bluetooth port never is: a paired phone or
+/// headset. A port the OS could not classify is kept only when its node is
+/// one only a USB serial driver creates, which covers a Linux box whose
+/// sysfs did not yield the USB attributes: `ttyUSB*` (FTDI, CH340, CP210x,
+/// PL2303 - the chips in programming cables) and `ttyACM*` (CDC-ACM) on
+/// Linux, and the macOS driver nodes [is_macos_usb_serial_node] names.
+/// Everything else unclassified - `ttyS*`, `ttyHS*`, `ttyAMA*`,
+/// `ttyprintk` - is a legacy or on-board UART.
+///
+/// A PCI port is the motherboard's own UART, with one exception checked
+/// first: a macOS USB-serial driver node. On macOS serialport 4.10.1 never
+/// reads PCI from anything. Its `port_type` (src/posix/enumerate.rs) looks for
+/// an `IOUSBHostInterface` or legacy `IOUSBDevice` parent, then a Bluetooth
+/// one, and answers `PciPort` for everything else (the `else` at :481). A
+/// driver that hangs its port anywhere else gets reported as PCI. Review
+/// found Prolific's and FTDI's own drivers among them, so real PL2303 and
+/// FTDI programming cables were dropped. There the node name is the better
+/// evidence. On Linux, PCI comes from udev/sysfs and a `ttyS*` really is
+/// on-board, so PCI stays a rejection: no Linux node passes the macOS check.
 #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn is_cable(path: &str, link: Link) -> bool {
+    let node = path.rsplit('/').next().unwrap_or(path);
     match link {
         Link::Usb => true,
-        Link::Pci | Link::Bluetooth => false,
+        Link::Bluetooth => false,
+        Link::Pci => is_macos_usb_serial_node(node),
         Link::Unknown => {
-            let node = path.rsplit('/').next().unwrap_or(path);
             const LINUX: [&str; 2] = ["ttyUSB", "ttyACM"];
-            const MACOS: [&str; 4] = ["usbserial", "usbmodem", "SLAB_USBtoUART", "wchusbserial"];
-            LINUX.iter().any(|prefix| node.starts_with(prefix))
-                || ((node.starts_with("cu.") || node.starts_with("tty."))
-                    && MACOS.iter().any(|name| node.contains(name)))
+            LINUX.iter().any(|prefix| node.starts_with(prefix)) || is_macos_usb_serial_node(node)
         }
     }
+}
+
+/// Whether `node` (a `/dev` entry name) is one a macOS USB-serial driver
+/// makes: `usbserial` (Apple's and FTDI's VCP), `usbmodem` (CDC-ACM),
+/// `SLAB_USBtoUART` (CP210x), `wchusbserial` (CH34x), `PL2303` (Prolific's
+/// own driver, `cu.PL2303-0000101D`, `cu.PL2303G-USBtoUART110`) and `FTDI`
+/// (FTDI's DriverKit driver). Only under the `cu.`/`tty.` callout and dial-in
+/// prefixes macOS gives every serial node, so a Linux `ttyS*` can never
+/// pass. `cu.Bluetooth-Incoming-Port` matches none of them.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn is_macos_usb_serial_node(node: &str) -> bool {
+    const MACOS: [&str; 6] = [
+        "usbserial",
+        "usbmodem",
+        "SLAB_USBtoUART",
+        "wchusbserial",
+        "PL2303",
+        "FTDI",
+    ];
+    (node.starts_with("cu.") || node.starts_with("tty."))
+        && MACOS.iter().any(|name| node.contains(name))
 }
 
 /// Open `path` at `baud_rate`, 8N1, no flow control, DTR and RTS raised.
@@ -405,9 +434,45 @@ mod cable_tests {
             "/dev/tty.usbmodem14101",
             "/dev/cu.SLAB_USBtoUART",
             "/dev/cu.wchusbserial1420",
+            "/dev/cu.PL2303-0000101D",
+            "/dev/cu.FTDI-A10KZ",
         ] {
             assert!(is_cable(path, Link::Unknown), "{path}");
         }
+    }
+
+    #[test]
+    fn a_macos_prolific_or_ftdi_cable_counts_even_reported_as_pci() {
+        // D4: serialport maps an unrecognised macOS IOKit ancestry to
+        // PciPort, and that is where Prolific's and FTDI's own drivers land.
+        // Rejecting PCI before reading the name dropped real cables.
+        for path in [
+            "/dev/cu.PL2303-0000101D",
+            "/dev/tty.PL2303G-USBtoUART110",
+            "/dev/cu.FTDI-A10KZ",
+            "/dev/cu.usbserial-A10KZ",
+        ] {
+            assert!(is_cable(path, Link::Pci), "{path}");
+            assert!(is_cable(path, Link::Unknown), "{path}");
+        }
+    }
+
+    #[test]
+    fn pci_without_a_usb_serial_name_is_still_not_a_cable() {
+        // The name fallback must not re-admit the on-board UARTs, nor a
+        // Bluetooth node that came back PCI.
+        for path in [
+            "/dev/ttyS0",
+            "/dev/ttyS31",
+            "/dev/ttyAMA0",
+            "/dev/cu.Bluetooth-Incoming-Port",
+            "/dev/cu.debug-console",
+            // A Linux node is never a macOS driver node.
+            "/dev/ttyUSB0",
+        ] {
+            assert!(!is_cable(path, Link::Pci), "{path}");
+        }
+        assert!(!is_cable("/dev/cu.PL2303-0000101D", Link::Bluetooth));
     }
 
     #[test]
