@@ -162,6 +162,9 @@ class ScanGuess {
 
   /// Whether [a] is strictly better evidenced than [b]: every signal [b]
   /// matched on, [a] matched on too, and [a] matched at least one more.
+  /// "Signal" means [ScanMatch.promotionEvidence], the evidence the Rust
+  /// matcher let count towards the confidence tier, and never the
+  /// `matched_*` diagnostic lists.
   ///
   /// Confidence is a tier, not a score, so two Strong matches tie even when
   /// one is plainly the better: a Govee H5075 matches its own spec on its
@@ -176,22 +179,21 @@ class ScanGuess {
   /// prefixes) is not a subset either way, and the tie stands. So does a
   /// tie on identical evidence — the same advert without its service UUID
   /// is, honestly, either device.
+  ///
+  /// Only promotion-eligible evidence counts, for the same reason the matcher
+  /// keeps it out of the tier. A low-confidence OUI (the H5075's A4:C1:38 is
+  /// a shared Telink block), a SIG service UUID (Battery Service) and a
+  /// platform company id are reported and count for nothing there. If they
+  /// counted here, they would undo that: the same advert without its 0xEC88
+  /// UUID would name the thermometer on the strength of the Telink block,
+  /// and of two specs tied on a name, the one that also declares Battery
+  /// Service would win.
   @visibleForTesting
   static bool outranks(ScanMatch a, ScanMatch b) {
-    final ofA = _evidence(a);
-    final ofB = _evidence(b);
+    final ofA = a.promotionEvidence.toSet();
+    final ofB = b.promotionEvidence.toSet();
     return ofA.length > ofB.length && ofA.containsAll(ofB);
   }
-
-  static Set<String> _evidence(ScanMatch m) => {
-    if (m.matchedByNamePrefix) 'name',
-    for (final uuid in m.matchedServiceUuids) 'service:${uuid.toLowerCase()}',
-    for (final id in m.matchedCompanyIds) 'company:$id',
-    for (final p in m.matchedManufacturerPrefixes)
-      'data:${p.companyId}:${p.prefix.join(',')}',
-    if (m.matchedMacPrefix case final mac?) 'mac:${mac.prefix.toLowerCase()}',
-    for (final type in m.matchedServiceTypes) 'type:${type.toLowerCase()}',
-  };
 
   /// [matches] with the pack-wins shadowing rule applied, best-first order
   /// kept: one entry per `deviceName|manufacturer`, at the rank of that key's
@@ -267,6 +269,7 @@ class ScanGuess {
         matchedManufacturerPrefixes: evidence.matchedManufacturerPrefixes,
         matchedMacPrefix: evidence.matchedMacPrefix,
         matchedServiceTypes: evidence.matchedServiceTypes,
+        promotionEvidence: evidence.promotionEvidence,
       );
 
   static ScanMatch _withIdentity(
@@ -290,6 +293,7 @@ class ScanGuess {
     matchedManufacturerPrefixes: evidence.matchedManufacturerPrefixes,
     matchedMacPrefix: evidence.matchedMacPrefix,
     matchedServiceTypes: evidence.matchedServiceTypes,
+    promotionEvidence: evidence.promotionEvidence,
   );
 
   /// Whether this guess is specific enough to put a product name in front of a

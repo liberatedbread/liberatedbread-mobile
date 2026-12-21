@@ -19252,8 +19252,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ScanMatch dco_decode_scan_match(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
     return ScanMatch(
       specIndex: dco_decode_u_32(arr[0]),
       deviceName: dco_decode_String(arr[1]),
@@ -19276,6 +19276,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serviceDataEvidence: dco_decode_service_data_evidence(arr[14]),
       matchedMacPrefix: dco_decode_opt_box_autoadd_mac_prefix_dto(arr[15]),
       matchedServiceTypes: dco_decode_list_String(arr[16]),
+      promotionEvidence: dco_decode_list_String(arr[17]),
     );
   }
 
@@ -26332,6 +26333,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     var var_matchedServiceTypes = sse_decode_list_String(deserializer);
+    var var_promotionEvidence = sse_decode_list_String(deserializer);
     return ScanMatch(
       specIndex: var_specIndex,
       deviceName: var_deviceName,
@@ -26350,6 +26352,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serviceDataEvidence: var_serviceDataEvidence,
       matchedMacPrefix: var_matchedMacPrefix,
       matchedServiceTypes: var_matchedServiceTypes,
+      promotionEvidence: var_promotionEvidence,
     );
   }
 
@@ -32680,6 +32683,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serializer,
     );
     sse_encode_list_String(self.matchedServiceTypes, serializer);
+    sse_encode_list_String(self.promotionEvidence, serializer);
   }
 
   @protected

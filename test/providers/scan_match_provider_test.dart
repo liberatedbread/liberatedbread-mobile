@@ -16,7 +16,6 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
-import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 
@@ -106,6 +105,10 @@ ScanMatch _match(
   bool byName = false,
   List<String> services = const [],
   List<int> companies = const [],
+  // What the Rust matcher let vote. Defaults to every identifier above, as
+  // it would be for vendor UUIDs and ids; pass it to model a SIG UUID or a
+  // platform id that matched and counted for nothing.
+  List<String>? evidence,
 }) => ScanMatch(
   specIndex: specIndex,
   deviceName: deviceName,
@@ -120,6 +123,13 @@ ScanMatch _match(
   matchedCompanyIds: Uint16List.fromList(companies),
   matchedMacPrefix: null,
   matchedServiceTypes: const [],
+  promotionEvidence:
+      evidence ??
+      [
+        if (byName) 'name',
+        for (final s in services) 'service:$s',
+        for (final c in companies) 'company:$c',
+      ],
 );
 
 IoTDevice _device({
@@ -583,78 +593,74 @@ void main() {
     });
   });
 
-  group('scanGuessProvider against the whole vendored catalogue', () {
-    // LOW-5: a Govee H5075 advertising as its spec says, through every
-    // vendored spec on the production codec. rust/tests/vendored_assets.rs
-    // pins that the RGBIC light spec is ALSO Strong for it (its bare "GVH"
-    // prefix); the badge must still name the thermometer when the advert
-    // carries the 0xEC88 service UUID that only the thermometer's spec
-    // declares.
+  group('a tie on the production codec', () {
+    // Two specs that fit the same name, one of which also declares a service.
     late final bool rustReady;
-    late final Map<String, String> specs;
+    setUpAll(() async => rustReady = await initHostRustLib());
 
-    setUpAll(() async {
-      rustReady = await initHostRustLib();
-      if (rustReady) specs = await bundledSpecs();
-    });
+    const battery = '0000180f-0000-1000-8000-00805f9b34fb';
+    const vendor = '0000ec88-0000-1000-8000-00805f9b34fb';
 
-    Future<ScanGuess?> guessFor(IoTDevice device) async {
+    String spec(String name, {String? service}) =>
+        '''
+device:
+  name: "$name"
+  manufacturer: "Tie Co"
+  manufacturer_status: "active"
+  protocol: "ble"
+  category: "sensor"
+  identification:
+    local_name_prefix: "TIE_"
+${service == null ? '' : '    service_uuids:\n      - "$service"\n'}services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+''';
+
+    /// What a device advertising [service] is called, when only one of the two
+    /// specs that fit its name declares it.
+    Future<ScanGuess?> guessWith(String service) async {
       final c = ProviderContainer(
         overrides: [
           specCodecProvider.overrideWithValue(RealSpecCodec()),
-          deviceSpecsProvider.overrideWith((ref) => specs),
+          deviceSpecsProvider.overrideWith(
+            (ref) => {
+              'tie-a.yaml': spec('Tie Sensor A', service: service),
+              'tie-b.yaml': spec('Tie Sensor B'),
+            },
+          ),
         ],
       );
       addTearDown(c.dispose);
       await c.read(specIdentitiesProvider.future);
-      final declared = c.read(declaredManufacturerPrefixesProvider);
       return c.read(
         scanGuessProvider(
-          ScanIdentity.of(device, declaredPrefixes: declared),
+          ScanIdentity.of(_device(name: 'TIE_1234', serviceUuids: [service])),
         ).future,
       );
     }
 
-    const ec88 = '0000ec88-0000-1000-8000-00805f9b34fb';
-    const sensor = [0x00, 0x03, 0xB7, 0x22, 0x64, 0x00];
-
-    test('the advert with its service UUID names the H5075', () async {
+    test('is not broken by a service everything has', () async {
       if (!rustReady) {
         markTestSkipped('Rust lib not loaded');
         return;
       }
-      final guess = await guessFor(
-        _device(
-          name: 'GVH5075_2894',
-          serviceUuids: const [ec88],
-          companyIds: const [0xEC88],
-          manufacturerData: const {0xEC88: sensor},
-        ),
-      );
-      expect(guess!.confidence, MatchConfidence.strong);
-      expect(guess.namesAProduct, isTrue);
-      expect(guess.label, 'Govee H5075 Thermometer/Hygrometer');
+      final guess = await guessWith(battery);
+      expect(guess!.otherMatches, 1);
+      expect(guess.namesAProduct, isFalse);
     });
 
-    test('without the service UUID it stays a Govee tie', () async {
+    test("is broken by the maker's own service", () async {
       if (!rustReady) {
         markTestSkipped('Rust lib not loaded');
         return;
       }
-      final guess = await guessFor(
-        _device(
-          name: 'GVH5075_2894',
-          companyIds: const [0xEC88],
-          manufacturerData: const {0xEC88: sensor},
-        ),
-      );
-      // Name and id alone are equally the thermometer's and the RGBIC
-      // light's, so this stays a tie. (Not asserted: whether the tie reads
-      // as one maker. The two Govee specs spell their manufacturer
-      // differently upstream, so `manufacturerAgreed` is false today.)
-      expect(guess!.confidence, MatchConfidence.strong);
-      expect(guess.namesAProduct, isFalse);
-      expect(guess.otherMatches, greaterThan(0));
+      final guess = await guessWith(vendor);
+      expect(guess!.namesAProduct, isTrue);
+      expect(guess.label, 'Tie Sensor A');
     });
   });
 
@@ -713,6 +719,30 @@ void main() {
         );
         expect(ScanGuess.outranks(thermo, other), isFalse);
         expect(ScanGuess.fromMatches([thermo, other])!.otherMatches, 1);
+      });
+
+      test('evidence that did not vote does not dominate', () {
+        // A Battery Service UUID and a platform company id are reported in
+        // the matched lists, but promotionEvidence (what the matcher let
+        // count) leaves them out, and dominance reads only that.
+        final named = _match(
+          MatchConfidence.likely,
+          deviceName: 'Tie A',
+          byName: true,
+          services: const ['0000180f-0000-1000-8000-00805f9b34fb'],
+          companies: const [0x004C],
+          evidence: const ['name'],
+        );
+        final rival = _match(
+          MatchConfidence.likely,
+          deviceName: 'Tie B',
+          specIndex: 1,
+          byName: true,
+        );
+        expect(ScanGuess.outranks(named, rival), isFalse);
+        final g = ScanGuess.fromMatches([named, rival])!;
+        expect(g.otherMatches, 1);
+        expect(g.namesAProduct, isFalse);
       });
 
       test('a lower tier is never counted, dominated or not', () {

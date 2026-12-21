@@ -20275,6 +20275,7 @@ impl SseDecode for crate::api::device_api::ScanMatch {
         let mut var_matchedMacPrefix =
             <Option<crate::api::device_api::MacPrefixDto>>::sse_decode(deserializer);
         let mut var_matchedServiceTypes = <Vec<String>>::sse_decode(deserializer);
+        let mut var_promotionEvidence = <Vec<String>>::sse_decode(deserializer);
         return crate::api::device_api::ScanMatch {
             spec_index: var_specIndex,
             device_name: var_deviceName,
@@ -20293,6 +20294,7 @@ impl SseDecode for crate::api::device_api::ScanMatch {
             service_data_evidence: var_serviceDataEvidence,
             matched_mac_prefix: var_matchedMacPrefix,
             matched_service_types: var_matchedServiceTypes,
+            promotion_evidence: var_promotionEvidence,
         };
     }
 }
@@ -27644,6 +27646,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::ScanMatch {
             self.service_data_evidence.into_into_dart().into_dart(),
             self.matched_mac_prefix.into_into_dart().into_dart(),
             self.matched_service_types.into_into_dart().into_dart(),
+            self.promotion_evidence.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -33182,6 +33185,7 @@ impl SseEncode for crate::api::device_api::ScanMatch {
             serializer,
         );
         <Vec<String>>::sse_encode(self.matched_service_types, serializer);
+        <Vec<String>>::sse_encode(self.promotion_evidence, serializer);
     }
 }
 
