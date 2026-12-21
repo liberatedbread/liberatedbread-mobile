@@ -323,9 +323,18 @@ restore_xcconfig() {
 # reinstalls the real app (that needs a signed build of lib/main.dart), so
 # say so on every exit, Ctrl-C included, once a suite has been installed.
 TEST_BUILD_ON_PHONE=false
+# "true" only while every xcodebuild run so far stopped at a build or signing
+# error, before anything could be installed (an unregistered phone, a missing
+# profile). The warning below is then false, and it sent the operator to
+# reinstall an app nothing had replaced. Anything else, a run cut short
+# included, leaves it "false" and the warning stands.
+NOTHING_INSTALLED=false
+TEST_BUILD_ON_PHONE_RUNS=0
+BUILD_STOPPED_RE="isn't registered in your developer account|No profiles for '|requires a provisioning profile|The following build commands failed|No Account for Team"
 # shellcheck disable=SC2317,SC2329  # reached through the trap below, which shellcheck cannot see (SC2317 is 0.9's code for it, the runner's version)
 warn_test_build_left() {
   [[ "$TEST_BUILD_ON_PHONE" == "true" ]] || return 0
+  [[ "$NOTHING_INSTALLED" != "true" ]] || return 0
   warn "The phone is left on the TEST build: its app icon runs the integration suite, not the app, against the app's real data."
   if [[ "$ALLOW_KEYCHAIN_WIPE" == "true" ]]; then
     warn "That build has LB_KEYCHAIN_WIPE_OK compiled in: launching it from the icon WIPES the app's keychain again."
@@ -585,7 +594,10 @@ run_suite() {
   # Only the lines a reader acts on reach the terminal: what the suite
   # measured, each test's verdict, and anything that went wrong. The full
   # log is in $logfile and the per-test record in the .xcresult bundle.
-  local rc=0
+  local rc=0 nothing_before="$NOTHING_INSTALLED"
+  [[ "$TEST_BUILD_ON_PHONE_RUNS" == 0 ]] && nothing_before=true
+  TEST_BUILD_ON_PHONE_RUNS=$((TEST_BUILD_ON_PHONE_RUNS + 1))
+  NOTHING_INSTALLED=false
   printf '%s\n' "$logfile" >"$KEEP_AWAKE_SUITE_LOG"
   locked_watchdog "$logfile" &
   local watchdog=$!
@@ -612,6 +624,11 @@ run_suite() {
   kill "$watchdog" 2>/dev/null || true
   wait "$watchdog" 2>/dev/null || true
   : >"$KEEP_AWAKE_SUITE_LOG"
+  if [[ "$nothing_before" == true ]] && (( rc != 0 && rc != 142 )) &&
+     ! grep -q "Test Case '-\[RunnerTests " "$logfile" &&
+     grep -qE "$BUILD_STOPPED_RE" "$logfile"; then
+    NOTHING_INSTALLED=true
+  fi
   if (( rc == 142 )); then
     err "xcodebuild test exceeded ${suite_bound}s (LB_SUITE_TIMEOUT) and was stopped: a test on the phone never completed. See $logfile"
     return 1

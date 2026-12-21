@@ -370,6 +370,28 @@ else
   log "  ok  NSAppTransportSecurity:NSAllowsLocalNetworking = true (a declaration; ATS does not govern dart:io traffic)"
 fi
 
+# Export compliance. App Store Connect REFUSES THE UPLOAD of a build that says
+# `true` with no ITSEncryptionExportComplianceCode ("409 Invalid Export
+# Compliance Code", 0.0.3): `true` means "documentation is on file", and the
+# code is how the build names it. An app using only standard algorithms and
+# not distributed in France needs no documentation and says `false`
+# (docs/APP_STORE_SUBMISSION.md Step 6). An absent key leaves every build in
+# "Missing Compliance" until someone answers by hand.
+crypto="$(plist_get "ITSAppUsesNonExemptEncryption" || true)"
+crypto_code="$(plist_get "ITSEncryptionExportComplianceCode" || true)"
+case "$crypto" in
+  false)
+    log "  ok  ITSAppUsesNonExemptEncryption = false" ;;
+  true)
+    if [[ -n "$crypto_code" ]]; then
+      log "  ok  ITSAppUsesNonExemptEncryption = true with ITSEncryptionExportComplianceCode"
+    else
+      fail "ITSAppUsesNonExemptEncryption is true with no ITSEncryptionExportComplianceCode — App Store Connect refuses the upload (409 Invalid Export Compliance Code). Set it to false (standard algorithms only, not distributed in France) or add the code App Store Connect issued; docs/APP_STORE_SUBMISSION.md Step 6."
+    fi ;;
+  *)
+    fail "ITSAppUsesNonExemptEncryption is '${crypto:-<absent>}', expected true or false — without it every build waits in Missing Compliance." ;;
+esac
+
 # NSBonjourServices governs mDNS done through the Bonjour APIs (NWBrowser,
 # NetService), which this app does not use — it drives 5353 itself over a raw
 # socket, gated by the multicast entitlement checked above. So an empty array

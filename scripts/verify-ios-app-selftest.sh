@@ -215,6 +215,7 @@ NSLocalNetworkUsageDescription	Liberated Bread finds IoT devices.
 NSPhotoLibraryUsageDescription	Liberated Bread prints your photos.
 NSCameraUsageDescription	Liberated Bread prints your photos.
 NSAppTransportSecurity:NSAllowsLocalNetworking	true
+ITSAppUsesNonExemptEncryption	false
 CFBundleIdentifier	ca.pigscanfly.liberatedbread
 CFBundleExecutable	Runner
 NSBonjourServices	Array {
@@ -434,6 +435,28 @@ sed -i.bak 's|^\(CFBundleIdentifier\t\).*|\1com.example.wrong|' "$app/Info.plist
 rm -f "$app/Info.plist.kv.bak"
 out="$(NM_MANIFEST="$mf" run_verify "$app")"; st=$?
 want_fail "$st" "a drifted CFBundleIdentifier fails the run"
+
+# The declaration App Store Connect refused 0.0.3's upload over.
+c="$WORK/c8"; mkdir -p "$c"; app="$(make_app "$c")"
+mf="$(manifest "$c" liberated_bread_core=entry)"
+sed -i.bak 's|^\(ITSAppUsesNonExemptEncryption\t\).*|\1true|' "$app/Info.plist.kv"
+rm -f "$app/Info.plist.kv.bak"
+out="$(NM_MANIFEST="$mf" run_verify "$app")"; st=$?
+if [[ $st -ne 0 ]] && grep -q 'Invalid Export Compliance Code' <<<"$out"; then
+  ok "ITSAppUsesNonExemptEncryption=true with no compliance code fails, naming Apple's refusal"
+else
+  bad "encryption declared with no compliance code did not fail the run (exit $st)"
+fi
+printf 'ITSEncryptionExportComplianceCode\tabc-123\n' >> "$app/Info.plist.kv"
+out="$(NM_MANIFEST="$mf" run_verify "$app")"; st=$?
+want_pass "$st" "...and passes once the compliance code is there"
+
+c="$WORK/c9"; mkdir -p "$c"; app="$(make_app "$c")"
+mf="$(manifest "$c" liberated_bread_core=entry)"
+grep -v 'ITSAppUsesNonExemptEncryption' "$app/Info.plist.kv" > "$app/Info.plist.kv.t"
+mv "$app/Info.plist.kv.t" "$app/Info.plist.kv"
+out="$(NM_MANIFEST="$mf" run_verify "$app")"; st=$?
+want_fail "$st" "a missing ITSAppUsesNonExemptEncryption fails the run"
 
 # ── 7. a missing bundle is not a vacuous pass ───────────────────────────────
 out="$(run_verify "$WORK/does-not-exist.app")"; st=$?
