@@ -63,12 +63,27 @@ Widget _wrap(
   Widget child, {
   required FakeBleService ble,
   required FakeSpecCodec codec,
+  HaSensorForwarder? forwarder,
 }) => ProviderScope(
   overrides: [
     bleServiceProvider.overrideWithValue(ble),
     specCodecProvider.overrideWithValue(codec),
+    if (forwarder != null) haForwarderProvider.overrideWithValue(forwarder),
   ],
   child: MaterialApp(home: Scaffold(body: child)),
+);
+
+/// A registered Home Assistant forwarder over [api] that sends every value
+/// at once: what a decode reaching the forward step would leave a trace in.
+HaSensorForwarder _forwarder(FakeHaApiClient api) => HaSensorForwarder(
+  api: api,
+  readConfig: () async => const HaConfig(
+    baseUrl: 'http://ha.local:8123',
+    token: 't',
+    deviceId: 'app1',
+    webhookId: 'wh1',
+  ),
+  minSendInterval: Duration.zero,
 );
 
 /// A codec whose decodes finish only when the test says so, one Completer
@@ -909,6 +924,8 @@ void main() {
       notifyStream: notify.stream,
     );
     final codec = _GatedCodec();
+    final api = FakeHaApiClient();
+    final forwarder = _forwarder(api);
     await tester.pumpWidget(
       _wrap(
         const DecodedValueWidget(
@@ -921,6 +938,7 @@ void main() {
         ),
         ble: ble,
         codec: codec,
+        forwarder: forwarder,
       ),
     );
     await tester.pump();
@@ -933,8 +951,11 @@ void main() {
     codec.pending[0].complete(_reading('brightness', 10));
     codec.pending[1].completeError(StateError('late malformed frame'));
     await tester.pumpAndSettle();
+    await forwarder.idle;
 
     expect(tester.takeException(), isNull);
+    // A widget that is gone forwards nothing it decodes afterwards.
+    expect(api.stateUpdates, isEmpty);
   });
 
   testWidgets('a spec update resubscribes and rejects stale decodes', (
@@ -949,6 +970,8 @@ void main() {
       notifyStream: notify.stream,
     );
     final codec = _GatedCodec();
+    final api = FakeHaApiClient();
+    final forwarder = _forwarder(api);
     Widget build(String specYaml) => _wrap(
       DecodedValueWidget(
         deviceId: 'd',
@@ -960,6 +983,7 @@ void main() {
       ),
       ble: ble,
       codec: codec,
+      forwarder: forwarder,
     );
 
     await tester.pumpWidget(build('old'));
@@ -976,7 +1000,10 @@ void main() {
 
     codec.pending[0].complete(_reading('old_reading', 10));
     await tester.pump();
+    await forwarder.idle;
     expect(find.textContaining('Old reading'), findsNothing);
+    // Nor is the stale decode forwarded to Home Assistant.
+    expect(api.stateUpdates, isEmpty);
 
     notify.add(const [30]);
     await tester.pump();
