@@ -4853,6 +4853,36 @@ fn every_declared_udp_probe_parses() {
     );
 }
 
+/// `_readableIdentityDialects` in real_network_scan_service.dart, read from
+/// the source: the dialects the Dart catalogue-probe transport can lift a
+/// stable key in, and so the only ones it sends a probe for. Constants named
+/// in the set (`_popledDialect`) are resolved through their declarations.
+fn dart_readable_identity_dialects() -> BTreeSet<String> {
+    let dart = fs::read_to_string(repo_root().join("lib/services/real_network_scan_service.dart"))
+        .expect("readable");
+    let body = dart
+        .split("const _readableIdentityDialects = {")
+        .nth(1)
+        .and_then(|rest| rest.split("};").next())
+        .expect("Dart declares _readableIdentityDialects");
+    body.split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            if let Some(quoted) = entry.strip_prefix('\'').and_then(|e| e.strip_suffix('\'')) {
+                return quoted.to_string();
+            }
+            let declaration = format!("const {entry} = '");
+            let value = dart
+                .split(&declaration)
+                .nth(1)
+                .and_then(|rest| rest.split('\'').next())
+                .unwrap_or_else(|| panic!("{entry} is not a string constant"));
+            value.to_string()
+        })
+        .collect()
+}
+
 /// The probes the catalogue hands the scanner are the ones the app already
 /// sends, byte for byte.
 ///
@@ -5010,6 +5040,12 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     // Pinned here rather than in Dart because this is
     // where the data is: a spec that adds a probe should show up as a change
     // to this list, which is the whole point of reading them as data.
+    let readable_dialects = dart_readable_identity_dialects();
+    assert_eq!(
+        readable_dialects,
+        BTreeSet::from(["payload", "csv", "json", "xml", "field", "popled"].map(String::from)),
+        "_readableIdentityDialects changed: re-check the list below"
+    );
     let mut would_send: Vec<String> = probes
         .iter()
         .filter(|p| !p.probe.is_empty())
@@ -5017,9 +5053,13 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
         // does not send for it: tplink-tapo-klap declares its packet as a test
         // vector and says its framed reply needs a codec of its own.
         .filter(|p| !p.stable_keys.is_empty())
-        // Nor for keys it cannot read: `_readableIdentityDialects` in
-        // real_network_scan_service.dart has no `binary`.
-        .filter(|p| p.stable_keys.iter().any(|k| k.dialect != "binary"))
+        // Nor for keys it cannot read: an ALLOWLIST, as Dart's is, so a
+        // dialect the Dart reader does not know is not sent for here either.
+        .filter(|p| {
+            p.stable_keys
+                .iter()
+                .any(|k| readable_dialects.contains(k.dialect.as_str()))
+        })
         .filter(|p| {
             !matches!(
                 p.spec_key.as_str(),
