@@ -212,12 +212,17 @@ impl FrameStream {
     /// long frame they finish, in order. Short frames (ACKs) are validated
     /// and consumed but carry no telemetry, so they are not returned.
     ///
-    /// While an incomplete candidate waits at the head, a later start byte
-    /// whose frame has just COMPLETED with a valid checksum wins: the head
+    /// While an incomplete candidate waits at the head, a later 0x40 whose
+    /// long frame has just COMPLETED with a valid checksum wins: the head
     /// was a stray 0x40 with a plausible length (a desync, a dropped
     /// notification) and the real frame behind it would otherwise wait for
     /// the stray's whole declared length to arrive. Checked as each byte
-    /// lands, so only a frame ending at that byte can be new.
+    /// lands, so only a frame ending at that byte can be new. Only a long
+    /// frame may overtake: its exact length and 16-bit checksum make one
+    /// inside a real frame's payload rare, while a short frame is as little
+    /// as `21 00 00 00` (an odometer of 33 encodes exactly that), so letting
+    /// short frames overtake would throw real dash replies away. A short ACK
+    /// behind a stray head waits for the head, bounded by the receive cap.
     pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
         let mut frames = Vec::new();
         for &byte in bytes {
@@ -238,7 +243,7 @@ impl FrameStream {
                             is_start(self.pending[at])
                                 && matches!(
                                     candidate(&self.pending[at..]),
-                                    Candidate::Complete { needed, valid: true, .. }
+                                    Candidate::Complete { needed, long: true, valid: true }
                                         if at + needed == len
                                 )
                         });
@@ -350,9 +355,32 @@ mod tests {
             stream.push(&[&FRAME[2..], FRAME].concat()),
             vec![FRAME, FRAME]
         );
-        // A short ACK behind a stray head is consumed the same way.
-        stream.push(&[0x40, 0xc8, 0x00, 0x21, 2, 1, 0x3c, 0x10, 0x4f]);
-        assert!(stream.pending.is_empty(), "{:?}", stream.pending);
+    }
+
+    /// A real long frame whose payload happens to hold a checksum-valid short
+    /// frame (`21 00 00 00`, as an odometer of 33 encodes) must come out whole,
+    /// not be abandoned for the short frame inside it.
+    #[test]
+    fn a_short_frame_inside_a_payload_does_not_overtake_its_frame() {
+        let mut frame = vec![0x40, 60, 0];
+        frame.extend((0..62u8).map(|i| {
+            if (12..16).contains(&i) {
+                [0x21, 0, 0, 0][usize::from(i - 12)]
+            } else {
+                i.wrapping_mul(7) | 1
+            }
+        }));
+        let sum = frame[1..]
+            .iter()
+            .fold(0u16, |s, &b| s.wrapping_add(u16::from(b)));
+        frame.extend(sum.to_le_bytes());
+        assert_eq!(frame.len(), 67);
+        assert_eq!(&frame[15..19], &[0x21, 0, 0, 0]);
+        let mut whole = FrameStream::default();
+        assert_eq!(whole.push(&frame), vec![frame.clone()]);
+        let mut split = FrameStream::default();
+        assert!(split.push(&frame[..20]).is_empty());
+        assert_eq!(split.push(&frame[20..]), vec![frame.clone()]);
     }
 
     /// The receive cap: no reply the spec documents comes near it (only
