@@ -1355,6 +1355,9 @@ class RealNetworkScanService implements NetworkScanService {
               Log.net.debug('interface enumeration failed: $e');
               return null;
             });
+        session.ownAddresses = await localAddresses(
+          lister: interfaceLister,
+        ).catchError((Object e) => <String>{});
         // A denial is only real when a transport observed EHOSTUNREACH; any
         // other throw is a plain failure. Shared so every transport maps its
         // error the same way (F-001).
@@ -2168,7 +2171,8 @@ class RealNetworkScanService implements NetworkScanService {
           }
         }
         if (answered == null || fields.isEmpty) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected catalogue :$port datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'no id parsed)',
@@ -2281,7 +2285,8 @@ class RealNetworkScanService implements NetworkScanService {
         // the same rule the SSDP transport applies. Logged so a device dropped
         // for an unrecognized reply shape is visible, not silent.
         if (parsed.mac == null && parsed.hostname == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected Ubiquiti :$_ubiquitiPort datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'no id parsed)',
@@ -2421,7 +2426,8 @@ class RealNetworkScanService implements NetworkScanService {
         }
         // Neither shape — our own 4-byte MNDP echo, or an unrecognized reply.
         if (datagram.data.length > 4) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected :5678 datagram from $host '
             '(${datagram.data.length}B, not MNDP or iRobot)',
           );
@@ -2512,7 +2518,8 @@ class RealNetworkScanService implements NetworkScanService {
         // Logged so a genuine Tuya beacon we failed to read (a newer framing,
         // an unreadable cipher) is visible rather than silently dropped.
         if (parsed == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected Tuya :$port datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'not a readable broadcast)',
@@ -2882,7 +2889,8 @@ class RealNetworkScanService implements NetworkScanService {
         if (datagram == null) continue;
         final parsed = parseKnxSearchResponse(datagram.data);
         if (parsed == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected KNX :$_knxPort datagram from '
             '${datagram.address.address} (${datagram.data.length}B)',
           );
@@ -3150,7 +3158,8 @@ class RealNetworkScanService implements NetworkScanService {
         if (location == null &&
             searchTarget == null &&
             headers['server'] == null) {
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected SSDP datagram from '
             '${datagram.address.address} (no LOCATION/ST/SERVER)',
           );
@@ -3395,7 +3404,8 @@ class RealNetworkScanService implements NetworkScanService {
           // A reply reached us but did not decode to a Kasa get_sysinfo — a
           // non-Kasa service on :9999, or a shape we don't read. Logged so it
           // is not a silent drop.
-          Log.net.debug(
+          session.logRejected(
+            datagram,
             'rejected Kasa :$_kasaPort datagram from '
             '${datagram.address.address} (${datagram.data.length}B, '
             'not a get_sysinfo reply)',
@@ -3573,6 +3583,17 @@ class _ScanSession {
 
   /// How many devices have been asked their name, against [_maxNameQueries].
   int nameQueries = 0;
+
+  /// This host's own addresses, or none when they could not be listed.
+  Set<String> ownAddresses = const {};
+
+  /// Log a datagram nothing could be read from, unless this host sent it: the
+  /// OS hands every broadcast probe back to the socket it came from. Only the
+  /// line is skipped, so a responder on this host is still heard.
+  void logRejected(Datagram datagram, String message) {
+    if (ownAddresses.contains(datagram.address.address)) return;
+    Log.net.debug(message);
+  }
 
   MDnsClient? mdns;
   RawDatagramSocket? ssdpSocket;

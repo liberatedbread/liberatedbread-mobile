@@ -13,6 +13,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/services/datagram_bind.dart';
 
 void main() {
@@ -104,6 +105,65 @@ void main() {
       );
       addTearDown(socket.close);
       expect(socket.port, greaterThan(0));
+    });
+  });
+
+  group('where SO_REUSEPORT is not honoured (Android)', () {
+    setUp(() => Log.minLevel = LogLevel.debug);
+    tearDown(() {
+      debugResetReusePort();
+      Log.reset();
+    });
+
+    // Port 0 is never asked to be shared, so these need a port of their own.
+    Future<int> freePort() async {
+      final socket = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = socket.port;
+      socket.close();
+      return port;
+    }
+
+    test('it is noted once a session, not once per socket', () async {
+      // The engine logs `reusePort not supported` to logcat for every bind
+      // that asks; a scan asked eight times. Not asking where it is ignored
+      // anyway leaves one line of our own for the whole session.
+      reusePortSupported = () => false;
+      final records = Log.captureRecords();
+      for (var i = 0; i < 3; i++) {
+        final socket = await bindDatagramSocket(
+          InternetAddress.loopbackIPv4,
+          await freePort(),
+          reusePort: true,
+        );
+        addTearDown(socket.close);
+        expect(socket.port, greaterThan(0));
+      }
+      final notes = records.where((r) => r.message.contains('SO_REUSEPORT'));
+      expect(notes, hasLength(1));
+      expect(notes.single.level, LogLevel.info);
+    });
+
+    test('says nothing where the option is honoured', () async {
+      reusePortSupported = () => true;
+      final records = Log.captureRecords();
+      final socket = await bindDatagramSocket(
+        InternetAddress.loopbackIPv4,
+        await freePort(),
+        reusePort: true,
+      );
+      addTearDown(socket.close);
+      expect(records.where((r) => r.message.contains('SO_REUSEPORT')), isEmpty);
+    });
+
+    test('a bind that never asked for it says nothing either', () async {
+      reusePortSupported = () => false;
+      final records = Log.captureRecords();
+      final socket = await bindDatagramSocket(InternetAddress.loopbackIPv4, 0);
+      addTearDown(socket.close);
+      expect(records.where((r) => r.message.contains('SO_REUSEPORT')), isEmpty);
     });
   });
 }
