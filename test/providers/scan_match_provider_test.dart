@@ -16,6 +16,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../helpers/host_rust_lib.dart';
+import '../services/spec_catalogue_golden_test.dart' show bundledSpecs;
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 
@@ -102,6 +103,9 @@ ScanMatch _match(
   SecurityAdvisoryDto? advisory,
   String? integration,
   String? pictogram,
+  bool byName = false,
+  List<String> services = const [],
+  List<int> companies = const [],
 }) => ScanMatch(
   specIndex: specIndex,
   deviceName: deviceName,
@@ -111,9 +115,9 @@ ScanMatch _match(
   integration: integration,
   securityAdvisory: advisory,
   confidence: confidence,
-  matchedByNamePrefix: false,
-  matchedServiceUuids: const [],
-  matchedCompanyIds: Uint16List(0),
+  matchedByNamePrefix: byName,
+  matchedServiceUuids: services,
+  matchedCompanyIds: Uint16List.fromList(companies),
   matchedMacPrefix: null,
   matchedServiceTypes: const [],
 );
@@ -579,7 +583,147 @@ void main() {
     });
   });
 
+  group('scanGuessProvider against the whole vendored catalogue', () {
+    // LOW-5: a Govee H5075 advertising as its spec says, through every
+    // vendored spec on the production codec. rust/tests/vendored_assets.rs
+    // pins that the RGBIC light spec is ALSO Strong for it (its bare "GVH"
+    // prefix); the badge must still name the thermometer when the advert
+    // carries the 0xEC88 service UUID that only the thermometer's spec
+    // declares.
+    late final bool rustReady;
+    late final Map<String, String> specs;
+
+    setUpAll(() async {
+      rustReady = await initHostRustLib();
+      if (rustReady) specs = await bundledSpecs();
+    });
+
+    Future<ScanGuess?> guessFor(IoTDevice device) async {
+      final c = ProviderContainer(
+        overrides: [
+          specCodecProvider.overrideWithValue(RealSpecCodec()),
+          deviceSpecsProvider.overrideWith((ref) => specs),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.read(specIdentitiesProvider.future);
+      final declared = c.read(declaredManufacturerPrefixesProvider);
+      return c.read(
+        scanGuessProvider(
+          ScanIdentity.of(device, declaredPrefixes: declared),
+        ).future,
+      );
+    }
+
+    const ec88 = '0000ec88-0000-1000-8000-00805f9b34fb';
+    const sensor = [0x00, 0x03, 0xB7, 0x22, 0x64, 0x00];
+
+    test('the advert with its service UUID names the H5075', () async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final guess = await guessFor(
+        _device(
+          name: 'GVH5075_2894',
+          serviceUuids: const [ec88],
+          companyIds: const [0xEC88],
+          manufacturerData: const {0xEC88: sensor},
+        ),
+      );
+      expect(guess!.confidence, MatchConfidence.strong);
+      expect(guess.namesAProduct, isTrue);
+      expect(guess.label, 'Govee H5075 Thermometer/Hygrometer');
+    });
+
+    test('without the service UUID it stays a Govee tie', () async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final guess = await guessFor(
+        _device(
+          name: 'GVH5075_2894',
+          companyIds: const [0xEC88],
+          manufacturerData: const {0xEC88: sensor},
+        ),
+      );
+      // Name and id alone are equally the thermometer's and the RGBIC
+      // light's, so this stays a tie. (Not asserted: whether the tie reads
+      // as one maker. The two Govee specs spell their manufacturer
+      // differently upstream, so `manufacturerAgreed` is false today.)
+      expect(guess!.confidence, MatchConfidence.strong);
+      expect(guess.namesAProduct, isFalse);
+      expect(guess.otherMatches, greaterThan(0));
+    });
+  });
+
   group('ScanGuess.fromMatches', () {
+    group('a rival with strictly less evidence is not a tie', () {
+      // The Govee H5075 shape: the thermometer's spec matched name, id and
+      // service UUID; the RGBIC light's matched name and id alone. Both are
+      // Strong, and the row could not name the thermometer.
+      const ec88 = '0000ec88-0000-1000-8000-00805f9b34fb';
+      final thermo = _match(
+        MatchConfidence.strong,
+        deviceName: 'Govee H5075',
+        manufacturer: 'Govee',
+        byName: true,
+        services: const [ec88],
+        companies: const [0xEC88],
+      );
+      final rgbic = _match(
+        MatchConfidence.strong,
+        deviceName: 'Govee RGBIC',
+        manufacturer: 'Govee',
+        specIndex: 1,
+        byName: true,
+        companies: const [0xEC88],
+      );
+
+      test('the better-evidenced match names the product', () {
+        final g = ScanGuess.fromMatches([thermo, rgbic])!;
+        expect(g.otherMatches, 0);
+        expect(g.namesAProduct, isTrue);
+        expect(g.label, 'Govee H5075');
+      });
+
+      test('identical evidence is still a tie', () {
+        // The same advert without its service UUID is honestly either.
+        final bare = _match(
+          MatchConfidence.strong,
+          deviceName: 'Govee H5075',
+          manufacturer: 'Govee',
+          byName: true,
+          companies: const [0xEC88],
+        );
+        final g = ScanGuess.fromMatches([bare, rgbic])!;
+        expect(g.otherMatches, 1);
+        expect(g.namesAProduct, isFalse);
+      });
+
+      test('evidence of a different kind is still a tie', () {
+        final other = _match(
+          MatchConfidence.strong,
+          deviceName: 'Other',
+          specIndex: 2,
+          byName: true,
+          services: const ['0000fe95-0000-1000-8000-00805f9b34fb'],
+          companies: const [0xEC88],
+        );
+        expect(ScanGuess.outranks(thermo, other), isFalse);
+        expect(ScanGuess.fromMatches([thermo, other])!.otherMatches, 1);
+      });
+
+      test('a lower tier is never counted, dominated or not', () {
+        final g = ScanGuess.fromMatches([
+          thermo,
+          _match(MatchConfidence.likely, specIndex: 3, companies: [0xEC88]),
+        ])!;
+        expect(g.otherMatches, 0);
+      });
+    });
+
     test('sees one maker behind several tied specs', () {
       final g = ScanGuess.fromMatches([
         _match(MatchConfidence.possible, deviceName: 'Mi Flora'),
