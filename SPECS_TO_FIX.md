@@ -12,6 +12,20 @@ plus the finders' incidental spec notes). Verified items were put to an adversar
 verified items and most of the later asks were delivered upstream, through
 #129 on 2026-12-01; what remains below is still open.
 
+## Found 2026-12-21, QA of the Wi-Fi scan labels
+
+- matter-device claims `_matter._tcp` (and `_matterc._udp`) unnarrowed and
+  without `platform_fallback`. Every Matter node advertises those types,
+  including speakers and hubs that are only Matter *controllers*. A host
+  advertising `_spotify-connect._tcp` beside `_matter._tcp` came back as a
+  Strong "Matter Device". The app now drops a match whose only evidence is a
+  Matter type when the host also advertises a service of its own
+  (`withoutEcosystemOnlyMatches` in `lib/providers/network_scan_provider.dart`).
+  The data fix: mark both mDNS methods `platform_fallback: true`. The matcher
+  can then add the two types to `is_shared_service_type`, as it does for
+  `_hap._tcp`, without a pure Matter node losing its name, and the app-side
+  filter can go.
+
 ## Found 2026-12-01, building Wi-Fi setup beyond Wemo and LIFX
 
 - No `softap_http` / `softap_mqtt` / `smartconfig` setup block states a

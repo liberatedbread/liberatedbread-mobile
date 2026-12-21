@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/localthings.dart';
 import '../core/log.dart';
 import '../models/network_device.dart';
 import '../services/mock_network_scan_service.dart';
@@ -199,8 +200,63 @@ final networkGuessProvider = FutureProvider.autoDispose
       // With the identities, as scanGuessProvider does: a pack copy that
       // shadows a bundled spec must speak for the row even when only the
       // bundled entry came back from the matcher.
-      return ScanGuess.fromMatches(matches, identities: identities);
+      return ScanGuess.fromMatches(
+        withoutEcosystemOnlyMatches(matches, identity.serviceTypes),
+        identities: identities,
+      );
     });
+
+/// Matter's own DNS-SD types. Every Matter node advertises one, whatever it
+/// is — a plug, a bulb, or a smart speaker that is also a Matter controller
+/// — so, like HomeKit's `_hap._tcp`, they say "speaks Matter" and never
+/// which product.
+const Set<String> _matterServiceTypes = {'_matter._tcp', '_matterc._udp'};
+
+/// Types nearly everything advertises beside its real service, which say
+/// nothing about what a host is.
+const Set<String> _boilerplateServiceTypes = {
+  ..._matterServiceTypes,
+  '_http._tcp',
+  '_https._tcp',
+  '_device-info._tcp',
+  '_services._dns-sd._udp',
+  '_workstation._tcp',
+  '_sleep-proxy._udp',
+};
+
+String _bareServiceType(String raw) =>
+    stripLocalSuffix(raw.trim().toLowerCase().replaceAll(RegExp(r'\.+$'), ''));
+
+/// [matches] without the ones whose only evidence is a Matter service type,
+/// when the host also advertises a service of its own.
+///
+/// The catalogue's generic Matter spec claims `_matter._tcp` outright, so a
+/// speaker announcing `_spotify-connect._tcp` and, as a Matter controller,
+/// `_matter._tcp` came back labelled a Matter device. A host whose only
+/// service is Matter's is still recognised as one, and a spec that matched
+/// on anything else (a hub's own type, a name, an address block) keeps its
+/// match.
+@visibleForTesting
+List<ScanMatch> withoutEcosystemOnlyMatches(
+  List<ScanMatch> matches,
+  List<String> advertised,
+) {
+  final namesItself = advertised
+      .map(_bareServiceType)
+      .any((t) => t.isNotEmpty && !_boilerplateServiceTypes.contains(t));
+  if (!namesItself) return matches;
+  bool matterOnly(ScanMatch m) =>
+      m.matchedServiceTypes.isNotEmpty &&
+      m.matchedServiceTypes
+          .map(_bareServiceType)
+          .every(_matterServiceTypes.contains) &&
+      !m.matchedByNamePrefix &&
+      m.matchedMacPrefix == null;
+  return [
+    for (final m in matches)
+      if (!matterOnly(m)) m,
+  ];
+}
 
 /// A network device paired with what the catalogue makes of it.
 typedef RankedNetworkDevice = Ranked<NetworkDevice>;
@@ -234,6 +290,10 @@ rankNetworkDevices(
     ),
   );
   bool isRecognized(RankedNetworkDevice r) {
+    // No spec names it, but the app does: the LocalThings suggestion already
+    // says a Home Assistant was found, and the list filed that same server
+    // under "Other devices".
+    if (r.guess == null && isHomeAssistantServer(r.device)) return true;
     final guess = r.guess;
     return guess != null &&
         guess.isIdentifyOnly &&

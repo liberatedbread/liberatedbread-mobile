@@ -300,4 +300,88 @@ void main() {
       expect(ranked.other.map((r) => r.device.name), ['hinted', 'anon']);
     });
   });
+
+  group('a Matter type alone does not name a host that names itself', () {
+    ScanMatch matched(
+      List<String> types, {
+      String name = 'Matter Device',
+      bool byName = false,
+    }) => ScanMatch(
+      specIndex: 0,
+      deviceName: name,
+      manufacturer: 'Various',
+      confidence: MatchConfidence.strong,
+      matchedByNamePrefix: byName,
+      matchedServiceUuids: const [],
+      matchedCompanyIds: Uint16List(0),
+      matchedMacPrefix: null,
+      matchedServiceTypes: types,
+    );
+    final matter = matched(const ['_matter._tcp.local.']);
+
+    test('a speaker that is also a Matter controller is not "Matter"', () {
+      expect(
+        withoutEcosystemOnlyMatches(
+          [matter],
+          const ['_spotify-connect._tcp.local.', '_matter._tcp.local.'],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a host that is only a Matter node is still one', () {
+      for (final advertised in [
+        const ['_matter._tcp.local.'],
+        const ['_matterc._udp.local.', '_device-info._tcp.local.'],
+        const ['_matter._tcp', '_http._tcp'],
+      ]) {
+        expect(withoutEcosystemOnlyMatches([matter], advertised), [
+          matter,
+        ], reason: '$advertised');
+      }
+    });
+
+    test('a match on anything else keeps it', () {
+      final hub = matched(const [
+        '_smartthings._tcp.local.',
+        '_matter._tcp.local.',
+      ], name: 'SmartThings Hub');
+      final named = matched(const ['_matter._tcp'], byName: true);
+      expect(
+        withoutEcosystemOnlyMatches(
+          [hub, named, matter],
+          const ['_smartthings._tcp.local.', '_matter._tcp.local.'],
+        ),
+        [hub, named],
+      );
+    });
+
+    test('end to end, through the guess', () async {
+      final codec = FakeSpecCodec(spec: _spec, networkMatches: (_) => [matter]);
+      final c = _container(codec);
+      final speaker = _device(
+        name: 'SpotifyConnect',
+        serviceTypes: const [
+          '_spotify-connect._tcp.local.',
+          '_matter._tcp.local.',
+        ],
+      );
+      expect(
+        await c.read(networkGuessProvider(NetworkIdentity.of(speaker)).future),
+        isNull,
+      );
+    });
+  });
+
+  test('a Home Assistant server is recognised, not "Other devices"', () {
+    final ha = _device(
+      name: 'Home',
+      serviceTypes: const ['_home-assistant._tcp.local.'],
+    );
+    final ranked = rankNetworkDevices([ha, _device(host: '10.0.0.9')], (_) {
+      return null;
+    });
+    expect(ranked.recognized.map((r) => r.device), [ha]);
+    expect(ranked.other, hasLength(1));
+  });
 }

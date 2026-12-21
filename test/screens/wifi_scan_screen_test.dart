@@ -417,6 +417,45 @@ void main() {
     expect(find.text('_ipp._tcp'), findsOneWidget);
   });
 
+  testWidgets('a port of 0 is not shown, on the row or in the details', (
+    tester,
+  ) async {
+    final service = _FakeNetworkScanService(
+      devices: [_device(host: '192.168.1.50', name: 'Bridge', port: 0)],
+    );
+    await tester.pumpWidget(_wrap(service, matchFor: (_) => const []));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining(':0'), findsNothing);
+    expect(find.textContaining('192.168.1.50'), findsWidgets);
+    await tester.tap(find.text('Bridge'));
+    await tester.pumpAndSettle();
+    expect(find.text('Port'), findsNothing);
+  });
+
+  testWidgets('a Home Assistant is filed as recognised, and says so', (
+    tester,
+  ) async {
+    final service = _FakeNetworkScanService(
+      devices: [
+        _device(
+          host: '192.168.1.80',
+          name: 'Home',
+          port: 8123,
+          serviceTypes: const ['_home-assistant._tcp.local'],
+        ),
+      ],
+    );
+    await tester.pumpWidget(_wrap(service, matchFor: (_) => const []));
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Home Assistant'), findsWidgets);
+    expect(find.text('Recognized, not controlled here'), findsOneWidget);
+    expect(find.textContaining('Other devices'), findsNothing);
+  });
+
   testWidgets('an empty scan on Apple offers the hedged guidance', (
     tester,
   ) async {

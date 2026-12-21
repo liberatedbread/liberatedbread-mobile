@@ -63,7 +63,8 @@ class MockNetworkScanService implements NetworkScanService {
       port: 56700,
       ssdpTargets: const ['lifx:udp'],
       txt: const {'mac': 'd0:73:d5:aa:bb:cc', 'md': 'LIFX Z'},
-      sources: const {NetworkDiscoverySource.ssdp},
+      // A LAN probe, as the real scanner reports LIFX.
+      sources: const {NetworkDiscoverySource.lanProbe},
       discoveredAt: DateTime(2026),
     ),
     // A bridge the app recognises and leaves to its maker's own app.

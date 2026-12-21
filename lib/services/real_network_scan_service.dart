@@ -3049,7 +3049,10 @@ class RealNetworkScanService implements NetworkScanService {
             host: address.address.address,
             name: instanceNameOf(instanceName),
             hostname: srv.target,
-            port: srv.port,
+            // RFC 6763 §6.1: port 0 is "no service on this instance"
+            // (`_device-info._tcp` is all metadata). Kept as a port it
+            // showed as ":0", and won the merge over a real SSDP port.
+            port: srv.port == 0 ? null : srv.port,
             serviceTypes: [serviceTypeOf(instanceName)],
             pictogram: mdnsPictogram([
               serviceTypeOf(instanceName),
