@@ -297,6 +297,11 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
       );
       return;
     }
+    final problem = haUrlProblem(url);
+    if (problem != null) {
+      setState(() => _errorMessage = problem);
+      return;
+    }
     setState(() {
       _busy = true;
       _errorMessage = null;

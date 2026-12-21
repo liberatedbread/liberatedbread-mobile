@@ -128,6 +128,26 @@ void main() {
     );
   });
 
+  testWidgets('a malformed URL is explained before anything is sent', (
+    tester,
+  ) async {
+    final api = FakeHaApiClient();
+    await tester.pumpWidget(_wrap(store: InMemorySettingsStore(), api: api));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'http://homeassistant.local:8123:8123',
+    );
+    await tester.enterText(find.byType(TextField).last, 'token');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('The port must be a number'), findsOneWidget);
+    expect(find.textContaining('Something went wrong'), findsNothing);
+    expect(api.registeredDevices, isEmpty);
+  });
+
   testWidgets('LAN URL shows the Tailscale suggestion live', (tester) async {
     await tester.pumpWidget(
       _wrap(store: InMemorySettingsStore(), api: FakeHaApiClient()),
