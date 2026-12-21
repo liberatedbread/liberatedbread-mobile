@@ -5306,6 +5306,95 @@ fn a_standard_service_uuid_is_not_reported_as_identity_after_connect() {
     }
 }
 
+/// GAP, GATT, Device Information and Battery (0x1800, 0x1801, 0x180A,
+/// 0x180F) are on nearly every peripheral's table once connected, so a spec
+/// listing one in `identification.service_uuids` (HYDRAO lists 0x180F) must
+/// not be admitted by it: a device named "Foo" with a battery service is not
+/// a shower head. The spec's own name still admits it, and the UUID is still
+/// reported beside it.
+#[test]
+fn infrastructure_service_uuids_admit_no_match() {
+    let (catalogue, keys) = vendored_catalogue();
+    let hits = |name: &str, uuids: &[&str]| -> Vec<(String, Vec<String>)> {
+        catalogue
+            .match_device(name.into(), uuids.iter().map(|u| u.to_string()).collect())
+            .into_iter()
+            .map(|m| (keys[m.index as usize].clone(), m.matched_service_uuids))
+            .collect()
+    };
+
+    let foo = hits("Foo", &["180f"]);
+    assert!(foo.is_empty(), "0x180F alone names nothing: {foo:?}");
+    let foo = hits("Foo", &["1800", "1801", "180a", "180f"]);
+    assert!(
+        foo.is_empty(),
+        "infrastructure alone names nothing: {foo:?}"
+    );
+
+    let shower = hits("HYDRAO_SHOWER", &["180f"]);
+    assert!(
+        shower
+            .iter()
+            .any(|(key, _)| key == "hydrao-smart-shower.yaml"),
+        "{shower:?}"
+    );
+
+    // Reported on the scan path, where a matched SIG UUID is listed.
+    use liberated_bread_core::api::device_api::{
+        load_device_spec, match_scanned_device, ScannedDeviceDto, SpecIdentityDto,
+    };
+    let hydrao = SpecIdentityDto::from(
+        &load_device_spec(
+            fs::read_to_string(spec_path("hydrao-smart-shower.yaml")).expect("readable"),
+        )
+        .expect("loads"),
+    );
+    let device = |name: &str| ScannedDeviceDto {
+        name: name.into(),
+        service_uuids: vec!["0000180f-0000-1000-8000-00805f9b34fb".into()],
+        company_ids: vec![],
+        manufacturer_data: vec![],
+        mac_address: None,
+    };
+    assert!(match_scanned_device(vec![hydrao.clone()], device("Foo")).is_empty());
+    let matched = match_scanned_device(vec![hydrao], device("HYDRAO_SHOWER"));
+    assert_eq!(matched.len(), 1);
+    assert!(
+        matched[0]
+            .matched_service_uuids
+            .iter()
+            .any(|u| u.contains("180f")),
+        "{:?}",
+        matched[0].matched_service_uuids
+    );
+}
+
+/// One list of infrastructure services, held in Rust and mirrored by Dart's
+/// GATT fingerprint: the two halves of the matcher must agree on which
+/// services prove nothing.
+#[test]
+fn dart_infrastructure_services_mirror_the_rust_list() {
+    use liberated_bread_core::protocol::profiles::INFRASTRUCTURE_SERVICE_UUIDS;
+    let dart =
+        fs::read_to_string(repo_root().join("lib/providers/device_spec_match_provider.dart"))
+            .expect("readable");
+    let line = dart
+        .lines()
+        .find(|l| l.contains("_infrastructureServices = {"))
+        .expect("Dart declares _infrastructureServices");
+    let body = &line[line.find('{').unwrap() + 1..line.rfind('}').unwrap()];
+    let dart_set: BTreeSet<String> = body
+        .split(',')
+        .map(|s| s.trim().trim_matches('\'').to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let rust_set: BTreeSet<String> = INFRASTRUCTURE_SERVICE_UUIDS
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(dart_set, rust_set);
+}
+
 /// kingsmith-walkingpad declares "Target Speed" twice: WiLink (max 6.0,
 /// `set_speed`) and FTMS (max 12.0, `set_target_speed`). Looked up by name,
 /// every FTMS setpoint went to the WiLink entity — 8.0 was refused against

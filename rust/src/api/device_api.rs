@@ -4647,6 +4647,13 @@ struct MatchAxes {
     /// services the Bluetooth SIG defined for everyone, which say what a device
     /// can do and never who made it. Reported, never promoting.
     shared_service_uuids: Vec<String>,
+    /// GAP, GATT, Device Information and Battery: SIG services nearly every
+    /// peripheral exposes once connected, whatever it is
+    /// ([`crate::protocol::profiles::INFRASTRUCTURE_SERVICE_UUIDS`]). Reported
+    /// beside the shared ones and, unlike them, never admitting: a spec that
+    /// lists 0x180F (HYDRAO does) otherwise claimed every connected device
+    /// with a battery service.
+    infrastructure_service_uuids: Vec<String>,
     /// Strong tier, network side: mDNS service types and SSDP search targets
     /// that identify a vendor. Only ones [`is_shared_service_type`] rejects
     /// land here.
@@ -4717,6 +4724,8 @@ impl MatchAxes {
         !self.by_name_prefix
             && self.service_uuids.is_empty()
             && self.shared_service_uuids.is_empty()
+            // `infrastructure_service_uuids` is deliberately absent: GAP,
+            // GATT, Device Information and Battery are on every table.
             && self.service_types.is_empty()
             // A shared type counts only where the spec earned it. See
             // [`Self::narrowed_shared`].
@@ -4748,6 +4757,7 @@ impl MatchAxes {
     fn all_service_uuids(&self) -> Vec<String> {
         let mut all = self.service_uuids.clone();
         all.extend(self.shared_service_uuids.iter().cloned());
+        all.extend(self.infrastructure_service_uuids.iter().cloned());
         all
     }
 
@@ -5150,6 +5160,7 @@ fn match_axes(
     // promotion rule.
     let mut service_uuids: Vec<String> = Vec::new();
     let mut shared_service_uuids: Vec<String> = Vec::new();
+    let mut infrastructure_service_uuids: Vec<String> = Vec::new();
     for spec_uuid in &identity.service_uuids {
         // Both sides normalised: a spec writes the 128-bit SIG-base form
         // ("0000fff0-0000-1000-8000-00805f9b34fb"), the scan path forwards
@@ -5168,7 +5179,9 @@ fn match_axes(
             continue;
         }
         let lowered = spec_uuid.to_ascii_lowercase();
-        if is_sig_assigned_service(spec_uuid) {
+        if crate::protocol::profiles::is_infrastructure_service(spec_uuid) {
+            infrastructure_service_uuids.push(lowered);
+        } else if is_sig_assigned_service(spec_uuid) {
             shared_service_uuids.push(lowered);
         } else {
             service_uuids.push(lowered);
@@ -5218,6 +5231,7 @@ fn match_axes(
         by_name_prefix,
         service_uuids,
         shared_service_uuids,
+        infrastructure_service_uuids,
         manufacturer_prefixes,
         company_ids,
         shared_company_ids,
