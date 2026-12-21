@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../core/hex.dart' show normalizeUuid;
 import '../src/rust/api/device_api.dart' as rust;
 import '../src/rust/api/print_api.dart' as print_rust;
 import '../src/rust/api/readonly_api.dart' as readonly_rust;
@@ -92,8 +93,8 @@ class RealSpecCodec implements SpecCodec {
   /// the reassembly buffers inside the handle, so the handle IS the scope.
   final _streamHandles = <String, Future<handles.LoadedSpec>>{};
 
-  /// The fragment each characteristic's buffer was fed last, by identity.
-  /// See [_decodeFragment].
+  /// The fragment each (service, characteristic) buffer was fed last, by
+  /// identity. See [_decodeFragment].
   final _lastFragments = <String, _Fragment>{};
 
   RealSpecCodec({this.streamDecoding = false});
@@ -108,26 +109,46 @@ class RealSpecCodec implements SpecCodec {
   /// corrupts every split frame (head, head, tail, tail), so the second
   /// caller gets the first caller's answer.
   ///
-  /// Not the bounded [_memoisedDecode]: its key includes the service UUID,
-  /// which one caller may omit, and an entry can be evicted between two
-  /// callers. Here the key is the characteristic alone (identity of the
-  /// bytes is what makes two calls one packet) and a slot is only ever
-  /// replaced by that buffer's next packet. A failed decode is kept too:
-  /// its bytes were consumed, and retrying them would be the double push.
+  /// Not the bounded [_memoisedDecode]: an entry there can be evicted
+  /// between two callers. Here there is one slot per normalized (service,
+  /// characteristic) — the scope of a Rust reassembly buffer, so a UUID
+  /// repeated under two services does not have one service's packet evict
+  /// the other's — and a slot is only ever replaced by that buffer's next
+  /// packet. A caller may omit the service, which Rust resolves to the spec's
+  /// declaring one, so a match is looked for in every slot of the
+  /// characteristic whose service does not contradict the caller's: identity
+  /// of the bytes is what makes two calls one packet. A failed decode is kept
+  /// too: its bytes were consumed, and retrying them would be the double
+  /// push.
   Future<List<DecodedValueDto>> _decodeFragment(
     String yaml,
     String? serviceUuid,
     String charUuid,
     List<int> bytes,
   ) {
-    final key = charUuid.toLowerCase();
-    final last = _lastFragments[key];
+    final char = normalizeUuid(charUuid);
+    final service = serviceUuid == null ? null : normalizeUuid(serviceUuid);
+    final last = _lastFragments.values
+        .where(
+          (f) =>
+              identical(f.bytes, bytes) &&
+              f.char == char &&
+              f.yaml == yaml &&
+              (f.service == null || service == null || f.service == service),
+        )
+        .firstOrNull;
     final Future<List<DecodedValueDto>> result;
-    if (last != null && identical(last.bytes, bytes) && last.yaml == yaml) {
+    if (last != null) {
       result = last.result;
     } else {
       result = _decodeStream(yaml, serviceUuid, charUuid, bytes);
-      _lastFragments[key] = _Fragment(yaml, bytes, result);
+      _lastFragments['${service ?? ''}|$char'] = _Fragment(
+        yaml,
+        service,
+        char,
+        bytes,
+        result,
+      );
     }
     // Each caller gets its own list, as from [_memoisedDecode].
     return result.then(List<DecodedValueDto>.of);
@@ -1631,10 +1652,16 @@ class RustSpecCatalogue implements SpecCatalogue {
 /// [RealSpecCodec._decodeFragment].
 class _Fragment {
   final String yaml;
+
+  /// Normalized; null when the caller named no service.
+  final String? service;
+
+  /// Normalized.
+  final String char;
   final List<int> bytes;
   final Future<List<DecodedValueDto>> result;
 
-  _Fragment(this.yaml, this.bytes, this.result);
+  _Fragment(this.yaml, this.service, this.char, this.bytes, this.result);
 }
 
 /// One remembered decode, matched by the identity of what it decoded.
