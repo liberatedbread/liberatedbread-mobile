@@ -658,22 +658,31 @@ fn ibbq_short_notifications_decode_the_probes_that_are_present() {
     assert_eq!(decoded[1].int_value, Some(20));
 }
 
+/// A frame carries fewer probes, never part of one: the spec's frame length
+/// is two bytes per probe, so `EB 00 14` (probe 1 and half of probe 2) is
+/// malformed rather than "probe 1 = 23.5", and an empty frame names nothing.
 #[test]
-fn ibbq_notification_can_end_mid_probe() {
+fn ibbq_notification_carries_fewer_probes_never_half_of_one() {
     use liberated_bread_core::api::device_api::decode_value;
 
     let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
-    let decoded = decode_value(
-        Some(yaml),
-        None,
-        "0000fff4-0000-1000-8000-00805f9b34fb".into(),
-        vec![0xEB, 0x00, 0x14],
-    )
-    .expect("a notification split inside probe 2 keeps complete probe 1");
+    let decode = |bytes: Vec<u8>| {
+        decode_value(
+            Some(yaml.clone()),
+            None,
+            "0000fff4-0000-1000-8000-00805f9b34fb".into(),
+            bytes,
+        )
+    };
 
-    assert_eq!(decoded.len(), 1);
-    assert_eq!(decoded[0].name, "probe_1_temp");
-    assert_eq!(decoded[0].int_value, Some(235));
+    let one = decode(vec![0xEB, 0x00]).expect("a one-probe frame decodes");
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].name, "probe_1_temp");
+    assert_eq!(one[0].int_value, Some(235));
+
+    assert!(decode(vec![0xEB, 0x00, 0x14]).is_err(), "odd length");
+    assert!(decode(vec![0xEB]).is_err(), "half a probe");
+    assert!(decode(vec![]).is_err(), "no probe");
 }
 
 #[test]
