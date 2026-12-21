@@ -70,8 +70,54 @@ fn with_port<T>(
     body(&mut guard)
 }
 
+/// The USB serial ports present: the ones a programming cable can be.
+///
+/// Not every serial port the OS enumerates. A desktop Linux box lists 32
+/// legacy `/dev/ttyS*` UART nodes whether or not a single one is wired to
+/// anything, and the USB tab showed every one of them as a plugged-in cable.
+/// A radio programming cable is a USB adapter, so only USB ports are kept
+/// (see [is_cable]).
 pub fn list() -> anyhow::Result<Vec<PortInfo>> {
     imp::list()
+}
+
+/// How the OS says a port is attached: the crate's `SerialPortType`,
+/// without the USB details, so [is_cable] can be tested on every target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+enum Link {
+    Usb,
+    Pci,
+    Bluetooth,
+    Unknown,
+}
+
+/// Whether the port at `path`, attached by `link`, could be a programming
+/// cable.
+///
+/// A USB port always is. PCI and Bluetooth ports never are: the first are
+/// the motherboard's own UARTs, the second a paired phone or headset. A port
+/// the OS could not classify is kept only when its node is one only a USB
+/// serial driver creates, which covers a Linux box whose sysfs did not yield
+/// the USB attributes: `ttyUSB*` (FTDI, CH340, CP210x, PL2303 - the chips
+/// in programming cables) and `ttyACM*` (CDC-ACM) on Linux, and the
+/// `usbserial`, `usbmodem`, `SLAB_USBtoUART` and `wchusbserial` nodes their
+/// macOS drivers make. Everything else unclassified - `ttyS*`, `ttyHS*`,
+/// `ttyAMA*`, `ttyprintk` - is a legacy or on-board UART.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn is_cable(path: &str, link: Link) -> bool {
+    match link {
+        Link::Usb => true,
+        Link::Pci | Link::Bluetooth => false,
+        Link::Unknown => {
+            let node = path.rsplit('/').next().unwrap_or(path);
+            const LINUX: [&str; 2] = ["ttyUSB", "ttyACM"];
+            const MACOS: [&str; 4] = ["usbserial", "usbmodem", "SLAB_USBtoUART", "wchusbserial"];
+            LINUX.iter().any(|prefix| node.starts_with(prefix))
+                || ((node.starts_with("cu.") || node.starts_with("tty."))
+                    && MACOS.iter().any(|name| node.contains(name)))
+        }
+    }
 }
 
 /// Open `path` at `baud_rate`, 8N1, no flow control, DTR and RTS raised.
@@ -131,7 +177,7 @@ pub fn close(handle: u32) -> anyhow::Result<()> {
 // others', never the zero-length read [fill] takes for a hangup.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod imp {
-    use super::{PortInfo, Read};
+    use super::{is_cable, Link, PortInfo, Read};
     use serialport::{
         ClearBuffer, DataBits, FlowControl, Parity, SerialPort, SerialPortType, StopBits,
     };
@@ -153,6 +199,15 @@ mod imp {
         }
         Ok(serialport::available_ports()?
             .into_iter()
+            .filter(|port| {
+                let link = match port.port_type {
+                    SerialPortType::UsbPort(_) => Link::Usb,
+                    SerialPortType::PciPort => Link::Pci,
+                    SerialPortType::BluetoothPort => Link::Bluetooth,
+                    SerialPortType::Unknown => Link::Unknown,
+                };
+                is_cable(&port.port_name, link)
+            })
             .map(|port| match port.port_type {
                 SerialPortType::UsbPort(usb) => PortInfo {
                     path: port.port_name,
@@ -310,6 +365,59 @@ mod imp {
 
     pub fn discard_input(_port: &mut Port) -> anyhow::Result<()> {
         unsupported()
+    }
+}
+
+#[cfg(test)]
+mod cable_tests {
+    use super::{is_cable, Link};
+
+    #[test]
+    fn legacy_uarts_are_not_cables() {
+        // The QA box: 32 /dev/ttyS* nodes, no serial hardware, and the USB
+        // tab said "32 cables plugged in".
+        for path in [
+            "/dev/ttyS0",
+            "/dev/ttyS31",
+            "/dev/ttyHS0",
+            "/dev/ttyAMA0",
+            "/dev/ttyprintk",
+        ] {
+            assert!(!is_cable(path, Link::Unknown), "{path}");
+        }
+        assert!(!is_cable("/dev/ttyS4", Link::Pci));
+    }
+
+    #[test]
+    fn a_usb_port_is_a_cable_whatever_its_name() {
+        assert!(is_cable("/dev/ttyUSB0", Link::Usb));
+        assert!(is_cable("/dev/cu.usbserial-110", Link::Usb));
+        assert!(is_cable("/dev/odd-name", Link::Usb));
+    }
+
+    #[test]
+    fn usb_serial_nodes_count_even_unclassified() {
+        // sysfs without the USB attributes still names the driver's node.
+        for path in [
+            "/dev/ttyUSB0",
+            "/dev/ttyACM1",
+            "/dev/cu.usbserial-A10KZ",
+            "/dev/tty.usbmodem14101",
+            "/dev/cu.SLAB_USBtoUART",
+            "/dev/cu.wchusbserial1420",
+        ] {
+            assert!(is_cable(path, Link::Unknown), "{path}");
+        }
+    }
+
+    #[test]
+    fn bluetooth_ports_are_not_cables() {
+        assert!(!is_cable(
+            "/dev/cu.Bluetooth-Incoming-Port",
+            Link::Bluetooth
+        ));
+        assert!(!is_cable("/dev/cu.Bluetooth-Incoming-Port", Link::Unknown));
+        assert!(!is_cable("/dev/rfcomm0", Link::Unknown));
     }
 }
 
