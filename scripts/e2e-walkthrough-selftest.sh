@@ -35,8 +35,12 @@ stub curl 'exit 0'
 stub python3 'exec sleep 30'
 stub xcrun 'echo "xcrun $*" >>"$E2E_SELFTEST_CALLS"'
 # Passes after writing a shot when E2E_SELFTEST_FLUTTER=pass, else fails.
+# The shot must be strictly newer than the script's run stamp, which it makes
+# moments before: file times tick coarsely (a few ms on Linux, a second on
+# some filesystems), so without the pause the two can share a timestamp, the
+# shot does not count as new, and the pass case fails about one run in three.
 stub flutter 'if [[ "$E2E_SELFTEST_FLUTTER" == pass ]]; then
-  : >"$E2E_SELFTEST_OUT/shot.png"; exit 0
+  sleep 1; : >"$E2E_SELFTEST_OUT/shot.png"; exit 0
 fi
 exit 1'
 
