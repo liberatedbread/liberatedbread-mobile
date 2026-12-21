@@ -23,8 +23,8 @@ parsing, byte codecs, BLE profiles, and rendering the HTTP/SOAP requests that
 drive Wi-Fi devices. Both transports run through the same spec-driven pipeline,
 so a change that only touches one transport should still leave the other whole.
 
-**One deliberate exception: desktop serial ports live in Rust.** On Linux and
-macOS, `rust/src/serial.rs` (bridged by `rust/src/api/serial_api.rs`) opens,
+**One deliberate exception: desktop serial ports live in Rust.** On Linux,
+macOS and Windows, `rust/src/serial.rs` (bridged by `rust/src/api/serial_api.rs`) opens,
 reads and writes ports through the `serialport` crate — the way to a port there
 without an LGPL library. libserialport, the usual Dart route, is LGPL-3.0, with
 its obligation to let users relink the app against a modified copy;
@@ -37,12 +37,25 @@ Don't move either "back" to match the rule above.
 ## Setup
 
 - **Local:** `./scripts/setup.sh` (Linux/macOS) installs Flutter, Rust, FRB
-  codegen, and the platform toolchains.
+  codegen, and the platform toolchains. Windows has no setup script: see
+  "Desktop targets" in [docs/BUILD_AND_TEST.md](docs/BUILD_AND_TEST.md).
 - **Claude Code on the web:** `.claude/hooks/session-start.sh` provisions the
   session automatically (Flutter + host Rust always; Linux-desktop deps and the
   Android SDK/emulator when the machine can use them). Toolchain versions are
   read from `.github/workflows/ci.yml` by `scripts/ci-versions.sh` — never pin
   them here.
+
+## Targets
+
+Android, iOS and Linux are what the app is built around and what CI covers in
+depth. **macOS and Windows are side-by-side desktops**: committed, built and
+launch-smoked in CI (`macos-desktop`, `windows-desktop`), never released.
+Don't trade anything on the three main targets for them. Windows has **no
+BLE** — the pinned BSD `flutter_blue_plus` has no Windows backend, so
+`bleServiceProvider` hands out `UnsupportedBleService` there — but keeps
+Wi-Fi/LAN, USB serial and mock mode. Neither can be built from Linux; a change
+to `macos/`, `windows/` or `rust_builder/{macos,windows}` is only proven by
+those two CI jobs.
 
 ## Build, test, lint
 

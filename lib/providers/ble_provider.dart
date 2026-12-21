@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:io' show Platform;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +11,7 @@ import '../services/mattel_mpid_ble_service.dart';
 import '../services/mock_ble_service.dart';
 import '../services/prefs_settings_store.dart';
 import '../services/real_ble_service.dart';
+import '../services/unsupported_ble_service.dart';
 import 'direct_att_hint_provider.dart';
 
 /// Whether the app is running in mock mode (no real BLE hardware).
@@ -44,9 +47,25 @@ final directAttRouterProvider = Provider<DirectAttRouter?>((ref) {
   return router;
 });
 
+/// Why this build has no Bluetooth stack on an operating system, by its
+/// [Platform.operatingSystem] name — or null where it has one.
+///
+/// A function of the name for the reason serialPortServiceFor is: every
+/// answer can be tested from whichever machine runs the tests. Windows is
+/// the only one today; see [UnsupportedBleService] for why.
+String? bleUnsupportedReasonFor(String operatingSystem) =>
+    switch (operatingSystem) {
+      'windows' => UnsupportedBleService.windowsReason,
+      _ => null,
+    };
+
 /// Provides the BLE service implementation (real or mock).
 final bleServiceProvider = Provider<BleService>((ref) {
   if (!isMockMode) {
+    // Ahead of anything that touches flutter_blue_plus: where it has no
+    // backend, the first call into it is a MissingPluginException.
+    final unsupported = bleUnsupportedReasonFor(Platform.operatingSystem);
+    if (unsupported != null) return UnsupportedBleService(unsupported);
     // Before RealBleService exists — flutter_blue_plus binds to whatever
     // platform it first meets, and RealBleService is the only code that
     // talks to it. A no-op off Linux.

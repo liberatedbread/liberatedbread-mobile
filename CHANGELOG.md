@@ -7,8 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- **The app runs on Windows and macOS desktops**, for when you need it beside
+  something else on that machine. Android, iOS and Linux remain the main
+  targets; these two are built and launch-tested but not released. On a Mac
+  Bluetooth, Wi-Fi devices and USB radio cables all work; a development
+  build does not remember sign-ins such as a Home Assistant token. On
+  Windows, devices on your Wi-Fi network and USB radio programming cables
+  work; **Bluetooth devices do not yet**, and the Nearby tab says so rather
+  than scanning.
+
 ### Fixed
 
+- **The Mac build starts again.** Development builds asked macOS for a
+  keychain permission their signature was not allowed to claim, and the
+  system closed the app before its window appeared.
 - iOS: `ITSAppUsesNonExemptEncryption` is now `false`. With `true` and no
   compliance code App Store Connect rejected the 0.0.3 upload.
 - Release tooling: the iOS release no longer regenerates FRB bindings in its

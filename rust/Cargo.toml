@@ -108,15 +108,15 @@ num-bigint = "0.5"
 p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
 gif = { version = "0.14", default-features = false, features = ["color_quant", "std"] }
 
-# Desktop serial ports, for programming a radio over a USB cable on Linux and
-# macOS — the one transport in the Rust core (AGENTS.md says why). MPL-2.0:
+# Desktop serial ports, for programming a radio over a USB cable on Linux,
+# macOS and Windows — the one transport in the Rust core (AGENTS.md says why). MPL-2.0:
 # copyleft per file, with no relinking obligation, and chosen over
 # libserialport (LGPL-3.0, the usual Dart route) for exactly that. Targeted,
 # so Android and iOS builds never see it: Android reaches cables through its
 # USB host stack from Dart, and iOS has no route. `libudev` is off, so Linux
 # ports are enumerated from /sys/class/tty and the build needs no system
 # library; see src/serial.rs for the one guard that trade needs.
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 serialport = { version = "4.10", default-features = false }
 
 # Release profile tuned for the mobile cdylib/staticlib the app ships: the

@@ -13,6 +13,14 @@
 //
 // Both entitlement files are checked deliberately: the Debug/Release split is
 // precisely how one gets fixed during development and the other ships broken.
+//
+// One key is the exception, and it is checked in the other direction:
+// keychain-access-groups is a RESTRICTED entitlement, which macOS honours only
+// from a signature a provisioning profile vouches for. Release builds are
+// signed that way to be distributed at all. Debug and profile builds are
+// ad-hoc signed, and an ad-hoc signature carrying a restricted entitlement is
+// not a runtime error either: AMFI kills the process at exec. So the key must
+// be in Release.entitlements and must NOT be in DebugProfile.entitlements.
 import 'package:flutter_test/flutter_test.dart';
 
 import 'platform_config_reader.dart';
@@ -25,6 +33,9 @@ const Map<String, String> _entitlementFiles = {
       'release builds — what users actually '
       'install',
 };
+
+/// The file ad-hoc-signed builds are signed with.
+const String _adHocEntitlements = 'macos/Runner/DebugProfile.entitlements';
 
 const String _macosPlistPath = 'macos/Runner/Info.plist';
 const String _appInfoPath = 'macos/Runner/Configs/AppInfo.xcconfig';
@@ -64,31 +75,51 @@ void main() {
           );
         });
 
-        test('declares keychain-access-groups', () {
-          expect(
-            entitlements.containsKey('keychain-access-groups'),
-            isTrue,
-            reason:
-                'keychain-access-groups must be declared in $path (an '
-                'empty <array/> is enough — it makes the app use its own '
-                'default access group). Without the key, flutter_secure_'
-                'storage 9.x fails every SecItem* call under the App Sandbox '
-                'with errSecMissingEntitlement (-34018): the Home Assistant '
-                'long-lived token and webhook id can be neither stored nor '
-                'read, so HA setup appears to succeed and then silently '
-                'forgets itself on the next launch in $audience. See '
-                'lib/services/secure_settings_store.dart.',
-          );
-          expect(
-            entitlements['keychain-access-groups'],
-            anyOf(isA<List<Object?>>(), isA<String>()),
-            reason:
-                'keychain-access-groups in $path must be an <array> (or a '
-                'string); any other value is not a shape codesign accepts and '
-                'the entitlement is dropped, reintroducing the -34018 '
-                'keychain failure.',
-          );
-        });
+        if (path == _adHocEntitlements) {
+          test('does not declare keychain-access-groups', () {
+            expect(
+              entitlements.containsKey('keychain-access-groups'),
+              isFalse,
+              reason:
+                  'keychain-access-groups must NOT be in $path. It is a '
+                  'restricted entitlement, and the builds this file signs '
+                  'are ad-hoc (CODE_SIGN_IDENTITY = "-" in '
+                  'macos/Runner.xcodeproj): macOS kills an ad-hoc-signed '
+                  'process that claims one at exec, so `flutter run -d '
+                  'macos` dies with no window and "The log reader stopped '
+                  'unexpectedly". The macos-desktop CI job launches the '
+                  'debug build and is what found this. The keychain in a '
+                  'debug build needs a development team; see "Desktop '
+                  'targets" in docs/BUILD_AND_TEST.md.',
+            );
+          });
+        } else {
+          test('declares keychain-access-groups', () {
+            expect(
+              entitlements.containsKey('keychain-access-groups'),
+              isTrue,
+              reason:
+                  'keychain-access-groups must be declared in $path (an '
+                  'empty <array/> is enough — it makes the app use its own '
+                  'default access group). Without the key, flutter_secure_'
+                  'storage 9.x fails every SecItem* call under the App Sandbox '
+                  'with errSecMissingEntitlement (-34018): the Home Assistant '
+                  'long-lived token and webhook id can be neither stored nor '
+                  'read, so HA setup appears to succeed and then silently '
+                  'forgets itself on the next launch in $audience. See '
+                  'lib/services/secure_settings_store.dart.',
+            );
+            expect(
+              entitlements['keychain-access-groups'],
+              anyOf(isA<List<Object?>>(), isA<String>()),
+              reason:
+                  'keychain-access-groups in $path must be an <array> (or a '
+                  'string); any other value is not a shape codesign accepts and '
+                  'the entitlement is dropped, reintroducing the -34018 '
+                  'keychain failure.',
+            );
+          });
+        }
 
         test('grants com.apple.security.device.serial', () {
           expect(
@@ -135,7 +166,8 @@ void main() {
 
     test('Debug and Release grant the same capability set', () {
       // The two files legitimately differ (Debug adds allow-jit for the Dart
-      // VM service), but a capability the app DEPENDS ON must never be
+      // VM service; only Release may carry keychain-access-groups, as the
+      // header of this file explains), but a capability the app DEPENDS ON must never be
       // present in only one of them — that is the shape of "worked on my
       // machine, shipped broken".
       //
@@ -152,7 +184,6 @@ void main() {
         'com.apple.security.personal-information.location',
         'com.apple.security.network.client',
         'com.apple.security.network.server',
-        'keychain-access-groups',
       ];
       final byFile = {
         for (final path in _entitlementFiles.keys)

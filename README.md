@@ -123,9 +123,10 @@ addresses and points you there.
 | Flutter | 3.44+ | Stable channel |
 | Rust | stable (1.89+) | Via rustup; the workspace's `rust-version` floor |
 | Android SDK | API 36 | The pinned Flutter's `flutter.compileSdkVersion`; NDK matches its `flutter.ndkVersion` |
-| Xcode | 15+ | macOS only, for iOS builds |
+| Xcode | 15+ | macOS only, for iOS and macOS desktop builds |
 | CocoaPods | latest | macOS only |
 | GTK 3 + CMake/Ninja/clang | — | Linux desktop builds only — see below |
+| Visual Studio 2022+, "Desktop development with C++" | — | Windows desktop builds only; Rust's `x86_64-pc-windows-msvc` toolchain uses the same install |
 | Android emulator | API 34 `aosp_atd` x86-64 | Needs KVM on Linux; `./scripts/setup.sh` creates the AVD. `aosp_atd` is Google's CI image — no launcher or Play Services, which is what CI wants; `flutter run` starts the activity directly so it works locally too |
 
 What the built app runs on, as opposed to what builds it: Android 7.0
@@ -195,42 +196,58 @@ export PATH="$HOME/.flutter-sdk/bin:$PATH"
 ### About platform scaffolds
 
 **What is actually supported.** `android/`, `ios/` and `linux/` are the three
-targets this app builds and CI covers (see the `android-build`, `ios-build`
-and `linux-desktop` jobs). `macos/` and `web/` are also committed, and neither
-is: they are `flutter create` output nobody has finished.
+targets this app is built around, released for, and covered in depth by CI
+(the `android-build`, `android-integration`, `ios-build` and `linux-desktop`
+jobs). Two more desktops are committed so the app can run beside whatever else
+needs that operating system, and one directory is a leftover:
 
-- `macos/` has no `Podfile` — `ios/` does — and no CI job, which is exactly
-  the pairing that let the iOS BLE outage ship: the `ios-build` job's Podfile
-  check exists because a missing pod spec fails silently until somebody
-  installs the app. Building macOS locally will generate a Podfile for you;
-  until one is committed and a build smoke is added, treat a macOS build as
-  untested rather than as supported.
+- `macos/` builds and runs (`./scripts/run-macos.sh`), sandboxed, with real
+  Bluetooth through CoreBluetooth — the same plugin as iOS — plus the
+  Wi-Fi/LAN transport and USB serial cables. It has a committed `Podfile`,
+  entitlements audited by `test/platform/macos_entitlements_test.dart`, and a
+  `macos-desktop` CI job that builds it, inspects the bundle and launches it.
+  One gap: a debug build is ad-hoc signed and so has no keychain — the Home
+  Assistant token and hub credentials are not saved unless you sign it with a
+  development team.
+- `windows/` builds and runs (`flutter run -d windows`) with the Wi-Fi/LAN
+  transport, USB serial cables (COM ports, through the same Rust `serialport`
+  path as Linux and macOS) and mock mode. **It has no Bluetooth**: the pinned
+  `flutter_blue_plus` 1.36.8 — the last BSD-licensed release — has no Windows
+  backend, so the scan screen says Bluetooth is unavailable instead of
+  scanning (`lib/services/unsupported_ble_service.dart`). In-app camera video
+  is likewise absent, as on Linux. The `windows-desktop` CI job builds it,
+  inspects the runner directory and launches it.
 - `web/` cannot work as more than a blank page and is not a matter of effort:
   the app is BLE and LAN multicast over a Rust core loaded through
   `dart:ffi`, and a browser gives you none of the three. It is committed
-  because `flutter create` wrote it.
+  because `flutter create` wrote it, and kept so a regeneration does not
+  silently drop platform entries from `.metadata` (see the warning below).
 
-Both are kept rather than deleted so a `flutter create` regeneration does not
-silently drop platform entries from `.metadata` (see the warning below), and
-both are listed here so nobody mistakes their presence for a promise.
+Neither desktop is released: there is no signing, notarization, installer or
+store path for them, and their CI jobs are a build-and-launch smoke rather
+than the flow suites the three main targets run. See
+[Desktop targets: macOS and Windows](docs/BUILD_AND_TEST.md#desktop-targets-macos-and-windows).
 
 `android/`, `ios/` and `linux/` are committed. To regenerate them (for example when
 upgrading Flutter), back up the customized `android/app/src/main/AndroidManifest.xml`
 and `ios/Runner/Info.plist` first — they contain BLE permissions and usage
 strings — then run `flutter create . --platforms=android,ios,linux --project-name liberated_bread_mobile --org ca.pigscanfly`
-and merge the customizations back in. Note the real identifiers don't follow
+(add `macos` or `windows` the same way) and merge the customizations back in. Note the real identifiers don't follow
 `flutter create`'s `<org>.<project>` convention: the app id is the flat
 `ca.pigscanfly.liberatedbread` (see `android/app/build.gradle`, the Xcode
 projects, and `APPLICATION_ID` in `linux/CMakeLists.txt`), so restore those
 along with the manifest/plist customizations. For `linux/` also restore the
 window title and default size in `linux/my_application.cc` — the template
-resets them to the package name and 1280x720.
+resets them to the package name and 1280x720. `windows/` needs the same two
+in `windows/runner/main.cpp`, the product strings in `windows/runner/Runner.rc`
+and its icon (`npm run icons` in `tool/branding`);
+`test/platform/windows_runner_test.dart` fails until they are back.
 
 > **Watch what `flutter create` touches.** Run it on a dirty tree and diff the
 > result before accepting it. On this project it also rewrites `.metadata`,
 > **replacing** the existing platform entries rather than adding to them (a
-> `--platforms=linux` run drops the `android`, `ios` and `macos` migration
-> records), and it drops a stock `test/widget_test.dart` that references a
+> `--platforms=linux` run drops the `android`, `ios`, `macos` and `windows`
+> migration records), and it drops a stock `test/widget_test.dart` that references a
 > `MyApp` widget this app doesn't have, which breaks `flutter test`.
 
 ## Running the App
@@ -241,6 +258,12 @@ resets them to the package name and 1280x720.
 
 # Linux desktop — the fastest loop: no emulator, no simulator, hot reload
 ./scripts/run-linux.sh --mock
+
+# macOS desktop — real Bluetooth through CoreBluetooth, or --mock
+./scripts/run-macos.sh --mock
+
+# Windows desktop — Wi-Fi/LAN, USB serial and mock mode; no Bluetooth
+flutter run -d windows --dart-define=LIBERATED_BREAD_MOCK=true
 
 # Build + boot the Android emulator + install + run (Linux or macOS)
 ./scripts/run-android.sh --mock
@@ -425,12 +448,15 @@ instead, so building is the whole requirement.
 │   ├── run-android-device-tests.sh
 │   │                           # The same suites on an attached Android phone
 │   ├── run-linux.sh            # Linux desktop — fastest loop, no emulator
+│   ├── run-macos.sh            # macOS desktop, beside whatever else needs a Mac
 │   ├── run-remote-mac.sh       # Linux → iPhone via a remote Mac over SSH
 │   ├── e2e-walkthrough.sh      # Scripted screenshot walkthrough (macOS)
 │   ├── e2e_shot_server.py      # Host-side screenshot server for the above
 │   ├── install-linux-desktop-entry.sh
 │   │                           # Desktop entry + icons, so Wayland can find the app
 │   ├── verify_linux_bundle.sh  # Assert the Linux bundle really contains the Rust .so
+│   ├── verify_desktop_bundle.sh
+│   │                           # The same question of a macOS .app or Windows runner dir
 │   └── test.sh                 # Local CI mirror (format, analyze, test, clippy)
 └── docs/
     ├── WALKTHROUGH.md          # E2E architecture walkthrough
