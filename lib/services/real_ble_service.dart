@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_blue_plus_platform_interface/flutter_blue_plus_platform_interface.dart'
     show DeviceIdentifier, FlutterBluePlusPlatform;
@@ -558,6 +559,27 @@ String describeProperties(CharacteristicProperties p) {
   return names.isEmpty ? 'no properties' : names.join(', ');
 }
 
+const _androidBlePermissions = [
+  Permission.bluetoothScan,
+  Permission.bluetoothConnect,
+  Permission.locationWhenInUse,
+];
+
+/// Android withholds BLE scan results without location on every API level when
+/// the app does not disavow location use with `neverForLocation`. That flag is
+/// not an option here: its beacon filtering would hide devices such as Nuki.
+@visibleForTesting
+bool androidBlePermissionsGranted({
+  required bool scanGranted,
+  required bool connectGranted,
+  required bool locationGranted,
+}) => scanGranted && connectGranted && locationGranted;
+
+@visibleForTesting
+bool androidBlePermissionPermanentlyDenied(
+  Iterable<PermissionStatus> statuses,
+) => statuses.any((status) => status.isPermanentlyDenied);
+
 /// Real BLE implementation using flutter_blue_plus.
 class RealBleService
     implements
@@ -571,6 +593,7 @@ class RealBleService
   final Map<String, List<BluetoothService>> _servicesCache = {};
   final Map<String, ({int generation, Future<List<BluetoothService>> future})>
   _serviceDiscoveries = {};
+  bool _permissionPermanentlyDenied = false;
 
   /// Overridable so a test can watch the refresh happen without waiting a
   /// quarter of an hour for it.
@@ -585,6 +608,11 @@ class RealBleService
   /// waiting a minute and a half for it.
   @visibleForTesting
   Duration adapterSettleWindow = adapterSettleTimeout;
+
+  /// Whether this is Android, for the runtime permission request and status
+  /// check. Injectable so a host test can drive both public entry points.
+  @visibleForTesting
+  bool isAndroid = Platform.isAndroid;
 
   /// Whether this is an Apple platform, for the decisions that differ there:
   /// the scan divisor ([continuousDivisorFor]), the identifier-rediscovery
@@ -649,13 +677,18 @@ class RealBleService
 
   @override
   Future<bool> requestPermissions() async {
-    if (Platform.isAndroid) {
-      final statuses = await [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-      ].request();
-      return statuses.values.every((s) => s.isGranted);
+    if (isAndroid) {
+      final statuses = await _androidBlePermissions.request();
+      _permissionPermanentlyDenied = androidBlePermissionPermanentlyDenied(
+        statuses.values,
+      );
+      return androidBlePermissionsGranted(
+        scanGranted: statuses[Permission.bluetoothScan]?.isGranted ?? false,
+        connectGranted:
+            statuses[Permission.bluetoothConnect]?.isGranted ?? false,
+        locationGranted:
+            statuses[Permission.locationWhenInUse]?.isGranted ?? false,
+      );
     }
     // iOS deliberately has NO branch here and falls through to true.
     //
@@ -787,7 +820,10 @@ class RealBleService
           // instead of a generic empty state.
           Log.ble.warning('scan refused: Bluetooth permission not granted');
           controller.addError(
-            BlePermissionDeniedException.forPlatform(isApple: isApple),
+            BlePermissionDeniedException.forPlatform(
+              isApple: isApple,
+              permanentlyDenied: _permissionPermanentlyDenied,
+            ),
           );
           await closeIfOpen();
           return;
@@ -1067,18 +1103,21 @@ class RealBleService
 
   @override
   Future<bool> isAuthorized() async {
-    if (Platform.isAndroid) {
+    if (isAndroid) {
       // `.status`, never `.request()`: the point of this call is not to
-      // prompt. The same three requestPermissions asks for.
-      for (final permission in [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-      ]) {
-        final status = await permission.status;
-        if (!status.isGranted) return false;
+      // prompt. The same three requestPermissions asks for, with the same
+      // grant decision, including location on every Android API level.
+      final statuses = <Permission, PermissionStatus>{};
+      for (final permission in _androidBlePermissions) {
+        statuses[permission] = await permission.status;
       }
-      return true;
+      return androidBlePermissionsGranted(
+        scanGranted: statuses[Permission.bluetoothScan]?.isGranted ?? false,
+        connectGranted:
+            statuses[Permission.bluetoothConnect]?.isGranted ?? false,
+        locationGranted:
+            statuses[Permission.locationWhenInUse]?.isGranted ?? false,
+      );
     }
     // Apple: authorization is an adapter state, and reading it prompts
     // nothing — only a scan does. The settled read scan() itself makes, so a

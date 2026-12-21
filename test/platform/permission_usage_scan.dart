@@ -20,8 +20,8 @@ class PermissionUsage {
   /// 1-based line in the original (un-stripped) source, for failure messages.
   final int line;
 
-  /// Whether the reference sits lexically inside an
-  /// `if (Platform.isAndroid) { ... }` block, and therefore cannot run on iOS.
+  /// Whether the reference sits lexically inside an Android-only block, and
+  /// therefore cannot run on iOS in production.
   final bool androidGuarded;
 
   @override
@@ -32,11 +32,14 @@ class PermissionUsage {
 
 final RegExp _permissionRef = RegExp(r'\bPermission\.([A-Za-z_$][\w$]*)');
 
-/// Matches only the simple, unnegated guard. A compound or inverted condition
-/// deliberately does NOT match, which makes the scan err towards reporting a
-/// usage as iOS-reachable — the safe direction for a test whose job is to catch
-/// an iOS-only capability gap.
-final RegExp _androidGuard = RegExp(r'if\s*\(\s*Platform\.isAndroid\s*\)\s*\{');
+/// Matches only the simple, unnegated runtime guard or RealBleService's
+/// test-overridable equivalent. A compound or inverted condition deliberately
+/// does NOT match, which makes the scan err towards reporting a usage as
+/// iOS-reachable — the safe direction for a test whose job is to catch an
+/// iOS-only capability gap.
+final RegExp _androidGuard = RegExp(
+  r'if\s*\(\s*(?:Platform\.isAndroid|isAndroid)\s*\)\s*\{',
+);
 
 /// Every `Permission.<name>` reference in [source] that is real code.
 ///
@@ -59,8 +62,8 @@ List<PermissionUsage> findPermissionUsages(String source) {
   ];
 }
 
-/// Half-open `[start, end)` ranges of [code] enclosed by an
-/// `if (Platform.isAndroid) { ... }` block.
+/// Half-open `[start, end)` ranges of [code] enclosed by an Android-only
+/// `if` block.
 ///
 /// [code] must already have had comments and string contents blanked, so brace
 /// counting cannot be thrown off by a brace inside a comment or a literal.

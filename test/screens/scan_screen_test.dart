@@ -14,6 +14,7 @@ import 'package:liberated_bread_mobile/core/constants.dart';
 import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/models/radio_profile.dart';
+import 'package:liberated_bread_mobile/providers/app_settings_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_pairing_guide_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart'
@@ -1533,6 +1534,40 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
+  testWidgets('permanent denial sends Retry to Settings without rescanning', (
+    tester,
+  ) async {
+    var settingsOpened = 0;
+    final fake = FakeBleService(
+      scanError: const BlePermissionDeniedException.permanent(),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(fake),
+          sharedPreferencesProvider.overrideWithValue(_prefs),
+          appSettingsOpenerProvider.overrideWithValue(() async {
+            settingsOpened++;
+          }),
+        ],
+        child: const MaterialApp(home: ScanScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('will not ask for this permission again'),
+      findsOneWidget,
+    );
+    final scansBeforeRetry = fake.scanTimeouts.length;
+    await tester.scrollUntilVisible(find.text('Retry'), 80);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+
+    expect(settingsOpened, 1);
+    expect(fake.scanTimeouts, hasLength(scansBeforeRetry));
+  });
+
   group('permission guidance is worded for the platform', () {
     Future<String> guidanceOn(WidgetTester tester, TargetPlatform os) async {
       debugDefaultTargetPlatformOverride = os;
@@ -1560,7 +1595,12 @@ void main() {
     testWidgets('Android names nearby devices and location', (tester) async {
       final text = await guidanceOn(tester, TargetPlatform.android);
       expect(text, contains('nearby devices'));
-      expect(text, contains('location'));
+      expect(text, contains('Location'));
+      expect(text, isNot(contains('older Android')));
+      final rationale = find.textContaining('neverForLocation');
+      await tester.scrollUntilVisible(rationale, 80);
+      expect(rationale, findsOneWidget);
+      expect(tester.widget<Text>(rationale).data, contains('Nuki'));
     });
   });
 
