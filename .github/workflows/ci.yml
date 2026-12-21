@@ -368,6 +368,8 @@ jobs:
         run: ./scripts/release-lib-selftest.sh
       - name: device-select selftest
         run: ./scripts/device-select-selftest.sh
+      - name: e2e-walkthrough selftest
+        run: ./scripts/e2e-walkthrough-selftest.sh
       # The adb-server bounce the Android runners offer when they find no
       # device, against a stub adb: never prompts here (no terminal), and a
       # phone hidden by a wedged server is found after one restart.

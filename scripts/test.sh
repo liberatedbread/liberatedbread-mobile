@@ -267,6 +267,11 @@ log "verify-apk selftest"
 log "release-lib selftest"
 ./scripts/release-lib-selftest.sh
 
+# The store-screenshot walkthrough clears the simulator status bar on every
+# exit, pass or fail, against stubbed xcrun/flutter.
+log "e2e-walkthrough selftest"
+./scripts/e2e-walkthrough-selftest.sh
+
 # The emulated-network responder answers only what was asked — the property the
 # netdisco suites' "the app sent the right query" claims rest on. No sockets,
 # so it runs here rather than in the netdisco job.
