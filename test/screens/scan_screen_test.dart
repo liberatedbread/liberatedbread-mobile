@@ -381,6 +381,53 @@ void main() {
     expect(fake.scanTimeouts, [null]);
   });
 
+  group('a scan that finds nothing', () {
+    const hint = 'The device may be asleep';
+
+    testWidgets('says why after thirty seconds, and keeps scanning', (
+      tester,
+    ) async {
+      final fake = FakeBleService(scanHold: Completer<void>());
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pump();
+      expect(find.text('Searching for devices...'), findsOneWidget);
+
+      await tester.pump(emptyScanHintAfter - const Duration(seconds: 1));
+      expect(find.textContaining(hint), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining(hint), findsOneWidget);
+      // Still the scanning headline: the hint is advice, not a stop.
+      expect(find.text('Searching for devices...'), findsOneWidget);
+      expect(fake.stopScanCount, 0);
+
+      fake.scanHold!.complete();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('a pressed burst downshifting does not restart the wait', (
+      tester,
+    ) async {
+      final fake = FakeBleService(scanHold: Completer<void>());
+      const step = Duration(milliseconds: 50);
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pump(step);
+      // Stop, then press Scan: an active burst, which downshifts to ambient
+      // by restarting the scan while it is still listening.
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pump(step);
+      // An empty stopped list offers its own button instead of the FAB.
+      await tester.tap(find.text('Scan again'));
+      await tester.pump(step);
+      expect(fake.scanIntensities.last, ScanIntensity.active);
+      await tester.pump(emptyScanHintAfter);
+      expect(fake.scanIntensities.last, ScanIntensity.ambient);
+      expect(find.textContaining(hint), findsOneWidget);
+
+      fake.scanHold!.complete();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
   testWidgets('populates the list after scan', (tester) async {
     final fake = FakeBleService(
       devicesToEmit: [

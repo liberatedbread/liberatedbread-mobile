@@ -117,6 +117,12 @@ const Duration _repaintInterval = Duration(milliseconds: 400);
 /// whatever VoiceOver was in the middle of reading.
 const Duration _announceRepeatGap = Duration(seconds: 30);
 
+/// How long a scan finds nothing before the screen says why that might be.
+/// Thirty seconds is also when an explicit press's burst downshifts to
+/// ambient: without a word the screen sat on "Searching..." indefinitely.
+@visibleForTesting
+const Duration emptyScanHintAfter = Duration(seconds: 30);
+
 /// The radar's size as the screen's hero, before anything has been found.
 const double _radarHeroSize = 208;
 
@@ -231,6 +237,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   // Pending off-tab stop (see [_offTabStopDelay]); armed when the shell
   // switches away, disarmed if it switches back inside the grace window.
   Timer? _offTabStop;
+  // When the current run of listening began, and the repaint that brings up
+  // the empty-scan hint once [emptyScanHintAfter] of it has found nothing.
+  // Set in [_setScanning] only, so a burst downshifting to ambient (a restart
+  // of the scan, not a pause in it) does not restart the wait.
+  DateTime? _searchingSince;
+  Timer? _emptyHint;
   // Watches the radio so "Bluetooth is turned off" is a state the screen can
   // leave by itself — see the listener in initState.
   StreamSubscription<bool>? _adapterSub;
@@ -423,8 +435,27 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       // (see _ageDevices) and would otherwise leave it until the next resume.
       _refreshAges();
     }
+    if (on && !_isScanning) {
+      _searchingSince = clock.now();
+      _emptyHint?.cancel();
+      _emptyHint = Timer(emptyScanHintAfter, () {
+        if (mounted && _isScanning && _listedCount == 0) setState(() {});
+      });
+    } else if (!on) {
+      _searchingSince = null;
+      _emptyHint?.cancel();
+      _emptyHint = null;
+    }
     _isScanning = on;
     _deviceManager.listening(on, clock.now());
+  }
+
+  /// A scan that has listened for [emptyScanHintAfter] and found nothing.
+  bool get _searchingLong {
+    final since = _searchingSince;
+    return _isScanning &&
+        since != null &&
+        clock.now().difference(since) >= emptyScanHintAfter;
   }
 
   /// The platform lets this app use Bluetooth again. The guidance goes, and
@@ -778,6 +809,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     _repaint?.cancel();
     _offTabStop?.cancel();
     _burstDownshift?.cancel();
+    _emptyHint?.cancel();
     unawaited(_adapterSub?.cancel());
     unawaited(_unauthorizedSub?.cancel());
     // Fire-and-forget: unawaited() does not swallow errors, so attach a
@@ -905,6 +937,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       return _isScanning
           ? 'Tap a device to connect. Still scanning for more.'
           : 'Tap a device to connect. Scanning stopped.';
+    }
+    if (_searchingLong) {
+      return 'Still searching. The device may be asleep, out of range, or '
+          'need to be put in pairing mode.';
     }
     if (_isScanning) return 'Make sure your device is powered on and nearby.';
     if (_hasScanned) {
