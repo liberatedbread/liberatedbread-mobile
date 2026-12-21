@@ -214,8 +214,14 @@ const Set<String> _matterServiceTypes = {'_matter._tcp', '_matterc._udp'};
 
 /// Types nearly everything advertises beside its real service, which say
 /// nothing about what a host is.
+///
+/// `_hap._tcp` is here for the reason the Matter types are: HomeKit says
+/// "speaks HomeKit", not which product. A Matter bridge that also advertises
+/// HomeKit names nothing of its own, so it must still count as a host whose
+/// only evidence is an ecosystem type.
 const Set<String> _boilerplateServiceTypes = {
   ..._matterServiceTypes,
+  '_hap._tcp',
   '_http._tcp',
   '_https._tcp',
   '_device-info._tcp',

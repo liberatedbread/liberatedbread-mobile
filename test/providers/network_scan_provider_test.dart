@@ -341,6 +341,20 @@ void main() {
       }
     });
 
+    test('HomeKit beside Matter names nothing of its own', () {
+      // A combined advertisement: `_hap._tcp` + `_matter._tcp` and nothing
+      // else. HomeKit is an ecosystem type like Matter's, so the generic
+      // Matter match is the only identification there is and must survive.
+      for (final advertised in [
+        const ['_hap._tcp.local.', '_matter._tcp.local.'],
+        const ['_matter._tcp', '_hap._tcp', '_device-info._tcp'],
+      ]) {
+        expect(withoutEcosystemOnlyMatches([matter], advertised), [
+          matter,
+        ], reason: '$advertised');
+      }
+    });
+
     test('a match on anything else keeps it', () {
       final hub = matched(const [
         '_smartthings._tcp.local.',
