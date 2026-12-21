@@ -978,7 +978,7 @@ request and are not released — no signing, notarization, installer or store.
 | Needs | full Xcode, CocoaPods, Rust | Visual Studio 2022 or later with "Desktop development with C++", Rust (`x86_64-pc-windows-msvc`), Git for Windows |
 | Bluetooth | real, through CoreBluetooth (`flutter_blue_plus_darwin`, as on iOS) | **none** — see below |
 | Wi-Fi/LAN devices | yes | yes |
-| Saved secrets (HA token, hub credentials) | release builds signed with a team only — see below | yes (Windows Credential Manager) |
+| Saved secrets (HA token, hub credentials) | release builds signed with a team only — see below | yes |
 | USB serial (radio cables) | yes, `/dev/cu.*` | yes, `COM` ports |
 | In-app camera video | HLS | none (as on Linux) |
 | CI job | `macos-desktop` | `windows-desktop` |
