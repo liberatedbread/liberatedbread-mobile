@@ -558,6 +558,16 @@ pub struct SpecCommand {
     /// against somebody's hardware.
     #[serde(default)]
     pub example_body: Option<String>,
+    /// The spec says to confirm this command before each send — it starts
+    /// mains charging, cuts an output, rewrites a setting. Typed, as the BLE
+    /// [`Command::advanced`] is, because the entity resolver must refuse it:
+    /// an entity control sends on a tap with no confirmation step, and in the
+    /// extensions bag the flag was read by nothing.
+    #[serde(default)]
+    pub advanced: bool,
+    /// The text shown at the opt-in point when [`Self::advanced`] is set.
+    #[serde(default)]
+    pub advanced_reason: Option<String>,
     #[serde(flatten)]
     pub extensions: HashMap<String, serde_yaml::Value>,
 }

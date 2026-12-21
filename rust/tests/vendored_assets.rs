@@ -531,6 +531,28 @@ fn vendored_specs_resolve_expected_setpoints() {
     assert!(encode_entity_value(yaml, "Target Temperature".into(), None, 55.0).is_err());
 }
 
+/// A network entity bound to an `advanced` top-level command resolves no
+/// control, exactly as a BLE one does: the spec says to confirm each send, and
+/// an entity slider sends on release with no such step. OpenEVSE's
+/// `set_current` sets the override active and changes a mains current limit.
+#[test]
+fn an_advanced_network_command_resolves_no_entity_control() {
+    use liberated_bread_core::api::device_api::network_entities_for_device;
+    let yaml = fs::read_to_string(spec_path("openevse.yaml")).expect("readable");
+    let surface = network_entities_for_device(yaml, vec![]).expect("a surface");
+    let limit = surface
+        .entities
+        .iter()
+        .find(|e| e.name == "Charge Current Limit");
+    let roles: Vec<&str> = limit
+        .map(|e| e.actions.iter().map(|a| a.role.as_str()).collect())
+        .unwrap_or_default();
+    assert!(
+        !roles.contains(&"set_value"),
+        "set_current is advanced; it must not become a one-touch slider: {roles:?}"
+    );
+}
+
 /// The number-semantics vocabulary the subtree refresh brought in must reach
 /// the decode path, or Gerbing's thermometer reads 85 degrees cold and
 /// Ember's liquid state stays an opaque integer.
