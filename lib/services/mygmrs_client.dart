@@ -3,6 +3,8 @@
 //
 // myGMRS: the GMRS repeater directory.
 
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import '../core/frequency.dart';
@@ -88,14 +90,19 @@ class MyGmrsClient implements RepeaterSource, ReportsShortfall {
     // so there is no reason to tell it which province someone is near.
     if (canadianProvinceCodes.contains(stateCode)) return const StateFetch([]);
     final items = <Map<String, dynamic>>[];
-    final seenIds = <Object>{};
+    final seen = <Object>{};
     int? total;
     var skip = 0;
-    var pagesCapped = false;
+    // Why paging ended before the directory did, or null when it ran to the
+    // end. Reported as a shortfall on its own, whatever `info.total` said or
+    // failed to say: with no total there is nothing to count the missing
+    // listings against, and an ID-less repeat inflates the count past any
+    // total there is. Either way the list is short and must say so.
+    String? stoppedEarly;
 
     for (var page = 0; ; page++) {
       if (page >= maxPages) {
-        pagesCapped = true;
+        stoppedEarly = 'stopped after $maxPages pages';
         break;
       }
       final (items: pageItems, total: reported) = await _page(stateCode, skip);
@@ -104,14 +111,23 @@ class MyGmrsClient implements RepeaterSource, ReportsShortfall {
       var fresh = 0;
       for (final entry in pageItems) {
         if (entry is! Map<String, dynamic>) continue;
-        final id = entry['ID'];
-        if (id != null && !seenIds.add(id)) continue;
+        // An entry with no ID is known by its whole content. Skipping only
+        // repeated IDs let an ID-less page served twice through as new
+        // listings, so a skip-ignoring API doubled the state instead of
+        // stopping.
+        if (!seen.add(entry['ID'] ?? 'content:${jsonEncode(entry)}')) continue;
         items.add(entry);
         fresh++;
       }
       skip += pageItems.length;
 
-      if (pageItems.isEmpty || fresh == 0) break;
+      if (pageItems.isEmpty) break;
+      if (fresh == 0) {
+        // A page of nothing new: the API is repeating itself (ignoring
+        // `skip`, say), and asking again would get the same answer.
+        stoppedEarly = 'the directory repeated a page, so paging stopped';
+        break;
+      }
       if (total != null) {
         if (skip >= total) break;
       } else if (pageItems.length < pageSize) {
@@ -135,10 +151,13 @@ class MyGmrsClient implements RepeaterSource, ReportsShortfall {
     }
     final listed = total != null && total > items.length ? total : items.length;
     final unsent = listed - items.length;
+    // With a total above what arrived, [listed] is the directory's own count.
+    // Without one, a list cut short is only a lower bound.
+    final atLeast = stoppedEarly != null && unsent == 0 ? 'at least ' : '';
     Log.radio.debug(
-      'myGMRS $stateCode: ${listings.length} usable of $listed listed '
+      'myGMRS $stateCode: ${listings.length} usable of $atLeast$listed listed '
       '(${items.length} sent, $noChannel no channel, $noPosition no position'
-      '${pagesCapped ? ', page cap hit' : ''})',
+      '${stoppedEarly != null ? ', $stoppedEarly' : ''})',
     );
 
     if (listings.isEmpty && listed > 0) {
@@ -147,34 +166,41 @@ class MyGmrsClient implements RepeaterSource, ReportsShortfall {
       // the engine falls back to a cached copy rather than caching nothing.
       throw failure(
         SourceFailureKind.parse,
-        'myGMRS listed $listed repeater${listed == 1 ? '' : 's'} in '
+        'myGMRS listed $atLeast$listed repeater${listed == 1 ? '' : 's'} in '
         '$stateCode but none could be used '
-        '(${_reasons(noChannel, noPosition, unsent)}). '
+        '(${_reasons(noChannel, noPosition, unsent, stoppedEarly)}). '
         'Anything cached is still shown.',
       );
     }
     final dropped = noChannel + noPosition + unsent;
     return StateFetch(
       listings,
-      shortfall: dropped == 0
+      shortfall: dropped == 0 && stoppedEarly == null
           ? null
           : SourceFailure(
               sourceId: id,
               displayName: displayName,
               kind: SourceFailureKind.incomplete,
               message:
-                  'Using ${listings.length} of $listed repeaters listed in '
-                  '$stateCode: ${_reasons(noChannel, noPosition, unsent)}.',
+                  'Using ${listings.length} of $atLeast$listed repeaters '
+                  'listed in $stateCode: '
+                  '${_reasons(noChannel, noPosition, unsent, stoppedEarly)}.',
             ),
     );
   }
 
-  static String _reasons(int noChannel, int noPosition, int unsent) => [
+  static String _reasons(
+    int noChannel,
+    int noPosition,
+    int unsent,
+    String? stoppedEarly,
+  ) => [
     if (noChannel > 0) '$noChannel name${noChannel == 1 ? 's' : ''} no channel',
     if (noPosition > 0)
       '$noPosition ha${noPosition == 1 ? 's' : 've'} no '
           'map position',
     if (unsent > 0) '$unsent were not sent',
+    ?stoppedEarly,
   ].join(', ');
 
   /// One page: its items, and the `info.total` it reported, if any.

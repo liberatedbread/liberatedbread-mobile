@@ -287,6 +287,97 @@ void main() {
       expect(report.shortfall!.message, contains('55 were not sent'));
     });
 
+    /// A feed that serves full pages forever, or [pages] then a short one,
+    /// never sending `info.total` and never repeating unless [ignoreSkip].
+    /// Without [ids] its items carry no `ID`.
+    MyGmrsClient untotalled(
+      List<Uri> requests, {
+      bool ignoreSkip = false,
+      bool ids = true,
+      bool sendTotal = false,
+      int total = 0,
+    }) => _client(
+      MockClient((request) async {
+        requests.add(request.url);
+        final skip = ignoreSkip
+            ? 0
+            : int.parse(request.url.queryParameters['skip'] ?? '0');
+        final items = [
+          for (var i = skip; i < skip + 50; i++)
+            '{${ids ? '"ID": $i, ' : ''}"Name": "Site $i 550", '
+                '"Latitude": 41.5, "Longitude": -71.3}',
+        ];
+        final info = sendTotal ? '"info": {"total": $total}, ' : '';
+        return http.Response(
+          '{"success": true, $info"items": [${items.join(',')}]}',
+          200,
+        );
+      }),
+    );
+
+    test(
+      'a repeated page with no total still says the list is short',
+      () async {
+        // D3: with no info.total the shortfall was computed against what
+        // arrived, so stopping on a repeat reported a whole state.
+        final requests = <Uri>[];
+        final report = await untotalled(
+          requests,
+          ignoreSkip: true,
+        ).fetchStateReporting('TX');
+        expect(requests, hasLength(2));
+        expect(report.listings, hasLength(50));
+        final shortfall = report.shortfall!;
+        expect(shortfall.kind, SourceFailureKind.incomplete);
+        expect(shortfall.message, contains('50 of at least 50'));
+        expect(shortfall.message, contains('repeated a page'));
+      },
+    );
+
+    test('an ID-less repeated page with no total is caught too', () async {
+      final requests = <Uri>[];
+      final report = await untotalled(
+        requests,
+        ignoreSkip: true,
+        ids: false,
+      ).fetchStateReporting('TX');
+      expect(requests, hasLength(2));
+      expect(report.listings, hasLength(50));
+      expect(report.shortfall!.message, contains('repeated a page'));
+    });
+
+    test('an ID-less repeated page is not counted twice against a '
+        'total', () async {
+      // D3, pass 2: total 80, two identical ID-less 50-item pages. Before,
+      // every entry was new, skip reached 100 >= 80, and 100 listings came
+      // back with no shortfall: half of them the same 50 twice.
+      final requests = <Uri>[];
+      final report = await untotalled(
+        requests,
+        ignoreSkip: true,
+        ids: false,
+        sendTotal: true,
+        total: 80,
+      ).fetchStateReporting('TX');
+      expect(requests, hasLength(2));
+      expect(report.listings, hasLength(50));
+      final message = report.shortfall!.message;
+      expect(message, contains('50 of 80'));
+      expect(message, contains('30 were not sent'));
+      expect(message, contains('repeated a page'));
+    });
+
+    test('hitting the page cap says the list is short', () async {
+      final requests = <Uri>[];
+      final report = await untotalled(requests).fetchStateReporting('TX');
+      expect(requests, hasLength(MyGmrsClient.maxPages));
+      // Every page arrived (some generated names read as no channel, so
+      // the count of usable listings is not the point here).
+      final message = report.shortfall!.message;
+      expect(message, contains('of at least ${MyGmrsClient.maxPages * 50}'));
+      expect(message, contains('stopped after ${MyGmrsClient.maxPages} pages'));
+    });
+
     test('a refused request says what the API said', () async {
       SourceFailure? failure;
       try {
