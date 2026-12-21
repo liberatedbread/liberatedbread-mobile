@@ -1429,7 +1429,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     // The name its scan row had: an unnamed device goes by its maker there.
     final title = deviceTitle(
       widget.device,
-      describeWith(ref.watch(numberRegistryProvider), widget.device),
+      describeWith(
+        ref.watch(numberRegistryProvider),
+        widget.device,
+        specCompanies: ref.watch(specCompanyNamesProvider),
+      ),
     );
     return Scaffold(
       // The device-targeted promo (label-roll supplies for a BLE label printer,
@@ -1747,6 +1751,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           description: describeWith(
             ref.watch(numberRegistryProvider),
             widget.device,
+            specCompanies: ref.watch(specCompanyNamesProvider),
           ),
           onFind: _openFind,
           onDisconnect: () async {

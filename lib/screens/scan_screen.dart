@@ -1157,6 +1157,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
 
   Widget _buildBody() {
     final registry = ref.watch(numberRegistryProvider);
+    final specCompanies = ref.watch(specCompanyNamesProvider);
     final found = _deviceManager.devices;
     // One instant for the whole pass, so every row is classified against the
     // same clock and the ordering below agrees with the badges above it.
@@ -1363,7 +1364,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           for (final device in connectedElsewhere) ...[
             _connectedElsewhereCard(
               device,
-              describeWith(registry, device),
+              describeWith(registry, device, specCompanies: specCompanies),
               identityOf(device),
             ),
             const SizedBox(height: 10),
@@ -1389,7 +1390,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             for (final entry in ranked.likelySupported) ...[
               _deviceCard(
                 entry,
-                describeWith(registry, entry.device),
+                describeWith(
+                  registry,
+                  entry.device,
+                  specCompanies: specCompanies,
+                ),
                 now,
                 hedgedByHeader: allHedged,
               ),
@@ -1408,7 +1413,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             ),
             const SizedBox(height: 12),
             for (final entry in ranked.other) ...[
-              _deviceCard(entry, describeWith(registry, entry.device), now),
+              _deviceCard(
+                entry,
+                describeWith(
+                  registry,
+                  entry.device,
+                  specCompanies: specCompanies,
+                ),
+                now,
+              ),
               const SizedBox(height: 10),
             ],
           ],
