@@ -183,9 +183,16 @@ def handle(method: str, path: str, query: Dict[str, str],
 
     if method == 'GET' and path == f'/v1/apps/{APP_ID}/appStoreVersions':
         found = [vid for vid, v in FAKE.versions.items()
-                 if v['versionString'] == query.get('filter[versionString]')
+                 if query.get('filter[versionString]') in (None, v['versionString'])
                  and query.get('filter[platform]') == 'IOS']
         return 200, {'data': [version_resource(vid) for vid in found]}
+
+    if method == 'PATCH' and len(parts) == 3 and parts[1] == 'appStoreVersions':
+        data = body['data']
+        if data.get('id') != parts[2] or parts[2] not in FAKE.versions:
+            return error(404, 'no such version', '')
+        FAKE.versions[parts[2]].update(data['attributes'])
+        return 200, {'data': version_resource(parts[2])}
 
     if method == 'POST' and path == '/v1/appStoreVersions':
         data = body['data']
@@ -659,6 +666,29 @@ def test_prepare_version() -> None:
           code == 1 and FAKE.versions['ver-1']['build'] == 'old'
           and FAKE.calls('PATCH', '/v1/') == [] and 'WAITING_FOR_REVIEW' in err,
           f'{code} {summary}')
+
+    # A new app record's first version is "1.0" whatever the tag says, and an
+    # app has one editable version: creating a second is refused.
+    FAKE.reset(versions={'ver-1': {'versionString': '1.0',
+                                   'state': 'PREPARE_FOR_SUBMISSION', 'build': None},
+                         'ver-0': {'versionString': '0.1.0',
+                                   'state': 'READY_FOR_SALE', 'build': 'old'}})
+    code, summary, err = run(*args)
+    check('an editable version under another number is renamed, not duplicated',
+          code == 0 and FAKE.calls('POST', '/v1/appStoreVersions') == []
+          and FAKE.versions['ver-1']['versionString'] == VERSION
+          and FAKE.versions['ver-1']['build'] == BUILD_ID
+          and summary.get('renamedFrom') == '1.0' and summary.get('versionId') == 'ver-1'
+          and summary.get('created') is False, f'{code} {summary} {err}')
+    check('...and the released version is left alone',
+          FAKE.versions['ver-0'] == {'versionString': '0.1.0', 'state': 'READY_FOR_SALE',
+                                     'build': 'old'}, str(FAKE.versions['ver-0']))
+
+    FAKE.reset(versions={'ver-1': {'versionString': '1.0',
+                                   'state': 'PREPARE_FOR_SUBMISSION', 'build': None}})
+    code, summary, _ = run(*args, '--no-create')
+    check('--no-create renames nothing either',
+          code == 1 and FAKE.versions['ver-1']['versionString'] == '1.0', f'{code} {summary}')
 
     FAKE.reset()
     code, summary, _ = run(*args, '--no-create')

@@ -31,6 +31,8 @@ exit 99
 STUB
 chmod +x "$BIN/flutter"
 export PATH="$BIN:$PATH"
+# Set (to nothing) so the picker does not read this machine's real profiles.
+export LB_IOS_PROVISIONED_UDIDS=""
 
 # shellcheck source=ios-device-select.sh
 source scripts/ios-device-select.sh
@@ -61,6 +63,17 @@ check_eq() { # label expected actual
 export STUB_DEVICES="$MIXED"
 check_eq "iOS: first phone, never a booted simulator" "00008140-AAAA" "$(pick_ios_device 2>/dev/null)"
 check_eq "iOS: by name" "00008140-BBBB" "$(pick_ios_device HK16 2>/dev/null)"
+# A paired phone the developer account never registered cannot be signed for:
+# the unfiltered pick goes to one an installed development profile names.
+check_eq "iOS: a provisioned phone before an unprovisioned one" "00008140-BBBB" \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-BBBB" pick_ios_device 2>/dev/null)"
+check_eq "iOS: ...and says which phone it passed over" \
+  "Picked HK16: no installed development profile names Dev16 (pass --device to override)." \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-BBBB" pick_ios_device 2>&1 >/dev/null)"
+check_eq "iOS: no profile names any paired phone: the first, as before" "00008140-AAAA" \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-ZZZZ" pick_ios_device 2>/dev/null)"
+check_eq "iOS: --device still wins over the preference" "00008140-AAAA" \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-BBBB" pick_ios_device Dev16 2>/dev/null)"
 check_eq "iOS: by UDID" "00008140-BBBB" "$(pick_ios_device 00008140-BBBB 2>/dev/null)"
 if pick_ios_device "iPhone 17" >/dev/null 2>&1; then
   fail "iOS: a booted simulator must not be selectable by name"

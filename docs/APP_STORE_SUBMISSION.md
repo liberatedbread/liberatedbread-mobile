@@ -1,35 +1,31 @@
 # App Store submission runbook
 
-First iOS submission for **Liberated Bread** — `ca.pigscanfly.liberatedbread`,
-version `0.1.0+1`. App ID owner: **Pigs Can Fly Labs LLC — Team ID
-`GQ358PSWM3`** (the `ca.pigscanfly.*` bundle belongs to this org team).
+iOS submission for **Liberated Bread** — `ca.pigscanfly.liberatedbread`. App ID
+owner: **Pigs Can Fly Labs LLC — Team ID `GQ358PSWM3`** (the `ca.pigscanfly.*`
+bundle belongs to this org team).
 
-> ✅ **Development identity and multicast grant: done** (2026-09-16). The Mac's
-> Xcode-managed development profile is issued to Pigs Can Fly Labs LLC
-> (`GQ358PSWM3`) and carries `com.apple.developer.networking.multicast`, which
-> only exists once Apple has granted the capability — so Step 1 is granted and
-> the project commits `DEVELOPMENT_TEAM = GQ358PSWM3` on every configuration.
-> **Still needed: an Apple Distribution certificate under `GQ358PSWM3`**
-> (Step 2). `ExportOptions-appstore.plist` already names that team. (An older
-> version of this note said the Mac only had a cert on the individual team
-> `B6SUD26678`; that stopped being true when the LLC account was signed in.)
+> ✅ **Steps 1-4 are done** (2026-12-18): the multicast grant, the Apple
+> Distribution certificate for `GQ358PSWM3` in the release Mac's login
+> keychain, the App Store Connect record (app id `6807332977`), and the
+> `Liberated Bread App Store` profile carrying multicast. An App Store Connect
+> API team key is on the release Mac under `~/.appstoreconnect/private_keys/`.
+> They stay below for a new Mac, an expired certificate or a regenerated
+> profile.
 
-Timeline: ~1 month, so this follows **Path A** — file the slow Apple approval
-first, stage everything else, submit once it lands. Everything under "Ready in
-the repo" is committed and validated (incl. a real iOS build + app run on the Mac
-Mini). Everything under the numbered steps needs your Apple account / App Store
-Connect / a Mac.
-
-Work the numbered steps roughly in order. Step 1's grant has landed, so the
-long pole is now Step 2 (a Distribution certificate under the LLC team).
+`./scripts/release-apple.sh` drives Steps 5-9 and stops wherever a person has
+to act; this file is what it refers to. The first upload attempt (0.0.3,
+2026-12-20) was refused over export compliance: see Step 6.
 
 ---
 
 ## Ready in the repo (done + validated)
 
 - **Export-compliance key** — `ios/Runner/Info.plist` declares
-  `ITSAppUsesNonExemptEncryption = true` (you chose: uses encryption, claim the
-  mass-market exemption; see Step 6).
+  `ITSAppUsesNonExemptEncryption = false`: the app uses only standard
+  algorithms (AES, SHA, SRP, ECDH) and needs no export documentation while it
+  is not distributed in France (see Step 6). `true` with no
+  `ITSEncryptionExportComplianceCode` is rejected at upload with
+  `409 Invalid Export Compliance Code` (0.0.3, 2026-12-20).
 - **Privacy manifest ships** — `PrivacyInfo.xcprivacy` is wired into the Runner
   target (Copy Bundle Resources) and was confirmed inside the built `.app`.
 - **App Store ExportOptions** — `ios/ExportOptions-appstore.plist`
@@ -57,7 +53,7 @@ long pole is now Step 2 (a Distribution certificate under the LLC team).
 **On-Mac validation (Mac Mini, Xcode 26.3 / Flutter 3.44.8):**
 - `flutter build ios --release --no-codesign` → builds clean (Runner.app 38.5 MB);
   Rust FFI links via cargokit (arm64 iOS, ~2174 symbols); `PrivacyInfo.xcprivacy`
-  and `ITSAppUsesNonExemptEncryption=true` present in the built bundle.
+  and `ITSAppUsesNonExemptEncryption=false` present in the built bundle.
 - App **runs** on an iOS 26.3 Simulator (see the on-Mac test results at the
   bottom of this file).
 
@@ -147,10 +143,14 @@ App Store Connect ▸ **Apps ▸ + ▸ New App**:
 
 ## Step 4 — App Store distribution provisioning profile
 
-developer.apple.com ▸ Profiles ▸ **+ ▸ App Store Connect** distribution, for the
+<https://developer.apple.com/account/resources/profiles/list> (**Profiles**, not
+Identifiers: the App ID under Identifiers is not a profile) ▸ **+ ▸ App Store
+Connect** distribution, for the
 bundle id, using the Step-2 cert, **including the multicast entitlement** (needs
 Step 1 granted). Name it `Liberated Bread App Store` to match
-`ExportOptions-appstore.plist` (or rename that string). Download it onto the
+`ExportOptions-appstore.plist` (or rename that string): the export finds it by
+that exact name, and a correct profile under any other name counts as missing.
+Download it onto the
 build Mac, or let Xcode manage it. The Step-2 certificate and its private key
 belong in the login keychain; Xcode manages the provisioning profile separately.
 
@@ -278,7 +278,10 @@ as well as during App Store submission; do not wait until Step 9 if it is
 blocking testers. When prompted: **Yes**, uses encryption → **standard
 algorithms (AES-128)** → **qualifies for exemption** under EAR **740.17(b)(1)**
 (mass-market,
-self-classification; no CCATS/compliance code). Then file the **annual**
+self-classification; no CCATS/compliance code). Apple asks for documentation, and
+issues a code that must go in `Info.plist` as
+`ITSEncryptionExportComplianceCode` with the key set to `true`, only if the app
+is made available in France; until then the key stays `false`. Then file the **annual**
 self-classification report — a once-a-year email (template at the bottom) to
 `crypt@bis.doc.gov` and `enc@nsa.gov`. Set a yearly calendar reminder.
 
@@ -397,17 +400,17 @@ self-classification report — a once-a-year email (template at the bottom) to
 Draft copy below — **review/edit before pasting**, especially brand names and the
 safety wording. Then add screenshots for the required sizes.
 
-**Screenshots** (Apple requires at least the 6.9"/6.7" iPhone set):
+**Screenshots** (Apple requires a 6.9" iPhone set, and a 13" iPad set because
+the app runs on iPad). The walkthrough takes them from the app in mock mode:
 ```sh
-# on the Mac, from ~/lb after `flutter build ios --simulator --debug`:
-UDID=$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)
-xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
-xcrun simctl launch "$UDID" ca.pigscanfly.liberatedbread
-xcrun simctl io "$UDID" screenshot ~/shot1.png   # repeat after navigating
+xcrun simctl list devices available | grep -E 'Pro Max|iPad Pro 13'   # the two UDIDs
+./scripts/e2e-walkthrough.sh --store --udid <iPhone Pro Max UDID> --out ~/lb-shots/iphone-6.9
+./scripts/e2e-walkthrough.sh --store --udid <iPad Pro 13 UDID>    --out ~/lb-shots/ipad-13
 ```
-Use a 6.9" sim (iPhone 17 Pro Max) and a 6.7"/6.5" sim. Curate a few real
-screens (device list, a control card, the camera view) — App Review dislikes
-empty placeholder shots.
+`--store` hides the DEBUG ribbon, pins the status bar to 9:41 and writes JPEGs
+with no alpha channel (App Store Connect refuses PNGs that have one) under
+`<out>/store/`. Upload a few real screens from there (the device list, a
+control card, readings) — App Review dislikes empty placeholder shots.
 
 ## Step 9 — Create the App Store version, submit and release
 
@@ -570,7 +573,7 @@ iPhone 16e). Summary: **the app builds, launches, and runs on iOS**.
 
 - **iOS build:** `flutter build ios --release --no-codesign` ✅ — Runner.app
   38.5 MB; Rust FFI linked via cargokit; `PrivacyInfo.xcprivacy` +
-  `ITSAppUsesNonExemptEncryption=true` present in the built bundle.
+  `ITSAppUsesNonExemptEncryption=false` present in the built bundle.
 - **Runs on the Simulator:** ✅ launches to the first-run Terms gate (screenshot
   captured); the banner fetch fails gracefully offline as designed.
 - **Integration tests on the iOS Simulator:**

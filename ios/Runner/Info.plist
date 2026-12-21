@@ -31,7 +31,7 @@
 	     ITSEncryptionExportComplianceCode Apple issues here. See
 	     docs/APP_STORE_SUBMISSION.md, Step 6. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
-	<true/>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

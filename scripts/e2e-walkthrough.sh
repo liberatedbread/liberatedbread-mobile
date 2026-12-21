@@ -12,6 +12,7 @@
 #   ./scripts/e2e-walkthrough.sh                      # booted sim, ./e2e-shots
 #   ./scripts/e2e-walkthrough.sh --udid <UDID>
 #   ./scripts/e2e-walkthrough.sh --out ~/e2e_jun24
+#   ./scripts/e2e-walkthrough.sh --store --udid <UDID>   # App Store screenshots
 #   ./scripts/e2e-walkthrough.sh --help
 
 set -euo pipefail
@@ -25,6 +26,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 UDID=""
 OUT_DIR="${PROJECT_DIR}/e2e-shots"
 PORT="${E2E_SHOT_PORT:-8099}"
+STORE=false
 
 log() { printf '\033[1;32m[e2e]\033[0m %s\n' "$*"; }
 err() { printf '\033[1;31m[e2e]\033[0m %s\n' "$*" >&2; }
@@ -40,6 +42,10 @@ Options:
   --udid <UDID>  Simulator to drive (default: a booted one, else the first iPhone)
   --out <DIR>    Directory for the PNGs (default: <repo>/e2e-shots)
   --port <PORT>  Port for the screenshot server (default: $E2E_SHOT_PORT or 8099)
+  --store        Store screenshots: no DEBUG ribbon, a 9:41 full-battery status
+                 bar, and a JPEG beside each PNG in <DIR>/store (App Store
+                 Connect refuses images with an alpha channel). Run it once
+                 per size: a 6.9" iPhone and a 13" iPad simulator.
   -h, --help     Show this help and exit
 EOF
 }
@@ -57,6 +63,7 @@ while (( $# > 0 )); do
     --port)
       [[ $# -lt 2 ]] && { err "--port requires a port number."; exit 2; }
       PORT="$2"; shift 2 ;;
+    --store) STORE=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) err "unknown argument: $1"; usage >&2; exit 2 ;;
   esac
@@ -88,6 +95,13 @@ log "Simulator: $UDID"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 open -a Simulator
 xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+
+if [[ "$STORE" == "true" ]]; then
+  log "Store mode: status bar pinned to 9:41, full battery and signal."
+  xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged \
+    --batteryLevel 100 --cellularBars 4 --wifiBars 3 ||
+    err "Could not override the status bar; the shots will carry the live clock."
+fi
 
 # ── screenshot server ────────────────────────────────────────────────────────
 
@@ -136,10 +150,13 @@ RUN_STAMP="$(mktemp)"
 trap 'kill "$SHOT_PID" 2>/dev/null || true; rm -f "$RUN_STAMP"' EXIT
 
 cd "$PROJECT_DIR"
+STORE_DEFINES=()
+[[ "$STORE" == "true" ]] && STORE_DEFINES=(--dart-define=E2E_HIDE_DEBUG_BANNER=true)
 flutter test integration_test/e2e_walkthrough_test.dart \
   -d "$UDID" \
   --dart-define=LIBERATED_BREAD_MOCK=true \
-  --dart-define=E2E_SHOT_PORT="$PORT"
+  --dart-define=E2E_SHOT_PORT="$PORT" \
+  "${STORE_DEFINES[@]+"${STORE_DEFINES[@]}"}"
 
 # `flutter test` passing is not enough: the test skips screenshots it couldn't
 # get, so a run that captured nothing still exits 0. The images are the point
@@ -152,6 +169,16 @@ if (( SHOT_COUNT == 0 )); then
   err "($STALE_COUNT stale one(s) from an earlier run are present)."
   err "Check the [shot] lines above for why every capture was skipped."
   exit 1
+fi
+
+if [[ "$STORE" == "true" ]]; then
+  xcrun simctl status_bar "$UDID" clear || true
+  mkdir -p "$OUT_DIR/store"
+  while IFS= read -r shot; do
+    sips -s format jpeg -s formatOptions 95 "$shot" \
+      --out "$OUT_DIR/store/$(basename "${shot%.png}").jpg" >/dev/null
+  done < <(find "$OUT_DIR" -maxdepth 1 -type f -name '*.png' -newer "$RUN_STAMP")
+  log "Store-ready JPEGs (no alpha) in $OUT_DIR/store."
 fi
 
 log "Done. $SHOT_COUNT screenshots in $OUT_DIR."

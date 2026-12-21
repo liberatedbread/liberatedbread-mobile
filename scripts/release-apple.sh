@@ -49,6 +49,9 @@ BUILD_NUMBER_KEY=IOS_BUILD_NUMBER
 ARTIFACT_SHA_KEY=IPA_SHA256
 TEAM_ID=GQ358PSWM3
 PROFILE_NAME="Liberated Bread App Store"
+BUNDLE_ID=ca.pigscanfly.liberatedbread
+PROFILES_URL="https://developer.apple.com/account/resources/profiles/list"
+ASC_KEYS_URL="https://appstoreconnect.apple.com/access/integrations/api"
 ASC_URL="https://appstoreconnect.apple.com/"
 ARTIFACT_EXT=ipa
 APPSTORE_NOTES_LIMIT=4000   # characters in "What's New in This Version"
@@ -82,7 +85,7 @@ check_distribution_identity() {
 # uses, carrying the multicast entitlement. Xcode can fetch one at export time,
 # so a miss here is a warning.
 check_profile() {
-  local dir file tmp name found=""
+  local dir file tmp name found="" others=""
   tmp="$(mktemp)"
   for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" \
     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
@@ -91,7 +94,15 @@ check_profile() {
       [[ -f "$file" ]] || continue
       security cms -D -i "$file" >"$tmp" 2>/dev/null || continue
       name="$("$PLISTBUDDY" -c 'Print :Name' "$tmp" 2>/dev/null || true)"
-      [[ "$name" == "$PROFILE_NAME" ]] || continue
+      if [[ "$name" != "$PROFILE_NAME" ]]; then
+        # A distribution profile for this app under another name: the export
+        # looks profiles up by name, so it is the right file, misnamed.
+        if [[ "$("$PLISTBUDDY" -c 'Print :Entitlements:application-identifier' "$tmp" 2>/dev/null || true)" == "$TEAM_ID.$BUNDLE_ID" ]] &&
+          ! "$PLISTBUDDY" -c 'Print :ProvisionedDevices' "$tmp" &>/dev/null; then
+          others+="${others:+, }'$name'"
+        fi
+        continue
+      fi
       if "$PLISTBUDDY" -c 'Print :Entitlements:com.apple.developer.networking.multicast' \
         "$tmp" &>/dev/null; then
         found="$file"
@@ -106,7 +117,14 @@ check_profile() {
     log "Profile '$PROFILE_NAME' with multicast: $found"
   else
     warn "No installed profile named '$PROFILE_NAME' carrying multicast."
-    warn "Download it (runbook Step 4) unless Xcode manages it for you."
+    if [[ -n "$others" ]]; then
+      warn "An App Store profile for $BUNDLE_ID is installed as $others: the export finds"
+      warn "it by NAME. Rename it at $PROFILES_URL"
+      warn "(Edit → Provisioning Profile Name → '$PROFILE_NAME'), download it and open it."
+    else
+      warn "Create or download it at $PROFILES_URL"
+      warn "(runbook Step 4; it is under Profiles, not Identifiers) unless Xcode manages it for you."
+    fi
     confirm "Continue anyway?" n || exit 1
   fi
 }
@@ -124,16 +142,24 @@ platform_device_tests() {
   if confirm "Does this Mac's iPhone development profile carry the multicast entitlement (pass --keep-multicast)?" y; then
     args+=(--keep-multicast)
   fi
-  # The last answer is the default (- for none).
-  extra="$(ask "Extra arguments for run-ios-device-tests.sh (e.g. --device UDID, --live-ble-any), - for none" \
-    "${LB_RELEASE_DEVICE_ARGS:-$(recorded DEVICE_TEST_ARGS_IOS)}")"
-  [[ "$extra" != - ]] || extra=""
-  record DEVICE_TEST_ARGS_IOS "${extra:--}"
-  say "Not passing --allow-keychain-wipe: add it above only if every credential" \
+  say "Not passing --allow-keychain-wipe: add it below only if every credential" \
     "the app holds on that iPhone is disposable."
-  # shellcheck disable=SC2086  # extra is word-split on purpose: it is flags
-  run_until_pass "run-ios-device-tests.sh ${args[*]} $extra" \
-    ./scripts/run-ios-device-tests.sh "${args[@]}" $extra
+  # Asked again after a failure: the usual one is the wrong phone, and the
+  # same command again cannot fix that. The last answer is the default (- for
+  # none).
+  while true; do
+    extra="$(ask "Extra arguments for run-ios-device-tests.sh (e.g. --device NAME-or-UDID, --live-ble-any), - for none" \
+      "${LB_RELEASE_DEVICE_ARGS:-$(recorded DEVICE_TEST_ARGS_IOS)}")"
+    [[ "$extra" != - ]] || extra=""
+    record DEVICE_TEST_ARGS_IOS "${extra:--}"
+    LB_RELEASE_DEVICE_ARGS=""
+    log "run-ios-device-tests.sh ${args[*]} $extra"
+    # shellcheck disable=SC2086  # extra is word-split on purpose: it is flags
+    ./scripts/run-ios-device-tests.sh "${args[@]}" $extra && return 0
+    err "run-ios-device-tests.sh failed."
+    confirm "Fix whatever is outside the source (phone, network, device) and retry? (the arguments are asked again)" y ||
+      die "Stopped: run-ios-device-tests.sh failed. A failure is a stop, not a note."
+  done
 }
 
 platform_build() {
@@ -158,15 +184,102 @@ platform_build() {
 
 platform_verify() {
   run_until_pass "verify_ios_app.sh $ARTIFACT" ./scripts/verify_ios_app.sh "$ARTIFACT"
+  validate_with_apple
 }
+
+# validate_with_apple — App Store Connect's own checks on the IPA, without
+# uploading it. This runs before the tag is pushed on purpose: what Apple
+# refuses at upload (0.0.3: "Invalid Export Compliance Code") is fixed in
+# source, so finding out after the push costs a version number.
+validate_with_apple() {
+  step "Apple's validation of the IPA (nothing is uploaded)"
+  if ! asc_ready && ! asc_ask_credentials; then
+    warn "No API key, so Apple has not checked this IPA. If the upload is refused"
+    warn "after the tag is pushed, the fix is a new version."
+    confirm "Continue without Apple's validation?" n || exit 1
+    return 0
+  fi
+  run_until_pass "xcrun altool --validate-app" \
+    xcrun altool --validate-app -f "$ARTIFACT" -t ios \
+    --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_UUID"
+}
+
+ASC_KEY_DIRS=("$HOME/.appstoreconnect/private_keys" "$HOME/private_keys"
+  "$HOME/.private_keys" ./private_keys)
 
 asc_key_file() {
   local dir
-  for dir in "$HOME/.appstoreconnect/private_keys" "$HOME/private_keys" \
-    "$HOME/.private_keys" ./private_keys; do
+  for dir in "${ASC_KEY_DIRS[@]}"; do
     [[ -f "$dir/AuthKey_$1.p8" ]] && { printf '%s\n' "$dir/AuthKey_$1.p8"; return 0; }
   done
   return 1
+}
+
+# asc_only_key_id — the key ID when exactly one AuthKey_*.p8 is on this Mac,
+# so the prompt can offer it; nothing otherwise.
+asc_only_key_id() {
+  local dir file ids=()
+  for dir in "${ASC_KEY_DIRS[@]}"; do
+    for file in "$dir"/AuthKey_*.p8; do
+      [[ -f "$file" ]] || continue
+      file="${file##*/AuthKey_}"
+      ids+=("${file%.p8}")
+    done
+  done
+  [[ "${#ids[@]}" == 1 ]] && printf '%s\n' "${ids[0]}"
+  return 0
+}
+
+# asc_key_private FILE — a private key copied out of Downloads is readable by
+# every account on the Mac; make it the owner's alone.
+asc_key_private() {
+  local mode
+  mode="$(stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1" 2>/dev/null || true)"
+  [[ -z "$mode" || "$mode" == [0-7]00 ]] && return 0
+  if chmod 600 "$1" 2>/dev/null; then
+    warn "$1 was mode $mode (readable by others); now 600."
+  else
+    warn "$1 is mode $mode (readable by others): chmod 600 it."
+  fi
+}
+
+# asc_ask_credentials — ask for the key ID and issuer ID until both have the
+# right shape and the .p8 is on disk, then record them. Status 1 when the
+# operator gives up (an empty key ID). The IDs are not secrets (the .p8 is,
+# and stays where it is), and keeping them spares the later steps and a
+# resumed run the prompt.
+asc_ask_credentials() {
+  local key
+  ASC_KEY_ID="${ASC_KEY_ID:-$(recorded ASC_KEY_ID)}"
+  ASC_KEY_ID="${ASC_KEY_ID:-$(asc_only_key_id)}"
+  ASC_ISSUER_UUID="${ASC_ISSUER_UUID:-$(recorded ASC_ISSUER_UUID)}"
+  say "Both are on $ASC_KEYS_URL" \
+    "(Users and Access → Integrations → App Store Connect API → Team Keys): the" \
+    "Key ID is in the table, the Issuer ID is the UUID above it. The key's" \
+    "AuthKey_<KEYID>.p8 goes in ${ASC_KEY_DIRS[0]}/."
+  while true; do
+    ASC_KEY_ID="$(ask "API key ID, e.g. 2X9R4HXF34 (- for none: do it by hand)" "$ASC_KEY_ID")"
+    [[ -n "$ASC_KEY_ID" && "$ASC_KEY_ID" != - ]] || { ASC_KEY_ID=""; return 1; }
+    if ! [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]{8,12}$ ]]; then
+      warn "'$ASC_KEY_ID' is not a key ID (ten capital letters and digits)."
+      ASC_KEY_ID=""
+      continue
+    fi
+    if ! key="$(asc_key_file "$ASC_KEY_ID")"; then
+      warn "No AuthKey_$ASC_KEY_ID.p8 in ${ASC_KEY_DIRS[0]}/. Put it there and answer again."
+      continue
+    fi
+    ASC_ISSUER_UUID="$(ask "Issuer ID (a UUID)" "$ASC_ISSUER_UUID")"
+    if ! [[ "$ASC_ISSUER_UUID" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then
+      warn "'$ASC_ISSUER_UUID' is not an issuer ID (a UUID like 57246542-96fe-1a63-e053-0824d011072a)."
+      ASC_ISSUER_UUID=""
+      continue
+    fi
+    break
+  done
+  asc_key_private "$key"
+  record ASC_KEY_ID "$ASC_KEY_ID"
+  record ASC_ISSUER_UUID "$ASC_ISSUER_UUID"
 }
 
 # asc_ready — status 0 when an App Store Connect API key is usable: the IDs
@@ -190,18 +303,11 @@ platform_upload() {
     "xcrun altool and an App Store Connect API key (automatic)" \
     "Transporter (by hand)")"
   if [[ "$how" == 1 ]]; then
-    ASC_KEY_ID="$(ask "API key ID (ASC_KEY_ID)" "$ASC_KEY_ID")"
-    ASC_ISSUER_UUID="$(ask "Issuer ID (ASC_ISSUER_UUID)" "$ASC_ISSUER_UUID")"
-    if [[ -z "$ASC_KEY_ID" || -z "$ASC_ISSUER_UUID" ]] || ! key="$(asc_key_file "$ASC_KEY_ID")"; then
-      warn "Need a key ID, an issuer ID and AuthKey_${ASC_KEY_ID:-<KEYID>}.p8 in"
-      warn "$HOME/.appstoreconnect/private_keys/ (App Store Connect → Users and Access →"
-      warn "Integrations → Team Keys). Falling back to Transporter."
+    if ! asc_ready && ! asc_ask_credentials; then
+      warn "No API key: falling back to Transporter."
       how=2
     else
-      # The IDs are not secrets (the .p8 is, and stays where it is), and
-      # keeping them spares the later steps and a resumed run the prompt.
-      record ASC_KEY_ID "$ASC_KEY_ID"
-      record ASC_ISSUER_UUID "$ASC_ISSUER_UUID"
+      key="$(asc_key_file "$ASC_KEY_ID")"
       log "Uploading with key $ASC_KEY_ID ($key)"
       run_until_pass "xcrun altool --upload-app" \
         xcrun altool --upload-app -f "$ARTIFACT" -t ios \
@@ -210,7 +316,7 @@ platform_upload() {
   fi
   if [[ "$how" == 2 ]]; then
     open -a Transporter 2>/dev/null ||
-      warn "Could not open Transporter; install it from the Mac App Store."
+      warn "Could not open Transporter; install it from https://apps.apple.com/app/transporter/id1450874784"
     say "In Transporter, signed in to an Apple ID on Pigs Can Fly Labs LLC ($TEAM_ID):" \
       "Add App → $ARTIFACT → Deliver." \
       "(build $BUILD_NUMBER, SHA-256 $(recorded IPA_SHA256)). This uploads; it does not publish."
