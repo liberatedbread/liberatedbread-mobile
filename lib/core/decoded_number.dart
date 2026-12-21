@@ -88,8 +88,11 @@ int decimalsForTransform({double? scale, double? valueOffset}) {
 /// They agree most of the time, and where they do not it is because the
 /// encoding is finer than the sensor — a characteristic carrying centidegrees
 /// from a probe accurate to a tenth renders "23.47 °C" and means "about
-/// 23.5". Only a spec author can tell those apart, so nothing is inferred:
-/// with no `precision` the transform keeps deciding.
+/// 23.5". In general only a spec author can tell those apart, so the
+/// transform keeps deciding when there is no `precision`. The one exception is
+/// on the entity cards: the few ambient quantities everyone reads at a known
+/// resolution (room temperature, humidity, barometric pressure) get it as a
+/// default there, coarsen-only (see [ambientDisplayPrecision]).
 int decimalsForPrecision(double precision) => _decimalPlaces(precision);
 
 /// Decimal places needed to write [v] exactly, capped at [_maxDecimals].
@@ -175,6 +178,86 @@ String labelledTextOf(
 }) =>
     value.valueLabel ??
     decodedTextOf(value, scaleOverride: scaleOverride, precision: precision);
+
+/// The resolution a person reads a familiar ambient quantity at, for an entity
+/// whose spec declares no `precision`; null for anything else.
+///
+/// The spec's encoding is a statement about the WIRE, and the catalogue's
+/// environmental sensors encode far finer than anyone reads them: the SIG
+/// pressure characteristic is in 0.1 Pa, so an Airthings card read
+/// "1013.250 hPa" beside "23.50 °C" and "55.00 %", three precisions for one
+/// room. No consumer sensor knows the air to a hundredth of a degree or a
+/// thousandth of a hectopascal, and a weather station shows all three the same
+/// way (one place, whole numbers, whole numbers), so that is the default here.
+///
+/// Keyed on the entity's `device_class` first, so a `%` that is a battery or a
+/// duty cycle is left alone: only `humidity` is a humidity. Pressure is
+/// coarsened only in hPa/mbar, the unit the resolution is stated in.
+double? ambientDisplayPrecision({String? deviceClass, String? unit}) {
+  switch (deviceClass) {
+    case 'temperature':
+      return 0.1;
+    case 'humidity':
+      return 1.0;
+    case 'atmospheric_pressure' || 'pressure':
+      return switch (unit?.toLowerCase()) {
+        'hpa' || 'mbar' => 1.0,
+        _ => null,
+      };
+  }
+  return null;
+}
+
+/// [labelledTextOf] for an entity's reading, at the entity's declared
+/// `precision` or, with none, at [ambientDisplayPrecision].
+///
+/// The ambient default only ever COARSENS: a reading the transform already
+/// renders at or below it is left exactly as Rust rendered it, so a sensor
+/// that reports whole degrees reads "22", not a "22.0" claiming a tenth it
+/// never measured. Display only: the number itself, and what the Home
+/// Assistant forwarder sends, keep every place the device sent.
+String readingTextOf(
+  DecodedValueDto value, {
+  double? scaleOverride,
+  double? precision,
+  String? deviceClass,
+  String? entityUnit,
+}) {
+  if (precision != null && precision > 0) {
+    return labelledTextOf(
+      value,
+      scaleOverride: scaleOverride,
+      precision: precision,
+    );
+  }
+  final ambient = ambientDisplayPrecision(
+    deviceClass: deviceClass,
+    unit: unitOf(value, entityUnit: entityUnit),
+  );
+  final shown = _renderedDecimals(value, scaleOverride: scaleOverride);
+  if (ambient == null ||
+      shown == null ||
+      shown <= decimalsForPrecision(ambient)) {
+    return labelledTextOf(value, scaleOverride: scaleOverride);
+  }
+  return labelledTextOf(
+    value,
+    scaleOverride: scaleOverride,
+    precision: ambient,
+  );
+}
+
+/// The places [decodedTextOf] renders [value] at with no `precision`, or null
+/// when that is not known (a DTO without `decimals`, a non-numeric field).
+int? _renderedDecimals(DecodedValueDto value, {double? scaleOverride}) {
+  if (decodedNumberOf(value, scaleOverride: scaleOverride) == null) {
+    return null;
+  }
+  if (scaleOverride == null) return value.decimals;
+  return value.valueType == 'float'
+      ? _maxDecimals
+      : decimalsForTransform(scale: scaleOverride);
+}
 
 /// The unit to render beside a reading, or null when there is none to state
 /// honestly.

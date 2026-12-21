@@ -93,10 +93,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 5320 centidegrees is 53.20 °C. Showing the raw value would be wrong by
-    // two orders of magnitude, which is the whole reason scale lives in the
-    // spec.
-    expect(find.text('53.20'), findsOneWidget);
+    // 5320 centidegrees is 53.2 °C (at the tenth a temperature is read at,
+    // LOW-10). Showing the raw value would be wrong by two orders of
+    // magnitude, which is the whole reason scale lives in the spec.
+    expect(find.text('53.2'), findsOneWidget);
     expect(find.text('5320'), findsNothing);
     // The spec writes the unit as bare `C` — a comparison key against the
     // device's own unit_values table — and the card spells it for a reader.
@@ -302,7 +302,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('23.50'), findsOneWidget);
+    expect(find.text('23.5'), findsOneWidget);
     expect(find.text('2350'), findsNothing);
   });
 
@@ -315,7 +315,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('53.20'), findsOneWidget);
+    expect(find.text('53.2'), findsOneWidget);
     expect(find.text('532.0'), findsNothing);
   });
 
@@ -343,7 +343,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('23.50'), findsOneWidget);
+    expect(find.text('23.5'), findsOneWidget);
     expect(find.text('°C'), findsOneWidget);
   });
 
@@ -422,7 +422,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('45.00'), findsOneWidget);
+      expect(find.text('45'), findsOneWidget);
       expect(find.text('Good'), findsOneWidget);
       expect(find.text('Poor'), findsNothing);
     });
@@ -453,7 +453,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('53.20'), findsOneWidget);
+      expect(find.text('53.2'), findsOneWidget);
       for (final verdict in ['Good', 'Fair', 'Poor']) {
         expect(find.text(verdict), findsNothing);
       }
