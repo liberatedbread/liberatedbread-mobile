@@ -261,16 +261,29 @@ bool isPackSpec(CatalogueSpec entry) => entry.key.startsWith('pack:');
 /// is still named here for every pack that carries a copy, because either
 /// pack's copy replaces it, and the screen asks right after an install or a
 /// refresh — when this pack is the newest, so its copy is the one in force.
+///
+/// [bundledYamls] is the bundle's own spec texts
+/// ([bundledDeviceSpecsProvider]), because [specs] alone no longer lists
+/// every built-in: a bundled spec some pack carries byte for byte is loaded
+/// once, as the pack's copy ([withoutBundledDuplicates]). Reading built-ins
+/// off the surviving non-pack entries lost every one of those. A pack that
+/// IS the bundle reported replacing nothing, and so did a later pack whose
+/// changed copy of such a spec really overrides it. A pack entry whose text
+/// is a bundled spec's stands for that built-in, so the built-in identities
+/// are the surviving bundled entries plus those, which is exactly the
+/// bundle's own without parsing it a second time.
 List<String> builtInSpecsShadowedByPack(
   List<CatalogueSpec> specs,
-  String packName,
-) {
+  String packName, {
+  Set<String> bundledYamls = const {},
+}) {
   // The pack's slug, not its name: `pack:a/` was also the start of every
   // key of a pack called "a/b", whose copies were credited to "a".
   final prefix = SpecPackService.packKeyPrefix(packName);
   final builtIn = {
     for (final e in specs)
-      if (!isPackSpec(e)) specKeyOf(e.deviceName, e.manufacturer),
+      if (!isPackSpec(e) || bundledYamls.contains(e.yaml))
+        specKeyOf(e.deviceName, e.manufacturer),
   };
   final labels = {
     for (final e in specs)
@@ -302,8 +315,16 @@ String shadowedSpecLabel(String manufacturer, String deviceName) {
 /// and a handful of pack names is nothing to hold.
 final packShadowedBuiltInsProvider =
     FutureProvider.family<List<String>, String>((ref, packName) async {
-      final catalogue = await ref.watch(specCatalogueProvider.future);
-      return builtInSpecsShadowedByPack(catalogue.specs, packName);
+      // Both watched before the first await (see deviceSpecsProvider).
+      final catalogueFuture = ref.watch(specCatalogueProvider.future);
+      final bundledFuture = ref.watch(bundledDeviceSpecsProvider.future);
+      final catalogue = await catalogueFuture;
+      final bundled = await bundledFuture;
+      return builtInSpecsShadowedByPack(
+        catalogue.specs,
+        packName,
+        bundledYamls: bundled.values.toSet(),
+      );
     });
 
 /// Strength of the evidence behind one [SpecMatch], strongest first.
