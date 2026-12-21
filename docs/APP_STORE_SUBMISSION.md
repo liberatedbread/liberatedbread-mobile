@@ -285,6 +285,28 @@ is made available in France; until then the key stays `false`. Then file the **a
 self-classification report — a once-a-year email (template at the bottom) to
 `crypt@bis.doc.gov` and `enc@nsa.gov`. Set a yearly calendar reminder.
 
+> **If we introduce a non-standard encryption scheme, these settings must
+> change.** Everything above holds only while the app uses standard, published
+> algorithms. A proprietary scheme, or one not accepted by a standards body
+> (IETF, IEEE, ITU, NIST…) — including a device vendor's home-grown cipher we
+> reimplement for interoperability — means, before the build that ships it:
+>
+> 1. Re-answer the App Store Connect encryption questionnaire (App Information
+>    → App Encryption Documentation), selecting the proprietary / non-standard
+>    option rather than "standard algorithms".
+> 2. Upload whatever documentation Apple then asks for (it may include a BIS
+>    classification rather than self-classification, and a French encryption
+>    declaration if the app is distributed in France).
+> 3. In `ios/Runner/Info.plist`, set `ITSAppUsesNonExemptEncryption` to `true`
+>    and add the `ITSEncryptionExportComplianceCode` Apple issues — `true`
+>    with no code is refused at upload (`409`, as 0.0.3 was).
+> 4. Re-check that 740.17(b)(1) and ECCN 5D992.c still apply, and update the
+>    annual self-classification email template below to describe the new
+>    scheme.
+>
+> The crypto the app links is listed with its reasons in `rust/Cargo.toml`
+> (and `crypto` in `pubspec.yaml`); review a new entry there against this note.
+
 ## Step 7 — App Privacy (ASC ▸ App Privacy)
 
 - **Privacy Policy URL:** `https://liberatedbread.com/privacy/` (matches the
