@@ -120,7 +120,13 @@ abstract class UvPrinterController {
   Stream<UvPrinterStatus> get statusChanges => _changes.stream;
   late final _changes = StreamController<UvPrinterStatus>.broadcast(
     onListen: () => unawaited(_askQuietly()),
+    onCancel: rest,
   );
+
+  /// Nobody is watching any more. Lets go of whatever was only held to hear
+  /// from the printer; [refresh] takes it up again.
+  @protected
+  void rest() {}
 
   Future<void> _askQuietly() async {
     try {
@@ -167,8 +173,7 @@ abstract class UvPrinterController {
       UvStop() => now.canStop ? null : 'This cannot be stopped.',
       _ when _sending => 'The printer is busy.',
       UvPause() => now.canPause ? null : 'This cannot be paused.',
-      UvResume() =>
-        now.phase == UvPhase.paused ? null : 'There is nothing to resume.',
+      UvResume() => now.canResume ? null : 'There is nothing to resume.',
       UvPrint(:final job) => printBlocker(job.bed),
       UvRunTask() || UvCalibrate() || UvMove() => now.blocker,
     };

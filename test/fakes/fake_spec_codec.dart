@@ -1514,11 +1514,11 @@ class FakeSpecCodec implements SpecCodec {
   @override
   Future<List<int>> mqttPublishPacket({
     required String topic,
-    required String payload,
+    required List<int> payload,
   }) async {
     final body = <int>[];
     _mqttString(body, topic);
-    body.addAll(utf8.encode(payload));
+    body.addAll(payload);
     return _mqttPacket(0x30, body);
   }
 
@@ -1559,7 +1559,7 @@ class FakeSpecCodec implements SpecCodec {
             MqttIncomingDto(
               kind: 'connack',
               topic: '',
-              payload: '',
+              payload: Uint8List(0),
               code: body.length > 1 ? body[1] : 0,
             ),
           );
@@ -1568,7 +1568,7 @@ class FakeSpecCodec implements SpecCodec {
             MqttIncomingDto(
               kind: body.skip(2).contains(0x80) ? 'suback_refused' : 'suback',
               topic: '',
-              payload: '',
+              payload: Uint8List(0),
               code: body.length > 1 ? (body[0] << 8) | body[1] : 0,
             ),
           );
@@ -1580,16 +1580,16 @@ class FakeSpecCodec implements SpecCodec {
             MqttIncomingDto(
               kind: 'publish',
               topic: topic,
-              payload: utf8.decode(body.sublist(2 + topicLen + skip)),
+              payload: Uint8List.fromList(body.sublist(2 + topicLen + skip)),
               code: 0,
             ),
           );
         case 13:
           packets.add(
-            const MqttIncomingDto(
+            MqttIncomingDto(
               kind: 'pingresp',
               topic: '',
-              payload: '',
+              payload: Uint8List(0),
               code: 0,
             ),
           );
@@ -1598,7 +1598,7 @@ class FakeSpecCodec implements SpecCodec {
             MqttIncomingDto(
               kind: 'other',
               topic: '',
-              payload: '',
+              payload: Uint8List(0),
               code: header >> 4,
             ),
           );

@@ -5,26 +5,51 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/uv_printer.dart';
+import 'package:liberated_bread_mobile/providers/eufy_provider.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/providers/uv_printer_provider.dart';
+import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 
 import '../fakes/in_memory_settings_store.dart';
 
 ProviderContainer _container(InMemorySettingsStore store) {
   final container = ProviderContainer(
-    overrides: [prefsSettingsStoreProvider.overrideWith((ref) async => store)],
+    overrides: [
+      prefsSettingsStoreProvider.overrideWith((ref) async => store),
+      settingsStoreProvider.overrideWithValue(store),
+    ],
   );
   addTearDown(container.dispose);
   return container;
 }
 
 void main() {
-  test('no printer is claimed outside demo mode', () {
-    expect(
-      _container(InMemorySettingsStore()).read(uvPrintersProvider),
-      isEmpty,
-    );
+  test('there is no printer without a sign-in, and its E1s with one', () async {
+    final store = InMemorySettingsStore();
+    final container = _container(store);
+    expect(container.read(uvPrintersProvider), isEmpty);
+    expect(await container.read(eufyAccountProvider.future), isNull);
+    expect(container.read(uvPrintersProvider), isEmpty);
+
+    await container
+        .read(eufyCredentialStoreProvider)
+        .save(
+          const EufyAccount(
+            userId: '42',
+            email: 'someone@example.com',
+            broker: 'broker.example',
+            devices: [
+              EufyDevice(stationSn: 'ST-1', secretKey: 'k1', name: 'Garage E1'),
+              EufyDevice(stationSn: 'ST-2', secretKey: 'k2', model: 'V8111'),
+            ],
+          ),
+        );
+    container.invalidate(eufyAccountProvider);
+    await container.read(eufyAccountProvider.future);
+    final printer = container.read(uvPrintersProvider).single;
+    expect((printer.id, printer.name), ('ST-1', 'Garage E1'));
   });
 
   group('care', () {

@@ -3898,7 +3898,7 @@ pub fn mqtt_subscribe_packet(topic: String, packet_id: u16) -> anyhow::Result<Ve
 /// MQTT PUBLISH at QoS 0. No packet id, no acknowledgement: a higher QoS
 /// needs bookkeeping the codec deliberately does not hold, and no device
 /// broker in the catalogue acknowledges commands.
-pub fn mqtt_publish_packet(topic: String, payload: String) -> anyhow::Result<Vec<u8>> {
+pub fn mqtt_publish_packet(topic: String, payload: Vec<u8>) -> anyhow::Result<Vec<u8>> {
     Ok(crate::protocol::mqtt::publish_packet(&topic, &payload)?)
 }
 
@@ -3921,8 +3921,8 @@ pub struct MqttIncomingDto {
     pub kind: String,
     /// PUBLISH only.
     pub topic: String,
-    /// PUBLISH only.
-    pub payload: String,
+    /// PUBLISH only, as it came: not every device's payload is text.
+    pub payload: Vec<u8>,
     /// CONNACK's return code — 0 is accepted, 4 is a bad username or
     /// password. SUBACK's packet id. For `other`, the MQTT control packet
     /// type (the fixed header's high nibble: 4 is PUBACK, 14 DISCONNECT), so
@@ -3954,7 +3954,7 @@ pub fn mqtt_parse_incoming(buffer: Vec<u8>) -> anyhow::Result<MqttParsedDto> {
                 Incoming::ConnAck(outcome) => MqttIncomingDto {
                     kind: "connack".to_string(),
                     topic: String::new(),
-                    payload: String::new(),
+                    payload: Vec::new(),
                     code: match outcome {
                         ConnectOutcome::Accepted => 0,
                         ConnectOutcome::Refused(code) => u16::from(code),
@@ -3963,7 +3963,7 @@ pub fn mqtt_parse_incoming(buffer: Vec<u8>) -> anyhow::Result<MqttParsedDto> {
                 Incoming::SubAck { packet_id, refused } => MqttIncomingDto {
                     kind: if refused { "suback_refused" } else { "suback" }.to_string(),
                     topic: String::new(),
-                    payload: String::new(),
+                    payload: Vec::new(),
                     code: packet_id,
                 },
                 Incoming::Publish { topic, payload } => MqttIncomingDto {
@@ -3975,13 +3975,13 @@ pub fn mqtt_parse_incoming(buffer: Vec<u8>) -> anyhow::Result<MqttParsedDto> {
                 Incoming::PingResp => MqttIncomingDto {
                     kind: "pingresp".to_string(),
                     topic: String::new(),
-                    payload: String::new(),
+                    payload: Vec::new(),
                     code: 0,
                 },
                 Incoming::Other { packet_type } => MqttIncomingDto {
                     kind: "other".to_string(),
                     topic: String::new(),
-                    payload: String::new(),
+                    payload: Vec::new(),
                     code: u16::from(packet_type),
                 },
             })

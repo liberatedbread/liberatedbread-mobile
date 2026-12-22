@@ -327,11 +327,13 @@ void main() {
 
       final expected = await codec.mqttPublishPacket(
         topic: 'cmd',
-        payload: jsonEncode({
-          'command': 'clean',
-          'time': at.millisecondsSinceEpoch ~/ 1000,
-          'initiator': 'localApp',
-        }),
+        payload: utf8.encode(
+          jsonEncode({
+            'command': 'clean',
+            'time': at.millisecondsSinceEpoch ~/ 1000,
+            'initiator': 'localApp',
+          }),
+        ),
       );
       expect(robot.written.last, expected);
     });
@@ -349,7 +351,7 @@ void main() {
           '"cleanMissionStatus":{"phase":"run"}}}}';
       final push = await codec.mqttPublishPacket(
         topic: 'delta',
-        payload: payload,
+        payload: utf8.encode(payload),
       );
 
       final seen = client.state.first;
@@ -378,10 +380,16 @@ void main() {
       addTearDown(sub.cancel);
 
       robot.send(
-        await codec.mqttPublishPacket(topic: 'd', payload: push('run')),
+        await codec.mqttPublishPacket(
+          topic: 'd',
+          payload: utf8.encode(push('run')),
+        ),
       );
       robot.send(
-        await codec.mqttPublishPacket(topic: 'd', payload: push('charge')),
+        await codec.mqttPublishPacket(
+          topic: 'd',
+          payload: utf8.encode(push('charge')),
+        ),
       );
       await Future<void>.delayed(const Duration(milliseconds: 60));
 
@@ -413,11 +421,11 @@ void main() {
 
         final first = await codec.mqttPublishPacket(
           topic: 'delta',
-          payload: pushFor(94, 'run'),
+          payload: utf8.encode(pushFor(94, 'run')),
         );
         final second = await codec.mqttPublishPacket(
           topic: 'delta',
-          payload: pushFor(93, 'hmMidMsn'),
+          payload: utf8.encode(pushFor(93, 'hmMidMsn')),
         );
 
         final seen = <Map<String, String>>[];
@@ -488,7 +496,7 @@ void main() {
       robots.last.send(
         await codec.mqttPublishPacket(
           topic: 'delta',
-          payload: '{"state":{"reported":{"batPct":94}}}',
+          payload: utf8.encode('{"state":{"reported":{"batPct":94}}}'),
         ),
       );
       for (var i = 0; i < 10; i++) {
@@ -560,7 +568,8 @@ void main() {
           if (message.kind != 'publish') continue;
           expect(message.topic, 'cmd');
           commands.add(
-            (jsonDecode(message.payload) as Map)['command'] as String,
+            (jsonDecode(utf8.decode(message.payload)) as Map)['command']
+                as String,
           );
         }
       }
@@ -624,7 +633,9 @@ void main() {
       for (final packet in robots.last.written) {
         final parsed = await codec.mqttParseIncoming(buffer: packet);
         for (final message in parsed.packets) {
-          if (message.kind == 'publish') published.add(message.payload);
+          if (message.kind == 'publish') {
+            published.add(utf8.decode(message.payload));
+          }
         }
       }
       expect(published.single, contains('"clean"'));
@@ -637,7 +648,7 @@ void main() {
       final robot = _ScriptedRobot();
       final push = await codec.mqttPublishPacket(
         topic: r'$aws/things/3193C60472324700/shadow/update',
-        payload: '{"state":{"reported":{"batPct":87}}}',
+        payload: utf8.encode('{"state":{"reported":{"batPct":87}}}'),
       );
       final client = RoombaMqttClient(
         codec: codec,
@@ -687,7 +698,7 @@ void main() {
       robot.send(
         await codec.mqttPublishPacket(
           topic: r'$aws/things/3193C60472324700/shadow/update',
-          payload: '{"state":{"reported":{"batPct":64}}}',
+          payload: utf8.encode('{"state":{"reported":{"batPct":64}}}'),
         ),
       );
       await pumpEventQueue();

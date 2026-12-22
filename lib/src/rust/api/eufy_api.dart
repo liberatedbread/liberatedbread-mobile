@@ -8,13 +8,27 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `decode_hex`, `encode_hex`, `seal_with_server_key`
+// These functions are ignored because they are not marked as `pub`: `seal_with_server_key`
 
 /// Seal `password` for a eufyMake passport sign-in against the fixed server
 /// key. A fresh ephemeral key is drawn per call, so the sealed text and the
 /// public key differ every time even for the same password.
 Future<EufySealedPassword> sealEufyPassword({required String password}) =>
     RustLib.instance.api.crateApiEufyApiSealEufyPassword(password: password);
+
+/// `json` as an E1 takes it over MQTT, sealed with that printer's `secret_key`.
+Uint8List sealEufyFrame({required String secretKey, required String json}) =>
+    RustLib.instance.api.crateApiEufyApiSealEufyFrame(
+      secretKey: secretKey,
+      json: json,
+    );
+
+/// The JSON in a `frame` an E1 sent over MQTT.
+String openEufyFrame({required String secretKey, required List<int> frame}) =>
+    RustLib.instance.api.crateApiEufyApiOpenEufyFrame(
+      secretKey: secretKey,
+      frame: frame,
+    );
 
 /// A sealed password and the ephemeral public key the server needs to unseal
 /// it, both ready to drop straight into the login body.

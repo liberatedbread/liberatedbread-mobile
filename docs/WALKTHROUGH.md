@@ -510,9 +510,16 @@ into a `UvPrintJob`: a colour PNG and, when anything is raised, a height map of
 the same rectangle in which white is `reliefMm` tall, with the layers and
 options chosen. It is printed by the `UvPrinterController`, or saved.
 
-The way in shows only while `uvPrintersProvider` has a printer, which outside
-mock mode it does not: no make has a driver yet. Mock mode has two simulated
-ones, one with everything and one with little.
+The way in shows only while `uvPrintersProvider` has a printer. After a
+eufyMake sign-in that is each E1 on the account (`E1Printer`). Mock mode has two
+simulated ones, one with everything and one with little.
+
+`E1Printer` keeps the latest of each message its printer sends and works its
+status out from those. It hears them over an `E1Link`, which today is
+`E1CloudLink`: the maker's MQTT broker, connected only while a screen shows the
+printer. When that fails, `PpppLink` looks for the printer on the local network
+by its P2P id, so that the status can say whether it is the cloud or the
+printer that is away. It takes no jobs yet, so the studio saves files for it.
 
 ### UvPrinterScreen — `lib/screens/uv_printer_screen.dart`
 

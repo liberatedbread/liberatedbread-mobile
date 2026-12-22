@@ -118,6 +118,11 @@ void main() {
         const UvPrinterStatus(phase: UvPhase.paused, canStop: true),
         [const UvResume(), const UvStop()],
       ),
+      // One that only goes on from a button of its own.
+      (
+        const UvPrinterStatus(phase: UvPhase.paused, canResume: false),
+        <UvCommand>[],
+      ),
       // Nothing to print with, but cleaning and care go on.
       (
         const UvPrinterStatus(

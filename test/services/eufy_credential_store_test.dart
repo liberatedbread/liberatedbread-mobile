@@ -9,6 +9,7 @@ import '../fakes/in_memory_settings_store.dart';
 EufyAccount _account({List<EufyDevice>? devices}) => EufyAccount(
   userId: '42',
   email: 'someone@example.com',
+  broker: 'broker.example',
   devices:
       devices ??
       const [
@@ -17,6 +18,8 @@ EufyAccount _account({List<EufyDevice>? devices}) => EufyAccount(
           secretKey: 'aabbccddeeff',
           dskKey: 'DSK-ABC',
           p2pDid: 'P2P-XYZ',
+          p2pConn: 'INIT-STRING',
+          address: '192.0.2.7',
           name: 'Garage E1',
           model: 'E1',
           sku: 'A5400',
@@ -48,6 +51,9 @@ void main() {
       expect(found!.secretKey, 'aabbccddeeff');
       expect(found.dskKey, 'DSK-ABC');
       expect(found.model, 'E1');
+      expect(found.p2pConn, 'INIT-STRING');
+      expect(found.address, '192.0.2.7');
+      expect(found.p2pLicense, isNull);
 
       expect(await store.credentials('ST-UNKNOWN'), isNull);
     });
@@ -60,6 +66,18 @@ void main() {
       final account = await store.account();
       expect(account!.userId, '42');
       expect(account.email, 'someone@example.com');
+      expect(account.broker, 'broker.example');
+      expect(account.devices.single.stationSn, 'ST-001');
+    });
+
+    test('a sign-in from before brokers were kept has the usual one', () async {
+      final backing = InMemorySettingsStore({
+        'eufy.account.user_id': '42',
+        'eufy.account.email': 'someone@example.com',
+      });
+      final account = await EufyCredentialStore(backing).account();
+      expect(account!.broker, 'make-mqtt.ankermake.com');
+      expect(account.devices, isEmpty);
     });
 
     test('lists stored serials and leaves the account scope out', () async {

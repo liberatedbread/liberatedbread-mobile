@@ -612,7 +612,7 @@ class NetworkCommandSender {
     if (second.isEmpty) return session.messages;
     return session.messages.map(
       (message) => second.containsKey(message.topic)
-          ? MqttMessage(second[message.topic]!, message.payload)
+          ? MqttMessage(second[message.topic]!, message.bytes)
           : message,
     );
   }

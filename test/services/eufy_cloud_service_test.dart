@@ -69,6 +69,10 @@ MockClient _eufy({
                   'sku_number': 'A5400',
                   'secret_key': 'aabbccddeeff00112233445566778899',
                   'p2p_did': 'P2P-XYZ',
+                  'p2p_license': 'LICENSE',
+                  'p2p_conn': 'INIT-STRING',
+                  'app_conn': 'APP-INIT-STRING',
+                  'ip_addr': '192.0.2.7',
                 },
               ],
         }),
@@ -116,6 +120,11 @@ void main() {
       expect(printer.secretKey, 'aabbccddeeff00112233445566778899');
       expect(printer.p2pDid, 'P2P-XYZ');
       expect(printer.dskKey, 'DSK-ABC', reason: 'merged from the DSK call');
+      // Kept for the day there is no cloud to ask.
+      expect(printer.p2pLicense, 'LICENSE');
+      expect(printer.p2pConn, 'INIT-STRING');
+      expect(printer.appConn, 'APP-INIT-STRING');
+      expect(printer.address, '192.0.2.7');
     });
 
     test('walks login, printer list, then DSK keys, in that order', () async {
@@ -191,6 +200,46 @@ void main() {
         EufyCloudService.hostForRegion('GB'),
         'https://make-app-eu.ankermake.com',
       );
+    });
+
+    test('the broker is the one beside the API that answered', () async {
+      for (final (api, broker) in [
+        ('https://make-app.ankermake.com', 'make-mqtt.ankermake.com'),
+        ('https://make-app-eu.ankermake.com', 'make-mqtt-eu.ankermake.com'),
+      ]) {
+        final account =
+            await EufyCloudService(
+              client: _eufy(domain: api),
+              seal: _fakeSeal,
+            ).fetchAccount(
+              email: _account,
+              password: _accountPassword,
+              region: 'US',
+            );
+        expect(account.broker, broker);
+      }
+    });
+
+    test("the maker's plastic printers are not UV printers", () {
+      for (final (model, sku, uv) in [
+        ('E1', 'A5400', true),
+        ('V8260', null, true),
+        (null, null, true),
+        ('V8111', null, false),
+        ('AnkerMake M5C', null, false),
+        ('V8110', 'V8110J23', false),
+      ]) {
+        expect(
+          EufyDevice(
+            stationSn: 'ST',
+            secretKey: 'k',
+            model: model,
+            sku: sku,
+          ).isUvPrinter,
+          uv,
+          reason: '$model $sku',
+        );
+      }
     });
 
     test('maps a wrong-password code to a readable message', () async {

@@ -9,6 +9,7 @@
 // that a screen's load path used to make impossible.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -941,7 +942,7 @@ void main() {
         broker.written.last,
         await mqttCodec.mqttPublishPacket(
           topic: '/remoteapp/tv/remote_service/phone/actions/sendkey',
-          payload: 'KEY_POWER',
+          payload: utf8.encode('KEY_POWER'),
         ),
       );
     });

@@ -748,7 +748,7 @@ Future<Uint8List> mqttSubscribePacket({
 /// broker in the catalogue acknowledges commands.
 Future<Uint8List> mqttPublishPacket({
   required String topic,
-  required String payload,
+  required List<int> payload,
 }) => RustLib.instance.api.crateApiDeviceApiMqttPublishPacket(
   topic: topic,
   payload: payload,
@@ -3579,8 +3579,8 @@ class MqttIncomingDto {
   /// PUBLISH only.
   final String topic;
 
-  /// PUBLISH only.
-  final String payload;
+  /// PUBLISH only, as it came: not every device's payload is text.
+  final Uint8List payload;
 
   /// CONNACK's return code — 0 is accepted, 4 is a bad username or
   /// password. SUBACK's packet id. For `other`, the MQTT control packet

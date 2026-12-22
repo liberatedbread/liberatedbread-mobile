@@ -1,6 +1,10 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
-//! Sealing a eufyMake / AnkerMake account password for the cloud sign-in.
+//! What a eufyMake / AnkerMake printer's cloud needs encrypted: the frames an
+//! E1 trades over MQTT (see [`crate::protocol::eufy_frame`]), and the account
+//! password of the one sign-in that hands over its keys.
+//!
+//! # The password
 //!
 //! The passport login never sends the password in the clear. The client runs
 //! an ephemeral ECDH-P256 exchange against a fixed, app-embedded server key,
@@ -19,6 +23,9 @@ use aes::cipher::{block_padding::Pkcs7, BlockModeEncrypt, KeyIvInit};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use p256::elliptic_curve::sec1::ToSec1Point;
+
+use crate::codec::types::bytes_to_hex;
+use crate::spec::types::parse_hex_bytes;
 
 type Aes256CbcEnc = cbc::Encryptor<aes::Aes256>;
 
@@ -54,9 +61,9 @@ fn seal_with_server_key(
     password: &str,
     server_key_hex: &str,
 ) -> anyhow::Result<EufySealedPassword> {
-    let server_bytes = decode_hex(server_key_hex)?;
-    let server_key = p256::PublicKey::from_sec1_bytes(&server_bytes)
-        .map_err(|_| anyhow::anyhow!("the eufyMake server key is not a P-256 point"))?;
+    let server_key = parse_hex_bytes(server_key_hex)
+        .and_then(|bytes| p256::PublicKey::from_sec1_bytes(&bytes).ok())
+        .ok_or_else(|| anyhow::anyhow!("the eufyMake server key is not a P-256 point"))?;
 
     // A uniformly random 32 bytes is a valid scalar bar negligible odds; the
     // loop is only for those odds, exactly as the MPID session code does it.
@@ -79,30 +86,23 @@ fn seal_with_server_key(
 
     Ok(EufySealedPassword {
         sealed_base64: BASE64.encode(sealed),
-        client_public_key_hex: encode_hex(secret.public_key().to_sec1_point(false).as_bytes()),
+        client_public_key_hex: bytes_to_hex(
+            secret.public_key().to_sec1_point(false).as_bytes(),
+            "",
+        ),
     })
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push(char::from_digit((b >> 4) as u32, 16).unwrap());
-        out.push(char::from_digit((b & 0x0f) as u32, 16).unwrap());
-    }
-    out
+/// `json` as an E1 takes it over MQTT, sealed with that printer's `secret_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn seal_eufy_frame(secret_key: String, json: String) -> anyhow::Result<Vec<u8>> {
+    Ok(crate::protocol::eufy_frame::seal(&secret_key, &json)?)
 }
 
-fn decode_hex(text: &str) -> anyhow::Result<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        anyhow::bail!("a hex string has an even number of digits");
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| {
-            u8::from_str_radix(&text[i..i + 2], 16)
-                .map_err(|_| anyhow::anyhow!("not hex: {:?}", &text[i..i + 2]))
-        })
-        .collect()
+/// The JSON in a `frame` an E1 sent over MQTT.
+#[flutter_rust_bridge::frb(sync)]
+pub fn open_eufy_frame(secret_key: String, frame: Vec<u8>) -> anyhow::Result<String> {
+    Ok(crate::protocol::eufy_frame::open(&secret_key, &frame)?)
 }
 
 #[cfg(test)]
@@ -117,9 +117,10 @@ mod tests {
     /// the client's ephemeral public key reaches the same X, hence the same
     /// AES key and IV, hence the plaintext.
     fn server_unseal(server: &p256::SecretKey, sealed: &EufySealedPassword) -> Vec<u8> {
-        let client_pub =
-            p256::PublicKey::from_sec1_bytes(&decode_hex(&sealed.client_public_key_hex).unwrap())
-                .unwrap();
+        let client_pub = p256::PublicKey::from_sec1_bytes(
+            &parse_hex_bytes(&sealed.client_public_key_hex).unwrap(),
+        )
+        .unwrap();
         let shared = server.diffie_hellman(&client_pub);
         let mut key = [0u8; 32];
         key.copy_from_slice(shared.raw_secret_bytes());
@@ -138,7 +139,7 @@ mod tests {
                 break s;
             }
         };
-        let hex = encode_hex(secret.public_key().to_sec1_point(false).as_bytes());
+        let hex = bytes_to_hex(secret.public_key().to_sec1_point(false).as_bytes(), "");
         (secret, hex)
     }
 
@@ -170,12 +171,5 @@ mod tests {
         // bytes = 130 hex chars.
         assert_eq!(sealed.client_public_key_hex.len(), 130);
         assert!(sealed.client_public_key_hex.starts_with("04"));
-    }
-
-    #[test]
-    fn decode_hex_rejects_odd_and_non_hex() {
-        assert!(decode_hex("abc").is_err());
-        assert!(decode_hex("zz").is_err());
-        assert_eq!(decode_hex("00ff10").unwrap(), vec![0x00, 0xff, 0x10]);
     }
 }

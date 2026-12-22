@@ -54,7 +54,9 @@ pub enum Incoming {
     },
     Publish {
         topic: String,
-        payload: String,
+        /// As it came: most devices send text, but a eufyMake printer sends
+        /// encrypted frames that no text decoding would survive.
+        payload: Vec<u8>,
     },
     PingResp,
     /// A packet type this client does not act on. Kept rather than dropped so
@@ -170,10 +172,10 @@ pub fn subscribe_packet(topic: &str, packet_id: u16) -> Result<Vec<u8>, Protocol
 /// QoS 0 only, deliberately: a higher QoS needs packet-id bookkeeping and a
 /// retransmit timer, which is state this codec does not hold. Every device
 /// broker in the catalogue publishes commands this way.
-pub fn publish_packet(topic: &str, payload: &str) -> Result<Vec<u8>, ProtocolError> {
+pub fn publish_packet(topic: &str, payload: &[u8]) -> Result<Vec<u8>, ProtocolError> {
     let mut variable = Vec::new();
     encode_string(&mut variable, "topic", topic)?;
-    variable.extend_from_slice(payload.as_bytes());
+    variable.extend_from_slice(payload);
     // The payload is NOT length-prefixed — it is whatever is left of the
     // packet — so its own ceiling is the remaining-length varint's, which is
     // four bytes wide and no more.
@@ -285,10 +287,7 @@ fn decode_packet(header: u8, body: &[u8]) -> Result<Incoming, ProtocolError> {
                     )
                 })?
                 .to_vec();
-            Ok(Incoming::Publish {
-                topic,
-                payload: String::from_utf8_lossy(&payload).into_owned(),
-            })
+            Ok(Incoming::Publish { topic, payload })
         }
         13 => Ok(Incoming::PingResp),
         other => Ok(Incoming::Other { packet_type: other }),
@@ -616,7 +615,7 @@ mod tests {
     /// `publish_packet` for the cases where every string obviously fits — the
     /// length ceiling has its own tests below.
     fn publish(topic: &str, payload: &str) -> Vec<u8> {
-        publish_packet(topic, payload).expect("topic fits its length prefix")
+        publish_packet(topic, payload.as_bytes()).expect("topic fits its length prefix")
     }
 
     #[test]
@@ -654,7 +653,23 @@ mod tests {
             packets[0],
             Incoming::Publish {
                 topic: "cmd".to_string(),
-                payload: r#"{"command":"clean"}"#.to_string(),
+                payload: br#"{"command":"clean"}"#.to_vec(),
+            }
+        );
+    }
+
+    /// Encrypted frames are not UTF-8, and one mangled byte is a frame that
+    /// does not decrypt.
+    #[test]
+    fn a_binary_payload_arrives_byte_for_byte() {
+        let payload: Vec<u8> = (0..=255).collect();
+        let raw = publish_packet("notice", &payload).unwrap();
+        let (packets, _) = parse_incoming(&raw).unwrap();
+        assert_eq!(
+            packets[0],
+            Incoming::Publish {
+                topic: "notice".to_string(),
+                payload,
             }
         );
     }
@@ -697,7 +712,7 @@ mod tests {
                 packets[0],
                 Incoming::Publish {
                     topic: "delta".to_string(),
-                    payload,
+                    payload: payload.into_bytes(),
                 },
                 "size {size}"
             );
@@ -721,7 +736,7 @@ mod tests {
             packets[0],
             Incoming::Publish {
                 topic: "delta".to_string(),
-                payload: r#"{"ok":1}"#.to_string(),
+                payload: br#"{"ok":1}"#.to_vec(),
             }
         );
     }
@@ -848,7 +863,7 @@ mod tests {
     fn a_string_past_the_two_byte_length_is_refused_not_wrapped() {
         let long = "t".repeat(u16::MAX as usize + 1);
 
-        let error = publish_packet(&long, "x").expect_err("no encoding exists for this topic");
+        let error = publish_packet(&long, b"x").expect_err("no encoding exists for this topic");
         assert!(
             matches!(&error, ProtocolError::ParameterInvalid { name, .. } if name == "topic"),
             "{error}"
@@ -891,14 +906,14 @@ mod tests {
     #[test]
     fn a_string_of_exactly_sixty_five_thousand_five_hundred_and_thirty_five_bytes_encodes() {
         let topic = "t".repeat(u16::MAX as usize);
-        let raw = publish_packet(&topic, "").expect("65535 bytes is a legal MQTT string");
+        let raw = publish_packet(&topic, b"").expect("65535 bytes is a legal MQTT string");
         let (packets, consumed) = parse_incoming(&raw).unwrap();
         assert_eq!(consumed, raw.len());
         assert_eq!(
             packets[0],
             Incoming::Publish {
                 topic,
-                payload: String::new(),
+                payload: Vec::new(),
             }
         );
     }

@@ -156,6 +156,9 @@ class UvPrinterStatus {
   final double? progress;
   final Duration? timeLeft;
   final bool canPause;
+
+  /// Paused, and free to go on when told to from here.
+  final bool canResume;
   final bool canStop;
 
   final List<UvSupply> supplies;
@@ -176,13 +179,15 @@ class UvPrinterStatus {
     this.progress,
     this.timeLeft,
     this.canPause = false,
+    // Left out by any driver that can resume what it finds paused.
+    bool canResume = true,
     this.canStop = false,
     this.supplies = const [],
     this.faults = const [],
     this.bedId,
     this.due = const {},
     this.calibrated = const {},
-  });
+  }) : canResume = canResume && phase == UvPhase.paused;
 
   /// Whether it is in the middle of something.
   bool get busy => switch (phase) {

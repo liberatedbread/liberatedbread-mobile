@@ -11,6 +11,7 @@
 // code; duplicating them here would be two tests for one behaviour.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -256,7 +257,7 @@ void main() {
       broker.written.last,
       await codec.mqttPublishPacket(
         topic: '/remoteapp/tv/remote_service/c/actions/sendkey',
-        payload: 'KEY_POWER',
+        payload: utf8.encode('KEY_POWER'),
       ),
     );
   });
@@ -272,7 +273,7 @@ void main() {
     broker.send(
       await codec.mqttPublishPacket(
         topic: 'state/current',
-        payload: '{"fpwr":"ON"}',
+        payload: utf8.encode('{"fpwr":"ON"}'),
       ),
     );
 
@@ -483,7 +484,9 @@ void main() {
     // the connection dies.
     slow.slow = true;
     final first = brokers.single;
-    first.send(await codec.mqttPublishPacket(topic: 't', payload: '{}'));
+    first.send(
+      await codec.mqttPublishPacket(topic: 't', payload: utf8.encode('{}')),
+    );
     first.send([0x30, 0x40, 0x00, 0x01]);
     // Delivered and queued: the first chunk is mid-decode, the second behind.
     await Future<void>.delayed(Duration.zero);

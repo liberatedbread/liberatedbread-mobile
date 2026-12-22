@@ -10,6 +10,7 @@ import '../models/uv_printer.dart';
 import '../providers/uv_printer_provider.dart';
 import '../services/uv/uv_printer_controller.dart';
 import '../widgets/device_list_tile.dart' show SectionHeader;
+import '../widgets/uv/uv_choices.dart';
 import '../widgets/uv/uv_commands.dart';
 import '../widgets/uv/uv_status_card.dart';
 import 'uv_pattern_screen.dart';
@@ -255,16 +256,11 @@ class _JogPadState extends State<_JogPad> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final step in widget.printer.jogSteps)
-            ChoiceChip(
-              label: Text('${formatMm(step)} mm'),
-              selected: step == _step,
-              onSelected: (_) => setState(() => _step = step),
-            ),
-        ],
+      UvChoices(
+        widget.printer.jogSteps,
+        selected: _step,
+        label: (step) => '${formatMm(step)} mm',
+        onSelected: (step) => setState(() => _step = step),
       ),
       const SizedBox(height: 12),
       Row(

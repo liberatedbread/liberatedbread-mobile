@@ -17,6 +17,7 @@ import 'api/ipl_api.dart';
 import 'api/mock_api.dart';
 import 'api/mpid_api.dart';
 import 'api/philips_air_api.dart';
+import 'api/pppp_api.dart';
 import 'api/print_api.dart';
 import 'api/radio_api.dart';
 import 'api/readonly_api.dart';
@@ -60,6 +61,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_PpppSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_ProtocolErrorPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError;
 
@@ -83,6 +88,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    dynamic raw,
+  );
+
+  @protected
+  PpppSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     dynamic raw,
   );
 
@@ -111,6 +122,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PpppSession
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    dynamic raw,
+  );
+
+  @protected
   UvLayout
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     dynamic raw,
@@ -125,6 +142,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    dynamic raw,
+  );
+
+  @protected
+  PpppSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     dynamic raw,
   );
 
@@ -159,6 +182,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    dynamic raw,
+  );
+
+  @protected
+  PpppSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     dynamic raw,
   );
 
@@ -792,6 +821,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PopledUdpReplyDto> dco_decode_list_popled_udp_reply_dto(dynamic raw);
 
   @protected
+  List<PpppData> dco_decode_list_pppp_data(dynamic raw);
+
+  @protected
   Int64List dco_decode_list_prim_i_64_strict(dynamic raw);
 
   @protected
@@ -1233,6 +1265,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PopledUdpSendDto dco_decode_popled_udp_send_dto(dynamic raw);
 
   @protected
+  PpppData dco_decode_pppp_data(dynamic raw);
+
+  @protected
+  PpppReceived dco_decode_pppp_received(dynamic raw);
+
+  @protected
+  PpppState dco_decode_pppp_state(dynamic raw);
+
+  @protected
   PrintChoiceDto dco_decode_print_choice_dto(dynamic raw);
 
   @protected
@@ -1502,6 +1543,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PpppSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ProtocolError
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
     SseDeserializer deserializer,
@@ -1526,6 +1573,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PpppSession
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   UvLayout
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     SseDeserializer deserializer,
@@ -1540,6 +1593,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PpppSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     SseDeserializer deserializer,
   );
 
@@ -1580,6 +1639,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PpppSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     SseDeserializer deserializer,
   );
 
@@ -2405,6 +2470,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PpppData> sse_decode_list_pppp_data(SseDeserializer deserializer);
+
+  @protected
   Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer);
 
   @protected
@@ -2980,6 +3048,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PopledUdpSendDto sse_decode_popled_udp_send_dto(SseDeserializer deserializer);
 
   @protected
+  PpppData sse_decode_pppp_data(SseDeserializer deserializer);
+
+  @protected
+  PpppReceived sse_decode_pppp_received(SseDeserializer deserializer);
+
+  @protected
+  PpppState sse_decode_pppp_state(SseDeserializer deserializer);
+
+  @protected
   PrintChoiceDto sse_decode_print_choice_dto(SseDeserializer deserializer);
 
   @protected
@@ -3313,6 +3390,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    PpppSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
     ProtocolError self,
     SseSerializer serializer,
@@ -3341,6 +3425,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    PpppSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     UvLayout self,
     SseSerializer serializer,
@@ -3357,6 +3448,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     LoadedSpec self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    PpppSession self,
     SseSerializer serializer,
   );
 
@@ -3403,6 +3501,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     LoadedSpec self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    PpppSession self,
     SseSerializer serializer,
   );
 
@@ -4478,6 +4583,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_pppp_data(List<PpppData> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_i_64_strict(
     Int64List self,
     SseSerializer serializer,
@@ -5213,6 +5321,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_pppp_data(PpppData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pppp_received(PpppReceived self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pppp_state(PpppState self, SseSerializer serializer);
+
+  @protected
   void sse_encode_print_choice_dto(
     PrintChoiceDto self,
     SseSerializer serializer,
@@ -5671,6 +5788,22 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
     int ptr,
   ) => wasmModule
@@ -5742,6 +5875,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     int ptr,
   );
 

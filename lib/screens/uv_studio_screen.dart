@@ -25,6 +25,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart' show SectionHeader;
 import '../widgets/uv/mm_field.dart';
 import '../widgets/uv/uv_bed_view.dart';
+import '../widgets/uv/uv_choices.dart';
 import '../widgets/uv/uv_item_controls.dart';
 import 'uv_pattern_screen.dart';
 import 'uv_printer_screen.dart';
@@ -476,7 +477,7 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
           onChanged: (printer) => _setBed(printer!, printer.profile.beds.first),
         ),
       if (profile.beds.length > 1)
-        _chips(
+        UvChoices(
           profile.beds,
           selected: _layout.bed,
           label: (bed) => bed.name,
@@ -514,7 +515,7 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
       const SectionHeader(label: 'Print'),
       const SizedBox(height: 8),
       if (profile.resolutions.length > 1)
-        _chips(
+        UvChoices(
           profile.resolutions,
           selected: _dpi,
           label: (dpi) => '$dpi dpi',
@@ -522,7 +523,7 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
         ),
       if (_printer.canPrint) ...[
         if (_layers case final layers?) ...[
-          _chips(
+          UvChoices(
             profile.layers,
             selected: layers,
             label: (layers) => layers.label,
@@ -591,21 +592,4 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
           setState(() => on ? _options.add(option) : _options.remove(option)),
     );
   }
-
-  Widget _chips<T>(
-    List<T> all, {
-    required T selected,
-    required String Function(T) label,
-    required void Function(T) onSelected,
-  }) => Wrap(
-    spacing: 8,
-    children: [
-      for (final each in all)
-        ChoiceChip(
-          label: Text(label(each)),
-          selected: each == selected,
-          onSelected: (_) => onSelected(each),
-        ),
-    ],
-  );
 }

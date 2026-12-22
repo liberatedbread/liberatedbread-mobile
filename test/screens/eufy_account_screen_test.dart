@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:liberated_bread_mobile/providers/eufy_provider.dart';
 import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
+import 'package:liberated_bread_mobile/providers/uv_printer_provider.dart';
 import 'package:liberated_bread_mobile/screens/eufy_account_screen.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
@@ -146,6 +147,7 @@ void main() {
     tester,
   ) async {
     tall(tester);
+    settings.values['tls.pin.eufymake:make-mqtt.ankermake.com'] = 'old';
     await tester.pumpWidget(wrap());
     await signIn(tester);
 
@@ -160,6 +162,14 @@ void main() {
     expect(saved, isNotNull);
     expect(saved!.secretKey, 'aabbccddeeff00112233445566778899');
     expect(saved.dskKey, 'DSK-ABC');
+
+    // The UV studio has it from here on, and the broker is met afresh.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(EufyAccountScreen)),
+    );
+    await tester.runAsync(() => container.read(eufyAccountProvider.future));
+    expect(container.read(uvPrintersProvider).single.name, 'Garage E1');
+    expect(settings.values.keys.where((k) => k.startsWith('tls.')), isEmpty);
   });
 
   testWidgets('a rejected sign-in shows the error, saves nothing', (
