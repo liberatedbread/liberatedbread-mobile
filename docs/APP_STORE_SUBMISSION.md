@@ -304,12 +304,10 @@ self-classification report — a once-a-year email (template at the bottom) to
 >    annual self-classification email template below to describe the new
 >    scheme.
 >
-> **Open question: the Wyze local light API** (`rust/src/protocol/wyze_mesh.rs`).
-> The cipher is standard AES-128-CBC from the same crate as the rest; only the
-> bytes that fill up the last block are Wyze's own (always 0x05). Padding is
-> not encryption, so the answers above were left as they are, but whoever
-> files the questionnaire should agree with that before the build that ships
-> it.
+> **Unusual padding is not a non-standard scheme.** The Wyze local light API
+> (`rust/src/protocol/wyze_mesh.rs`) is standard AES-128-CBC, and only the
+> bytes that fill up the last block are Wyze's own (always 0x05). The cipher
+> is what counts, so the answers above stand.
 >
 > The crypto the app links is listed with its reasons in `rust/Cargo.toml`
 > (and `crypto` in `pubspec.yaml`); review a new entry there against this note.
