@@ -27,7 +27,8 @@ of the account signed in to, or the simulated ones of mock mode
 through a vendor's cloud**, and only for want of the bytes of its P2P
 handshake: `lib/services/uv/e1_link.dart` says what is missing, and
 `PpppLink` (`lib/services/pppp_link.dart`, over `rust/src/protocol/pppp.rs`)
-is as far as the local route goes.
+is as far as the local route goes. `rust/examples/pppp_capture.rs` reads the
+rest out of a packet capture (see `docs/BACKLOG.md`).
 
 Flutter owns the UI, transports, and permissions; the Rust core
 (`rust/src/`, wired via `flutter_rust_bridge`) owns all protocol logic — spec

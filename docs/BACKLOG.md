@@ -93,6 +93,32 @@ the notes behind the ones that need more than a line of explanation.
   sign-in is looked for by that id outside the scan (`PpppLink.find`), with the
   bytes published for the protocol on IP cameras; not yet tried on a printer.
 
+## eufyMake E1 without its maker's cloud
+
+The app finds an E1 on the local network and can open a P2P session with it
+(`PpppLink`), from the stored sign-in alone. It cannot say anything over that
+session yet, so status and care go through the cloud, and printing does not
+work at all. The spec has the outline of what comes next
+(`eufymake-e1.yaml`, `local_control_observed`) and is missing:
+
+- the `XZYH` header: its fields, their sizes, and the message types;
+- the fields of the handshake, and how the AES key comes out of it, the stored
+  P2P login key (DSK) included if that is part of it;
+- where the IV of a message is;
+- the header of the file channel, which only printing needs.
+
+An ordinary packet capture of eufyMake's own software starting up next to the
+printer should show all but how the key is made. `cargo run --example
+pppp_capture -- capture.pcapng`, in `rust/`, prints those parts and leaves out
+what is private; the example's own header says how to record one. The capture
+itself holds the owner's ids and stays out of this repo. How the key is made
+can then be tried out on a printer: a wrong guess does not decrypt to JSON.
+
+With those, P2P is an `E1Link` next to `E1CloudLink`, tried before it. The
+driver (`E1Printer`) speaks the same messages over either.
+
+Also open: whether the printer takes a stored DSK while the cloud is away.
+
 ## Deliberate refactor deferral
 
 - **W15: the ×5-duplicated handler plumbing.** `resolve_tx_characteristic`

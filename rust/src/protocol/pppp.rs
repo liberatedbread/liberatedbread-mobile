@@ -112,7 +112,7 @@ impl fmt::Display for DeviceId {
 
 /// One datagram.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Packet {
+pub enum Packet {
     /// "Is anyone here?", to the whole network.
     LanSearch,
     /// A device's answer to it.
@@ -138,7 +138,7 @@ enum Packet {
 }
 
 impl Packet {
-    fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Vec<u8> {
         let (kind, body) = match self {
             Packet::LanSearch => (0x30, vec![]),
             Packet::Punch(id) => (0x41, id.to_bytes().to_vec()),
@@ -169,7 +169,7 @@ impl Packet {
     }
 
     /// None for a datagram that is not PPPP, or not whole.
-    fn decode(datagram: &[u8]) -> Option<Self> {
+    pub fn decode(datagram: &[u8]) -> Option<Self> {
         let [MAGIC, kind, hi, lo, body @ ..] = datagram else {
             return None;
         };

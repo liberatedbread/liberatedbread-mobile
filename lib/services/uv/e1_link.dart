@@ -36,8 +36,7 @@ const e1StatusQuery = 1027;
 /// opens a session with it. What this app cannot do yet is the handshake that
 /// comes next: the spec (`eufymake-e1.yaml`, `local_control_observed`) has its
 /// outline, a P-256 exchange and then AES-CBC under an `XZYH` header, and not
-/// its bytes. Nor is it known that the printer takes a stored DSK while the
-/// cloud is away.
+/// its bytes. `docs/BACKLOG.md` says what is missing and how to get it.
 abstract class E1Link {
   /// False once it is lost, for whatever reason.
   bool get isOpen;

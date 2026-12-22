@@ -85,3 +85,7 @@ vendor/protocol-specs/device-specs/examples/index-temp.json
 HARDWARE_LATER.md
 PORTABLE.md
 MAC_NOW.md
+
+# Packet captures hold their owner's ids, addresses and keys.
+*.pcap
+*.pcapng
