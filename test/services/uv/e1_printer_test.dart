@@ -315,6 +315,43 @@ void main() {
     });
   });
 
+  test('its ink is no word on what it is doing, nor the other way about', () {
+    const ink = <E1Message>[
+      {
+        'commandType': 1100,
+        'ink': {
+          'leftInk': [5000],
+        },
+      },
+    ];
+    for (final (kept, phase, supplies) in [
+      (ink.single, UvPhase.unknown, isNotEmpty),
+      (_state(0, 0), UvPhase.idle, isEmpty),
+    ]) {
+      onBench((bench) {
+        bench.say(ink.single);
+        bench.links.single.mute = true;
+        for (var i = 0; i < 5; i++) {
+          bench.time.elapse(const Duration(seconds: 30));
+          bench.say(kept);
+        }
+        expect(bench.status.phase, phase);
+        expect(bench.status.supplies, supplies);
+      });
+    }
+  });
+
+  test('how it was when last looked at is not how it is', () {
+    onBench((bench) {
+      expect(bench.status.phase, UvPhase.idle);
+      unawaited(bench.stopLooking());
+      bench.time.elapse(const Duration(days: 1));
+      expect(bench.status.phase, UvPhase.unknown);
+      bench.say({'commandType': 1118, 'plateType': 1});
+      expect(bench.status.phase, UvPhase.unknown);
+    });
+  });
+
   test('without the cloud, it is looked for on this network', () {
     onBench((bench) {
       bench

@@ -45,12 +45,13 @@ class E1Printer extends UvPrinterController {
   Future<bool>? _search;
   Timer? _asking;
 
-  /// The latest of each kind of message, by its `commandType`.
+  /// The latest of each kind of message, by its `commandType`, for as long as
+  /// it counts: its ink says nothing of what it is doing.
   final Map<int, E1Message> _said = {};
-  final _heard = StreamController<E1Message>.broadcast();
 
-  /// Runs while what it said last still counts.
-  Timer? _word;
+  /// What ends that for each.
+  final Map<int, Timer> _until = {};
+  final _heard = StreamController<E1Message>.broadcast();
 
   E1Printer({
     required super.id,
@@ -171,7 +172,7 @@ class E1Printer extends UvPrinterController {
       );
     } on Object catch (e) {
       final watched = _asking != null;
-      if (watched && _word == null) unawaited(_reportLost(e));
+      if (watched && _said.isEmpty) unawaited(_reportLost(e));
       rethrow;
     }
   }
@@ -271,24 +272,32 @@ class E1Printer extends UvPrinterController {
 
   void _hear(E1Message message) {
     if (_heard.isClosed) return;
-    _word?.cancel();
-    _word = Timer(_fresh, () => unawaited(_reportLost()));
     final kind = message['commandType'] as int;
     if (kind == 1000 && _doing(message) != _doing(_said[1000])) {
       // How far along the last thing was says nothing about this one.
-      _progress.values.forEach(_said.remove);
+      _forget(_progress.values);
     }
     _said[kind] = message;
+    _until[kind]?.cancel();
+    _until[kind] = Timer(_fresh, () {
+      _forget([kind]);
+      _said.isEmpty ? unawaited(_reportLost()) : report(_status());
+    });
     _heard.add(message);
     report(_status());
+  }
+
+  void _forget(Iterable<int> kinds) {
+    for (final kind in kinds.toList()) {
+      _said.remove(kind);
+      _until.remove(kind)?.cancel();
+    }
   }
 
   /// It is not to be reached the usual way, for the reason [why]. Say so, and
   /// whether it is there at all.
   Future<void> _reportLost([Object? why]) async {
-    _word?.cancel();
-    _word = null;
-    _said.clear();
+    _forget(_said.keys);
     UvPrinterStatus lost([List<UvFault> faults = const []]) => UvPrinterStatus(
       phase: UvPhase.offline,
       activity: why is UserFacingException ? why.message : null,
@@ -297,7 +306,7 @@ class E1Printer extends UvPrinterController {
     if (status.phase != UvPhase.offline) report(lost());
     final nearby = await (_search ?? _isNearby());
     // Heard from after all, or nobody is looking any more.
-    if (_word != null || _asking == null) return;
+    if (_said.isNotEmpty || _asking == null) return;
     report(
       lost([
         if (nearby)
@@ -315,8 +324,9 @@ class E1Printer extends UvPrinterController {
   void rest() {
     _asking?.cancel();
     _asking = null;
-    _word?.cancel();
-    _word = null;
+    _forget(_said.keys);
+    // Not to be taken for how it is when someone looks again.
+    report(const UvPrinterStatus());
     _letGo(_link);
   }
 
