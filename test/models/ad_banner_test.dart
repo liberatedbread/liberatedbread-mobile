@@ -378,6 +378,9 @@ void main() {
         banner?.url.toString(),
         'https://liberatedbread.com/shop/uv-printer-ink/',
       );
+      // One ad for every UV printer, so it names the kind and not the maker.
+      expect(banner?.message, contains('UV printer'));
+      expect(banner?.message, isNot(contains('eufyMake')));
     });
 
     test('a Rabbit Air gets the filter promo', () {
