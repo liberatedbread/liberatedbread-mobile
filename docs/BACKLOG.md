@@ -89,7 +89,9 @@ the notes behind the ones that need more than a line of explanation.
 - **Furbo (:32761) and eufyMake E1 (:32108)** use ThroughTek's LAN search, whose
   probe and reply bytes neither spec recovered. Both ports are the stack's
   usual one rather than an observation, and a reply carries only a P2P id, so
-  the cloud device list is still needed to name the device.
+  the cloud device list is still needed to name the device. An E1 of a stored
+  sign-in is looked for by that id outside the scan (`PpppLink.find`), with the
+  bytes published for the protocol on IP cameras; not yet tried on a printer.
 
 ## Deliberate refactor deferral
 
