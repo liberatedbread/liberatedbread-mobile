@@ -38,8 +38,12 @@ class PpppLink {
   final RawDatagramSocket _socket;
   final PpppSession _session;
   final _data = StreamController<PpppData>.broadcast();
+  final _found = Completer<void>();
   final _opened = Completer<void>();
   late final Timer _ticker;
+
+  /// Whether to leave it at finding the device.
+  final bool _onlyFind;
 
   /// Where to look for the device until it answers.
   final List<InternetAddress> _search;
@@ -48,7 +52,13 @@ class PpppLink {
   /// Where it answered from.
   (InternetAddress, int)? _device;
 
-  PpppLink._(this._socket, this._session, this._search, this._searchPort) {
+  PpppLink._(
+    this._socket,
+    this._session,
+    this._search,
+    this._searchPort,
+    this._onlyFind,
+  ) {
     _socket
       ..broadcastEnabled = true
       ..listen(
@@ -63,9 +73,60 @@ class PpppLink {
     _send(_session.tick());
   }
 
-  /// Find the device called [deviceId] and open a session with it. No server
-  /// is asked. [lastAddress] is tried too, for networks and phones that do not
-  /// pass a broadcast on.
+  static Future<PpppLink> _start(
+    String deviceId, {
+    required String? lastAddress,
+    required DatagramBinder bind,
+    required String broadcast,
+    required int? port,
+    bool onlyFind = false,
+  }) async {
+    // First, since it fails when that is no device id.
+    final session = PpppSession(deviceId: deviceId);
+    return PpppLink._(
+      await bind(InternetAddress.anyIPv4, 0),
+      session,
+      [
+        InternetAddress(broadcast),
+        ?InternetAddress.tryParse(lastAddress ?? ''),
+      ],
+      port ?? ppppPort(),
+      onlyFind,
+    );
+  }
+
+  /// Where the device called [deviceId] is on this network, or null when it
+  /// does not answer. No server is asked. [lastAddress] is tried too, for
+  /// networks and phones that do not pass a broadcast on.
+  ///
+  /// This opens no session, to leave a device that is in use alone.
+  static Future<InternetAddress?> find(
+    String deviceId, {
+    String? lastAddress,
+    Duration within = const Duration(seconds: 4),
+    DatagramBinder bind = bindDatagramSocket,
+    String broadcast = '255.255.255.255',
+    int? port,
+  }) async {
+    final link = await _start(
+      deviceId,
+      lastAddress: lastAddress,
+      bind: bind,
+      broadcast: broadcast,
+      port: port,
+      onlyFind: true,
+    );
+    try {
+      await link._found.future.timeout(within);
+      return link.address;
+    } on TimeoutException {
+      return null;
+    } finally {
+      link.close();
+    }
+  }
+
+  /// [find] the device called [deviceId] and open a session with it.
   static Future<PpppLink> open(
     String deviceId, {
     String? lastAddress,
@@ -74,12 +135,13 @@ class PpppLink {
     String broadcast = '255.255.255.255',
     int? port,
   }) async {
-    // First, since it fails when that is no device id.
-    final session = PpppSession(deviceId: deviceId);
-    final link = PpppLink._(await bind(InternetAddress.anyIPv4, 0), session, [
-      InternetAddress(broadcast),
-      ?InternetAddress.tryParse(lastAddress ?? ''),
-    ], port ?? ppppPort());
+    final link = await _start(
+      deviceId,
+      lastAddress: lastAddress,
+      bind: bind,
+      broadcast: broadcast,
+      port: port,
+    );
     try {
       await link._opened.future.timeout(within);
       return link;
@@ -130,6 +192,8 @@ class PpppLink {
       final state = _session.state();
       if (state == PpppState.searching) continue;
       _device = (datagram.address, datagram.port);
+      if (!_found.isCompleted) _found.complete();
+      if (_onlyFind) return;
       _send(received.reply);
       received.data.forEach(_data.add);
       if (state == PpppState.open && !_opened.isCompleted) _opened.complete();

@@ -100,6 +100,48 @@ void main() {
     expect(device.got.last, 0xF0, reason: 'the device is told');
   });
 
+  test('finding it opens no session', () async {
+    if (!native) return markTestSkipped('no host Rust library');
+    for (final (answers, address) in [
+      (true, InternetAddress.loopbackIPv4),
+      (false, null),
+    ]) {
+      final device = await _Device.start(answers: answers);
+      addTearDown(device.socket.close);
+      expect(
+        await PpppLink.find(
+          'ABCDEF-012345-WXYZ',
+          broadcast: '127.0.0.1',
+          port: device.socket.port,
+          within: const Duration(milliseconds: 1200),
+        ),
+        address,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(device.got, contains(0x30));
+      expect(device.got, isNot(contains(0x42)));
+    }
+  });
+
+  test(
+    'it is found where it was last, when a broadcast gets nowhere',
+    () async {
+      if (!native) return markTestSkipped('no host Rust library');
+      final device = await _Device.start();
+      addTearDown(device.socket.close);
+      expect(
+        await PpppLink.find(
+          'ABCDEF-012345-WXYZ',
+          // Nobody is there: it is kept for documentation.
+          broadcast: '192.0.2.255',
+          lastAddress: '127.0.0.1',
+          port: device.socket.port,
+        ),
+        InternetAddress.loopbackIPv4,
+      );
+    },
+  );
+
   test('it says whether the device was there at all', () async {
     if (!native) return markTestSkipped('no host Rust library');
     for (final (answers, address) in [

@@ -25,7 +25,7 @@ Future<EufySealedPassword> _fakeSeal(String password) async =>
 
 /// The sign-in reply, plus one printer and its DSK — or a failure when
 /// [loginOverride] is given.
-MockClient _eufy({Map<String, Object?>? loginOverride}) =>
+MockClient _eufy({Map<String, Object?>? loginOverride, bool sendsDsk = true}) =>
     MockClient((request) async {
       final path = request.url.path;
       if (path.endsWith('/v2/passport/login')) {
@@ -67,7 +67,7 @@ MockClient _eufy({Map<String, Object?>? loginOverride}) =>
             'code': 0,
             'data': {
               'dsk_keys': [
-                {'station_sn': 'ST-001', 'dsk_key': 'DSK-ABC'},
+                if (sendsDsk) {'station_sn': 'ST-001', 'dsk_key': 'DSK-ABC'},
               ],
             },
           }),
@@ -88,18 +88,19 @@ void main() {
     view.resetPhysicalSize();
   });
 
-  Widget wrap({Map<String, Object?>? loginOverride}) => ProviderScope(
-    overrides: [
-      settingsStoreProvider.overrideWithValue(settings),
-      eufyCloudServiceProvider.overrideWithValue(
-        EufyCloudService(
-          client: _eufy(loginOverride: loginOverride),
-          seal: _fakeSeal,
-        ),
-      ),
-    ],
-    child: const MaterialApp(home: EufyAccountScreen()),
-  );
+  Widget wrap({Map<String, Object?>? loginOverride, bool sendsDsk = true}) =>
+      ProviderScope(
+        overrides: [
+          settingsStoreProvider.overrideWithValue(settings),
+          eufyCloudServiceProvider.overrideWithValue(
+            EufyCloudService(
+              client: _eufy(loginOverride: loginOverride, sendsDsk: sendsDsk),
+              seal: _fakeSeal,
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: EufyAccountScreen()),
+      );
 
   // The result list can be tall; give it room so the submit button and the
   // revealed fields are on-screen to tap and read.
@@ -156,6 +157,7 @@ void main() {
     expect(find.text('MQTT key'), findsOneWidget);
     expect(find.text('aabbccddeeff00112233445566778899'), findsOneWidget);
     expect(find.text('P2P login key'), findsOneWidget);
+    expect(find.textContaining('Sign in again another day'), findsNothing);
 
     // And they are actually on the keychain-backed store.
     final saved = await EufyCredentialStore(settings).credentials('ST-001');
@@ -170,6 +172,16 @@ void main() {
     await tester.runAsync(() => container.read(eufyAccountProvider.future));
     expect(container.read(uvPrintersProvider).single.name, 'Garage E1');
     expect(settings.values.keys.where((k) => k.startsWith('tls.')), isEmpty);
+  });
+
+  testWidgets('says when the keys for the local network did not all come', (
+    tester,
+  ) async {
+    tall(tester);
+    await tester.pumpWidget(wrap(sendsDsk: false));
+    await signIn(tester);
+    expect(find.text('Saved 1 printer to this device'), findsOneWidget);
+    expect(find.textContaining('Sign in again another day'), findsOneWidget);
   });
 
   testWidgets('a rejected sign-in shows the error, saves nothing', (

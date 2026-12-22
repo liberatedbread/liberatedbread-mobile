@@ -39,6 +39,7 @@ class EufyCredentialStore {
     await _write(device.stationSn, {
       'secret_key': device.secretKey,
       'dsk_key': device.dskKey,
+      'dsk_expiration': device.dskExpiration,
       'p2p_did': device.p2pDid,
       'p2p_license': device.p2pLicense,
       'p2p_conn': device.p2pConn,
@@ -48,6 +49,13 @@ class EufyCredentialStore {
       'model': device.model,
       'sku': device.sku,
     });
+  }
+
+  /// Remember where the printer [stationSn] was found, for a network that does
+  /// not pass a broadcast on. One that was forgotten stays so.
+  Future<void> foundAt(String stationSn, String address) async {
+    if (await credentials(stationSn) == null) return;
+    await _write(stationSn, {'address': address});
   }
 
   /// Only what there is: a printer already stored keeps anything this sign-in
@@ -86,17 +94,20 @@ class EufyCredentialStore {
     );
   }
 
-  /// One printer's stored keys, or null when its MQTT key is absent — without
-  /// that key there is nothing to drive it with.
+  /// One printer's stored keys, or null when it has neither an MQTT key nor a
+  /// P2P id: without one of them there is no way to it. None of this asks the
+  /// cloud anything, so it is as good on a day the cloud is away.
   Future<EufyDevice?> credentials(String stationSn) async {
     Future<String?> read(String field) => _store.read(_key(stationSn, field));
-    final secret = await read('secret_key');
-    if (secret == null || secret.isEmpty) return null;
+    final secretKey = await read('secret_key');
+    final p2pDid = await read('p2p_did');
+    if (secretKey == null && p2pDid == null) return null;
     final device = EufyDevice(
       stationSn: stationSn,
-      secretKey: secret,
+      secretKey: secretKey,
       dskKey: await read('dsk_key'),
-      p2pDid: await read('p2p_did'),
+      dskExpiration: await read('dsk_expiration'),
+      p2pDid: p2pDid,
       p2pLicense: await read('p2p_license'),
       p2pConn: await read('p2p_conn'),
       appConn: await read('app_conn'),

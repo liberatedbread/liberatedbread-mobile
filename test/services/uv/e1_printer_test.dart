@@ -334,6 +334,30 @@ void main() {
     });
   });
 
+  test('it is looked for while the cloud is still being waited for', () {
+    fakeAsync((time) {
+      var searches = 0;
+      final printer = E1Printer(
+        id: 'ST-001',
+        name: 'Garage E1',
+        connect: (_) => Future.delayed(
+          const Duration(seconds: 10),
+          () => throw const UvPrinterException('No answer.'),
+        ),
+        isNearby: () async => ++searches > 0,
+      );
+      final looking = printer.statusChanges.listen((_) {});
+      time.elapse(const Duration(seconds: 1));
+      expect(searches, 1);
+      time.elapse(const Duration(seconds: 10));
+      expect(printer.status.faults, hasLength(1));
+      expect(searches, 1, reason: 'the answer was there already');
+      unawaited(looking.cancel());
+      unawaited(printer.dispose());
+      time.flushMicrotasks();
+    });
+  });
+
   test('nobody looking, nothing held open', () {
     onBench((bench) {
       unawaited(bench.stopLooking());

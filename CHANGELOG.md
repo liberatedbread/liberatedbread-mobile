@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   software; the app cannot send it prints yet. For now it is controlled through
   eufyMake's cloud, and only while you have it on screen. When that cloud is
   away the app looks for the printer on your own network and tells you if it
-  is there, but cannot control it that way yet.
+  is there, but cannot control it that way yet. The keys for that are saved
+  when you sign in, so sign in while the cloud works.
 - **Export your tokens and passwords**, from a new item in the settings menu,
   so you can move to another service or keep your own backup. The screen shows
   everything the app has stored — device sign-ins, a Home Assistant token, a

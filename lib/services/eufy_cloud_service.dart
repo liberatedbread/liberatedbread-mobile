@@ -190,13 +190,13 @@ class EufyCloudService {
       );
     }
 
+    // With either way to it: its MQTT key, or its P2P id.
     final machines = <String, Map<Object?, Object?>>{
       for (final entry in list)
-        if (entry case {
-          'station_sn': final Object sn,
-          'secret_key': final String secret,
-        } when '$sn'.isNotEmpty && secret.isNotEmpty)
-          '$sn': entry,
+        if (entry case {'station_sn': final Object sn} when '$sn'.isNotEmpty)
+          if (_text(entry['secret_key']) != null ||
+              _text(entry['p2p_did']) != null)
+            '$sn': entry,
     };
     if (machines.isEmpty) {
       throw const EufyCloudException(
@@ -214,9 +214,10 @@ class EufyCloudService {
           name: machine['station_name']?.toString(),
           model: machine['station_model']?.toString(),
           sku: machine['sku_number']?.toString(),
-          secretKey: '${machine['secret_key']}',
-          dskKey: dsks[sn],
-          p2pDid: machine['p2p_did']?.toString(),
+          secretKey: _text(machine['secret_key']),
+          dskKey: dsks[sn]?.key,
+          dskExpiration: dsks[sn]?.expiration,
+          p2pDid: _text(machine['p2p_did']),
           p2pLicense: machine['p2p_license']?.toString(),
           p2pConn: machine['p2p_conn']?.toString(),
           appConn: machine['app_conn']?.toString(),
@@ -228,31 +229,42 @@ class EufyCloudService {
     return devices;
   }
 
-  /// The per-printer P2P login keys (DSK), by station serial. A printer whose
-  /// DSK the reply omits keeps a null one rather than failing the whole
-  /// sign-in: its MQTT key and P2P id are still worth saving.
-  Future<Map<String, String>> _dskKeys(
+  /// The per-printer P2P login keys (DSK), by station serial. A printer has
+  /// none when the reply omits it, or when there is no reply, rather than the
+  /// whole sign-in failing: its MQTT key and P2P id are still worth saving.
+  Future<Map<String, ({String key, String? expiration})>> _dskKeys(
     _Session session,
     List<String> stationSns,
   ) async {
-    final body = await _postJson(
-      Uri.parse('${session.apiHost}/v1/app/equipment/get_dsk_keys'),
-      {'station_sns': stationSns, 'invalid_dsks': <String, Object?>{}},
-      'printer keys',
-      authToken: session.authToken,
-    );
+    final Map<String, dynamic> body;
+    try {
+      body = await _postJson(
+        Uri.parse('${session.apiHost}/v1/app/equipment/get_dsk_keys'),
+        {'station_sns': stationSns, 'invalid_dsks': <String, Object?>{}},
+        'printer keys',
+        authToken: session.authToken,
+      );
+    } on EufyCloudException catch (e) {
+      Log.hub.warning('eufyMake sent no P2P keys', error: e);
+      return const {};
+    }
     final data = body['data'];
     final keys = data is Map ? data['dsk_keys'] : null;
-    final out = <String, String>{};
-    if (keys is List) {
-      for (final entry in keys) {
-        if (entry is! Map) continue;
-        final sn = entry['station_sn']?.toString();
-        final dsk = entry['dsk_key'];
-        if (sn != null && dsk is String && dsk.isNotEmpty) out[sn] = dsk;
-      }
-    }
-    return out;
+    return {
+      if (keys is List)
+        for (final entry in keys)
+          if (entry case {
+            'station_sn': final Object sn,
+            'dsk_key': final String key,
+          } when key.isNotEmpty)
+            '$sn': (key: key, expiration: _text(entry['expiration'])),
+    };
+  }
+
+  /// [value] as text, or null when there is nothing in it.
+  static String? _text(Object? value) {
+    final text = value?.toString() ?? '';
+    return text.isEmpty ? null : text;
   }
 
   String _loginCodeMessage(int code, Map<String, dynamic> body) {
@@ -389,11 +401,16 @@ class EufyDevice {
   final String? model;
   final String? sku;
 
-  /// The MQTT payload key (AES-CBC under a fixed IV), per printer. Hex.
-  final String secretKey;
+  /// The MQTT payload key (AES-CBC under a fixed IV), per printer. Hex. Only
+  /// the way through the cloud needs it.
+  final String? secretKey;
 
   /// The ThroughTek P2P login key (DSK), when the account handed one back.
   final String? dskKey;
+
+  /// When [dskKey] expires, as the cloud put it. The spec does not say in what
+  /// unit, so it is kept and not acted on.
+  final String? dskExpiration;
 
   /// The ThroughTek P2P device id.
   final String? p2pDid;
@@ -404,16 +421,18 @@ class EufyDevice {
   final String? p2pConn;
   final String? appConn;
 
-  /// Its address on its own network, when the cloud last heard from it.
+  /// Its address on its own network when it was last heard from, by the cloud
+  /// or by this app.
   final String? address;
 
   const EufyDevice({
     required this.stationSn,
-    required this.secretKey,
+    this.secretKey,
     this.name,
     this.model,
     this.sku,
     this.dskKey,
+    this.dskExpiration,
     this.p2pDid,
     this.p2pLicense,
     this.p2pConn,

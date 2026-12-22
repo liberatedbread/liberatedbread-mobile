@@ -40,6 +40,9 @@ class E1Printer extends UvPrinterController {
   final Future<bool> Function() _isNearby;
 
   Future<E1Link>? _link;
+
+  /// The search that began along with opening a link, until that is open.
+  Future<bool>? _search;
   Timer? _asking;
 
   /// The latest of each kind of message, by its `commandType`.
@@ -242,9 +245,17 @@ class E1Printer extends UvPrinterController {
       }
       _letGo(last);
     }
-    final next = _link ??= _connect(_hear);
+    if (_link == null) {
+      // Not after the cloud has failed, which can take it a while. And on a
+      // day it does not, this keeps where the printer is up to date.
+      _search = _isNearby();
+      _link = _connect(_hear);
+    }
+    final next = _link!;
     try {
-      return await next;
+      final link = await next;
+      _search = null;
+      return link;
     } on Object {
       _letGo(next);
       rethrow;
@@ -284,7 +295,7 @@ class E1Printer extends UvPrinterController {
       faults: faults,
     );
     if (status.phase != UvPhase.offline) report(lost());
-    final nearby = await _isNearby();
+    final nearby = await (_search ?? _isNearby());
     // Heard from after all, or nobody is looking any more.
     if (_word != null || _asking == null) return;
     report(

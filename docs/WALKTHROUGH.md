@@ -517,9 +517,11 @@ simulated ones, one with everything and one with little.
 `E1Printer` keeps the latest of each message its printer sends and works its
 status out from those. It hears them over an `E1Link`, which today is
 `E1CloudLink`: the maker's MQTT broker, connected only while a screen shows the
-printer. When that fails, `PpppLink` looks for the printer on the local network
+printer. Meanwhile `PpppLink.find` looks for the printer on the local network
 by its P2P id, so that the status can say whether it is the cloud or the
-printer that is away. It takes no jobs yet, so the studio saves files for it.
+printer that is away. That takes the stored sign-in alone, and where the
+printer was found is stored with it, for networks that pass no broadcast on. It
+takes no jobs yet, so the studio saves files for it.
 
 ### UvPrinterScreen — `lib/screens/uv_printer_screen.dart`
 

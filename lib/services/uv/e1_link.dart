@@ -5,11 +5,14 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show InternetAddress;
 import 'dart:math';
 
+import '../../core/ha_url.dart' show isPrivateIpv4;
 import '../../core/log.dart';
 import '../../src/rust/api/eufy_api.dart';
 import '../eufy_cloud_service.dart';
+import '../eufy_credential_store.dart';
 import '../mqtt_session.dart';
 import '../pppp_link.dart';
 import '../spec_codec.dart';
@@ -27,11 +30,14 @@ const e1StatusQuery = 1027;
 /// The printer speaks the same JSON whichever way it is reached, so this is
 /// all the driver knows of a transport. There is one so far, [E1CloudLink].
 ///
-/// The one to put ahead of it is P2P, which does not need the maker's cloud.
-/// `PpppLink` finds the printer and opens a session with it. What this app
-/// cannot do yet is the handshake that comes next: the spec
-/// (`eufymake-e1.yaml`, `local_control_observed`) has its outline, a P-256
-/// exchange and then AES-CBC under an `XZYH` header, and not its bytes.
+/// The one to put ahead of it is P2P, which does not need the maker's cloud:
+/// the P2P id, login key (DSK) and last address of a printer are in
+/// [EufyCredentialStore] from the sign-in on. [PpppLink] finds the printer and
+/// opens a session with it. What this app cannot do yet is the handshake that
+/// comes next: the spec (`eufymake-e1.yaml`, `local_control_observed`) has its
+/// outline, a P-256 exchange and then AES-CBC under an `XZYH` header, and not
+/// its bytes. Nor is it known that the printer takes a stored DSK while the
+/// cloud is away.
 abstract class E1Link {
   /// False once it is lost, for whatever reason.
   bool get isOpen;
@@ -42,18 +48,33 @@ abstract class E1Link {
 /// Opens an [E1Link] that gives all the printer says to [hear].
 typedef E1Connect = Future<E1Link> Function(void Function(E1Message) hear);
 
-/// Whether [printer] is on this network, found by its P2P id with no cloud
-/// asked.
-Future<bool> isE1Nearby(EufyDevice printer) async {
+/// How to look for a device by its P2P id: [PpppLink.find].
+typedef PpppFind =
+    Future<InternetAddress?> Function(String deviceId, {String? lastAddress});
+
+/// Whether the printer [stationSn] is on this network, from what [store] has of
+/// it and nothing else: no cloud is asked.
+///
+/// Where it is found is remembered. The next time may be on a network that
+/// does not pass a broadcast on, and after the router gave it a new address.
+Future<bool> isE1Nearby(
+  String stationSn, {
+  required EufyCredentialStore store,
+  required PpppFind find,
+}) async {
   try {
-    final link = await PpppLink.open(
-      printer.p2pDid ?? '',
-      lastAddress: printer.address,
+    final printer = await store.credentials(stationSn);
+    final id = printer?.p2pDid;
+    if (id == null) return false;
+    final last = printer?.address;
+    final at = await find(
+      id,
+      // What the cloud calls its address could be one outside this network.
+      lastAddress: last != null && isPrivateIpv4(last) ? last : null,
     );
-    link.close();
+    if (at == null) return false;
+    if (at.address != last) await store.foundAt(stationSn, at.address);
     return true;
-  } on PpppException catch (e) {
-    return e.address != null;
   } on Object catch (e) {
     Log.net.debug('e1: could not be looked for: $e');
     return false;
@@ -65,9 +86,10 @@ class E1CloudLink implements E1Link {
   static const _port = 8789;
 
   final MqttSession _session;
-  final EufyDevice _printer;
+  final String _stationSn;
+  final String _key;
 
-  E1CloudLink._(this._session, this._printer);
+  E1CloudLink._(this._session, this._stationSn, this._key);
 
   /// What the broker's certificate is pinned under. The maker's own app checks
   /// it against a CA that this one does not have, so the first one seen after a
@@ -89,8 +111,15 @@ class E1CloudLink implements E1Link {
     required EufyAccount account,
     required EufyDevice printer,
   }) async {
+    final key = printer.secretKey;
+    if (key == null) {
+      throw const UvPrinterException(
+        "eufyMake sent no key for this printer's messages, so it cannot be "
+        'reached through its cloud. Sign in to eufyMake again to get it.',
+      );
+    }
     final session = MqttSession(codec: codec, connect: connect, label: 'e1');
-    final link = E1CloudLink._(session, printer);
+    final link = E1CloudLink._(session, printer.stationSn, key);
     session.messages.listen(
       (message) => link._open(message).forEach(hear),
       // Whoever has the link sees that it is not open any more.
@@ -146,7 +175,7 @@ class E1CloudLink implements E1Link {
   List<E1Message> _open(MqttMessage message) {
     try {
       final said = jsonDecode(
-        openEufyFrame(secretKey: _printer.secretKey, frame: message.bytes),
+        openEufyFrame(secretKey: _key, frame: message.bytes),
       );
       return [
         for (final each in said is List ? said : [said])
@@ -166,9 +195,9 @@ class E1CloudLink implements E1Link {
 
   @override
   Future<void> send(E1Message message) => _session.publishBytes(
-    '/device/maker/${_printer.stationSn}/'
+    '/device/maker/$_stationSn/'
     '${message['commandType'] == e1StatusQuery ? 'query' : 'command'}',
-    sealEufyFrame(secretKey: _printer.secretKey, json: jsonEncode(message)),
+    sealEufyFrame(secretKey: _key, json: jsonEncode(message)),
   );
 
   @override

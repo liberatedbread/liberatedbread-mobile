@@ -17,6 +17,7 @@ EufyAccount _account({List<EufyDevice>? devices}) => EufyAccount(
           stationSn: 'ST-001',
           secretKey: 'aabbccddeeff',
           dskKey: 'DSK-ABC',
+          dskExpiration: '1798761600',
           p2pDid: 'P2P-XYZ',
           p2pConn: 'INIT-STRING',
           address: '192.0.2.7',
@@ -50,6 +51,7 @@ void main() {
       expect(found, isNotNull);
       expect(found!.secretKey, 'aabbccddeeff');
       expect(found.dskKey, 'DSK-ABC');
+      expect(found.dskExpiration, '1798761600');
       expect(found.model, 'E1');
       expect(found.p2pConn, 'INIT-STRING');
       expect(found.address, '192.0.2.7');
@@ -101,6 +103,51 @@ void main() {
       expect(backing.values.containsKey('eufy.ST-001.dsk_key'), isFalse);
       expect(backing.values['eufy.ST-001.secret_key'], 'k1');
     });
+
+    test(
+      'a printer with only its P2P half is kept, and is on the list',
+      () async {
+        final store = EufyCredentialStore(InMemorySettingsStore());
+        await store.save(
+          _account(
+            devices: const [
+              EufyDevice(stationSn: 'ST-001', p2pDid: 'P2P', dskKey: 'DSK'),
+            ],
+          ),
+        );
+        final printer = (await store.account())!.devices.single;
+        expect((printer.p2pDid, printer.dskKey), ('P2P', 'DSK'));
+        expect(printer.secretKey, isNull);
+      },
+    );
+
+    test('a sign-in that brings less takes nothing away', () async {
+      final store = EufyCredentialStore(InMemorySettingsStore());
+      await store.save(_account());
+      await store.save(
+        _account(
+          devices: const [EufyDevice(stationSn: 'ST-001', secretKey: 'new')],
+        ),
+      );
+      final printer = await store.credentials('ST-001');
+      expect((printer!.secretKey, printer.dskKey), ('new', 'DSK-ABC'));
+      expect((printer.p2pDid, printer.address), ('P2P-XYZ', '192.0.2.7'));
+    });
+
+    test(
+      'where a printer was found does not bring a forgotten one back',
+      () async {
+        final backing = InMemorySettingsStore();
+        final store = EufyCredentialStore(backing);
+        await store.save(_account());
+        await store.foundAt('ST-001', '192.168.1.99');
+        expect((await store.credentials('ST-001'))!.address, '192.168.1.99');
+
+        await store.forgetAll();
+        await store.foundAt('ST-001', '192.168.1.99');
+        expect(backing.values, isEmpty);
+      },
+    );
 
     test('forgetDevice clears one printer only', () async {
       final store = EufyCredentialStore(InMemorySettingsStore());

@@ -4,16 +4,19 @@
 // An E1 over its maker's broker, with the real frames and a scripted broker.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
+import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
 import 'package:liberated_bread_mobile/services/mqtt_session.dart';
 import 'package:liberated_bread_mobile/services/uv/e1_link.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
 import '../../fakes/fake_spec_codec.dart';
+import '../../fakes/in_memory_settings_store.dart';
 import '../../helpers/host_rust_lib.dart';
 
 const _key = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
@@ -155,8 +158,77 @@ void main() {
     );
   });
 
-  test('a printer with no P2P id is not looked for', () async {
-    if (!native) return markTestSkipped('no host Rust library');
-    expect(await isE1Nearby(_printer), isFalse);
+  test('without its MQTT key the cloud is not even tried', () async {
+    await expectLater(
+      E1CloudLink.open(
+        (_) {},
+        codec: codec,
+        connect: (_, _, _) => fail('it was'),
+        account: _account,
+        printer: const EufyDevice(stationSn: 'ST-001', p2pDid: 'P2P'),
+      ),
+      throwsA(isA<UvPrinterException>()),
+    );
+  });
+
+  group('looking for it on this network', () {
+    late EufyCredentialStore store;
+    final asked = <(String, String?)>[];
+    InternetAddress? at;
+
+    Future<bool> look() => isE1Nearby(
+      'ST-001',
+      store: store,
+      find: (id, {lastAddress}) async {
+        asked.add((id, lastAddress));
+        return at;
+      },
+    );
+
+    setUp(() {
+      store = EufyCredentialStore(InMemorySettingsStore());
+      asked.clear();
+      at = null;
+    });
+
+    test('where it was found is where it is looked for next', () async {
+      await store.saveDevice(
+        const EufyDevice(
+          stationSn: 'ST-001',
+          p2pDid: 'P2P',
+          address: '192.168.1.7',
+        ),
+      );
+      expect(await look(), isFalse);
+      at = InternetAddress('192.168.1.99');
+      expect(await look(), isTrue);
+      at = null;
+      expect(await look(), isFalse);
+      expect(asked, [
+        ('P2P', '192.168.1.7'),
+        ('P2P', '192.168.1.7'),
+        ('P2P', '192.168.1.99'),
+      ]);
+    });
+
+    test('no other network is searched', () async {
+      await store.saveDevice(
+        const EufyDevice(
+          stationSn: 'ST-001',
+          p2pDid: 'P2P',
+          address: '203.0.113.7',
+        ),
+      );
+      await look();
+      expect(asked, [('P2P', null)]);
+    });
+
+    test('one that is forgotten, or has no P2P id, is not', () async {
+      at = InternetAddress('192.168.1.99');
+      expect(await look(), isFalse);
+      await store.saveDevice(_printer);
+      expect(await look(), isFalse);
+      expect(asked, isEmpty);
+    });
   });
 }

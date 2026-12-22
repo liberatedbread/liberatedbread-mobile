@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/eufy_cloud_service.dart';
 import '../services/eufy_credential_store.dart';
+import '../services/pppp_link.dart';
 import '../services/uv/e1_link.dart';
 import '../services/uv/e1_printer.dart';
 import 'network_control_provider.dart' show tlsTrustProvider;
@@ -33,11 +34,16 @@ final eufyAccountProvider = FutureProvider<EufyAccount?>(
   (ref) => ref.watch(eufyCredentialStoreProvider).account(),
 );
 
+/// How an E1 is looked for on this network.
+final ppppFindProvider = Provider<PpppFind>((ref) => PpppLink.find);
+
 /// The E1s of the stored sign-in, for the provider of [ref] to keep and to
 /// dispose of.
 List<E1Printer> watchE1Printers(Ref ref) {
   final account = ref.watch(eufyAccountProvider).valueOrNull;
   if (account == null) return const [];
+  final store = ref.watch(eufyCredentialStoreProvider);
+  final find = ref.watch(ppppFindProvider);
   return [
     for (final printer in account.devices.where((d) => d.isUvPrinter))
       E1Printer(
@@ -50,7 +56,7 @@ List<E1Printer> watchE1Printers(Ref ref) {
           account: account,
           printer: printer,
         ),
-        isNearby: () => isE1Nearby(printer),
+        isNearby: () => isE1Nearby(printer.stationSn, store: store, find: find),
       ),
   ];
 }

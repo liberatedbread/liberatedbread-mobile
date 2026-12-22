@@ -33,6 +33,7 @@ MockClient _eufy({
   int loginStatus = 200,
   Object? listData,
   Object? dskData,
+  int dskStatus = 200,
   String domain = _apiHost,
 }) {
   return MockClient((request) async {
@@ -87,11 +88,15 @@ MockClient _eufy({
             'dsk_keys':
                 dskData ??
                 [
-                  {'station_sn': 'ST-001', 'dsk_key': 'DSK-ABC'},
+                  {
+                    'station_sn': 'ST-001',
+                    'dsk_key': 'DSK-ABC',
+                    'expiration': 1798761600,
+                  },
                 ],
           },
         }),
-        200,
+        dskStatus,
       );
     }
     return http.Response('unexpected ${request.url}', 404);
@@ -120,6 +125,7 @@ void main() {
       expect(printer.secretKey, 'aabbccddeeff00112233445566778899');
       expect(printer.p2pDid, 'P2P-XYZ');
       expect(printer.dskKey, 'DSK-ABC', reason: 'merged from the DSK call');
+      expect(printer.dskExpiration, '1798761600');
       // Kept for the day there is no cloud to ask.
       expect(printer.p2pLicense, 'LICENSE');
       expect(printer.p2pConn, 'INIT-STRING');
@@ -353,8 +359,31 @@ void main() {
     });
 
     test('a printer whose DSK is missing keeps its other keys', () async {
+      for (final client in [
+        _eufy(dskData: const <Object?>[]),
+        _eufy(dskStatus: 503),
+      ]) {
+        final account = await EufyCloudService(client: client, seal: _fakeSeal)
+            .fetchAccount(
+              email: _account,
+              password: _accountPassword,
+              region: 'US',
+            );
+        final printer = account.devices.single;
+        expect(printer.secretKey, isNotEmpty);
+        expect(printer.p2pDid, 'P2P-XYZ');
+        expect(printer.dskKey, isNull);
+      }
+    });
+
+    test('a printer with no MQTT key keeps its P2P ones', () async {
       final service = EufyCloudService(
-        client: _eufy(dskData: const <Object?>[]),
+        client: _eufy(
+          listData: [
+            {'station_sn': 'ST-001', 'secret_key': '', 'p2p_did': 'P2P-XYZ'},
+            {'station_sn': 'ST-002', 'secret_key': null},
+          ],
+        ),
         seal: _fakeSeal,
       );
       final account = await service.fetchAccount(
@@ -363,8 +392,8 @@ void main() {
         region: 'US',
       );
       final printer = account.devices.single;
-      expect(printer.secretKey, isNotEmpty);
-      expect(printer.dskKey, isNull);
+      expect((printer.stationSn, printer.dskKey), ('ST-001', 'DSK-ABC'));
+      expect(printer.secretKey, isNull);
     });
   });
 }

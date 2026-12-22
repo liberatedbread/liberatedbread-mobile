@@ -174,13 +174,22 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
                   label: 'Station serial',
                   value: printer.stationSn,
                 ),
-                CopyableField(label: 'MQTT key', value: printer.secretKey),
+                if (printer.secretKey case final key?)
+                  CopyableField(label: 'MQTT key', value: key),
                 if (printer.dskKey case final dsk?)
                   CopyableField(label: 'P2P login key', value: dsk),
                 if (printer.p2pDid case final did?)
                   CopyableField(label: 'P2P id', value: did),
                 if (printer.model case final model?)
                   CopyableField(label: 'Model', value: model),
+                if (printer.dskKey == null || printer.p2pDid == null) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'eufyMake did not send all it takes to reach this printer '
+                    'over your own network. Sign in again another day to get '
+                    'the rest. What was saved before is kept.',
+                  ),
+                ],
               ],
             ),
           ),
