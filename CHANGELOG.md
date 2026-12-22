@@ -6,7 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`token_flow`: a cloud-account login written so a client can execute it.**
+  A new optional block on a `cloud_account` setup method (schema P18) turns the
+  prose `steps` of an account-token route into an ordered, runnable sequence:
+  person-supplied `inputs` (passwords marked `secret`, never stored), optional
+  named `handshakes` (an `ecdh_seal` for sealing a password), `requests` with
+  `method`/`path`/`host`/`headers`/`body`/`captures` and explicit
+  `success`/`outcomes`, and a `result` that maps the credential-bearing reply to
+  per-device credentials (a map keyed by id, a list, or a single device). The
+  `source:` vocabulary extends P12's (`input:`/`capture:`/`literal:`/
+  `handshake:` alongside `credential:`), and `issues_credentials` gained an
+  optional `request` key naming which flow request carries each value. Applied
+  to **irobot-roomba** (Gigya assertion → iRobot API `robots` map) and
+  **eufymake-e1** (ECDH-sealed password → device list → per-device DSK fetch).
+  `scripts/test_token_flow.py` drives both flows from the YAML against canned
+  replies. Documented in the spec-format guide and spec-evolution P18.
+
 ### Fixed
+
+- **eufyMake E1: the MQTT key and the DSK are two different keys.** The spec
+  (and research note) previously said the per-device **DSK** was the symmetric
+  key the MQTT control channel is encrypted under. It is not: the MQTT payload
+  key is the per-device **`secret_key`** from `query_fdm_list` (AES-CBC under
+  the fixed IV `3DPrintAnkerMake`), and the **`dsk_key`** from `get_dsk_keys` is
+  the ThroughTek **P2P login** key. Both are now issued credentials in their own
+  right. The account login is corrected to an email + password `POST
+  /v2/passport/login` whose password is ECDH-sealed to a fixed app-embedded
+  server key — confirmed live to the point of server-side decryption — rather
+  than a key-exchange step; the `/v3/pc` `/openapi` key exchange is a separate
+  transport-encryption layer that the token grab does not use (confirmed live:
+  HTTP 401, not 463). Vendor-app internal method names were scrubbed from the
+  research note to roles, per the clean-room rule.
 
 - **iRobot Roomba: password framing, the `delta` topic, and the account
   route.** The password reply's payload opens with the probe's magic echoed

@@ -271,7 +271,8 @@ device:
           `name`, `sku` and `softwareVer`.
 
           A client doing this must treat the account password as
-          write-never: use it for the one login call and keep nothing.
+          write-never: use it for the one login call and keep nothing. The
+          `token_flow` block below is the executable form of these three calls.
         cloud:
           provider: "iRobot (Gigya identity + iRobot IoT API)"
           local_alternative: >
@@ -279,6 +280,140 @@ device:
             password with no account at all, and is the preferred route. This
             path exists for robots whose disclosure handshake will not
             complete, and stops working once the robot or phone is firewalled.
+        issues_credentials:
+          blid:
+            request: "irobot_login"
+            reply_path: "robots"
+            notes: >
+              The MQTT username. On this account route the BLID is each entry's
+              KEY in the `robots` map (see token_flow.result.key_path), not a
+              field value; `reply_path: robots` names the map it keys. Identical
+              to the BLID the button route discovers.
+          password:
+            request: "irobot_login"
+            reply_path: "robots.<blid>.password"
+            notes: >
+              The MQTT password — the same per-robot local password the button
+              route discloses. Read it from each `robots` entry and store it
+              against that entry's BLID; discard the account password and the
+              Gigya assertion. It survives a network rejoin and changes only on
+              a factory reset.
+        token_flow:
+          description: >
+            dorita980's cloud password route, made executable: discover the
+            region's identity and API hosts, sign in to iRobot's identity
+            provider (Gigya) for a signed assertion, then exchange that
+            assertion at the iRobot API for the account's `robots` map — each
+            entry keyed by BLID and carrying that robot's local MQTT password.
+            The account password is used for the one Gigya call and never
+            stored. Not run against a live account here (the method's
+            verified: false).
+          inputs:
+            - name: "country_code"
+              kind: "region"
+              required: true
+              description: "Two-letter country code of the account's region, e.g. US. A code iRobot does not serve answers 200 with no gigya block; fall back to US."
+            - name: "email"
+              kind: "email"
+              required: true
+              description: "iRobot account email."
+            - name: "password"
+              kind: "password"
+              secret: true
+              required: true
+              description: "iRobot account password. Used only for the Gigya login; never stored."
+          requests:
+            - id: "discover"
+              name: "Discover regional endpoints"
+              method: "GET"
+              path: "https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code={country_code}"
+              captures:
+                - name: "gigya_api_key"
+                  reply_path: "gigya.api_key"
+                - name: "gigya_datacenter"
+                  reply_path: "gigya.datacenter_domain"
+                  notes: "A bare domain such as us1.gigya.com; the Gigya sign-in host is 'accounts.' + this."
+                - name: "current_deployment"
+                  reply_path: "current_deployment"
+                - name: "http_base"
+                  reply_path: "deployments[{current_deployment}].httpBase"
+                  notes: "The iRobot API base, nested under the deployment named by current_deployment; there is no top-level httpBase. The [{current_deployment}] index is that capture's value."
+              success:
+                http_status: 200
+              verification: "reported"
+              notes: >
+                Checked against the live US reply on 2026-12-03. A country code
+                iRobot does not serve still returns 200, but with no gigya block
+                — treat that as 'use US', not as an API change.
+            - id: "gigya_login"
+              name: "Identity-provider sign-in"
+              method: "POST"
+              path: "https://accounts.{gigya_datacenter}/accounts.login"
+              encoding: "form"
+              body:
+                - field: "apiKey"
+                  source: "capture:gigya_api_key"
+                - field: "loginID"
+                  source: "input:email"
+                - field: "password"
+                  source: "input:password"
+                - field: "targetEnv"
+                  source: "literal:mobile"
+              captures:
+                - name: "gigya_uid"
+                  reply_path: "UID"
+                - name: "gigya_signature"
+                  reply_path: "UIDSignature"
+                - name: "gigya_timestamp"
+                  reply_path: "signatureTimestamp"
+              success:
+                reply_path: "errorCode"
+                equals: 0
+              outcomes:
+                - reply_path: "errorCode"
+                  in: [403041, 403042]
+                  meaning: "bad_credentials"
+                  remedy: "Wrong email or password; the body's errorMessage says which."
+              verification: "reported"
+              notes: "Form-encoded (application/x-www-form-urlencoded). Gigya answers errorCode 0 with UID, UIDSignature and signatureTimestamp on success."
+            - id: "irobot_login"
+              name: "iRobot API sign-in"
+              method: "POST"
+              path: "{http_base}/v2/login"
+              encoding: "json"
+              body:
+                - field: "app_id"
+                  source: "literal:ANDROID-C7FB240E-DF34-42D7-AE4E-A8C17079A294"
+                  description: "The published Android client id (dorita980, homebridge-roomba)."
+                - field: "assume_robot_ownership"
+                  source: "literal:0"
+                  description: "The number 0 — read the account's existing robots without claiming them."
+                - field: "gigya.uid"
+                  source: "capture:gigya_uid"
+                - field: "gigya.signature"
+                  source: "capture:gigya_signature"
+                - field: "gigya.timestamp"
+                  source: "capture:gigya_timestamp"
+              success:
+                http_status: 200
+              outcomes:
+                - http_status: 401
+                  meaning: "bad_credentials"
+                  remedy: "The Gigya assertion was rejected; re-run the Gigya login."
+                - http_status: 500
+                  meaning: "other"
+                  remedy: "iRobot reports a refusal as HTTP 500 with a JSON `reason` (e.g. an unsupported region, or an account with no robots); surface that reason rather than treating it as a server fault."
+              verification: "reported"
+              notes: "JSON body. The reply's robots map is read out by result, below."
+          result:
+            container: "map"
+            from: "irobot_login"
+            key_path: "robots"
+            per_device: ["blid", "password"]
+            notes: >
+              Each key in the robots map is a BLID; each value carries the local
+              password, plus name, sku and softwareVer. Store password against
+              its BLID.
         steps:
           - action: "GET https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=<CC> for the regional Gigya API key (gigya.api_key), the Gigya data-centre domain (gigya.datacenter_domain, a bare domain such as us1.gigya.com) and the iRobot API base (deployments[current_deployment].httpBase)."
             notes: >
@@ -323,7 +458,7 @@ device:
                   description: "Object carrying uid, signature and timestamp from the previous call."
                 - name: "app_id"
                   required: true
-                  description: "Client application identifier."
+                  description: "Client application identifier; the published Android value is ANDROID-C7FB240E-DF34-42D7-AE4E-A8C17079A294 (dorita980, homebridge-roomba)."
                 - name: "assume_robot_ownership"
                   description: "0 to read the account's existing robots without claiming them."
           - action: "Read the response's `robots` map: each key is a BLID and each value carries the local `password`, plus name, sku and softwareVer."

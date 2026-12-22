@@ -474,6 +474,23 @@ def test_synthetic_status_and_sync_decoding(spec, vectors):
     assert "floor" in fields["battery_raw"]["notes"]
 
 
+@pytest.mark.parametrize(
+    ("raw", "percent"),
+    [
+        (0x02, 0),    # floor(200/255) = 0; round(x*100/255) or round(x*100/256) would give 1
+        (204, 80),    # floor(x*100/256) would give 79
+        (0xFF, 100),  # floor(x*100/256) would give 99
+    ],
+)
+def test_battery_percent_is_floor_over_255(raw, percent):
+    # The shipped vector (204) does not separate floor(x*100/255) from
+    # round(x*100/256); these raw values do.
+    data = bytes([raw, 1, 0, 0, 0, 0x1A]) + encode_rtc(datetime.datetime(2020, 1, 2, 3, 4, 5, 6000)) + b"\xfb" + struct.pack(">f", 3.75)
+    status = decode_status(make_frame(0x02, data))
+    assert status["battery_raw"] == raw
+    assert status["battery_percent"] == percent
+
+
 def test_vibration_vector_and_motion_field_wise_normalization(vectors):
     decoded = decode_vibration(vector_hex(vectors, "vibration_sample"))
     expected = vectors["vibration_sample"]["expected"]
@@ -508,3 +525,29 @@ def test_manual_link_and_evidence_boundaries(spec):
     assert "synthetic" in spec["protocol_details"]["test_vectors"]["provenance"]
     forbidden = spec["protocol_details"]["scope"]["excluded"]
     assert set(forbidden) == {"derived_metrics", "memory_and_delete", "firmware", "live_start", "features"}
+
+
+def test_identify_prefix_does_not_pin_the_minor(spec, vectors):
+    prefixes = [spec["commands"]["identify_request"]["response"]["prefix"]]
+    prefixes += [
+        message["prefix"]
+        for message in spec["bluetooth_classic"]["serial"]["unsolicited"]
+        if message["name"] == "identify_sensor_hello"
+    ]
+    assert len(prefixes) == 2
+    minor0 = bytearray(vector_hex(vectors, "identify_sensor_hello"))
+    minor0[4] = 0
+    for prefix in prefixes:
+        assert prefix == "ff ff fd 00"
+        for frame in (vector_hex(vectors, "identify_sensor_hello"), bytes(minor0)):
+            assert frame.startswith(bytes.fromhex(prefix))
+    assert identify_compatible(bytes(minor0))
+    fields = {f["name"]: f for f in spec["commands"]["identify_request"]["response"]["format"]}
+    assert fields["identify_minor"]["offset"] == 4
+    assert fields["identify_command"]["offset"] == 5
+
+
+def test_stop_live_is_an_ungated_stop(spec):
+    stop = spec["commands"]["stop_live"]
+    assert not stop.get("advanced")
+    assert "advanced_reason" not in stop

@@ -1,0 +1,768 @@
+# Netgear Meural Canvas I & II — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Netgear Meural Canvas I & II"
+  manufacturer: "Netgear (Meural)"
+  manufacturer_status: "abandoned"
+  testing:
+    status: untested
+    detail: capture-verified
+    notes: >
+      Not driven against hardware by this project. The local HTTP surface
+      below is corroborated by the vendor's own "remote controller" support
+      article and by five independent open-source clients (see openness):
+      three Home Assistant integrations, a Homebridge plugin and a Java
+      control service all build the same `/remote/...` endpoints and agree on
+      the `{"status","response"}` envelope. The postcard multipart field name
+      and the response shapes were read from those clients, not captured by
+      this project; no Meural hardware, account, cloud session or device
+      network request was used. A single on-device system reply quoted in a
+      public Hubitat driver fixed the field names in control_check/system/;
+      its real serial, SSID, LAN address and SoftAP key were scrubbed and
+      replaced with documentation placeholders.
+  protocol: "wifi"
+  transport: "http"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  type: "digital-art-frame"
+  aliases:
+    - "Meural Canvas"
+    - "Meural Canvas II"
+    - "MC227"
+    - "MC315"
+    - "MC321"
+    - "MC327"
+  companion_apps:
+    - name: "Meural"
+      package: "com.meural.wifiart"
+      notes: >
+        Vendor app for first-time onboarding, the art store and firmware
+        updates. Not required for the local control surface this spec covers;
+        recorded only so a reader recognises it.
+  notes: >
+    Local control for the Netgear Meural Canvas (first generation, MC227) and
+    Canvas II (MC315/MC321/MC327) Wi-Fi digital art frames over an
+    unauthenticated HTTP server the frame runs on TCP 80. Netgear documents it
+    as a browser "remote controller" (support article KB000060746) reached at
+    http://<canvas-ip>/remote/. Meural was acquired by Netgear in 2018 and the
+    product line was discontinued in 2024; the cloud service was still
+    answering as of 2026-08, but is a when-not-if shutdown risk, which is why
+    the local surface is worth writing down.
+
+    Every /remote/ endpoint returns a JSON envelope {"status": "pass"|"fail",
+    "response": <payload>}; a client reads the inner `response`. Command
+    endpoints are GET even when they mutate state; only image/video upload and
+    Wi-Fi provisioning are POST. There is no authentication, no token and no
+    cloud round-trip: anything that can reach TCP 80 on the frame has full
+    control, including the Wi-Fi-provisioning and clock endpoints. Keep the
+    frame on a trusted LAN and do not expose port 80 to the internet. The
+    cloud account is needed only for first-time onboarding (QR flow), the
+    Meural art store and firmware updates.
+
+    Offline content path: Canvas II plays images and video from a micro-SD
+    card organised into up to four folders named meural1-meural4; those appear
+    as galleries whose id is 1-4 and are selected with the same
+    change_gallery command, so a frame can run fully air-gapped once images
+    are on the card. Local playlists loaded from the cloud keep playing after
+    the cloud is gone; loading a NEW cloud playlist still needs the cloud.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/GuySie/ha-meural"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/GuySie/local-meural"
+        title: "local-meural (Home Assistant, local-only)"
+        covers: "Cloud-free companion integration: identify/system probe, serial as stable id, DHCP hostname discovery hint, and the full local control/sensor surface with no NETGEAR account."
+      - url: "https://github.com/dsackr/ha-digital-frames/blob/main/custom_components/digital_frames/meural.py"
+        title: "ha-digital-frames — local Meural transport"
+        covers: "Independent reimplementation of the local endpoints; postcard multipart `photo` field, status==pass check, control_check/system field flattening (lux, backlight, wifi signal)."
+      - url: "https://github.com/edwinw6/homey-meural/blob/main/apis/meural.ts"
+        title: "homey-meural local API client"
+        covers: "set_key up/down/left/right, suspend/resume, get_backlight, set_backlight, get_gallery_status_json, and the postcard multipart form with field `photo`."
+    notes: >
+      Only derived protocol facts are recorded here: endpoint paths, the JSON
+      envelope, parameter ranges and the postcard form shape. No vendor
+      application internals, decompiled source, proprietary firmware or signing
+      material are reproduced. The vendor app's own class and method names are
+      not used; the public open-source clients are cited by repository and file
+      because that is attribution, not a clean-room violation. One on-device
+      system reply quoted publicly supplied the control_check/system field
+      names; its real identifiers were scrubbed.
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      A Meural answers GET /remote/identify/ with {"status":"pass",
+      "response":{...}} and GET /remote/control_check/system/ with a system
+      object carrying `product` (the unit serial), `version`, `alias` (a
+      vendor-assigned "<artist>-<nnn>" name such as monet-000), `name` (the
+      owner's label) and more. Treat the `product` serial as the stable
+      identity across IP changes.
+
+      There is no multicast discovery; see `discovery`. A frame's DHCP
+      hostname follows the same "<artist>-<nnn>" pattern as its alias and the
+      MAC is a Netgear OUI shared with routers and other Netgear gear, so a
+      hostname or OUI hint is only a candidate until GET /remote/identify/
+      confirms the envelope. Do not claim a device on hostname or OUI alone.
+
+  discovery:
+    none: >
+      The Meural Canvas publishes no mDNS/DNS-SD or SSDP/UPnP service, so there
+      is no unconditional multicast matcher to declare. A client reaches it by
+      an owner-supplied address or a router DHCP reservation, or by scanning
+      the LAN for a host whose DHCP hostname matches "<artist>-<nnn>" (Netgear
+      OUI), and then CONFIRMS it with a GET /remote/identify/ probe that must
+      return the {"status":"pass","response":{...}} envelope. Several
+      open-source clients use exactly this DHCP-hostname-then-probe approach;
+      it is a heuristic plus a confirmation, not a discovery protocol, so it is
+      recorded here rather than as a machine matcher that could mis-claim an
+      unrelated Netgear device.
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      The frame must join Wi-Fi once before the local surface is reachable.
+      Two routes exist. Neither has been replayed by this project; the
+      account-free SoftAP route rests on community reports and the vendor QR
+      route on vendor documentation. Once the frame is on the LAN, local
+      control needs no account, token or pairing.
+    methods:
+      - type: "softap_http"
+        name: "Local SoftAP web page (no app, no account)"
+        role: "primary"
+        verified: false
+        description: >
+          After a factory reset the frame broadcasts its own Wi-Fi network
+          (SSID "meural-<artist>-<nnn>"). Join it from a phone or laptop,
+          browse to the frame's SoftAP address and its /remote page, and
+          choose the home Wi-Fi network and enter its passphrase there. This
+          hands the frame credentials without the Meural app or a NETGEAR
+          account, which is why it is the recommended route for keeping an
+          abandoned frame usable. Community-reported, not replayed here.
+        softap:
+          ssid_pattern: "meural-<artist>-<nnn>"
+          gateway_ip: "10.42.0.1"
+        steps:
+          - action: "Factory reset the frame (see factory_reset) so it broadcasts its SoftAP."
+            actor: "user"
+            expect: "A Wi-Fi network named meural-<artist>-<nnn> appears."
+          - action: "Join the frame's SoftAP from a phone or laptop near the router."
+            actor: "user"
+            expect: "The client is on the frame's own network, gateway 10.42.0.1."
+          - action: "Open http://10.42.0.1/remote in a browser."
+            actor: "user"
+            expect: "The remote-controller page loads with a Wi-Fi chooser."
+          - action: "Select the home 2.4 GHz Wi-Fi network and enter its passphrase."
+            actor: "user"
+            expect: "The frame leaves SoftAP, joins the LAN and becomes reachable on TCP 80."
+            timeout_seconds: 120
+      - type: "cloud_account"
+        name: "Meural app QR onboarding"
+        role: "alternative"
+        verified: false
+        description: >
+          Vendor route. Install the Meural app, sign in to or create a
+          Meural/MyNETGEAR account, add the Canvas, and scan the QR code shown
+          on the frame's Welcome screen; the app then sends the home Wi-Fi
+          network and passphrase. Requires an account and the cloud; vendor
+          documented (KB000062234), not replayed here.
+        cloud:
+          account_required: true
+          local_alternative: >
+            Yes — the account-free SoftAP route above hands the frame Wi-Fi
+            credentials with no app or NETGEAR account, and all steady-state
+            control is local. The account is needed only for the art store and
+            firmware updates.
+        steps:
+          - action: "Power the frame and wait for the Welcome screen with its QR code."
+            actor: "device"
+            expect: "A QR code is shown on screen."
+            timeout_seconds: 120
+          - action: "In the Meural app, sign in, add a Canvas and scan the on-screen QR code."
+            actor: "user"
+          - action: "Choose the home Wi-Fi network in the app and enter its passphrase."
+            actor: "user"
+            expect: "The frame joins the LAN and the local surface answers on TCP 80."
+            timeout_seconds: 120
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Returns the frame to its unprovisioned Welcome/QR state: clears saved
+        Wi-Fi connections and the owner/account binding so it can be
+        onboarded again. Whether it also wipes downloaded cloud artwork or the
+        micro-SD content is not stated by the vendor and is unverified.
+      description: >
+        Vendor-documented hardware reset (Netgear KB000061371, covering MC227,
+        MC315, MC321, MC327). The recessed reset button is on the back near
+        the micro-USB and micro-SD ports on the first-generation Canvas, and on
+        a long side behind a hinged panel beside those ports on Canvas II. A
+        community report for a 2nd-generation unit describes a shorter ~10 s
+        hold-while-powering-on variant; the vendor ~20 s procedure is recorded
+        as the candidate. Not replayed by this project.
+      procedures:
+        - name: "Reset button held while powering on"
+          verified: false
+          basis: "Netgear support article KB000061371 (How do I reset my Meural Canvas back to factory default settings); not replayed by this project."
+          power_state: "off"
+          hold_seconds: 20
+          indicator: "The Meural logo appears on screen for a few seconds, then the frame reboots."
+          steps:
+            - action: "Unplug the frame's power cord."
+              actor: "user"
+            - action: "Press and hold the recessed reset button with a slim tool (back near the ports on Canvas I; a long side behind the hinged panel on Canvas II)."
+              actor: "user"
+            - action: "While still holding reset, plug the power cord back in, and keep holding for about 20 seconds."
+              actor: "user"
+              expect: "The Meural logo appears on screen."
+            - action: "Release the reset button and let the frame reboot into the Welcome/QR screen."
+              actor: "device"
+              expect: "The frame reboots and is ready to be onboarded again."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        To move the frame to a new network without a physical reset, the
+        vendor route is on-frame: wave down to the menu, choose Wi-Fi > Clear
+        all connections, then re-run the walkthrough (QR) to pick the new
+        network (KB000061058). A client with LAN reach can also delete a saved
+        network and add a new one through the POST provisioning endpoints
+        (both are marked advanced because they can strand the frame). A full
+        factory reset is only needed when the frame is already off the network
+        and cannot be reached any other way.
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Wi-Fi SSID and passphrase"
+        - "Meural/NETGEAR account binding (cloud onboarding only)"
+      issued_to_client: []
+      notes: >
+        On the account-free SoftAP route the home Wi-Fi passphrase is POSTed to
+        the frame over plain HTTP (10.42.0.1), so it is effectively plaintext
+        in transit; the QR route carries it through the app/cloud instead. The
+        local control surface itself issues nothing to the client and needs no
+        stored credential — reachability on TCP 80 is the only gate.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      recovery: >
+        The embedded web server is small and occasionally resets a keep-alive
+        connection. Multiple clients can talk to it at once, but it serves
+        requests roughly one at a time, so a poller, the app and another tool
+        on the same frame can queue behind each other and time out under load.
+        Open a fresh connection per request (or send Connection: close),
+        retry an interrupted read once, and poll every several seconds rather
+        than continuously. Independently observed by several of the cited
+        clients.
+    enter_pairing_mode:
+      required: false
+    notes: >
+      Nothing pairs and nothing is issued. Once the frame is on the LAN, any
+      client that reaches TCP 80 has full control with no account, button,
+      PIN or token, and the vendor cloud plays no part in control. Basis: five
+      independent open-source clients drive the local surface with no
+      credential, and Netgear's own KB000060746 documents an unauthenticated
+      browser "remote controller".
+
+http_endpoints:
+  - method: "GET"
+    path: "/remote/identify/"
+    name: "Identify"
+    description: >
+      Identity probe. Returns {"status":"pass","response":{...}} with the unit
+      serial in `product` and firmware in `version`. Use it to confirm a host
+      is a Meural and to read the stable serial. A non-Meural host does not
+      return this envelope; status "fail" means not a Meural.
+  - method: "GET"
+    path: "/remote/control_check/system/"
+    name: "System status"
+    description: >
+      Fuller system object inside `response`. Also valid with sleep, video and
+      als in place of system; control_check/system is the rich one.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "product"
+          type: "string"
+          description: "Unit serial number; the stable device identity."
+        - name: "version"
+          type: "string"
+          description: "Firmware version string."
+        - name: "backlight"
+          type: "string"
+          description: "Current backlight level 0-100 (sent as a string by firmware)."
+          unit: "%"
+          min: 0
+          max: 100
+        - name: "lux"
+          type: "string"
+          description: "Ambient-light-sensor reading in lux (string)."
+          unit: "lx"
+        - name: "gsensor"
+          type: "string"
+          description: "Physical hang orientation from the accelerometer: landscape or portrait."
+        - name: "orientation"
+          type: "string"
+          description: "UI orientation lock: landscape or portrait. Can disagree with gsensor after a forced set_orientation."
+        - name: "alias"
+          type: "string"
+          description: "Vendor-assigned <artist>-<nnn> name (e.g. monet-000)."
+        - name: "name"
+          type: "string"
+          description: "Owner-assigned display label."
+        - name: "free_space"
+          type: "number"
+          description: "Free storage in megabytes."
+          unit: "MB"
+        - name: "wifi_status"
+          type: "object"
+          description: "Nested object: name (SSID), ip, signal (dBm as a string, e.g. -53), freq, and a softap sub-object."
+        - name: "sdcard"
+          type: "boolean"
+          description: "Whether a micro-SD card is present."
+        - name: "boot_status"
+          type: "string"
+          description: "What the frame last booted into (e.g. image)."
+      example: '{"status":"pass","response":{"product":"<serial>","version":"2.x.x","als":true,"backlight":"69","lux":"50","gsensor":"landscape","orientation":"landscape","alias":"monet-000","name":"Living Room","wifi_status":{"state":"wifi","name":"<ssid>","ip":"192.168.1.50","signal":"-53","softap":{"name":"meural-monet-000","state":"offline"}},"free_space":3979,"boot_status":"image","sdcard":true,"language":"en","country":"US"}}'
+  - method: "GET"
+    path: "/remote/control_check/sleep/"
+    name: "Sleep status"
+    description: >
+      `response` is a JSON boolean: true when the display is suspended
+      (asleep), false when awake. The web server keeps answering while the
+      frame sleeps.
+  - method: "GET"
+    path: "/remote/control_check/als/"
+    name: "Ambient-light-sensor status"
+    description: "Ambient-light-sensor state inside `response`."
+  - method: "GET"
+    path: "/remote/control_check/video/"
+    name: "Video status"
+    description: >
+      Reflects the stock video player path only and is unreliable for
+      non-stock playback; treat as cosmetic.
+  - method: "GET"
+    path: "/remote/get_backlight/"
+    name: "Get backlight"
+    description: "`response` is the backlight level 0-100."
+  - method: "GET"
+    path: "/remote/get_galleries_json/"
+    name: "List galleries"
+    description: >
+      `response` is an array of galleries loaded on the frame, each {id, name}.
+      Galleries with id 1-4 are the micro-SD folders meural1-meural4 and carry
+      no per-item metadata.
+  - method: "GET"
+    path: "/remote/get_gallery_status_json/"
+    name: "Current gallery status"
+    description: >
+      `response` carries current_gallery (id), current_gallery_name and
+      current_item (the id of the artwork now shown).
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "current_gallery"
+          type: "integer"
+          description: "Id of the gallery/playlist now playing (1-4 for an SD-card folder)."
+        - name: "current_gallery_name"
+          type: "string"
+          description: "Name of the current gallery."
+        - name: "current_item"
+          type: "integer"
+          description: "Id of the artwork currently on screen."
+  - method: "GET"
+    path: "/remote/get_frame_items_by_gallery_json/{gallery_id}"
+    name: "List items in a gallery"
+    description: "`response` is an array of items in the gallery, each with at least {id, title}."
+  - method: "GET"
+    path: "/remote/get_wifi_connections_json/"
+    name: "List saved Wi-Fi connections"
+    description: "`response` lists the Wi-Fi networks the frame has saved."
+  - method: "GET"
+    path: "/remote/control_command/resume"
+    name: "Wake (resume)"
+    description: "Wakes the display from sleep."
+  - method: "GET"
+    path: "/remote/control_command/suspend"
+    name: "Sleep (suspend)"
+    description: "Puts the display to sleep. The web server keeps answering."
+  - method: "GET"
+    path: "/remote/control_command/set_backlight/{level}"
+    name: "Set backlight"
+    description: >
+      Sets backlight brightness, level 0-100. A trailing slash is accepted.
+      One community driver reports an off-by-one in older firmware (it sends
+      level+1); clamp client-side to 0-100.
+  - method: "GET"
+    path: "/remote/control_command/als_calibrate/off/"
+    name: "Disable auto-brightness"
+    description: >
+      Turns off automatic ambient-light backlight calibration so a manually
+      set_backlight level sticks.
+  - method: "GET"
+    path: "/remote/control_command/set_key/{key}"
+    name: "Send navigation key"
+    description: >
+      Gesture-equivalent navigation. key is one of left, right, up, down.
+      left/right move to the previous/next artwork (swap them when the frame's
+      gestureFlip setting is on); up toggles the museum-style information card.
+      The effect of `down` is not characterised by the open clients.
+  - method: "GET"
+    path: "/remote/control_command/set_orientation/{orientation}"
+    name: "Set orientation"
+    description: "orientation is landscape or portrait. Sets the UI orientation lock."
+  - method: "GET"
+    path: "/remote/control_command/change_gallery/{gallery_id}"
+    name: "Change gallery"
+    description: >
+      Switches to a gallery already on the frame, including the micro-SD
+      folders (id 1-4). Instant; does not re-download.
+  - method: "GET"
+    path: "/remote/control_command/change_item/{item_id}"
+    name: "Change item"
+    description: "Jumps to a specific artwork id within the current gallery."
+  - method: "GET"
+    path: "/remote/control_command/rtc/{payload}/"
+    name: "Set real-time clock"
+    advanced: true
+    advanced_reason: >
+      Documented purpose is to set the frame's clock from an epoch value. A
+      public teardown reports that firmware does not sanitize the payload,
+      which makes this an unauthenticated command-execution path for anyone
+      on the LAN. Send only a plain integer epoch
+      value, treat the frame's web server as untrusted-network-facing, and
+      never expose port 80 beyond a trusted LAN. There is no clean recovery
+      from a bad write other than a factory reset.
+  - method: "GET"
+    path: "/remote/control_command/boot_status/image/"
+    name: "Set boot status"
+    description: "Sets what the frame boots into (image). Rarely needed by a client."
+  - method: "POST"
+    path: "/remote/postcard"
+    name: "Push image (postcard)"
+    description: >
+      Pushes an image (and, reported, video) to the frame for immediate local
+      display without uploading it to the Meural cloud. multipart/form-data
+      with a single part named `photo` whose body is the raw image bytes.
+      Returns the standard {"status":"pass"|"fail","response":...} envelope.
+      The part's Content-Type must be image/jpeg or image/png; image/jpg is
+      rejected by firmware, so send jpeg as image/jpeg.
+    request_body:
+      content_type: "multipart/form-data"
+      fields:
+        - name: "photo"
+          type: "file"
+          required: true
+          description: "Raw image bytes; part Content-Type image/jpeg or image/png (never image/jpg)."
+  - method: "POST"
+    path: "/remote/control_command_post/connect_to_new_wifi/"
+    name: "Join a new Wi-Fi network"
+    advanced: true
+    advanced_reason: >
+      Writes new Wi-Fi credentials and moves the frame onto another network;
+      wrong credentials or the wrong band take it off your LAN and it may only
+      come back through the SoftAP route or a factory reset. The exact POST
+      field names are not recovered from the open clients (only the on-device
+      remote.js drives it); see remaining_unknowns. Companion endpoints
+      connect_to_exist_wifi/, connect_to_hidden_wifi/ exist with the same path
+      prefix.
+  - method: "POST"
+    path: "/remote/control_command_post/delete_wifi_connection/"
+    name: "Delete a saved Wi-Fi network"
+    advanced: true
+    advanced_reason: >
+      Removes a stored Wi-Fi connection. Deleting the active one strands the
+      frame until it is re-provisioned over its SoftAP or after a factory
+      reset. Exact POST fields not recovered; see remaining_unknowns.
+
+commands:
+  identify:
+    description: "Confirm a host is a Meural and read its serial (response.product)."
+    transport: "http"
+    method: "GET"
+    path: "/remote/identify/"
+    verification: "reported"
+  get_system:
+    description: "Read the full system object: backlight, lux, orientation, wifi, free space, serial."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_check/system/"
+    verification: "reported"
+  get_sleep:
+    description: "Read whether the display is asleep (response is a boolean)."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_check/sleep/"
+    verification: "reported"
+  get_backlight:
+    description: "Read the current backlight level 0-100."
+    transport: "http"
+    method: "GET"
+    path: "/remote/get_backlight/"
+    verification: "reported"
+  get_galleries:
+    description: "List galleries loaded on the frame ({id, name}); id 1-4 are SD-card folders."
+    transport: "http"
+    method: "GET"
+    path: "/remote/get_galleries_json/"
+    verification: "reported"
+  get_gallery_status:
+    description: "Read current_gallery, current_gallery_name and current_item."
+    transport: "http"
+    method: "GET"
+    path: "/remote/get_gallery_status_json/"
+    verification: "reported"
+  wake:
+    description: "Wake the display from sleep."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/resume"
+    verification: "reported"
+  sleep:
+    description: "Put the display to sleep."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/suspend"
+    verification: "reported"
+  set_backlight:
+    description: "Set backlight brightness 0-100."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/set_backlight/{level}"
+    parameters:
+      level:
+        type: "integer"
+        required: true
+        min: 0
+        max: 100
+        unit: "%"
+        description: "Backlight percent; clamp client-side (older firmware off-by-one reported)."
+    verification: "reported"
+  disable_auto_brightness:
+    description: "Turn off automatic ambient-light backlight calibration."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/als_calibrate/off/"
+    verification: "reported"
+  next_artwork:
+    description: "Advance to the next artwork (set_key right; swap with previous when gestureFlip is on)."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/set_key/right"
+    verification: "reported"
+  previous_artwork:
+    description: "Go to the previous artwork (set_key left; swap with next when gestureFlip is on)."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/set_key/left"
+    verification: "reported"
+  toggle_info_card:
+    description: "Toggle the museum-style information card (set_key up)."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/set_key/up"
+    verification: "reported"
+  set_orientation:
+    description: "Set the UI orientation lock to landscape or portrait."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/set_orientation/{orientation}"
+    parameters:
+      orientation:
+        type: "string"
+        required: true
+        enum: ["landscape", "portrait"]
+        description: "Target UI orientation lock."
+    verification: "reported"
+  change_gallery:
+    description: "Switch to a gallery already on the frame (id 1-4 are SD-card folders)."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/change_gallery/{gallery_id}"
+    parameters:
+      gallery_id:
+        type: "integer"
+        required: true
+        min: 1
+        description: "Gallery id from get_galleries; 1-4 select the SD-card folders meural1-meural4."
+    verification: "reported"
+  change_item:
+    description: "Jump to a specific artwork id in the current gallery."
+    transport: "http"
+    method: "GET"
+    path: "/remote/control_command/change_item/{item_id}"
+    parameters:
+      item_id:
+        type: "integer"
+        required: true
+        description: "Artwork id, from get_frame_items_by_gallery or current_item."
+    verification: "reported"
+  push_image:
+    description: "Push an image for immediate local display (multipart field `photo`, image/jpeg or image/png)."
+    transport: "http"
+    method: "POST"
+    path: "/remote/postcard"
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Display"
+    state_command: "get_sleep"
+    state_mapping:
+      is_on: "response"
+      on_when: "false_value"
+    commands:
+      turn_on: "wake"
+      turn_off: "sleep"
+    notes: >
+      On = awake, off = asleep. get_sleep returns true when asleep, so the
+      switch is on when the sleep status is false. The web server answers in
+      both states.
+  - platform: "light"
+    name: "Backlight"
+    features: ["brightness"]
+    state_command: "get_backlight"
+    state_mapping:
+      brightness: "response"
+    commands:
+      set_brightness: "set_backlight"
+    unit: "%"
+    notes: >
+      Backlight level 0-100 (native percent; scale to a 0-255 client range if
+      needed). Setting 0 dims the panel but does not sleep the frame — use the
+      Display switch for sleep/wake.
+  - platform: "select"
+    name: "Orientation"
+    state_command: "get_system"
+    state_mapping:
+      value: "response.orientation"
+    commands:
+      select_option: "set_orientation"
+    notes: >
+      UI orientation lock, options landscape and portrait (the enum on
+      set_orientation's `orientation` parameter). The physical hang
+      (response.gsensor) can differ after a forced change.
+  - platform: "sensor"
+    name: "Ambient Light"
+    device_class: "illuminance"
+    unit: "lx"
+    state_command: "get_system"
+    state_mapping:
+      value: "response.lux"
+    notes: "Ambient-light-sensor reading; firmware reports it as a string, parse to a number."
+  - platform: "sensor"
+    name: "WiFi Signal"
+    device_class: "signal_strength"
+    unit: "dBm"
+    state_command: "get_system"
+    state_mapping:
+      value: "response.wifi_status.signal"
+    notes: "RSSI in dBm, reported as a string (e.g. -53)."
+  - platform: "sensor"
+    name: "Free Space"
+    device_class: "data_size"
+    unit: "MB"
+    state_command: "get_system"
+    state_mapping:
+      value: "response.free_space"
+    notes: "Free storage in megabytes."
+  - platform: "sensor"
+    name: "Physical Orientation"
+    state_command: "get_system"
+    state_mapping:
+      value: "response.gsensor"
+    notes: "Accelerometer hang orientation: landscape or portrait. Distinct from the UI lock."
+  - platform: "button"
+    name: "Next Artwork"
+    commands:
+      press: "next_artwork"
+  - platform: "button"
+    name: "Previous Artwork"
+    commands:
+      press: "previous_artwork"
+  - platform: "button"
+    name: "Toggle Info Card"
+    commands:
+      press: "toggle_info_card"
+
+remaining_unknowns:
+  - "Exact POST field schema of control_command_post/connect_to_new_wifi/, connect_to_exist_wifi/, connect_to_hidden_wifi/ and delete_wifi_connection/. None of the open-source clients call them; only the frame's own remote.js does, and this project did not fetch or transcribe that script."
+  - "Whether a never-cloud-paired (bought used, factory reset) frame can be fully set up and run local-only. The account-free SoftAP route to join Wi-Fi is community-reported but unreplayed; the art store and firmware updates still require the cloud, and SD-card folders are the confirmed cloud-free content path."
+  - "The meaning of set_key `down`; the open clients use left/right (navigate) and up (toggle info card) only."
+  - "Whether factory reset wipes downloaded cloud artwork and/or the micro-SD content, and the exact difference between the vendor ~20 s hold-while-powering-on and the community-reported ~10 s 2nd-gen variant."
+  - "Which exact model numbers map to Canvas I vs Canvas II. MC227 is first generation; MC321/MC327 are Canvas II (and MC315 is treated as Canvas II here); this is not fully confirmed against a vendor table."
+  - "The rtc shell-evaluation behaviour (double URL-decoding, ~4 KB request limit) is from a single public teardown of one unit and firmware; its generality across firmware is unverified. It is documented as an advanced hazard, not a recommended capability."
+  - "Response schemas for identify/ and the control_check variants beyond the fields named here (als, video, the softap/bt sub-objects) are only partially characterised."
+
+evidence:
+  documentation_review: >
+    Reviewed 2026-12: Netgear support articles KB000060746 (unauthenticated
+    browser "remote controller" at /remote), KB000061371 (factory reset,
+    models MC227/MC315/MC321/MC327), KB000062234 (QR onboarding) and
+    KB000061058 (change Wi-Fi network); five independent open-source clients
+    (GuySie/ha-meural and GuySie/local-meural, dsackr/ha-digital-frames,
+    edwinw6/homey-meural, mikeknoop/homebridge-meural, bigboxer23/meural-control)
+    which agree on the endpoint paths, the {"status","response"} envelope and
+    the postcard multipart `photo` field; and community reports of the
+    account-free SoftAP route. A public teardown (nharu-0630/meural-hls) supplied
+    the RK3288/framebuffer hardware facts and the rtc shell-evaluation finding.
+    No vendor application internals, decompiled source, captures or real device
+    identifiers are reproduced; one publicly quoted on-device system reply was
+    used only for field names after scrubbing its real serial, SSID, LAN
+    address and SoftAP key to documentation placeholders.
+  open_questions: >
+    The remaining work is scoped in remaining_unknowns: the Wi-Fi-provisioning
+    POST field schemas, a replay of the account-free local-only setup of a
+    never-paired frame, the meaning of set_key down, and confirmation of the
+    reset's effect and the model-to-generation mapping. Everything a consumer
+    needs for routine local control — read state, sleep/wake, brightness,
+    navigate, switch gallery, push an image — is declared and corroborated by
+    multiple clients, at `reported` confidence (no hardware replay by this
+    project).
+
+helpful_urls:
+  - title: "Can I control the Canvas without a mobile app or gesture control, and if so how? (remote controller)"
+    url: "https://kb.netgear.com/000060746/Can-I-control-the-Canvas-without-a-mobile-app-or-gesture-control-and-if-so-how"
+    kind: "vendor_support"
+    description: >
+      Netgear's own documentation of the unauthenticated browser "remote
+      controller" at http://<canvas-ip>/remote, including the SoftAP example
+      address 10.42.0.1/remote. The vendor portal may block automated fetches
+      while remaining usable in a browser.
+  - title: "How do I reset my Meural Canvas back to factory default settings?"
+    url: "https://kb.netgear.com/000061371/How-do-I-reset-my-Meural-Canvas-back-to-factory-default-settings"
+    kind: "vendor_support"
+    description: >
+      Factory-reset procedure and reset-button location for MC227, MC315,
+      MC321 and MC327: hold the recessed button while reconnecting power for
+      about 20 seconds until the Meural logo appears.
+  - title: "How do I set up my Meural Canvas? (QR onboarding)"
+    url: "https://kb.netgear.com/000062234/How-do-I-set-up-my-Meural-Canvas"
+    kind: "manual"
+    description: >
+      Vendor onboarding walkthrough for a new or reset Canvas (app, account and
+      on-screen QR code), the alternative to the account-free SoftAP route.
+  - title: "GuySie/ha-meural (Home Assistant integration)"
+    url: "https://github.com/GuySie/ha-meural"
+    kind: "implementation"
+    description: "MIT Home Assistant integration using the local /remote API (plus cloud); source of the endpoint list and the postcard `photo` field."
+  - title: "GuySie/local-meural (local-only Home Assistant integration)"
+    url: "https://github.com/GuySie/local-meural"
+    kind: "implementation"
+    description: "MIT cloud-free companion integration: serial identity, DHCP hostname discovery hint and the full local control/sensor surface with no NETGEAR account."
+  - title: "dsackr/ha-digital-frames — local Meural transport"
+    url: "https://github.com/dsackr/ha-digital-frames/blob/main/custom_components/digital_frames/meural.py"
+    kind: "implementation"
+    description: "Independent MIT reimplementation of the local endpoints; corroborates the postcard form, status==pass check and system field names."

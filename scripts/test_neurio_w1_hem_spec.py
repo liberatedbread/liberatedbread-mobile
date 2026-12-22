@@ -101,30 +101,6 @@ def decode_channel(channel: dict) -> dict:
     }
 
 
-def resolve_path(obj, path: str):
-    """state_mapping dotted path with [n] array indices."""
-    for part in path.split("."):
-        match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)(?:\[(\d+)\])?", part)
-        assert match, f"unparseable path segment {part!r}"
-        key, index = match.groups()
-        if not isinstance(obj, dict) or key not in obj:
-            return None
-        obj = obj[key]
-        if index is not None:
-            if not isinstance(obj, list) or int(index) >= len(obj):
-                return None
-            obj = obj[int(index)]
-    return obj
-
-
-def entity_value(entity: dict, sample: dict):
-    mapping = entity["state_mapping"]
-    value = resolve_path(sample, mapping["value"])
-    if value is None and "value_fallback" in mapping:
-        value = resolve_path(sample, mapping["value_fallback"]["path"])
-    return value
-
-
 def fetch(base: str, credentials: tuple[str, str] | None = None) -> dict:
     request = urllib.request.Request(base + PATH, headers={"Accept": "application/json"})
     try:
@@ -245,30 +221,67 @@ def test_channels_select_by_type_not_position(spec):
     assert clock_synchronised(sample)
 
 
-def test_every_entity_resolves_against_the_examples(spec):
-    observed = endpoint_example(spec)
-    documented = json.loads(spec["payload_formats"]["CurrentSample"]["example"])
-    names = [e["name"] for e in spec["entities"]]
-    assert len(names) == len(set(names))
-    for entity in spec["entities"]:
-        assert entity["state_command"] in spec["commands"]
-        index = int(re.search(r"cts\[(\d)\]", entity["state_mapping"]["value"]).group(1))
-        assert entity["name"].startswith(f"CT {index + 1} ")
-        for sample in (observed, documented):
-            ct = select_ct(sample, index + 1)
-            assert ct is sample["cts"][index]
-            value = entity_value(entity, sample)
-            if entity["device_class"] == "current" and "i_A" not in ct:
-                assert value is None  # i_A absent is unavailable, not zero
-                continue
-            assert isinstance(value, (int, float)), (entity["name"], value)
+def flatten_dotted(obj: dict, prefix: str = "") -> dict:
+    """The app's state-path semantics: object keys joined with dots, arrays
+    kept whole under their own path, never indexed into."""
+    out = {}
+    for key, value in obj.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if isinstance(value, dict):
+            out.update(flatten_dotted(value, path))
+        elif value is not None:
+            out[path] = value
+    return out
 
 
-def test_reactive_power_fallback_spelling(spec):
+def test_no_entity_needs_an_array_index(spec):
+    # A state_mapping value is a dotted JSON path with no index syntax, and
+    # every reading in this reply lives inside an array, so none can bind.
+    for entity in spec.get("entities", []):
+        mapping = entity["state_mapping"]
+        paths = [mapping["value"]]
+        if "value_fallback" in mapping:
+            paths.append(mapping["value_fallback"]["path"])
+        for path in paths:
+            assert "[" not in path, (entity["name"], path)
+            for sample in (endpoint_example(spec), json.loads(
+                spec["payload_formats"]["CurrentSample"]["example"]
+            )):
+                value = flatten_dotted(sample).get(path)
+                assert isinstance(value, (int, float)), (entity["name"], path)
+    # Every numeric reading is inside channels/cts, so the dotted flattening
+    # of the examples has no numeric leaf an entity could name.
+    flat = flatten_dotted(endpoint_example(spec))
+    assert not [k for k, v in flat.items() if isinstance(v, (int, float))]
+    assert "entities" not in spec
+    assert "dotted JSON path" in spec["device"]["notes"]
+
+
+def test_ct_selection_by_ct_field(spec):
     documented = json.loads(spec["payload_formats"]["CurrentSample"]["example"])
-    entity = next(e for e in spec["entities"] if e["name"] == "CT 1 Reactive Power")
-    assert "q_VAR" not in documented["cts"][0]
-    assert entity_value(entity, documented) == 10
+    ct1 = select_ct(documented, 1)
+    assert "q_VAR" not in ct1
+    assert first_present(ct1, "q_VAR", "q_Var") == 10
+    assert select_ct(documented, 4)["p_W"] == 0
+    assert "i_A" not in select_ct(documented, 4)
+
+
+def test_breaker_steps_keep_the_panel_cover_closed(spec):
+    steps = spec["device"]["setup"]["methods"]
+    texts = [
+        step["action"]
+        for method in steps
+        for step in method.get("steps", [])
+        if "breaker" in step["action"]
+    ]
+    texts += [
+        step["action"]
+        for step in spec["device"]["setup"]["rejoin"]["steps"]
+        if "breaker" in step["action"]
+    ]
+    assert texts
+    for text in texts:
+        assert "at its handle" in text and "do not open the panel cover" in text
 
 
 def test_loopback_read_without_credentials(spec):

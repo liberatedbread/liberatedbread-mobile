@@ -180,6 +180,32 @@ def test_entities_bind_declared_fields():
         assert entity["state_mapping"]["value"] in fields
 
 
+def _sig_assigned_short_uuids():
+    tsv = Path(__file__).parents[1] / "registries/bluetooth-service-uuids.tsv"
+    return {
+        line.split("\t")[0].lower()
+        for line in tsv.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+
+
+def test_identification_carries_no_sig_assigned_uuid():
+    # The vendor reused 0x180f for its own data service. Listed as an
+    # identification UUID it would admit every device advertising the SIG
+    # Battery Service, and stop clients decoding real battery services.
+    sig = _sig_assigned_short_uuids()
+    assert "180f" in sig
+    base = "-0000-1000-8000-00805f9b34fb"
+    identification = SPEC["device"]["identification"]
+    for uuid in identification.get("service_uuids", []):
+        uuid = uuid.lower()
+        short = uuid[4:8] if uuid.startswith("0000") and uuid.endswith(base) else None
+        assert short not in sig, uuid
+    assert identification["local_name_prefix"] == "HYDRAO"
+    # The data service itself stays declared under services.
+    assert SERVICE["uuid"] == "0000180f" + base
+
+
 def test_honesty_markers():
     assert SPEC["device"]["testing"]["status"] == "untested"
     assert CHARS[THRESHOLDS]["commands"]["set_led_thresholds"]["verification"] == "hypothesis"

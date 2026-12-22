@@ -1,0 +1,1276 @@
+# Frontier Silicon / Frontier Smart internet radios (FSAPI / NetRemote) —
+# Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Frontier Silicon (renamed Frontier Smart Technologies) made the "Venice"
+# Wi-Fi radio modules and the firmware inside a very large share of the
+# internet/DAB radios sold under other brands: Hama, TechniSat, Roberts,
+# Revo, Medion, SilverCrest, Auna, Teufel, Pinell, Como Audio, Sangean, Dual,
+# Ruark and more. Every one of them exposes the same local HTTP API, called
+# FSAPI or "NetRemote", which the vendor's UNDOK and OKTIV phone apps drive.
+# Retail brands come and go and their app listings and station portals with
+# them; the API on the radio does not.
+#
+# What this spec covers, in order of how much it can be trusted:
+#
+#   * The request grammar (GET / SET / LIST_GET_NEXT / CREATE_SESSION /
+#     DELETE_SESSION / GET_MULTIPLE / GET_NOTIFIES), the response XML and its
+#     status codes. Every public client agrees on these.
+#   * A core node set with value types and enums: power, mode, volume, mute,
+#     play control and status, now-playing text, presets, device info.
+#   * Discovery: the FSAPI-specific SSDP search target, the `/device`
+#     document that names the API base URL, and the port-80-versus-2244 split.
+#   * The PIN and the single-session limit.
+#
+# The rest of the node tree (multiroom, alarms, clock, Spotify, Wi-Fi
+# profiles, firmware update, debug) exists and is catalogued by community
+# projects, but is not transcribed here; see `remaining_unknowns`.
+#
+# Sources (all public; clean-room — derived facts only, paraphrased):
+#   - flammy/fsapi FSAPI.md: the community write-up of operations, status
+#     codes, session handling and per-node request/response examples.
+#   - zhelev/python-afsapi and its maintained successor wlcrs/python-afsapi
+#     (`afsapi` on PyPI, used by Home Assistant): node paths with their XML
+#     value tags, enum values, session-retry and throttling behaviour.
+#   - Home Assistant's `frontier_silicon` integration (manifest SSDP targets,
+#     config flow, user documentation): discovery, default PIN and port, the
+#     single-session warning.
+#   - openHAB's `fsinternetradio` binding (README and UPnP discovery
+#     participant): tested model list, per-model mode tables, port advice.
+#   - MatrixEditor/fsapi-tools: a full node-path catalogue for the API (node
+#     PATHS only are taken from it; nothing of any vendor app's internals).
+#   - The Roberts Stream 94i owner's manual: NetRemote PIN menu, the
+#     "Keep network connected" standby behaviour and the factory reset.
+#
+# Nothing here has been driven against hardware by this project.
+
+device:
+  name: "Frontier Silicon / Frontier Smart FSAPI Internet Radios"
+  manufacturer: "Frontier Smart Technologies (formerly Frontier Silicon); sold under many retail brands"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The wire grammar,
+      response shape and node enums are transcribed from the public
+      community write-up (flammy/fsapi FSAPI.md) and cross-checked against
+      the afsapi Python library that Home Assistant ships and the openHAB
+      binding. Node availability varies per model and firmware; every
+      command here is `reported`, nothing is `confirmed`.
+  protocol: "wifi"
+  category: "speaker"
+  transport: "http"
+  aliases:
+    - "UNDOK radio"
+    - "OKTIV radio"
+    - "NetRemote radio"
+    - "Frontier Silicon Venice 6 / Venice X radio"
+    - "Hama IR50 / IR100 / IR110 / DIR3100 / DIR3110 / DIR355BT"
+    - "TechniSat DIGITRADIO 10 IR / 350 IR / 580 / 850, VIOLA 2 C IR"
+    - "Roberts Stream 83i / 93i / 94i, Revival iStream"
+    - "Revo SuperConnect"
+    - "Medion MD86955 / MD86988 / MD87180 / MD87528"
+    - "SilverCrest SIRD 14 C2 / SMRS18A1 / SMRS30A1 / SMRS35A1"
+    - "Teufel Radio 3sixty (2019)"
+    - "Auna Connect 150 / KR200 / Connect CD"
+    - "Pinell Supersound"
+    - "Sangean WFR-28C"
+    - "Dual IR 3a"
+    - "Ruark R5"
+    - "Como Audio"
+  companion_apps:
+    - name: "UNDOK"
+      role: "primary"
+      platform: "cross_platform"
+      notes: >
+        Frontier's own controller for the platform, used across brands. It
+        speaks FSAPI on the LAN, and it is also the setup route on radios
+        whose manuals point to it. Home Assistant's documentation treats
+        "UNDOK or OKTIV can see it" as the support test for its integration.
+    - name: "OKTIV"
+      role: "alternative"
+      platform: "cross_platform"
+      notes: "Frontier's later controller app for the same platform; same local API."
+    - name: "Brand apps (Hama Smart Radio, TechniSat CONNECT, Medion Lifestream and others)"
+      role: "variant"
+      platform: "cross_platform"
+      notes: >
+        Rebranded controllers some retailers shipped. Several are delisted.
+        None is needed: the radio's API does not care which client calls it.
+  notes: >
+    Every radio built on a Frontier Silicon/Frontier Smart Wi-Fi module serves
+    the same local control API, FSAPI ("NetRemote"). It is plain HTTP GET:
+    the path names an operation and a node in a dotted tree
+    (`netRemote.sys.audio.volume`), the query string carries the PIN, an
+    optional session id and, for a write, the new value, and the reply is a
+    small XML document with a status code and a typed value. Default port 80,
+    but some models (Pinell, some Sangean) answer on 2244. The base URL is not
+    hard-coded: GET `/device` on the radio returns a document whose
+    `webfsapi` element names it (normally `http://<host>:<port>/fsapi`).
+    Access control is a 4-digit PIN, `1234` from the factory, changeable in
+    the radio's menu. Older firmware runs a single session: creating a new
+    one silently invalidates whoever held the previous one, which is why the
+    UNDOK app and a home-automation poller fight on those radios. Most
+    radios also drop off the network in standby unless "Keep network
+    connected" is enabled in the network settings menu; with it off, a
+    client can switch the radio off but never back on.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Frontier never published FSAPI. It is known from traffic observation
+      and community write-ups that have been stable since about 2015
+      (flammy/fsapi FSAPI.md), from open-source clients that have driven
+      hundreds of models (afsapi in Home Assistant, the openHAB binding),
+      and from a node-path catalogue compiled by MatrixEditor/fsapi-tools.
+
+  identification:
+    ssdp_search_targets:
+      - "urn:schemas-frontier-silicon-com:undok:fsapi:1"
+    mac_prefixes:
+      - prefix: "00:22:61"
+        confidence: "medium"
+        notes: >
+          IEEE assigns 00-22-61 to Frontier Silicon Ltd
+          (registries/ieee-oui.tsv). Seen in public sources on these radios:
+          a Roberts Revival iStream's default friendlyName on the openHAB
+          community thread carries a 002261... suffix, and the Home Assistant
+          integration's test fixture uses a UDN ending in that block. It is
+          the module maker's block, so it means "a Frontier-module radio",
+          any brand, not a particular model.
+      - prefix: "30:58:90"
+        confidence: "medium"
+        notes: >
+          IEEE assigns 30-58-90 to Frontier Silicon Ltd. The flammy/fsapi
+          write-up's GET_MULTIPLE example shows a radio's wlan and wired MAC
+          addresses in this block. Same caveat: module maker, not product.
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      The SSDP target above is the FSAPI-specific one Home Assistant's
+      integration listens for; its LOCATION header points at the `/device`
+      document, not at a UPnP description. The radios are also UPnP/DLNA
+      MediaRenderers whose description document (served from port 8080 on
+      the units seen in the openHAB community thread, e.g. `/dd.xml`) carries
+      the RETAIL brand as manufacturer — "Roberts Radio Limited", "MEDION AG",
+      "Sangean Radio Limited", "TechniSat", sometimes "Frontier Silicon Ltd",
+      sometimes blank — so a manufacturer match cannot identify the
+      platform. Confirm a hit by fetching `/device` and finding a
+      `webfsapi` element. Port 80 is the default; some models serve FSAPI on
+      2244 instead (Home Assistant's documentation, openHAB community
+      reports for Pinell and Sangean). A third target,
+      `urn:schemas-frontier-silicon-com:invalid:fsapi:1`, is also in Home
+      Assistant's manifest; what answers it is not established.
+
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets:
+            - "urn:schemas-frontier-silicon-com:undok:fsapi:1"
+          match:
+            description: >
+              Any reply to the FSAPI search target is a candidate. Fetch the
+              LOCATION URL (the `/device` document) and keep the reply only if
+              it has a `webfsapi` child element. Home Assistant also reads an
+              optional `SPEAKER-NAME` header off the SSDP reply as a display
+              name before any HTTP request.
+            rule: "exists(xml://*/webfsapi)"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - source: "fsapi:netRemote.sys.info.radioId"
+                      key: "radio_id"
+                  display:
+                    source: "xml://*/friendlyName"
+                parse_rules:
+                  - >
+                    The document's root element has children `friendlyName`,
+                    `version` and `webfsapi`. Read `webfsapi` (the API base
+                    URL, e.g. http://192.168.1.50:80/fsapi) and send every
+                    operation below relative to it. Do not assume `/fsapi` on
+                    port 80: the host and port it names are the ones to use.
+                  - >
+                    The stable identity is `netRemote.sys.info.radioId`, read
+                    over FSAPI after the PIN is known (Home Assistant uses it
+                    as the unique id). It is a 12-hex-digit string that looks
+                    like the radio's MAC. Some firmware answers
+                    FS_NODE_DOES_NOT_EXIST for it; fall back to the SSDP UDN.
+                  - >
+                    Manual setup with no SSDP: try
+                    `http://<host>:80/device`, then
+                    `http://<host>:2244/device`.
+    identity:
+      stable_keys: ["radio_id"]
+      display: "friendly_name"
+      notes: >
+        radioId is the only stable key a public client uses. The address
+        moves with DHCP; the friendly name is whatever the owner set
+        (`netRemote.sys.info.friendlyName`, writable).
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Joining the network is done on the radio itself or through the UNDOK
+      app; no cloud account is involved and nothing here depends on
+      Frontier's servers. The internet-radio station directory and firmware
+      updates DO come from Frontier/airable services, and some retail brands'
+      station portals have been retired, but DAB, FM, aux, Bluetooth, DLNA,
+      Spotify Connect and every FSAPI control keep working without them.
+      Procedures are paraphrased from the Roberts Stream 94i manual; other
+      brands use the same Frontier menu tree with minor wording changes.
+    methods:
+      - type: "device_ui"
+        name: "Network wizard on the radio"
+        role: "primary"
+        verified: false
+        description: >
+          On first power-up the radio runs a setup wizard (also reachable
+          later from Menu > System settings > Network > Network wizard). It
+          scans for networks, the owner picks one with the tuning knob and
+          enters the key on screen, or chooses WPS push-button or WPS PIN if
+          the router offers it.
+        steps:
+          - action: "Power on the radio and accept the setup wizard (or open Menu > System settings > Network > Network wizard)."
+            actor: "user"
+          - action: "Pick the home network from the scan list; choose WPS push button, WPS PIN, or 'Skip WPS' and enter the passphrase with the tuning control."
+            actor: "user"
+            expect: "The display shows 'Connecting...' then 'Setup wizard completed'."
+          - action: "Search for urn:schemas-frontier-silicon-com:undok:fsapi:1 over SSDP, or fetch http://<host>:80/device, and read the webfsapi URL."
+            actor: "client"
+            request:
+              protocol: "ssdp"
+              action: "M-SEARCH * HTTP/1.1 to 239.255.255.250:1900, ST urn:schemas-frontier-silicon-com:undok:fsapi:1"
+            expect: "A reply whose LOCATION document carries a webfsapi element."
+      - type: "wired"
+        name: "Ethernet (models with an RJ-45 socket)"
+        role: "alternative"
+        verified: false
+        description: >
+          Radios with an Ethernet socket take a DHCP lease when a cable is
+          connected and the wired interface is chosen in the network
+          settings. Not every model has a socket.
+        steps:
+          - action: "Connect an Ethernet cable and, if asked, choose the wired connection in the network wizard."
+            actor: "user"
+            expect: "The radio is reachable at its DHCP address and answers /device."
+      - type: "softap_http"
+        name: "UNDOK app 'set up a new audio system'"
+        role: "alternative"
+        verified: false
+        description: >
+          An unconfigured radio raises its own setup Wi-Fi network. The UNDOK
+          app has the phone join it, then hands the radio a name and the home
+          network's credentials. The public write-up shows the radio exposes
+          an RSA public key node (`netRemote.sys.rsa.publicKey`) used to
+          encrypt the Wi-Fi passphrase before it is sent; the exact request
+          sequence and the setup network's name pattern are not established
+          here, so this method cannot be automated from this spec.
+        steps:
+          - action: "In UNDOK choose to set up a new audio system and follow the prompt to join the radio's setup network."
+            actor: "user"
+          - action: "Name the radio, choose Wi-Fi or Ethernet, pick the home network and enter its passphrase in the app."
+            actor: "user"
+            expect: "The radio leaves its setup network and joins the home network."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Erases every user setting: Wi-Fi credentials, presets, the DAB
+        station list, clock and alarms, and the NetRemote PIN (back to 1234).
+        Firmware is not rolled back.
+      procedures:
+        - name: "Menu > System settings > Factory Reset"
+          verified: false
+          basis: >
+            Roberts Stream 94i owner's manual, "Factory reset" (paraphrased).
+            The same entry sits under System settings on other Frontier-module
+            radios; not run by this project.
+          steps:
+            - action: "With the radio on, press Menu and choose Main menu > System settings > Factory Reset."
+              actor: "user"
+            - action: "Highlight YES and press the tuning/select control."
+              actor: "user"
+              expect: "The radio restarts as if first plugged in and offers the setup wizard."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Re-run the Network wizard from the radio's own menu; the old network
+        need not exist. "Clear network settings" in the same menu forgets the
+        stored profile without a full reset.
+      steps:
+        - action: "Menu > System settings > Network > Network wizard, then pick the new network."
+          actor: "user"
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device:
+        - "Wi-Fi credentials (network profiles)"
+        - "NetRemote PIN"
+        - "Presets, DAB station list, alarms, clock settings"
+        - "Spotify Connect / streaming-service logins where the model has them"
+      issued_to_client:
+        - "sid (session id from CREATE_SESSION; ephemeral)"
+      notes: >
+        `device_encrypted` describes the app setup route, where the passphrase
+        is encrypted to the radio's RSA public key (per the flammy/fsapi
+        write-up); the on-device wizard never sends it over a network. The
+        control API is gated only by the 4-digit PIN, sent in clear in every
+        URL, so treat it as a nuisance barrier on a trusted LAN rather than
+        security.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "fixed_default"
+      value: "1234"
+      length: 4
+      notes: >
+        Every unit ships with 1234. The owner can change it on the radio
+        (Menu > System settings > Network > NetRemote PIN Setup), and over
+        FSAPI by SETting `netRemote.sys.info.radioPin`. A factory reset
+        restores 1234.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        On firmware that enforces sessions, the newest CREATE_SESSION wins
+        and every earlier session id starts answering HTTP 404. Clients that
+        send the PIN on every request (and only open a session when a
+        request 404s, as afsapi does) recover automatically; the UNDOK app
+        does not, which is why Home Assistant's documentation says to disable
+        the integration to use UNDOK on those radios.
+      notes: >
+        Whether a radio enforces one session depends on firmware. The
+        write-up states that only one session exists at a time and that a
+        new one purges the old; it also says that requests carrying the PIN
+        alone (no sid) work for several clients at once. Hence `unknown`
+        rather than a blanket true.
+    enter_pairing_mode:
+      required: false
+      notes: "Nothing to press. Any client that knows the PIN is admitted at any time."
+    notes: >
+      No link-layer pairing and nothing stored per client. The PIN is a
+      per-request application-layer credential carried in the query string
+      (`?pin=1234`); a wrong one gets HTTP 403. The optional session
+      (CREATE_SESSION, then `&sid=` on later requests) is the second half of
+      the access model and the source of the single-controller limit.
+
+  variants:
+    - model: "port-80"
+      name: "FSAPI on port 80 (most radios)"
+      characteristics:
+        - "/device and /fsapi answer on port 80."
+    - model: "port-2244"
+      name: "FSAPI on port 2244 (Pinell, some Sangean and others)"
+      characteristics:
+        - "Port 80 does not answer FSAPI; /device and the API live on 2244. Home Assistant asks for the port in manual setup for this reason."
+    - model: "session-required"
+      name: "Older firmware that enforces a single session"
+      characteristics:
+        - "Requests with the PIN alone answer HTTP 404 until CREATE_SESSION is called and `sid` is sent; a new session from any client invalidates the previous one."
+
+initialization:
+  - command: "get_device_description"
+    expect_response: true
+    description: >
+      Fetch /device and take the API base URL from its `webfsapi` element.
+      Every other command's path below is written against the usual base
+      `/fsapi`; substitute the base the radio names.
+  - description: >
+      Session (only where needed). Send commands with `pin` alone first. If a
+      command answers HTTP 404, call `create_session`, keep the returned
+      sessionId, append `&sid=<sessionId>` to every later request, and retry
+      once. If that also 404s, the node does not exist on this radio (or the
+      base URL is wrong). Never hold a session open on a radio someone also
+      drives with UNDOK unless you mean to take it over.
+    notes: >
+      This is the strategy afsapi (Home Assistant) uses. A per-request PIN
+      works without a session on current firmware; sessions are what older
+      firmware needs and what GET_NOTIFIES always needs.
+
+http_endpoints:
+  - method: "GET"
+    path: "/device"
+    name: "Device description"
+    description: >
+      No PIN. The SSDP LOCATION target. Answers an XML document whose root
+      has `friendlyName`, `version` (firmware image string) and `webfsapi`
+      (the API base URL) children.
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "friendlyName"
+          type: "string"
+          description: "Owner-set radio name."
+        - name: "version"
+          type: "string"
+          description: "Firmware image string, e.g. ir-mmi-FS2026-0500-0036_V2.5.15.EX51267-4RC2."
+        - name: "webfsapi"
+          type: "string"
+          description: "API base URL. Every operation below is appended to it."
+  - method: "GET"
+    path: "/fsapi/CREATE_SESSION?pin={pin}"
+    name: "CREATE_SESSION"
+    description: >
+      Log in with the PIN and get a session id. Reply:
+      `<fsapiResponse><status>FS_OK</status><sessionId>N</sessionId></fsapiResponse>`,
+      N a decimal integer. Purges any existing session.
+  - method: "GET"
+    path: "/fsapi/DELETE_SESSION?pin={pin}&sid={sid}"
+    name: "DELETE_SESSION"
+    description: "Log out and destroy the session id."
+  - method: "GET"
+    path: "/fsapi/GET/{node}?pin={pin}"
+    name: "GET"
+    description: >
+      Read one node. Reply: `<fsapiResponse><status>FS_OK</status>
+      <value><TYPE>V</TYPE></value></fsapiResponse>` where TYPE is the
+      node's value tag (u8, u16, u32, s8, s16, s32, c8_array).
+  - method: "GET"
+    path: "/fsapi/SET/{node}?pin={pin}&value={value}"
+    name: "SET"
+    description: >
+      Write one node. Integers in decimal, text URL-encoded. Reply carries
+      only a status: `<fsapiResponse><status>FS_OK</status></fsapiResponse>`.
+      Read back with GET to learn the resulting state.
+  - method: "GET"
+    path: "/fsapi/LIST_GET_NEXT/{node}/{start}?pin={pin}&maxItems={max_items}"
+    name: "LIST_GET_NEXT"
+    description: >
+      Page through a list node. `start` is the key AFTER which to begin, so
+      -1 starts at the first item. Reply: a status, then `<item key="K">`
+      elements each holding `<field name="F"><TYPE>V</TYPE></field>`
+      children, then `<listend/>` when the last item has been returned. A
+      request past the end answers FS_LIST_END.
+  - method: "GET"
+    path: "/fsapi/GET_MULTIPLE?pin={pin}&node={node}&node={node}"
+    name: "GET_MULTIPLE"
+    description: >
+      Read several nodes in one request, one `node=` per node. Reply:
+      `<fsapiGetMultipleResponse>` wrapping one `<fsapiResponse>` per node,
+      each with `<node>`, `<status>` and `<value>`. Not present on every
+      firmware.
+  - method: "GET"
+    path: "/fsapi/GET_NOTIFIES?pin={pin}&sid={sid}"
+    name: "GET_NOTIFIES"
+    description: >
+      Long poll for changed nodes. Needs a session id. The radio holds the
+      request open until something changes, then answers with the changed
+      nodes and their values; it answers FS_TIMEOUT if nothing changed.
+      The exact element shape of a notify reply is not transcribed here.
+
+commands:
+  get_device_description:
+    description: "Fetch the /device document to learn the API base URL (webfsapi)."
+    transport: "http"
+    method: "GET"
+    path: "/device"
+    returns:
+      - name: "webfsapi"
+        type: "string"
+        description: "API base URL."
+    verification: "reported"
+  create_session:
+    description: "Open a session (purges any other client's session on single-session firmware)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/CREATE_SESSION?pin={pin}"
+    parameters:
+      pin: &pin
+        type: "string"
+        source: "credential:pin"
+        min_length: 4
+        max_length: 4
+        description: >
+          The radio's NetRemote PIN: 1234 unless the owner changed it under
+          Menu > System settings > Network > NetRemote PIN Setup on the
+          radio. HTTP 403 means it is wrong.
+    returns:
+      - name: "sessionId"
+        type: "string"
+        description: "Decimal session id; send as &sid= on later requests."
+    verification: "reported"
+  delete_session:
+    description: "Close a session."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/DELETE_SESSION?pin={pin}&sid={sid}"
+    parameters:
+      pin: *pin
+      sid:
+        type: "string"
+        source: "state:create_session.sessionId"
+        description: "Session id returned by create_session."
+    verification: "reported"
+
+  get_power:
+    description: "Read power state (netRemote.sys.power, u8: 0 standby, 1 on)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.power?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  power_on:
+    description: >
+      Switch on (SET netRemote.sys.power=1). Only reachable from standby if
+      the radio's "Keep network connected" setting is on. On resume a radio
+      auto-plays only in radio modes. Allow about a second before the next
+      request.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.power?pin={pin}&value=1"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  power_off:
+    description: "Switch to standby (SET netRemote.sys.power=0)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.power?pin={pin}&value=0"
+    parameters:
+      pin: *pin
+    verification: "reported"
+
+  get_volume:
+    description: "Read volume (netRemote.sys.audio.volume, u8, 0 to volumeSteps-1)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.audio.volume?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_volume_steps:
+    description: >
+      Read the number of volume steps (netRemote.sys.caps.volumeSteps, u8).
+      It counts zero, so the maximum volume is this minus one (a radio
+      reporting 33 accepts 0-32).
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.caps.volumeSteps?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  set_volume:
+    description: "Set volume (SET netRemote.sys.audio.volume). Out of range answers FS_FAIL."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.audio.volume?pin={pin}&value={level}"
+    parameters:
+      pin: *pin
+      level:
+        type: "integer"
+        required: true
+        min: 0
+        max: 32
+        description: >
+          Absolute volume step. The real ceiling is get_volume_steps minus
+          one and varies by model (20, 32 and 40 are all reported); 32 is the
+          common one openHAB documents.
+    verification: "reported"
+
+  get_mute:
+    description: "Read mute (netRemote.sys.audio.mute, u8: 0 unmuted, 1 muted)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.audio.mute?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  mute_on:
+    description: "Mute (SET netRemote.sys.audio.mute=1)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.audio.mute?pin={pin}&value=1"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  mute_off:
+    description: "Unmute (SET netRemote.sys.audio.mute=0)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.audio.mute?pin={pin}&value=0"
+    parameters:
+      pin: *pin
+    verification: "reported"
+
+  list_valid_modes:
+    description: >
+      List the radio's source modes (LIST_GET_NEXT netRemote.sys.caps.validModes).
+      Each item's key is the number sys.mode uses; fields: id (c8_array,
+      e.g. IR, DAB, FM, MP, AUXIN, BLUETOOTH, Spotify, DMR, CD), label
+      (c8_array, localised display name), selectable (u8 0/1), streamable
+      (u8 0/1), modetype (u8). Keys differ per model and firmware, so read
+      this list rather than hard-coding a mode number.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/LIST_GET_NEXT/netRemote.sys.caps.validModes/-1?pin={pin}&maxItems=100"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_mode:
+    description: >
+      Read the active mode (netRemote.sys.mode, u32): a key from
+      list_valid_modes. 4294967295 (0xFFFFFFFF) means no mode (seen in
+      standby).
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.mode?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  set_mode:
+    description: >
+      Switch source (SET netRemote.sys.mode=<key>). Also wakes the radio.
+      Resets the menu navigation state. Allow about a second before the
+      next request.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.mode?pin={pin}&value={mode_key}"
+    parameters:
+      pin: *pin
+      mode_key:
+        type: "integer"
+        required: true
+        min: 0
+        description: "An item key from list_valid_modes whose selectable field is 1."
+    verification: "reported"
+
+  get_play_status:
+    description: >
+      Read player status (netRemote.play.status, u8): 0 idle, 1 buffering,
+      2 playing, 3 paused, 4 rebuffering, 5 error, 6 stopped, 7 error popup.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.status?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  play:
+    description: "Play (SET netRemote.play.control=1)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.play.control?pin={pin}&value=1"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  pause:
+    description: "Pause (SET netRemote.play.control=2)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.play.control?pin={pin}&value=2"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  stop:
+    description: "Stop (SET netRemote.play.control=0)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.play.control?pin={pin}&value=0"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  next_track:
+    description: "Next track; in a tuner mode, the next station up the band (SET netRemote.play.control=3)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.play.control?pin={pin}&value=3"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  previous_track:
+    description: "Previous track; in a tuner mode, the next station down the band (SET netRemote.play.control=4)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.play.control?pin={pin}&value=4"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_play_caps:
+    description: >
+      Read which play controls the current source supports (netRemote.play.caps,
+      u32 bitmask; bits in protocol_details.nodes).
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.caps?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+
+  get_play_name:
+    description: "Now playing, first display line: station or track name (netRemote.play.info.name, c8_array; may carry trailing spaces)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.info.name?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_play_text:
+    description: "Now playing, second display line: station text / DLS / RDS (netRemote.play.info.text, c8_array)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.info.text?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_play_artist:
+    description: "Artist of the current track (netRemote.play.info.artist, c8_array; empty for most radio streams)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.info.artist?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_play_album:
+    description: "Album of the current track (netRemote.play.info.album, c8_array)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.info.album?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_play_graphic:
+    description: "Artwork/logo URL for the current item (netRemote.play.info.graphicUri, c8_array; empty when none)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.play.info.graphicUri?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+
+  enable_navigation:
+    description: >
+      Turn on menu navigation (SET netRemote.nav.state=1). Presets and the
+      browse list answer only while this is 1, and every mode change resets
+      it to 0. Allow about a second before the next request.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.nav.state?pin={pin}&value=1"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  list_presets:
+    description: >
+      List the presets of the CURRENT mode (LIST_GET_NEXT netRemote.nav.presets).
+      Requires enable_navigation first. Item key is the 0-based slot; fields
+      include name (c8_array, empty for an unused slot) and, on newer
+      firmware, type, uniqid, blob and artworkUrl.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/LIST_GET_NEXT/netRemote.nav.presets/-1?pin={pin}&maxItems=50"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  select_preset:
+    description: >
+      Recall a preset of the current mode (SET netRemote.nav.action.selectPreset=<key>).
+      Requires enable_navigation first. Keys are 0-based, so the button
+      labelled 1 on the radio is key 0.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.nav.action.selectPreset?pin={pin}&value={preset_key}"
+    parameters:
+      pin: *pin
+      preset_key:
+        type: "integer"
+        required: true
+        min: 0
+        max: 39
+        description: "0-based preset slot from list_presets. Slot counts vary by model (10, 30 and 40 are common)."
+    verification: "reported"
+
+  get_friendly_name:
+    description: "Read the radio's name (netRemote.sys.info.friendlyName, c8_array; also SETtable)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.info.friendlyName?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_radio_id:
+    description: "Read the radio id (netRemote.sys.info.radioId, c8_array, 12 hex digits). The stable identity key."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.info.radioId?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  get_firmware_version:
+    description: "Read the firmware image string (netRemote.sys.info.version, c8_array)."
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/GET/netRemote.sys.info.version?pin={pin}"
+    parameters:
+      pin: *pin
+    verification: "reported"
+  set_pin:
+    description: "Change the NetRemote PIN (SET netRemote.sys.info.radioPin)."
+    advanced: true
+    advanced_reason: >
+      Every client that knows the old PIN, including the owner's UNDOK app,
+      is locked out until it is given the new one; a forgotten PIN can only
+      be read off the radio's menu or cleared by a factory reset.
+    transport: "http"
+    method: "GET"
+    path: "/fsapi/SET/netRemote.sys.info.radioPin?pin={pin}&value={new_pin}"
+    parameters:
+      pin: *pin
+      new_pin:
+        type: "string"
+        required: true
+        min_length: 4
+        max_length: 4
+        description: "The new 4-digit PIN."
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    icon: "mdi:power"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+    state_command: "get_power"
+    state_mapping:
+      is_on: "value.u8"
+      on_value: "1"
+    notes: >
+      Paths are resolved from the fsapiResponse root. With "Keep network
+      connected" off, a radio in standby stops answering, so turn_on fails
+      and the state read times out; report that as unreachable, not as an
+      error in the command.
+  - platform: "number"
+    name: "Volume"
+    icon: "mdi:volume-high"
+    min: 0
+    max: 32
+    step: 1
+    commands:
+      set_value: "set_volume"
+    state_command: "get_volume"
+    state_mapping:
+      value: "value.u8"
+    notes: >
+      Absolute steps, not percent. The real maximum is get_volume_steps minus
+      one; a consumer that can should read it and clamp, since the static 32
+      here is only the most common value.
+  - platform: "switch"
+    name: "Mute"
+    icon: "mdi:volume-off"
+    commands:
+      turn_on: "mute_on"
+      turn_off: "mute_off"
+    state_command: "get_mute"
+    state_mapping:
+      is_on: "value.u8"
+      on_value: "1"
+  - platform: "button"
+    name: "Play"
+    icon: "mdi:play"
+    commands:
+      press: "play"
+  - platform: "button"
+    name: "Pause"
+    icon: "mdi:pause"
+    commands:
+      press: "pause"
+  - platform: "button"
+    name: "Stop"
+    icon: "mdi:stop"
+    commands:
+      press: "stop"
+  - platform: "button"
+    name: "Next"
+    icon: "mdi:skip-next"
+    commands:
+      press: "next_track"
+  - platform: "button"
+    name: "Previous"
+    icon: "mdi:skip-previous"
+    commands:
+      press: "previous_track"
+  - platform: "sensor"
+    name: "Player status"
+    icon: "mdi:play-pause"
+    state_command: "get_play_status"
+    state_mapping:
+      value: "value.u8"
+      0: "idle"
+      1: "buffering"
+      2: "playing"
+      3: "paused"
+      4: "rebuffering"
+      5: "error"
+      6: "stopped"
+      7: "error_popup"
+  - platform: "sensor"
+    name: "Now playing"
+    icon: "mdi:radio"
+    state_command: "get_play_name"
+    state_mapping:
+      value: "value.c8_array"
+    notes: "Trim trailing spaces; some firmware pads the name to the display width."
+  - platform: "sensor"
+    name: "Now playing text"
+    icon: "mdi:text"
+    state_command: "get_play_text"
+    state_mapping:
+      value: "value.c8_array"
+
+protocol_details:
+  request_grammar:
+    summary: >
+      Every request is an HTTP GET to `<webfsapi>/<OPERATION>[/<node>[/<start>]]`
+      with query parameters. Nothing is ever POSTed.
+    operations:
+      - name: "GET"
+        form: "<base>/GET/<node>?pin=<pin>[&sid=<sid>]"
+      - name: "SET"
+        form: "<base>/SET/<node>?pin=<pin>[&sid=<sid>]&value=<value>"
+      - name: "LIST_GET_NEXT"
+        form: "<base>/LIST_GET_NEXT/<node>/<start>?pin=<pin>[&sid=<sid>]&maxItems=<n>"
+        notes: >
+          `start` is exclusive: -1 returns from key 0. To page, call again
+          with start = last key received. afsapi asks for 50 at a time,
+          finding that very large pages make subsequent requests more likely
+          to answer FS_NODE_BLOCKED.
+      - name: "CREATE_SESSION"
+        form: "<base>/CREATE_SESSION?pin=<pin>"
+      - name: "DELETE_SESSION"
+        form: "<base>/DELETE_SESSION?pin=<pin>&sid=<sid>"
+      - name: "GET_MULTIPLE"
+        form: "<base>/GET_MULTIPLE?pin=<pin>&node=<a>&node=<b>..."
+      - name: "GET_NOTIFIES"
+        form: "<base>/GET_NOTIFIES?pin=<pin>&sid=<sid>"
+        notes: "Session required. Long poll; FS_TIMEOUT when nothing changed."
+    value_encoding: >
+      SET values are decimal integers for numeric nodes (negative allowed for
+      signed types; afsapi sends 0xFFFFFFFF for "navigate to parent", the
+      write-up writes -1) and URL-encoded UTF-8 text for c8_array nodes.
+    pacing: >
+      The radios are slow. afsapi waits 0.3 s after an ordinary SET and 1 s
+      after power, mode, navigation and preset SETs, and uses a 15 s request
+      timeout; a timeout is retried once with a fresh session.
+  response_format:
+    http_status:
+      "200": "Request reached the API with a valid PIN; read <status> for the outcome."
+      "403": "Wrong PIN."
+      "404": "Session id invalid (another client created a session), session required, or the path/operation does not exist."
+    root_element: "fsapiResponse"
+    status_codes:
+      FS_OK: "Done. For a SET, the value passed validation."
+      FS_FAIL: "Not done: the value failed validation (out of range)."
+      FS_PACKET_BAD: "SET on a read-only node."
+      FS_NODE_BLOCKED: "Node belongs to a mode that is not active, or navigation is not enabled."
+      FS_NODE_DOES_NOT_EXIST: "This radio/firmware has no such node."
+      FS_TIMEOUT: "The request took too long (and GET_NOTIFIES with nothing to report)."
+      FS_LIST_END: "No list entries left."
+    value_tags:
+      u8: "unsigned 8-bit decimal"
+      u16: "unsigned 16-bit decimal"
+      u32: "unsigned 32-bit decimal"
+      s8: "signed 8-bit decimal"
+      s16: "signed 16-bit decimal"
+      s32: "signed 32-bit decimal"
+      c8_array: "UTF-8 text (may be empty: <c8_array></c8_array> or <c8_array/>)"
+      array: "raw/binary value; seen empty"
+    examples:
+      get: |
+        <fsapiResponse>
+        <status>FS_OK</status>
+        <value><u8>4</u8></value>
+        </fsapiResponse>
+      set: |
+        <fsapiResponse>
+        <status>FS_OK</status>
+        </fsapiResponse>
+      create_session: |
+        <fsapiResponse>
+        <status>FS_OK</status>
+        <sessionId>1932538906</sessionId>
+        </fsapiResponse>
+      list: |
+        <fsapiResponse>
+        <status>FS_OK</status>
+        <item key="0">
+        <field name="id"><c8_array>IR</c8_array></field>
+        <field name="selectable"><u8>1</u8></field>
+        <field name="label"><c8_array>Internet Radio</c8_array></field>
+        <field name="streamable"><u8>1</u8></field>
+        <field name="modetype"><u8>0</u8></field>
+        </item>
+        <item key="1">
+        <field name="id"><c8_array>DAB</c8_array></field>
+        <field name="selectable"><u8>1</u8></field>
+        <field name="label"><c8_array>DAB</c8_array></field>
+        <field name="streamable"><u8>1</u8></field>
+        <field name="modetype"><u8>0</u8></field>
+        </item>
+        <listend/>
+        </fsapiResponse>
+      error: |
+        <fsapiResponse>
+        <status>FS_NODE_DOES_NOT_EXIST</status>
+        </fsapiResponse>
+      device: |
+        <netRemote>
+        <friendlyName>Kitchen Radio</friendlyName>
+        <version>ir-mmi-FS2026-0500-0036_V2.5.15.EX51267-4RC2</version>
+        <webfsapi>http://192.168.1.50:80/fsapi</webfsapi>
+        </netRemote>
+    device_root_element_verification: "hypothesis"
+    device_root_element_notes: >
+      afsapi looks the `webfsapi` element up as a direct child of whatever
+      the root is; the root name `netRemote` in the example is not attested
+      by the sources used here. Do not match on it.
+  session:
+    summary: >
+      One session per radio. CREATE_SESSION returns a decimal id; a second
+      CREATE_SESSION from anyone purges the first, whose holder then gets
+      HTTP 404. A request that carries the PIN (with or without sid) is
+      accepted on current firmware, which lets several clients coexist at
+      the cost of their commands interleaving. Older firmware requires the
+      sid. GET_NOTIFIES always requires it.
+    sources:
+      - "flammy/fsapi FSAPI.md, Session Handling"
+      - "Home Assistant frontier_silicon documentation, Notes and Limitations"
+      - "afsapi: on 404 or timeout, create a new session and retry once"
+  nodes:
+    - node: "netRemote.sys.power"
+      type: "u8"
+      access: "get,set"
+      values: {0: "standby", 1: "on"}
+    - node: "netRemote.sys.mode"
+      type: "u32"
+      access: "get,set"
+      values_from: "netRemote.sys.caps.validModes item key"
+      special: {4294967295: "no mode / unknown"}
+    - node: "netRemote.sys.caps.validModes"
+      type: "list"
+      fields: {id: "c8_array", label: "c8_array", selectable: "u8 0/1", streamable: "u8 0/1", modetype: "u8"}
+      notes: "Observed ids: IR, Spotify, DMR, MP, DAB, FM, AUXIN, CD, BLUETOOTH."
+    - node: "netRemote.sys.caps.volumeSteps"
+      type: "u8"
+      access: "get"
+      notes: "Count of steps including 0; max volume = value - 1."
+    - node: "netRemote.sys.audio.volume"
+      type: "u8"
+      access: "get,set"
+      range: "0 .. volumeSteps-1"
+    - node: "netRemote.sys.audio.mute"
+      type: "u8"
+      access: "get,set"
+      values: {0: "unmuted", 1: "muted"}
+    - node: "netRemote.sys.audio.eqPreset"
+      type: "u8"
+      access: "get,set"
+      values_from: "netRemote.sys.caps.eqPresets item key (field label)"
+    - node: "netRemote.sys.audio.eqLoudness"
+      type: "u8"
+      access: "get,set"
+      values: {0: "off", 1: "on"}
+      notes: "Effective only with the custom ('My EQ') preset."
+    - node: "netRemote.sys.audio.eqCustom.param0"
+      type: "s16"
+      access: "get,set"
+      notes: "Bass. Range per model from netRemote.sys.caps.eqBands (min/max fields); -7..7 and -4..4 reported, afsapi allows -14..14."
+    - node: "netRemote.sys.audio.eqCustom.param1"
+      type: "s16"
+      access: "get,set"
+      notes: "Treble; same range rules as param0."
+    - node: "netRemote.sys.sleep"
+      type: "u32"
+      access: "get,set"
+      unit: "s"
+      notes: "Seconds until sleep, 0 = off. Absent on some older firmware."
+    - node: "netRemote.sys.info.friendlyName"
+      type: "c8_array"
+      access: "get,set"
+    - node: "netRemote.sys.info.radioId"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.sys.info.version"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.sys.info.radioPin"
+      type: "c8_array"
+      access: "set"
+    - node: "netRemote.sys.info.controllerName"
+      type: "c8_array"
+      access: "get,set"
+      notes: "Name of the controlling client, as the controller reports it."
+    - node: "netRemote.sys.net.wlan.rssi"
+      type: "u8"
+      access: "get"
+      unit: "%"
+      notes: "afsapi converts with dBm = value * 0.6 - 80; 100 can mean a wired link."
+    - node: "netRemote.sys.net.wlan.macAddress"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.sys.net.wired.macAddress"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.sys.net.keepConnected"
+      type: "u8"
+      access: "get,set"
+      values: {0: "drop network in standby", 1: "keep network in standby"}
+      verification: "hypothesis"
+      notes: "Node named in the write-up; the 0/1 meaning is inferred from the menu option of the same name."
+    - node: "netRemote.play.status"
+      type: "u8"
+      access: "get"
+      values: {0: "idle", 1: "buffering", 2: "playing", 3: "paused", 4: "rebuffering", 5: "error", 6: "stopped", 7: "error_popup"}
+      notes: "1-3 are in the write-up; 0 and 4-7 are from afsapi's enum."
+    - node: "netRemote.play.control"
+      type: "u8"
+      access: "get,set"
+      values: {0: "stop", 1: "play", 2: "pause", 3: "next", 4: "previous"}
+    - node: "netRemote.play.caps"
+      type: "u32"
+      access: "get"
+      bits: {0: "pause", 1: "stop", 2: "skip_next", 3: "skip_previous", 4: "fast_forward", 5: "rewind", 6: "shuffle", 7: "repeat", 8: "seek", 9: "apply_feedback", 10: "scrobbling", 11: "add_preset", 12: "thumbs_up", 13: "thumbs_down", 14: "skip_forward", 15: "skip_backward", 16: "repeat_one"}
+      notes: "An internet-radio station in the write-up reports 2060 = skip_next | skip_previous | add_preset."
+    - node: "netRemote.play.repeat"
+      type: "u8"
+      access: "get,set"
+      values: {0: "off", 1: "repeat_all", 2: "repeat_one"}
+    - node: "netRemote.play.shuffle"
+      type: "u8"
+      access: "get,set"
+      values: {0: "off", 1: "on"}
+    - node: "netRemote.play.position"
+      type: "u32"
+      access: "get,set"
+      unit: "ms"
+    - node: "netRemote.play.rate"
+      type: "s8"
+      access: "get,set"
+      range: "-127 .. 127"
+      notes: "0 pause, 1 normal, >1 fast forward, <0 rewind; faster with magnitude."
+    - node: "netRemote.play.frequency"
+      type: "u32"
+      access: "get,set"
+      unit: "kHz"
+      notes: "FM tuner frequency; 96700 = 96.70 MHz. Band from netRemote.sys.caps.fmFreqRange.lower/upper/stepSize."
+    - node: "netRemote.play.info.name"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.play.info.text"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.play.info.artist"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.play.info.album"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.play.info.graphicUri"
+      type: "c8_array"
+      access: "get"
+    - node: "netRemote.play.info.duration"
+      type: "u32"
+      access: "get"
+      unit: "ms"
+    - node: "netRemote.play.addPreset"
+      type: "u32"
+      access: "set"
+      notes: "Store the current station into the given preset slot."
+    - node: "netRemote.nav.state"
+      type: "u8"
+      access: "get,set"
+      values: {0: "navigation off", 1: "navigation on"}
+    - node: "netRemote.nav.status"
+      type: "u8"
+      access: "get"
+      values: {0: "menu busy", 1: "menu ready"}
+    - node: "netRemote.nav.numItems"
+      type: "s32"
+      access: "get"
+    - node: "netRemote.nav.list"
+      type: "list"
+      fields: {name: "c8_array", type: "u8 (0 folder; >0 playable; 255 still loading)", subtype: "u8"}
+    - node: "netRemote.nav.action.navigate"
+      type: "u32"
+      access: "set"
+      notes: "Enter folder <key>; 0xFFFFFFFF (-1) goes up a level."
+    - node: "netRemote.nav.action.selectItem"
+      type: "u32"
+      access: "set"
+    - node: "netRemote.nav.presets"
+      type: "list"
+      fields: {name: "c8_array", type: "c8_array", uniqid: "c8_array", blob: "c8_array", artworkUrl: "c8_array"}
+    - node: "netRemote.nav.action.selectPreset"
+      type: "u32"
+      access: "set"
+  per_brand_mode_numbering:
+    summary: >
+      sys.mode numbers are NOT portable. openHAB's README tabulates them:
+      key 0 is Internet Radio on most Hama, Medion, TechniSat and Teufel
+      units, but a SilverCrest SIRD 14 C1 starts with streaming services and
+      has no internet-radio entry at key 0, and the position of DAB, FM, AUX
+      and Bluetooth shifts by model and firmware. Always resolve by the `id`
+      field of validModes.
+
+evidence:
+  open_questions:
+    - "Exact element shape of a GET_NOTIFIES reply."
+    - "Root element name of the /device document."
+    - "Which firmware versions enforce sessions, and whether PIN-only requests are accepted on all current firmware."
+    - "What answers the second Home Assistant SSDP target (`...:invalid:fsapi:1`)."
+
+remaining_unknowns:
+  - "GET_NOTIFIES reply format (which element wraps each changed node) is not transcribed; only that it long-polls and needs a session."
+  - "The /device root element name is shown as `netRemote` in the example but is unattested; match `webfsapi` as a child of whatever the root is."
+  - "Which firmware generations require a session versus accept PIN-only requests; no public model/firmware table exists."
+  - "Port 2244 versus 80 is known per anecdote (Pinell, some Sangean); there is no rule from model or firmware string."
+  - "Node availability per brand/model: multiroom, Spotify, alarms, clock, Wi-Fi profile management, Bluetooth, Amazon/Alexa (avs), Chromecast nodes exist in the community catalogue but are not transcribed here."
+  - "netRemote.sys.factoryReset exists in the community node catalogue; its value semantics and whether it is safe to call are unknown, so it is not offered as a command."
+  - "UNDOK SoftAP setup: setup network name pattern, address, and the exact node sequence (wlan.setSSID / setPassphrase / rsa.publicKey / commitChanges) are not established."
+  - "netRemote.sys.net.keepConnected value meaning is inferred from the menu label."
+  - "Maximum preset count per model (10/30/40 reported in manuals) is not readable as a single node; list_presets length is the practical answer."
+  - "netRemote.play.caps bit order is taken from afsapi's flag enum and checked against one write-up value (2060); not otherwise confirmed."
+
+helpful_urls:
+  - title: "flammy/fsapi — FSAPI.md community write-up"
+    url: "https://github.com/flammy/fsapi/blob/master/FSAPI.md"
+    kind: "protocol_writeup"
+    description: "Operations, status codes, session handling and per-node request/response examples."
+  - title: "wlcrs/python-afsapi (afsapi on PyPI)"
+    url: "https://github.com/wlcrs/python-afsapi"
+    kind: "implementation"
+    description: "Async Python client used by Home Assistant; node paths with value tags, enums, session retry and pacing."
+  - title: "zhelev/python-afsapi"
+    url: "https://github.com/zhelev/python-afsapi"
+    kind: "implementation"
+    description: "Original afsapi library the maintained fork grew from."
+  - title: "MatrixEditor/fsapi-tools"
+    url: "https://github.com/MatrixEditor/fsapi-tools"
+    kind: "implementation"
+    description: "Full node-path catalogue, CLI client (get/set/list/get-notifies) and firmware tools."
+  - title: "Home Assistant — Frontier Silicon integration"
+    url: "https://www.home-assistant.io/integrations/frontier_silicon"
+    kind: "implementation"
+    description: "Supported brands, default PIN, port 2244 note, and the single-session limitation."
+  - title: "openHAB — FS Internet Radio binding"
+    url: "https://www.openhab.org/addons/bindings/fsinternetradio/"
+    kind: "implementation"
+    description: "Tested model list and per-model sys.mode numbering table."
+  - title: "Roberts Stream 94i owner's manual (PDF, retailer-hosted)"
+    url: "https://data.vandenborre.be/manual/ROBER/ROBERTS%20RADIO_M_NL_STREAM94IPLUSOAK.pdf"
+    kind: "manual"
+    description: >
+      English manual for the Roberts Stream 94i, the radio Home Assistant's
+      integration was developed against: NetRemote PIN Setup, Keep network
+      connected, network wizard and factory reset. Other brands' Frontier
+      radios use the same menu tree.

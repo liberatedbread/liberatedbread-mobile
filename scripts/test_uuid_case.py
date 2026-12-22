@@ -35,6 +35,14 @@ CASE_SIGNIFICANT = {
         "F3A278B8-1C6F-44A9-9D89-F1979CA4C6F1",
     )
 }
+# The iRobot account route's app_id is an opaque vendor client identifier sent
+# verbatim (ANDROID-C7FB240E-...); the published clients (dorita980,
+# homebridge-roomba) send it uppercase and the API compares the literal string,
+# so lowercasing the embedded UUID would change the credential. It appears as a
+# literal only in the spec; the device doc refers to it by name, not value.
+CASE_SIGNIFICANT[
+    ("device-specs/devices/irobot-roomba.yaml", "C7FB240E-DF34-42D7-AE4E-A8C17079A294")
+] = "iRobot app_id: opaque client identifier compared byte-for-byte, not parsed"
 
 
 def _checked_files() -> list[Path]:

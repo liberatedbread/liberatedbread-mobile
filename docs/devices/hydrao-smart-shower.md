@@ -80,7 +80,9 @@ your client for the short time the head is powered.
 
 The vendor reused the 16-bit UUID `0x180f`, which is normally the SIG Battery
 Service, for its own data service. **It carries no battery level.** Values
-are little-endian.
+are little-endian. Because `0x180f` is a SIG number that ordinary battery
+devices advertise, the spec does not list it as an identification UUID; the
+`HYDRAO` name prefix is the matcher.
 
 | UUID | Name | Layout |
 |------|------|--------|
@@ -100,11 +102,13 @@ are little-endian.
 where N is a setting made in the app, so it can go down. Do not feed it to
 anything that expects a monotonically increasing total.
 
-**Temperature scale.** The capture dissector guessed raw / 100 at the
-temperature handle, and its author marked that guess as uncertain. The Home
-Assistant integration was tested on real hardware and uses raw / 2. The spec
-adopts raw / 2. The two sources agree on the layout: two `u16` fields,
-current reading then average.
+**Temperature scale.** The capture dissector splits the temperature handle
+into two `u16` fields and divides each by 100, but its author only called
+the first field likely temperature, did not know what the second one is, and
+wondered whether the byte order is reversed; the / 100 is unverified. The Home
+Assistant integration was tested on real hardware, reads the fields as
+current reading then shower average, and uses raw / 2. The spec adopts
+raw / 2.
 
 **Handles.** Some community tools address attributes by ATT handle rather
 than by UUID: `0x0012` volumes, `0x0020` thresholds, `0x001a` temperature,

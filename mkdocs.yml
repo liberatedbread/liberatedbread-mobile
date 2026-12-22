@@ -175,6 +175,7 @@ nav:
           - Quicklynks BM2 Battery Monitor: devices/quicklynks-bm2.md
           - WaterRower ComModule / SmartRow: devices/waterrower-smartrow.md
           - Echelon Connect Bikes and Stride Treadmills (pre-July-2025 firmware): devices/echelon-connect.md
+          - BowFlex SelectTech 560 Smart Dumbbells: devices/bowflex-selecttech-560.md
           - Fossil Hybrid HR / Gen 6 Hybrid Watches: devices/fossil-hybrid-hr.md
           - EcoFlow Power Stations (BLE): devices/ecoflow-ble.md
           - Oral-B iO Smart Brush and iO Sense Charger: devices/oral-b-io-smartbrush.md
@@ -262,7 +263,9 @@ nav:
           - "Spotify Car Thing with Bridgething": devices/spotify-car-thing-bridgething.md
           - "NeuroSky MindWave Mobile (original)": devices/neurosky-mindwave.md
           - "Withings Body / Nokia Body WBS06": devices/withings-body-wbs06-classic.md
+          - "Jawbone Jambox / Big Jambox / Mini Jambox": devices/jawbone-jambox.md
           - "Nura Nuraphone (original over-ear)": devices/nura-nuraphone.md
+          - "Parrot Zik / Zik 2.0 / Zik 3": devices/parrot-zik.md
       - WiFi Devices:
           - Belkin Wemo Smart Devices: devices/wemo-devices.md
           - Anki Vector Robot: devices/vector-robot.md
@@ -324,11 +327,15 @@ nav:
           - June Oven (stock firmware): devices/june-oven.md
           - June Oven — Project July (second gen): devices/june-oven-project-july.md
           - Brava Oven: devices/brava-oven.md
+          - Green Mountain Grills Wi-Fi Pellet Grills: devices/green-mountain-grills.md
           - Vevor VT256 Thermal Imager: devices/vevor-vt256-thermal-imager.md
           - LimitlessLED / Mi-Light Bridge: devices/limitlessled-milight-bridge.md
           - Brother QL-1110NWB Label Printer: devices/brother-ql-1110nwb.md
           - Logitech Squeezebox (SlimProto): devices/squeezebox-slimproto.md
           - Bose SoundTouch Speakers: devices/bose-soundtouch.md
+          - AURALiC Lightning DS Streamers: devices/auralic-lightning-streamer.md
+          - Frontier Silicon FSAPI Internet Radios: devices/frontier-silicon-fsapi.md
+          - Samsung Wireless Audio Multiroom (WAM): devices/samsung-wam-multiroom.md
           - Logitech Harmony Hub: devices/logitech-harmony-hub.md
           - Google Chromecast (CASTv2): devices/chromecast-castv2.md
           - Magic Home / Zengge LED Controller: devices/magic-home-zengge-wifi.md
@@ -337,6 +344,7 @@ nav:
           - Twinkly Smart Lights: devices/twinkly-lights.md
           - Elgato Key Light classic HTTP family: devices/elgato-key-light.md
           - Elgato Key Light Air MK.2: devices/elgato-key-light-air-mk2.md
+          - Netgear Meural Canvas I & II: devices/meural-canvas.md
           - OSRAM Lightify Gateway: devices/osram-lightify-gateway.md
           - Yeelight Wi-Fi Lights (LAN): devices/yeelight-wifi.md
           - Gree Air Conditioner (LAN): devices/gree-ac-lan.md
@@ -350,6 +358,7 @@ nav:
           - Xiaomi miIO Protocol: devices/xiaomi-miio.md
           - Aqara Hub family: devices/aqara-hub.md
           - Roborock Robot Vacuum (local): devices/roborock-local.md
+          - eufyMake E1 / AnkerMake M5 / M5C: devices/eufymake-e1.md
           - eufy Robot Lawn Mower E15 / E15 Solo (T2880): devices/eufy-mower-e15.md
           - Valetudo (rooted vacuum): devices/valetudo.md
           - Parrot Drones (AR.Drone / ARSDK): devices/parrot-arsdk-drone.md

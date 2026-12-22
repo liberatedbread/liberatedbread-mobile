@@ -1183,6 +1183,10 @@ ENTITYLESS_CONTROL_SURFACES = {
     "aqara-hub": "The two commands are onboarding verbs (multicast whois, "
                  "encrypted credential push); the spec's own finding is that "
                  "no post-setup LAN control surface exists to bind.",
+    "neurio-w1-hem": "Every reading in /current-sample sits inside the "
+                     "channels or cts array, and a state_mapping value is a "
+                     "dotted JSON path with no index syntax; the entities "
+                     "bind once array entries are addressable.",
 }
 
 
@@ -4209,6 +4213,7 @@ MUST_CARRY_SAFETY_ADVISORY = {
     "blisslights-sky-lite-2": "caution",
     "blisslights-sky-lite-evolve": "caution",
     "ecotech-mobius": "caution",
+    "green-mountain-grills": "warning",
     "hotwired-heated-gear": "warning",
     "laifen-wave-original": "caution",
     "laifen-wave-tb92": "caution",

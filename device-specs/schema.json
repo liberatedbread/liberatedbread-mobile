@@ -1347,6 +1347,10 @@
                 "type": "string",
                 "description": "Named command whose reply carries the value (Hue's `create_user`). Omit when the method has exactly one exchange and it is unambiguous."
               },
+              "request": {
+                "type": "string",
+                "description": "`id` of the `token_flow.requests` entry whose reply carries the value, when the issuing method is a declarative `token_flow` rather than a `commands` exchange. The flow analogue of `command`: it says which of the ordered requests to read `reply_path` out of. Omit when the flow has exactly one request, or when `command` already names the exchange."
+              },
               "reply_path": {
                 "type": "string",
                 "description": "Dotted path with bracketed indices into that reply: '[0].success.username'."
@@ -1385,6 +1389,466 @@
                 ]
               }
             ]
+          }
+        },
+        "token_flow": {
+          "type": "object",
+          "description": "A cloud-account onboarding path written so a consumer can EXECUTE it, not just read it: the ordered HTTP calls that turn an account sign-in into the per-device credentials a client then stores and uses locally. It is to `cloud_account` what `commands` is to control -- the point where the prose in `steps` becomes something a generic client runs without per-device code. Use it on a `cloud_account` method (or its stage) whose job is to fetch tokens; keep `steps` beside it as the human-readable account of the same flow. The values it yields are declared, as everywhere, in `issues_credentials`, keyed by the name a later `source: credential:<name>` looks them up by; a credential entry's `request` names which of these requests carries it. A consumer that predates this key sees a `cloud_account` method it renders from `steps` and `cloud` as before -- the degraded behaviour is the old behaviour.",
+          "$comment": "Added for the iRobot Roomba account route (Gigya assertion chained into the iRobot IoT API) and the eufyMake E1 / AnkerMake flow (ECDH-sealed password, then a device list and a per-device key fetch). Both were previously expressible only as prose in `steps`, so the one thing a `cloud_account` method exists to do -- hand a client the stored credential -- was the one thing it could not be driven to do. The `source:` vocabulary extends P12's (`input:`, `capture:`, `literal:`, `handshake:` alongside `credential:`), so a reader who knows how a `commands` parameter resolves already knows how a flow field does. Kept additive: `setup_method` is open, existing specs are untouched, and a consumer with no flow renderer still has `steps`.",
+          "additionalProperties": false,
+          "required": [
+            "requests"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "One-paragraph account of what the flow does and what the client is left holding -- the shape the `requests` below make concrete."
+            },
+            "inputs": {
+              "type": "array",
+              "description": "The values a person supplies to run the flow, in the order a client should prompt for them. A `secret: true` input (a password, a one-time code) is used to build a request and never stored; everything stored is in `issues_credentials`.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "kind"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "The name a request's `source: input:<name>` refers to."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "password",
+                      "verification_code",
+                      "region",
+                      "text"
+                    ],
+                    "description": "What kind of value it is, so a client can render the right field and validation. `verification_code` is a second factor emailed or texted mid-flow (submitted on a later attempt of the same request); `region` selects a host (see a request's `host`)."
+                  },
+                  "secret": {
+                    "type": "boolean",
+                    "description": "True for a value that must never be written to storage or logs (the account password, a one-time code). Its absence from `issues_credentials` is the real guarantee; this flags it at the input so a client knows not to retain it."
+                  },
+                  "required": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "False for an input only some accounts need, e.g. a captcha answer."
+                  },
+                  "choices": {
+                    "type": "array",
+                    "description": "The allowed values, for a `region` or constrained `text` input.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "handshakes": {
+              "type": "object",
+              "description": "Named cryptographic transforms a request's fields refer to, for a flow that does more than send plaintext over TLS. Keyed by a name a `source: handshake:<name>` uses. The one shape needed so far is `ecdh_seal`: seal a secret under a key derived from an ephemeral ECDH exchange with a fixed, app-embedded server public key -- how eufyMake protects the password in the login body.",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "ecdh_seal"
+                    ],
+                    "description": "`ecdh_seal`: generate an ephemeral EC keypair, derive a shared secret with `peer_key`, use it to encrypt a plaintext (`cipher`), and send both the ciphertext (`source: handshake:<name>`, with `seal_input` naming the plaintext) and the ephemeral public key (`source: handshake:<name>.public_key`)."
+                  },
+                  "curve": {
+                    "type": "string",
+                    "description": "The EC curve, e.g. 'P-256' (prime256v1 / secp256r1)."
+                  },
+                  "peer_key": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The server side of the exchange.",
+                    "required": [
+                      "source"
+                    ],
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "description": "Where the peer public key comes from: `literal:<hex>` for a fixed key baked into the vendor app (a published protocol constant, not a per-user secret), or `capture:<name>` for one returned earlier in the flow.",
+                        "pattern": "^(literal|capture):"
+                      },
+                      "encoding": {
+                        "type": "string",
+                        "description": "How the key is encoded, e.g. 'uncompressed-point-hex' (04||X||Y)."
+                      }
+                    }
+                  },
+                  "derivation": {
+                    "type": "string",
+                    "description": "How the shared secret becomes the cipher key and IV, precisely enough to reproduce -- e.g. 'shared-secret X coordinate, 32 bytes, as the AES key; IV = its first 16 bytes'."
+                  },
+                  "cipher": {
+                    "type": "string",
+                    "description": "The symmetric scheme applied to the sealed input, e.g. 'AES-256-CBC/PKCS7'."
+                  },
+                  "output_encoding": {
+                    "type": "string",
+                    "description": "How the ciphertext is encoded for the body, e.g. 'base64'."
+                  },
+                  "verification": {
+                    "$ref": "#/$defs/verification"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "requests": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The HTTP calls of the flow, in order. Each captures values from its reply for later requests to use, and the last ones carry the device list and the per-device credentials. A request may be re-sent with an extra input (a captcha answer, an emailed code) when an `outcome` says so.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "method",
+                  "path"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Short identifier other parts of the flow refer to: a credential's `request`, a `capture`'s consumers, the `result.from`."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Human-readable label, e.g. 'Account sign-in'."
+                  },
+                  "actor": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "client"
+                    ],
+                    "default": "client",
+                    "description": "Who performs it. Almost always `client`; `user` marks a step a person takes out of band (approving on another device)."
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "DELETE",
+                      "PATCH"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "The URL path, or an absolute URL when no `host` selector is given. May carry `{name}` placeholders filled from inputs and captures the same way a `commands` path is -- '/v2/login', 'https://accounts.{datacenter_domain}/accounts.login'."
+                  },
+                  "host": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "How the base host is chosen when `path` is a bare path. Omit when `path` is absolute.",
+                    "required": [
+                      "source"
+                    ],
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "literal",
+                          "capture",
+                          "region_table"
+                        ],
+                        "description": "`literal`: `value` is the host. `capture`: a host captured earlier (`capture`). `region_table`: pick by the `region` input from `table`."
+                      },
+                      "value": {
+                        "type": "string",
+                        "description": "The host, for `source: literal` (e.g. 'https://make-app.ankermake.com')."
+                      },
+                      "capture": {
+                        "type": "string",
+                        "description": "The capture name holding the host, for `source: capture`."
+                      },
+                      "table": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "Region-to-host map, for `source: region_table`.",
+                        "required": [
+                          "default"
+                        ],
+                        "properties": {
+                          "default": {
+                            "type": "string",
+                            "description": "Host for any region not listed in a group."
+                          },
+                          "groups": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "host",
+                                "regions"
+                              ],
+                              "properties": {
+                                "host": {
+                                  "type": "string"
+                                },
+                                "regions": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "form"
+                    ],
+                    "default": "json",
+                    "description": "How the body is serialized: a JSON document, or `application/x-www-form-urlencoded` (Gigya's `accounts.login`)."
+                  },
+                  "headers": {
+                    "type": "array",
+                    "description": "Request headers whose values come from the flow (an auth token captured at login). Fixed headers can stay in prose; these are the ones a client must fill.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "source"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string",
+                          "description": "A source expression (see `body.source`), e.g. `capture:auth_token`.",
+                          "pattern": "^(input|capture|literal|handshake|credential):"
+                        }
+                      }
+                    }
+                  },
+                  "body": {
+                    "type": "array",
+                    "description": "The request body, field by field. A `field` may be dotted to nest ('client_secret_info.public_key'). The order is the order a reader should build the document in; it carries no wire meaning for JSON.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "field",
+                        "source"
+                      ],
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "description": "Body field name, dotted for nesting."
+                        },
+                        "source": {
+                          "type": "string",
+                          "description": "Where the value comes from: `input:<name>` (person-supplied), `capture:<name>` (from an earlier reply), `literal:<text>` (a constant, e.g. a fixed `app_id`), `handshake:<name>` (the sealed output of a handshake -- pair with `seal_input`), `handshake:<name>.public_key` (that handshake's ephemeral public key), or `credential:<name>` (a value stored by an earlier method).",
+                          "pattern": "^(input|capture|literal|handshake|credential):"
+                        },
+                        "seal_input": {
+                          "type": "string",
+                          "description": "For `source: handshake:<name>`: the plaintext the handshake seals, as an `input:<name>` (the password). Required with a sealed source and meaningless without one.",
+                          "pattern": "^input:"
+                        },
+                        "optional": {
+                          "type": "boolean",
+                          "description": "True for a field sent only sometimes: on a retry, or when its source value happens to be available. Its `source` may be a `capture:` the field's own request produced on an EARLIER attempt (a captcha id echoed back on resubmit) or a not-required input (the emailed code, the captcha answer). A consumer omits the field when the value is absent, so such a `capture:` is not the forward-only kind the ordinary fields use."
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "captures": {
+                    "type": "array",
+                    "description": "Values to read out of this request's reply and hold for later requests (and for `issues_credentials`). The reply shape is otherwise described in prose; this names only what the flow consumes.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "The name a later `source: capture:<name>` refers to."
+                        },
+                        "from": {
+                          "type": "string",
+                          "enum": [
+                            "reply",
+                            "header",
+                            "cookie"
+                          ],
+                          "default": "reply",
+                          "description": "Where in the response it lives."
+                        },
+                        "reply_path": {
+                          "type": "string",
+                          "description": "Dotted path with bracketed indices into the reply body, as `issues_credentials.reply_path` -- 'data.auth_token', 'sessionInfo.sessionToken'."
+                        },
+                        "header": {
+                          "type": "string",
+                          "description": "Header or cookie name, for `from: header`/`cookie`."
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "success": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "How a client knows the request succeeded at the application layer, where a 200 can still carry a business error (eufyMake answers 200 with `code != 0`). State one of `equals`/`in` against `reply_path`, or rely on `http_status`.",
+                    "properties": {
+                      "reply_path": {
+                        "type": "string",
+                        "description": "Dotted path to the status field, e.g. 'code' or 'errorCode'."
+                      },
+                      "equals": {
+                        "description": "The value of `reply_path` that means success (often 0)."
+                      },
+                      "in": {
+                        "type": "array",
+                        "description": "A set of success values, when more than one."
+                      },
+                      "http_status": {
+                        "type": "integer",
+                        "description": "The HTTP status that means success, when success is purely transport-level."
+                      }
+                    }
+                  },
+                  "outcomes": {
+                    "type": "array",
+                    "description": "The non-success replies a client must recognise and what each means -- the difference between a flow that recovers (fetch a captcha, prompt for the emailed code, re-run a stale handshake) and one that just fails.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "meaning"
+                      ],
+                      "properties": {
+                        "reply_path": {
+                          "type": "string",
+                          "description": "Status field this condition reads, when the signal is in the body."
+                        },
+                        "equals": {
+                          "description": "Body-status value that triggers this outcome."
+                        },
+                        "in": {
+                          "type": "array",
+                          "description": "Set of body-status values that trigger this outcome."
+                        },
+                        "http_status": {
+                          "type": "integer",
+                          "description": "HTTP status that triggers this outcome, when the signal is transport-level (eufyMake's 463)."
+                        },
+                        "meaning": {
+                          "type": "string",
+                          "enum": [
+                            "captcha_required",
+                            "captcha_invalid",
+                            "bad_credentials",
+                            "second_factor_required",
+                            "account_inactive",
+                            "account_locked",
+                            "rate_limited",
+                            "reauthenticate",
+                            "redo_handshake",
+                            "not_found",
+                            "other"
+                          ],
+                          "description": "What the condition means, from a fixed vocabulary so a client can react without parsing prose. `second_factor_required` means prompt for a `verification_code` input and re-send; `redo_handshake` means re-run the named handshake; `reauthenticate` means the token is gone, start over."
+                        },
+                        "remedy": {
+                          "type": "string",
+                          "description": "What a client does in response, when it is not obvious from `meaning` -- which input to collect, which request to repeat."
+                        },
+                        "notes": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "verification": {
+                    "$ref": "#/$defs/verification"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "result": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "How the credential-bearing reply maps to a set of per-device credentials, for the common case where one account holds several devices. Reuses the idea of `discovery.methods[].cloud.device_list_endpoint.response_mapping`: a stable key per device, and the names (declared in `issues_credentials`) stored against it.",
+              "required": [
+                "container",
+                "from"
+              ],
+              "properties": {
+                "container": {
+                  "type": "string",
+                  "enum": [
+                    "map",
+                    "list",
+                    "single"
+                  ],
+                  "description": "The shape of the credential-bearing reply: a `map` keyed by device id (iRobot's `robots`), a `list` of device objects (eufyMake's `data[]`), or a `single` device."
+                },
+                "from": {
+                  "type": "string",
+                  "description": "`id` of the request whose reply this reads."
+                },
+                "key_path": {
+                  "type": "string",
+                  "description": "For `container: map`, the reply path to the object of devices whose KEYS are the device ids ('robots'). For `list`, the path to the array ('data'), with `id_field` naming each element's id."
+                },
+                "id_field": {
+                  "type": "string",
+                  "description": "For `container: list`, the field in each element that is the stable device id ('device_sn'/'station_sn')."
+                },
+                "per_device": {
+                  "type": "array",
+                  "description": "The `issues_credentials` names stored per device from this reply. Names only; the paths live on the credential entries, read relative to each device's object.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "notes": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "steps": {

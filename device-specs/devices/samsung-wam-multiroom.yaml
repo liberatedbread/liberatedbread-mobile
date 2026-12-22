@@ -1,0 +1,1041 @@
+# Samsung Wireless Audio Multiroom (WAM) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Samsung's pre-SmartThings multiroom audio line: the Shape M3/M5/M7
+# speakers, the Wireless Audio 360 / Radiant360 R1, R1 Lite, R3, R5, R6 and
+# R7, the WAM270 "Link Mate", and the multiroom-capable soundbars that the
+# same "Wireless Audio - Multiroom" app drove. Samsung stopped making them
+# around 2017 and the app has not been developed since, but every unit
+# serves an unauthenticated HTTP control API on TCP 55001 that needs no
+# account, so the hardware is controllable from the LAN alone.
+#
+# Sources (all public; clean-room — derived facts only, paraphrased):
+#   - bacl/WAM_API_DOC (2017): a community list of about 95 wire-observed
+#     commands with example requests and some responses, from an R1
+#     (WAM1500). It records the request envelope and response shape. The
+#     research note that preceded this spec called it a 200+ command
+#     extraction from the app. It is not: it lists 95 entries, several of
+#     them duplicates with different arguments.
+#   - Strixx76/pywam (MIT, maintained through 2026-10) and the Home
+#     Assistant custom integration Strixx76/samsungwam built on it. This is
+#     the most complete open-source client. It drives the API over a held-open
+#     TCP connection and documents the event stream, the response
+#     vocabulary, the per-model source lists and the volume scale.
+#   - krygal/samsung_multiroom (MIT, 2018-19): an independent Python client.
+#     It agrees with pywam on the envelope, the headers, the UIC/CPM split,
+#     the grouping arguments and the event stream, and supplies the SSDP
+#     discovery filter.
+#   - The "Samsung Wireless Audio Multiroom research" community site
+#     (Google Sites), for port and SSDP observations and the 2019 report
+#     that the official app began encrypting its requests.
+#   - Samsung's own community forum and SamMobile (July 2023), for the
+#     boot-loop incident recorded under `cloud` and for the reset procedure.
+#   Only wire-visible command names and argument names are used, never
+#   anything of the vendor app's internal structure. All addresses, MACs and
+#   names below are placeholders.
+
+device:
+  name: "Samsung Wireless Audio Multiroom (Shape M-series, Radiant360 R-series, WAM soundbars)"
+  manufacturer: "Samsung"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The command envelope,
+      the core commands and the response shape agree across three
+      independent public sources: a 2017 wire-level command list taken from
+      an R1, and two open-source clients (pywam, which Home Assistant users
+      run against live speakers in 2026, and samsung_multiroom). Each
+      command carries its own `verification`. Grouping, power and the
+      soundbar-specific facts are weaker, and remaining_unknowns lists them.
+  protocol: "wifi"
+  category: "speaker"
+  pictogram: "smart-speaker"
+  transport: "http"
+  aliases:
+    - "Samsung Shape M3 / M5 / M7 (SPK-WAM350 / WAM550 / WAM750)"
+    - "Samsung Wireless Audio 360 / Radiant360 R1 (WAM1500), R1 Lite (WAM1400), R3 (WAM3500), R5 (WAM5500), R6 (WAM6500), R7 (WAM7500)"
+    - "Samsung Multiroom Link Mate (SPK-WAM270)"
+    - "Samsung Shape hub (WAM250)"
+    - "Samsung multiroom soundbars (HW-H750, HW-J/K/MS series)"
+  companion_apps:
+    - name: "Wireless Audio - Multiroom"
+      package: "com.samsung.roomspeaker3"
+      role: "primary"
+      platform: "android"
+      notes: >
+        The vendor app for setup, grouping and streaming. It has not been
+        developed in years. Owners report it breaking on newer Android
+        releases. Since a 2019 update it is reported to encrypt its own
+        requests (see protocol_details.uic_api.encryption). The plain
+        requests in this spec are still accepted.
+    - name: "Wireless Audio : Multiroom (iOS)"
+      role: "primary"
+      platform: "ios"
+    - name: "Home Assistant samsungwam custom integration (pywam)"
+      role: "alternative"
+      platform: "other"
+      url: "https://github.com/Strixx76/samsungwam"
+      notes: >
+        Community integration, not affiliated with Samsung. Discovers units by
+        SSDP and drives them over the port-55001 API described here: volume,
+        mute, source, transport, TuneIn presets, URL playback and grouping.
+  notes: >
+    Every WAM speaker and soundbar takes control commands as plain HTTP GET
+    requests on TCP port 55001 with no authentication. The request path is
+    `/UIC` or `/CPM`, and the query string carries a single `cmd` argument.
+    Its value is a small URL-encoded XML fragment naming the method and its
+    typed arguments. The reply is an XML document whose root element repeats
+    the path (`<UIC>` or `<CPM>`). It names the method being answered and
+    carries a `<response result="ok|ng">` element holding the data.
+
+    UIC and CPM are two command sets on the same port. UIC carries the
+    speaker itself and its local playback: volume, mute, input, EQ, DLNA and
+    USB playback, URL playback, grouping, alarms and identity. CPM carries the
+    built-in streaming-service ("content provider") player: TuneIn presets and
+    browsing, service selection and sign-in, and play, pause and stop for
+    whatever service is playing. The play/pause method name is the same on
+    both, but the arguments differ and only the right path for the active
+    source does anything. Read `GetFunc` (`submode` `cp` means CPM; `dlna`,
+    `device` and the like mean UIC) before choosing one.
+
+    The research note that preceded this spec said the API was poll-only.
+    Both open-source clients show it is not. A TCP connection to port 55001
+    that a client keeps open after its first request receives every later
+    response the speaker sends, including replies to OTHER clients'
+    requests and unsolicited events (StartPlaybackEvent, PausePlaybackEvent,
+    VolumeLevel and MuteStatus after a button press, and so on). Home
+    Assistant's integration is local_push for that reason. See
+    protocol_details.event_stream.
+
+    Power: there is no documented power-off command. Prefixing a command with
+    `<pwron>on</pwron>` wakes a sleeping unit as part of that command, which
+    is how both clients send every setter. `GetPowerStatus` reads the state
+    on at least one soundbar.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Samsung never published this interface. Everything here comes from
+      community observation of the official app's traffic and from two
+      open-source clients built on that observation.
+
+  identification:
+    default_port: 55001
+    ssdp_search_targets:
+      - "urn:samsung.com:service:MultiScreenService:1"
+      - "urn:schemas-upnp-org:device:MediaRenderer:1"
+    ssdp_match:
+      - field: "modelName"
+        match: "regex"
+        value: "^(SPK-WAM[0-9]{3,4}|HW-[A-Z0-9]+)$"
+        description: >
+          pywam keys its whole model table on the description document's
+          modelName (`SPK-WAM1500` for an R1, `SPK-WAM750` for a Shape M7,
+          `HW-…` for soundbars). The Home Assistant integration drops any SSDP
+          hit whose modelName is not in that table. The HW- half also matches
+          Samsung soundbars that are NOT WAM units; confirm with a GetMainInfo
+          on port 55001 before offering the device.
+    notes: >
+      MultiScreenService:1 is also answered by Samsung TVs. krygal's client
+      tells the two apart by the description URL path: speakers serve theirs
+      under `/smp_3_`, and TVs use `/smp_2_`, `/smp_15_` and `/smp_25_` (both
+      use `/smp_7_`). No `mac_prefixes` are declared. Samsung holds many OUIs
+      and no cited source ties one to this line.
+
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets:
+            - "urn:samsung.com:service:MultiScreenService:1"
+            - "urn:schemas-upnp-org:device:MediaRenderer:1"
+          match:
+            description: >
+              Keep a MultiScreenService:1 reply whose LOCATION path contains
+              `/smp_3_` (krygal), or any reply whose descriptor modelName is a
+              known WAM model (pywam). Then confirm by sending GetMainInfo to
+              port 55001 on the LOCATION host.
+            rule: "'/smp_3_' in path(LOCATION) or modelName matches ^SPK-WAM"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - source: "xml://root/device/UDN"
+                      key: "udn"
+                  display:
+                    source: "xml://root/device/friendlyName"
+                  variant:
+                    source: "xml://root/device/modelName"
+                parse_rules:
+                  - >
+                    The control API is NOT on the LOCATION port. Take only
+                    the host from LOCATION and send API calls to port 55001.
+                    The one exception on record is pywam's entry for the
+                    HW-Q90R soundbar, which uses 56001.
+                  - >
+                    The community research site lists a soundbar
+                    MediaRenderer at port 9197 (`/dmr`) and a
+                    RemoteControlReceiver device carrying MultiScreenService at
+                    port 7676 (`/rcr/`), both with an SSDP SERVER header of
+                    `SHP, UPnP/1.0, Samsung UPnP SDK/1.0`. Those ports are a
+                    soundbar observation and are not established for the
+                    speakers.
+        notes: >
+          The MediaRenderer:1 device is a standard DLNA renderer. Any UPnP AV
+          control point can push a URL to it, independently of the 55001 API.
+          The research site also reports a `_spotify-connect._tcp` mDNS record
+          while Spotify Connect still worked. It is not a reliable discovery
+          route.
+    identity:
+      stable_keys: ["device_id"]
+      display: "spkname"
+      notes: >
+        The Home Assistant integration uses the CPM `GetDeviceId` reply
+        (a 12-character `device_id`) as its unique id. The speaker has two
+        other ids: the SSDP UDN, and a 13-character id served at
+        http://<host>:8001/api/v2/. The MAC in GetMainInfo's `spkmacaddr` is
+        also stable and is what grouping commands address. The name in
+        `GetSpkName` is the owner's and changes with a rename.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      Wi-Fi onboarding was always done through the vendor app, which put the
+      speaker into a setup mode and handed it the network credentials. That
+      exchange is not documented by any source here. Once a unit is on the
+      network it keeps its credentials across power cycles, and the 55001
+      API needs no further setup. Units with an Ethernet port (the WAM270
+      Link Mate and some soundbars) can be wired instead. The earliest Shape
+      speakers could also join a Samsung hub (WAM250) over WPS. That route
+      uses the hub's own network, not the home router, and is listed as
+      historical.
+    methods:
+      - type: "wired"
+        name: "Ethernet (units with a LAN port)"
+        role: "primary"
+        verified: false
+        description: >
+          Plug in Ethernet and take a DHCP lease. pywam's GetApInfo
+          documentation shows `connectiontype: ethernet` as a real state, so
+          wired units exist; which models have the port is not listed here.
+        steps:
+          - action: "Connect the unit's Ethernet port to the LAN and power it on."
+            actor: "user"
+          - action: "Send an SSDP M-SEARCH for urn:samsung.com:service:MultiScreenService:1 and keep the reply whose LOCATION path contains /smp_3_."
+            actor: "client"
+            request:
+              protocol: "ssdp"
+              action: "M-SEARCH * HTTP/1.1 to 239.255.255.250:1900, ST urn:samsung.com:service:MultiScreenService:1"
+            expect: "A reply from the unit; GetMainInfo on port 55001 then answers with MainInfo."
+      - type: "device_ui"
+        name: "Setup button plus vendor app"
+        role: "alternative"
+        verified: false
+        description: >
+          Hold the speaker's Wi-Fi setup button (on the R-series, the SPK
+          ADD / Wi-Fi SETUP button on the underside, for more than five
+          seconds) until it announces that it is ready, then run the
+          Wireless Audio - Multiroom app's add-speaker flow. The app's
+          credential handover to the speaker is not documented, so a
+          third-party client cannot replace it yet. `device_ui` records the
+          part that is known, the button. The mechanism behind the app's
+          handover (SoftAP, Wi-Fi Direct or otherwise) is not established.
+        steps:
+          - action: "Hold the speaker's SPK ADD / Wi-Fi SETUP button for more than 5 seconds."
+            actor: "user"
+            expect: "The speaker announces it is ready to connect and its indicator rotates or blinks."
+          - action: "Run the Wireless Audio - Multiroom app's add-speaker flow and give it the home Wi-Fi."
+            actor: "user"
+            expect: "The speaker joins the LAN and answers GetMainInfo on port 55001."
+      - type: "wps"
+        name: "WPS to a Samsung WAM250 hub"
+        role: "historical"
+        verified: false
+        description: >
+          A hobbyist source says the first Shape speakers joined the WAM250
+          hub's own network with standard WPS. Recorded so nobody mistakes it
+          for a WPS route to the home router. No source says the R-series
+          supports WPS to a router.
+        steps:
+          - action: "Press WPS on the hub, then on the speaker."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: >
+        Clears the network settings and returns the speaker to Wi-Fi setup.
+        Samsung Korea's support page says it also erases saved streaming
+        account logins, song lists and channel favourites.
+      procedures:
+        - name: "Volume +/- hold at power-up (R-series)"
+          verified: false
+          basis: >
+            SamMobile's July 2023 report of Samsung's own guidance during the
+            boot-loop incident, and Samsung's Radiant360 quick setup guide as
+            summarised by search results (hold both volume buttons on the top
+            for about five seconds). Neither was read in full here, and this
+            project has not run the procedure. The Shape M-series and
+            soundbar procedures are not established.
+          steps:
+            - action: "Unplug the speaker from mains power, then plug it back in."
+              actor: "user"
+            - action: "Immediately press and hold the volume up and volume down buttons on the speaker itself (not a remote) for about 6 seconds."
+              actor: "user"
+              expect: "The speaker starts its reset cycle and comes back in Wi-Fi setup mode."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        No API call that changes the Wi-Fi network is documented. To move a
+        speaker to a new network, put it into Wi-Fi setup with the setup
+        button (a factory reset is not needed) and run the vendor app's
+        add-speaker flow again. That makes the dying app a dependency for
+        changing networks, and it is the biggest gap in this spec.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "WiFi credentials"
+        - "Streaming-service logins entered through the app (TuneIn, Deezer, and the like)"
+        - "Speaker name, group name, EQ presets, alarms"
+      issued_to_client: []
+      notes: >
+        The control API has no credential. Clients send three headers
+        (mobileUUID, mobileName, mobileVersion), and the speaker echoes
+        mobileUUID back as `user_identifier` so a client can recognise its
+        own replies. No source shows the speaker rejecting a request that
+        lacks them: the 2017 command list was made with bare curl.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: >
+        Many clients at once. The speaker broadcasts responses and events
+        to every connection held open on port 55001, and the GetIpInfo reply
+        lists connected clients by UUID and IP. No limit is reported.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        Nothing to enter. The Bluetooth pairing that the speakers' BT input
+        offers pairs an audio source and has nothing to do with this API.
+    notes: >
+      The LAN is the whole access-control model: any host that can reach
+      TCP 55001 can change volume, input, grouping, the speaker name and
+      alarms. The mobileUUID header is an identifier, not a secret, and
+      nothing issues or checks one.
+
+  variants:
+    - model: "R-series"
+      identification:
+        model_prefix: "SPK-WAM"
+      characteristics:
+        - "modelName SPK-WAM1400/1401 (R1 Lite), 1500/1501 (R1), 3500/3501 (R3), 5500/5501 (R5), 6500/6501 (R6), 7500/7501 (R7). pywam lists all as confirmed working."
+        - "Inputs per pywam: Bluetooth, Wi-Fi, TV SoundConnect (wire values bt, wifi, soundshare)."
+        - "Volume 0-30."
+        - "A model_prefix of SPK-WAM also matches the Shape M-series and the WAM270. Tell them apart by the digits."
+    - model: "Shape M-series"
+      identification:
+        model_prefix: "SPK-WAM"
+      characteristics:
+        - "modelName SPK-WAM350/351 (M3), 550/551 (M5), 750/751 (M7). Confirmed working per pywam."
+        - "M7 adds AUX, which can also be a group master's source."
+        - "Volume 0-30."
+    - model: "WAM270"
+      identification:
+        model_prefix: "SPK-WAM270"
+      characteristics:
+        - "Multiroom Link Mate: an adapter that brings an existing amplifier into the system. Inputs: Bluetooth, Wi-Fi, AUX, Optical, Coaxial, TV SoundConnect. Confirmed working per pywam."
+        - "Wi-Fi, AUX, Optical and Coaxial can each be a group master's source."
+    - model: "Soundbars"
+      identification:
+        model_prefix: "HW-"
+      characteristics:
+        - "HW-H750, HW-J650/J7500/J8500 and their variants, HW-K650/K860/K950, HW-MS-series and later N/Q/R models appear in pywam's table as untested. Inputs add HDMI (hdmi, or hdmi1/hdmi2), Optical, Coaxial and USB."
+        - "Volume range is model-specific: read GetFeature's stepofvolume (a soundbar in the 2017 command list reported 100)."
+        - "pywam records port 56001, not 55001, for the HW-Q90R. Whether that port is plain HTTP is not established."
+        - "Later soundbars moved to SmartThings, and how many still answer 55001 on current firmware is not established."
+
+http_endpoints:
+  - method: "GET"
+    path: "/UIC"
+    name: "UIC command"
+    description: >
+      Speaker and local-playback command set. The query string is
+      `cmd=<url-encoded XML fragment>`. See protocol_details.uic_api for the
+      envelope and every command below for worked paths. Replies with an XML
+      document whose root element is `<UIC>`.
+    response_body:
+      content_type: "text/html"
+      fields:
+        - name: "method"
+          type: "string"
+          description: "Name of the reply. Often NOT the request name: GetVolume and SetVolume both answer VolumeLevel."
+        - name: "user_identifier"
+          type: "string"
+          description: "The mobileUUID of the client that caused the reply, `public` for events the speaker raises itself, or empty."
+        - name: "speakerip"
+          type: "string"
+          description: "The speaker's own IP address."
+        - name: "response"
+          type: "object"
+          description: "Carries attribute result=\"ok\" or \"ng\". Its children are the data. On ng, an errCode (or errcode) child explains why."
+      example: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <UIC><method>VolumeLevel</method><version>1.0</version><speakerip>192.168.1.50</speakerip><user_identifier>public</user_identifier><response result="ok"><volume>12</volume></response></UIC>
+  - method: "GET"
+    path: "/CPM"
+    name: "CPM command"
+    description: >
+      Streaming-service ("content provider") command set, same envelope.
+      Replies have root `<CPM>` and version `0.1`.
+    response_body:
+      content_type: "text/html"
+  - method: "GET"
+    path: "/api/v2/"
+    name: "Device id document (port 8001)"
+    status: "unverified"
+    description: >
+      pywam notes a JSON document at http://<host>:8001/api/v2/ carrying a
+      13-character device id. It is on port 8001, not 55001, so it cannot be
+      sent through this spec's default port. Listed for identification only.
+
+commands:
+  # -- Identity --------------------------------------------------------------
+  get_main_info:
+    description: >
+      Read model, MAC and group state. The speaker sends TWO replies: an
+      empty RequestDeviceInfo, then MainInfo with the data. A client using one
+      short-lived HTTP request may only see the first one. Read from a held
+      connection (protocol_details.event_stream) and wait for method MainInfo.
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetMainInfo%3C/name%3E"
+    returns:
+      - name: "spkmodelname"
+        type: "string"
+        description: "modelName, e.g. SPK-WAM1500."
+      - name: "spkmacaddr"
+        type: "string"
+        description: "Speaker MAC, colon-separated."
+      - name: "btmacaddr"
+        type: "string"
+      - name: "grouptype"
+        type: "string"
+        description: "M (group master), S (group member) or N (not grouped)."
+      - name: "groupmainip"
+        type: "string"
+        description: "Master's IP when grouped, otherwise 0.0.0.0."
+      - name: "groupmainmacaddr"
+        type: "string"
+        description: "Master's MAC when grouped, otherwise 00:00:00:00:00:00."
+      - name: "groupspknum"
+        type: "string"
+        description: "Number of speakers in the group."
+      - name: "groupmode"
+        type: "string"
+        description: "aasync, avsync or none."
+      - name: "protocolver"
+        type: "string"
+        description: "Reported as 2.3 by both clients."
+    verification: "reported"
+  get_device_id:
+    description: "Read the 12-character device id the Home Assistant integration uses as its unique id (CPM GetDeviceId -> DeviceId)."
+    transport: "http"
+    method: "GET"
+    path: "/CPM?cmd=%3Cname%3EGetDeviceId%3C/name%3E"
+    returns:
+      - name: "device_id"
+        type: "string"
+    verification: "reported"
+  get_spk_name:
+    description: "Read the speaker name (GetSpkName -> SpkName)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetSpkName%3C/name%3E"
+    returns:
+      - name: "spkname"
+        type: "string"
+    verification: "reported"
+  get_software_version:
+    description: "Read the firmware version (GetSoftwareVersion -> SoftwareVersion)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetSoftwareVersion%3C/name%3E"
+    returns:
+      - name: "displayversion"
+        type: "string"
+      - name: "version"
+        type: "string"
+    verification: "reported"
+  get_feature:
+    description: >
+      Read the capability block (GetFeature -> Feature): input flags,
+      HDMI count, and `stepofvolume`, the top of the volume scale. Not
+      every model answers, and pywam does not wait for a reply. A unit that
+      stays silent uses the 0-30 default.
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetFeature%3C/name%3E"
+    returns:
+      - name: "stepofvolume"
+        type: "string"
+        description: "Maximum API volume. Absent or no reply means 30."
+    verification: "reported"
+  get_power_status:
+    description: "Read power state (GetPowerStatus -> PowerStatus). Seen in the 2017 list on a soundbar only."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetPowerStatus%3C/name%3E"
+    returns:
+      - name: "powerStatus"
+        type: "string"
+        description: "0 was the observed value; its meaning (off or on) is not established."
+    verification: "hypothesis"
+
+  # -- Volume and mute -------------------------------------------------------
+  get_volume:
+    description: "Read volume (GetVolume -> VolumeLevel)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetVolume%3C/name%3E"
+    returns:
+      - name: "volume"
+        type: "string"
+        description: "Integer as text, 0 to the model's maximum (30 on the speakers)."
+    verification: "reported"
+  set_volume:
+    description: "Set absolute volume (SetVolume, with the pwron wake prefix). Answers VolumeLevel."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetVolume%3C/name%3E%3Cp%20type%3D%22dec%22%20name%3D%22volume%22%20val%3D%22{volume}%22/%3E"
+    parameters:
+      volume:
+        type: "integer"
+        required: true
+        min: 0
+        max: 100
+        description: >
+          Raw API steps, not a percentage. 0-30 on every speaker. On a
+          soundbar the top is GetFeature's stepofvolume (100 was observed).
+          pywam scales a 0-100 user value by max/100 before sending.
+    example_body: "GET /UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetVolume%3C/name%3E%3Cp%20type%3D%22dec%22%20name%3D%22volume%22%20val%3D%2212%22/%3E HTTP/1.1"
+    example_notes: "volume=12. The XML before encoding is <pwron>on</pwron><name>SetVolume</name><p type=\"dec\" name=\"volume\" val=\"12\"/>."
+    verification: "reported"
+  get_mute:
+    description: "Read mute (GetMute -> MuteStatus)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetMute%3C/name%3E"
+    returns:
+      - name: "mute"
+        type: "string"
+        description: "on when muted, off otherwise."
+    verification: "reported"
+  mute_on:
+    description: "Mute (SetMute mute=on). Answers MuteStatus."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetMute%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22mute%22%20val%3D%22on%22/%3E"
+    verification: "reported"
+  mute_off:
+    description: "Unmute (SetMute mute=off). Answers MuteStatus."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetMute%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22mute%22%20val%3D%22off%22/%3E"
+    verification: "reported"
+
+  # -- Source -----------------------------------------------------------------
+  get_func:
+    description: "Read the selected input and Wi-Fi submode (GetFunc -> CurrentFunc)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetFunc%3C/name%3E"
+    returns:
+      - name: "function"
+        type: "string"
+        description: "Current input: wifi, bt, aux, optical, coaxial, hdmi, hdmi1, hdmi2, usb or soundshare."
+      - name: "submode"
+        type: "string"
+        description: "With function wifi: cp (a streaming service, use CPM), dlna, dmr, device, url or subdevice; otherwise empty or None."
+      - name: "connection"
+        type: "string"
+        description: "on when a Bluetooth source is connected."
+      - name: "devicename"
+        type: "string"
+        description: "Name of the connected Bluetooth source, in CDATA."
+    verification: "reported"
+  set_func:
+    description: "Select an input (SetFunc). Answers CurrentFunc."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetFunc%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22function%22%20val%3D%22{function}%22/%3E"
+    parameters:
+      function:
+        type: "string"
+        required: true
+        enum: ["wifi", "bt", "aux", "optical", "coaxial", "hdmi", "hdmi1", "hdmi2", "usb", "soundshare"]
+        description: >
+          Wire value of the input. Which ones a unit has depends on the model
+          (device.variants). soundshare is TV SoundConnect.
+    example_body: "GET /UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetFunc%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22function%22%20val%3D%22bt%22/%3E HTTP/1.1"
+    verification: "reported"
+
+  # -- Transport --------------------------------------------------------------
+  play:
+    description: >
+      Resume local playback (UIC SetPlaybackControl resume): DLNA, USB, URL.
+      For a streaming service (GetFunc submode cp) use cp_play instead.
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetPlaybackControl%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22playbackcontrol%22%20val%3D%22resume%22/%3E"
+    verification: "reported"
+  pause:
+    description: "Pause local playback (UIC SetPlaybackControl pause)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetPlaybackControl%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22playbackcontrol%22%20val%3D%22pause%22/%3E"
+    verification: "reported"
+  cp_play:
+    description: >
+      Play the active streaming service (CPM SetPlaybackControl play). pywam
+      allows five times its normal timeout for CPM transport calls.
+    transport: "http"
+    method: "GET"
+    path: "/CPM?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetPlaybackControl%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22playbackcontrol%22%20val%3D%22play%22/%3E"
+    verification: "reported"
+  cp_pause:
+    description: "Pause the active streaming service (CPM SetPlaybackControl pause)."
+    transport: "http"
+    method: "GET"
+    path: "/CPM?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetPlaybackControl%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22playbackcontrol%22%20val%3D%22pause%22/%3E"
+    verification: "reported"
+  cp_stop:
+    description: "Stop the active streaming service (CPM SetPlaybackControl stop). pywam says TuneIn takes stop and Spotify does not."
+    transport: "http"
+    method: "GET"
+    path: "/CPM?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetPlaybackControl%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22playbackcontrol%22%20val%3D%22stop%22/%3E"
+    verification: "reported"
+  next_track:
+    description: "Next track (SetTrickMode next). pywam offers it for DLNA playback only."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetTrickMode%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22trickmode%22%20val%3D%22next%22/%3E"
+    verification: "reported"
+  previous_track:
+    description: "Previous track (SetTrickMode previous)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetTrickMode%3C/name%3E%3Cp%20type%3D%22str%22%20name%3D%22trickmode%22%20val%3D%22previous%22/%3E"
+    verification: "reported"
+
+  # -- Now playing ------------------------------------------------------------
+  get_music_info:
+    description: >
+      Now playing for local sources (GetMusicInfo -> MusicInfo): title,
+      artist, album, thumbnail, timelength, playtime. Answers result ng with
+      errCode "Wifi Sub Mode is CP" while a streaming service plays; use
+      get_radio_info then.
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetMusicInfo%3C/name%3E"
+    verification: "reported"
+  get_radio_info:
+    description: "Now playing for streaming services (CPM GetRadioInfo -> RadioInfo)."
+    transport: "http"
+    method: "GET"
+    path: "/CPM?cmd=%3Cname%3EGetRadioInfo%3C/name%3E"
+    verification: "reported"
+  get_play_status:
+    description: "Read play state (GetPlayStatus -> PlayStatus; playstatus play, pause or stop)."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetPlayStatus%3C/name%3E"
+    verification: "reported"
+
+  # -- Grouping ---------------------------------------------------------------
+  get_group_name:
+    description: "Read the group name (GetGroupName -> GroupName). Slaves may not learn the name from the MultispkGroup event, so ask."
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3EGetGroupName%3C/name%3E"
+    verification: "reported"
+  ungroup:
+    description: >
+      Dissolve a group (SetUngroup -> Ungroup). Send it to the group master.
+      A community test in 2019 found that one call to the master releases
+      every member.
+    transport: "http"
+    method: "GET"
+    path: "/UIC?cmd=%3Cname%3ESetUngroup%3C/name%3E"
+    verification: "reported"
+
+entities:
+  - platform: "number"
+    name: "Volume"
+    icon: "mdi:volume-high"
+    min: 0
+    max: 30
+    step: 1
+    commands:
+      set_value: "set_volume"
+    state_command: "get_volume"
+    state_mapping:
+      value: "response.volume"
+    notes: >
+      Raw API steps. 0-30 is right for every speaker. A soundbar's top is
+      GetFeature's stepofvolume, and a client that reads it should widen
+      `max` to match.
+  - platform: "switch"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-off"
+    commands:
+      turn_on: "mute_on"
+      turn_off: "mute_off"
+    state_command: "get_mute"
+    state_mapping:
+      is_on: "response.mute"
+      on_value: "on"
+  - platform: "select"
+    name: "Input"
+    icon: "mdi:import"
+    commands:
+      select_option: "set_func"
+    state_command: "get_func"
+    state_mapping:
+      value: "response.function"
+      options: ["wifi", "bt", "aux", "optical", "coaxial", "hdmi", "hdmi1", "hdmi2", "usb", "soundshare"]
+    notes: "The option list is the family vocabulary. Offer only the inputs the unit's model has (device.variants)."
+  - platform: "button"
+    name: "Play"
+    key: "play"
+    icon: "mdi:play"
+    commands:
+      press: "play"
+    notes: "Local sources. With GetFunc submode cp, send cp_play instead."
+  - platform: "button"
+    name: "Pause"
+    key: "pause"
+    icon: "mdi:pause"
+    commands:
+      press: "pause"
+    notes: "Local sources. With GetFunc submode cp, send cp_pause instead."
+  - platform: "button"
+    name: "Next Track"
+    key: "next"
+    icon: "mdi:skip-next"
+    commands:
+      press: "next_track"
+  - platform: "button"
+    name: "Previous Track"
+    key: "previous"
+    icon: "mdi:skip-previous"
+    commands:
+      press: "previous_track"
+  - platform: "button"
+    name: "Ungroup"
+    icon: "mdi:speaker-multiple"
+    commands:
+      press: "ungroup"
+    notes: "Send to the group master."
+
+protocol_details:
+  uic_api:
+    port: 55001
+    scheme: "http"
+    request_format:
+      description: >
+        GET /<API>?cmd=<encoded> HTTP/1.1, where API is UIC or CPM and
+        <encoded> is the XML fragment percent-encoded as Python's
+        urllib.parse.quote does by default (everything but letters, digits,
+        `_.-~` and `/` escaped). The 2017 command list left `=` and `"`
+        less strictly encoded, and both forms are accepted.
+      fragment: >
+        Optional `<pwron>on</pwron>` (wake the unit as part of this command),
+        then `<name>METHOD</name>`, then one `<p .../>` element per argument,
+        in order. An argument may repeat (grouping lists one subspkip and
+        subspkmacaddr pair per member).
+      argument_types:
+        dec: '<p type="dec" name="NAME" val="INTEGER"/>'
+        str: '<p type="str" name="NAME" val="TEXT"/>'
+        cdata: '<p type="cdata" name="NAME" val="empty"><![CDATA[TEXT]]></p>'
+        dec_arr: '<p type="dec_arr" name="NAME" val="empty"><item>N</item><item>N</item></p>'
+      headers:
+        mobileUUID: "A client-chosen UUID, echoed back as user_identifier."
+        mobileName: "Wireless Audio (both clients send this literal)."
+        mobileVersion: "1.0"
+      headers_notes: >
+        Sent by both open-source clients. Not shown to be required: the 2017
+        command list used bare curl. The research site also captured
+        `Connection: interactive` and `Accept-Encoding: aes128` from the
+        official app (see encryption).
+      worked_example:
+        xml: '<pwron>on</pwron><name>SetVolume</name><p type="dec" name="volume" val="12"/>'
+        request_line: "GET /UIC?cmd=%3Cpwron%3Eon%3C/pwron%3E%3Cname%3ESetVolume%3C/name%3E%3Cp%20type%3D%22dec%22%20name%3D%22volume%22%20val%3D%2212%22/%3E HTTP/1.1"
+    response_format:
+      description: >
+        HTTP 200 with Content-Type text/html (sic) and an XML body. Root
+        element is UIC or CPM; children method, version (1.0 for UIC, 0.1 for
+        CPM), speakerip, user_identifier, then response with attribute result
+        (ok or ng). Text values are often CDATA-wrapped. A request may produce
+        no reply, one reply, or several, and the reply's method name usually
+        differs from the request's.
+      parse_rule: "root -> response; success = response@result == 'ok'; data = {child.tag: child.text}"
+      error_example: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <UIC><method>MusicInfo</method><version>1.0</version><speakerip>192.168.1.50</speakerip><user_identifier></user_identifier><response result="ng"><errCode>Wifi Sub Mode is CP</errCode></response></UIC>
+      request_to_reply:
+        GetVolume: "VolumeLevel"
+        SetVolume: "VolumeLevel"
+        GetMute: "MuteStatus"
+        SetMute: "MuteStatus"
+        GetFunc: "CurrentFunc"
+        SetFunc: "CurrentFunc"
+        GetMainInfo: "RequestDeviceInfo, then MainInfo"
+        GetSpkName: "SpkName"
+        SetSpkName: "SpkName"
+        GetSoftwareVersion: "SoftwareVersion"
+        GetDeviceId: "DeviceId"
+        GetFeature: "Feature (not every model)"
+        GetPowerStatus: "PowerStatus"
+        "SetPlaybackControl (UIC/CPM)": "PlaybackStatus, plus StartPlaybackEvent or PausePlaybackEvent in either order"
+        SetTrickMode: "not established"
+        GetMusicInfo: "MusicInfo"
+        GetRadioInfo: "RadioInfo"
+        GetPlayStatus: "PlayStatus"
+        GetGroupName: "GroupName"
+        SetMultispkGroup: "MultispkGroup"
+        SetUngroup: "Ungroup"
+        SetUrlPlayback: "UrlPlayback"
+      verification: "reported"
+    uic_vs_cpm: >
+      Same port and envelope. UIC is the speaker and local playback. CPM is
+      the built-in streaming-service player (TuneIn, Spotify, Deezer and
+      others). Both have a SetPlaybackControl. UIC takes resume and pause.
+      CPM takes play, pause and stop, and each service accepts only some of
+      them.
+    encryption:
+      summary: >
+        In April 2019 a contributor to the community research site reported
+        that the official app had started AES-128-encrypting its requests
+        (request header `Accept-Encoding: aes128`, reply header
+        `Encoding: aes128`), with replies still in plain text. The same page
+        reports a WAM750 still accepting plain requests from curl. Both
+        open-source clients send plain requests, and pywam's users run them
+        against live units in 2026.
+      verification: "reported"
+    other_methods:
+      set_url_playback:
+        xml: '<pwron>on</pwron><name>SetUrlPlayback</name><p type="cdata" name="url" val="empty"><![CDATA[{url}]]></p><p type="dec" name="buffersize" val="0"/><p type="dec" name="seektime" val="0"/><p type="dec" name="resume" val="0"/>'
+        notes: >
+          Play a media URL (AAC, MP3 up to 320 kbps, OGG, WMA, WAV, FLAC,
+          ALAC, AIFF up to 192 kHz/24-bit, per pywam). The URL sits in CDATA
+          inside a value that is itself percent-encoded, so a client must
+          encode the URL along with the rest of the fragment. That is why it
+          is not offered as a plain command. resume 1 asks the speaker to go
+          back to the previous source afterwards. pywam warns that a URL
+          answering with a non-audio body freezes the speaker until it is
+          unplugged. pywam allows five times its normal timeout. Reply:
+          UrlPlayback.
+      set_spk_name: '<name>SetSpkName</name><p type="cdata" name="spkname" val="empty"><![CDATA[{name}]]></p>'
+      set_shuffle_mode: '<name>SetShuffleMode</name><p type="str" name="shufflemode" val="on|off"/>'
+      set_repeat_mode: '<name>SetRepeatMode</name><p type="str" name="repeatmode" val="one|all|off"/>'
+      eq: >
+        Get7BandEQList, GetCurrentEQMode, Set7bandEQMode (presetindex),
+        Set7bandEQValue (presetindex, eqvalue1..eqvalue7 each -6..6 at
+        150 Hz, 300 Hz, 600 Hz, 1.2 kHz, 2.5 kHz, 5 kHz, 10 kHz).
+      tunein_presets: >
+        CPM SetSelectRadio first (other services' presets answer ng
+        errcode 73), then CPM GetPresetList (startindex, listcount) and CPM
+        SetPlayPreset (presettype 1 = speaker / 0 = "my", presetindex).
+  event_stream:
+    summary: >
+      Keep a TCP connection to port 55001 open after sending a request on
+      it. The speaker keeps writing HTTP responses on that connection for as
+      long as it stays up. They include replies to every client's requests
+      and unsolicited state changes. That is the push channel, and both
+      open-source clients use it (pywam for all state, samsung_multiroom for
+      GetMainInfo's second reply and as an optional listener).
+    framing: >
+      The responses arrive back to back with no separator. pywam splits the
+      byte stream on the HTTP status line (`HTTP/1.1 NNN`) and trusts
+      Content-Length for each body. It drops non-200 responses and keeps any
+      incomplete tail for the next read. samsung_multiroom feeds the stream
+      to an incremental HTTP parser to the same effect.
+    request_quirk: >
+      pywam sends each request on a fresh, short-lived connection and keeps
+      a separate long-lived connection only for listening; reusing one socket
+      for both made its reader see EOF. Its listener receives the reply to
+      the request sent on the other socket, which is how a held connection
+      sees every client's traffic.
+    events_seen:
+      - "StartPlaybackEvent / PausePlaybackEvent (playtime)"
+      - "VolumeLevel, MuteStatus, CurrentFunc, PlaybackStatus (also as replies)"
+      - "MediaBufferStartEvent / MediaBufferEndEvent"
+      - "MultispkGroup, Ungroup, GroupName"
+      - "DMSAddedEvent (a DLNA server appeared)"
+      - "IpInfo (connected clients by UUID and IP)"
+    liveness: >
+      The Home Assistant integration re-checks the connection every 60
+      minutes and reconnects. No keep-alive message is documented.
+    verification: "reported"
+  grouping:
+    summary: >
+      A group is one master playing its source to one or more members. Send
+      SetMultispkGroup with type main to the master, listing every member's IP
+      and MAC. pywam also sends a type sub version to each member and calls
+      it optional. A 2019 community test found the master call alone enough.
+      SetUngroup to the master dissolves the group. GetMainInfo then reads
+      grouptype M/S/N, groupmainip and groupspknum on every unit.
+    master_template: '<pwron>on</pwron><name>SetMultispkGroup</name><p type="cdata" name="name" val="empty"><![CDATA[{group_name}]]></p><p type="dec" name="index" val="1"/><p type="str" name="type" val="main"/><p type="dec" name="spknum" val="{spknum}"/><p type="str" name="audiosourcemacaddr" val="{master_mac}"/><p type="cdata" name="audiosourcename" val="empty"><![CDATA[{master_name}]]></p><p type="str" name="audiosourcetype" val="speaker"/>{members}'
+    member_template: '<p type="str" name="subspkip" val="{member_ip}"/><p type="str" name="subspkmacaddr" val="{member_mac}"/>'
+    sub_template: '<pwron>on</pwron><name>SetMultispkGroup</name><p type="cdata" name="name" val="empty"><![CDATA[{group_name}]]></p><p type="dec" name="index" val="1"/><p type="str" name="type" val="sub"/><p type="dec" name="spknum" val="{spknum}"/><p type="str" name="mainspkip" val="{master_ip}"/><p type="str" name="mainspkmacaddr" val="{master_mac}"/>'
+    rules:
+      - "spknum counts every speaker in the group, master included."
+      - "index is always 1 in both clients."
+      - "MACs are colon-separated. A dash-separated MAC made a speaker hang until its input was changed (community report, 2019)."
+      - "MACs come from each unit's GetMainInfo spkmacaddr."
+      - "The master's source must be one the model can share. pywam's table gives Wi-Fi for most units, plus AUX on the M7 and AUX/Optical/Coaxial on the WAM270."
+      - "pywam allows three times its normal timeout. Reply: MultispkGroup to the master, listing members under subspklist."
+    worked_example:
+      description: "Group master 192.168.1.50 with one member 192.168.1.51."
+      values:
+        group_name: "Kitchen"
+        spknum: 2
+        master_mac: "00:00:5e:00:53:50"
+        master_name: "Kitchen"
+        member_ip: "192.168.1.51"
+        member_mac: "00:00:5e:00:53:51"
+      xml: '<pwron>on</pwron><name>SetMultispkGroup</name><p type="cdata" name="name" val="empty"><![CDATA[Kitchen]]></p><p type="dec" name="index" val="1"/><p type="str" name="type" val="main"/><p type="dec" name="spknum" val="2"/><p type="str" name="audiosourcemacaddr" val="00:00:5e:00:53:50"/><p type="cdata" name="audiosourcename" val="empty"><![CDATA[Kitchen]]></p><p type="str" name="audiosourcetype" val="speaker"/><p type="str" name="subspkip" val="192.168.1.51"/><p type="str" name="subspkmacaddr" val="00:00:5e:00:53:51"/>'
+    verification: "reported"
+  model_names:
+    note: >
+      Corrects the research note: pywam's table (cross-checked against the R1
+      = WAM1500 statement in the 2017 command list) maps the R-series to
+      four-digit WAM numbers and the three-digit WAM350/550/750 to the Shape
+      M3/M5/M7, not to hubs.
+
+cloud:
+  required: false
+  vendor_service: "Samsung multiroom app backend and third-party content-provider APIs (TuneIn, Deezer, iHeartRadio and others)"
+  failure_mode: >
+    Local control does not depend on any server. The speakers do contact
+    streaming-provider APIs on their own, and this has already caused
+    trouble. From 2023-07-07 R-series, R Lite and M-series units across
+    Europe boot-looped. Owners traced it to failing Deezer and iHeart API
+    connections. A Samsung moderator said it was fixed by an update to a
+    third-party content provider's server. Owners who blocked the speakers'
+    internet access, or those providers' domains, stopped the loop at the
+    cost of the built-in services. Spotify Connect on these units is
+    reported dead.
+  notes: >
+    No egress hosts are recorded. None of the sources here name them, and
+    this project has not captured a unit.
+
+local_access:
+  status: "native"
+  summary: >
+    Fully local as shipped: an unauthenticated HTTP/XML control API on TCP
+    55001 with a push stream on the same port, plus a standard UPnP AV
+    MediaRenderer.
+  covers:
+    - "Volume, mute, input selection"
+    - "Play, pause, stop, next and previous for local and streaming sources"
+    - "Now-playing metadata, speaker name, firmware version, model and MAC"
+    - "Multiroom grouping and ungrouping"
+    - "Playing a URL, TuneIn presets, EQ"
+    - "State push over a held port-55001 connection"
+  not_covered:
+    - "Wi-Fi onboarding and changing networks (vendor app only)"
+    - "Power off (no command known)"
+    - "Firmware updates"
+
+remaining_unknowns:
+  - "How the vendor app hands Wi-Fi credentials to a speaker in setup mode. Without it, moving a speaker to a new network still needs the app."
+  - "A power-off or standby command, and the meaning of PowerStatus powerStatus values. Whether GetPowerStatus exists on the speakers or only on soundbars."
+  - "Whether any firmware rejects plain (unencrypted) requests now that the app sends AES-128. Which models and firmware the 2019 encryption report covers."
+  - "The reply method for SetTrickMode, and whether next/previous work for streaming services."
+  - "Whether port 56001 (pywam, HW-Q90R) is plain HTTP or TLS, and which other soundbars use it."
+  - "Which soundbars still answer port 55001 after their SmartThings-era firmware updates."
+  - "Factory reset procedures for the Shape M-series, WAM270 and soundbars. The R-series one is from secondary reports."
+  - "Which models have an Ethernet port."
+  - "The SSDP descriptor's exact manufacturer and friendlyName strings for a speaker (the HA integration matches friendlyName 'Samsung Wireless Audio' as one alternative)."
+  - "Whether SpkInGroup (act=select) is required before SetMultispkGroup on any model."
+  - "The meaning of the speaker's 8001/api/v2 document beyond its device id."
+
+evidence:
+  documentation_review: >
+    bacl/WAM_API_DOC README and API_Methods (2017-04, R1 WAM1500 firmware
+    31112.5): the request envelope, the UIC and CPM paths, the typed <p>
+    argument forms, and example requests for GetMainInfo (RequestDeviceInfo
+    reply), GetFunc, GetMusicInfo (an ng reply), SetVolume, SetMute,
+    SetPlaybackControl, SetTrickMode, SetUrlPlayback, GetFeature,
+    GetPowerStatus and GetGroupName. The community research site
+    (sites.google.com/view/samsungwirelessaudiomultiroom) for ports 7676,
+    8001 and 9197, SSDP types, the 2019 encryption report and the 2019
+    grouping test.
+  public_implementation: >
+    Strixx76/pywam 0.2.x (src/pywam/client.py, lib/api_call.py,
+    lib/http.py, lib/api_response.py, events.py, device.py) and
+    Strixx76/samsungwam (manifest.json, config_flow.py, CHANGELOG through
+    0.2.3, 2026-10-11). krygal/samsung_multiroom (api/api.py,
+    api/api_stream.py, api/api_response.py, discovery.py). The two clients
+    were written independently and agree on the port, the envelope, the
+    headers, the UIC/CPM split, the event stream, and the
+    volume/mute/func/transport/grouping arguments.
+  press_and_forums: >
+    Samsung EU Community threads from July 2023 on the boot loop, and
+    SamMobile's 2023-07-18 report of the fix and the reset procedure. Both
+    were read only through search-result summaries. SamMobile refused
+    automated fetches.
+  open_questions: >
+    Everything in remaining_unknowns. The most useful next contribution is a
+    capture of one unit's event stream and its SSDP descriptor, with the
+    UDN and MAC placeholdered.
+
+helpful_urls:
+  - title: "bacl/WAM_API_DOC — Samsung Wireless Audio Multiroom API documentation"
+    url: "https://github.com/bacl/WAM_API_DOC"
+    kind: "other"
+    description: "2017 community command list for the port-55001 API, from an R1."
+  - title: "Strixx76/pywam"
+    url: "https://github.com/Strixx76/pywam"
+    kind: "other"
+    description: "MIT Python client. The event-stream framing, model table and volume scaling come from here."
+  - title: "Strixx76/samsungwam — Home Assistant integration"
+    url: "https://github.com/Strixx76/samsungwam"
+    kind: "other"
+    description: "local_push Home Assistant integration built on pywam, maintained through 2026."
+  - title: "krygal/samsung_multiroom"
+    url: "https://github.com/krygal/samsung_multiroom"
+    kind: "other"
+    description: "Independent MIT Python client, including the SSDP /smp_3_ discovery filter."
+  - title: "Samsung Wireless Audio Multiroom research (community site)"
+    url: "https://sites.google.com/view/samsungwirelessaudiomultiroom/"
+    kind: "other"
+    description: "Ports, SSDP types, the encryption report and model notes."
+  - title: "Samsung Community — All speakers started power cycling (July 2023)"
+    url: "https://eu.community.samsung.com/t5/audio-video/all-speakers-started-power-cycling-on-friday-the-7th/td-p/7766958"
+    kind: "forum"
+    description: "Owner and moderator thread on the 2023 content-provider boot loop."
+  - title: "SamMobile — Samsung wireless speakers back online without boot-looping (2023-07-18)"
+    url: "https://www.sammobile.com/news/samsung-wireless-speakers-back-online-without-boot-looping/"
+    kind: "other"
+    description: "The fix and Samsung's power-cycle plus volume-button reset guidance."
+  - title: "Samsung WAM1500 (R1) user manual"
+    url: "https://www.manualowl.com/m/Samsung/WAM1500/Manual/478137"
+    kind: "manual"
+    description: >
+      Owner's manual for the R1 (WAM1500) on an aggregator. It refuses
+      automated fetches (403), so check it in a browser.

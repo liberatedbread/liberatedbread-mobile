@@ -4,7 +4,7 @@
 
 The packet builders and parsers below use only the Python standard library and
 import no repository or upstream implementation code. YAML and pytest are used
-only to load the document and report assertions. Pro 3 vectors are upstream
+only to load the document and report assertions. YAML Pro 3 vectors are upstream
 capture-attributed CAPod test vectors, not captures made or independently
 reviewed by this project. Malformed inputs are synthetic and contain no identity,
 address, serial, per-device UUID, firmware identity, or key material.
@@ -335,6 +335,21 @@ def test_invalid_battery_percent_is_omitted_not_clamped(
     assert all(entry["percent"] <= 100 for entry in decoded.values())
 
 
+# Separate Linux observations from the CAPod vectors in the YAML.
+def test_case_and_left_survive_invalid_right_level_while_charging():
+    data = bytes.fromhex("04 00 04 00 04 00 03 04 01 64 01 01 02 01 FF 01 01 08 01 64 01 01")
+    charged = {"percent": 100, "charging": "charging", "reserved": (1, 1)}
+    assert parse_battery(data) == {"left": charged, "case": charged}
+
+
+@pytest.mark.parametrize(
+    ("frame", "primary"),
+    [("04 00 04 00 06 00 02 03", "in-case"), ("04 00 04 00 06 00 01 03", "out-of-ear")],
+)
+def test_unknown_secondary_preserves_primary(frame: str, primary: str):
+    assert parse_ear_detection(bytes.fromhex(frame)) == (primary, "unknown")
+
+
 def test_ear_detection_exact_upstream_vectors(vectors: dict):
     for name in ("ear_pro3_one_in_ear_one_case", "ear_pro3_removed_from_case"):
         assert parse_ear_detection(raw(vectors[name])) == tuple(vectors[name]["expected"])
@@ -458,3 +473,16 @@ def test_vector_provenance_and_deferred_surface(vectors: dict, spec: dict):
         "Identity-message",
     ):
         assert required in deferred
+
+
+def test_firmware_stays_undeclared_and_the_a3122_run_is_not_generalised(spec: dict):
+    unknowns = [u for u in spec["remaining_unknowns"] if u.startswith("Firmware:")]
+    assert len(unknowns) == 1
+    assert "A3122" in unknowns[0] and "not generalised" in unknowns[0]
+    names = " ".join(spec.get("commands", {})).lower()
+    assert "firmware" not in names and "uarp" not in names
+    doc = (Path(__file__).resolve().parents[1] / "docs/devices/apple-airpods-pro-3-aap.md").read_text()
+    assert "- firmware metadata/update/recovery" in doc
+    # The observed run began with a temporary A3064 hold offer to the primary.
+    relay = doc[doc.index("## Observed A3122 firmware relay"):]
+    assert relay.index("A3064 earbud image") < relay.index("offer the A3122")
