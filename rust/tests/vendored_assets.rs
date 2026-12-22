@@ -4797,8 +4797,14 @@ fn every_declared_udp_probe_parses() {
                     const PAYLOAD_ONLY_IN_PROSE: &[&str] = &["aqara-hub.yaml", "led-space.yaml"];
                     // The Brother embroidery machines answer an SNMP query the
                     // spec names without giving its bytes.
-                    const PAYLOAD_UNDOCUMENTED: &[&str] =
-                        &["furbo-dog-camera.yaml", "brother-embroidery-lan.yaml"];
+                    // The eufyMake E1 is Furbo's case again: a ThroughTek LAN
+                    // search whose probe and reply bytes were not recovered,
+                    // on a port that is the stack's default, not an observation.
+                    const PAYLOAD_UNDOCUMENTED: &[&str] = &[
+                        "furbo-dog-camera.yaml",
+                        "brother-embroidery-lan.yaml",
+                        "eufymake-e1.yaml",
+                    ];
                     assert!(
                         speaks_first
                             || PAYLOAD_ONLY_IN_PROSE.contains(&path.as_str())
@@ -5357,10 +5363,13 @@ fn a_standard_service_uuid_is_not_reported_as_identity_after_connect() {
 
 /// GAP, GATT, Device Information and Battery (0x1800, 0x1801, 0x180A,
 /// 0x180F) are on nearly every peripheral's table once connected, so a spec
-/// listing one in `identification.service_uuids` (HYDRAO lists 0x180F) must
-/// not be admitted by it: a device named "Foo" with a battery service is not
-/// a shower head. The spec's own name still admits it, and the UUID is still
-/// reported beside it.
+/// listing one in `identification.service_uuids` must not be admitted by it: a
+/// device named "Foo" with a battery service is not a shower head. The spec's
+/// own name still admits it, and the UUID is still reported beside it.
+///
+/// HYDRAO listed 0x180F until upstream dropped it, and no vendored spec lists
+/// one now. A downloaded spec pack still can, so the scan-path half puts the
+/// UUID back on HYDRAO's identity rather than losing the case.
 #[test]
 fn infrastructure_service_uuids_admit_no_match() {
     let (catalogue, keys) = vendored_catalogue();
@@ -5392,12 +5401,13 @@ fn infrastructure_service_uuids_admit_no_match() {
     use liberated_bread_core::api::device_api::{
         load_device_spec, match_scanned_device, ScannedDeviceDto, SpecIdentityDto,
     };
-    let hydrao = SpecIdentityDto::from(
+    let mut hydrao = SpecIdentityDto::from(
         &load_device_spec(
             fs::read_to_string(spec_path("hydrao-smart-shower.yaml")).expect("readable"),
         )
         .expect("loads"),
     );
+    hydrao.service_uuids = vec!["0000180f-0000-1000-8000-00805f9b34fb".into()];
     let device = |name: &str| ScannedDeviceDto {
         name: name.into(),
         service_uuids: vec!["0000180f-0000-1000-8000-00805f9b34fb".into()],
