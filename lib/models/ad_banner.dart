@@ -93,18 +93,23 @@ class AdBanner {
         ],
       ),
     ),
-    // UV printer inks + 3D-printable refill jig. No eufy-make-e1 device spec
-    // exists in the catalogue yet, so this matches nothing today; it is here so
-    // the promotion is ready the moment that spec (and its specKey) land, and
-    // the live banner.json can carry the real key ahead of an app release.
+    // Third-party ink, refill shells and cleaning supplies for the eufyMake
+    // E1. Its spec declares no discovery probe, so no scan matches it today
+    // and the ad waits for that. The spec also covers the AnkerMake M5 / M5C,
+    // which are filament printers, so the message names the printer it is for.
     AdBanner(
       id: 'uv-ink-2026',
-      message: 'UV printer inks — plus our free 3D-printable refill jig.',
-      cta: 'UV inks',
+      message:
+          'Got a eufyMake E1? Third-party UV inks, refill shells and '
+          'cleaning supplies.',
+      cta: 'UV supplies',
       url: Uri.parse('${AppConstants.shopUrl}uv-printer-ink/'),
       priority: 20,
       match: const AdBannerMatch(
-        specKeys: ['eufyMake E1 UV Printer|eufy (Anker Innovations)'],
+        specKeys: [
+          'eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)|'
+              'Anker (eufyMake / AnkerMake)',
+        ],
       ),
     ),
     AdBanner(

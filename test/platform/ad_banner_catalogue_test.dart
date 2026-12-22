@@ -36,11 +36,7 @@ final RegExp _manufacturer = RegExp(
 /// ahead of the device spec. Each MUST carry a reason. An entry whose spec has
 /// since arrived is redundant rather than wrong, so it does not fail: that
 /// would make the refresh that brings the spec need an edit here.
-const Map<String, String> _pendingSpecKeys = {
-  'eufyMake E1 UV Printer|eufy (Anker Innovations)':
-      'No eufy-make-e1 spec in the catalogue yet; the UV-ink promo is staged '
-      'for when it lands.',
-};
+const Map<String, String> _pendingSpecKeys = {};
 
 String _unquote(String raw) {
   var v = raw.trim();

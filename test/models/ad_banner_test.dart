@@ -366,6 +366,20 @@ void main() {
       expect(banner?.id, isNot('label-supplies-2026'));
     });
 
+    test('a eufyMake E1 gets the UV supplies promo', () {
+      final banner = AdBannerConfig.bundled.bestFor(
+        category: 'printer',
+        specKey:
+            'eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)|'
+            'Anker (eufyMake / AnkerMake)',
+      );
+      expect(banner?.id, 'uv-ink-2026');
+      expect(
+        banner?.url.toString(),
+        'https://liberatedbread.com/shop/uv-printer-ink/',
+      );
+    });
+
     test('a Rabbit Air gets the filter promo', () {
       final banner = AdBannerConfig.bundled.bestFor(
         category: 'climate',
