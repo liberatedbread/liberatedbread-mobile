@@ -162,8 +162,8 @@ String decodedTextOf(
   return decoded.toStringAsFixed(decimals);
 }
 
-/// The reading as a person should read it: the `values:` code-table name when
-/// the spec declares one, else [decodedTextOf].
+/// The reading as a person should read it: the enumerated or device-reported
+/// status name when one is present, else [decodedTextOf].
 ///
 /// The label wins because for an enumerated field the number IS the code —
 /// Ember's `liquid_state: 5` means "heating", and 5 on its own means nothing
@@ -179,6 +179,9 @@ String labelledTextOf(
 /// The unit to render beside a reading, or null when there is none to state
 /// honestly.
 ///
+/// An enumerated state is not a measurement, so it takes no unit even when an
+/// entity declares one for the numeric values the state replaces.
+///
 /// [entityUnit] is the surfacing entity's own `unit`, which wins over the
 /// field's because it describes this reading rather than the field's general
 /// encoding.
@@ -188,6 +191,7 @@ String labelledTextOf(
 /// currently set to, so the same raw 165 is 165 °C or 165 °F and printing
 /// either would be a guess dressed as a fact.
 String? unitOf(DecodedValueDto value, {String? entityUnit}) {
+  if (value.valueLabel != null) return null;
   if (entityUnit != null && entityUnit.isNotEmpty) return entityUnit;
   if (unitFollowsDeviceSetting(value)) return null;
   final unit = value.unit;

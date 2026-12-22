@@ -1,0 +1,526 @@
+# Laifen Wave Pro (LFTB02-S newer-AA route; "tb92" is a historical label) — version-scoped AA and community 0x5A surfaces
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Laifen Wave Pro (LFTB02-S newer-AA route, version-scoped)"
+  manufacturer: "Laifen"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No toothbrush, Bluetooth radio, motor, reset, calibration, history, account
+      or firmware operation was accessed. The November 27, 2026 research reviewed
+      the official Android companion 2.3.1 and two pinned open-source projects;
+      AA vectors were reconstructed and checked offline only. No raw capture,
+      checksummed 0x5A example or firmware image is retained by this project.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "personal_care"
+  type: "electric-toothbrush"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/UrbanTechIO/Laifen/tree/389a793de8b3d9da9ddc9bfed12f63ecf1e0becb"
+    notes: >
+      Official 2.3.1 static evidence establishes the newer AA writers. Community
+      Wave Pro 0x5A receive mappings are a separate, less-established surface;
+      neither is hardware-verified by this project.
+  variants:
+    - model: "LFTB02-S (TB92 route)"
+      notes: >
+        The reviewed app routes LFTB02-S- to a dedicated newer-dialect handler.
+        LFTB02-SE is excluded. P/PT/S/A appearing together in the manual is only
+        documentation-family membership, not evidence that every model uses TB92.
+    - model: "Wave Pro community 0x5A profile"
+      notes: >
+        A version-scoped receive-only community mapping. The separate generic
+        LFTB02 0x5A/V2 interpretation is explicitly unvalidated and unsupported.
+  safety_advisory:
+    severity: "caution"
+    summary: >-
+      Commands in this spec can start the brush motor, change vibration
+      strength and reach calibration and emergency-control paths.
+    detail: >-
+      Use any motor start, vibration-strength, calibration or
+      emergency-control write only in an attended session with the brush in
+      hand, not in someone's mouth, and keep the matching stop immediately
+      available. A brush left running on a surface can walk off it, and a
+      strength change while brushing can hurt gums. Calibration and
+      emergency control have unknown effect and recovery and are not
+      executable here. This spec is not affiliated with Laifen, whose manual
+      governs.
+    advisory_url: "https://fccid.io/2BE2Y-LFTB02/User-Manual/User-Manual-9165248"
+  companion_apps:
+    - name: "Laifen"
+      package: "com.lf.home"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.lf.home"
+      notes: >
+        Version 2.3.1 was reviewed. Later community commands and payload widths
+        must not be backported into this app-version scope.
+  notes: >
+    NAMING. "TB92" in this spec's id, file name and labels is a historical
+    project label for the LFTB02-S newer-AA route. It is not a Laifen product
+    or protocol name, and the id is kept only so existing consumers keep
+    resolving the spec.
+
+    IDENTIFY ONLY. This spec deliberately separates two surfaces that can occur
+    in the Wave Pro community implementation: newer/TB92 AA commands with a
+    16-bit command field, and community 0x5A status framing. Neither may be
+    unified with original LFTB01 short-AA commands, and the 0x5A block must not
+    be applied to the community's speculative generic LFTB02/V2 parser.
+
+    Only LFTB02-S- is an evidenced TB92 candidate prefix, and even it cannot
+    select a handler by itself. LFTB02-SE never matches; the other manual-listed
+    P/PT/A models are not auto-matched without more routing evidence. A future
+    implementation must establish exact model/firmware and observed framing
+    before decoding or writing. No generic command or entity is exposed. Every
+    accepted frame must pass its length and trailing-XOR checks before any
+    payload byte is used.
+
+    The XOR byte detects accidental corruption only. It is not pairing,
+    authentication, authorization, a cryptographic integrity check or proof of
+    successful motor, reset, calibration or firmware behavior.
+  identification:
+    local_name_prefixes: ["LFTB02-S-"]
+    notes: >
+      Match only LFTB02-S- followed by per-unit material, which is deliberately
+      not reproduced. LFTB02-SE is outside this route. The manual's P/PT/S/A
+      coverage is not a protocol matcher, and the S- prefix alone still cannot
+      distinguish reviewed AA writes from speculative generic 0x5A/V2 firmware.
+      Advertisement of the control service UUID was not established.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["LFTB02-S-"]
+        notes: >
+          Wake the brush and identify the candidate only. Exclude LFTB02-SE and
+          do not auto-match manual-listed P/PT/A models. Do not send original
+          LFTB01 commands, newer AA commands or a speculative 0x5A probe to see
+          which one answers.
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Keep per-unit suffixes and addresses out of public captures and fixtures."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: >
+      BLE needs no Wi-Fi provisioning. A vendor account is not part of the
+      recovered AA writers, but link-layer pairing and application-layer
+      authorization were not established; see pairing.required: unknown.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: >
+          Direct GATT is the documentary route. A generic client must not choose
+          between the AA and 0x5A surfaces from the retail name or a timeout.
+        steps:
+          - action: "Wake the toothbrush without starting the motor and close other BLE clients."
+            actor: "user"
+          - action: "Scan only for the LFTB02-S- prefix and connect without issuing a protocol command."
+            actor: "client"
+            expect: "A candidate LFTB02-S/TB92; the prefix alone does not select a protocol handler, and LFTB02-SE is not accepted."
+          - action: "Discover service 0000ff01-0000-1000-8000-00805f9b34fb and characteristic 0000ff02-0000-1000-8000-00805f9b34fb, then establish the exact app/firmware and frame dialect before any operation."
+            actor: "client"
+            expect: "The common GATT endpoints are present; no motor, reset, calibration, OTA or speculative read is used for identification."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        The reviewed app has global-default and per-mode-default command paths,
+        but their complete effect on settings, history, calibration and any bond
+        is not established. No physical factory-reset procedure is asserted.
+      description: >
+        protocol_details.newer_aa.destructive_operations records the different
+        zero-payload global and one-byte per-mode layouts for an attended future
+        implementation. Neither is an executable command or discovery probe.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        There is no Wi-Fi network membership to replace. Disconnect the old
+        central and reconnect; whether any bond must also be cleared is unknown.
+      steps:
+        - action: "Close the previous client and the companion app, then wake the brush."
+          actor: "user"
+        - action: "Reconnect and repeat exact model/firmware and dialect identification before any read or write."
+          actor: "client"
+          expect: "A direct GATT connection without network provisioning; do not restore defaults merely to change clients."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Per-mode settings and brushing durations"
+        - "Any bond, calibration, history or account-associated state is outside the established scope"
+      issued_to_client: []
+      notes: "No client credential is established by the AA or community 0x5A framing; XOR is not a credential."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The manual describes app connection but does not establish a BLE pairing-mode procedure."
+    unpair:
+      supported: "unknown"
+      notes: "No source establishes bond revocation separately from global-default restoration."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close the companion and other clients before retrying. This is a
+        connection-conflict precaution, not a claim about bond storage.
+    notes: >
+      No pairing capture or ATT permission matrix is retained. Open-source local
+      clients are not proof that every LFTB02 firmware accepts an unpaired client.
+
+services:
+  - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+    name: "Laifen Wave control service"
+    notes: >
+      Shared with the original-Wave companion profile. Service and characteristic
+      UUIDs therefore cannot select original short-AA versus newer 16-bit-AA.
+    characteristics:
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Laifen command and notification characteristic"
+        properties: ["read", "write", "notify"]
+        notes: >
+          The official companion configures read, write and notify here. No
+          generic commands or characteristic format are declared: AA writes and
+          community 0x5A notifications require different, version-gated handlers,
+          exact lengths and checksum validation before field decoding.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["unknown"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "unknown"
+        format: "ZIP-based DFU package; internal contents and container version are not established."
+        notes: >
+          No firmware ZIP was downloaded or inspected. Package contents,
+          signature, encryption, hash/signature verification, anti-rollback and
+          final device checks are unknown. No stack-default trust property is
+          inferred from use of a DFU service flow.
+      enter:
+        how: "unknown"
+        notes: >
+          Ordinary TB92 firmware uses a separate DFU service flow, but its
+          bootloader-entry facts were not established. No executable entry
+          command or flash instructions are supplied.
+      dfu_mode:
+        notes: >
+          Update-mode name, address change and advertisement are unknown. The
+          separate DFU service flow is not an identity matcher, and no
+          mode-specific UUID or address offset is guessed.
+      recovery:
+        interrupted: "unknown"
+        notes: "Do not infer old-image preservation, bootloader retention, timeout or recovery from any DFU stack default."
+      verification: "reported"
+      notes: >
+        Non-executable record of ordinary TB92 firmware DFU through the separate
+        ZIP-based service flow. This is not the AA 0x3000-0x3003 driver updater:
+        the 172-byte chunk arithmetic, big-endian driver fields and one-byte
+        driver-file XOR live only under protocol_details.driver_update_boundary.
+        No dedicated normal-mode update service is asserted.
+
+protocol_details:
+  newer_aa:
+    verification: "reported"
+    scope: >
+      Newer/TB92 ordinary writes recovered from official companion 2.3.1. This
+      is not the original LFTB01 short-AA dialect and not the separate community
+      0x5A receive format below.
+    frame:
+      layout: "AA [command:2 big-endian] 00 00 [payload_length:1] [payload:payload_length] [xor:1]"
+      total_length: "7 + payload_length"
+      ordinary_reserved_offsets: "Offsets 3 and 4 are zero for the ordinary commands declared here; vendor update traffic has its own direction/count fields."
+      checksum:
+        algorithm: "xor8"
+        initial_value: 0
+        coverage: "Every frame byte before the trailing checksum, including AA and the 16-bit command."
+        valid_frame_rule: "XOR of the complete frame, including its trailing byte, is zero."
+        authentication: false
+        security: "Accidental-corruption detection only; no identity, authorization or cryptographic integrity."
+      verification: "reported"
+    power:
+      command: 264
+      command_hex: "0108"
+      payload: "One byte: 01 starts and 00 stops."
+      start:
+        frame_hex: "aa 01 08 00 00 01 01 a3"
+        advanced: true
+        advanced_reason: "Starts the toothbrush motor; require an attended, exact-dialect session and keep the matching stop available."
+        verification: "reported"
+      stop:
+        frame_hex: "aa 01 08 00 00 01 00 a2"
+        advanced: false
+        notes: "A safe stop may be readily accessible only after exact newer-AA selection; it is not exposed by this identify-only spec."
+        verification: "reported"
+    duration:
+      command: 512
+      command_hex: "0200"
+      payload_length: 3
+      layout:
+        - { payload_offset: 0, length: 1, name: "mode_index", type: "uint8" }
+        - { payload_offset: 1, length: 2, name: "seconds", type: "uint16", endianness: "big", unit: "s" }
+      encoding_rule: "The write is big-endian regardless of the community 0x5A status parser's separate little-endian duration claim."
+      community_range: { min: 60, max: 300, step: 30 }
+      attended_only: true
+      verification: "reported"
+    mode_settings:
+      command: 265
+      command_hex: "0109"
+      layouts:
+        - { operation: "select_mode", payload_length: 1, payload: "[mode_index]" }
+        - { operation: "set_combined_mode", payload_length: 4, payload: "[mode_index, vibration_strength, oscillation_range, oscillation_speed]", advanced: true, advanced_reason: "Changes the motor's vibration strength; an out-of-range or unexpected strength while brushing can hurt gums. Send only attended, with the current values read and preserved." }
+      write_rule: "Use only the layout matching the established firmware; preserve all combined values rather than inventing independent setting writes."
+      attended_only: true
+      verification: "reported"
+    airplane_example:
+      command_hex: "0202"
+      frame_hex: "aa 02 02 00 00 01 01 aa"
+      meaning: "Airplane/travel mode on; a state-changing example, not a first-contact probe."
+      attended_only: true
+      verification: "reported"
+    read_only_candidates:
+      notes: >
+        Several reviewed read builders use a direction-specific 0x41 high byte,
+        not the corresponding ordinary-write high byte. Request frames are shown
+        without any response offset claim. History and UUID retrieval are
+        excluded. Do not treat a read request as proof of a reply layout.
+      requests:
+        - { operation: "product_model", request_command_hex: "4102", frame_hex: "aa 41 02 00 00 00 e9", response: "unknown" }
+        - { operation: "firmware", request_command_hex: "4104", frame_hex: "aa 41 04 00 00 00 ef", response: "unknown" }
+        - { operation: "battery", request_command_hex: "4106", frame_hex: "aa 41 06 00 00 00 ed", response: "unknown" }
+    destructive_operations:
+      attendance: "Require exact model/firmware, a deliberate user action and a documented recovery expectation; never use these for discovery."
+      operations:
+        - name: "global_default_restore"
+          command_hex: "0100"
+          payload_length: 0
+          frame_hex: "aa 01 00 00 00 00 ab"
+          advanced: true
+          advanced_reason: "Restores global defaults with unknown settings, history, calibration and bond scope; no recovery path is established."
+          effect: "Global-default path with report/direction byte 01; complete settings/history/calibration/bond scope and recovery are unknown."
+          executable: false
+          verification: "reported"
+        - name: "per_mode_default_restore"
+          command_hex: "0201"
+          payload_length: 1
+          payload: "[mode_index]"
+          advanced: true
+          advanced_reason: "Overwrites one mode's stored settings with unknown defaults; read and keep the current values before any attended use."
+          effect: "Restores one mode's defaults, not the same layout or scope as global restore."
+          executable: false
+          verification: "reported"
+        - name: "motor_calibration"
+          command_hex: "0000"
+          payload_length: 1
+          payload: "[state]"
+          frame_layout: "AA 00 00 00 00 01 [state] [xor]"
+          allowed_states: [0, 1, 3]
+          state_roles: { 0: "cancel", 1: "open_or_prepare", 3: "start" }
+          advanced: true
+          advanced_reason: "Drives motor calibration whose sequencing, completion and recovery are unknown; a bad sequence may leave the motor miscalibrated."
+          effect: "Motor-affecting calibration launched from the settings UI; state sequencing, completion and recovery are not established."
+          recovery: "unknown"
+          response_notes: "The notification dispatcher has a command-zero calibration-state path; no response offsets are claimed."
+          executable: false
+          verification: "reported"
+        - name: "emergency_control"
+          command_hex: "0204"
+          advanced: true
+          advanced_reason: "Changes safety-relevant emergency state with unknown semantics and recovery; never send outside an attended, recovery-planned session."
+          effect: "Safety-relevant state; semantics and recovery are not established."
+          executable: false
+      catalogue_only_constants:
+        notes: "These IDs exist in the command catalogue, but no TB92 calibration writer/call path was located; they are not operations."
+        constants:
+          - { command_hex: "020a", name: "IMU calibration constant", call_path: "not_located", executable: false }
+          - { command_hex: "020c", name: "pressure calibration constant", call_path: "not_located", executable: false }
+    version_discrepancies:
+      pressure_reminder:
+        official_2_3_1: { command_hex: "020b", payload_length: 1, payload: "[enabled:boolean]" }
+        later_community: { command_hex: "020b", payload_length: 3, payload: "[enabled, level_byte_1, level_byte_2]" }
+        rule: "Do not send the later three-byte form to the reviewed 2.3.1 scope or assume the one-byte form on later firmware."
+      later_community_only_commands:
+        command_hex: ["0208", "0210", "0211", "0212", "0213"]
+        status: "Not present in the reviewed 2.3.1 command catalogue; excluded rather than treated as universally supported."
+    test_vectors:
+      - { name: "newer_power_start", kind: "fixed_frame", frame_hex: "aa 01 08 00 00 01 01 a3", evidence: "Official-builder offline reconstruction; never sent during research." }
+      - { name: "newer_power_stop", kind: "fixed_frame", frame_hex: "aa 01 08 00 00 01 00 a2", evidence: "Official-builder offline reconstruction; never sent during research." }
+      - { name: "newer_airplane_on", kind: "fixed_frame", frame_hex: "aa 02 02 00 00 01 01 aa", evidence: "Official-builder offline reconstruction; never sent during research." }
+      - { name: "newer_duration_mode_0_120", kind: "duration", input: { command: 512, mode_index: 0, seconds: 120 }, frame_hex: "aa 02 00 00 00 03 00 00 78 d3", evidence: "Official-builder offline reconstruction; big-endian write confirmed statically." }
+      - { name: "newer_global_default", kind: "fixed_frame", frame_hex: "aa 01 00 00 00 00 ab", evidence: "Official-builder offline reconstruction; destructive and never sent." }
+
+  community_pro_status_5a:
+    verification: "reported"
+    scope: >
+      Separate Wave Pro community receive mapping only. Do not select it from
+      the LFTB02 retail prefix, do not apply it to original/newer AA commands,
+      and do not merge it with the community's explicitly speculative generic
+      LFTB02 0x5A/V2 parser.
+    frame:
+      layout: "5A [type:1] [subcommand:1] [sequence:1] 00 [payload_length:1] [payload:payload_length] [xor:1]"
+      total_length: "7 + payload_length"
+      checksum:
+        algorithm: "xor8"
+        initial_value: 0
+        coverage: "Every frame byte before the trailing checksum, including 5A."
+        valid_frame_rule: "XOR of the complete frame, including its trailing byte, is zero."
+        authentication: false
+        security: "Accidental-corruption detection only; no identity or authorization."
+      acceptance:
+        - "Require the exact version scope, 5A header, zero reserved byte and exact 7 + payload_length size."
+        - "Validate trailing XOR before dispatching on type/subcommand or reading any payload offset."
+        - "Reject trailing bytes and truncated frames rather than accepting a payload prefix."
+    types:
+      - { value: 193, hex: "c1", meaning: "Periodic main-status candidate" }
+      - { value: 129, hex: "81", meaning: "Change-triggered main-status candidate" }
+      - { value: 194, hex: "c2", meaning: "Setting acknowledgement candidate; payload semantics unresolved" }
+      - { value: 240, hex: "f0", meaning: "Ready/synchronization candidate; payload semantics unresolved" }
+      - { value: 130, hex: "82", meaning: "Real-time telemetry candidate; not a generic status frame" }
+    main_status:
+      types_hex: ["c1", "81"]
+      subcommand_hex: "03"
+      payload_length: 36
+      total_length: 43
+      field_decoding: "Not published as a supported surface. Community offsets need a retained raw, version-matched, checksum-validated example before use."
+    telemetry:
+      type_hex: "82"
+      pressure_subcommand_hex: "0c"
+      field_decoding: "Not exposed; no checksum-validated example is retained."
+    unresolved:
+      - "Modes table subcommand 0x09, motion telemetry 0x0d, active-mode position and generic V2 semantics."
+      - "All main-status response offsets, including battery, duration, running and feature flags, remain unexposed pending raw-packet/XOR validation."
+      - "The cited community parser slices fields without first checking trailing XOR; that limitation must not be copied."
+    examples: []
+    example_omission: "No retained raw or fully bounded community 0x5A example exists, so no sample status packet or field decode is invented."
+
+  driver_update_boundary:
+    advanced: true
+    advanced_reason: "Replaces motor-driver code with unknown signing, verification and interrupted-update recovery; a failed transfer may leave the brush unusable."
+    scope: >
+      AA driver-updater path only. This is not ordinary TB92 ZIP-based firmware
+      DFU and not the original-Wave PHY route. Do not move these chunk, field or
+      file-integrity facts into either firmware feature.
+    command_hex:
+      request: "3000"
+      start: "3001"
+      data: "3002"
+      end: "3003"
+      fault_read_distinct_from_driver_transfer: "3005"
+    chunk_size_for_start_count: 172
+    start_encoding: "Ceiling(driver_file_length / 172) chunks; driver chunk count and driver file length are big-endian."
+    data_encoding: "Driver packet number is big-endian."
+    end_file_integrity:
+      algorithm: "xor8"
+      width_bytes: 1
+      coverage: "Every driver-update file byte, reduced by XOR; not CRC32 and not a signature."
+    executable: false
+    flash_instructions: false
+    unknowns: ["driver payload format", "driver package signing", "anti-rollback", "device verification", "interrupted-update recovery", "bootloader identity"]
+
+  excluded_operations:
+    - "Original LFTB01 short-AA commands and independent original setting writes."
+    - "The speculative generic LFTB02 0x5A/V2 parser and any unchecksummed Pro status decode."
+    - "Later community-only commands and the three-byte pressure payload on the reviewed 2.3.1 scope."
+    - "History or UUID retrieval and decoding; no response payload or privacy-safe fixture is established."
+    - "Motor start, defaults, emergency control, calibration and OTA as generic entities or first-contact probes."
+
+evidence:
+  app_static_analysis: >
+    Reviewed the retained official Laifen Android companion 2.3.1
+    (versionCode 238) on November 27, 2026. Its newer/TB92 builders establish
+    16-bit-AA ordinary commands, big-endian duration, distinct global/per-mode
+    defaults, one-byte pressure reminder and the command-zero motor-calibration
+    writer with states 0, 1 and 3. Ordinary firmware uses a separate ZIP-based
+    DFU service flow; AA 0x3000-0x3003 belongs to the distinct driver updater.
+    Only that driver scope uses 172-byte chunk arithmetic, big-endian driver
+    fields and one-byte driver-file XOR, including where a source label
+    misleadingly suggests CRC32. Findings are reported, not hardware-confirmed.
+  community_review: >
+    Reviewed UrbanTechIO/Laifen at
+    389a793de8b3d9da9ddc9bfed12f63ecf1e0becb and
+    matissrapsa/laifen-toothbrush-ble at
+    71843f6176175fb454c732210ab5cf5a0581a9f5. The current integration separates
+    a Wave Pro 0x5A path from explicitly speculative generic V2, but does not
+    validate trailing XOR before decoding. No raw Pro status example is retained,
+    so this spec publishes framing and rejection rules without field offsets or a
+    fabricated sample.
+  offline_verification: >
+    Reconstructed AA010800000101A3 and AA010800000100A2 for power,
+    AA020200000101AA for airplane mode, and AA0200000003000078D3 for mode 0 at
+    120 seconds. Checked whole-frame XOR on every published vector and the
+    global-default frame. No hardware was contacted.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Laifen Android companion 2.3.1 (versionCode 238)"
+      sha256: "caf448cb36efe77e0d32330f00d3ca62abe6a10e57ad29734255b33dbea79dc5"
+      obtained_via: "Third-party APK mirror, retained research on 2026-11-27"
+      description: "Derived protocol facts only; no application package, decompiled tree, firmware, vendor strings or internal symbols are included."
+    - type: "public_implementation"
+      artifact: "UrbanTechIO/Laifen @ 389a793de8b3d9da9ddc9bfed12f63ecf1e0becb"
+      description: "Newer AA implementation, separate Pro/generic 0x5A boundaries and known parser/checksum limitations."
+    - type: "documentation"
+      artifact: "Laifen Wave Pro user manual, models LFTB02-P/PT/S/A"
+      description: "Model-specific manual identified through the LFTB02 regulatory filing and independently resolved as a PDF."
+  open_questions: >
+    Pairing/bonding and authorization, all AA response layouts, Pro 0x5A payload
+    offsets, generic V2 meaning, reset/calibration scope, history records,
+    later-command applicability and every firmware trust/recovery property remain
+    unresolved. Version-matched raw captures with retained checksums are the next
+    required evidence; no motor or destructive probe is needed first.
+
+remaining_unknowns:
+  - "No pairing, bonding, authentication or authorization model is established; neither AA nor 0x5A XOR supplies one."
+  - "AA read-response offsets and write acknowledgement semantics are unknown and are not inferred from request layouts."
+  - "No checksum-validated Pro 0x5A example is retained, so no response field offsets or sample decode are claimed."
+  - "Generic LFTB02 0x5A/V2, modes table 0x09, motion telemetry 0x0d and active-mode position are unresolved."
+  - "Global/per-mode defaults, emergency control and command-zero motor calibration lack complete effect and recovery evidence; 0x020a/0x020c are catalogue-only without a located TB92 call path."
+  - "The one-byte pressure reminder in app 2.3.1 and later three-byte community form are not interchangeable."
+  - "Ordinary TB92 ZIP DFU has unknown container/trust/entry/mode/recovery details; the separate AA driver updater alone uses 172-byte chunks, BE driver fields and a one-byte driver-file XOR, not CRC32."
+  - "History records and account/cloud synchronization are outside this spec; no personal brushing data is included."
+
+helpful_urls:
+  - title: "Laifen Wave Pro LFTB02 user manual (regulatory filing)"
+    url: "https://fccid.io/2BE2Y-LFTB02/User-Manual/User-Manual-9165248"
+    kind: "manual"
+    description: >
+      Model-specific LFTB02 manual filing for the Wave Pro P/PT/S/A family;
+      useful for handle operation and charging, not as evidence for BLE offsets.
+  - title: "Laifen Wave Pro LFTB02-P/PT/S/A user manual (PDF mirror)"
+    url: "https://ae-pic-a1.aliexpress-media.com/kf/S49e5608d36214f6aa881a80aedb4246bm.pdf"
+    kind: "manual"
+    description: >
+      Direct PDF mirror of the Wave Pro manual naming LFTB02-P, PT, S and A;
+      independently resolved and checked as a PDF for model coverage.
+  - title: "UrbanTechIO/Laifen (reviewed revision)"
+    url: "https://github.com/UrbanTechIO/Laifen/tree/389a793de8b3d9da9ddc9bfed12f63ecf1e0becb"
+    kind: "implementation"
+    description: "Open-source Wave/Wave Pro client with separate Pro and generic 0x5A paths; its missing receive-XOR gate is documented, not copied."
+  - title: "matissrapsa/laifen-toothbrush-ble (reviewed revision)"
+    url: "https://github.com/matissrapsa/laifen-toothbrush-ble/tree/71843f6176175fb454c732210ab5cf5a0581a9f5"
+    kind: "implementation"
+    description: "Original-Wave research retained for contrast; its short-AA commands must not be sent to the newer/TB92 dialect."
+  - title: "Laifen Wave Pro technical specifications"
+    url: "https://www.laifentech.com/pages/wave-pro-specs"
+    kind: "vendor_support"
+    description: "Vendor Wave Pro features and radio compatibility; no protocol pairing or response-layout proof."
+  - title: "Laifen companion app on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.lf.home"
+    kind: "other"
+    description: "Official companion listing; version 2.3.1 is the static-analysis scope for the AA writers."

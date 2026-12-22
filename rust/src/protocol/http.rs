@@ -789,6 +789,17 @@ pub fn endpoint_request(spec: &DeviceSpec, name: &str) -> Option<(String, String
 /// `a_path_placeholder_means_one_thing_within_a_spec` pins against the
 /// catalogue.
 pub fn spec_wide_default(spec: &DeviceSpec, param: &str) -> Option<String> {
+    // A name sourced by any command is not a spec-wide constant. In
+    // particular, a missing credential must not fall through to a default
+    // declared by a different command using the same placeholder name.
+    if spec
+        .commands
+        .values()
+        .filter_map(|command| command.parameters.get(param))
+        .any(|parameter| parameter.source.is_some())
+    {
+        return None;
+    }
     let mut declared = spec
         .commands
         .values()

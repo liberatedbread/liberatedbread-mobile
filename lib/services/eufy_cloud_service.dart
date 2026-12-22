@@ -1,0 +1,442 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../core/error_text.dart';
+import '../core/log.dart';
+import '../src/rust/api/eufy_api.dart';
+
+/// Signs in to a eufyMake / AnkerMake (Anker "passport") account and reads back
+/// each printer's local keys, then gets out of the way.
+///
+/// # Why this exists
+///
+/// A eufyMake E1 is driven locally over a ThroughTek P2P tunnel and a local
+/// MQTT channel, but the keys that open both are only handed out by the cloud,
+/// once, to a signed-in account. This is that one sign-in: after it, the keys
+/// are on the device and the account is not needed again. It mirrors the iRobot
+/// route next door — the shape is the same, only the vendor and the crypto
+/// differ.
+///
+/// # The account password
+///
+/// Sealed and sent, never stored. The sealing is an ECDH-P256 exchange against
+/// a fixed, app-embedded server key (done in Rust, where the curve lives — see
+/// `rust/src/api/eufy_api.rs`); the plaintext password exists in a parameter
+/// for the length of [fetchAccount] and nowhere else. `eufy_cloud_service_test`
+/// asserts, with a store that fails on any write, that nothing is persisted.
+///
+/// # HTTPS
+///
+/// The two fixed regional hosts are HTTPS constants. The follow-on host comes
+/// back from the sign-in (`data.domain`), so it is attacker-influenceable the
+/// way a hard-coded URL is not — [_httpsBase] refuses a non-HTTPS one rather
+/// than carrying the auth token to it in the clear.
+class EufyCloudService {
+  final http.Client _client;
+  final EufyPasswordSealer _seal;
+
+  EufyCloudService({http.Client? client, EufyPasswordSealer? seal})
+    : _client = client ?? http.Client(),
+      _seal = seal ?? ((password) => sealEufyPassword(password: password));
+
+  /// US-group regions share one host; everything else is served from the EU
+  /// host. From the spec's region table (device-specs eufymake-e1.yaml).
+  static const _usGroup = {
+    'US',
+    'CA',
+    'MX',
+    'BR',
+    'AR',
+    'CU',
+    'BS',
+    'AU',
+    'NZ',
+  };
+  static const _usHost = 'https://make-app.ankermake.com';
+  static const _euHost = 'https://make-app-eu.ankermake.com';
+
+  static const timeout = Duration(seconds: 20);
+
+  /// The regional sign-in host for a two-letter [region] code.
+  static String hostForRegion(String region) =>
+      _usGroup.contains(region.toUpperCase()) ? _usHost : _euHost;
+
+  /// Sign in and return the account's printers with their local keys.
+  ///
+  /// Throws [EufyCloudException] with text meant to be shown.
+  Future<EufyAccount> fetchAccount({
+    required String email,
+    required String password,
+    String region = 'US',
+  }) async {
+    final host = hostForRegion(region);
+    final sealed = await _seal(password);
+    final session = await _login(
+      host: host,
+      email: email,
+      sealed: sealed,
+      region: region.toUpperCase(),
+    );
+    final devices = await _devices(session);
+    return EufyAccount(userId: session.userId, email: email, devices: devices);
+  }
+
+  Future<_Session> _login({
+    required String host,
+    required String email,
+    required EufySealedPassword sealed,
+    required String region,
+  }) async {
+    final body = await _postJson(
+      Uri.parse('$host/v2/passport/login'),
+      {
+        'email': email,
+        // The sealed password: base64(AES-CBC(ECDH key, password)). The
+        // plaintext is never in this map.
+        'password': sealed.sealedBase64,
+        'client_secret_info': {'public_key': sealed.clientPublicKeyHex},
+        'ab': region,
+        'login_id': '',
+        'verify_code': '',
+        'time_zone': 'UTC',
+      },
+      'sign-in',
+      // No token yet; this is the call that mints one.
+      authToken: null,
+    );
+
+    final code = body['code'];
+    if (code is num && code != 0) {
+      throw EufyCloudException(_loginCodeMessage(code.toInt(), body));
+    }
+
+    final data = body['data'];
+    if (data is! Map) {
+      throw const EufyCloudException(
+        'eufyMake signed in but returned nothing this could read.',
+      );
+    }
+    // A trusted device skips the emailed second factor; without one the sign-in
+    // cannot complete here yet, so say so plainly rather than hang.
+    final fa = data['fa_info'];
+    if (fa is Map && fa['step'] != null && fa['step'] != 0) {
+      throw const EufyCloudException(
+        'This account has two-factor sign-in on, which this app cannot do '
+        'yet: eufyMake emails a code and expects it back. Sign in on a device '
+        'eufyMake already trusts, or turn the second factor off, then try '
+        'again.',
+      );
+    }
+
+    final authToken = data['auth_token'];
+    final userId = data['user_id'];
+    if (authToken is! String || authToken.isEmpty || userId == null) {
+      throw const EufyCloudException(
+        'eufyMake signed in but did not return the token needed to list your '
+        'printers.',
+      );
+    }
+    // The account's assigned host for the follow-on calls, HTTPS or nothing;
+    // falls back to the regional sign-in host when the reply names none.
+    final domain = data['domain'];
+    final apiHost = (domain is String && domain.trim().isNotEmpty)
+        ? _httpsBase(domain.trim())
+        : host;
+    return _Session(
+      apiHost: apiHost,
+      authToken: authToken,
+      userId: userId.toString(),
+    );
+  }
+
+  Future<List<EufyDevice>> _devices(_Session session) async {
+    final listBody = await _postJson(
+      Uri.parse('${session.apiHost}/v1/app/query_fdm_list'),
+      {
+        'device_sn': '',
+        'num': 100,
+        'orderby': '',
+        'page': 0,
+        'station_sn': '',
+        'time_zone': 'UTC',
+      },
+      'printer list',
+      authToken: session.authToken,
+    );
+    final list = listBody['data'];
+    if (list is! List) {
+      final detail = _errorDetail(listBody);
+      throw EufyCloudException(
+        'eufyMake returned no printers for this account'
+        '${detail == null ? '' : ': $detail'}.',
+      );
+    }
+
+    final machines = <String, _Machine>{};
+    for (final entry in list) {
+      if (entry is! Map) continue;
+      final sn = entry['station_sn']?.toString();
+      final secret = entry['secret_key'];
+      if (sn == null || sn.isEmpty || secret is! String || secret.isEmpty) {
+        continue;
+      }
+      machines[sn] = _Machine(
+        stationSn: sn,
+        name: entry['station_name']?.toString(),
+        model: entry['station_model']?.toString(),
+        sku: entry['sku_number']?.toString(),
+        secretKey: secret,
+        p2pDid: entry['p2p_did']?.toString(),
+      );
+    }
+    if (machines.isEmpty) {
+      throw const EufyCloudException(
+        'That account has no eufyMake printers with a local key on it. If you '
+        'have more than one account, try the other one.',
+      );
+    }
+
+    final dsks = await _dskKeys(session, machines.keys.toList());
+
+    final devices = [
+      for (final m in machines.values)
+        EufyDevice(
+          stationSn: m.stationSn,
+          name: m.name,
+          model: m.model,
+          sku: m.sku,
+          secretKey: m.secretKey,
+          p2pDid: m.p2pDid,
+          dskKey: dsks[m.stationSn],
+        ),
+    ];
+    // Count only. The keys are exactly what must never reach a log line.
+    Log.hub.info('eufyMake account returned ${devices.length} printer(s)');
+    return devices;
+  }
+
+  /// The per-printer P2P login keys (DSK), by station serial. A printer whose
+  /// DSK the reply omits keeps a null one rather than failing the whole
+  /// sign-in: its MQTT key and P2P id are still worth saving.
+  Future<Map<String, String>> _dskKeys(
+    _Session session,
+    List<String> stationSns,
+  ) async {
+    final body = await _postJson(
+      Uri.parse('${session.apiHost}/v1/app/equipment/get_dsk_keys'),
+      {'station_sns': stationSns, 'invalid_dsks': <String, Object?>{}},
+      'printer keys',
+      authToken: session.authToken,
+    );
+    final data = body['data'];
+    final keys = data is Map ? data['dsk_keys'] : null;
+    final out = <String, String>{};
+    if (keys is List) {
+      for (final entry in keys) {
+        if (entry is! Map) continue;
+        final sn = entry['station_sn']?.toString();
+        final dsk = entry['dsk_key'];
+        if (sn != null && dsk is String && dsk.isNotEmpty) out[sn] = dsk;
+      }
+    }
+    return out;
+  }
+
+  String _loginCodeMessage(int code, Map<String, dynamic> body) {
+    final detail = _errorDetail(body);
+    final suffix = detail == null ? '' : ': $detail';
+    return switch (code) {
+      26006 ||
+      26108 => 'eufyMake did not recognise that email and password$suffix.',
+      100032 || 100033 =>
+        'eufyMake wants a captcha solved, which this app cannot show yet. Sign '
+            'in once in the eufyMake app, then try here again$suffix.',
+      26105 =>
+        'That eufyMake account is not activated yet — open the email eufyMake '
+            'sent when it was created$suffix.',
+      26084 => 'eufyMake has locked that account$suffix.',
+      _ => 'eufyMake rejected the sign-in (code $code)$suffix.',
+    };
+  }
+
+  // ── HTTP plumbing ─────────────────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> _postJson(
+    Uri uri,
+    Map<String, Object?> body,
+    String what, {
+    required String? authToken,
+  }) => _send(
+    () => _client.post(
+      uri,
+      headers: {'Content-Type': 'application/json', 'X-Auth-Token': ?authToken},
+      body: jsonEncode(body),
+    ),
+    what,
+  );
+
+  Future<Map<String, dynamic>> _send(
+    Future<http.Response> Function() request,
+    String what,
+  ) async {
+    final http.Response response;
+    try {
+      response = await request().timeout(timeout);
+    } on SocketException catch (e) {
+      throw EufyCloudException(
+        'Could not reach eufyMake for the $what (${e.message}). If you have '
+        'already blocked this network from the internet, that block is why.',
+      );
+    } on TimeoutException {
+      throw EufyCloudException(
+        'eufyMake did not answer the $what within ${timeout.inSeconds}s.',
+      );
+    } on http.ClientException catch (e) {
+      throw EufyCloudException('The $what failed: ${e.message}');
+    }
+
+    if (response.statusCode >= 400) {
+      final detail = _errorDetailIn(response.body);
+      throw EufyCloudException(
+        'eufyMake answered the $what with HTTP ${response.statusCode}'
+        '${detail == null ? '' : ': $detail'}.',
+      );
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      throw EufyCloudException("eufyMake's $what reply was not JSON.");
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw EufyCloudException(
+        "eufyMake's $what reply was not the object this expects.",
+      );
+    }
+    return decoded;
+  }
+
+  /// A base URL from the sign-in reply, HTTPS or nothing. The auth token rides
+  /// on every follow-on request, so a plaintext host would leak it.
+  static String _httpsBase(String raw) {
+    final value = raw.trim();
+    final scheme = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]*):').firstMatch(value);
+    if (scheme == null) return 'https://$value';
+    if (scheme.group(1)!.toLowerCase() == 'https') return value;
+    throw EufyCloudException(
+      'eufyMake answered with an insecure address ($value). Your sign-in '
+      'token rides on the next request, so it is only ever sent over HTTPS — '
+      'nothing was sent.',
+    );
+  }
+
+  /// eufyMake's own words for a failure, capped because it goes on screen.
+  static String? _errorDetail(Map<Object?, Object?> body) {
+    final message = body['message'] ?? body['msg'];
+    if (message is! String || message.trim().isEmpty) return null;
+    final text = message.trim();
+    return text.length <= 200 ? text : '${text.substring(0, 200)}…';
+  }
+
+  static String? _errorDetailIn(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map ? _errorDetail(decoded) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  void close() => _client.close();
+}
+
+/// The callable that seals an account password for the sign-in. Defaults to the
+/// Rust [sealEufyPassword]; injected in tests so they need no native library.
+typedef EufyPasswordSealer =
+    Future<EufySealedPassword> Function(String password);
+
+class _Session {
+  final String apiHost;
+  final String authToken;
+  final String userId;
+  const _Session({
+    required this.apiHost,
+    required this.authToken,
+    required this.userId,
+  });
+}
+
+class _Machine {
+  final String stationSn;
+  final String? name;
+  final String? model;
+  final String? sku;
+  final String secretKey;
+  final String? p2pDid;
+  const _Machine({
+    required this.stationSn,
+    required this.name,
+    required this.model,
+    required this.sku,
+    required this.secretKey,
+    required this.p2pDid,
+  });
+}
+
+/// One printer on the account, with the local keys that drive it after sign-in.
+class EufyDevice {
+  /// The printer's station serial — its stable identity and store key.
+  final String stationSn;
+  final String? name;
+  final String? model;
+  final String? sku;
+
+  /// The MQTT payload key (AES-CBC under a fixed IV), per printer. Hex.
+  final String secretKey;
+
+  /// The ThroughTek P2P login key (DSK), when the account handed one back.
+  final String? dskKey;
+
+  /// The ThroughTek P2P device id.
+  final String? p2pDid;
+
+  const EufyDevice({
+    required this.stationSn,
+    required this.secretKey,
+    this.name,
+    this.model,
+    this.sku,
+    this.dskKey,
+    this.p2pDid,
+  });
+}
+
+/// The whole of what a sign-in yields: the account id, the email the local
+/// MQTT channel logs in with, and the printers.
+class EufyAccount {
+  /// MQTT username is `eufy_` + this.
+  final String userId;
+
+  /// MQTT password is the account email.
+  final String email;
+  final List<EufyDevice> devices;
+  const EufyAccount({
+    required this.userId,
+    required this.email,
+    required this.devices,
+  });
+}
+
+/// A failure in the eufyMake sign-in, with a message meant to be shown as-is.
+class EufyCloudException implements UserFacingException {
+  @override
+  final String message;
+  const EufyCloudException(this.message);
+  @override
+  String toString() => message;
+}

@@ -1,0 +1,714 @@
+# Samsung Galaxy Ring SM-Q509 — bounded second-client BLE specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived protocol facts only. Sources are the public SamsungOpenRing RFC,
+# implementation and battery notes pinned below, plus the completed local
+# RESEARCH.md/protocol-verification.log static/offline review. No private
+# address, serial, owner account, captured health datum or vendor decompile
+# output is retained.
+
+device:
+  name: "Samsung Galaxy Ring (SM-Q509, bounded second client)"
+  manufacturer: "Samsung Electronics"
+  manufacturer_status: "active"
+  model: "SM-Q509"
+  testing:
+    status: "untested"
+    notes: >
+      This project did not connect to a ring, and no raw PCAP/btsnoop was
+      retained. The public RFC reports live second-client validation on SM-Q509
+      firmware Q50XWWU2AZA4; the independent implementation was cross-checked at
+      commit 567c973c99e287f287d4ee0fd1fbe8a58b200934. The completed research
+      report and protocol-verification.log are static/offline-only. Tests use
+      synthetic values and explicitly identified public protocol vectors, not
+      captured health data.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smart-ring"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/TheVellichor/SamsungOpenRing/tree/567c973c99e287f287d4ee0fd1fbe8a58b200934"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/RFC-SGR-001-Samsung-Galaxy-Ring-Protocol.md"
+        title: "RFC-SGR-001 Samsung Galaxy Ring Protocol"
+        covers: "Only the live-validated GATT roles, SAP channel envelope, gesture, secondary-client battery report and standard heart-rate sections."
+      - url: "https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/BATTERY.md"
+        title: "SamsungOpenRing battery notes"
+        covers: "Second-client power measurements and the persisted gesture-session safety backstop."
+    notes: >
+      Samsung does not publish this local SAP interface. The public RFC and
+      working independent client are evidence, not a claim of Samsung support
+      for third-party clients or of compatibility across the Galaxy Ring line.
+  safety_advisory:
+    severity: "caution"
+    summary: "Gesture detection keeps the IMU active and can materially increase battery drain; use only bounded sessions."
+    detail: >
+      Enable gestures only for an explicit, finite trigger window. Disable and
+      disconnect at the end or absolute deadline, respect an externally issued
+      disable instead of fighting power management, and never bind this surface
+      as an unattended locate action. Heart-rate values are consumer telemetry,
+      not a diagnosis, treatment input or medical alarm.
+    advisory_url: "https://www.samsung.com/hk_en/support/model/SM-Q509NZSATGY/"
+  notes: >
+    Scope is deliberately narrow: double-pinch events, their enable/disable
+    exchange, the validated Channel 11 battery report, and standard live Heart
+    Rate Measurement notifications. Live evidence is for SM-Q509 firmware
+    Q50XWWU2AZA4 only. SM-Q500 and SM-Q508 appear in the independent client's
+    family requirement list, but their protocol behavior is not live-validated
+    here; see protocol_details.family_compatibility rather than treating the
+    shared retail name as proof.
+
+    Official provisioning and an existing OS Bluetooth bond are prerequisites.
+    The validated path is a second GATT client alongside the official Samsung
+    software, not fresh offline onboarding. This document supplies no factory
+    reset, bond creation, health-history synchronization, recording parser,
+    diagnostic interface or firmware updater.
+
+    Integration is identify_only because a dedicated SAP/session owner is
+    required. No generic entities or executable characteristic commands are
+    declared. A consumer must implement strict frame validation, bounded
+    sessions, external-disable handling and characteristic selection by GATT
+    properties before supported status is appropriate.
+  identification:
+    local_name_prefix: "Galaxy Ring ("
+    notes: >
+      The validated unit used a name of the form Galaxy Ring (<suffix>). This
+      is only a candidate matcher shared by the product family. Require an
+      already bonded LE device and owner confirmation of SM-Q509 firmware
+      Q50XWWU2AZA4 before proprietary writes; do not infer the model from the
+      suffix, address or name alone. No advertised-service matcher is claimed.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Galaxy Ring ("
+        verification: "reported"
+        notes: >
+          Candidate discovery only. The independent scanner searches bonded LE
+          devices for a Galaxy Ring name; it does not provision an unbonded
+          ring. Confirm exact model/firmware and the expected GATT properties
+          before using the documentary protocol below.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        Use the host's bonded-device identity where BLE privacy hides a stable
+        address. Never record the per-unit suffix or hardware address as a
+        reusable protocol constant.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "high"
+    notes: >
+      The official Galaxy Wearable/Ring software must first provision and bond
+      the ring and remain installed. High confidence comes from the public
+      live-validated second-client implementation; this project did not replay
+      setup. No independent fresh-device onboarding route is established.
+    methods:
+      - type: "ble_provisioning"
+        name: "Official bond, then a bounded second-client session"
+        role: "primary"
+        verified: false
+        description: >
+          Complete official setup first. Reuse that OS bond for a dedicated
+          second client; do not perform the vendor's account/configuration
+          handshake or attempt to onboard a factory-fresh ring from this spec.
+        ble:
+          pairing_required: true
+          service_uuid: "00001b1b-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "63e30bad-4206-4596-839f-e47cbf7a4b5d"
+          read_characteristic: "797ae4e9-2e58-4fe8-b48d-b5c79599fb9b"
+        steps:
+          - action: "Complete Galaxy Ring provisioning in the official Samsung software, keep that software and its bond in place, and confirm model SM-Q509 firmware Q50XWWU2AZA4."
+            actor: "user"
+            expect: "The ring works with the official app and appears in the host's bonded LE devices; a different model or firmware is outside this spec."
+          - action: "Select that already bonded Galaxy Ring candidate, connect as a second GATT client, and discover services."
+            actor: "client"
+            expect: "The Data Service is present; no account, serial or owner identifier is read or transmitted."
+          - action: "Within the Data Service, select the unique Write-Without-Response characteristic for writes and the unique Read+Notify characteristic for notifications, then verify their UUIDs against the services block."
+            actor: "client"
+            expect: "Properties select 63e30bad-4206-4596-839f-e47cbf7a4b5d for writes and 797ae4e9-2e58-4fe8-b48d-b5c79599fb9b for notifications; historical TX/RX labels and attribute handles are not used."
+          - action: "Enable notifications through the notify characteristic's standard CCCD, and optionally subscribe to standard Heart Rate Measurement."
+            actor: "client"
+            expect: "Channel-multiplexed notifications and, when available, standard heart-rate notifications arrive. No other subscription or initialization burst is required by this bounded path."
+          - action: "Start a gesture window only on explicit user or bounded-trigger intent, arm a finite absolute deadline at service-window creation before connecting, then send the enable frame. Request low-power connection priority when the host supports it."
+            actor: "client"
+            expect: "An enable acknowledgement may arrive; the deadline predates connection/enablement and is not extended by gesture events or reconnects."
+          - action: "At window end, deadline, or an externally issued disable, stop the session. Send disable only if this client enabled gestures and the link remains usable, then disconnect and clear local session state."
+            actor: "client"
+            expect: "The client never immediately re-enables after external power management and never leaves an always-on locator or unattended gesture session."
+        troubleshooting:
+          - symptom: "No bonded ring is found or notifications require re-pairing."
+            causes:
+              - "Official provisioning/bonding is absent or was removed. Complete it in the official software; this spec is not a fresh-onboarding or bond-recovery procedure."
+          - symptom: "Commands are ignored or no gesture/battery notifications arrive."
+            causes:
+              - "The client selected by historical TX/RX labels, omitted the doubled channel envelope, used attribute handles from another session, or did not enable the Data notify CCCD."
+              - "The unit is not the validated SM-Q509 firmware. Do not probe other models with broader RFC commands."
+          - symptom: "Gesture detection turns off while a session is active."
+            causes:
+              - "The official client can duty-cycle the detector. Treat an unrequested disable response as an external stop, not as a reason to write enable again."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No safe factory-reset procedure or cleared-state inventory is established for SM-Q509."
+      description: >
+        Reset opcodes mentioned by the broader RFC are deliberately excluded:
+        they were not needed for the validated second-client path and are not a
+        verified owner reset flow here. Do not imply that reset, bond deletion
+        or fresh offline onboarding works from this document.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        A second client can reconnect while the original official provisioning
+        and OS bond remain intact. Moving a ring to a new owner or phone is not
+        covered; do not factory-reset or forget the bond merely to reconnect.
+      steps:
+        - action: "Keep official provisioning and the existing host bond intact, then reconnect and repeat GATT property verification and CCCD subscription."
+          actor: "client"
+        - action: "Start a new finite gesture deadline rather than extending a previous session."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Vendor-managed provisioning and Bluetooth bond state; its contents are outside this spec"
+      issued_to_client: []
+      notes: >
+        The second client reuses the host's existing bond and receives no new
+        reusable credential in this protocol subset. No key, account, serial or
+        pairing secret is included here.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: false
+      single_bond: "unknown"
+      recovery: >
+        Restore official provisioning through Samsung's software if the bond is
+        missing. Do not close the official app merely to make the second-client
+        path work: concurrent operation was the validated configuration.
+      notes: >
+        A second GATT client worked alongside the official app on the validated
+        unit. The maximum central count and whether another bond replaces the
+        original were not established.
+    enter_pairing_mode:
+      required: "unknown"
+      notes: >
+        Pairing-mode entry is owned by official provisioning and was not
+        independently established. No button hold, charging-case sequence or
+        fresh offline pairing procedure is supplied.
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: >
+        No independent unpair procedure is part of this second-client spec.
+        Removing the OS bond can remove the prerequisite; use official support
+        for ownership changes rather than guessing a reset.
+    notes: >
+      The RFC describes an LE Secure Connections bond established by official
+      provisioning. The second client reuses that bond; it does not create one.
+
+services:
+  - uuid: "00001b1b-0000-1000-8000-00805f9b34fb"
+    name: "Samsung Data Service (bounded SAP subset)"
+    verification: "reported"
+    notes: >
+      All documented proprietary messages use this service. Select endpoints
+      by properties within this service, then verify UUIDs. The sibling firmware
+      service has the same characteristic UUIDs and is deliberately not searched
+      or used. Attribute handles are session/firmware-specific and omitted.
+    characteristics:
+      - uuid: "797ae4e9-2e58-4fe8-b48d-b5c79599fb9b"
+        name: "SAP notifications / readable data"
+        properties: ["read", "notify"]
+        role: "notify"
+        verification: "reported"
+        notes: >
+          Live GATT properties are Read+Notify (0x12). Subscribe through its
+          standard CCCD. Gesture, battery and other channel traffic share this
+          endpoint, so route by the doubled channel envelope and reject malformed
+          frames rather than treating every notification as a gesture.
+      - uuid: "63e30bad-4206-4596-839f-e47cbf7a4b5d"
+        name: "SAP Write Without Response"
+        properties: ["write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: >
+          Live GATT property is Write-Without-Response (0x04). Historical TX/RX
+          role labels were reversed; property selection is normative. No generic
+          commands are declared while integration is identify_only. The bounded
+          documentary writes are in protocol_details.gesture_channel and
+          protocol_details.battery_channel.
+  - uuid: "00001b1a-0000-1000-8000-00805f9b34fb"
+    name: "Samsung FOTA Service (declarative only)"
+    verification: "reported"
+    notes: >
+      Current stock-code evidence places vendor firmware transfer on this
+      service, with the same characteristic UUIDs as the Data Service. It is
+      listed so explorers can keep it read-only and clients can avoid confusing
+      its endpoints with the Data Service. No second-client update behavior,
+      initialization, commands or image upload is declared.
+    characteristics:
+      - uuid: "797ae4e9-2e58-4fe8-b48d-b5c79599fb9b"
+        name: "FOTA notifications (do not use)"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "Reported Read+Notify endpoint; no subscription or update flow is offered by this bounded second-client spec."
+      - uuid: "63e30bad-4206-4596-839f-e47cbf7a4b5d"
+        name: "FOTA Write Without Response (do not use)"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "Reported write endpoint retained only to document the layout. No commands are declared and no update should be attempted from this entry."
+  - uuid: "0000180d-0000-1000-8000-00805f9b34fb"
+    name: "Heart Rate Service"
+    verification: "reported"
+    notes: >
+      Standard live telemetry, independent of proprietary Channel 10 history
+      synchronization. Only this standard measurement characteristic is in scope.
+    characteristics:
+      - uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+        name: "Heart Rate Measurement"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        format_match:
+          offset: 0
+          value: 6
+          notes: >
+            The live-validated example used flags 0x06: uint8 BPM, sensor-contact
+            feature supported and contact detected. Other flag layouts require the
+            standard parser in protocol_details.standard_heart_rate.
+        format:
+          - offset: 0
+            length: 1
+            name: "flags"
+            type: "uint8"
+            notes: "0x06 in the validated notification; bits 1-2 indicate contact supported/detected and bit 0 selects uint8 BPM."
+          - offset: 1
+            length: 1
+            name: "heart_rate"
+            type: "uint8"
+            unit: "bpm"
+            scale: 1
+            notes: "Unsigned beats per minute. A synthetic vector uses 72, not the captured person's value."
+          - offset: 2
+            length: 4
+            name: "observed_zero_padding"
+            type: "bytes"
+            notes: "Four zero octets followed the fields selected by flags 0x06. Preserve this observed-dialect rule; reject nonzero unparsed bytes."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "unknown"
+        format: "Provider-supplied NET/AP package; its complete container format is not established"
+        notes: >
+          Static/offline research found host-computed NET CRC metadata and an
+          AP length declaration, but no firmware image was requested or retained.
+          This does not establish package signatures, device/bootloader
+          authentication, anti-rollback or acceptance of arbitrary bytes.
+      enter:
+        how: "unknown"
+        notes: >
+          No safe entry command or second-client update path is declared. The
+          stock host uses channel 21, but whether a separate bootloader is entered,
+          how it is entered, and whether any second client may do so are unknown.
+      dfu_mode:
+        notes: >
+          Update-mode advertised name, address, service set and bootloader identity
+          are unknown. Do not match a generic bootloader to this product or offer
+          ordinary controls from the FOTA service UUID alone.
+      services: ["00001b1a-0000-1000-8000-00805f9b34fb"]
+      recovery:
+        interrupted: "unknown"
+        notes: "Interrupted-update retention, rollback, bootloader recovery and wired recovery are not established; no update should be attempted from this document."
+      verification: "reported"
+      notes: >
+        Declarative response to the device's known vendor FOTA path, not an updater.
+        Current stock/offline findings establish a channel-21 NET CRC/transfer
+        phase followed by AP declaration/transfer; no second-client operation was
+        validated. No update commands or executable upload flow is supplied.
+
+protocol_details:
+  evidence_scope:
+    validated_model: "SM-Q509"
+    validated_firmware: "Q50XWWU2AZA4"
+    source_commit: "567c973c99e287f287d4ee0fd1fbe8a58b200934"
+    boundary: >
+      Evidence combines the public RFC's reported live second-client validation,
+      the pinned open implementation, and the completed RESEARCH.md plus
+      protocol-verification.log review. The completed report and log are
+      static/offline-only: no app was executed, no device/radio/account/cloud was
+      contacted, and no raw PCAP/btsnoop was retained. They correct the gesture
+      counter, battery request distinctions and FOTA transport facts. No upstream
+      test tree was present at the pinned community commit; the accompanying
+      Python tests independently transcribe the resulting rules with synthetic
+      values and explicitly identified public protocol vectors.
+  family_compatibility:
+    protocol_validated:
+      model: "SM-Q509"
+      firmware: "Q50XWWU2AZA4"
+      status: "live_validated_by_public_upstream_second_client"
+    source_reported_only:
+      - {model: "SM-Q500", status: "listed_by_independent_client; no model-specific live validation retained"}
+      - {model: "SM-Q508", status: "listed_by_independent_client; no model-specific live validation retained"}
+      - {model: "SM-Q509", status: "family-listed and separately live-validated on the firmware above"}
+    rule: >
+      Do not extend this spec to SM-Q500, SM-Q508, other SM-Q5xx models, later
+      Galaxy Ring generations or other firmware without fresh GATT and command
+      validation. Family listing is compatibility evidence, not protocol proof.
+  gatt_role_selection:
+    service_uuid: "00001b1b-0000-1000-8000-00805f9b34fb"
+    property_masks: {read: 2, write_without_response: 4, notify: 16}
+    algorithm:
+      - "Enumerate only the Data Service; never choose a same-UUID characteristic from the firmware service."
+      - "Select the unique characteristic with Write-Without-Response (0x04) as the command endpoint."
+      - "Select the unique characteristic with both Read (0x02) and Notify (0x10) as the notification endpoint."
+      - "Require exactly one candidate for each role and then verify the expected UUIDs; missing, duplicate or property-mismatched endpoints stop the session."
+      - "Discover handles and CCCDs on each connection. Never reuse capture handles or historical TX/RX labels."
+    expected:
+      write_without_response: "63e30bad-4206-4596-839f-e47cbf7a4b5d"
+      read_notify: "797ae4e9-2e58-4fe8-b48d-b5c79599fb9b"
+  sap:
+    envelope:
+      length: 2
+      layout: "[channel_id, channel_id]"
+      rule: >
+        For the ordinary channel-11/22 traffic covered here, both directions
+        carry the doubled channel prefix and the two octets must match. Missing,
+        single or mismatched prefixes are invalid; do not search for SAP at a
+        later offset. This ordinary-channel rule is not universal to every SAP
+        path.
+      handshake_exception: >
+        The separate source-<1 handshake path emits no channel envelope. It is
+        explicitly excluded; no handshake implementation is supplied and the
+        strict doubled-envelope parser must not be reused for it.
+    header:
+      length: 1
+      bit_7: "F: 0 fixed-length, 1 variable-length"
+      bit_6: "T: 0 request/unsolicited, 1 response"
+      bits_0_through_5: "MSG_ID, scoped to the channel"
+      multi_byte_integer_order: "little"
+      parameters: >
+        Parameter types and widths are schema-driven by message definition, not
+        self-describing per-parameter wire type tags. A generic decoder cannot
+        infer every field from the bytes alone.
+      scope: >
+        This bounded spec implements only the declared fixed messages and the
+        battery report's parameter/value octet pairs. Generic variable-message
+        decoding, health records and executable large transfers are not supplied.
+  connection_lifecycle:
+    prerequisite: "Existing official provisioning and OS bond; the second client does not perform fresh onboarding."
+    connect:
+      - "Connect to the selected bonded LE device and complete service discovery."
+      - "Select Data endpoints by GATT properties and verify UUIDs."
+      - "Enable the Read+Notify endpoint's CCCD before proprietary writes."
+      - "Optionally subscribe to standard Heart Rate Measurement."
+      - "Request low-power connection priority when supported; do not require a large MTU for the three/seven-octet frames in this subset."
+    gesture_window:
+      - "Arm a finite absolute deadline at service-window creation before connecting; a reconnect does not restart it."
+      - "Write enable only for an explicit bounded window and track whether this client requested it."
+      - "Treat an unrequested disable response as external power management: clear the active window and do not immediately re-enable."
+      - "Never reset the deadline on gesture events, repeated trigger activation or BLE reconnect."
+    disconnect:
+      - "On normal stop or deadline, write disable if this client enabled gestures and the link is usable."
+      - "Disconnect even if that final write cannot complete, and clear session/deadline state."
+      - "A later intentional window gets a new deadline; no background always-on session is implied."
+  gesture_channel:
+    channel_id: 22
+    channel_hex: 0x16
+    transport: "Write commands without response; receive notifications on the Read+Notify Data endpoint."
+    commands:
+      enable:
+        msg_id: 0
+        header_hex: 0x00
+        frame_hex: "16 16 00"
+        verification: "reported"
+      disable:
+        msg_id: 1
+        header_hex: 0x01
+        frame_hex: "16 16 01"
+        verification: "reported"
+    acknowledgements:
+      length: 5
+      enable:
+        header_hex: 0x40
+        frame_shape: "16 16 40 00 <status>"
+        success_status: 1
+      disable:
+        header_hex: 0x41
+        frame_shape: "16 16 41 01 <status>"
+        success_status: 1
+      external_disable_rule: >
+        A well-formed disable acknowledgement that this client did not request
+        is an external duty-cycle stop. End the bounded session; do not write
+        enable again until a new explicit window is intentionally created.
+    event:
+      length: 7
+      header_hex: 0x02
+      msg_id: 2
+      meaning: "Double-pinch detection; incidental handling can also produce false positives."
+      fields:
+        - {offset: 0, length: 1, name: "channel_id", type: "uint8", value: 22}
+        - {offset: 1, length: 1, name: "channel_id_repeat", type: "uint8", value: 22}
+        - {offset: 2, length: 1, name: "sap_header", type: "uint8", value: 2}
+        - {offset: 3, length: 4, name: "counter", type: "uint32", endianness: "little", scale: 1, unit: "events", notes: "One unsigned 32-bit counter spanning all four octets; nonzero upper octets are data, not padding. Wrap and reconnect/reset behavior are unknown."}
+      counter: "Unsigned uint32 little-endian over wire offsets 3-6. The older RFC big-endian claim is superseded by current parser/offline evidence."
+      strict_parse:
+        - "Require exactly seven octets, doubled Channel 22 and fixed request header 0x02."
+        - "Reject truncation, trailing data, mismatched channels and response/variable forms; accept every uint32 counter value."
+        - "Do not assume counter wrap, reset on reconnect or global uniqueness; use a host event ID for durable deduplication."
+      small_counter_vector:
+        frame_hex: "16 16 02 08 00 00 00"
+        expected: {counter: 8}
+        note: "Explicitly retained public protocol vector."
+      synthetic_vector:
+        frame_hex: "16 16 02 01 02 03 04"
+        expected: {counter: 67305985}
+        expected_hex: "0x04030201"
+        note: "Non-palindromic synthetic counter proving little-endian decode; no health datum is retained."
+  session_policy:
+    bounded_sessions_required: true
+    unattended_locate: false
+    material_power_cost: >
+      Gesture detection keeps the motion sensor sampling. The upstream live
+      debug session also showed substantial drain under active probing, a second
+      BLE connection and enabled gestures; that measurement is not a normal-wear
+      battery-life estimate, but it rules out treating enablement as free.
+    upstream_absolute_cap:
+      default_ms: 28800000
+      default_hours: 8
+      persisted_across_reconnects_and_process_restarts: true
+      armed_at_service_window_creation_before_connect: true
+      extended_by_gestures_repeated_activations_or_reconnects: false
+      forgotten_manual_or_stuck_window_action: "Disable gestures and stop the client service at the deadline."
+      active_trigger_exception: >
+        At cap expiry the reviewed service renews the deadline only while a
+        genuine configured trigger remains active. Thus it is an absolute
+        backstop for forgotten/manual/stuck windows, not a promise that every
+        trigger-driven session ends at eight hours.
+    consumer_requirement: >
+      Every implementation must choose and enforce a finite absolute enable
+      deadline and a genuine trigger-window end. Do not use the active-trigger
+      renewal exception to create an indefinite session. Respect external
+      disable immediately, use low-power BLE where available, and never expose
+      gesture enablement as an unattended locate action or indefinite automation.
+  battery_channel:
+    channel_id: 11
+    channel_hex: 0x0b
+    standard_battery_service_present_on_validated_unit: false
+    request_forms:
+      openring_second_client_sync:
+        msg_id: 3
+        header_hex: 0x03
+        frame_hex: "0b 0b 03"
+        transport: "Write Without Response to the Data write endpoint."
+        verification: "reported"
+        second_client_validation: "Serviced for OpenRing's bonded second client in the public live report; retain this exact bare community form."
+      stock_sync:
+        msg_id: 3
+        header_hex: 0x03
+        parameter_id: 0x20
+        frame_shape: "0b 0b 03 20 <status>"
+        verification: "reported"
+        second_client_validation: "not_established"
+        notes: "Current stock-code form: message 3 with parameter 0x20 and a status octet. Static/offline evidence only; do not substitute it for the validated OpenRing probe or claim second-client support."
+      stock_battery_info:
+        msg_id: 2
+        header_hex: 0x02
+        frame_hex: "0b 0b 02"
+        verification: "reported"
+        second_client_validation: "not_established"
+        notes: "Separate stock bare message-2 battery-info request, distinct from both message-3 sync forms. No second-client response is claimed."
+    report:
+      msg_id: 2
+      accepted_header_hex: [0x02, 0x42]
+      layout: "[0b, 0b, header, param_id, value, ...]"
+      parse_rule: >
+        Require Channel 11, header 0x02 or response-form 0x42, at least one
+        complete parameter/value pair, no truncated pair and no duplicate IDs.
+        Parameter 5 is required. Preserve unknown pairs without interpreting
+        them; reject invalid values and ambiguous duplicates.
+      parameters:
+        - {id: 5, name: "ring_battery_percent", type: "uint8", unit: "%", scale: 1, endianness: "single_byte", min: 0, max: 100}
+        - {id: 6, name: "ring_charging", type: "uint8", allowed: [0, 1], labels: ["not_charging", "charging"], endianness: "single_byte"}
+        - {id: 7, name: "cradle_battery_percent", type: "uint8", unit: "%", scale: 1, endianness: "single_byte", min: 0, max: 100, absent_sentinel: 255}
+        - {id: 8, name: "cradle_charging", type: "uint8", allowed: [0, 1], labels: ["not_charging", "charging"], endianness: "single_byte", absent_sentinel: 255}
+      synthetic_vector:
+        frame_hex: "0b 0b 42 06 00 05 39 07 ff 08 ff"
+        expected: {ring_battery_percent: 57, ring_charging: false, cradle_battery_percent: null, cradle_charging: null}
+        note: "Invented percentage, not a measured battery sample."
+  standard_heart_rate:
+    service_uuid: "0000180d-0000-1000-8000-00805f9b34fb"
+    characteristic_uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+    subscription: "Enable notifications through the standard CCCD; no proprietary Channel 10 request is needed."
+    flags:
+      bit_0: "Heart-rate width: 0 = uint8, 1 = uint16 little-endian."
+      bits_1_through_2: "Bit 1 contact detected; bit 2 contact feature supported. Bit 1 is meaningful only when bit 2 is set."
+      bit_3: "Energy Expended present: one uint16 little-endian value in kilojoules."
+      bit_4: "One or more RR intervals follow: each uint16 little-endian, scale 1/1024 second."
+      bits_5_through_7: "Reserved; reject nonzero values."
+    parse_rule: >
+      Consume flags, heart rate, optional energy and optional RR fields in that
+      order. Reject truncation and nonzero reserved flag bits. With no RR field,
+      require exact consumption except that the validated ring dialect may append
+      zero octets; accept those only as explicit zero padding and reject nonzero
+      unparsed bytes. With RR present, all remaining octets are RR data and their
+      count must be even. Do not infer history, HRV, SpO2, sleep or medical status.
+    units:
+      heart_rate: {unit: "bpm", scale: 1, endianness: "little"}
+      energy_expended: {unit: "kJ", scale: 1, endianness: "little"}
+      rr_interval: {unit: "s", scale: 0.0009765625, endianness: "little"}
+    synthetic_vectors:
+      - name: "validated uint8/contact dialect with zero padding"
+        frame_hex: "06 48 00 00 00 00"
+        expected: {heart_rate_bpm: 72, contact_supported: true, contact_detected: true, energy_expended_kj: null, rr_intervals_s: [], zero_padding_octets: 4}
+      - name: "standard uint16 energy and two RR intervals"
+        frame_hex: "1f 04 01 34 12 00 04 00 02"
+        expected: {heart_rate_bpm: 260, contact_supported: true, contact_detected: true, energy_expended_kj: 4660, rr_intervals_s: [1.0, 0.5], zero_padding_octets: 0}
+    note: "All measurements are invented codec vectors, not captured health data."
+  fota_transport:
+    verification: "reported"
+    service_uuid: "00001b1a-0000-1000-8000-00805f9b34fb"
+    channel_id: 21
+    second_client_validation: "not_established"
+    large_data:
+      channel_envelope_length: 2
+      inner_header_length: 6
+      inner_fields:
+        - {offset: 0, length: 1, name: "message_id", type: "uint8", notes: "Low six bits; chunk sender uses 63 (0x3f)."}
+        - {offset: 1, length: 1, name: "flags_and_window", type: "uint8", notes: "0x08 | (window << 2) | (flag & 0x03); first/continuation/final flags are 0/1/2."}
+        - {offset: 2, length: 4, name: "chunk_number", type: "uint32", endianness: "little"}
+      mtu_498:
+        att_payload: 495
+        aligned_payload: 492
+        overhead_octets: 8
+        body_budget_octets: 484
+        formula: "495 rounded down to a four-byte boundary = 492; 492 - (2 channel + 6 inner header) = 484."
+      acknowledgement: "Message 62 flag 1 is ACK and flag 0 is NACK; documentary only."
+    sequence:
+      - "NET CRC exchange, then NET transfer when required."
+      - "AP declaration with type 1 and little-endian image length, then AP large-data transfer."
+      - "COPY/INSTALL response handling is stock-host evidence only; no second-client update is claimed."
+    net_crc:
+      coverage: "Header-selected NET region, not automatically the whole file."
+      selection: "Read big-endian bytes 12-15; when that value exceeds 176, subtract 176. Compute CRC32 from offset 512 for the resulting length."
+      meaning: "Host-computed integrity metadata, not evidence of cryptographic image authentication or bootloader acceptance."
+    executable_commands: false
+    notes: >
+      Reported static/offline transport facts only. This block deliberately does
+      not adopt the older RFC's universal eight-byte inner fragment header or
+      487-byte budget, and declares no update commands or upload algorithm.
+  excluded_surfaces:
+    - "Fresh offline onboarding, pairing-mode entry, unpair and factory reset"
+    - "Channel 10 health-history sync, record formats, HRV/SpO2/skin-temperature/sleep/stress synchronization"
+    - "Raw sensor recording, diagnostics, shell, logs and debug channels"
+    - "Find-ring/find-device channels and any unattended locate binding"
+    - "Firmware-update commands, executable image transfer and any second-client update flow; only the declarative FOTA feature/service and reported transport boundaries are retained"
+    - "Generic schema-free variable-message decoding and executable large fragmented transfers"
+
+local_access:
+  status: "native"
+  summary: "A dedicated second BLE client can reuse an existing official bond for bounded gesture events, battery reports and standard live heart rate on the validated SM-Q509 firmware."
+  covers:
+    - "Property-selected Data Service endpoints and strict doubled-channel SAP framing"
+    - "Bounded Channel 22 double-pinch enable/disable/events with external-disable handling"
+    - "Channel 11 battery percentage and charging-state report"
+    - "Standard Heart Rate Measurement notifications"
+  not_covered:
+    - "Fresh provisioning, bond creation, factory reset or ownership transfer"
+    - "SM-Q500/SM-Q508 protocol validation and all other models/firmware"
+    - "Health history, recordings, raw sensors, diagnostics and firmware updates"
+    - "A generic mobile integration or unattended locate action"
+  notes: "Native BLE access is local, but official provisioning remains a prerequisite for this validated second-client path."
+
+helpful_urls:
+  - title: "Samsung Galaxy Ring SM-Q509 support and user manual"
+    url: "https://www.samsung.com/hk_en/support/model/SM-Q509NZSATGY/"
+    kind: "manual"
+    description: "Official model-specific SM-Q509 support page with English user-manual downloads, setup, charging and safety information."
+  - title: "RFC-SGR-001 live-validated Galaxy Ring protocol research"
+    url: "https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/RFC-SGR-001-Samsung-Galaxy-Ring-Protocol.md"
+    kind: "protocol_writeup"
+    description: "Independent public RFC; only its SM-Q509 second-client-validated transport, gesture, battery and standard HR facts are used here."
+  - title: "SamsungOpenRing independent implementation"
+    url: "https://github.com/TheVellichor/SamsungOpenRing/tree/567c973c99e287f287d4ee0fd1fbe8a58b200934"
+    kind: "implementation"
+    description: "Pinned MIT client used to cross-check GATT properties, channel 22 frames, battery parsing, external disables and session handling."
+  - title: "SamsungOpenRing battery and longevity notes"
+    url: "https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/BATTERY.md"
+    kind: "protocol_writeup"
+    description: "Power-measurement boundary and rationale for low-power BLE, external-disable handling and the eight-hour stuck-session backstop."
+
+remaining_unknowns:
+  - "Whether SM-Q500 or SM-Q508 accepts these exact frames, and whether any other firmware changes GATT properties, battery reports or gesture behavior."
+  - "Gesture counter wrap/reset semantics and whether counters are unique across reconnects; no wraparound assumption is made."
+  - "All heart-rate flag combinations emitted by this ring; the standard parser is supplied, but only the uint8/contact/zero-padding dialect was live-validated."
+  - "Fresh onboarding, pairing-mode entry, unpair, factory reset and their effects on owner data."
+  - "Health-history/record formats, raw recordings and debug surfaces are intentionally not implemented or claimed."
+  - "Firmware image authentication, update-mode identity/entry, second-client FOTA behavior and interrupted-update recovery remain unknown; only reported declarative transport facts are recorded."
+
+evidence:
+  public_live_validation: >
+    RFC-SGR-001 records second-client probing on SM-Q509 firmware
+    Q50XWWU2AZA4 alongside the official app. It corrected the historical GATT
+    role reversal, verified the ordinary doubled channel envelope, Channel 22
+    gesture exchange, OpenRing Channel 11 battery sync/report and standard
+    heart-rate stream. Personal addresses, device suffixes, serials and measured
+    health values were not carried into this spec or its vectors.
+  implementation_review: >
+    The pinned MIT implementation independently agrees on property-based write
+    selection, Read+Notify subscription, Channel 22 enable/disable/event bytes,
+    response headers and battery parameter pairs. Its service code respects an
+    externally requested disable and arms a persisted eight-hour deadline at
+    service-window creation before connecting; forgotten/manual/stuck sessions
+    stop at the deadline, while active genuine triggers can renew it.
+  evidence_boundary: >
+    The completed RESEARCH.md and protocol-verification.log were reviewed. They
+    use current stock static analysis and deterministic offline checks only: no
+    app was executed, no device/radio/account/cloud was contacted, no raw
+    PCAP/btsnoop or firmware image was retained. Their derived findings supersede
+    the older RFC for the little-endian gesture counter (F9), community/stock
+    battery request distinction (F11), ordinary-envelope exception/schema-driven
+    parameters (F5/F7), and FOTA framing/budget/sequence/CRC coverage (F21-F24).
+    No upstream test tree was present at the pinned community commit. The local
+    test module transcribes only the resulting protocol rules; no decompiled
+    source tree, app strings, private identifiers or captured health data is
+    committed.
+  open_questions: >
+    Family compatibility and firmware generality remain unproven. The public
+    RFC and offline report contain additional health, recording, debug and
+    update sections, but their presence is not evidence of a safe bounded
+    second-client implementation. Only the explicitly reported declarative FOTA
+    facts are included; executable updates and broader health/debug surfaces
+    remain excluded.
+  artifacts:
+    - type: "public_protocol_writeup"
+      artifact: "RFC-SGR-001 at SamsungOpenRing commit 567c973c99e287f287d4ee0fd1fbe8a58b200934"
+      url: "https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/RFC-SGR-001-Samsung-Galaxy-Ring-Protocol.md"
+      obtained_via: "Retained public independent research repository"
+      description: "Live-validated model/firmware, GATT roles, channel envelope, gesture, battery and standard heart-rate evidence."
+    - type: "open_source_implementation"
+      artifact: "SamsungOpenRing core/client and session service at commit 567c973c99e287f287d4ee0fd1fbe8a58b200934"
+      url: "https://github.com/TheVellichor/SamsungOpenRing/tree/567c973c99e287f287d4ee0fd1fbe8a58b200934"
+      obtained_via: "Pinned public MIT source"
+      description: "Cross-check for frame construction/parsing, GATT properties, low-power connection, external disable and persisted session-cap behavior."
+    - type: "offline_analysis"
+      artifact: "Completed RESEARCH.md and protocol-verification.log (static/offline review)"
+      obtained_via: "Completed local research store; no APK, decompile tree, raw capture or firmware image is included in this spec change"
+      description: "Derived corrections for counter byte order, battery request forms, SAP boundaries and FOTA framing/budget/sequence/CRC; no app, hardware, radio, account or cloud was exercised."

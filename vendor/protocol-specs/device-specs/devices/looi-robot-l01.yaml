@@ -1,0 +1,907 @@
+# LOOI Robot L-01 local BLE protocol, derived from the 2026-11-27 clean-room pass.
+# Official-app facts are versioned to LOOI 2.10.0 (Android versionCode 59).
+# Community interpretations are kept separate; no robot was contacted.
+
+device:
+  name: "LOOI Robot L-01"
+  manufacturer: "TangibleFuture (Dongguan) Intelligent Hardware Co., Ltd."
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      No L-01 was scanned, connected, driven, reset, wirelessly charged or
+      updated during the 2026-11-27 research or this documentation pass.
+      Official-app behavior comes from static analysis of LOOI 2.10.0
+      (versionCode 59). Community hardware observations are separately
+      attributed. CRC, sequence fragmentation and packet vectors were checked
+      offline only; they are not hardware verification.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "smartphone-docked-desktop-robot"
+  integration: "identify_only"
+  aliases: ["LOOI Robot", "L-01"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/andrey-tut/LOOI-Robot/tree/aade49d2e94894d12a8b8c5459afcd28267aad7b"
+    notes: >
+      The vendor does not publish a third-party BLE protocol. Current-app
+      facts were recovered from the official Android client's BLE paths.
+      Two pinned open-source community projects supply independent movement,
+      battery and active-low telemetry observations plus a sequence vector.
+      They are not treated as proof of current firmware semantics.
+  notes: >
+    LOOI is a motorized desktop base with a docked smartphone. This spec
+    covers only its local BLE base protocol, not accounts, cloud chat,
+    speech, camera, microphone, face or voice features. No personal data,
+    account credential, device serial or per-unit address is included.
+
+    VERSION BOUNDARY. Unqualified command and telemetry behavior below is
+    the official LOOI 2.10.0 app behavior and is `reported`, not confirmed
+    against hardware. Record actual firmware/hardware versions before use.
+    In particular, current light writes are Boolean, and current FED9 type
+    02 is two unsigned evade values. Community brightness and signed-IMU
+    interpretations are retained only as separately selected dialect notes.
+
+    IDENTIFY_ONLY. The generic consumer has no attended motor/sequence
+    handler, version-aware telemetry dispatcher or OTA state machine. It
+    must identify and read only; it must not execute the documentary motion,
+    sequence, wireless-charge or OTA commands. A future dedicated handler
+    needs manual model/GATT confirmation, a visible deadman stop, safe
+    sequence scheduling, strict telemetry lengths and OTA ACK handling.
+    No movement or sequence is a `locate` action or unattended button.
+  safety_advisory:
+    severity: "warning"
+    summary: "Motor and sequence writes can move the robot unexpectedly; wireless charging can add heat."
+    detail: >
+      Use only while attending the robot on a clear, level surface away from
+      edges, stairs, pets, liquids and fragile objects. Keep a hand close
+      enough to lift or stop it, begin with neutral/low values, and send
+      movement neutral `00 00` on stop, error or disconnect. Do not hard-block
+      the tracks. Cliff/contact telemetry is not proven collision avoidance,
+      odometry or stall protection. Enable wireless charging only with the
+      phone correctly seated and the charging area unobstructed; disable it
+      if placement, temperature or behavior is unexpected. Firmware transfer
+      is advanced and its image verification/recovery properties are unknown.
+      This independent document is not a substitute for the L-01 manual.
+    acknowledge_required: true
+    advisory_url: "https://fccid.io/2BLAY-01/User-Manual/Users-Manual-7711148.pdf"
+  identification:
+    notes: >
+      No identification matcher is declared, consistent with discovery.none:
+      a consumer treats local_name_prefix as an automatic matcher, which would
+      contradict the manual-selection rule. The community-observed `LOOI` name
+      prefix is a hint for a person choosing a device by hand, not unique
+      identity proof and not authorization to write. No current-app evidence
+      establishes that the robot data service is advertised, so it is not an
+      advertisement matcher here. Manual L-01 selection followed by exact
+      post-connect GATT and version confirmation is required before any
+      dedicated handler operation. Do not identify on the OTA service alone.
+  discovery:
+    none: >
+      Automatic discovery is deliberately not declared. The only observed
+      scan signal is the non-unique `LOOI` name prefix, this spec carries
+      advanced motor/OTA commands, and no current advertisement capture
+      proves a product-specific service filter. Manually select an L-01 and
+      confirm the full GATT table before use; never write from a name match.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        Address is a host-scoped session key only, not a permanent product
+        identifier. Do not publish or persist a real unit address in examples.
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      The local BLE base needs no Wi-Fi provisioning or application-layer
+      credential in the community direct-client implementation. The FCC
+      L-01 manual describes the full vendor experience instead: install the
+      official app, register an account, tap the front button, then attach
+      the phone. That account/phone activation is separate from this BLE
+      document and was not replayed. No current-firmware pairing, activation
+      or reset claim is inferred from the community initialization variant.
+    methods:
+      - type: "ble_direct"
+        name: "Manual L-01 selection and read-first GATT confirmation"
+        role: "primary"
+        verified: false
+        description: >
+          Wake the base, manually select the L-01, then enumerate and read
+          before considering a dedicated attended handler. No vendor account,
+          Wi-Fi credential or FEDA activation write is part of this route.
+        ble:
+          pairing_required: false
+          service_uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000fed8-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Tap the L-01 front button to wake it as described in the FCC manual. Close the vendor app and keep the base stationary on a clear level surface."
+            actor: "user"
+          - action: "Use the `LOOI` advertised-name prefix only as a hint; manually confirm the product is an L-01 rather than relying on automatic identification."
+            actor: "user"
+          - action: "Connect and enumerate service 000000ff-0000-1000-8000-00805f9b34fb and the required characteristics. Stop if the expected table is absent; do not substitute community legacy endpoints."
+            actor: "client"
+          - action: "Read the three-byte firmware and hardware versions, battery/power, phone-dock state, cliff/contact bytes and raw evade bytes. Record versions before selecting a telemetry dialect."
+            actor: "client"
+          - action: "Enable FED9 notifications for the explicitly selected telemetry dialect. FEF0 log subscription is not required by this profile and its payloads must not be interpreted."
+            actor: "client"
+            expect: "Read-only state and telemetry work without a configuration, motor, sequence or OTA write."
+        troubleshooting:
+          - symptom: "The base cannot be found or connected."
+            causes:
+              - "The vendor app or another central may be connected. Close it, restart host Bluetooth if necessary, wake the base and retry; actual simultaneous-central limits are unknown."
+              - "A name-only candidate may not be an L-01. Confirm the product and full GATT table rather than sending activation bytes."
+          - symptom: "Telemetry values disagree with a community decoder."
+            causes:
+              - "The official 2.10.0 and community FED9 type 02 mappings conflict. Preserve raw bytes and select only the dialect matching recorded app/firmware evidence."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory-reset procedure or list of cleared settings was established for the L-01."
+      description: >
+        The six-page FCC L-01 manual covers activation, included items,
+        charging and safety but documents no factory reset. Do not infer one
+        from front-button activation, power cycling, disconnecting, movement
+        neutral or the sequence-stop payload. Do not experiment with button
+        combinations on a motorized base.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        There is no Wi-Fi network membership to rejoin. Moving to a new host
+        means disconnecting the previous central and repeating manual model
+        and GATT confirmation. A router change has no effect on this BLE path.
+      steps:
+        - action: "Stop motion and sequences, send movement neutral if an attended session is active, and disconnect the old client."
+          actor: "client"
+        - action: "Close the vendor app or other central, wake the base, and manually reconfirm the L-01 and its GATT table on the new host."
+          actor: "user"
+        - action: "Repeat read-first initialization and select telemetry semantics from the recorded versions; no factory reset or Wi-Fi credential exchange is needed."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: >
+        No Wi-Fi passphrase, account token or application-layer key is used
+        by the documented local BLE operations. Full vendor-app account
+        credentials are outside scope and are neither needed nor reproduced.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close the vendor app or other central, restart host Bluetooth if
+        needed, and wake/power-cycle the base as a last resort. If the host
+        created a bond, forget only that host-side entry and retry. Do not
+        invent a device-side pairing reset.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        The working community client connects directly without a pairing
+        enrollment or PIN. Front-button tapping wakes/activates the product;
+        it is not documented as a bonding-mode procedure.
+    unpair:
+      supported: "unknown"
+      notes: >
+        No device-side unpair procedure is established. Disconnecting ends
+        the session; forget any host-created bond in OS Bluetooth settings.
+        This is not a factory reset and does not prove that device state clears.
+    notes: >
+      `required: false` and `security_mode: none` rest on the community
+      direct-client hardware implementation, not a new current-app test.
+      Whether current firmware optionally stores bonds, accepts multiple
+      centrals or changes this behavior remains unknown.
+
+initialization:
+  - characteristic: "0000fed9-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+    when: "connect"
+    notes: >
+      Enable the multiplexed telemetry stream only after model/version
+      confirmation. Unknown types and lengths must remain raw, not guessed.
+
+services:
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: "Standard identity/version reads used by the official 2.10.0 connection flow."
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer string"
+        properties: ["read"]
+        notes: >
+          Read by the official client as an identity string. Its exact text
+          and whether every unit returns identical content were not captured;
+          do not log or publish a per-unit value as a protocol constant.
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version bytes"
+        properties: ["read"]
+        notes: "The current app renders exactly three bytes as major.minor.patch."
+        format:
+          - {offset: 0, length: 1, name: "firmware_major", type: "uint8"}
+          - {offset: 1, length: 1, name: "firmware_minor", type: "uint8"}
+          - {offset: 2, length: 1, name: "firmware_patch", type: "uint8"}
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Hardware version bytes"
+        properties: ["read"]
+        notes: "The current app renders exactly three bytes as major.minor.patch."
+        format:
+          - {offset: 0, length: 1, name: "hardware_major", type: "uint8"}
+          - {offset: 1, length: 1, name: "hardware_minor", type: "uint8"}
+          - {offset: 2, length: 1, name: "hardware_patch", type: "uint8"}
+
+  - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+    name: "LOOI robot data"
+    notes: >
+      Current official-app service. UUID membership comes from its GATT
+      registry, not a fresh service enumeration. Write properties describe
+      operations the app performs; response/no-response ATT modes were not
+      independently captured and must be checked on the actual unit.
+    characteristics:
+      - uuid: "0000fed0-0000-1000-8000-00805f9b34fb"
+        name: "Movement"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Exactly two signed bytes `[forward, veer]`. Current normalized app
+          inputs are multiplied by 127 and truncated toward zero. No speed
+          unit, heartbeat requirement or physical turn direction is claimed.
+          A dedicated handler must provide a visible deadman stop and neutral
+          on shutdown/error. The community ~30 ms heartbeat is versioned and
+          is not a current-app requirement.
+        commands:
+          stop_movement:
+            description: "Neutral/stop payload. A recovery action, not a locator and not proof that an active FE00 sequence has stopped."
+            verification: "reported"
+            value: [0x00, 0x00]
+          set_movement:
+            description: >
+              Attended raw movement write `[forward, veer]`. For a normalized
+              input in -1.0..1.0, each wire value is trunc(input * 127), sent
+              as signed int8/two's complement. Reject out-of-range input rather
+              than allowing integer wrap. Send neutral on every exit path.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Commands the motorized tracks and can drive the base off an edge
+              or into nearby objects. Use only while attending on a clear level
+              surface with a deadman stop; recover with stop_movement `00 00`
+              and disconnect if motion is unexpected.
+            template: ["{forward}", "{veer}"]
+            parameters:
+              forward:
+                type: "int8"
+                min: -127
+                max: 127
+                description: "Signed forward component; normalized app input times 127, truncated toward zero. No physical speed unit is established."
+              veer:
+                type: "int8"
+                min: -127
+                max: 127
+                description: "Signed veer component; normalized app input times 127, truncated toward zero. Physical left/right direction needs hardware confirmation."
+      - uuid: "0000fed1-0000-1000-8000-00805f9b34fb"
+        name: "Head motor"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Two distinct current-app forms: one byte absolute normalized angle,
+          or two bytes angular speed. There is no established position
+          feedback, physical calibration or center command. The community
+          `0x5a` center observation is not promoted to current semantics.
+        commands:
+          set_head_angle:
+            description: >
+              One-byte absolute form. For normalized app angle a, wire value is
+              trunc((1 - a) * 255), cast to uint8. Physical angle limits and
+              direction are not calibrated here; reject a outside 0..1.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Moves the head and attached phone, which can pinch or unbalance
+              the dock. Attend the mechanism, begin near the existing position,
+              and stop/disconnect if travel or direction is unexpected; no
+              verified position feedback or recovery center is available.
+            template: ["{angle_byte}"]
+            parameters:
+              angle_byte:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Raw trunc((1 - normalized_angle) * 255) byte. This is not a calibrated degree value."
+          stop_head_angular_speed:
+            description: >
+              Fixed neutral angular-speed form, immediately accessible during
+              attended sessions without advanced confirmation. This stops the
+              speed command; it does not move to a calibrated center, stop the
+              tracks or stop an FE00 sequence.
+            verification: "reported"
+            advanced: false
+            value: [0x00, 0x00]
+          set_head_angular_speed:
+            description: >
+              Two-byte speed form `[00, speed_byte]`. For normalized app speed
+              s, the second byte is signed trunc(-s * 127). The first byte is
+              zero; do not confuse this with the one-byte absolute form.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Continuous head motion can pinch or strain the phone dock and
+              has no verified feedback-based stop. Attend it, use a short
+              deadman interval, and recover with zero speed or disconnect.
+            template: [0x00, "{speed_byte}"]
+            parameters:
+              speed_byte:
+                type: "int8"
+                min: -127
+                max: 127
+                description: "Signed trunc(-normalized_speed * 127); zero stops this speed command. Physical direction is unconfirmed."
+      - uuid: "0000fed2-0000-1000-8000-00805f9b34fb"
+        name: "Front light"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Current app writes Boolean 0/1 only. Community firmware accepted
+          other 0..255 intensity-like values, but those are not current-app
+          brightness semantics and are deliberately not a brightness command.
+        commands:
+          set_light:
+            description: "Current-app Boolean light write: 0 off, 1 on. Values above 1 are outside this profile."
+            verification: "reported"
+            template: ["{enabled}"]
+            parameters:
+              enabled:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["off", "on"]
+                description: "Boolean switch, not an intensity slider."
+      - uuid: "0000fed4-0000-1000-8000-00805f9b34fb"
+        name: "Phone dock state"
+        properties: ["read"]
+        notes: "Current app reports attached only when byte 0 equals 1; every other value is detached/unknown-safe."
+        format:
+          - offset: 0
+            length: 1
+            name: "phone_attached"
+            type: "uint8"
+            values: {0: "detached", 1: "attached"}
+            notes: "Exact equality with 1 means attached; treat other values conservatively."
+      - uuid: "0000fed5-0000-1000-8000-00805f9b34fb"
+        name: "Cliff/contact state"
+        properties: ["read"]
+        notes: >
+          Four bytes in front-left, front-right, back-left, back-right order.
+          Active-low: zero means triggered/no surface, nonzero means not
+          triggered in the current app. Not a proven safety stop.
+        format:
+          - {offset: 0, length: 1, name: "cliff_front_left_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; current app treats every nonzero value as not triggered."}
+          - {offset: 1, length: 1, name: "cliff_front_right_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; current app treats every nonzero value as not triggered."}
+          - {offset: 2, length: 1, name: "cliff_back_left_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; current app treats every nonzero value as not triggered."}
+          - {offset: 3, length: 1, name: "cliff_back_right_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; current app treats every nonzero value as not triggered."}
+      - uuid: "0000fed6-0000-1000-8000-00805f9b34fb"
+        name: "Raw evade state"
+        properties: ["read"]
+        notes: "Two unsigned bytes named evade-left/evade-right by the current app. Units, range and physical meaning are unknown; do not decode as signed IMU axes."
+        format:
+          - {offset: 0, length: 1, name: "evade_left_raw", type: "uint8", notes: "Raw unsigned value; no physical unit established."}
+          - {offset: 1, length: 1, name: "evade_right_raw", type: "uint8", notes: "Raw unsigned value; no physical unit established."}
+      - uuid: "0000fed8-0000-1000-8000-00805f9b34fb"
+        name: "Battery and external power"
+        properties: ["read"]
+        notes: "Byte 0 battery percent; byte 1 is external-power/recharge presence only when exactly 1. External power is not proof of active charging."
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery", notes: "Battery percentage; reject a short read rather than inventing a value."}
+          - {offset: 1, length: 1, name: "external_power", type: "uint8", values: {0: "absent", 1: "present"}, notes: "Exact 1 means present; this is not a charge-current or charge-complete flag."}
+      - uuid: "0000fed9-0000-1000-8000-00805f9b34fb"
+        name: "Multiplexed telemetry"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          Byte 0 selects the packet type. The structured format below is only
+          for type 01; all other current mappings, exact lengths and the
+          versioned type 02/0E boundaries are in protocol_details.telemetry.
+        format_match:
+          offset: 0
+          value: 0x01
+          notes: "Only a five-byte type 01 cliff/contact notification matches this layout."
+        format:
+          - {offset: 0, length: 1, name: "telemetry_type", type: "uint8", values: {1: "cliff/contact"}}
+          - {offset: 1, length: 1, name: "cliff_front_left_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}
+          - {offset: 2, length: 1, name: "cliff_front_right_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}
+          - {offset: 3, length: 1, name: "cliff_back_left_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}
+          - {offset: 4, length: 1, name: "cliff_back_right_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}
+      - uuid: "0000feda-0000-1000-8000-00805f9b34fb"
+        name: "Configuration"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          In the current app, 03 enables and 04 disables wireless charging.
+          The community initialization writes 01 and later 03 for a different
+          activation flow. Do not replay that flow as a universal handshake:
+          03 is a charging operation in this current-app profile.
+        commands:
+          enable_wireless_charging:
+            description: "Current-app wireless-charge enable byte 03. Attended, dedicated-handler command only; not a connection activation."
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Enables the 15 W wireless charger and can heat a misaligned phone
+              or obstructed charging surface. Confirm correct dock placement
+              and attend the first charge; recover with disable byte 04 and
+              remove power if temperature or behavior is unexpected.
+            value: [0x03]
+          disable_wireless_charging:
+            description: >
+              Current-app wireless-charge disable byte 04, immediately
+              accessible during attended sessions without advanced
+              confirmation. Charging stops until advanced enable byte 03 or
+              the vendor path restores it; this is not a connection teardown.
+            verification: "reported"
+            advanced: false
+            value: [0x04]
+      - uuid: "0000fe00-0000-1000-8000-00805f9b34fb"
+        name: "Action sequences"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Sequence records are fragmented by the algorithm and vectors in
+          protocol_details.sequences. A generic raw write is not a valid
+          sequence player. Record fields beyond width, action semantics and
+          LED colors are unknown; arbitrary generated records are forbidden.
+        commands:
+          stop_sequence:
+            description: >
+              Exact special six-byte stop payload. The current app increments
+              its sequence number first to invalidate callbacks, then sends
+              this fixed payload. Also send FED0 neutral when motor stop is
+              required; sequence stop and movement neutral are separate.
+            verification: "reported"
+            value: [0x00, 0x00, 0x01, 0xff, 0x00, 0x01]
+      - uuid: "0000fef0-0000-1000-8000-00805f9b34fb"
+        name: "Log channel"
+        properties: ["notify", "write"]
+        notes: >
+          Current app enables notifications and has a request/response write
+          path. Complete request semantics and response framing were not
+          recovered, so no command or parser is declared and subscription is
+          not required by this profile. Do not place log contents in public
+          captures without reviewing them for per-unit or personal data.
+
+  - uuid: "00008018-0000-1000-8000-00805f9b34fb"
+    name: "LOOI OTA"
+    notes: >
+      Separate advanced firmware-transfer service. The current app requests
+      MTU 517 and enables indications on 8020 and 8022 before START. It
+      restores MTU 23 and tears down subscriptions on its cleanup path.
+      This service does not establish a distinct bootloader, image policy or
+      recovery behavior; see protocol_details.ota and features.dfu.
+    characteristics:
+      - uuid: "00008020-0000-1000-8000-00805f9b34fb"
+        name: "OTA data and sector acknowledgments"
+        properties: ["write", "indicate"]
+        role: "bulk"
+        notes: >
+          Image fragments are written here; sector ACK indications arrive on
+          the same characteristic. Exact packetization and ACK status rules
+          are in protocol_details.ota.sector_transfer.
+        commands:
+          upload_ota_image:
+            description: >
+              Documentary advanced upload operation implemented only by the
+              dedicated OTA state machine in protocol_details.ota. There is
+              intentionally no generic raw-payload command: START acceptance,
+              sector ordering, final CRC, empty-marker wait and ACK status
+              handling are mandatory.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Transfers firmware to the robot. An invalid or interrupted image
+              may leave it unusable, and signing, anti-rollback, final image
+              verification and recovery are unknown. Do not start without a
+              model-matched trusted image and a separately established recovery
+              route; stop on every malformed, mismatched or nonzero ACK.
+      - uuid: "00008021-0000-1000-8000-00805f9b34fb"
+        name: "OTA progress (unmapped)"
+        properties: []
+        notes: "The UUID is assigned to progress in the current app, but its properties and payload protocol were not fully recovered. No parser or writes are declared."
+      - uuid: "00008022-0000-1000-8000-00805f9b34fb"
+        name: "OTA command and command acknowledgments"
+        properties: ["write", "indicate"]
+        role: "command"
+        notes: >
+          Twenty-byte command packets carry little-endian ID/payload and a
+          CRC16 over bytes 0..17. START, END and ACK layouts and exact vectors
+          are in protocol_details.ota.command_packets.
+        commands:
+          start_ota:
+            description: >
+              Advanced command ID 1 with total file size uint32 little-endian
+              in bytes 2..5, zero padding through byte 17 and CRC16 little-
+              endian at 18..19. Send only after successful MTU 517 negotiation
+              and both 8020/8022 indication subscriptions, then wait for ACK
+              ID 3 acknowledging START with status accept. No generic
+              template is declared because the custom CRC requires the handler.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Opens a firmware transfer with no established package source,
+              signature policy or recovery guarantee. Confirm trusted image
+              provenance and recovery independently; abort unless START is
+              accepted with a valid matching ACK.
+          end_ota:
+            description: >
+              Exact advanced END packet (command ID 2, zero payload, valid
+              CRC). The current app sends it after the final successful sector
+              ACK and treats its successful write as transfer completion; this
+              is not evidence of device-side image verification or reboot.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >
+              Completes the uploaded firmware stream and may trigger unknown
+              device-side verification or update behavior. Recovery and
+              anti-rollback are unestablished; use only after all sectors ACK
+              successfully and never treat the write alone as proof of a valid
+              or bootable installation.
+            value: [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x43, 0xf0]
+      - uuid: "00008023-0000-1000-8000-00805f9b34fb"
+        name: "OTA custom channel (unmapped)"
+        properties: []
+        notes: "UUID assignment only. Its role, properties and payloads were not fully recovered; no operations are declared."
+
+protocol_handler: "looi_l01_attended"
+
+protocol_details:
+  evidence_versions:
+    official_app:
+      version: "LOOI 2.10.0, Android versionCode 59"
+      research_date: "2026-11-27"
+      verification: "reported"
+      scope: "Static BLE connection, command, telemetry, sequence and OTA paths. No hardware was contacted."
+    community_protocol:
+      project: "andrey-tut/LOOI-Robot"
+      commit: "aade49d2e94894d12a8b8c5459afcd28267aad7b"
+      scope: "Independent direct-client discovery, movement, light, power and telemetry observations; initialization and timing remain version-specific."
+    community_sequence:
+      project: "neoreo-dev/looi-soopercharged"
+      commit: "d5a53cc21b4aa6712c908b56d687fc7ada601d90"
+      scope: "Sanitized retained FE00 vector. Offline reconstruction exactly matched its 20 bytes; no robot replay occurred."
+  official_connection:
+    reads:
+      - "00002a27-0000-1000-8000-00805f9b34fb and 00002a28-0000-1000-8000-00805f9b34fb: three version bytes each"
+      - "0000fed5-0000-1000-8000-00805f9b34fb: four active-low cliff/contact bytes"
+      - "0000fed6-0000-1000-8000-00805f9b34fb: two unsigned raw evade bytes"
+      - "0000fed8-0000-1000-8000-00805f9b34fb: battery percent and external-power flag"
+      - "0000fed4-0000-1000-8000-00805f9b34fb: phone-dock flag"
+    notifications:
+      - "0000fed9-0000-1000-8000-00805f9b34fb: multiplexed telemetry, required by this read-first profile"
+      - "0000fef0-0000-1000-8000-00805f9b34fb: enabled by the official app but unmapped and optional here"
+    activation_negative: >
+      The reviewed current connection path does not show the community
+      FEDA-01/subscribe/FEDA-03 initialization sequence. Do not add it as a
+      prerequisite or write FEDA 03 as an activation probe.
+    write_limiter: >
+      Current short writes use a per-characteristic serialized limiter with
+      configuration arguments 1 and 20. This pass did not establish their
+      timing units. It must not be rewritten as the community ~30 ms movement
+      heartbeat or as a universal sequence timing requirement.
+  movement:
+    wire: "Exactly [forward:int8, veer:int8]. Neutral is 00 00. Values -127 and 127 are valid; -128 is not produced by the normalized app mapping."
+    normalized_encoding: "For each normalized component x in -1.0..1.0: raw = trunc(x * 127) toward zero; encode raw as one two's-complement signed byte. A client should reject out-of-range x before conversion."
+    vectors:
+      - {forward: 1.0, veer: -1.0, wire_hex: "7f 81"}
+      - {forward: -1.0, veer: 1.0, wire_hex: "81 7f"}
+      - {forward: 0.5, veer: -0.5, wire_hex: "3f c1"}
+      - {forward: 0.0, veer: 0.0, wire_hex: "00 00"}
+    safety: "Advanced attended writes only. Keep neutral immediately available and send it on shutdown or heartbeat/write failure. No motion entity or locate binding is declared."
+  head:
+    absolute: "One byte trunc((1-a)*255) for normalized a in 0..1; physical direction/calibration unknown."
+    angular_speed: "Two bytes [00, int8 trunc(-s*127)] for normalized s in -1..1. Zero second byte is neutral speed."
+    feedback: "No reliable head-position feedback is established; do not infer it from FED9 type 02 or 0E."
+  light_dialects:
+    official_2_10_0: {wire: "00 off, 01 on", verification: "reported"}
+    community_commit_aade49d: {wire: "Community accepts 0..255 as brightness-like intensity on its tested firmware", verification: "reported", restriction: "Not a current-app brightness command; require separate hardware/version evidence before use."}
+  telemetry:
+    common: "First byte is type. Require the exact stated minimum/length for the selected mapping, preserve trailing/unknown bytes as raw, and reject short packets rather than defaulting missing values."
+    dialect_selection: >
+      `official_2_10_0` is the mapping recovered from that app, not a claim
+      about every firmware. The retained community decoder instead calls
+      type 02 two signed IMU-like axes. Unknown firmware gets raw bytes only;
+      do not simultaneously publish evade and IMU interpretations from one
+      packet. Type 0E likewise remains raw bytes, not a fused IMU/TOF scalar.
+    official_2_10_0:
+      verification: "reported"
+      types:
+        - {type: 0x01, length: 5, name: "cliff_contact", fields: "byte 1 front-left, 2 front-right, 3 back-left, 4 back-right; active-low: byte == 0 means triggered"}
+        - {type: 0x02, length: 3, name: "evade_raw", fields: "byte 1 unsigned evade-left, byte 2 unsigned evade-right; units unknown; NOT signed IMU in this dialect"}
+        - {type: 0x05, length: 1, name: "phone_attached", fields: "event only"}
+        - {type: 0x06, length: 1, name: "phone_removed", fields: "event only"}
+        - {type: 0x07, length: 2, name: "sequence_complete", fields: "byte 1 callback/sequence number matching the transmitted uint8 modulo 256"}
+        - {type: 0x08, length: 2, name: "battery_percent", fields: "byte 1 battery percent"}
+        - {type: 0x09, length: 2, name: "left_touch", fields: "byte 1: 01 pressed, 00 released"}
+        - {type: 0x0a, length: 2, name: "right_touch", fields: "byte 1: 01 pressed, 00 released"}
+        - {type: 0x0b, length: 2, name: "external_power", fields: "byte 1: 01 present, 00 absent"}
+        - {type: 0x0e, length: "2 or more", name: "raw_tof_field", fields: "bytes 1..end passed through raw; no IMU, attitude, distance or odometry scalar is established"}
+        - {type: 0x12, length: 3, name: "front_button", fields: "byte 1 must be 00; byte 2 subtype: 00 click, 01 double-click, 02 long-click"}
+      vectors:
+        - {wire_hex: "01 00 01 01 00", decoded: "front-left and back-right triggered; front-right and back-left not triggered"}
+        - {wire_hex: "02 ff b2", decoded: "official dialect: evade_left_raw=255, evade_right_raw=178; community dialect would instead report signed -1 and -78"}
+        - {wire_hex: "08 4a", decoded: "battery_percent=74"}
+        - {wire_hex: "0b 01", decoded: "external power present"}
+        - {wire_hex: "12 00 02", decoded: "front button long-click"}
+    direct_power_vector:
+      wire_hex: "4a 01"
+      decoded: {battery_percent: 74, external_power: true}
+      note: "Synthetic value in the community-established layout; identifies no unit."
+    direct_cliff_vector:
+      wire_hex: "00 01 01 00"
+      decoded: "front-left and back-right triggered"
+  sequences:
+    verification: "reported"
+    execution_policy: >
+      Advanced attended playback through a dedicated allowlisted handler
+      only. The complete action catalog and record semantics are unknown;
+      do not let users or generative tools invent records. Keep the base on a
+      clear surface with movement neutral and stop_sequence immediately
+      available. No sequence entity/button is declared.
+    record_widths: "Walk complete records from offset 0. Normally 3 bytes; width is 6 when record byte 2 is in 5..11 inclusive. Never split a record across writes and reject truncated input."
+    fragmentation:
+      max_write_bytes: 20
+      header: "Each fragment starts [fragment_index:u8, sequence_number:u8]. fragment_index starts 0 and increases per write; sequence_number stays constant across one sequence and wraps modulo 256."
+      algorithm:
+        - "Start a fragment with its two-byte header. Append the next whole 3- or 6-byte record only if it fits within 20 bytes."
+        - "If it does not fit, emit the current fragment at its actual length with no zero padding, start the next header with incremented fragment index and the same sequence number, then append the whole record there."
+        - "Emit the final fragment at actual length. Send fragments strictly in order, waiting for each write to succeed."
+        - "Increment sequence_number after full success or the first partial failure; do not send later fragments after failure."
+      stop: "stop_sequence increments/invalidates the client callback sequence number, then writes the fixed special payload 00 00 01 ff 00 01. It is not run through ordinary record fragmentation."
+      completion: "FED9 type 07 byte 1 is matched to the transmitted sequence number and removes that pending callback."
+    exact_sanitized_vector:
+      description: "Retained community `NECK DOWN+FORWARD` packet, reproduced offline byte-for-byte. This vector tests framing only and is not authorization to replay motion."
+      sequence_number: 0
+      records_hex: "00 00 01 00 32 03 0a 0a 01 0a 32 03 0f 0a 01 0f 2a 03"
+      fragments_hex:
+        - "00 00 00 00 01 00 32 03 0a 0a 01 0a 32 03 0f 0a 01 0f 2a 03"
+      fragment_lengths: [20]
+  ota:
+    verification: "reported"
+    execution_policy: >
+      Advanced dedicated-handler operation only. Do not infer package source,
+      image format, signing, anti-rollback, final device verification,
+      bootloader entry or recovery from this transport. A successful END write
+      is not proof that an image was verified, installed or booted.
+    session:
+      requested_mtu: 517
+      att_data_payload_bytes: 460
+      cleanup_mtu: 23
+      recovered_app_partial_setup_behavior: >
+        The recovered app records the outcome of the MTU request and both
+        indication subscriptions. Once all three attempts complete, it reports
+        a partial-setup error when any failed, but the reviewed path still
+        falls through to START. That fall-through is recovered app behavior,
+        not a safe requirement or an independent-client example to copy.
+      steps:
+        - "Profile requirement: request MTU 517 and enable indications on both 8020 and 8022. Require the MTU request AND both subscriptions to succeed before START. Clean up partial setup and never reproduce the recovered app's error-then-START fall-through."
+        - "Write START command ID 1 with total image size. Wait for a valid 20-byte command ACK: ID 3, acknowledged ID 1, status 0 accept. Do not send data on refusal, malformed packet, wrong ID/status or timeout."
+        - "Run sector_transfer strictly in order. The zero-length marker is internal flow control and is never written."
+        - "After the last sector success ACK and no queued data, write END command ID 2. The current app treats its successful write as completion; no further verification is asserted."
+        - "On error/cancellation restore MTU 23 and disable both indication subscriptions as the app cleanup does. Actual device recovery is unknown."
+    crc16:
+      name: "LOOI OTA CRC16 (CRC-16/XMODEM parameters)"
+      width_bits: 16
+      polynomial: "0x1021"
+      initial_value: "0x0000"
+      input_reflected: false
+      output_reflected: false
+      final_xor: "0x0000"
+      algorithm: "Start crc=0. For each byte, crc ^= byte << 8; repeat 8 times: crc = ((crc << 1) ^ 0x1021) & 0xffff when bit 0x8000 was set, otherwise crc = (crc << 1) & 0xffff."
+      storage: "little-endian uint16"
+      check: {ascii: "123456789", value: "0x31c3"}
+    command_packets:
+      length: 20
+      layout:
+        - "bytes 0..1: command ID uint16 little-endian"
+        - "bytes 2..17: payload, zero-filled to fixed width; maximum 16 bytes"
+        - "bytes 18..19: crc16 over bytes 0..17, stored little-endian"
+      ids: {start: 1, end: 2, acknowledgment: 3}
+      start: "Payload is total file size uint32 little-endian in bytes 2..5; bytes 6..17 zero."
+      end: "No payload; bytes 2..17 zero."
+      acknowledgment:
+        layout: "Normal 20-byte command envelope. bytes 2..3 acknowledged command ID u16le; bytes 4..5 status u16le. Status 0 accept, 1 refuse. START data begins only for acknowledged ID 1 and status 0."
+        crc_policy: "The current app has an optional command-CRC check, and device enforcement by firmware build is unknown. A dedicated client should always generate and validate the documented CRC and reject short/malformed ACKs rather than depend on the optional behavior."
+      vectors:
+        - {name: "start_4096", wire_hex: "01 00 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 bb be"}
+        - {name: "end", wire_hex: "02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 43 f0"}
+        - {name: "ack_start_accept", wire_hex: "03 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 56 a8"}
+    sector_transfer:
+      sector_bytes: 4096
+      max_data_bytes_per_fragment: 460
+      read_rule: "Read each sector at its actual length (last may be short; never pad). Read up to 460 data bytes at a time. A fragment is final when no data remains in this sector, including a full 460-byte final read."
+      nonfinal_fragment: "[sector_index:u16le][fragment_index:u8][up to 460 data bytes]. fragment_index starts 0 and increments only while more sector data remains. Total write length is data length + 3."
+      final_fragment: "[sector_index:u16le][ff][remaining data][sector_crc16:u16le]. Index is 0xff and CRC covers only the actual sector bytes, excluding all fragment headers. Total write length is data length + 5."
+      wait_marker: "After every sector's final fragment enqueue an internal zero-length ACK marker. On reaching it, send nothing and wait for that sector's ACK on 8020. Success resumes the queue; any error aborts it."
+      sector_ack:
+        minimum_length: 4
+        fields: "bytes 0..1 sector index u16le; bytes 2..3 status u16le. For status 2, bytes 4..5 carry the device-expected sector index u16le and require at least 6 bytes."
+        ordering: "Require ACK sector index to equal the next expected index, starting at 0 and increasing once per sector. Mismatch aborts rather than resynchronizing by guessing."
+        statuses:
+          0: "success: resume after the internal marker, or send END if no sectors remain"
+          1: "sector CRC error: abort"
+          2: "sector-index error: abort and surface the expected index when present"
+          3: "payload-length error: abort"
+        unknown_status: "Abort on every other status."
+      exact_vector:
+        description: "Synthetic 12-byte sector at index 2; no real firmware bytes."
+        sector_hex: "00 01 02 03 04 05 06 07 08 09 0a 0b"
+        sector_crc: "0xf28a"
+        fragments_hex:
+          - "02 00 ff 00 01 02 03 04 05 06 07 08 09 0a 0b 8a f2"
+      multi_fragment_vector:
+        description: "Synthetic 1000-byte single-sector image: bytes 00..f9 repeated four times. Exercises 460-byte chunks and final index/CRC without firmware."
+        sector_index: 0
+        sector_crc: "0x1e60"
+        fragment_data_lengths: [460, 460, 80]
+        fragment_lengths: [463, 463, 85]
+        nonfinal_headers_hex: ["00 00 00", "00 00 01"]
+        final_header_hex: "00 00 ff"
+        wait_marker_after_final: true
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "unknown"
+        format: "unknown; the recovered transport accepts a byte stream but does not establish its container or accepted image type"
+        notes: >
+          No OTA package source, image format, signature/authentication,
+          encryption, anti-rollback or final verification was established.
+          The CRC protects transport sectors/commands; it is not a firmware
+          signature or proof that an image is appropriate for the L-01.
+      enter:
+        how: "unknown"
+        notes: >
+          No bootloader-entry command or reboot requirement was recovered.
+          The service appears in the normal app connection, but that alone
+          does not prove in-place A/B update behavior.
+      dfu_mode:
+        notes: >
+          No distinct update-mode advertised name, address change or service
+          set was established. Do not match a bootloader from the normal OTA
+          service alone and do not invent a DfuTarg/address-offset default.
+      services: ["00008018-0000-1000-8000-00805f9b34fb"]
+      recovery:
+        interrupted: "unknown"
+        notes: >
+          Interrupted-transfer recovery, old-image retention, inactivity
+          timeout and final boot behavior are unknown. The app's MTU and
+          subscription cleanup is host cleanup, not device recovery.
+      verification: "reported"
+      notes: >
+        START, data and END commands/upload are advanced. Only the transport
+        is documented: 20-byte command CRC, 4096-byte sectors, 460-byte ATT
+        payloads, final-fragment sector CRC and ACK status state machine.
+        A successful END write is not an image-verification claim.
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "0000fed8-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_percent"}
+    notes: "Direct read; FED9 type 08 carries the same percent in a dedicated telemetry handler."
+  - platform: "binary_sensor"
+    name: "External power"
+    device_class: "power"
+    state_characteristic: "0000fed8-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "external_power", on_value: 1}
+    notes: "External-power presence, not active-charging or charge-complete state."
+  - platform: "binary_sensor"
+    name: "Phone attached"
+    state_characteristic: "0000fed4-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "phone_attached", on_value: 1}
+    notes: "Direct dock read; types 05/06 supply events to a dedicated handler."
+  - platform: "binary_sensor"
+    name: "Front-left cliff/contact"
+    device_class: "problem"
+    state_characteristic: "0000fed5-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "cliff_front_left_raw", on_value: 0}
+    notes: "Active-low: on means zero/triggered. Not proven collision avoidance."
+  - platform: "binary_sensor"
+    name: "Front-right cliff/contact"
+    device_class: "problem"
+    state_characteristic: "0000fed5-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "cliff_front_right_raw", on_value: 0}
+    notes: "Active-low: on means zero/triggered. Not proven collision avoidance."
+  - platform: "binary_sensor"
+    name: "Back-left cliff/contact"
+    device_class: "problem"
+    state_characteristic: "0000fed5-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "cliff_back_left_raw", on_value: 0}
+    notes: "Active-low: on means zero/triggered. Not proven collision avoidance."
+  - platform: "binary_sensor"
+    name: "Back-right cliff/contact"
+    device_class: "problem"
+    state_characteristic: "0000fed5-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "cliff_back_right_raw", on_value: 0}
+    notes: "Active-low: on means zero/triggered. Not proven collision avoidance."
+
+cloud:
+  required: false
+  vendor_service: "LOOI companion services (full app features; out of scope)"
+  notes: >
+    The documented BLE base operations do not require a cloud service. The
+    FCC manual describes account registration for the full vendor app, but
+    cloud chat, speech, vision, subscription and account protocols were not
+    researched and are not claimed to work offline.
+
+evidence:
+  app_static_analysis: >
+    Official LOOI 2.10.0 (versionCode 59), examined 2026-11-27. Readable
+    connection, short-write, telemetry, sequence-fragmentation, CRC and OTA
+    paths supplied the current UUID map and exact algorithms. Some unrelated
+    app methods failed decompilation and were not inferred. All such facts
+    remain `reported`, not hardware-confirmed.
+  documentation_review: >
+    FCC ID 2BLAY-01 document 7711148 is the six-page L-01/LOOI Robot manual.
+    It confirms product identity, official-app/account/front-button/phone
+    activation, sensors, 6000 mAh battery, USB-C and 15 W wireless charging.
+    It provides no factory-reset or third-party BLE protocol procedure.
+  public_implementation: >
+    andrey-tut/LOOI-Robot at aade49d2e94894d12a8b8c5459afcd28267aad7b
+    independently supplies direct movement, power and active-low layouts and
+    the conflicting community intensity/IMU/initialization dialects.
+  public_sequence_vector: >
+    neoreo-dev/looi-soopercharged at
+    d5a53cc21b4aa6712c908b56d687fc7ada601d90 supplied the retained sanitized
+    FE00 packet. Offline reconstruction matched all 20 bytes exactly. It is
+    not relabeled as a new capture or hardware replay.
+  offline_validation: >
+    Independent standard-library transcriptions in
+    scripts/test_looi_robot_l01_spec.py check CRC check value, exact sequence
+    vector and record boundaries, movement, direct power and active-low
+    telemetry, OTA command packets, sector fragmentation and ACK outcomes.
+  open_questions: >
+    Record a real advertisement, GATT properties and firmware/hardware
+    versions; passively establish current pairing/connection limits; compare
+    FED9 against independent distance/IMU references; preserve one harmless
+    light-only sequence; inspect OTA metadata without transferring an image.
+
+remaining_unknowns:
+  - "Actual advertised services/name variants, ATT properties, optional bonding, simultaneous-central behavior and current-firmware compatibility."
+  - "Factory reset and device-side unpairing; no procedure is asserted."
+  - "Physical movement/head units and direction, required keepalive timing, position feedback, collision/stall/odometry semantics."
+  - "FED6 and FED9 type 02 physical units; official evade versus community signed-IMU conflict remains versioned and unresolved."
+  - "FED9 type 0E physical meaning and complete type catalog; FEF0 log framing; OTA 8021/8023 roles."
+  - "Complete FE00 action record catalog, LED color mapping, safe sequence allowlist and firmware compatibility."
+  - "Current light values beyond Boolean 0/1; community intensity behavior is not inherited."
+  - "OTA package source/format, image signature/authentication, anti-rollback, final verification, bootloader/update mode and interrupted-update recovery."
+
+helpful_urls:
+  - title: "LOOI Robot L-01 user manual, FCC ID 2BLAY-01 (PDF)"
+    url: "https://fccid.io/2BLAY-01/User-Manual/Users-Manual-7711148.pdf"
+    kind: "manual"
+    description: >
+      Six-page FCC-hosted manual for the L-01/LOOI Robot (document 7711148),
+      covering front-button/phone activation, sensors, charging and safety;
+      no factory-reset procedure is documented.
+  - title: "LOOI Robot product page"
+    url: "https://looirobot.com/products/looi-robot"
+    kind: "vendor_support"
+    description: "Vendor product identity for LOOI Robot model L-01; direct retrieval was rate-limited during the research pass."
+  - title: "andrey-tut/LOOI-Robot community protocol (pinned)"
+    url: "https://github.com/andrey-tut/LOOI-Robot/tree/aade49d2e94894d12a8b8c5459afcd28267aad7b"
+    kind: "implementation"
+    description: "Independent direct-client and protocol notes; community light, IMU, initialization and timing semantics are versioned separately from the current app."
+  - title: "neoreo-dev/looi-soopercharged sequence notes (pinned)"
+    url: "https://github.com/neoreo-dev/looi-soopercharged/tree/d5a53cc21b4aa6712c908b56d687fc7ada601d90"
+    kind: "protocol_writeup"
+    description: "Retained community FE00 sniff notes and the exact sanitized vector checked offline; not a current-app complete action schema."

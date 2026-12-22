@@ -4,6 +4,7 @@
 pub mod acinfinity;
 pub mod apple_acp;
 pub mod bisecur;
+pub(crate) mod ble_stream;
 pub mod brother_pt;
 pub mod brother_ql;
 pub mod cat_printer;
@@ -22,6 +23,7 @@ pub mod generic;
 pub mod health;
 pub mod ht_w01;
 pub mod http;
+pub mod ibbq;
 pub mod idotmatrix;
 pub mod image_upload;
 pub mod inmotion;
@@ -237,6 +239,11 @@ pub fn resolve_parameter(
         if let Some(value) = values.get(name) {
             return Ok(value.clone());
         }
+    }
+    if declared.is_some_and(|p| p.source.is_some()) {
+        return Err(ProtocolError::ParameterMissing(format!(
+            "{command_name}.{param}"
+        )));
     }
     declared
         .and_then(|p| p.default.as_ref())

@@ -53,15 +53,41 @@ use super::device_api::{
 #[frb(opaque)]
 pub struct LoadedSpec {
     spec: Arc<DeviceSpec>,
+    /// Partial notification frames, per (service, characteristic) — present
+    /// only on a handle from [`load_stream_spec`]. A [`load_spec`] handle is
+    /// stateless, so the shared spec cache (one handle serving every device
+    /// that uses the YAML, plus group reads) can never carry one device's
+    /// half frame into another's decode.
+    streams: Option<std::sync::Mutex<HashMap<StreamKey, crate::protocol::ble_stream::FrameStream>>>,
 }
+
+/// A reassembly buffer's identity: the declaring service (normalized) and
+/// the characteristic, so a UUID repeated under two services gets two.
+type StreamKey = (String, String);
 
 /// Parse a spec and keep it, returning the handle that addresses it.
 ///
 /// The YAML crosses the boundary once, here. Every later call about this
-/// spec sends a pointer.
+/// spec sends a pointer. The handle keeps no per-device state: a framed
+/// notification split across packets decodes only through a
+/// [`load_stream_spec`] handle.
 pub fn load_spec(yaml: String) -> anyhow::Result<LoadedSpec> {
     Ok(LoadedSpec {
         spec: Arc::new(parse_device_spec(&yaml)?),
+        streams: None,
+    })
+}
+
+/// [`load_spec`] for ONE connection's notification stream: the handle also
+/// reassembles frames a spec's declared envelope splits across packets.
+///
+/// The caller owns the lifetime — one handle per connected device, fed in
+/// arrival order, and dropped on disconnect so no partial frame outlives
+/// the link it came from.
+pub fn load_stream_spec(yaml: String) -> anyhow::Result<LoadedSpec> {
+    Ok(LoadedSpec {
+        spec: Arc::new(parse_device_spec(&yaml)?),
+        streams: Some(Default::default()),
     })
 }
 
@@ -99,9 +125,52 @@ impl LoadedSpec {
         {
             return decode_with_protocol(&*proto, &char_uuid, &bytes);
         }
-        let proto =
-            crate::protocol::generic::GenericProtocol::scoped(self.spec.clone(), service_uuid);
-        decode_with_protocol(&proto, &char_uuid, &bytes)
+        let proto = crate::protocol::generic::GenericProtocol::scoped(
+            self.spec.clone(),
+            service_uuid.clone(),
+        );
+        let Some(streams) = &self.streams else {
+            return decode_with_protocol(&proto, &char_uuid, &bytes);
+        };
+        let Some(key) = crate::protocol::ble_stream::stream_key(
+            &self.spec,
+            service_uuid.as_deref(),
+            &char_uuid,
+        ) else {
+            return decode_with_protocol(&proto, &char_uuid, &bytes);
+        };
+        let frames = streams
+            .lock()
+            .map_err(|_| anyhow::anyhow!("BLE stream lock poisoned"))?
+            .entry(key)
+            .or_default()
+            .push(&bytes);
+        // The bytes are consumed now, so a frame that fails to decode must
+        // not take the frames before it down with it: keep every value
+        // decoded, newest wins, and report an error only when nothing did.
+        let mut values: Vec<DecodedValueDto> = Vec::new();
+        let mut last_error = None;
+        for frame in frames {
+            match decode_with_protocol(&proto, &char_uuid, &frame) {
+                Ok(decoded) => {
+                    for value in decoded {
+                        if let Some(slot) = values.iter_mut().find(|old| old.name == value.name) {
+                            *slot = value;
+                        } else {
+                            values.push(value);
+                        }
+                    }
+                }
+                Err(error) => {
+                    log::debug!("dropping undecodable frame on {char_uuid}: {error:#}");
+                    last_error = Some(error);
+                }
+            }
+        }
+        match last_error {
+            Some(error) if values.is_empty() => Err(error),
+            _ => Ok(values),
+        }
     }
 
     /// Encode a named command into the bytes for a BLE write.
@@ -232,6 +301,7 @@ struct CatalogueSpec {
     key: String,
     spec: Arc<DeviceSpec>,
     identity: SpecIdentityDto,
+    manufacturer_masks: Vec<crate::spec::types::ManufacturerDataMatch>,
     protocol_handler: Option<String>,
     gatt_service_uuids: Vec<String>,
 }
@@ -383,6 +453,12 @@ impl CatalogueHandle {
                     self.entries.push(CatalogueSpec {
                         key,
                         identity: SpecIdentityDto::from(&dto),
+                        manufacturer_masks: spec
+                            .device
+                            .discovery_manufacturer_matchers()
+                            .into_iter()
+                            .filter(|matcher| matcher.kind.as_deref() == Some("masked"))
+                            .collect(),
                         protocol_handler: dto.protocol_handler.clone(),
                         gatt_service_uuids: dto
                             .services
@@ -460,7 +536,12 @@ impl CatalogueHandle {
     /// private address) SSE-encode ~200 identities on the UI isolate and
     /// decode them again here; only the device crosses now.
     pub fn match_scanned(&self, device: ScannedDeviceDto) -> Vec<ScanMatch> {
-        match_scanned_over(&self.identities(), device)
+        let masks: Vec<_> = self
+            .entries
+            .iter()
+            .map(|entry| entry.manufacturer_masks.as_slice())
+            .collect();
+        match_scanned_over(&self.identities(), device, &masks)
     }
 
     /// [`Self::match_scanned`]'s Wi-Fi twin: the body of
@@ -525,6 +606,7 @@ impl CatalogueHandle {
     pub fn spec_at(&self, index: u32) -> anyhow::Result<LoadedSpec> {
         Ok(LoadedSpec {
             spec: self.entry_at(index)?.spec.clone(),
+            streams: Default::default(),
         })
     }
 

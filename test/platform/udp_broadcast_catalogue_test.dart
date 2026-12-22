@@ -229,6 +229,16 @@ const Map<String, String> _notPerformed = {
   '20004/binary':
       'tplink-tapo-klap.yaml, the parallel port for battery devices. Same '
       'TDP codec as 20002/binary.',
+  '5004/binary':
+      'slingbox.yaml. The probe bytes are given, but the reply is a binary '
+      'struct named as `binary:finder_id` and `binary:box_name`, with the '
+      'offsets in payload_formats rather than in the mapping. Needs a reader '
+      'for that struct; until then the catalogue runner does not send it.',
+  '20910/binary':
+      'bgh-smart-control.yaml. Same `binary:` dialect: the MAC is bytes 1-6 '
+      'of any datagram, which the spec says in prose. The runner does not '
+      'send it, and so does not bind :20911, which the Home Assistant '
+      'integration holds on a host running both.',
   '10008/unspecified':
       'aqara-hub.yaml. A multicast "whois"/"iam" exchange: send plaintext JSON '
       'to the group 230.0.0.1:10008 carrying this host\'s IP and a listen '

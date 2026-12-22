@@ -201,10 +201,13 @@ def test_format_block_agrees_with_the_walk(spec):
 def test_control_commands_are_the_two_byte_f1_pairs(spec):
     commands = characteristic(spec, CONTROL_UUID)["commands"]
     assert commands["start_measurement"]["value"] == [0xF1, 0x01]
+    assert commands["start_measurement"]["advanced"] is True
+    assert "attend" in commands["start_measurement"]["advanced_reason"]
+    assert commands["start_measurement"]["advanced_reason"]
     assert commands["cancel_measurement"]["value"] == [0xF1, 0x02]
+    assert not commands["cancel_measurement"].get("advanced")
     for command in commands.values():
         assert command["verification"] == "reported"
-        assert not command.get("advanced")
 
 
 def test_measurement_declares_both_update_mechanisms(spec):

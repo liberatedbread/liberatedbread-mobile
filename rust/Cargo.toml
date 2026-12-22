@@ -75,6 +75,11 @@ regex = { version = "1", default-features = false, features = [
 ] }
 thiserror = "2"
 anyhow = "1"
+# EXPORT COMPLIANCE: everything below is a standard, published algorithm, which
+# is what ITSAppUsesNonExemptEncryption = false in ios/Runner/Info.plist
+# relies on. Adding a proprietary or non-standard scheme — as a
+# crate here or hand-rolled in protocol:: — means updating the iOS vendor
+# settings first: docs/APP_STORE_SUBMISSION.md, Step 6.
 # The Rabbit Air LAN protocol's wire crypto: AES-128-CBC with PKCS7 padding,
 # a random IV per message. Pure-Rust RustCrypto crates — the cipher lives here
 # under test rather than being re-implemented (and mis-implemented) per client.
@@ -107,16 +112,20 @@ num-bigint = "0.5"
 # `aes` above; only the curve arithmetic and ECDH, no ECDSA or PEM.
 p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
 gif = { version = "0.14", default-features = false, features = ["color_quant", "std"] }
+# UV print exports (uv_art): PNGs written a row at a time, because a whole bed
+# at 720 dpi does not fit in a phone's memory, and stamped with their physical
+# size, which dart:ui's encoder cannot do. MIT OR Apache-2.0.
+png = "0.18"
 
-# Desktop serial ports, for programming a radio over a USB cable on Linux and
-# macOS — the one transport in the Rust core (AGENTS.md says why). MPL-2.0:
+# Desktop serial ports, for programming a radio over a USB cable on Linux,
+# macOS and Windows — the one transport in the Rust core (AGENTS.md says why). MPL-2.0:
 # copyleft per file, with no relinking obligation, and chosen over
 # libserialport (LGPL-3.0, the usual Dart route) for exactly that. Targeted,
 # so Android and iOS builds never see it: Android reaches cables through its
 # USB host stack from Dart, and iOS has no route. `libudev` is off, so Linux
 # ports are enumerated from /sys/class/tty and the build needs no system
 # library; see src/serial.rs for the one guard that trade needs.
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 serialport = { version = "4.10", default-features = false }
 
 # Release profile tuned for the mobile cdylib/staticlib the app ships: the

@@ -1,0 +1,405 @@
+# BowFlex SelectTech 560 smart dumbbells (Bluetooth sensor assembly)
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room; derived facts only):
+#   - Static analysis of the last Android companion (package
+#     com.veuxlabs.titan.android, version 2.1.1, versionCode 142): the GATT
+#     UUID table only. Characteristic names here describe each UUID's role;
+#     the app's own identifiers are not reproduced.
+#   - Nautilus SelectTech 560 Assembly / Owner's Manual (Bluetooth edition) and
+#     the 2019 Quick Start guide, both vendor-hosted: sensor behaviour,
+#     buttons, timeouts, batteries and weight increments.
+#   - Arithmetic on the UUIDs themselves (they are RFC 4122 version-1 UUIDs).
+# No hardware, capture or write was used.
+
+device:
+  name: "BowFlex SelectTech 560 Smart Dumbbells"
+  manufacturer: "BowFlex (formerly Nautilus, Inc.)"
+  manufacturer_status: "abandoned"
+  model: "SelectTech 560"
+  aliases:
+    - "Bowflex SelectTech 560 Dumbbells with 3DT"
+    - "Bowflex SelectTech Bluetooth 560"
+    - "Bowflex 3DT sensor"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      No wire protocol was ever published. The GATT UUID table comes from a
+      static read of the final Android companion; the vendor manuals supply
+      only what the sensor does for the person holding it. No open client for
+      this product was found.
+  testing:
+    status: "untested"
+    notes: >
+      No dumbbell, radio session or capture was used by this project. The
+      UUIDs are reported from app static analysis; every role assignment
+      beyond the UUID-to-role table is a hypothesis.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "smart-dumbbell"
+  integration: "identify_only"
+  companion_apps:
+    - name: "Bowflex SelectTech (earlier: Bowflex 3DT)"
+      package: "com.veuxlabs.titan.android"
+      role: "historical"
+      platform: "android"
+      notes: >
+        Built for Nautilus by Veux Labs. Removed from Google Play (the store
+        page returns 404, re-checked 2026-12-13). An iOS edition existed; its
+        bundle identifier was not established. The owner's manual calls it the
+        Bowflex 3DT app and the 2019 Quick Start guide calls it the Bowflex
+        SelectTech app.
+  notes: >
+    Adjustable dumbbells, 5-60 lb in 16 handle-selected steps. Each dumbbell
+    carries a removable Sensor Assembly (two AAA cells, a ► button, an LCD
+    with mute, battery and Bluetooth-synced icons) that counts reps inside a
+    calibrated motion "envelope" and shows the selected weight. The sensor
+    works without a phone; the app added workout programmes, set/rest timing
+    and history.
+
+    BowFlex Inc. (formerly Nautilus) filed for Chapter 11 on 2024-03-04 and
+    its assets were sold to Johnson Health Tech; the 560 is listed as
+    discontinued and the companion app is gone from Google Play.
+
+    The sensor exposes one vendor service,
+    47b4f720-b4b1-11e3-821e-0002a5d5c51b, with thirteen characteristics whose
+    UUIDs and roles (command, battery, challenge key, countdown, event, idle
+    timeout, play sound, position, rep count, selected weight, set-start
+    countdown, sleep timeout, sound state) are known. Their properties and
+    byte layouts are NOT known, and neither is the challenge-key exchange, so
+    no command, parser or entity is declared.
+
+    WHY IDENTIFY-ONLY. A "challenge key" characteristic sits on a different
+    UUID base, added about fourteen months after the rest of the table
+    (protocol_details.uuid_generation). It may gate the other
+    characteristics behind an app-layer challenge that a generic renderer
+    cannot answer. Until one capture shows whether reads and notifications
+    work without it, consumers should recognise the dumbbell and stop.
+
+    NO ACTUATION. Weight is selected by turning the handle in its base: a
+    purely mechanical selector with no motor. There is therefore no
+    weight-change command to flag as advanced; the selected-weight
+    characteristic can only report the position.
+
+    NOT EVERY "560" HAS A RADIO. The manual currently hosted for the
+    SelectTech 560 by the new owner describes 12 weight steps and no sensor or
+    Bluetooth at all. Only units with the Sensor Assembly on the handle (and
+    16 steps, including 7.5/12.5/17.5/22.5 lb) are covered here.
+  identification:
+    service_uuids: ["47b4f720-b4b1-11e3-821e-0002a5d5c51b"]
+    notes: >
+      The advertised local name was not established (earlier guesses of
+      "ST560" or a codename are unverified and must not be used). The vendor
+      service UUID is a full 128-bit value and is the only candidate scan
+      signal, but whether the sensor puts it in its advertisement is not
+      established either. Do NOT match on the shared UUID suffix
+      0002a5d5c51b: it is the node field of a version-1 UUID generator and
+      also ends unrelated products' UUIDs (SwitchBot, Parrot Flower Power).
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "47b4f720-b4b1-11e3-821e-0002a5d5c51b"
+        verification: "hypothesis"
+        notes: >
+          Candidate only: it matches if the sensor advertises its vendor
+          service, which nobody has observed. If a scan of a powered sensor
+          (press ► once) shows no such UUID, connect to an unknown peripheral
+          near the dumbbell and confirm the service after connection instead.
+          Each dumbbell is a separate peripheral.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: >
+      Nothing is provisioned: the sensor counts reps on its own display
+      without a phone. What a client must do per connection (including any
+      challenge-key exchange) is unknown and belongs to initialization once
+      a capture establishes it.
+    methods:
+      - type: "ble_direct"
+        name: "Connect to a powered sensor"
+        role: "primary"
+        verified: false
+        description: >
+          Wake the sensor with its button, connect, and confirm the vendor
+          service. Everything after that is unestablished.
+        ble:
+          service_uuid: "47b4f720-b4b1-11e3-821e-0002a5d5c51b"
+        steps:
+          - action: "Press the ► button on the dumbbell's sensor once to power it."
+            actor: "user"
+            expect: "The sensor display turns on. Without a synced phone it powers off after about two minutes of inactivity."
+          - action: "Close any other app that may be connected to the sensor, then scan and connect."
+            actor: "client"
+          - action: "Enumerate services and continue only if 47b4f720-b4b1-11e3-821e-0002a5d5c51b is present."
+            actor: "client"
+            expect: "The vendor service with its thirteen characteristics."
+          - action: "Stop. Do not write the command, challenge, timeout or sound characteristics: their formats are unknown."
+            actor: "client"
+            expect: "When the vendor app synced, the sensor showed its Bluetooth icon; whether a bare connection does the same is unknown."
+        troubleshooting:
+          - symptom: "The sensor does not appear or turns off quickly."
+            fix: >
+              Press ► again; the manual gives a two-minute idle power-off
+              without a synced phone and ten minutes with one. If the battery
+              icon shows for about ten seconds at power-up, the cells are near
+              10% and should be replaced.
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure or cleared-state list is documented. Removing the batteries power-cycles the sensor; whether it clears anything is unknown."
+      description: >
+        Basis: the Bluetooth-edition owner's manual and Quick Start guide
+        describe no reset, and the app's GATT table has no reset-named
+        characteristic. Do not treat a battery pull as a factory reset.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network or owner record exists on the sensor as far as is known. Disconnect the old phone and connect the new client; whether a bond or challenge state persists is unknown."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: >
+        No account or Wi-Fi credential is involved. Whether the challenge-key
+        exchange uses a fixed key in the app, a per-unit secret or something
+        else is unknown; if a capture reveals a per-unit value, keep it out of
+        any public example.
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: >
+        The manual has the owner power the sensor and open the app, which then
+        "pairs" with no button hold, PIN or OS Bluetooth-settings step.
+        Whether that is a link-layer bond, an app-layer challenge on the
+        challenge-key characteristic, or simply a connection is unknown.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: "Close the vendor app (or any other client) and power-cycle the sensor with its button before connecting."
+    notes: >
+      security_mode is unknown rather than app_layer because only the name of
+      the challenge-key characteristic suggests an app-layer exchange; no
+      source shows it being used.
+
+services:
+  - uuid: "47b4f720-b4b1-11e3-821e-0002a5d5c51b"
+    name: "Dumbbell sensor service"
+    notes: >
+      The only vendor service in the app's table. Properties of every
+      characteristic were not recorded and are left empty; byte formats are
+      unknown. Names below are the role each UUID plays in the app; the
+      mapping to manual-described behaviour in each note is a hypothesis.
+      The app also handled the Device Information service
+      (0000180a-0000-1000-8000-00805f9b34fb) and, for chest straps, Heart
+      Rate (0000180d-0000-1000-8000-00805f9b34fb); neither is established on
+      the dumbbell sensor itself, so neither is declared.
+    characteristics:
+      - uuid: "4681cb20-b4ad-11e3-af3b-0002a5d5c51b"
+        name: "App command"
+        properties: []
+        notes: "App-to-sensor command channel. Opcodes unknown. Plausibly where the app starts, pauses and ends exercise and rest periods (the manual says the app drives those periods); no write is declared."
+      - uuid: "a5f644a0-b863-11e3-ac47-0002a5d5c51b"
+        name: "Battery level"
+        properties: []
+        notes: "Vendor battery characteristic, not the standard 0x2a19. Encoding unknown; percent in one byte is a guess, not a fact. The sensor runs on two AAA cells (1.8-3.0 V operating range per the manual)."
+      - uuid: "41447ab0-063a-11e5-a6c0-1697f925ec7b"
+        name: "Challenge key"
+        properties: []
+        notes: "Different UUID base from the rest of the table and generated about fourteen months later (protocol_details.uuid_generation). Suggests an app-layer challenge/response; direction, length, algorithm and whether it gates the other characteristics are all unknown."
+      - uuid: "710977a0-b4ab-11e3-8a05-0002a5d5c51b"
+        name: "Countdown"
+        properties: []
+        notes: "Countdown state or value. The manual describes a 10-second start countdown begun by the app and rest-period countdowns between sets. Format unknown."
+      - uuid: "84800c20-b4a3-11e3-980b-0002a5d5c51b"
+        name: "Event"
+        properties: []
+        notes: "Sensor-to-app events. Candidates from the manual are ► button actions (pause/resume, skip to next period, mute) and start-point calibration. Event codes unknown."
+      - uuid: "0a63cec0-b4aa-11e3-8f5c-0002a5d5c51b"
+        name: "Idle timeout"
+        properties: []
+        notes: "Idle-timeout setting. The manual gives power-off after two minutes without a synced phone and ten minutes with one, so the app may set this on connect. Unit and width unknown."
+      - uuid: "032b9de0-f591-11e3-97fd-0002a5d5c51b"
+        name: "Play sound"
+        properties: []
+        notes: "Triggers a sensor sound (the sensor beeps per counted rep). Whether it could serve as a locate beep is unknown; no locate command is declared because the bytes are unknown."
+      - uuid: "a80dea40-b4a3-11e3-87e0-0002a5d5c51b"
+        name: "Position"
+        properties: []
+        notes: "Motion/position data from the 3DT sensor, probably within the calibrated start/end envelope. Axes, units and rate unknown."
+      - uuid: "96aaed20-b4a3-11e3-b47d-0002a5d5c51b"
+        name: "Rep count"
+        properties: []
+        notes: "Rep count for the current set, which the sensor also shows on its own display. Width, endianness and reset behaviour unknown."
+      - uuid: "bbc70c60-b4a3-11e3-b08f-0002a5d5c51b"
+        name: "Selected weight"
+        properties: []
+        notes: "The weight the handle is set to (the manual says the dumbbell displays the selected weight). Read-only in effect: the selector is mechanical, so a write cannot move it. Whether the value is a step index (16 steps, protocol_details.weight_steps), pounds or kilograms is unknown."
+      - uuid: "62f864a0-b4ab-11e3-bf54-0002a5d5c51b"
+        name: "Set-start countdown"
+        properties: []
+        notes: "Countdown before a set begins, distinct from the general countdown. Format unknown."
+      - uuid: "8d2f9b40-f8c5-11e3-b162-0002a5d5c51b"
+        name: "Sleep timeout"
+        properties: []
+        notes: "Sleep timeout setting, separate from the idle timeout; how the two differ is not established. Unit and width unknown."
+      - uuid: "e725d040-b4a7-11e3-a0ee-0002a5d5c51b"
+        name: "Sound state"
+        properties: []
+        notes: "Mute state. The owner toggles it by holding ► for two seconds and the display shows a mute icon. Encoding unknown."
+
+protocol_details:
+  scope: >
+    GATT table only. Everything a client would send or parse is unknown; this
+    block records the facts that bound the next capture.
+  uuid_generation:
+    description: >
+      Every UUID here is an RFC 4122 version-1 (time-based) UUID, so each
+      embeds its generation time. The twelve characteristics on the
+      0002a5d5c51b node were generated March-June 2014. The challenge-key
+      characteristic was generated on 2015-05-29 on a different node, about
+      fourteen months after the service. That fits a characteristic added in
+      a later firmware or app revision, so early sensors may not have it.
+      That is an inference, not an established fact.
+    node_suffix_is_not_a_vendor_marker: >
+      0002a5d5c51b is the 48-bit node field of whoever generated the UUIDs,
+      and the same suffix ends UUIDs in unrelated products (SwitchBot, Parrot
+      Flower Power). Never match on it.
+    vectors:
+      - {uuid: "47b4f720-b4b1-11e3-821e-0002a5d5c51b", version: 1, generated_utc_date: "2014-03-26", role: "service"}
+      - {uuid: "a5f644a0-b863-11e3-ac47-0002a5d5c51b", version: 1, generated_utc_date: "2014-03-30", role: "battery level"}
+      - {uuid: "032b9de0-f591-11e3-97fd-0002a5d5c51b", version: 1, generated_utc_date: "2014-06-16", role: "play sound"}
+      - {uuid: "8d2f9b40-f8c5-11e3-b162-0002a5d5c51b", version: 1, generated_utc_date: "2014-06-20", role: "sleep timeout"}
+      - {uuid: "41447ab0-063a-11e5-a6c0-1697f925ec7b", version: 1, generated_utc_date: "2015-05-29", role: "challenge key"}
+  challenge_handshake:
+    status: "unknown"
+    known: >
+      A characteristic for a challenge key exists. Nothing else is: not
+      whether the sensor or the app issues the challenge, its length, the
+      transform, any key material, or which characteristics stay readable
+      without it.
+    capture_plan: >
+      One Android HCI snoop log of the vendor app syncing a sensor, plus one
+      session from a generic client that only subscribes to rep count, would
+      settle whether the challenge gates anything. Use a documentation-range
+      address in anything committed.
+  weight_steps:
+    description: >
+      The 16 handle settings of the Bluetooth edition, from its owner's
+      manual. Recorded so a decoder of the selected-weight characteristic can
+      test the step-index and pound or kilogram hypotheses. kg values are as
+      printed (rounded).
+    lb: [5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 30, 35, 40, 45, 50, 55, 60]
+    kg: [2.3, 3.4, 4.5, 5.7, 6.8, 7.9, 9.1, 10.2, 11.3, 13.6, 15.9, 18.4, 20.4, 22.7, 24.9, 27.2]
+  sensor_behaviour:
+    source: "Bluetooth-edition owner's manual and 2019 Quick Start guide (paraphrased)."
+    button: "► once: power on, or pause/resume. Twice: skip to the next period (exercise or rest). Hold 2 s: mute/unmute."
+    calibration: "Holding the dumbbell still at the ready position sets the start point (about 10-12 s without the app, at the end of the app's 10 s countdown with it); the first full rep sets the end point. Reps that travel the whole envelope count."
+    power_off: "About 2 minutes of inactivity without a synced phone; 10 minutes when synced."
+    battery: "Two AAA (LR03) cells; a battery icon for about ten seconds at power-up means roughly 10% remaining."
+    display_icons: ["audio off", "battery low", "Bluetooth synced"]
+    tracking: "The manual says no workout is recorded without a synced phone. The sensor itself shows only the live count."
+
+local_access:
+  status: "native"
+  summary: >
+    The sensor is a local BLE peripheral with no cloud in the path, and its
+    GATT table is known. Whether anything is readable without the
+    challenge-key exchange is unknown, so treat this as local in principle,
+    unproven in practice.
+  covers:
+    - "Identifying the sensor by its vendor service after connection"
+  not_covered:
+    - "Rep count, position, events, selected weight and battery: formats unknown"
+    - "Timeouts, sound and countdown control: formats unknown"
+    - "Any function behind the challenge-key exchange"
+    - "Workout programmes, coaching videos and history, which lived in the app"
+
+cloud:
+  required: false
+  notes: >
+    The sensor counts reps without any phone. The app bundled its workout
+    videos; any history sync to a Nautilus service is not established and is
+    irrelevant to the BLE link.
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.veuxlabs.titan.android 2.1.1 (versionCode 142), XAPK"
+      sha256: "b6a7b64df55d1e6bd9c1358133166e8e622a1e9f314c05bdf6d031a4c6d2274f"
+      obtained_via: "Third-party APK mirror via apkeep, 2026-08-07 (a first download was truncated and re-fetched)"
+      description: >
+        Recovered the vendor service UUID and the thirteen characteristic
+        UUIDs with the role of each. Did not recover characteristic
+        properties, byte formats, the challenge-key exchange or the
+        advertised name. No package, decompiled source or app identifier
+        other than the package name is included here.
+    - type: "vendor_documentation"
+      artifact: "SelectTech 560 Assembly / Owner's Manual, Bluetooth edition (BFX.560.AM.OM.WARR.EN)"
+      url: "https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.560.AM.OM.WARR.EN.pdf"
+      description: "Sensor Assembly, AAA power, button functions, timeouts, calibration, battery icon and the 16 weight steps. No protocol, pairing or reset detail."
+    - type: "vendor_documentation"
+      artifact: "SelectTech 560 with 3DT Quick Start guide (2019, BFX.560.QuickStart.EN.FRC.ES)"
+      url: "https://download.bowflex.com/supportdocs/OM/Bowflex/BFX.560.QuickStart.EN.FRC.ES.pdf"
+      description: "Power on and open the app to pair; button functions; 2 min (unsynced) and 10 min (synced) power-off."
+    - type: "vendor_documentation"
+      artifact: "SelectTech 560 owner's manual currently hosted by BowFlex (B_560_OM_050826)"
+      url: "https://download.bowflex.com/supportdocs/OM/Bowflex/B_560_OM_050826.pdf"
+      description: "Negative finding: describes a 12-step 560 with no sensor or Bluetooth, so a unit sold as a 560 is not necessarily the Bluetooth edition."
+  documentation_review: >
+    Reviewed 2026-12-13. No open-source client, protocol write-up or capture
+    for this product was found; searches for the service UUID returned
+    nothing. The UUID timestamps were decoded with the Python standard
+    library (scripts/test_bowflex_selecttech_560_spec.py).
+  open_questions: >
+    Advertised name and advertisement contents; properties of all thirteen
+    characteristics; rep-count, position, event, selected-weight and battery
+    formats; challenge-key exchange; whether the app holds both dumbbells
+    connected at once.
+
+remaining_unknowns:
+  - "Advertised local name, whether the vendor service UUID is advertised, and any manufacturer data."
+  - "GATT properties (read/write/notify) of every characteristic."
+  - "Byte formats of rep count, position, event, selected weight, battery, countdown and set-start countdown."
+  - "Command opcodes on the app-command characteristic and the write formats of idle timeout, sleep timeout, sound state and play sound."
+  - "The challenge-key exchange: who challenges, the algorithm, any key material, and whether the other characteristics are gated by it."
+  - "Whether early sensors lack the challenge-key characteristic (its UUID is about fourteen months newer than the rest)."
+  - "Whether connecting requires a link-layer bond, and whether a sensor accepts a second central."
+  - "Whether the app connected to both dumbbells at once, and how it told left from right."
+  - "Whether the sensor exposes Device Information or any firmware-update path."
+  - "Any factory reset."
+  - "No physical SelectTech 560 was used by this project."
+
+helpful_urls:
+  - title: "SelectTech 560 Assembly / Owner's Manual, Bluetooth edition (PDF)"
+    url: "https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.560.AM.OM.WARR.EN.pdf"
+    kind: "manual"
+    description: >
+      Vendor-hosted manual for the 16-step 560 with the Sensor Assembly:
+      batteries, button functions, calibration and timeouts. An Internet
+      Archive copy is at
+      https://web.archive.org/web/20231201061115/https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.560.AM.OM.WARR.EN.pdf
+  - title: "SelectTech 560 with 3DT Quick Start guide (PDF, 2019)"
+    url: "https://download.bowflex.com/supportdocs/OM/Bowflex/BFX.560.QuickStart.EN.FRC.ES.pdf"
+    kind: "manual"
+    description: "Vendor-hosted quick start for the Bluetooth 560: powering the sensor, pairing through the app, and the button chart."
+  - title: "BowFlex SelectTech 560 product page (discontinued)"
+    url: "https://www.bowflex.com/product/560/100581.html"
+    kind: "other"
+    description: "Vendor product page marking the Bluetooth 560 discontinued."
+  - title: "Bloomberg Law: BowFlex wins approval of $37 million sale to Johnson Health Tech"
+    url: "https://news.bloomberglaw.com/bankruptcy-law/bowflex-wins-approval-of-37-million-sale-to-johnson-health-tech"
+    kind: "other"
+    description: "News report on the 2024 Chapter 11 sale of BowFlex's assets."

@@ -44,6 +44,8 @@ pub enum DecodedValue {
     Float(f64),
     Bytes(Vec<u8>),
     String(String),
+    /// A device-reported state that takes the place of a measurement.
+    Status(String),
 }
 
 impl DecodedValue {
@@ -55,7 +57,7 @@ impl DecodedValue {
             DecodedValue::Uint(v) => v.to_string(),
             DecodedValue::Float(v) => v.to_string(),
             DecodedValue::Bytes(v) => bytes_to_hex(v, " "),
-            DecodedValue::String(v) => v.clone(),
+            DecodedValue::String(v) | DecodedValue::Status(v) => v.clone(),
         }
     }
 
@@ -188,9 +190,8 @@ impl<'a> IntoIterator for &'a DecodedValues {
 /// firmware string is `length: 8` at offset 2 of a 7-byte reply — and a
 /// device that answers with fewer bytes than the ceiling has not answered
 /// wrongly. Demanding the full extent turned every such read into
-/// `BufferTooShort`, and because [`decode_all_fields`] stops at the first
-/// error, it also blanked the fixed-width siblings that HAD decoded (the
-/// MiFlora's battery, its only battery source). A reply that ends before the
+/// `BufferTooShort`, losing the field even when fixed-width siblings had
+/// decoded. A reply that ends before the
 /// field even starts is still too short: nothing of it was delivered.
 pub fn decode_field(bytes: &[u8], field: &FormatField) -> Result<DecodedValue, ProtocolError> {
     let value = decode_unmasked_field(bytes, field)?;
@@ -388,6 +389,10 @@ fn decode_unmasked_field(bytes: &[u8], field: &FormatField) -> Result<DecodedVal
 }
 
 /// Decode all format fields from a characteristic value.
+///
+/// A field that is absent or truncated fails the whole record. Protocols whose
+/// record legitimately carries fewer fields than declared use
+/// [`decode_leading_fields`] instead.
 pub fn decode_all_fields(
     bytes: &[u8],
     fields: &[FormatField],
@@ -395,6 +400,41 @@ pub fn decode_all_fields(
     let mut result = DecodedValues::new();
     for field in fields {
         result.insert(field.name.clone(), decode_field(bytes, field)?);
+    }
+    Ok(result)
+}
+
+/// Decode a record that may carry FEWER fields than its format declares —
+/// an iBBQ realtime notification holds one 2-byte reading per probe the unit
+/// has, so a two-probe unit sends four bytes against a six-probe layout.
+///
+/// A record carrying fewer fields ends on a field boundary: a field wholly
+/// past the end is omitted, but one the record ends INSIDE is a truncated or
+/// malformed record, and fails it (`EB 00 14` is not "probe 1, and the rest
+/// absent"). A record carrying no field at all fails too. Malformed present
+/// fields always fail.
+pub fn decode_leading_fields(
+    bytes: &[u8],
+    fields: &[FormatField],
+) -> Result<DecodedValues, ProtocolError> {
+    let mut result = DecodedValues::new();
+    let mut first_missing = None;
+    for field in fields {
+        match decode_field(bytes, field) {
+            Ok(value) => result.insert(field.name.clone(), value),
+            Err(error @ ProtocolError::BufferTooShort { .. }) => {
+                if bytes.len() > field.offset {
+                    return Err(error);
+                }
+                first_missing.get_or_insert(error);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    if result.is_empty() {
+        if let Some(error) = first_missing {
+            return Err(error);
+        }
     }
     Ok(result)
 }
@@ -1528,6 +1568,53 @@ mod tests {
         // lists the fields the same way on every launch.
         let names: Vec<&str> = result.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["power_state", "brightness", "red"]);
+    }
+
+    #[test]
+    fn decode_leading_fields_omits_the_fields_a_shorter_record_lacks() {
+        let field = |offset, name: &str| FormatField {
+            offset,
+            length: 2,
+            name: name.into(),
+            field_type: ValueType::Int16,
+            ..Default::default()
+        };
+        let fields = vec![
+            field(0, "probe_1_temp"),
+            field(2, "probe_2_temp"),
+            field(4, "probe_3_temp"),
+            field(6, "probe_4_temp"),
+        ];
+
+        let decoded = decode_leading_fields(&[0xEB, 0x00, 0xF6, 0xFF], &fields).unwrap();
+
+        assert_eq!(decoded["probe_1_temp"], DecodedValue::Int(235));
+        assert_eq!(decoded["probe_2_temp"], DecodedValue::Int(-10));
+        assert!(!decoded.contains_key("probe_3_temp"));
+        assert!(!decoded.contains_key("probe_4_temp"));
+        assert_eq!(decoded.len(), 2);
+
+        // A record that ends inside a field is truncated, not shorter.
+        assert!(matches!(
+            decode_leading_fields(&[0xEB, 0x00, 0xF6], &fields),
+            Err(ProtocolError::BufferTooShort { needed: 4, got: 3 })
+        ));
+    }
+
+    #[test]
+    fn decode_leading_fields_with_no_complete_fields_reports_the_short_read() {
+        let fields = vec![FormatField {
+            offset: 0,
+            length: 2,
+            name: "temperature".into(),
+            field_type: ValueType::Int16,
+            ..Default::default()
+        }];
+
+        assert!(matches!(
+            decode_leading_fields(&[0xEB], &fields),
+            Err(ProtocolError::BufferTooShort { needed: 2, got: 1 })
+        ));
     }
 
     #[test]

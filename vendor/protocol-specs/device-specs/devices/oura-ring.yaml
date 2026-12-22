@@ -1,0 +1,691 @@
+# Oura Ring Gen3 / Ring 4 local BLE protocol — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: open_oura at e57c43ce5fe0cf9a646afa790bda3731be767507,
+# ringverse/protocol Oura notes, and the archived Ring 4 booklet. This is a
+# bounded owner-key, metadata and raw-history profile. No ring, owner key,
+# account, personal history, reset or firmware operation was used here.
+
+device:
+  name: "Oura Ring Gen3 and Ring 4"
+  manufacturer: "Oura Health Oy"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507"
+    notes: >
+      The vendor publishes a cloud API, not this phone-direct BLE interface.
+      Ring 3 and Ring 4 are covered; newer-ring-only event layouts and features
+      are not inherited by this spec.
+  testing:
+    status: "untested"
+    notes: >
+      This project did not connect to a ring, export an owner key, synchronize
+      personal history, install a key or perform a reset. Byte layouts come from
+      the pinned public implementation and its sanitized/public tests. Upstream
+      hardware results remain reported evidence, not verification by this project.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smart-ring"
+  integration: "identify_only"
+  aliases: ["Oura Ring Gen3 Heritage", "Oura Ring Gen3 Horizon", "Oura Ring 4"]
+  safety_advisory:
+    severity: "caution"
+    summary: "Raw wellness telemetry only; no medical measurement, diagnosis or score is provided."
+    detail: >
+      Preserve unknown event bodies rather than inferring health meaning. Do not
+      use this unverified protocol to make treatment, medication, diet, sleep or
+      exercise decisions. No Readiness, Sleep, Activity, Stress or other proprietary
+      0-100 score is calculated. A factory reset erases the key, bonds, profile and
+      on-ring history; it is never a routine connection repair.
+    advisory_url: "https://support.ouraring.com/hc/en-us/articles/360025588493-Oura-Ring-4-Booklet"
+  notes: >
+    A Gen3 or Ring 4 can answer metadata and history requests locally after two
+    distinct gates: the host's ordinary encrypted BLE bond and application
+    authentication with the ring's owner-exported 16-byte key. App authentication
+    repeats on every connection. The key is not a universal PIN and account/cloud
+    ring metadata alone does not supply it.
+
+    Consumer integration is identify_only because authenticated session setup,
+    strict frame parsing and atomic history checkpoints need a dedicated handler.
+    The simple characteristic commands below are protocol vocabulary, not a claim
+    that a generic GATT renderer can skip that handler. Battery, firmware, product
+    information and capabilities are in scope. Raw history envelopes are preserved;
+    unknown event bodies are not decoded into health claims.
+
+    There is NO universal live-heart-rate, live-SpO2, RData/raw-waveform, complete
+    sleep-summary or sleep-score surface in this spec. Realtime mode 0x06, feature
+    mode writes and RData start/configure/clear are deliberately absent. Normal
+    history synchronization must not start an RData flash sampling session.
+  variants:
+    - model: "Gen3 Heritage / Horizon"
+      notes: "Legacy decisecond history is the baseline. Extended millisecond history is used only when the unit establishes support; do not infer it from the model name."
+    - model: "Ring 4"
+      notes: "Same bounded GATT/authentication envelope. Newer Ring 5 evidence is used only where open_oura identifies a shared operation, never to add Ring 4 features."
+  identification:
+    local_name_prefix: "Oura"
+    service_uuids: ["98ed0001-a541-11e4-b6a0-0002a5d5c51b"]
+    notes: >
+      Prefer the vendor service UUID over the variable local name. A reset ring may
+      advertise no Oura name, so post-reset discovery must permit an empty name and
+      then verify the service and product information. Numeric ATT handles are not stable.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["98ed0001-a541-11e4-b6a0-0002a5d5c51b"]
+        verification: "reported"
+        notes: >
+          Connect and confirm all three custom characteristics before writes. For an
+          intentional post-reset recovery, also scan without a name filter and select
+          only the owner's reset ring after verifying this service.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        An address is only a discovery hint, especially under BLE privacy. After
+        authentication use the product serial for local deduplication and never log it
+        or the firmware-reported MAC in public fixtures.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The recommended route reuses an existing owner-approved local pairing and its
+      16-byte key. Rooted-Android Realm export is documented upstream, but its detailed
+      phone evidence is not a Gen3/Ring 4 hardware verification. The alternative is an
+      intentional destructive reset followed by key installation, not a way into an
+      already-provisioned ring.
+    methods:
+      - type: "ble_direct"
+        name: "Existing owner key and ordinary BLE bond"
+        role: "primary"
+        verified: false
+        description: >
+          Export the owner's existing app-auth key from an already-onboarded phone,
+          keep it in secure storage, complete the host's owner-approved BLE bond, then
+          authenticate afresh on each connection. No cloud request is needed for later
+          battery/history access while the ring still accepts that key.
+        ble:
+          pairing_required: true
+          service_uuid: "98ed0001-a541-11e4-b6a0-0002a5d5c51b"
+          write_characteristic: "98ed0002-a541-11e4-b6a0-0002a5d5c51b"
+          read_characteristic: "98ed0003-a541-11e4-b6a0-0002a5d5c51b"
+        steps:
+          - action: "On the already-onboarded phone, use the upstream owner-side local database export to recover the 16-byte app-auth key; do not substitute cloud account metadata."
+            actor: "user"
+            expect: "Exactly 16 key bytes are held in platform secure storage, never printed into source, logs or fixtures."
+          - action: "Scan for the custom service, connect and complete the operating system's ordinary owner-approved BLE bonding/encryption flow."
+            actor: "client"
+            expect: "An encrypted BLE link; there is no universal pairing PIN."
+          - action: "Subscribe to 98ed0003-a541-11e4-b6a0-0002a5d5c51b, request a nonce and complete the AES-128-ECB application authentication in protocol_details.authentication."
+            actor: "client"
+            expect: "Authentication result 2f 02 2e 00. Any other result stops metadata/history operations that require app authentication."
+          - action: "Read all capability pages before choosing a history dialect, then persist raw events and the canonical decisecond cursor atomically per summary-terminated batch."
+            actor: "client"
+            expect: "Every accepted batch has a valid 0x11 legacy summary or successful extended 0x42 summary; timeout or truncation is not an empty sync."
+        troubleshooting:
+          - symptom: "The link disconnects before notifications or writes."
+            causes:
+              - "The host has not completed BLE bonding/link encryption. App authentication is a second, separate gate."
+              - "The ring was reset and the old bond/key is no longer valid."
+          - symptom: "Authentication returns 2f 02 2e 01 or another nonzero result."
+            causes:
+              - "Wrong or stale 16-byte key, AES-CBC accidentally used instead of ECB, incorrect PKCS7 padding, or a key replaced by later onboarding. Do not retry with candidate keys."
+          - symptom: "History stops without a summary or repeatedly returns old events."
+            causes:
+              - "Treat a missing summary as a failed batch, not completion. Drop events older than the requested cursor as replay and do not advance the cursor for them."
+      - type: "ble_provisioning"
+        name: "Intentional factory reset, then install a newly generated owner key"
+        role: "alternative"
+        verified: false
+        description: >
+          DESTRUCTIVE ALTERNATIVE for an owner deliberately adopting a reset ring.
+          Reset erases the existing app-auth key, every BLE bond, on-ring history and
+          the anthropometric profile. Synchronize first, choose the intended client,
+          and pair every intended host while the ring is open to new bonds. Official-app
+          onboarding can install another key and exclude this client.
+        ble:
+          pairing_required: true
+          service_uuid: "98ed0001-a541-11e4-b6a0-0002a5d5c51b"
+          write_characteristic: "98ed0002-a541-11e4-b6a0-0002a5d5c51b"
+          read_characteristic: "98ed0003-a541-11e4-b6a0-0002a5d5c51b"
+        steps:
+          - action: "Confirm explicitly that the owner intends to erase the ring's history, profile, key and bonds; preserve any history that can still be synced."
+            actor: "user"
+            expect: "The owner chooses this destructive route rather than the existing-key primary route."
+          - action: "Perform the dock factory-reset procedure in setup.factory_reset, or use protocol factory_reset only from an already bonded and app-authenticated host."
+            actor: "user"
+            expect: "Yellow starts the hardware reset and blinking blue later indicates completion; a protocol reset may instead drop the link without a reply."
+          - action: "Set the next history cursor to zero before any new sync, scan without relying on an Oura local name, and pair every intended host while the reset ring accepts new bonds."
+            actor: "client"
+            expect: "The intended client has an encrypted BLE bond to the correct reset ring; old history cursors are not reused."
+          - action: "Generate a fresh random 16-byte key locally, store it securely and write install_auth_key_after_factory_reset exactly once; never send it to an already-provisioned ring as a connection workaround."
+            actor: "client"
+            expect: "25 01 00 acknowledges key installation in the upstream factory-reset evidence. Later connections authenticate with this key."
+          - action: "Complete nonce authentication and read product/capability metadata before enabling any optional feature; no measurement feature is implied by key installation."
+            actor: "client"
+            expect: "The ring accepts the new app-auth exchange; feature support still comes from the unit's own capabilities."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        Erases the app-auth key, every BLE bond, on-ring event history and the stored
+        anthropometric profile. Event time may continue or restart near zero depending
+        on the path, so the next-sync cursor must be reset to 0 in either case.
+      description: >
+        Sync first. The protocol command was exercised upstream on Ring 4 with a bonded,
+        authenticated host and dropped the link before a response. The separate charging
+        dock sequence was also exercised upstream on Ring 4; this is not the button-hold
+        procedure for a different Charging Case. Neither was run by this project.
+      procedures:
+        - name: "Gen3 / Ring 4 charging-dock recovery"
+          verified: false
+          basis: "open_oura factory-reset.md at e57c43ce5fe0cf9a646afa790bda3731be767507; upstream Ring 4 hardware test on 2026-08-26."
+          power_state: "on"
+          indicator: "Blue, red, magenta/purple, then yellow starts reset; blinking blue later indicates completion."
+          steps:
+            - action: "Remove the ring if already seated, then place it on the powered charging dock for about two seconds."
+              actor: "user"
+              timeout_seconds: 2
+            - action: "Flip the dock upside down and wait for blue."
+              actor: "user"
+              expect: "Blue dock LED."
+            - action: "Turn the dock upright and wait for red."
+              actor: "user"
+              expect: "Red dock LED."
+            - action: "Turn it upside down and wait for magenta/purple."
+              actor: "user"
+              expect: "Magenta/purple dock LED."
+            - action: "Turn it upright and wait for yellow; leave the ring undisturbed afterward."
+              actor: "user"
+              expect: "Yellow starts the reset; blinking blue a few minutes later indicates completion."
+            - action: "Reset the stored next-event cursor to zero before the first post-reset sync."
+              actor: "client"
+              expect: "Old timestamps cannot suppress newly generated history."
+        - name: "Protocol reset from an already authenticated host"
+          verified: false
+          basis: "open_oura factory-reset.md; upstream Ring 4 firmware 2.12.3 test on 2026-08-22, not run here."
+          power_state: "on"
+          indicator: "The link may drop with no response; absence of a reply is not proof by itself."
+          steps:
+            - action: "Synchronize first and obtain explicit confirmation to erase the ring."
+              actor: "user"
+              expect: "The owner accepts the complete erasure described above."
+            - action: "Send the advanced factory_reset command 1a 00 and handle an immediate disconnect as an expected possible outcome."
+              actor: "client"
+              expect: "Do not wait for a success packet as the only completion signal; re-scan and verify post-reset state."
+            - action: "Reset the stored next-event cursor to zero and rebond/re-provision deliberately."
+              actor: "client"
+              expect: "No old key, bond or cursor is reused implicitly."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        With the same valid owner key, a new connection only needs the host BLE bond
+        and a fresh app-auth exchange. Reset is required only for deliberate recovery
+        when no acceptable key/bond remains, not for an ordinary host change.
+      steps:
+        - action: "Keep the existing 16-byte key in secure storage and complete the new host's BLE bond."
+          actor: "client"
+          expect: "The next nonce authentication succeeds without changing the ring key."
+        - action: "Retain the persisted cursor across ordinary reconnects; reset it only after an actual factory reset or when deliberately starting an independent deduplicated archive."
+          actor: "client"
+          expect: "Incremental history resumes at the stored canonical decisecond cursor."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "16-byte application-authentication key"
+        - "BLE bonds, anthropometric profile and raw on-ring event history"
+      issued_to_client:
+        - "The same owner-exported 16-byte application-authentication key, or a newly generated key installed only after an intentional reset"
+        - "Per-connection authentication state; never reuse a nonce as a persistent credential"
+        - "Canonical next-event cursor in deciseconds, stored separately from the secret key"
+      notes: >
+        Protect the owner key with platform secure storage and protect exported history
+        as sensitive wellness data. Fixtures contain only a public synthetic algorithm
+        key and invented event bodies. Never commit a real key, serial, MAC or personal
+        history. App authentication does not encrypt every subsequent payload; BLE link
+        encryption remains necessary.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    pin:
+      source: "derived"
+      notes: >
+        No universal numeric PIN is documented. The application secret is exactly 16
+        bytes and comes from the owner's existing local pairing or intentional post-reset
+        installation. The OS bond and app-auth key are separate requirements.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Close other companions and retry the ordinary bond. A freshly reset ring may
+        accept several intended hosts while open; after provisioning, an unbonded or
+        non-encrypting central can be disconnected. If the valid key is gone, use the
+        destructive recovery route only with the owner's approval.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        Ordinary provisioned rings use the host's normal owner-approved bonding prompt.
+        The exceptional window is immediately after factory reset, when new bonds are
+        accepted; pair intended hosts before another onboarding flow replaces the key.
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "Only the host-side bond when forgotten in OS settings; the ring's app-auth key is not rotated by that action."
+      notes: >
+        Do not present forgetting a phone bond as a factory reset. Full removal of the
+        ring's key and bonds requires the destructive reset above.
+    notes: >
+      Medium confidence reflects public hardware-backed implementations, not a pairing
+      run by this project. Exact per-firmware bonding and command gates remain variant
+      and firmware dependent.
+
+services:
+  - uuid: "98ed0001-a541-11e4-b6a0-0002a5d5c51b"
+    name: "Oura ring control and history"
+    initialization:
+      - characteristic: "98ed0003-a541-11e4-b6a0-0002a5d5c51b"
+        subscribe: true
+        notes: "Responses and concatenated history frames arrive here. Keep a strict multi-frame parser across the whole batch."
+      - description: "Complete the owner-key nonce exchange in protocol_details.authentication before battery/history operations on a keyed ring. Metadata gate details vary by firmware."
+    characteristics:
+      - uuid: "98ed0002-a541-11e4-b6a0-0002a5d5c51b"
+        name: "Protocol requests"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Every ordinary request is tag:u8 | payload_length:u8 | payload. Extended
+          operations use outer tag 0x2f and put the extended operation tag first in
+          that payload, included in the length. Multi-byte integers are little-endian
+          unless a layout explicitly says otherwise. The commands below still require
+          the session handler and any firmware-specific authentication gate.
+        commands:
+          get_firmware:
+            description: "Read API, firmware, bootloader and Bluetooth-stack versions plus the device MAC; sanitize the MAC in logs."
+            value: [0x08, 0x03, 0x00, 0x00, 0x00]
+            verification: "reported"
+          get_battery:
+            description: "Read battery percentage, charging progress and charging recommendation; app-authenticated on keyed rings."
+            value: [0x0c, 0x00]
+            verification: "reported"
+          get_product_serial:
+            description: "Read the serial product-information slot; store it only as a local deduplication key and scrub it from public output."
+            value: [0x18, 0x03, 0x08, 0x00, 0x10]
+            verification: "reported"
+          get_product_hardware:
+            description: "Read the hardware product-information slot."
+            value: [0x18, 0x03, 0x18, 0x00, 0x10]
+            verification: "reported"
+          get_product_code:
+            description: "Read the product/design-code product-information slot."
+            value: [0x18, 0x03, 0x28, 0x00, 0x09]
+            verification: "reported"
+          get_capabilities_page:
+            description: "Read one zero-based capabilities page; read every page before selecting extended millisecond history."
+            template: [0x2f, 0x02, 0x01, "{page}"]
+            parameters:
+              page:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Zero-based capabilities page index; continue through the reported page count."
+            verification: "reported"
+          enter_dfu:
+            description: "Enter firmware-update mode; distinct from the 1a 00 factory reset. Flags byte 00 keeps the ring's battery and sleep-analysis checks (results 1 and 2). Never send 0xff: it is the force value that bypasses both checks."
+            value: [0x0e, 0x01, 0x00]
+            advanced: true
+            advanced_reason: "Switches the ring into firmware-update mode and may drop normal control. Update-mode exit and recovery are not established; use only with an owner-approved recovery path."
+            verification: "reported"
+          factory_reset:
+            description: "Erase key, bonds, profile and on-ring history from an already bonded and app-authenticated Ring 4 path; the link may drop without a response."
+            value: [0x1a, 0x00]
+            advanced: true
+            advanced_reason: "Destroys all on-ring history and credentials. Sync first and obtain explicit owner confirmation; recovery requires rebonding and installing a new key."
+            verification: "reported"
+          install_auth_key_after_factory_reset:
+            description: "Install a newly generated 16-byte owner key only on an intentionally factory-reset ring; never use this as an existing-ring authentication bypass."
+            template: [0x24, 0x10, "{auth_key}"]
+            parameters:
+              auth_key:
+                type: "bytes"
+                min_length: 16
+                max_length: 16
+                description: "Fresh cryptographically random key generated and securely stored by the client; no real key appears in this spec."
+            advanced: true
+            advanced_reason: "Installs the credential that controls later local access. Use only after an intentional erasure, pair intended hosts first, and expect official-app onboarding to replace the key."
+            verification: "reported"
+      - uuid: "98ed0003-a541-11e4-b6a0-0002a5d5c51b"
+        name: "Responses and history notifications"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: >
+          Parse every complete tag|length|payload frame in each notification, including
+          frames concatenated after the first. Reject a truncated trailing frame; never
+          use a lenient single-packet fallback as proof of a complete batch. History
+          events have tags >= 0x41. Extended 0x43 bundles have their own length-prefixed
+          envelope described below and may span notifications.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["unknown"]
+      enter:
+        how: "command"
+        command: "enter_dfu"
+      services: ["98ed0001-a541-11e4-b6a0-0002a5d5c51b"]
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "unknown"
+      dfu_mode:
+        notes: "No update-mode name, address, advertised service or GATT layout is established."
+      recovery:
+        interrupted: "unknown"
+        notes: "Interrupted-update behavior is not established."
+      verification: "reported"
+      notes: "Only mode entry and its result codes are established. Image transport, format, transfer commands and post-entry behavior are not."
+
+protocol_details:
+  frame:
+    verification: "reported"
+    layout:
+      - {offset: 0, length: 1, name: "tag", type: "uint8"}
+      - {offset: 1, length: 1, name: "payload_length", type: "uint8", unit: "bytes", min: 0, max: 255}
+      - {offset: 2, length: "payload_length", name: "payload", type: "bytes", min_length: 0, max_length: 255}
+    total_length: "payload_length + 2"
+    endianness: "little for multi-byte integers unless a field explicitly states otherwise"
+    extended: "Outer tag 0x2f; payload[0] is the extended operation tag and is included in payload_length."
+    concatenation: "Walk until exact input consumption. A one-byte remainder or a declared payload beyond the notification is an error, not padding to ignore."
+  dfu_entry:
+    verification: "reported"
+    request_hex: "0e0100"
+    flags:
+      offset: 2
+      values: {0: "no override; battery and sleep-analysis checks apply", 1: "ignore battery", 2: "ignore sleep analysis", 255: "force: bypass both checks"}
+      use: 0
+      notes: "Send 00 so the ring can refuse with result 1 or 2. 0xff (force) is the vendor app's caller and is deliberately not used here."
+    response_tag: 15
+    result_frame_offset: 2
+    result_offset_basis: "Raw response-frame offset, including the tag and payload-length bytes."
+    results:
+      0: "DFU entry accepted"
+      1: "battery too low"
+      2: "sleep-analysis busy"
+    test_vectors:
+      - {frame_hex: "0f0100", result: 0}
+      - {frame_hex: "0f0101", result: 1}
+      - {frame_hex: "0f0102", result: 2}
+    notes: "Result 0 means mode entry was accepted, not that firmware was installed. Reject missing, truncated or unknown results; image transfer and post-entry behavior are outside this bounded profile."
+  authentication:
+    verification: "reported"
+    algorithm: "AES-128-ECB, one block, PKCS7 padding; no IV and no CBC"
+    key: {length_bytes: 16, source: "owner-exported existing key or newly installed post-reset key", storage: "platform secure storage"}
+    steps:
+      - {request_hex: "2f 01 2b", operation: "Request a fresh nonce."}
+      - {response_hex: "2f 10 2c <15-byte nonce>", operation: "Require exactly 15 nonce bytes."}
+      - {operation: "Append one 0x01 PKCS7 byte to make 16 bytes, then AES-128-ECB encrypt the single block."}
+      - {request_hex: "2f 11 2d <16-byte ciphertext>", operation: "Send the authentication response."}
+      - {success_hex: "2f 02 2e 00", failure_hex: "2f 02 2e 01 (wrong key); other auth/command failures may use 2f 02 2f 01.", operation: "Only 00 is success; repeat the complete exchange on every new BLE connection."}
+    test_vector:
+      provenance: "Public open_oura synthetic known-answer vector; algorithm only, not an owner credential."
+      key_hex: "4431967d8bacc2659743142b68391d9a"
+      nonce_hex: "0e2d6a0a08c99b4365f458e6e97382"
+      padded_plaintext_hex: "0e2d6a0a08c99b4365f458e6e9738201"
+      ciphertext_hex: "a38a8772d3acb6db5c2b516dd56987c8"
+      authenticate_request_hex: "2f112da38a8772d3acb6db5c2b516dd56987c8"
+      success_response_hex: "2f022e00"
+  metadata:
+    firmware_response:
+      tag: 9
+      minimum_payload_bytes: 18
+      fields:
+        - {offset: 0, length: 3, name: "api_version", type: "three uint8 decimal components"}
+        - {offset: 3, length: 3, name: "firmware_version", type: "three uint8 decimal components"}
+        - {offset: 6, length: 3, name: "bootloader_version", type: "three uint8 decimal components"}
+        - {offset: 9, length: 3, name: "bluetooth_stack_version", type: "three uint8 decimal components"}
+        - {offset: 12, length: 6, name: "device_mac", type: "bytes", endianness: "little", notes: "Reverse the six bytes for display; use only aa:bb:cc:dd:ee:ff in documentation."}
+      test_vector: {frame_hex: "091202000003040301000105000cffeeddccbbaa", api: "2.0.0", firmware: "3.4.3", display_mac: "aa:bb:cc:dd:ee:ff"}
+    battery_response:
+      tag: 13
+      expected_payload_bytes: 6
+      fields:
+        - {offset: 0, length: 1, name: "percent", type: "uint8", unit: "%", min: 0, max: 100}
+        - {offset: 1, length: 1, name: "charging_progress", type: "uint8", unit: "%", min: 0, max: 100, notes: "Upstream parser exposes the raw byte; exact threshold behavior is not asserted."}
+        - {offset: 2, length: 1, name: "charging_recommended", type: "uint8", values: {0: "not recommended", 1: "recommended"}, notes: "Do not infer other values without evidence."}
+        - {offset: 3, length: 3, name: "unknown", type: "bytes", min_length: 3, max_length: 3}
+      test_vector: {frame_hex: "0d0639000000360f", percent: 57, charging_progress: 0, charging_recommended: 0}
+    product_response:
+      tag: 25
+      fields:
+        - {offset: 0, length: 1, name: "status", type: "uint8", values: {0: "success"}}
+        - {offset: 1, length: "remaining", name: "data", type: "bytes", notes: "ASCII for the documented slots; trim trailing NUL and surrounding whitespace. Reject nonzero status."}
+    capabilities_response:
+      outer_tag: 47
+      extended_tag: 2
+      fields:
+        - {offset: 1, length: 1, name: "page_count", type: "uint8", min: 1, max: 255}
+        - {offset: 2, length: "remaining", name: "feature_value_pairs", type: "repeated uint8 feature, uint8 value", notes: "Read all pages and retain unknown feature IDs; an odd trailing byte is malformed."}
+      extended_history_selection: >
+        Use the unit's capability information to select extended event sync. If support
+        is not established, use legacy deciseconds. An explicit unsupported extended
+        status permits legacy fallback; a timeout, malformed reply or nonzero extended
+        summary result does not silently convert into a successful legacy batch.
+  history_sync:
+    verification: "reported"
+    scope: "NORMAL buffer only (buffer_id 0). Raw/RData buffer 1 and all RData lifecycle writes are excluded."
+    connection_order:
+      - "Complete BLE bond and subscribe to responses."
+      - "Complete owner-key app authentication."
+      - "Read all capabilities pages and select legacy versus extended history without assuming model-wide support."
+      - "When the unit establishes the app-style route, send registration.sequence in exact order before history requests; apply registration.fallback per unit instead of requiring every newer-ring category."
+      - "Synchronize the ring clock. Legacy request is 12 09 <unix:u64 LE> <signed timezone in 30-minute units:int8>; app-style counter request is 12 09 <token> <unix/256:u24 LE> 00 00 00 00 f6. Use only the shape supported by the unit."
+      - "Optionally request sleep postprocessing with 28 01 00, which is also the data-flush shape. Do not claim that this emits a complete sleep summary or score."
+    registration:
+      verification: "reported"
+      evidence: "Reported app-style event-stream/category setup. It is not a universal requirement that every Gen3 or Ring 4 accept this identical newer-ring sequence."
+      stream_meaning: "16 01 02 registers the application event stream before category registration."
+      category_frame:
+        layout: "18 03 <category:u8> <flags:u16 LE>"
+        category_meaning: "Opaque event-category selector in this registration context; no health/event-name semantics are inferred from the numeric IDs."
+        flags_meaning: "Category-specific enable/filter bitmask. Preserve the exact reported mask; individual flag-bit semantics are not established."
+        product_info_distinction: "Tag 0x18 and even complete request bytes can be identical to get_product_serial/get_product_hardware/get_product_code. In this ordered registration context payload[0] is a category and payload[1:3] is a little-endian mask; in metadata context the same bytes are product-info slot requests. Dispatch by operation context, never by tag 0x18 alone."
+      sequence:
+        - {order: 1, request_hex: "160102", operation: "Register application event stream"}
+        - {order: 2, request_hex: "1803140010", category: 0x14, flags: 0x1000, operation: "Register category 0x14 with mask 0x1000"}
+        - {order: 3, request_hex: "1803180010", category: 0x18, flags: 0x1000, operation: "Register category 0x18 with mask 0x1000"}
+        - {order: 4, request_hex: "1803280009", category: 0x28, flags: 0x0900, operation: "Register category 0x28 with mask 0x0900"}
+        - {order: 5, request_hex: "1803340004", category: 0x34, flags: 0x0400, operation: "Register category 0x34 with mask 0x0400"}
+        - {order: 6, request_hex: "1803040010", category: 0x04, flags: 0x1000, operation: "Register category 0x04 with mask 0x1000"}
+        - {order: 7, request_hex: "1803080010", category: 0x08, flags: 0x1000, operation: "Register category 0x08 with mask 0x1000"}
+      fallback: "Use the unit's own capabilities to select the app-style or legacy route. If this sequence or extended history is not established for the unit, use its established legacy decisecond registration/history path rather than inventing category substitutes or requiring newer-ring categories. An explicit unsupported extended-history status permits legacy fallback; timeout or malformed registration replies abort setup and are not a successful fallback."
+    canonical_cursor:
+      unit: "deciseconds"
+      tick_seconds: 0.1
+      width: "uint32"
+      endianness: "little"
+      rule: "Persist next_cursor = max accepted normalized event timestamp + 1, atomically with that batch's raw events. Do not advance for replayed events older than the requested cursor."
+      reset: "Set to 0 after every factory reset because event time can restart near zero. Preserve the already-exported archive and deduplicate on serial/tag/timestamp/body when replaying."
+      plausibility: "Drop and count an event whose forward jump exceeds 180 days (155520000 deciseconds) from the requested cursor; commit other valid events from the same summary-terminated batch. If no valid event remains, apply the no-progress rule."
+    legacy:
+      request:
+        description: "GetEvent with decisecond cursor, bounded max_events and all-type flags -1; max_events 0 is NOT an acknowledgement operation and is forbidden in this drain."
+        template: "10 09 {start_deciseconds:u32le} {max_events:u8} {flags:int32le=-1}"
+        example_hex: "10096400000008ffffffff"
+      event:
+        layout: "tag:u8 | length:u8 | ring_timestamp_deciseconds:u32le | event_body:bytes"
+        minimum_length: 4
+        raw_retention: "Store tag, raw decisecond timestamp and exact body before any optional decoder. Unknown bodies remain opaque."
+      summary:
+        tag: 17
+        required: true
+        fields:
+          - {offset: 0, length: 1, name: "events_received", type: "uint8", unit: "events"}
+          - {offset: 1, length: 1, name: "sleep_analysis_progress", type: "uint8", unit: "%", notes: "Progress only; not a batch-termination substitute or sleep score."}
+          - {offset: 2, length: 4, name: "bytes_left", type: "uint32", endianness: "little", unit: "bytes"}
+        successful_empty_hex: "1106000000000000"
+    extended:
+      capability_gate: "Use only when extended event sync is established for this unit; otherwise use legacy. The request and bundle timestamps are milliseconds, while the persisted normalized cursor remains deciseconds."
+      request:
+        description: "ExtGetEvent NORMAL buffer; start_ms = canonical_cursor_deciseconds * 100, bounded batch size (4096 recommended), uint16 little-endian."
+        template: "2f 0c 41 {buffer_id:u8=0} {start_ms:u64le} {max_events:u16le=4096}"
+        example: {canonical_cursor_deciseconds: 1234, request_hex: "2f0c410008e20100000000000010"}
+      bundle:
+        outer: "2f ... 43 <length-prefixed envelope chunks>; each envelope begins with a uint16 LE length and may span notifications. Retain a partial length, expected size and accumulated payload across notifications, and require complete envelopes at summary."
+        event: "control:u8 | tag:u8 >= 0x41 | ext_len:u8 | timestamp_varint | body. Body matches the legacy event body."
+        timestamp_varint:
+          encoding: "Unsigned little-endian base-128 groups with seven data bits per byte: group i contributes (byte & 0x7f) << (7*i)."
+          continuation: "Bit 0x80 means another group follows; the final byte has 0x80 clear. A continuation that runs out of record bytes is truncated."
+          maximum_bytes: 10
+          tenth_byte: "At most ten bytes; the tenth byte must be 0x00 or 0x01 with continuation clear. A tenth-byte continuation is overlong and any tenth value above 0x01 exceeds uint64."
+          discriminator: "The first record timestamp is absolute milliseconds. For subsequent records, encoded_ms < 100000000 is a delta added to the previous absolute timestamp; otherwise encoded_ms is a new absolute timestamp."
+          absolute_threshold_ms: 100000000
+          multi_record_vector:
+            envelope_hex: "1200aa43026401aa43023202aa430580c2d72f03"
+            expected_encoded_ms: [100, 50, 100000000]
+            expected_milliseconds: [100, 150, 100000000]
+            expected_deciseconds: [1, 2, 1000000]
+            expected_bodies_hex: ["01", "02", "03"]
+            absolute_100000000_encoding_hex: "80c2d72f"
+          below_threshold_example:
+            encoding_hex: "80c2d52f"
+            decoded_ms: 99967232
+            note: "This encoding is not 100000000 ms. In a subsequent record it is below the threshold and therefore a delta; the absolute 100000000 ms vector must use 80 c2 d7 2f."
+        normalization: "timestamp_deciseconds = floor(timestamp_ms / 100). If a positive delta maps to the same or an earlier decisecond than the previous event, increment the previous decisecond by one to preserve event order. Reject malformed varints and truncated records; drop and count cursor-poisoning jumps without discarding valid events."
+      summary:
+        outer_tag: 47
+        extended_tag: 66
+        required: true
+        fields:
+          - {offset: 1, length: 2, name: "events_received", type: "uint16", endianness: "little", unit: "events"}
+          - {offset: 3, length: 1, name: "sleep_analysis_progress", type: "uint8", unit: "%"}
+          - {offset: 4, length: 4, name: "bytes_left", type: "uint32", endianness: "little", unit: "bytes"}
+          - {offset: 8, length: 1, name: "buffer_id", type: "uint8", values: {0: "normal history"}, notes: "Any nonzero buffer ID fails the batch even when bytes_left and result are zero."}
+          - {offset: 9, length: 1, name: "result", type: "uint8", values: {0: "success"}, notes: "Any nonzero result fails the batch even when bytes_left is zero."}
+        successful_empty_hex: "2f0a42000000000000000000"
+        rejected_result_hex: "2f0a420000000000000000ff"
+    drain_algorithm:
+      - "Start at the persisted canonical cursor and send data flush 28 01 00 before each bounded fetch."
+      - "Decode every event from every notification and complete every extended envelope; a notification is not assumed to equal one frame."
+      - "Require exactly one applicable batch summary before committing. Missing/malformed summary, truncated trailing bytes, incomplete envelope, nonzero extended buffer ID or nonzero extended result aborts without event or cursor commitment."
+      - "Drop replayed events older than the requested cursor and drop/count implausible timestamps. Commit all remaining valid raw events and next_cursor atomically."
+      - "After summary validation, if no accepted event advances the cursor, stop successfully only when bytes_left == 0. Otherwise abort with 'no progress with bytes remaining', without cursor advancement or another same-cursor fetch. Continue while bytes_left > 0 only after progress."
+      - "Do not send GetEvent(max_events=0) as an acknowledgement; the next request is cursor-addressed. Upstream observed multi-minute stalls from that acknowledgement shape."
+      - "At bytes_left == 0, stop on an empty/replayed pass and accept at most three small live-tail batches of fewer than 32 events before stopping. The persisted cursor resumes the tail next sync; a real backlog is not truncated."
+    sync_vectors:
+      - name: "Legacy one event, summary required"
+        requested_cursor_deciseconds: 100
+        concatenated_input_hex: "430864000000746573741106010000000000"
+        accepted: [{tag: 67, timestamp_deciseconds: 100, body_hex: "74657374"}]
+        bytes_left: 0
+        next_cursor_deciseconds: 101
+      - name: "Replay does not advance"
+        requested_cursor_deciseconds: 100
+        event_hex: "4308630000006f6c6421"
+        summary_hex: "1106010000000000"
+        replayed: 1
+        next_cursor_deciseconds: 100
+      - name: "Extended bundle normalizes milliseconds"
+        requested_cursor_deciseconds: 0
+        bundle_packet_hex: "2f09430600aa430364bbcc"
+        summary_hex: "2f0a42010000000000000000"
+        accepted: [{tag: 67, timestamp_milliseconds: 100, timestamp_deciseconds: 1, body_hex: "bbcc"}]
+        next_cursor_deciseconds: 2
+      - name: "Extended nonzero result is not an empty sync"
+        summary_hex: "2f0a420000000000000000ff"
+        expect_error: "nonzero extended result"
+      - name: "Unterminated batch is not drained"
+        input_hex: "43086400000074657374"
+        expect_error: "missing summary"
+      - name: "Truncated concatenated tail is malformed"
+        input_hex: "0d0639000000360f290100ff"
+        expect_error: "truncated frame"
+  out_of_scope:
+    - "Universal live heart rate or SpO2, realtime 0x06 starts, feature-mode writes and high-rate raw streams."
+    - "RData configure/start/page-drain/stop/clear and persistent flash sampling sessions; ordinary sync sends no 0x03 RData operation."
+    - "Complete sleep summaries/staging, Readiness/Sleep/Activity/Stress scores, workout classification and proprietary scoring models."
+    - "Firmware image format, signing, transport and transfer commands; update-mode identity/layout, exit and interrupted-update recovery. Only the advanced DFU-entry request and its result codes are in scope."
+    - "Flight mode, manufacturing writes and user-profile writes."
+    - "Ring 5-only layouts or assuming every decoder/capability exists on Gen3 or Ring 4."
+
+local_access:
+  status: "native"
+  summary: >
+    Once the owner's valid 16-byte key is available, metadata and raw history are
+    local and need no Oura account or membership. Existing-key recovery depends on
+    the previous local onboarding; intentional reset/key installation is destructive.
+    identify_only remains until a consumer implements this authenticated session and
+    atomic sync handler.
+  covers:
+    - "BLE discovery, bonding and per-connection owner-key authentication"
+    - "Battery, firmware, product-information and capability reads"
+    - "Raw legacy and capability-selected extended history with durable cursors"
+    - "Advanced DFU mode-entry request and result parsing only; no image transfer"
+  not_covered:
+    - "Universal live HR/SpO2, RData, complete sleep scores/summaries and health interpretation"
+    - "Firmware image transfer, bootloader/recovery behavior, profile management and non-destructive recovery of a lost key"
+
+evidence:
+  public_implementation: >
+    open_oura at e57c43ce5fe0cf9a646afa790bda3731be767507 supplied GATT framing,
+    AES-ECB authentication, metadata parsers, strict history batches, cursor handling,
+    owner-key installation, reset behavior and the distinct DFU-entry request shape
+    and protocol context. Its upstream hardware results are reported here rather
+    than relabeled as this project's tests.
+  official_app_static_review: >
+    A separate official Android app static review established the forced 0xff
+    DFU-entry caller and the exact result mapping at raw response-frame offset 2:
+    0 accepts mode entry, 1 reports low battery and 2 reports sleep-analysis busy.
+    These app-derived facts are reported, not hardware verification, and are not
+    attributed to open_oura.
+  documentation_review: >
+    ringverse supplied Ring 4 packet context; where its prose said CBC, the pinned
+    implementation, capture-derived evidence and independent vector establish ECB.
+    The archived official Ring 4 booklet supplies model/regulatory context, not BLE
+    command formats.
+  open_questions: >
+    Per-model/firmware authentication gates, exact extended-history capability
+    signaling, event-body layouts, reset cursor behavior on Gen3, safe realtime
+    variants, RData lifecycle and all DFU image-transfer/post-entry behavior.
+    Unknown bodies must remain raw.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "Th0rgal/open_oura at e57c43ce5fe0cf9a646afa790bda3731be767507"
+      url: "https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507"
+      description: "Protocol, sync orchestration, history validation, owner-key, factory-reset and DFU-entry request-shape sources; no upstream code is imported by this spec's tests."
+    - type: "public_research"
+      artifact: "ringverse/protocol Oura notes"
+      url: "https://github.com/ringverse/protocol/tree/main/oura"
+      description: "Ring 4 context; not used to override the independently established ECB mode or strict batch requirements."
+    - type: "vendor_documentation"
+      artifact: "Oura Ring 4 booklet"
+      url: "https://web.archive.org/web/20260311041751/https://support.ouraring.com/hc/en-us/article_attachments/38066569084563"
+      description: "Archived model booklet; PDF content resolved during spec preparation."
+
+remaining_unknowns:
+  - "Exact per-model/firmware GATT properties, app-auth gates and capability bits that select extended history."
+  - "Complete event-body layouts and validation; no health meaning is inferred from opaque bodies."
+  - "Whether every reset path on Gen3 preserves or restarts event time; clients reset the cursor regardless."
+  - "Safe firmware-specific realtime streams, RData recovery, full sleep summaries and any optional measurement enablement."
+  - "Firmware image format/signing/transport, transfer commands, update-mode identity/layout, normal exit and interrupted-update recovery."
+  - "Current Realm export behavior on Gen3/Ring 4 phones and multi-host bonding limits."
+
+helpful_urls:
+  - title: "open_oura protocol and sync implementation (pinned)"
+    url: "https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507"
+    kind: "implementation"
+    description: "Public owner-key BLE client; source of framing, authentication, history sync, reset and DFU-entry evidence used here."
+  - title: "ringverse Oura protocol notes"
+    url: "https://github.com/ringverse/protocol/tree/main/oura"
+    kind: "protocol_writeup"
+    description: "Ring 4 packet catalogue; read with this spec's ECB and raw-history limitations rather than as universal feature evidence."
+  - title: "Oura Ring 4 booklet (archived PDF)"
+    url: "https://web.archive.org/web/20260311041751/https://support.ouraring.com/hc/en-us/article_attachments/38066569084563"
+    kind: "manual"
+    description: "Official Ring 4 booklet covering safety, charging and regulatory information; archived PDF content verified 2026-11-18. It does not document the BLE command protocol."

@@ -10,6 +10,7 @@
 
 import 'api/device_api.dart';
 import 'api/enphase_api.dart';
+import 'api/eufy_api.dart';
 import 'api/health_api.dart';
 import 'api/ht_w01_api.dart';
 import 'api/ipl_api.dart';
@@ -22,6 +23,7 @@ import 'api/readonly_api.dart';
 import 'api/sdp_api.dart';
 import 'api/serial_api.dart';
 import 'api/spec_handle.dart';
+import 'api/uv_print_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'error.dart';
@@ -39,6 +41,7 @@ import 'protocol/pax.dart';
 import 'protocol/readonly.dart';
 import 'protocol/yummly.dart';
 import 'spec/types.dart';
+import 'uv_art.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -59,6 +62,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_ProtocolErrorPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_UvArtworkPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_UvLayoutPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout;
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
@@ -82,8 +93,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  UvArtwork
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    dynamic raw,
+  );
+
+  @protected
+  UvLayout
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    dynamic raw,
+  );
+
+  @protected
   CatalogueHandle
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    dynamic raw,
+  );
+
+  @protected
+  UvLayout
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     dynamic raw,
   );
 
@@ -96,6 +125,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    dynamic raw,
+  );
+
+  @protected
+  UvArtwork
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    dynamic raw,
+  );
+
+  @protected
+  UvLayout
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     dynamic raw,
   );
 
@@ -124,6 +165,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ProtocolError
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    dynamic raw,
+  );
+
+  @protected
+  UvArtwork
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    dynamic raw,
+  );
+
+  @protected
+  UvLayout
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     dynamic raw,
   );
 
@@ -370,6 +423,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UnpairDto dco_decode_box_autoadd_unpair_dto(dynamic raw);
 
   @protected
+  UvPlacement dco_decode_box_autoadd_uv_placement(dynamic raw);
+
+  @protected
+  UvRelief dco_decode_box_autoadd_uv_relief(dynamic raw);
+
+  @protected
   WebSocketSurfaceDto dco_decode_box_autoadd_web_socket_surface_dto(
     dynamic raw,
   );
@@ -430,6 +489,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EntityWriteDto dco_decode_entity_write_dto(dynamic raw);
+
+  @protected
+  EufySealedPassword dco_decode_eufy_sealed_password(dynamic raw);
+
+  @protected
+  double dco_decode_f_32(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -1365,6 +1430,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uv5rProbeDto dco_decode_uv_5_r_probe_dto(dynamic raw);
 
   @protected
+  UvExport dco_decode_uv_export(dynamic raw);
+
+  @protected
+  UvPlacement dco_decode_uv_placement(dynamic raw);
+
+  @protected
+  UvPreview dco_decode_uv_preview(dynamic raw);
+
+  @protected
+  UvRelief dco_decode_uv_relief(dynamic raw);
+
+  @protected
+  UvReliefSource dco_decode_uv_relief_source(dynamic raw);
+
+  @protected
+  UvView dco_decode_uv_view(dynamic raw);
+
+  @protected
   WebSocketChannelDto dco_decode_web_socket_channel_dto(dynamic raw);
 
   @protected
@@ -1425,8 +1508,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  UvArtwork
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UvLayout
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CatalogueHandle
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UvLayout
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     SseDeserializer deserializer,
   );
 
@@ -1439,6 +1540,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LoadedSpec
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UvArtwork
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UvLayout
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     SseDeserializer deserializer,
   );
 
@@ -1473,6 +1586,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ProtocolError
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UvArtwork
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  UvLayout
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     SseDeserializer deserializer,
   );
 
@@ -1801,6 +1926,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UnpairDto sse_decode_box_autoadd_unpair_dto(SseDeserializer deserializer);
 
   @protected
+  UvPlacement sse_decode_box_autoadd_uv_placement(SseDeserializer deserializer);
+
+  @protected
+  UvRelief sse_decode_box_autoadd_uv_relief(SseDeserializer deserializer);
+
+  @protected
   WebSocketSurfaceDto sse_decode_box_autoadd_web_socket_surface_dto(
     SseDeserializer deserializer,
   );
@@ -1875,6 +2006,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EntityWriteDto sse_decode_entity_write_dto(SseDeserializer deserializer);
+
+  @protected
+  EufySealedPassword sse_decode_eufy_sealed_password(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  double sse_decode_f_32(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -3082,6 +3221,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uv5rProbeDto sse_decode_uv_5_r_probe_dto(SseDeserializer deserializer);
 
   @protected
+  UvExport sse_decode_uv_export(SseDeserializer deserializer);
+
+  @protected
+  UvPlacement sse_decode_uv_placement(SseDeserializer deserializer);
+
+  @protected
+  UvPreview sse_decode_uv_preview(SseDeserializer deserializer);
+
+  @protected
+  UvRelief sse_decode_uv_relief(SseDeserializer deserializer);
+
+  @protected
+  UvReliefSource sse_decode_uv_relief_source(SseDeserializer deserializer);
+
+  @protected
+  UvView sse_decode_uv_view(SseDeserializer deserializer);
+
+  @protected
   WebSocketChannelDto sse_decode_web_socket_channel_dto(
     SseDeserializer deserializer,
   );
@@ -3163,8 +3320,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    UvArtwork self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    UvLayout self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    UvLayout self,
     SseSerializer serializer,
   );
 
@@ -3179,6 +3357,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     LoadedSpec self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    UvArtwork self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    UvLayout self,
     SseSerializer serializer,
   );
 
@@ -3218,6 +3410,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
     ProtocolError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    UvArtwork self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    UvLayout self,
     SseSerializer serializer,
   );
 
@@ -3630,6 +3836,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_uv_placement(
+    UvPlacement self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_uv_relief(
+    UvRelief self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_web_socket_surface_dto(
     WebSocketSurfaceDto self,
     SseSerializer serializer,
@@ -3736,6 +3954,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     EntityWriteDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_eufy_sealed_password(
+    EufySealedPassword self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_f_32(double self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -5310,6 +5537,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_uv_5_r_probe_dto(Uv5rProbeDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_uv_export(UvExport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_uv_placement(UvPlacement self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_uv_preview(UvPreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_uv_relief(UvRelief self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_uv_relief_source(
+    UvReliefSource self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_uv_view(UvView self, SseSerializer serializer);
+
+  @protected
   void sse_encode_web_socket_channel_dto(
     WebSocketChannelDto self,
     SseSerializer serializer,
@@ -5437,6 +5685,38 @@ class RustLibWire implements BaseWire {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
         ptr,
       );
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+        ptr,
+      );
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+        ptr,
+      );
 }
 
 @JS('wasm_bindgen')
@@ -5472,6 +5752,26 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtwork(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvLayout(
     int ptr,
   );
 }

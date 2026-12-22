@@ -90,7 +90,8 @@ optional outer stream-record length to an individual GATT write.
 
 Thus `13 81 c4` means TLV type `0x13` with 196 bytes of value. The official richer
 resource builder normally uses 960-byte logical chunks, a 997-byte TLV ceiling and a
-big-endian 16-bit chunk count. Those logical chunks are not GATT writes.
+little-endian 16-bit chunk count (four chunks are sent as `04 00`; measured on
+hardware, correcting an earlier big-endian reading). Those logical chunks are not GATT writes.
 
 The simplified raw-GIF route is now confirmed on this unit:
 

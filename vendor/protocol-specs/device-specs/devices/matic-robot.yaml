@@ -1,0 +1,926 @@
+# Matic Robot (4MA0001) — bounded local Hermes protocol
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Matic Robot (4MA0001)"
+  manufacturer: "Matic Robots, Inc."
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/ProspectOre/matic-home-assistant/tree/00b7054de32a9294f9197ceaba771056dd5927d7"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/ProspectOre/matic-home-assistant/blob/00b7054de32a9294f9197ceaba771056dd5927d7/docs/hermes-pairing.md"
+        title: "Independent local pairing and recovery guide"
+        covers: "Local-adapter passkey enrollment, credential import, identity checks and atomic reset recovery."
+      - url: "https://github.com/ProspectOre/matic-home-assistant/blob/00b7054de32a9294f9197ceaba771056dd5927d7/docs/firmware-endpoint-map.md"
+        title: "Independent Hermes endpoint map"
+        covers: "Bounded command channels and property/collection reads used by this spec."
+    notes: >
+      Hermes is not a vendor-published third-party API. The primary evidence is
+      the independent public client and its generated protobuf bindings and
+      tests at the pinned revision, not an OEM application acquisition.
+  testing:
+    status: "untested"
+    notes: >
+      No robot, Bluetooth adapter, LAN session, real pairing credential,
+      household map or firmware update was used by this project. Protocol facts
+      are reported from the pinned independent implementation and its synthetic
+      and upstream hardware-verification records. Independent standard-library
+      tests in scripts/test_matic_robot_spec.py exercise only this document's
+      synthetic fixtures; they do not establish hardware acceptance.
+  protocol: "wifi"
+  transport: "tls"
+  category: "robot"
+  type: "robot-vacuum"
+  model: "4MA0001"
+  integration: "identify_only"
+  aliases: ["Matic", "Matic Robot Vacuum and Mop"]
+  safety_advisory:
+    severity: "caution"
+    summary: "Resume, dock and cleaning-preference writes can move the robot or change how it cleans."
+    detail: >
+      Keep the robot and its path under direct observation for those attended,
+      advanced operations. Stop and pause remain ordinary accessible controls
+      and need no map, room catalog or geometry proof. Full-floor and selected-
+      area starts are deliberately omitted because their mission, partition,
+      region and ownership contract is outside this bounded spec. Do not expose
+      reset, bond removal, reboot or firmware operations as generic controls.
+  notes: >
+    SCOPE: an already Wi-Fi-onboarded Matic 4MA0001 using the independent
+    Hermes client contract below. The vendor's separate Matter/smart-home
+    pairing route is not this protocol and is not evidence for these bytes.
+
+    Consumer integration is identify_only because BLE passkey provisioning,
+    pinned HTTP/2 gRPC sessions, identity replacement and attended command
+    admission need a bespoke handler. There are deliberately no generic
+    `commands` or `entities`: the schema has no Hermes transport binding. The
+    bounded controls and status in protocol_details are implementable inputs to
+    that handler, not permission for a generic renderer to send payloads.
+
+    The documented control set is stop, pause, attended resume, attended dock,
+    three attended binary settings, and bounded operational/version status.
+    Full-floor/room/custom-area starts, direct movement, map/plan/history/
+    frontend surfaces, reset/revocation, reboot and firmware mutation are out
+    of scope. Firmware version and update-state reporting is not an update
+    implementation.
+  identification:
+    mdns_service_type: "_matic_hermes._tcp.local."
+    mdns_txt_match:
+      - key: "bot_information"
+        match: "present"
+        description: "Required Base64 Hermes BotInformation; decode and validate it rather than treating key presence alone as authenticated identity."
+    service_uuids: ["5b14adcd-e995-9e80-c55a-b6c6fb6c612f"]
+    default_port: 16320
+    default_scheme: "https"
+    tls:
+      verification: "vendor_ca"
+      notes: >
+        Trust the pinned Matic intermediate CA in protocol_details.transport,
+        then require the robot_server DirectoryName SAN, expected serial and
+        normalized hostname, and the saved SHA-256 leaf-DER pin on EVERY new
+        TLS connection, including transparent reconnects. Do not use ordinary
+        DNS hostname verification in place of the SAN/pin checks.
+    notes: >
+      mDNS and BLE advertisements are candidate locators, never identity proof.
+      A scanner may offer this spec from either signal, but pairing and control
+      require the certificate/identity gate. BLE advertising is associated with
+      Pairing mode; a cached proxy observation is not a local pairing candidate.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_matic_hermes._tcp.local."
+          port: 16320
+          txt_record_keys: ["bot_information"]
+          txt_match:
+            - key: "bot_information"
+              match: "present"
+              description: "Decode strict standard Base64 into the BotInformation schema in payload_formats; require nonempty serial_number and hostname and a nonzero port."
+          identity_mapping:
+            stable_keys:
+              - source: "txt:bot_information.serial_number"
+                key: "serial_number"
+              - source: "hostname"
+                key: "hostname"
+            display:
+              source: "txt:bot_information.name"
+        notes: >
+          The TXT values are constraints, not a trust source. Validate the
+          Matic-CA certificate with that serial and normalized hostname before
+          pairing. A conflict-renamed service host is accepted only as
+          canonical-host-N.local, N=2..99+ with no leading zero; never relax the
+          check for -1, -02, an extra suffix or another DNS domain. Prefer IPv4
+          candidates but accept an address only after the same certificate gate.
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "(?i)^matic\\b"
+          service_uuids: ["5b14adcd-e995-9e80-c55a-b6c6fb6c612f"]
+        notes: >
+          Name matching is case-insensitive, anchored at the start of the name
+          and ending at a word boundary, so Automatic, Prismatic, Systematic and
+          names that merely contain the word ("Pneumatic", "My Matic Speaker")
+          do not match. The service UUID can identify
+          an advertisement with no local name. Use a directly attached,
+          connectable adapter and an eight-second active scan. Proxies cannot
+          perform the required passkey exchange. Do not contact or remove the
+          bond of a robot recorded by another entry.
+        verification: "reported"
+    identity:
+      stable_keys: ["serial_number", "hostname"]
+      display: "name"
+      notes: "An IP address or Bluetooth address is a connection detail, not durable robot identity. Bind the entry to the authenticated serial and normalized certificate hostname."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "high"
+    notes: >
+      High confidence follows the working independent public implementation;
+      this project did not replay setup. These methods add an independent local
+      user to an ALREADY Wi-Fi-onboarded robot. Factory-fresh Wi-Fi onboarding
+      still uses the vendor app and is not reconstructed here.
+    methods:
+      - type: "ble_provisioning"
+        name: "Local-adapter passkey enrollment"
+        role: "primary"
+        verified: false
+        description: >
+          Pair through a Bluetooth adapter built into or attached to the client
+          host. A proxy-only host cannot use this method. The robot issues a
+          per-client bearer credential only after an authenticated BLE bond;
+          the client saves it only after an authenticated, identity-pinned LAN
+          connection succeeds.
+        ble:
+          pairing_required: true
+          service_uuid: "5b14adcd-e995-9e80-c55a-b6c6fb6c612f"
+          write_characteristic: "84b52f26-d3b7-5ebe-ba52-ff38a447788d"
+          read_characteristic: "84b52f26-d3b7-5ebe-ba52-ff38a447788d"
+        steps:
+          - action: "In the Matic app, open Settings > Connectivity > Add another user and enable Pairing mode near the host's local adapter."
+            actor: "user"
+            expect: "The robot advertises the Matic service and is ready to display a new six-digit code when the BLE security exchange starts."
+          - action: "Discover the Hermes service or manually supplied host, validate the Matic CA and robot_server SAN, and hold the serial, normalized hostname and leaf-DER SHA-256 as candidate identity, not yet as saved state."
+            actor: "client"
+            expect: "One unambiguous robot and endpoint are selected; no credential has been sent or saved."
+            timeout_seconds: 10
+          - action: "Actively scan for eight seconds on the local adapter, exclude robots belonging to other entries, connect to the selected candidate, and answer its security request through a scoped KeyboardOnly passkey agent."
+            actor: "client"
+            expect: "The robot initiates security on the open GATT connection; pairing is not attempted through a proxy or by racing a host-initiated exchange before connection."
+            timeout_seconds: 240
+          - action: "Enter exactly the six digits shown on the selected robot as soon as the scoped agent requests them, preserving leading zeroes. Toggle Pairing mode off/on for a fresh code if it expires or is rejected."
+            actor: "user"
+            expect: "One code answers one request only and is never stored or logged. Use a conservative 20-second entry budget."
+            timeout_seconds: 20
+          - action: "Rediscover GATT services on the encrypted link, write the TokenRequest from protocol_details.pairing to the token characteristic, then read the BotToken from that same characteristic and require its nested user_id to equal the requested UUIDv4."
+            actor: "client"
+            expect: "The characteristic is visible only after authentication. Use write-with-response unless the discovered properties offer only write-without-response. Do not reuse a stale pre-bond service cache."
+            timeout_seconds: 240
+          - action: "Open TLS with ALPN h2 to the candidate endpoint, revalidate CA/SAN/pin, send the BotToken as authorization metadata, complete Hermes Handshake and user_data, then call GetBotInfo and require the same serial and normalized hostname."
+            actor: "client"
+            expect: "The robot accepted this exact credential on the pinned endpoint. A well-formed token from another robot is not accepted merely because it parses."
+            timeout_seconds: 10
+          - action: "Only now create the saved entry with the credential, leaf pin, serial, hostname, endpoint, pairing method and the BLE address that issued the credential; never include the displayed passkey."
+            actor: "client"
+            expect: "Setup commits after authenticated identity verification. Any earlier failure creates no entry and leaves existing entries and plans unchanged."
+        timing:
+          active_scan_seconds: 8
+          passkey_entry_budget_seconds: 20
+          per_attempt_bluetooth_seconds: 240
+          outer_pairing_flow_seconds: 300
+          retry_delay_seconds: 2
+          disconnect_seconds: 5
+          rpc_seconds: 10
+          note: "The 20-second value is a conservative client bound for an approximately 20-second robot code. The 240-second attempt and 300-second outer flow deadlines nest; retrying does not extend the outer deadline."
+      - type: "ble_provisioning"
+        name: "Experimental credential import on an adapterless host"
+        role: "alternative"
+        verified: false
+        description: >
+          Only when the client host has no directly attached connectable
+          adapter, including a proxy-only host, import a credential minted on a
+          separate Bluetooth-capable computer. The external helper and its
+          platforms are not qualified by this spec. Import is a bearer-secret
+          handoff, never a loggable configuration blob.
+        steps:
+          - action: "On the other computer, select the intended robot unambiguously and complete its normal passkey exchange; do not bypass the code or guess a target. Keep the resulting BotToken in an owner-only file and out of ordinary output and logs."
+            actor: "user"
+            expect: "A robot-issued credential exists. This spec does not certify the helper, its output defaults or its platform coverage."
+          - action: "On the adapterless client, validate the candidate endpoint's Matic CA, serial and hostname, then paste only the canonical Base64 BotToken through a masked secret field. Do not import a helper's BLE address, pin, serial, hostname, home data or config-entry JSON."
+            actor: "user"
+            expect: "A parser accepts standard Base64 BotToken, with optional outer whitespace, matching single/double quotes and a case-insensitive Bearer: prefix; it stores only canonical Base64."
+          - action: "Authenticate on the identity-pinned connection with Handshake and user_data, call GetBotInfo, and require the expected robot identity before saving the credential and pairing_method=import. Use the same atomic pin+credential replacement rule for reset recovery."
+            actor: "client"
+            expect: "Malformed input fails locally; a foreign, revoked or pre-reset credential fails live authentication. No pin, credential, entry, plan or Repair changes on failure or cancellation."
+            timeout_seconds: 10
+          - action: "Delete extra helper-side copies after successful import. Record only pairing_method and credential presence in diagnostics, never the bearer value."
+            actor: "user"
+            expect: "No credential appears in normal console output, exceptions, fixtures, diagnostics, issue reports or chat."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >
+        The independent client reports a new leaf certificate and rejection of
+        pre-reset pairings. Recovery must establish fresh authorization and
+        replace pin+credential atomically. The complete robot-side list of
+        cleared maps, plans, rooms and settings is not established; never use
+        reset as routine troubleshooting or as a generic control.
+      procedures:
+        - name: "Factory Reset in the vendor app"
+          verified: false
+          basis: "Matic's official return/delivery guide names Settings > Troubleshooting Tools > Factory Reset; the independent pairing guide documents the resulting certificate change. This project did not perform a reset."
+          power_state: "on"
+          glyph: "generic/on-screen-menu.svg"
+          steps:
+            - action: "Read the model's current vendor reset guidance, back up anything the robot may clear, and choose Factory Reset under Settings > Troubleshooting Tools in the Matic app. This is a destructive physical-owner action, not a Hermes command."
+              actor: "user"
+              expect: "The robot returns to onboarding and later presents a new certificate. Do not assume the old pin or credential will work."
+            - action: "Recover only through the identity-bound flow in protocol_details.identity_replacement, preserving the existing client entry and plans until the new credential authenticates."
+              actor: "client"
+              expect: "The stored serial and normalized hostname match, fresh post-reset authorization succeeds, and pin+credential change together; otherwise everything old remains unchanged."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        The reviewed Hermes sources do not establish an in-place Wi-Fi credential
+        update contract. The vendor's Wi-Fi troubleshooting instead offers
+        remove/re-add onboarding, which is not a factory reset. Do not invent a
+        wifi_update command or reset merely because the router changed.
+      steps:
+        - action: "Use the vendor app's current onboarding route to join the new network, then rediscover by mDNS or enter the new address manually."
+          actor: "user"
+        - action: "Revalidate the existing pin, serial and normalized hostname before sending the saved credential. Pair again only if the robot rejects that credential or the identity changed; preserve plans during failed verification."
+          actor: "client"
+          expect: "No new address is trusted merely because it answered, and no credential is replaced before authenticated identity verification."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi credentials from vendor onboarding; their setup protection is outside this spec"
+        - "Per-client BLE bonds and robot-issued Hermes user credentials"
+      issued_to_client:
+        - "Base64 serialized BotToken bearer credential"
+        - "Leaf-certificate SHA-256 pin, robot serial and normalized hostname"
+        - "BLE address that issued a directly paired credential, recorded only after LAN authentication"
+      notes: >
+        BotToken is a reusable bearer credential, not a safe log value. Never
+        persist or log the six-digit passkey. Protect credential stores and
+        backups. Imported pairing has no wire-format version or expiry field;
+        syntactic validity says nothing about robot acceptance.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+      length: 6
+      notes: >
+        The selected robot displays a fresh six-digit code for approximately 20
+        seconds. A scoped KeyboardOnly agent enters it as an integer 0..999999,
+        preserving leading zeroes in the UI. One submission answers one live
+        request and is never replayed to another candidate or saved.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        Add another user rather than replacing an existing one. Exclude every
+        BLE address recorded by another entry. If an old bond rejects the
+        credential write, require explicit selection of the affected robot and
+        a one-time removal budget; never fall back to a stronger signal, cached
+        proxy result or another robot. Close the flow when identity is unclear.
+    enter_pairing_mode:
+      required: true
+      indicator: "The robot displays a six-digit passkey after the BLE security exchange begins; it may remain on its idle screen until then."
+      procedures:
+        - name: "Add another user from the Matic app"
+          verified: false
+          basis: "Independent client's local pairing guide and BLE implementation; not replayed by this project."
+          power_state: "on"
+          glyph: "generic/on-screen-menu.svg"
+          steps:
+            - action: "Open Settings > Connectivity > Add another user in the Matic app and enable Pairing mode near the local adapter."
+              actor: "user"
+            - action: "Start the client's scoped pairing attempt and enter the six-digit code shown on the robot within the conservative 20-second budget. Toggle Pairing mode off/on after expiry or rejection."
+              actor: "user"
+              expect: "A fresh authenticated BLE bond is created before the token GATT exchange. The code itself is not a credential to store."
+      notes: >
+        The approximately 20-second passkey lifetime is not a bound on the whole
+        Pairing mode window. The independent flow allows 240 seconds per BLE
+        attempt inside a 300-second outer setup deadline.
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: >
+        Deleting a client entry removes only that client's local credential;
+        it does not revoke the robot-side credential. The independent client
+        reports no verified per-user revocation action and recommends Matic
+        support when revocation is needed. Do not factory-reset to remove one
+        user, and never expose bond removal as a generic control.
+    notes: >
+      A BLE bond authorizes credential issuance; everyday control then uses the
+      robot-issued bearer token over identity-pinned LAN Hermes. Reauthentication
+      and reset recovery replace saved material only after the replacement
+      authenticates. Direct reset recovery additionally requires proof of a
+      fresh scoped passkey bond, not a reused bond or a proxy pairing.
+
+initialization:
+  - description: "On every TLS connection and reconnect: validate Matic-CA chain, DirectoryName SAN robot_server/serial/normalized hostname and leaf-DER SHA-256 pin before any credential; then send Handshake(Unit) with authorization metadata and one user_data ChannelRequest before ordinary reads or commands."
+    when: "connect"
+    notes: >
+      Pinning in a one-off probe is insufficient because the gRPC library can
+      transparently redial. Enforce the same expected identity inside the live
+      channel's connection path. A failed Handshake/user_data closes the
+      half-initialized channel; never fall back to an unpinned endpoint.
+
+services:
+  - uuid: "5b14adcd-e995-9e80-c55a-b6c6fb6c612f"
+    name: "Matic pairing and Hermes token service"
+    notes: >
+      Advertised during Pairing mode. The token characteristic may be hidden
+      until after the authenticated bond; clear any stale pre-bond GATT cache
+      rather than concluding it is absent. No ordinary robot control is exposed
+      through this service in this bounded spec.
+    characteristics:
+      - uuid: "84b52f26-d3b7-5ebe-ba52-ff38a447788d"
+        name: "Hermes BotToken request and response"
+        properties: ["read", "write", "write_without_response"]
+        notes: >
+          Write TokenRequest and read BotToken on this same UUID. The client
+          uses write-with-response when available and write-without-response
+          only when that is the discovered property. Reject a response whose
+          nested user_id differs from the request or whose two byte fields are
+          empty. Never use this characteristic as a generic token-import or
+          bond-removal control.
+        verification: "reported"
+
+payload_formats:
+  TokenRequest:
+    description: "BLE credential-issuance request, also nested in BotToken.user and used by the LAN AuthToken RPC."
+    fields:
+      - {name: "user_id", index: 1, type: "string", required: true, description: "Canonical UUIDv4 text, 36 UTF-8 bytes; generated once per client pairing flow and matched again in the response."}
+    example: "0a2430303131323233332d343435352d343637372d383839392d616162626363646465656666"
+    parse_rules:
+      - "Protobuf field 1, wire type 2. Require a syntactically valid UUIDv4; reject a missing or non-UUID identity."
+  BotToken:
+    description: "Robot-issued reusable bearer credential. The complete serialized message is Base64 encoded for storage and authorization metadata."
+    fields:
+      - {name: "user", index: 1, type: "bytes", required: true, min_length: 1, description: "Serialized TokenRequest, not bare UUID text."}
+      - {name: "hashed_token", index: 2, type: "bytes", required: true, min_length: 1, description: "Robot-issued opaque secret. Never manufacture it from the message shape or log it."}
+    example: "0a260a2430303131323233332d343435352d343637372d383839392d6161626263636464656566661210000102030405060708090a0b0c0d0e0f"
+    parse_rules:
+      - "Both fields are wire type 2 and must be nonempty. Decode user as TokenRequest and validate its UUIDv4 before use."
+      - "Canonical storage is standard padded Base64 of the complete protobuf. Import may strip quotes, outer whitespace and a case-insensitive Bearer: prefix, then stores canonical Base64."
+  BotInformation:
+    description: "mDNS TXT bot_information and GetBotInfo response schema from the primary generated bindings."
+    fields:
+      - {name: "serial_number", index: 1, type: "string", required: true}
+      - {name: "name", index: 2, type: "string"}
+      - {name: "hostname", index: 3, type: "string", required: true}
+      - {name: "port", index: 4, type: "uint32", required: true, unit: "port", description: "Must be nonzero; the mDNS service port and default are 16320."}
+      - {name: "ip4_address", index: 5, type: "string"}
+      - {name: "ip6_address", index: 6, type: "string"}
+      - {name: "encrypted", index: 7, type: "bool"}
+      - {name: "requires_auth", index: 8, type: "bool"}
+      - {name: "network_auth", index: 9, type: "bool"}
+      - {name: "hardware_revision", index: 10, type: "string"}
+    example: "Cg9NQVRJQy1URVNULTAwMDESBERlbW8aDW1hdGljLWV4YW1wbGUgwH8qCjE5Mi4wLjIuNTAyDDIwMDE6ZGI4Ojo1MDgBQAFIAFIEcmV2MQ=="
+    parse_rules:
+      - "mDNS TXT value is strict standard Base64 of this protobuf. Reject malformed Base64/protobuf, missing serial or hostname, or port zero."
+      - "These are discovery constraints only. The Matic-CA SAN and authenticated GetBotInfo must independently match them."
+  ChannelRequest:
+    description: "One message on /hermes.Hermes/SendToChannel, half-closed after a single request."
+    fields:
+      - {name: "channel_name", index: 1, type: "string", required: true, description: "Also duplicated exactly in hermes-target metadata."}
+      - {name: "value", index: 2, type: "bytes", description: "Command- or setting-specific protobuf body. Omit only when the chosen command schema defines an empty body."}
+    parse_rules:
+      - "Use stream-unary SendToChannel with one ChannelRequest and end=True. A response establishes transport acknowledgement only, not physical effect or task completion."
+  CollectionRequest:
+    description: "Initial request for a Hermes property or collection. A SubscriptionServiceConfig message is required even when all its values are defaults."
+    fields:
+      - {name: "initial_request", index: 1, type: "message", required: true}
+      - {name: "initial_request.collection_name", index: 1, type: "string", required: true}
+      - {name: "initial_request.config", index: 3, type: "message", required: true, description: "Explicitly present empty SubscriptionServiceConfig; its absence is not equivalent."}
+      - {name: "sequence_id", index: 2, type: "message", description: "On tracked subscriptions, acknowledge each returned SequenceId before the next update."}
+    example: "0a100a0c6b6162756b695f73746174651a00"
+  KabukiOperationalState:
+    description: "Bounded verified subset of the kabuki_state property. Unknown fields and codes remain unknown; they never enable guessed controls."
+    fields:
+      - {name: "states", index: 1, type: "repeated_uint32_packed", values: {104: "returning", 106: "charging_idle/docked", 107: "charging", 119: "cleaning", 120: "paused", 200: "paused", 206: "low_charge", 302: "paused"}, description: "Only these membership checks are asserted. Code 105 is not independently assigned a meaning here."}
+      - {name: "errors", index: 2, type: "repeated_uint32_packed", values: {205: "bag_missing", 206: "bag_full", 207: "lid_open_observed", 220: "mopping_water_unavailable"}, description: "Error field presence also makes bag flags known; omitted errors leave bag flags unknown. Other codes remain raw."}
+      - {name: "name", index: 3, type: "string", description: "Optional robot name; no home/room data is included in fixtures."}
+      - {name: "software_version", index: 4, type: "string", max_length: 512, description: "Reported version, not proof of an update path."}
+      - {name: "release_channel", index: 5, type: "string", max_length: 512}
+      - {name: "battery_fraction", index: 9, type: "optional_float32", endianness: "little", scale: 100, unit: "%", min: 0, max: 100, description: "Finite values only; multiply by 100, round to nearest integer (ties to even), and clamp to 0..100. Absent or non-finite is unknown."}
+      - {name: "previous_area", index: 14, type: "string", max_length: 512, description: "Live private field; never include a real value in fixtures or diagnostics."}
+      - {name: "current_area", index: 16, type: "string", max_length: 512, description: "Live private field; never include a real value in fixtures or diagnostics."}
+      - {name: "robot_profile", index: 17, type: "string", max_length: 512}
+    example: "0a046a78ce011202cf014d6de73b3f"
+    parse_rules:
+      - "Reject payload larger than 262144 bytes, more than 1024 top-level fields, or more than 256 state or error codes. Bound each text field to 512 bytes and nested diagnostics separately."
+      - "Activity precedence: paused when paused and (cleaning or charging/charging_idle or no errors); then returning; then charging (107); then docked (106); then cleaning (119); then error when errors is nonempty; otherwise ready. Keep raw codes alongside this projection."
+  CurrentVersion:
+    description: "Read-only current_version property for compatibility diagnostics, not an update implementation."
+    fields:
+      - {name: "software_version", index: 1, type: "string", max_length: 512}
+      - {name: "software_profile", index: 2, type: "string", max_length: 512}
+      - {name: "protocol_version", index: 3, type: "uint32"}
+      - {name: "supports_easter_event", index: 4, type: "bool"}
+    parse_rules:
+      - "Malformed or oversized fields make the optional value unknown. Never infer that an updater, image, download route or mutation command exists."
+  BinaryState:
+    description: "Readback for child_lock_enabled_state, petwaste_enabled_state and voice_enabled_state."
+    fields:
+      - {name: "enabled", index: 1, type: "bool", description: "Observed command and ordinary readback encodings are 08 00 and 08 01."}
+    parse_rules:
+      - "A 16-byte opaque disabled tombstone also decodes false. Malformed or missing values are unknown, never silently false."
+      - "After a setting write, poll fresh matching state every 250 ms within an overall 8-second deadline. One fresh pinned-channel read retry is allowed; never replay the write."
+
+protocol_details:
+  implementation_status:
+    generic_integration: "identify_only"
+    bespoke_handler_required: >
+      Implement BLE security-scoped credential issuance, pinned Hermes HTTP/2,
+      identity-bound storage, no-retry command admission, attended controls and
+      bounded status. No root commands or entities are declared because the
+      schema has no gRPC transport binding and identify_only suppresses generic
+      actuation.
+    included: ["stop", "pause", "attended resume", "attended dock", "attended child lock/pet-waste/voice settings", "operational and current-version status"]
+    excluded: ["full-floor/room/custom-area cleaning starts", "direct drive/navigation/raw motors", "maps/plans/schedules/history/frontend", "reset/revocation/bond removal/reboot", "firmware mutation or update claims"]
+    verification: "reported"
+  discovery:
+    mdns:
+      service_type: "_matic_hermes._tcp.local."
+      txt_key: "bot_information"
+      bounds: {browse_seconds: 3, resolve_seconds: 2, certificate_probe_seconds: 5, max_services: 64, max_addresses: 32, resolve_concurrency: 8}
+      identity_rule: "Decode TXT as a constraint, then require Matic-CA certificate with matching serial and normalized hostname. Validate each selected resolved address rather than trusting the announcement or preferring an unverified address."
+      conflict_rename: "If TXT canonical hostname has no dot, accept a service hostname only when it is canonical-N.local with N=2 or any later integer without a leading zero. Replace the expected host with TXT canonical hostname for the certificate check; never accept -1, -02, an extra suffix or a non-.local domain."
+    ble:
+      local_name_regex: "(?i)^matic\\b"
+      service_uuid: "5b14adcd-e995-9e80-c55a-b6c6fb6c612f"
+      direct_adapter_required: true
+      active_scan_seconds: 8
+      freshness: "Track freshness per adapter. A proxy hearing the robot does not refresh a local cached entry, and only fresh Pairing-mode advertisements may authorize replacement of an unbound legacy candidate."
+    verification: "reported"
+  pairing:
+    ble:
+      security_mode: "passkey_entry"
+      service_uuid: "5b14adcd-e995-9e80-c55a-b6c6fb6c612f"
+      token_characteristic: "84b52f26-d3b7-5ebe-ba52-ff38a447788d"
+      sequence:
+        - "Scan on the local adapter, select one unambiguous candidate and connect before bonding; the robot initiates the SMP Security Request."
+        - "Use a scoped KeyboardOnly agent for that candidate. Reject legacy PIN, numeric confirmation and unauthenticated Just Works callbacks."
+        - "Submit exactly six displayed digits once. Require a newly created bond for reset recovery; a reused/uncertain bond or a passkey not answered to this candidate fails closed."
+        - "Resolve services on the encrypted link, write TokenRequest and read BotToken on the same characteristic. Require the returned nested user_id to match."
+      write_rule: "Write with response unless write-without-response is the only discovered write property. Disconnect cleanup is bounded to 5 seconds and does not invalidate an otherwise valid grant."
+    credential:
+      protobuf: "BotToken { bytes user = 1; bytes hashed_token = 2 }, with user containing TokenRequest { string user_id = 1 }"
+      storage: "standard padded Base64 of the complete serialized BotToken"
+      authorization_metadata_key: "authorization"
+      authorization_value: "Bearer: <canonical-base64-BotToken>"
+      import_normalization: "Strip outer whitespace; remove matching outer single/double quotes; remove a case-insensitive Bearer: prefix and following whitespace; remove matching quotes once more, then strict-Base64 decode and validate nonempty fields and nested UUIDv4."
+      import_gate: "Offer only with no local connectable adapter and recheck on submission. Parsing never proves acceptance; live pinned Handshake, user_data and GetBotInfo identity are mandatory before storage."
+      secrecy: "Never log, echo, embed in exceptions or include in diagnostics. Diagnostics may contain only credential presence and pairing_method. External helper qualification and hardware acceptance are not claimed."
+    bounds:
+      displayed_code_seconds: 20
+      code_lifetime_evidence: "Approximately 20 seconds in the independent guide; use 20 as a conservative client cutoff, not a protocol-wide guarantee."
+      bluetooth_attempt_seconds: 240
+      outer_flow_seconds: 300
+      retry_delay_seconds: 2
+      retry_limit_computation: "150 two-second slots exist arithmetically, but every attempt and the whole loop remain bounded by the 300-second outer deadline."
+      single_use: "A passkey answers only the current candidate's live request. Do not store it or replay it to a later candidate."
+    verification: "reported"
+  transport:
+    endpoint: "TLS over TCP, default port 16320; HTTP/2 via ALPN h2"
+    rpc_paths:
+      handshake: {path: "/hermes.Hermes/Handshake", cardinality: "unary-unary", request_hex: ""}
+      get_bot_info: {path: "/hermes_bot_info.HermesDiscoveryRPC/GetBotInfo", cardinality: "unary-unary", request_hex: ""}
+      auth_token: {path: "/hermes_auth.HermesAuth/AuthToken", cardinality: "unary-unary", note: "Documented for protocol completeness; normal bounded enrollment uses BLE GATT, not an unauthenticated LAN credential request."}
+      fetch_collection: {path: "/hermes.Hermes/FetchCollection", cardinality: "stream-stream"}
+      send_to_channel: {path: "/hermes.Hermes/SendToChannel", cardinality: "stream-unary"}
+    grpc_framing: "Each message has a five-byte prefix: one compressed flag byte (must be zero) plus a big-endian uint32 protobuf length. Reject compression, truncation and length above 16777216 bytes before allocating the body."
+    singular_field_rule: "Reject duplicate singular credential, discovery, identity, oneof and optional scalar fields rather than accepting the first or last value blindly. This includes BotToken.user/hashed_token, TokenRequest.user_id, BotInformation singular values, CollectionResponse.value, optional battery_fraction and update_state's oneof. Repeated states/errors may be packed or unpacked. Missing optional fields use protobuf defaults; duplicates are malformed."
+    timeouts_seconds: {certificate_fetch: 10, connect_and_rpc: 10, collection_outer: 30, setting_readback: 8}
+    collection_bounds: {max_message_bytes: 16777216, max_collection_bytes: 67108864, default_max_entries: 256, hard_max_entries: 4096, first_message_seconds: 3, idle_message_seconds: 0.15}
+    ca:
+      trust_model: "CERT_REQUIRED with partial-chain verification rooted at the pinned Matic intermediate CA; ordinary hostname checking is disabled only because the explicit SAN identity checks below replace it. ALPN h2 remains mandatory."
+      public_source: "https://github.com/ProspectOre/matic-home-assistant/blob/00b7054de32a9294f9197ceaba771056dd5927d7/custom_components/matic_robot/client/matic_intermediate_ca.pem"
+      der_sha256: "465e1dc0814caa6cd89bc2eb5710e382c1865064876020a79ba66b69b927a588"
+      pem_package_sha256: "915f3a30af4af33440917d1011ca8407d1e3c7530508e140704853d8a81e5b83"
+      acquisition_rule: "Obtain the public CA from the pinned independent source and verify the DER fingerprint before installing trust. No CA or leaf certificate is copied into this spec; the only embedded certificate is an unrelated synthetic identity fixture."
+    leaf_identity:
+      fingerprint: "Lowercase hexadecimal SHA-256 of the exact presented leaf DER. Compare the whole 32-byte value on every live connection, ideally with a constant-time comparison."
+      san_form: "SubjectAlternativeName must contain DirectoryName entries, not merely a DNSName. Across all DirectoryName SANs require exactly one commonName OID 2.5.4.3, one serialNumber OID 2.5.4.5 and one role OID 2.5.4.72."
+      role: "robot_server"
+      hostname_normalization: "hostname.rstrip('.').casefold(), then remove one trailing .local suffix. Thus MATIC-EXAMPLE.local. equals matic-example; matic-example.example.com does not."
+      expected_serial: "Exact case-sensitive match to the stored/discovered serial. A different serial is a different robot, never a replacement to absorb into this entry."
+      reconnect_rule: "Run chain, SAN and pin validation inside every actual gRPC dial/redial, not only during an initial probe. Never send authorization before these checks pass."
+      initial_pin_commit: "After the authenticated Handshake/user_data and GetBotInfo both match the expected serial and normalized hostname, save the validated pin and credential. Until then they are candidate-only."
+    session:
+      - "Open the pinned channel with ALPN h2 and the expected leaf identity."
+      - "Handshake(Unit) with authorization metadata. The empty request serializes to zero bytes."
+      - "Send one user_data ChannelRequest with hermes-target=user_data, containing the same app UUID as BotToken.user, a nonempty timezone identifier, signed 64-bit seconds_from_gmt, and connection kind IP (no connection-origin field)."
+      - "Only then use GetBotInfo or FetchCollection/SendToChannel for the bounded surfaces. Close the channel on any failed initialization step."
+    user_data:
+      app_uuid_wire: "field 1 contains wrapped UUID: field 2(length 18) containing fixed64 field 1 high half and fixed64 field 2 low half, each half little-endian. Canonical UUID integer determines the two halves."
+      timezone: "Outer field 2 contains timezone message: field 2 nonempty timezone identifier and field 3 signed-int64 seconds_from_gmt encoded as a 64-bit varint (two's complement for negative offsets)."
+      connection_kind_ip: "No connection-origin oneof field. Bluetooth=field 4 empty, remote=field 5 empty, hostname=field 7 empty, Avahi=field 8 empty; bounded LAN sessions use IP."
+      example_hex: "0a14121209774655443322110011ffeeddccbbaa9988120712035554431800"
+    verification: "reported"
+  identity_replacement:
+    trigger: "A changed certificate pin, especially after factory reset, stops ordinary traffic. Do not silently accept the new leaf and do not delete the entry/plans."
+    preflight: "At the configured/corrected host and port, require Matic-CA validation, robot_server role, the OLD entry's exact serial and normalized hostname. Deliberately do not compare the old fingerprint here; its change is the reason for recovery. Refuse a different serial before requesting any code."
+    direct_bluetooth_gate: "Require fresh_passkey_bond = scoped_pairing AND reused_existing_bond is false AND passkey_requested AND passkey_submitted AND passkey_answered. Select only this entry's recorded BLE address, or the sole fresh eligible candidate for a legacy entry with none. Exclude other entries' robots and never guess or remove another entry's bond."
+    import_gate: "Experimental and adapterless-only. After the same preflight, accept an imported credential only if it authenticates on the newly presented pinned certificate. Reset invalidates pre-reset pairings; helper provenance and external-tool qualification remain separate unknowns. Import learns no new BLE address: first-time import saves none, and recovery leaves any existing historical address unchanged rather than treating it as the importer's identity."
+    authenticated_verification: "Fetch the certificate a second time, pin the actual gRPC channel to that exact new fingerprint, then complete authenticated Handshake and user_data before GetBotInfo. Require returned serial and normalized hostname to match the old entry. A second-fetch, Handshake, user_data or identity failure commits nothing."
+    commit: "On success only, replace host, port, new leaf pin, new credential and pairing metadata in one write, then clear the identity Repair. Preserve all unrelated entry data and plans. Any parse, identity, BLE, connection, authentication, cancellation or second-fetch failure leaves old pin, credential, Repair and plans untouched."
+    trust_limit: "Trust is Matic CA + serial + normalized hostname. Another Matic-CA key for that same identity could be accepted. The BLE peer is not cryptographically bound to that TLS identity, and Handshake authenticates the client to the endpoint rather than proving the endpoint."
+    verification: "reported"
+  controls:
+    common:
+      rpc: "/hermes.Hermes/SendToChannel"
+      channel_request: "field 1 channel_name, field 2 value; send one request with end=True"
+      metadata: "authorization plus hermes-target equal to channel_name"
+      timeout_seconds: 10
+      retry_rule: "Do not automatically replay an ambiguous command. A response only records transport acknowledgement; use fresh bounded state for effect. A write timeout is not a refusal."
+      stop_access: "Stop and pause require no map, room names, geometry, active-plan ownership proof or advanced opt-in. Keep stop reachable whenever an authenticated command channel is available."
+    stop:
+      channel_name: "user_command"
+      payload_hex: "7a040a022200"
+      advanced: false
+      effect: "End the active task. Firmware may keep a graceful stop/dock countdown; do not describe it as an immediate physical stop or automatically send DOCK while the task remains active."
+      verification: "reported"
+    pause:
+      channel_name: "user_command"
+      payload_hex: "4801880101"
+      advanced: false
+      effect: "Pause the current task and keep the robot in place; read fresh paused state for confirmation."
+      verification: "reported"
+    resume:
+      channel_name: "user_command"
+      payload_hex: "4801880100"
+      advanced: true
+      advanced_reason: "Resumes physical cleaning/movement. Require an attended, unobstructed robot, fresh paused status and no pending STOP settlement. This is not a full-floor start: never substitute it for the omitted coverage command."
+      verification: "reported"
+    dock:
+      channel_name: "user_command"
+      payload_hex: "12042a020800"
+      advanced: true
+      advanced_reason: "Moves the robot to its dock. Use only while attended after status.active_session proves native inactivity and a final fresh snapshot is idle. Sending DOCK during cleaning, pause, return or unresolved error can be reinterpreted as recharge-and-resume. To end a task, send STOP once and apply that full predicate before DOCK; activity=ready alone and cached state are not permission."
+      verification: "reported"
+    child_lock:
+      channel_name: "child_lock_enabled_command"
+      state_property: "child_lock_enabled_state"
+      payload: {"false": "0800", "true": "0801"}
+      advanced: true
+      advanced_reason: "Changes the robot's child-lock behavior and therefore how someone can operate it physically. Confirm the requested setting and verify matching fresh readback."
+      verification: "reported"
+    pet_waste_avoidance:
+      channel_name: "petwaste_enabled_command"
+      state_property: "petwaste_enabled_state"
+      payload: {"false": "0800", "true": "0801"}
+      advanced: true
+      advanced_reason: "Changes obstacle/pet-waste avoidance behavior. Preserve the previous setting until matching fresh readback succeeds, and attend cleaning after a change."
+      verification: "reported"
+    voice:
+      channel_name: "voice_enabled_command"
+      state_property: "voice_enabled_state"
+      payload: {"false": "0800", "true": "0801"}
+      advanced: true
+      advanced_reason: "Enables or disables Matic's separate voice-processing feature. Read the vendor's voice-data explanation before enabling it; this Hermes spec carries no audio/transcript and proves no recording capability."
+      verification: "reported"
+    readback: "For all three settings send once, then read the corresponding property every 250 ms for at most 8 seconds. One fresh pinned-channel read retry is permitted after a read failure; never resend the setting. A tombstone of 16 opaque bytes decodes disabled; malformed state is unknown."
+  status:
+    operational:
+      property: "kabuki_state"
+      read: "FetchCollection with InitialRequest(collection_name='kabuki_state', config=SubscriptionServiceConfig()) and end=True for one snapshot. Require CollectionResponse.value; decode value_bytes (field 4), falling back to value_bytes_deprecated (field 3), then fast_bytes.bytes (field 5 nested field 1)."
+      request_hex: "0a100a0c6b6162756b695f73746174651a00"
+      retry: "On a connection/read failure, close and freshly pin the channel and retry this idempotent snapshot once. Do not retry malformed state as though it were a transport failure."
+      value_bounds: {max_bytes: 262144, max_top_level_fields: 1024, max_codes_each: 256, max_text_bytes: 512}
+      privacy: "Keep raw area names, room data, coordinates and network identifiers out of fixtures and logs. Unknown state/error codes remain numeric; do not infer new actuation."
+    active_session:
+      property: "active_session_key"
+      purpose: "Native task-activity evidence used only for stop/dock settlement; it is not a public session ID, map input, log field or persistent client value."
+      read: "Read active_session_key through the same bounded authenticated property path as kabuki_state. Decode presence only: a 16-byte tombstone is absent; otherwise any top-level protobuf field means an opaque value is present; an empty field sequence is absent. Malformed data is unknown."
+      identity_representation: "Return b'' only when presence is explicitly absent. Return the original payload unchanged when present, compare it only with b'', and never decode, print, log, hash, serialize or persist the opaque identifier. Test vectors use empty and presence-only sentinels, not an identifier."
+      native_activity: >
+        Compute from one kabuki_state: returning=true makes activity unknown;
+        cleaning or paused makes it active; charging/charging_idle with no
+        errors is inactive, while errors make it unknown; no errors plus no
+        state codes is inactive; every other combination is unknown. When an
+        explicitly empty identity has been proven, the no-errors branch may
+        classify unknown unclassified state codes as inactive. Returning never
+        becomes inactive from an empty identity alone.
+      stable_idle_predicate: >
+        First read kabuki_state and compute native activity. Return it
+        immediately when non-null or when returning is true. Otherwise read
+        active_session_key and require exactly b''. Read a second kabuki_state;
+        if its native activity is active, return active. If state_codes or
+        error_codes changed, return unknown. Read active_session_key again and
+        require exactly b'' a second time. Only then compute native activity
+        for the second snapshot with identity_cleared=true. Any missing,
+        present, changing or malformed evidence is unknown and permits no DOCK.
+      final_fresh_snapshot: >
+        After native activity is explicitly false, take ANOTHER fresh
+        kabuki_state snapshot. Classify by flags, not the activity string:
+        returning first, then cleaning, paused, charging, charging_idle/docked,
+        error codes, and only then idle. Send DOCK once only for final idle.
+        Final docked/charging means already docked and sends nothing. Any other
+        result, read failure or native unknown/withheld state sends nothing.
+      bounds: "Each property read remains within the 10-second RPC timeout and the operational protobuf limits. A settlement watcher polls every 3 seconds for at most 720 seconds, with at most 60 seconds tolerated for a stale initial cleaning/paused edge; there is no automatic DOCK replay."
+      verification: "reported"
+    current_version:
+      property: "current_version"
+      purpose: "Read-only software/profile/protocol compatibility reporting. No update implementation, image source, update trigger, download, signature or rollback behavior is established here."
+    update_state:
+      property: "update_state"
+      decode: "First top-level protobuf field number selects idle=1, busy=2, progress=3, error=4, complete=5, available=6; empty/malformed is unknown. This is reporting only and MUST NOT create an update control."
+    verification: "reported"
+  omitted_surfaces:
+    full_start_reason: "The client's start path needs current mission/partition/region identifiers, goal/session UUIDs, setting readback, native-session ownership and stop/dock settlement. Those inputs are deliberately not flattened into a fixed start payload. Resume is only the verified paused-task operation."
+    private_reason: "Map tiles, room names, coordinates, plans, schedules, history, media and frontend state lack a bounded privacy-safe wire contract for this spec and are not needed for its controls."
+    dangerous_reason: "No reset, bond removal, reboot, remote token, firmware trigger, raw motor, joystick, recording, diagnostic SSH/uploader or administrative command is exposed as a generic control."
+  test_vectors:
+    provenance: "All UUIDs, tokens, addresses, serials, hostnames, certificates and plan data below are invented documentation values. No real pairing data, certificate, home map, room name, token or network identifier is included."
+    pairing:
+      user_id: "00112233-4455-4677-8899-aabbccddeeff"
+      token_request_hex: "0a2430303131323233332d343435352d343637372d383839392d616162626363646465656666"
+      bot_token_hex: "0a260a2430303131323233332d343435352d343637372d383839392d6161626263636464656566661210000102030405060708090a0b0c0d0e0f"
+      bot_token_base64: "CiYKJDAwMTEyMjMzLTQ0NTUtNDY3Ny04ODk5LWFhYmJjY2RkZWVmZhIQAAECAwQFBgcICQoLDA0ODw=="
+      bearer: "Bearer: CiYKJDAwMTEyMjMzLTQ0NTUtNDY3Ny04ODk5LWFhYmJjY2RkZWVmZhIQAAECAwQFBgcICQoLDA0ODw=="
+    old_credential:
+      user_id: "10213233-4455-4677-8899-aabbccddeeff"
+      bot_token_base64: "CiYKJDEwMjEzMjMzLTQ0NTUtNDY3Ny04ODk5LWFhYmJjY2RkZWVmZhIQEBESExQVFhcYGRobHB0eHw=="
+    discovery:
+      serial_number: "MATIC-TEST-0001"
+      hostname: "matic-example"
+      name: "Demo"
+      address: "192.0.2.50"
+      ipv6_address: "2001:db8::50"
+      port: 16320
+      bot_information_hex: "0a0f4d415449432d544553542d30303031120444656d6f1a0d6d617469632d6578616d706c6520c07f2a0a3139322e302e322e3530320c323030313a6462383a3a3530380140014800520472657631"
+      bot_information_base64: "Cg9NQVRJQy1URVNULTAwMDESBERlbW8aDW1hdGljLWV4YW1wbGUgwH8qCjE5Mi4wLjIuNTAyDDIwMDE6ZGI4Ojo1MDgBQAFIAFIEcmV2MQ=="
+      ble_address: "02:00:00:00:00:50"
+      other_entry_ble_address: "02:00:00:00:00:51"
+    session:
+      user_data_hex: "0a14121209774655443322110011ffeeddccbbaa9988120712035554431800"
+      user_data_channel_hex: "0a09757365725f64617461121f0a14121209774655443322110011ffeeddccbbaa9988120712035554431800"
+      kabuki_request_hex: "0a100a0c6b6162756b695f73746174651a00"
+    commands:
+      stop: {payload_hex: "7a040a022200", channel_hex: "0a0c757365725f636f6d6d616e6412067a040a022200"}
+      pause: {payload_hex: "4801880101", channel_hex: "0a0c757365725f636f6d6d616e6412054801880101"}
+      resume: {payload_hex: "4801880100", channel_hex: "0a0c757365725f636f6d6d616e6412054801880100"}
+      dock: {payload_hex: "12042a020800", channel_hex: "0a0c757365725f636f6d6d616e64120612042a020800"}
+    settings:
+      child_lock: {channel_name: "child_lock_enabled_command", false_hex: "0800", true_hex: "0801", state_property: "child_lock_enabled_state"}
+      pet_waste_avoidance: {channel_name: "petwaste_enabled_command", false_hex: "0800", true_hex: "0801", state_property: "petwaste_enabled_state"}
+      voice: {channel_name: "voice_enabled_command", false_hex: "0800", true_hex: "0801", state_property: "voice_enabled_state"}
+      tombstone_hex: "000102030405060708090a0b0c0d0e0f"
+    status:
+      states: [106, 120, 206]
+      errors: [207]
+      battery_fraction: 0.734
+      kabuki_hex: "0a046a78ce011202cf014d6de73b3f"
+      collection_response_hex: "1211220f0a046a78ce011202cf014d6de73b3f"
+      grpc_frame_hex: "00000000131211220f0a046a78ce011202cf014d6de73b3f"
+      expected:
+        battery_percentage: 73
+        charging_idle: true
+        charging: false
+        low_charge: true
+        paused: true
+        cleaning: false
+        returning: false
+        bag_missing: false
+        bag_full: false
+        activity: "paused"
+    active_session:
+      privacy: "Identity reads below are empty strings or a presence-only sentinel. No opaque session identifier, UUID, hash or recognizable payload is present."
+      stable_idle:
+        first_state: {state_codes: [108, 109, 110], error_codes: []}
+        second_state: {state_codes: [108, 109, 110], error_codes: []}
+        identity_reads: ["", ""]
+        final_state: {state_codes: [], error_codes: []}
+        expected_native_active: false
+        expected_identity_read_count: 2
+        expected_action: "dock_once"
+      present_identity:
+        first_state: {state_codes: [108, 109, 110], error_codes: []}
+        second_state: {state_codes: [108, 109, 110], error_codes: []}
+        identity_reads: ["presence-only-sentinel"]
+        expected_native_active: null
+        expected_identity_read_count: 1
+        expected_action: "withhold"
+      replacement_cleaning:
+        first_state: {state_codes: [108, 109, 110], error_codes: []}
+        second_state: {state_codes: [119], error_codes: []}
+        identity_reads: [""]
+        expected_native_active: true
+        expected_identity_read_count: 1
+        expected_action: "withhold"
+      unstable_codes:
+        first_state: {state_codes: [108, 109, 110], error_codes: []}
+        second_state: {state_codes: [108, 109, 111], error_codes: []}
+        identity_reads: [""]
+        expected_native_active: null
+        expected_identity_read_count: 1
+        expected_action: "withhold"
+      final_cleaning:
+        first_state: {state_codes: [108, 109, 110], error_codes: []}
+        second_state: {state_codes: [108, 109, 110], error_codes: []}
+        identity_reads: ["", ""]
+        final_state: {state_codes: [119], error_codes: []}
+        expected_native_active: false
+        expected_identity_read_count: 2
+        expected_action: "withhold"
+      final_docked:
+        first_state: {state_codes: [108, 109, 110], error_codes: []}
+        second_state: {state_codes: [108, 109, 110], error_codes: []}
+        identity_reads: ["", ""]
+        final_state: {state_codes: [106], error_codes: []}
+        expected_native_active: false
+        expected_identity_read_count: 2
+        expected_action: "already_docked"
+      returning:
+        first_state: {state_codes: [104], error_codes: []}
+        second_state: {state_codes: [104], error_codes: []}
+        identity_reads: []
+        expected_native_active: null
+        expected_identity_read_count: 0
+        expected_action: "withhold"
+    certificate:
+      der_base64: "MIIBnDCCAUKgAwIBAgIFTUFUSUMwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAwwXU3ludGhldGljIE1hdGljIFRlc3QgQ0EwHhcNMjYxMTMwMDU1NzExWhcNMzYxMTI3MDU1ODExWjAiMSAwHgYDVQQDDBdTeW50aGV0aWMgTWF0aWMgVGVzdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFxVjtG4WcjoO5gp21pHv77DUlajWqQVR1XtDSyk4gn+YunhDDf411DqPS6lovbYRpdDIUTtfeTRB6FHKTINFPejZTBjMGEGA1UdEQEB/wRXMFWkGjAYMRYwFAYDVQQDDA1tYXRpYy1leGFtcGxlpBwwGjEYMBYGA1UEBRMPTUFUSUMtVEVTVC0wMDAxpBkwFzEVMBMGA1UESAwMcm9ib3Rfc2VydmVyMAoGCCqGSM49BAMCA0gAMEUCIQC/EyZPygj9OJNN5Y9xQU8hX9HTX459eezUn8ALhjCfLwIgbTGeNoLoyjRc7VoWpZy0t6siXnuky5xd66pmR6+JURU="
+      sha256: "77bfcfba0df9472160f0eafeea6e1225eded95f34ca685bb1396abdcf66f1ccc"
+      hostname: "matic-example"
+      serial_number: "MATIC-TEST-0001"
+      role: "robot_server"
+      accepted_expected_hostname: "MATIC-EXAMPLE.local."
+      wrong_hostname: "matic-other"
+      wrong_serial: "MATIC-TEST-9999"
+      wrong_pin: "0000000000000000000000000000000000000000000000000000000000000000"
+      non_robot_replacement: "robot_client"
+      note: "Self-signed synthetic certificate used only to test DER/SAN extraction and policy. The test does not treat it as Matic-CA-valid and does not verify its signature."
+    timing:
+      code: "012345"
+      accepted_at_seconds: 19.999
+      rejected_at_seconds: 20.0
+      flow_start_seconds: 100.0
+      outer_deadline_seconds: 400.0
+      attempt_start_seconds: 399.0
+      effective_attempt_deadline_seconds: 400.0
+    recovery:
+      old_pin: "0000000000000000000000000000000000000000000000000000000000000000"
+      old_credential_base64: "CiYKJDEwMjEzMjMzLTQ0NTUtNDY3Ny04ODk5LWFhYmJjY2RkZWVmZhIQEBESExQVFhcYGRobHB0eHw=="
+      new_pin: "77bfcfba0df9472160f0eafeea6e1225eded95f34ca685bb1396abdcf66f1ccc"
+      new_credential_base64: "CiYKJDAwMTEyMjMzLTQ0NTUtNDY3Ny04ODk5LWFhYmJjY2RkZWVmZhIQAAECAwQFBgcICQoLDA0ODw=="
+      old_host: "192.0.2.50"
+      new_host: "192.0.2.51"
+      plans: {"example-plan": {"enabled": true, "targets": []}}
+      fresh_passkey_facts: {scoped_pairing: true, reused_existing_bond: false, passkey_requested: true, passkey_submitted: true, passkey_answered: true}
+
+local_access:
+  status: "native"
+  summary: >
+    The robot natively supports local BLE enrollment and authenticated LAN
+    Hermes. This entry identifies that endpoint and supplies a bounded bespoke
+    implementation contract; identify_only does not claim a working generic
+    catalog integration.
+  covers:
+    - "mDNS/BLE candidate discovery with Matic-CA SAN and leaf-pin identity"
+    - "Local-adapter passkey enrollment and experimental adapterless credential import"
+    - "Pinned Handshake/user_data sessions and bounded identity-safe replacement"
+    - "Stop, pause, attended resume/dock and three attended binary settings"
+    - "Bounded operational, binary-setting and current-version status for bespoke clients"
+  not_covered:
+    - "Generic consumer controls or status; a dedicated Hermes handler is required"
+    - "Full-floor/room/custom-area starts and direct movement/navigation"
+    - "Maps, plans, schedules, history, media and frontend surfaces"
+    - "Factory-reset/revocation/reboot/bond-removal controls"
+    - "Firmware update implementation or proof from firmware/update-state reporting"
+    - "Factory-fresh Wi-Fi onboarding wire format"
+  notes: >
+    No vendor cloud relay is used by the documented Hermes session. Vendor app
+    onboarding, support, voice processing and any device-managed firmware
+    service are separate surfaces, not claims about the robot's complete egress.
+
+cloud:
+  required: false
+  notes: >
+    The bounded pairing, control and status paths are local. This is not an
+    assertion that every Matic feature works offline or that the robot never
+    contacts vendor services; those surfaces are outside this spec.
+
+helpful_urls:
+  - title: "Matic 4MA0001 smart-home setup guide"
+    url: "https://support.maticrobots.com/how-to-connect-matic-to-home-assistant"
+    kind: "manual"
+    description: "Vendor-hosted setup guide for the Matic robot (FCC model 4MA0001), covering its separate official smart-home/Matter pairing route. It is an owner setup reference, not evidence for the independent Hermes protobufs."
+  - title: "Matic 4MA0001 app download and onboarding"
+    url: "https://support.maticrobots.com/how-to-download-the-matic-app"
+    kind: "vendor_support"
+    description: "Vendor-hosted app download/onboarding pointer for the Matic robot (4MA0001). Factory-fresh Wi-Fi onboarding remains outside this spec."
+  - title: "Matic 4MA0001 maintenance and care guide"
+    url: "https://support.maticrobots.com/maintenance-and-care"
+    kind: "manual"
+    description: "Vendor-hosted care and safety guidance for the Matic robot (4MA0001), including removing the water tank and HEPA bag before turning it over and keeping camera lenses dry."
+  - title: "Matic 4MA0001 return and Factory Reset guidance"
+    url: "https://support.maticrobots.com/how-to-return-your-matic"
+    kind: "vendor_support"
+    description: "Vendor-hosted guide for the Matic robot (4MA0001) naming Settings > Troubleshooting Tools > Factory Reset. It does not document the resulting Hermes identity recovery."
+  - title: "Matic 4MA0001 Wi-Fi troubleshooting"
+    url: "https://support.maticrobots.com/troubleshoot-wi-fi-connectivity-issues"
+    kind: "vendor_support"
+    description: "Vendor-hosted Wi-Fi troubleshooting for the Matic robot (4MA0001), including remove/re-add onboarding. No in-place Hermes Wi-Fi credential update is inferred."
+  - title: "Independent Matic local client (pinned 00b7054d)"
+    url: "https://github.com/ProspectOre/matic-home-assistant/tree/00b7054de32a9294f9197ceaba771056dd5927d7"
+    kind: "implementation"
+    description: "Primary public implementation and tests for BLE pairing, pinned Hermes transport, bounded controls, status, import and reset recovery."
+  - title: "Independent local pairing and recovery guide (pinned)"
+    url: "https://github.com/ProspectOre/matic-home-assistant/blob/00b7054de32a9294f9197ceaba771056dd5927d7/docs/hermes-pairing.md"
+    kind: "protocol_writeup"
+    description: "Local-adapter requirement, approximate passkey lifetime, save-after-authentication and atomic pin+credential replacement behavior."
+  - title: "Experimental pairing-import interchange contract (pinned)"
+    url: "https://github.com/ProspectOre/matic-home-assistant/blob/00b7054de32a9294f9197ceaba771056dd5927d7/docs/pairing-import-contract.md"
+    kind: "protocol_writeup"
+    description: "BotToken Base64 interchange, adapter gating, live identity/authentication requirements and secret-handling boundary."
+  - title: "Independent Hermes endpoint map (pinned)"
+    url: "https://github.com/ProspectOre/matic-home-assistant/blob/00b7054de32a9294f9197ceaba771056dd5927d7/docs/firmware-endpoint-map.md"
+    kind: "protocol_writeup"
+    description: "Bounded read and write targets used to select this spec's small control/status surface."
+  - title: "Unofficial Matic SDK (independent cross-check, pinned)"
+    url: "https://github.com/Burgess-Software/unofficial-matic-sdk/tree/938a6b67c457c7bbb898c9b3a7e34f9f6493e0bb"
+    kind: "implementation"
+    description: "Secondary independent cross-check for gRPC paths, bearer envelope and the four fixed user commands. Conflicting older BotInformation and default-false details were not used; the primary generated schema/tests govern."
+  - title: "FCC model identification for Matic 4MA0001 and dock 4DK0008"
+    url: "https://docs.fcc.gov/public/attachments/DA-26-1063A1.pdf"
+    kind: "standard"
+    description: "Official public notice identifying Matic Robots' Robotic Floor Cleaner model 4MA0001 and Charging Dock model 4DK0008; model identification only, not protocol evidence."
+  - title: "Matic voice-data explanation"
+    url: "https://maticrobots.com/blog/how-your-voice-data-is-handled"
+    kind: "vendor_support"
+    description: "Vendor privacy explanation to read before enabling the voice setting on the Matic robot (4MA0001). This spec exposes no audio, transcript or recording surface."
+
+evidence:
+  documentation_review: >
+    Read the primary client's README, local pairing guide, import contract,
+    architecture/firmware endpoint documents, BLE agent and config flow, client
+    wire/endpoints/discovery/TLS/auth/API/command modules, generated Hermes
+    protobuf bindings, and tests for auth, BLE pairing, commands, state,
+    discovery identity, TLS, settings and recovery at
+    00b7054de32a9294f9197ceaba771056dd5927d7. The top-level research
+    RESEARCH.md does not exist. No incomplete OEM app acquisition was used as
+    evidence, and no retained research repository was modified.
+  independent_cross_check: >
+    unofficial-matic-sdk 938a6b67c457c7bbb898c9b3a7e34f9f6493e0bb was used only
+    to corroborate the Hermes RPC paths, authorization envelope and four fixed
+    user-command bodies. Its older BotInformation field map and default-false
+    binary-setting encoding were not substituted for the primary generated
+    schema and current tests. It did not expand scope into its larger command,
+    map or administrative registry.
+  hardware_evidence_boundary: >
+    The primary repository records real-robot checks including v171.10 initial
+    pairing, v172.12 stop-to-dock behavior and v173.10 state/map recovery. Those
+    are upstream evidence, not tests by this project. This spec marks every
+    protocol fact reported and device.testing untested. Synthetic local tests
+    prove only that the YAML is self-consistent and implementable.
+  synthetic_data: >
+    Every embedded certificate, serial, UUID, credential, address and plan is
+    synthetic. The pinned Matic intermediate CA is referenced by public URL and
+    fingerprints but not copied. No real passkey, bearer token, leaf or CA
+    certificate, map, room name, network name or capture is retained.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "ProspectOre/matic-home-assistant 00b7054de32a9294f9197ceaba771056dd5927d7"
+      url: "https://github.com/ProspectOre/matic-home-assistant/tree/00b7054de32a9294f9197ceaba771056dd5927d7"
+      description: "Primary independent BLE/Hermes client, generated protobuf schemas, configuration/recovery flow and synthetic tests."
+    - type: "public_implementation"
+      artifact: "Burgess-Software/unofficial-matic-sdk 938a6b67c457c7bbb898c9b3a7e34f9f6493e0bb"
+      url: "https://github.com/Burgess-Software/unofficial-matic-sdk/tree/938a6b67c457c7bbb898c9b3a7e34f9f6493e0bb"
+      description: "Independent cross-check for fixed commands, channel/auth envelope and gRPC paths; no scope expansion."
+    - type: "vendor_documentation"
+      artifact: "Matic support setup, app, care, return and Wi-Fi guides"
+      url: "https://support.maticrobots.com/"
+      description: "Model-specific owner setup and care links, verified to resolve. These do not establish Hermes wire details."
+    - type: "public_research"
+      artifact: "FCC DA 26-1063"
+      url: "https://docs.fcc.gov/public/attachments/DA-26-1063A1.pdf"
+      description: "Official identification of robot model 4MA0001 and dock model 4DK0008."
+  open_questions:
+    - "No physical pairing, certificate recovery, command, status or reset was exercised by this project; upstream acceptance does not prove this document end-to-end on hardware."
+    - "Factory-fresh Wi-Fi onboarding and exact router-change behavior are not reconstructed; no in-place Wi-Fi update command is asserted."
+    - "The full list of robot-side data cleared by factory reset and a verified per-user credential-revocation route remain unknown."
+    - "Matic-CA chain behavior across firmware, the BLE-to-TLS identity binding and residual same-identity CA-key risk need physical/adversarial verification."
+    - "External pairing-helper output defaults, platform coverage and post-reset acceptance are unqualified; import remains experimental."
+    - "The complete map/plan/mission/start contract and all firmware mutation, update image/signing, reboot and recovery behavior remain outside scope."
+    - "The secondary SDK disagrees with the primary generated BotInformation schema and binary default-false encoding; the primary source/tests are authoritative here, and live confirmation would be needed to reconcile them."
+
+remaining_unknowns:
+  - "End-to-end behavior on a real 4MA0001, including current firmware BLE provisioning, certificate pinning and bounded commands."
+  - "Factory-fresh Wi-Fi provisioning, in-place router changes and the exact factory-reset cleared-state list."
+  - "A supported robot-side per-user credential-revocation procedure; deleting a client entry alone does not revoke access."
+  - "Whether current external pairing helpers satisfy secret-free output and post-reset import requirements on their supported platforms."
+  - "Complete start/mission/map/plan/history/frontend contracts and every firmware update, reboot, recording or administrative surface."
+  - "Whether the primary and secondary BotInformation/binary-setting differences reflect protocol generations or one implementation's decoder error."

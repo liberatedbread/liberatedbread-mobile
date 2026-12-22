@@ -1,10 +1,8 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -15,7 +13,8 @@ import '../services/ha_api_client.dart';
 import '../services/irobot_cloud_service.dart';
 import '../services/roomba_control_service.dart';
 import '../services/roomba_credential_store.dart';
-import '../core/mono_text.dart';
+import '../widgets/copyable_field.dart';
+import '../widgets/irobot_sign_in_form.dart';
 
 /// Where dorita980 lives. Shown, and tappable, on every step — the protocol
 /// below is entirely koalazak's work and the app says so rather than
@@ -86,45 +85,21 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
   /// end state of this screen.
   RoombaCredentials? _revealed;
 
-  final _emailController = TextEditingController();
-  final _accountPasswordController = TextEditingController();
+  /// The account's other robots, saved by the same sign-in. Named on the
+  /// reveal, because saving something nobody was told about is a surprise.
+  List<RoombaCredentials> _alsoSaved = const [];
+
   final _blidController = TextEditingController();
   final _passwordController = TextEditingController();
-
-  /// The iRobot region to sign in against.
-  ///
-  /// iRobot runs several, and the wrong one answers with an empty robot list
-  /// rather than an error — so a hardcoded default strands everyone outside it
-  /// with a screen that says the account has no robots. Prefilled from the
-  /// device locale and editable, because the phone's country and the account's
-  /// are not always the same: someone can move, or hold an account opened
-  /// elsewhere, and only they know which it is.
-  final _countryController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _blidController.text = widget.blid;
-    _countryController.text = _localeCountry();
-  }
-
-  /// The device's country, upper-cased, falling back to `US` — the same
-  /// default the service carried before this field existed, so a locale that
-  /// names no country behaves exactly as it used to.
-  String _localeCountry() {
-    final country = PlatformDispatcher.instance.locale.countryCode;
-    return (country == null || country.isEmpty) ? 'US' : country.toUpperCase();
   }
 
   @override
   void dispose() {
-    _countryController.dispose();
-    _emailController.dispose();
-    // The account password never leaves this widget; clearing it on the way
-    // out means it is not sitting in a controller for the rest of the session.
-    _accountPasswordController
-      ..clear()
-      ..dispose();
     _blidController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -148,6 +123,7 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
               _CredentialReveal(
                 credentials: revealed,
                 host: widget.host,
+                alsoSaved: _alsoSaved,
                 onDone: () => Navigator.of(context).pop(revealed),
               )
             else ...[
@@ -235,6 +211,21 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
   /// The three routes that end in this app holding the robot's password.
   List<Widget> _passwordRoutes(BuildContext context) => [
     FilledButton.icon(
+      onPressed: () => setState(() => _route = _Route.account),
+      icon: const Icon(Icons.login),
+      label: const Text('Sign in with iRobot'),
+    ),
+    const Padding(
+      padding: EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        'Easiest. Sign in once and every robot on your account is ready to '
+        'use. Do it before you block the robots from the internet: this is '
+        'the one step that needs iRobot\'s servers.',
+        textAlign: TextAlign.center,
+      ),
+    ),
+    const SizedBox(height: 8),
+    OutlinedButton.icon(
       onPressed: () => setState(() => _route = _Route.button),
       icon: const Icon(Icons.touch_app),
       label: const Text('Hold the HOME button'),
@@ -242,22 +233,8 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
     const Padding(
       padding: EdgeInsets.symmetric(vertical: 8),
       child: Text(
-        'Works offline, needs no iRobot account. Try this first.',
-        textAlign: TextAlign.center,
-      ),
-    ),
-    const SizedBox(height: 8),
-    OutlinedButton.icon(
-      onPressed: () => setState(() => _route = _Route.account),
-      icon: const Icon(Icons.cloud_outlined),
-      label: const Text('Sign in to iRobot once'),
-    ),
-    const Padding(
-      padding: EdgeInsets.symmetric(vertical: 8),
-      child: Text(
-        'Reads the same two values from your account. Used once, then '
-        'never again — and it stops working once you firewall the robot, '
-        'so do it before that.',
+        'Works offline and needs no iRobot account. One robot at a time, and '
+        'some newer firmware refuses.',
         textAlign: TextAlign.center,
       ),
     ),
@@ -366,55 +343,7 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
   Widget _accountRoute(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text(
-        'Signing in reads your robots\' BLIDs and passwords out of '
-        'iRobot\'s API. Your account password is used for that one '
-        'request and is never saved.',
-      ),
-      const SizedBox(height: 16),
-      TextField(
-        controller: _emailController,
-        enabled: !_busy,
-        keyboardType: TextInputType.emailAddress,
-        autocorrect: false,
-        decoration: const InputDecoration(
-          labelText: 'iRobot account email',
-          border: OutlineInputBorder(),
-        ),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _accountPasswordController,
-        enabled: !_busy,
-        obscureText: true,
-        decoration: const InputDecoration(
-          labelText: 'iRobot account password',
-          border: OutlineInputBorder(),
-          helperText: 'Not stored. Sent to iRobot once.',
-        ),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _countryController,
-        enabled: !_busy,
-        autocorrect: false,
-        textCapitalization: TextCapitalization.characters,
-        decoration: const InputDecoration(
-          labelText: 'Account region',
-          border: OutlineInputBorder(),
-          helperText:
-              'Two-letter country code for your iRobot account. '
-              'The wrong one signs in but finds no robots.',
-        ),
-      ),
-      const SizedBox(height: 16),
-      if (_busy)
-        const LinearProgressIndicator()
-      else
-        FilledButton(
-          onPressed: _runAccountRoute,
-          child: const Text('Sign in and read my robots'),
-        ),
+      IRobotSignInForm(busy: _busy, onSubmit: _runAccountRoute),
       const SizedBox(height: 8),
       TextButton(
         onPressed: _busy ? null : () => setState(() => _route = _Route.chooser),
@@ -423,28 +352,27 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
     ],
   );
 
-  Future<void> _runAccountRoute() async {
+  /// Answers whether iRobot accepted the sign-in, whatever came of it after.
+  Future<bool> _runAccountRoute(IRobotSignIn signIn) async {
     setState(() {
       _busy = true;
       _error = null;
       _legacyTls = false;
     });
+    var accepted = false;
     try {
-      final country = _countryController.text.trim().toUpperCase();
+      final store = ref.read(roombaCredentialStoreProvider);
       final robots = await ref
           .read(iRobotCloudServiceProvider)
           .fetchCredentials(
-            email: _emailController.text.trim(),
-            password: _accountPasswordController.text,
-            countryCode: country.isEmpty ? _localeCountry() : country,
+            email: signIn.email,
+            password: signIn.password,
+            countryCode: signIn.country,
           );
-      // Clear it the moment it has been used, rather than at dispose: the
-      // window in which it exists should be as short as the flow allows.
-      _accountPasswordController.clear();
+      accepted = true;
 
-      // This screen was opened for ONE robot, and only that robot's credential
-      // is any use here: the scan flow carries on to the device it started
-      // from, and looks its password up by that BLID.
+      // This screen was opened for ONE robot: the scan flow carries on to the
+      // device it started from, and looks its password up by that BLID.
       //
       // Falling back to the account's first robot instead of failing is worse
       // than it sounds. It stores a different robot's password under that
@@ -456,25 +384,34 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
           .where((robot) => robot.blid.toUpperCase() == wanted)
           .firstOrNull;
       if (match == null) {
+        // Never empty: the service throws rather than return no robots.
         final names = robots
             .map((robot) => robot.name ?? robot.blid)
             .where((name) => name.isNotEmpty)
             .join(', ');
         throw IRobotCloudException(
-          robots.isEmpty
-              ? 'That account has no robots in this region. Check the account '
-                    'region above — the wrong one signs in but finds nothing.'
-              : 'This robot (${widget.blid}) is not on that account. It holds: '
-                    '$names. Sign in with the account that owns this robot, or '
-                    'use the HOME-button route instead.',
+          'This robot (${widget.blid}) is not on that account. It holds: '
+          '$names. Sign in with the account that owns this robot, or use the '
+          'HOME-button route instead.',
         );
       }
+      // The owner signed in once and should not have to again: the rest of
+      // the account is kept too, each robot under its own BLID.
+      final others = robots.where((robot) => robot != match).toList();
+      await store.saveAll(others);
+      _alsoSaved = others;
       await _adopt(match.copyWith(lastIp: widget.host));
     } catch (e) {
-      _fail(e, 'Could not read your robots from iRobot.');
+      _fail(
+        e,
+        accepted
+            ? 'Could not save that password on this device.'
+            : 'Could not read your robots from iRobot.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    return accepted;
   }
 
   /// Offer the transport chooser from the failure panel.
@@ -664,11 +601,13 @@ class _Step extends StatelessWidget {
 class _CredentialReveal extends StatelessWidget {
   final RoombaCredentials credentials;
   final String host;
+  final List<RoombaCredentials> alsoSaved;
   final VoidCallback onDone;
 
   const _CredentialReveal({
     required this.credentials,
     required this.host,
+    this.alsoSaved = const [],
     required this.onDone,
   });
 
@@ -716,68 +655,32 @@ class _CredentialReveal extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),
-                _Field(label: 'BLID', value: credentials.blid),
+                CopyableField(label: 'BLID', value: credentials.blid),
                 if (haEntityId != null)
-                  _Field(label: 'Home Assistant entity', value: haEntityId)
+                  CopyableField(
+                    label: 'Home Assistant entity',
+                    value: haEntityId,
+                  )
                 else
-                  _Field(label: 'Password', value: credentials.password),
-                _Field(label: 'Address', value: host),
+                  CopyableField(label: 'Password', value: credentials.password),
+                CopyableField(label: 'Address', value: host),
                 if (credentials.sku != null)
-                  _Field(label: 'Model', value: credentials.sku!),
+                  CopyableField(label: 'Model', value: credentials.sku!),
               ],
             ),
           ),
         ),
+        if (alsoSaved.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Also saved from your account: '
+            '${alsoSaved.map((robot) => robot.name ?? robot.blid).join(', ')}. '
+            'They open without signing in again.',
+          ),
+        ],
         const SizedBox(height: 16),
         FilledButton(onPressed: onDone, child: const Text('Control the robot')),
       ],
-    );
-  }
-}
-
-/// One labelled, copyable value.
-class _Field extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _Field({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: theme.textTheme.labelSmall),
-                // Selectable and monospaced: these get read aloud, retyped and
-                // pasted into other tools, and a password with a leading colon
-                // is easy to mis-transcribe.
-                SelectableText(
-                  value,
-                  style: theme.textTheme.bodyMedium?.monospaced,
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.copy, size: 18),
-            tooltip: 'Copy $label',
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: value));
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text('$label copied')));
-            },
-          ),
-        ],
-      ),
     );
   }
 }

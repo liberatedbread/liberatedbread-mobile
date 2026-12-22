@@ -535,6 +535,12 @@ services:
               confirm with read_status. circulate also says starting the
               cooker starts a set timer.
             value: [0x73, 0x74, 0x61, 0x72, 0x74, 0x0d]
+            advanced: true
+            advanced_reason: >-
+              Starts the immersion heater and circulator. Confirm the cooker is
+              in water above its minimum line and the setpoint is intended,
+              then confirm with read_status; stop_cooking stays an ordinary,
+              immediately available command.
             verification: "reported"
           stop_cooking:
             description: >-

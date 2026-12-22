@@ -7,6 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- **Sign in to a Roomba with your iRobot account.** Adopting a robot vacuum
+  used to mean finding its local password by hand; now you can pick the
+  account route instead, sign in once, and the app reads the password for you
+  and lists the robots on the account. Your iRobot credentials go to iRobot to
+  do this and are not stored; typing the robot's details in by hand still
+  works for anyone who would rather not sign in.
+- **Sign in to a eufyMake (AnkerMake) printer with your account**, from a new
+  item in the settings menu. Sign in once and the app reads each printer's
+  local keys — the ones that let it drive the printer over your own network
+  without going back to the cloud — and keeps them on the device. It uses the
+  same sign-in form as the iRobot route. Your account password is sealed with
+  the printer maker's own key and sent once to sign in; it is never stored.
+  Accounts with two-factor sign-in turned on are not supported yet: the app
+  says so rather than hanging.
+- **Export your tokens and passwords**, from a new item in the settings menu,
+  so you can move to another service or keep your own backup. The screen shows
+  everything the app has stored — device sign-ins, a Home Assistant token, a
+  radio token and the rest — grouped by what they belong to, with a copy
+  button on each. You can copy it all as JSON, or write it to a file and hand
+  it to the share sheet. It is all plaintext secrets, so the screen says as
+  much, and the file it writes is a scratch copy that is swept the moment you
+  leave.
+- **The app runs on Windows and macOS desktops**, for when you need it beside
+  something else on that machine. Android, iOS and Linux remain the main
+  targets; these two are built and launch-tested but not released. On a Mac
+  Bluetooth, Wi-Fi devices and USB radio cables all work; a development
+  build does not remember sign-ins such as a Home Assistant token. On
+  Windows, devices on your Wi-Fi network and USB radio programming cables
+  work; **Bluetooth devices do not yet**, and the Nearby tab says so rather
+  than scanning.
+
+### Fixed
+
+- **The Mac build starts again.** Development builds asked macOS for a
+  keychain permission their signature was not allowed to claim, and the
+  system closed the app before its window appeared.
+- iOS: `ITSAppUsesNonExemptEncryption` is now `false`. With `true` and no
+  compliance code App Store Connect rejected the 0.0.3 upload.
+- Release tooling: the iOS release no longer regenerates FRB bindings in its
+  worktree, asks Apple to validate the IPA before the tag is pushed, prefers a
+  registered iPhone, and helps with the API key, profile name and App Store
+  version number.
+- **Find device no longer offers SwitchBot's `find_device` as a one-tap
+  button.** The catalogue marks it advanced: on a Bot it presses and holds the
+  arm. A command the spec marks advanced is never a find action now.
+- Linux: readings a device splits across several notifications (Gocycle)
+  decode again when more than one card shows that characteristic. Each card
+  was handed its own copy of every packet, so the packets were reassembled
+  once per card and never made a whole frame.
+- A characteristic UUID repeated under two services no longer has one
+  service's packets disturb the other's reassembly, and a spec that fails to
+  parse for a connection's notifications is tried again on the next packet.
+- Release tooling: the "only generated bindings differ" hint also recognises
+  staged changes and `rust/src/frb_generated.rs`; the store screenshot run
+  clears the simulator's 9:41 status bar even when it fails; and the iOS
+  device pick ignores expired development profiles.
+- A Wi-Fi control bound to a command its spec marks advanced is no longer
+  drawn as a one-tap control, matching Bluetooth.
+- Any Tuya device on the network is no longer named a BlissLights Sky Lite
+  Evolve; a spec that narrows a shared LAN beacon by its product key now
+  claims only beacons that carry it, and the generic Tuya entry steps aside
+  for it.
+- A Bluetooth device is no longer matched to a spec on the GAP, GATT, Device
+  Information or Battery service alone (any device with a battery service
+  came back as a HYDRAO shower head after connecting).
+- Gocycle: a stray frame header no longer holds back the dash data behind it.
+- iBBQ thermometers: a notification that ends partway through a probe's
+  reading is rejected instead of shown as a temperature.
+
+## [0.0.3] - 2026-12-18
+
+### Added
+
+- **The device catalogue is refreshed**, with 38 more devices described,
+  among them EcoFlow and DJI power stations, Neato Botvac, Matic, Anki Cozmo,
+  Slingbox, Awair and the Oura and Galaxy rings. How much of each device the
+  app can control depends on its spec.
+
+### Changed
+
+- **Starting heat takes a deliberate step.** The catalogue now marks the Anova
+  Precision Cooker's start and Hotwired heated gear's heat level as advanced,
+  so they moved from one-tap controls to the command list, which shows the
+  warning first. Stopping the cooker and turning the heat off stay one tap.
+
 ### Fixed
 
 - **Roomba: signing in with an iRobot account works again.** iRobot's

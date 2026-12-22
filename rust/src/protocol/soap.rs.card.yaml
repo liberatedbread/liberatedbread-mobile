@@ -1,0 +1,25 @@
+card: 1
+name: soap
+summary: "Provides Fn, a_command_for_another_transport_is_declined_rather_than_rendered, a_delimited_payload_is_split_where_the_spec_says_it_is"
+language: rust
+kind: snippet
+interface:
+  - Fn
+  - a_command_for_another_transport_is_declined_rather_than_rendered
+  - a_delimited_payload_is_split_where_the_spec_says_it_is
+  - a_missing_read_back_value_is_an_error_not_a_substitution
+  - a_parameter_with_no_value_and_no_default_is_an_error
+  - a_path_into_an_array_walks_the_text_the_flattener_kept
+  - a_select_reads_its_label_and_says_so_when_it_cannot
+  - a_spec_template_is_preferred_over_the_built_in_envelope
+  - a_sunset_endpoint_is_not_rendered_as_a_state_read
+  - a_switch_reads_on_from_any_nonzero_mode
+  - a_template_missing_its_placeholders_falls_back
+  - a_value_the_call_did_not_return_reads_as_nothing
+license: unknown
+provenance:
+  authored_by: agent
+  agent: agent
+  human_reviewed: false
+triage:
+  - {"date": "2026-12-17", "agent": "agent", "task": "Read state_path arrays and on_value", "outcome": "adapted", "notes": "Reuse state_field and is_on_by_rule for single-value readings"}

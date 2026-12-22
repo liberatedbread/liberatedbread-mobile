@@ -69,7 +69,7 @@ pub struct DeviceSpec {
     /// (keyed by `characteristic`/`template`/`value`) since before anything
     /// declared the block, and those entries must load rather than fail the
     /// spec they arrive in.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_keys")]
     pub commands: IndexMap<String, SpecCommand>,
     /// Top-level `payload_formats:` — how to read a returned value that is not
     /// self-describing, keyed by the value's name.
@@ -550,7 +550,7 @@ pub struct SpecCommand {
     #[serde(default)]
     pub frames: Vec<CommandFrame>,
     /// Values the caller supplies, keyed by the placeholder name.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_keys")]
     pub parameters: IndexMap<String, SpecCommandParameter>,
     /// The exact request this command renders to. Not used to send anything —
     /// it is what the tests diff the renderer against, which is how a spec
@@ -558,6 +558,16 @@ pub struct SpecCommand {
     /// against somebody's hardware.
     #[serde(default)]
     pub example_body: Option<String>,
+    /// The spec says to confirm this command before each send — it starts
+    /// mains charging, cuts an output, rewrites a setting. Typed, as the BLE
+    /// [`Command::advanced`] is, because the entity resolver must refuse it:
+    /// an entity control sends on a tap with no confirmation step, and in the
+    /// extensions bag the flag was read by nothing.
+    #[serde(default)]
+    pub advanced: bool,
+    /// The text shown at the opt-in point when [`Self::advanced`] is set.
+    #[serde(default)]
+    pub advanced_reason: Option<String>,
     #[serde(flatten)]
     pub extensions: HashMap<String, serde_yaml::Value>,
 }
@@ -982,7 +992,7 @@ impl Entity {
     /// falls back to the first decoded field, which is the common single-field
     /// case.
     pub fn value_field(&self) -> Option<&str> {
-        self.state_mapping.get("value")?.as_str()
+        self.state_mapping.get("value").and_then(|v| v.as_str())
     }
 
     /// A second place to find this entity's reading, for a device family
@@ -1175,6 +1185,20 @@ impl DeviceSpec {
         self.find_characteristic_where(uuid, |c| c.format.is_some())
     }
 
+    /// [`Self::find_decodable_characteristic`], confined to one service when
+    /// the caller knows it. The decode-side twin of
+    /// [`Self::find_writable_characteristic_in`], with the same fallback.
+    pub(crate) fn find_decodable_characteristic_in(
+        &self,
+        service_uuid: Option<&str>,
+        char_uuid: &str,
+    ) -> Option<(&Service, &Characteristic)> {
+        match service_uuid {
+            Some(scope) => self.find_characteristic_in(scope, char_uuid, |c| c.format.is_some()),
+            None => self.find_decodable_characteristic(char_uuid),
+        }
+    }
+
     /// Find a characteristic by UUID, preferring one that declares commands.
     /// The write-path mirror of [`Self::find_decodable_characteristic`].
     pub fn find_writable_characteristic(&self, uuid: &str) -> Option<(&Service, &Characteristic)> {
@@ -1207,6 +1231,17 @@ impl DeviceSpec {
         service_uuid: &str,
         char_uuid: &str,
     ) -> Option<(&Service, &Characteristic)> {
+        self.find_characteristic_in(service_uuid, char_uuid, |c| c.commands.is_some())
+    }
+
+    /// The body of both `*_characteristic_in` lookups: the characteristic in
+    /// `service_uuid` (any spelling of it), preferring one `prefer` accepts.
+    fn find_characteristic_in(
+        &self,
+        service_uuid: &str,
+        char_uuid: &str,
+        prefer: impl Fn(&Characteristic) -> bool,
+    ) -> Option<(&Service, &Characteristic)> {
         let target = crate::protocol::profiles::normalize_uuid(service_uuid);
         let mut fallback = None;
         for service in &self.services {
@@ -1217,7 +1252,7 @@ impl DeviceSpec {
                 if !characteristic.uuid.eq_ignore_ascii_case(char_uuid) {
                     continue;
                 }
-                if characteristic.commands.is_some() {
+                if prefer(characteristic) {
                     return Some((service, characteristic));
                 }
                 fallback.get_or_insert((service, characteristic));
@@ -1437,10 +1472,38 @@ impl ManufacturerDataMatch {
     }
 
     /// Whether this matcher compares the START of the payload — the schema's
-    /// default when `match` is absent, and the only comparison the matcher
-    /// makes today.
+    /// default when `match` is absent. Used by the legacy prefix projection.
     pub fn is_prefix(&self) -> bool {
         self.kind.as_deref().is_none_or(|kind| kind == "prefix")
+    }
+
+    /// Evaluate the declared comparison against payload bytes (company id
+    /// excluded). A malformed or unconstrained mask never supplies evidence.
+    pub fn matches(&self, company_id: u16, payload: &[u8]) -> bool {
+        if !self.company_ids().contains(&company_id) {
+            return false;
+        }
+        let Some(pattern) = self.pattern_bytes() else {
+            return false;
+        };
+        match self.kind.as_deref().unwrap_or("prefix") {
+            "prefix" => payload.starts_with(&pattern),
+            "exact" => payload == pattern,
+            "masked" => {
+                let Some(mask) = self.mask.as_deref().and_then(parse_hex_bytes) else {
+                    return false;
+                };
+                mask.len() == pattern.len()
+                    && payload.len() >= pattern.len()
+                    && mask.iter().any(|&byte| byte != 0)
+                    && pattern
+                        .iter()
+                        .zip(&mask)
+                        .zip(payload)
+                        .all(|((&expected, &mask), &actual)| actual & mask == expected & mask)
+            }
+            _ => false,
+        }
     }
 
     /// The declared `pattern` as bytes, or `None` when the matcher declares
@@ -1524,6 +1587,13 @@ pub struct UdpBroadcastProbe {
     /// on 48899) is such a probe.
     #[serde(default)]
     pub response_match: Option<Vec<UdpResponseMatch>>,
+    /// This spec is the CATCH-ALL for whatever answers the probe: it claims
+    /// such a device only when no spec whose `response_match` held did — the
+    /// `mdns.platform_fallback` rule, for a LAN protocol token. The generic
+    /// Tuya spec is the case: every Tuya beacon is one, and a product spec
+    /// narrowing the beacon to its `productKey` is the better answer.
+    #[serde(default)]
+    pub platform_fallback: Option<bool>,
 }
 
 impl UdpBroadcastProbe {
@@ -1533,6 +1603,59 @@ impl UdpBroadcastProbe {
         self.response_match
             .as_ref()
             .is_some_and(|conditions| !conditions.is_empty())
+    }
+
+    /// The `response_match` conditions a scan can check against a reply's
+    /// parsed fields, as alternative AND-groups of (field, kind, value).
+    ///
+    /// Checkable means the condition reads a field this probe's own
+    /// `identity_mapping` lifts: those are the fields a listener files on the
+    /// device it reports, so their absence is an answer. A condition on any
+    /// other part of the reply (a BiSecur `xml:protocol`, a Slingbox
+    /// `binary:message_id`) is not something a reported device carries, and
+    /// it stays the unexecuted prose it was rather than failing every reply.
+    ///
+    /// A lifted field is filed under its mapped `key` by the catalogue probe
+    /// path and under the source's own name by a hand-written listener (the
+    /// Tuya beacon's `productKey`), so where the two spellings differ both
+    /// groups are returned; either holding is enough. Empty when nothing is
+    /// checkable.
+    pub fn checkable_response_match(&self) -> Vec<Vec<(String, String, String)>> {
+        let Some(conditions) = self.response_match.as_ref() else {
+            return Vec::new();
+        };
+        let lifted: Vec<&UdpIdentityField> = self
+            .identity_mapping
+            .iter()
+            .flat_map(|m| m.stable_keys.iter().chain(m.display.iter()))
+            .collect();
+        let mut by_key = Vec::new();
+        let mut by_source = Vec::new();
+        for condition in conditions {
+            let Some(field) = lifted
+                .iter()
+                .find(|f| f.source == condition.source && !f.name().is_empty())
+            else {
+                continue;
+            };
+            let raw = UdpIdentityField {
+                source: field.source.clone(),
+                key: None,
+            }
+            .name();
+            for (group, key) in [(&mut by_key, field.name()), (&mut by_source, raw)] {
+                group.push((key, condition.kind.clone(), condition.value.clone()));
+            }
+        }
+        let mut groups = Vec::new();
+        if !by_key.is_empty() {
+            let differs = by_key != by_source;
+            groups.push(by_key);
+            if differs {
+                groups.push(by_source);
+            }
+        }
+        groups
     }
 }
 
@@ -1680,7 +1803,8 @@ impl DeviceInfo {
     ///
     /// Only a `match: prefix` matcher (the default) with a parseable
     /// `pattern` counts. An `exact` or `masked` matcher is left out rather
-    /// than read as a prefix: reporting "the spec's declared shape held"
+    /// than read as a prefix (the retained catalogue evaluates masks against
+    /// the actual advertisement): reporting "the spec's declared shape held"
     /// when only its leading bytes were compared would be a claim the spec
     /// never made. A matcher with no pattern at all (Ember, Hyperice) is
     /// documentation of the company id, which the identification block
@@ -2552,6 +2676,7 @@ pub struct Characteristic {
     pub properties: Vec<CharacteristicProperty>,
     /// Commands keyed by name, in the order the spec declares them — that
     /// order is what the UI renders, so it must survive parsing.
+    #[serde(default, deserialize_with = "optional_unique_keys")]
     pub commands: Option<IndexMap<String, Command>>,
     pub format: Option<Vec<FormatField>>,
     /// Free-form documentation about the characteristic.
@@ -2785,7 +2910,7 @@ pub struct ParameterSet {
     #[serde(default, rename = "color_order")]
     pub retired_color_order: Option<serde_yaml::Value>,
     /// Parameter definitions, keyed by name.
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "unique_keys")]
     pub params: IndexMap<String, Parameter>,
 }
 
@@ -3466,4 +3591,50 @@ impl ValueType {
             ValueType::Bytes | ValueType::String => None,
         }
     }
+}
+
+// Unlike IndexMap's default visitor, reject an entry before it can replace
+// the first one with the same key: a command name, a network command's
+// parameter, or a characteristic command's parameter. A hostile spec could
+// otherwise show a reviewer one definition and run another. Deserialize directly from YAML to
+// preserve serde_yaml's scalar-to-string handling in the surrounding spec.
+fn unique_keys<'de, D, T>(deserializer: D) -> Result<IndexMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Commands<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Commands<T> {
+        type Value = IndexMap<String, T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a mapping with unique keys")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut commands = IndexMap::new();
+            while let Some(name) = map.next_key::<String>()? {
+                if commands.contains_key(&name) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate mapping key '{name}'"
+                    )));
+                }
+                commands.insert(name, map.next_value()?);
+            }
+            Ok(commands)
+        }
+    }
+    deserializer.deserialize_map(Commands(std::marker::PhantomData))
+}
+
+fn optional_unique_keys<'de, D, T>(deserializer: D) -> Result<Option<IndexMap<String, T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(bound(deserialize = "T: Deserialize<'de>"))]
+    struct Commands<T>(#[serde(deserialize_with = "unique_keys")] IndexMap<String, T>);
+    Ok(Option::<Commands<T>>::deserialize(deserializer)?.map(|commands| commands.0))
 }

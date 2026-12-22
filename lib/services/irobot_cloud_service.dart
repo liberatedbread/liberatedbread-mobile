@@ -15,11 +15,12 @@ import 'roomba_credential_store.dart';
 ///
 /// # Why this exists at all
 ///
-/// The account-free route — hold HOME, send the disclosure probe — is the one
-/// this app prefers and the one the adoption wizard offers first. It does not
-/// always complete: some firmware refuses to disclose locally, and some
-/// robots' TLS is older than any cipher a phone still offers. This is the
-/// fallback, and it is dorita980's `get-roomba-password-cloud`, transcribed.
+/// It is the route with the fewest steps: sign in, and every robot on the
+/// account is ready. The account-free one — hold HOME, send the disclosure
+/// probe — is offered beside it and works offline, but it does one robot at a
+/// time and does not always complete: dorita980's README says it stopped
+/// working on the latest firmware. This is dorita980's
+/// `get-roomba-password-cloud`, transcribed.
 ///
 /// # What it is not
 ///
@@ -50,6 +51,16 @@ class IRobotCloudService {
   /// knows without being told; everything else comes back from here.
   static const discoveryHost = 'disc-prod.iot.irobotapi.com';
 
+  /// The country asked for when the directory has no sign-in for the one it
+  /// was given.
+  ///
+  /// Checked live on 2026-12-21: the directory answers any country with 200,
+  /// and leaves the `gigya` block out for one iRobot does not serve (CN, or a
+  /// typo). Every country it does serve — US, CA, BR, GB, DE, FR, JP, AU — was
+  /// handed the same Gigya data centre and the same API base, so the US entry
+  /// is the same sign-in, not a different region's.
+  static const fallbackCountry = 'US';
+
   /// The client identifier the login call carries. A constant of the protocol,
   /// taken from dorita980 — the API rejects a request without one.
   static const appId = 'ANDROID-C7FB240E-DF34-42D7-AE4E-A8C17079A294';
@@ -63,9 +74,10 @@ class IRobotCloudService {
 
   /// Log in once and return every robot on the account.
   ///
-  /// [countryCode] picks the regional endpoints; iRobot runs several and the
-  /// wrong one answers with an empty robot list rather than an error, which is
-  /// the confusing failure this parameter exists to avoid.
+  /// [countryCode] is what the endpoint directory is asked for. A country it
+  /// has no sign-in for falls back to [fallbackCountry] rather than failing:
+  /// it defaults to the phone's locale, which says nothing about where the
+  /// iRobot account was opened.
   ///
   /// Throws [IRobotCloudException] with text meant to be shown. The three
   /// failures a user actually hits — wrong password, no robots on the account,
@@ -84,11 +96,22 @@ class IRobotCloudService {
     return _robots(endpoints: endpoints, assertion: assertion);
   }
 
-  Future<_Endpoints> _discoverEndpoints(String countryCode) async {
-    final uri = Uri.https(discoveryHost, '/v1/discover/endpoints', {
+  Future<Map<String, dynamic>> _directory(String countryCode) => _getJson(
+    Uri.https(discoveryHost, '/v1/discover/endpoints', {
       'country_code': countryCode,
-    });
-    final body = await _getJson(uri, 'endpoint discovery');
+    }),
+    'endpoint discovery',
+  );
+
+  Future<_Endpoints> _discoverEndpoints(String countryCode) async {
+    var body = await _directory(countryCode);
+    if (_firstString(body, const ['gigya', 'api_key']) == null &&
+        countryCode != fallbackCountry) {
+      Log.hub.info(
+        'iRobot has no sign-in for $countryCode; using $fallbackCountry',
+      );
+      body = await _directory(fallbackCountry);
+    }
 
     final apiKey = _firstString(body, const ['gigya', 'api_key']);
     final gigyaBase = _firstString(body, const ['gigya', 'datacenter_domain']);
@@ -235,8 +258,10 @@ class IRobotCloudService {
 
     final robots = body['robots'];
     if (robots is! Map) {
-      throw const IRobotCloudException(
-        'iRobot returned no robots for this account.',
+      final detail = _errorDetail(body);
+      throw IRobotCloudException(
+        'iRobot returned no robots for this account'
+        '${detail == null ? '' : ': $detail'}.',
       );
     }
 
@@ -256,9 +281,15 @@ class IRobotCloudService {
     });
 
     if (found.isEmpty) {
-      throw const IRobotCloudException(
-        'That account has no robots with a local password. If you have more '
-        'than one iRobot account, try the other one.',
+      throw IRobotCloudException(
+        robots.isEmpty
+            ? 'That account has no robots on it. If you have more than one '
+                  'iRobot account, try the other one.'
+            // The account knows the robot but holds no password for it, so a
+            // different account is not the answer.
+            : 'That account has no robots with a local password. The 2025 '
+                  'models (105, 205, Combo 405) do not have one: they only '
+                  'talk to iRobot\'s cloud, and this app cannot control them.',
       );
     }
     // Count only. The BLIDs and passwords are exactly what must never reach a
@@ -317,8 +348,13 @@ class IRobotCloudService {
     }
 
     if (response.statusCode >= 400) {
+      // The robot-list call reports a refusal as HTTP 500 with the reason in
+      // a JSON body ("Invalid Login Signature"), so the status alone reads as
+      // iRobot being down when it is not.
+      final detail = _errorDetailIn(response.body);
       throw IRobotCloudException(
-        'iRobot answered the $what with HTTP ${response.statusCode}.',
+        'iRobot answered the $what with HTTP ${response.statusCode}'
+        '${detail == null ? '' : ': $detail'}.',
       );
     }
     final Object? decoded;
@@ -333,6 +369,24 @@ class IRobotCloudService {
       );
     }
     return decoded;
+  }
+
+  /// iRobot's own words for a failure, from an `errorMessage` field, or null
+  /// when the reply carries none. Capped, because it goes on screen.
+  static String? _errorDetail(Map<Object?, Object?> body) {
+    final message = body['errorMessage'];
+    if (message is! String || message.trim().isEmpty) return null;
+    final text = message.trim();
+    return text.length <= 200 ? text : '${text.substring(0, 200)}…';
+  }
+
+  static String? _errorDetailIn(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map ? _errorDetail(decoded) : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Read a string from a nested path, tolerating either a nested object or a

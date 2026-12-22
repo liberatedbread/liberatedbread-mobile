@@ -176,11 +176,15 @@ def test_upload_key_recovery_is_limited_to_exact_reported_firmware():
     assert "no live 4.x card tested" in matrix["4.5166"]["card"]
 
     current = matrix["5.0020"]
-    assert current["direct_o_0xfd"] == "lowercase o 0xfd returns no upload key/read"
+    assert current["direct_o_0xfd"].startswith(
+        "lowercase o 0xfd returns no upload key/read"
+    )
+    assert "does not prove an empty raw-board key" in current["direct_o_0xfd"]
     assert current["write_O_0xfd"] == "uppercase O 0xfd is rejected"
-    assert current["generic_set_token"] is False
-    assert "not established" in current["offline_activation"]
-    assert "SetToken" in current["offline_activation"]
+    assert current["generic_key_write"] is False
+    assert "No generic key write" in current["offline_activation"]
+    assert "truly keyless, erased or invalid board" in current["offline_activation"]
+    assert "board-intact recovery" in current["offline_activation"]
     assert current["dump_recovery"] == "not established"
 
 
@@ -195,25 +199,136 @@ def test_structured_note_firmware_and_mailbox_boundaries_match_spec():
     assert "static_analysis_only" in matrix["firmware_4_5166"]["dump_recovery"]
     assert matrix["firmware_5_0020"]["direct_o_0xfd"] == "no_lowercase_key_read"
     assert matrix["firmware_5_0020"]["write_O_0xfd"] == "uppercase_rejected"
-    assert matrix["firmware_5_0020"]["generic_set_token"] is False
-    assert matrix["firmware_5_0020"]["offline_activation"] == "not_established"
+    assert matrix["firmware_5_0020"]["generic_key_write"] is False
+    assert matrix["firmware_5_0020"]["offline_activation"] == (
+        "not_established_for_truly_keyless_erased_or_invalid_board"
+    )
 
     mailbox = configuration["mailbox_recreation"]
     assert mailbox["creates_upload_key"] is False
-    assert mailbox["activates_reset_card"] is False
+    assert mailbox["activates_truly_keyless_card"] is False
+    assert mailbox["format_implies_raw_board_erasure"] is False
     assert mailbox["effect"] == "restores_channel_to_recover_existing_key"
     spec_mailbox = SPEC["protocol_details"]["mounted_configuration"][
         "mailbox_recreation"
     ]
     assert "already exists" in spec_mailbox["effect"]
     assert "Does not create or assign an upload key" in spec_mailbox["does_not"]
-    assert "activate a reset card" in spec_mailbox["does_not"]
+    assert "activate a truly keyless card" in spec_mailbox["does_not"]
 
     for relative in ("research-notes/eye-fi-cards.md", "docs/devices/eye-fi-cards.md"):
         page = (ROOT / relative).read_text(encoding="utf-8")
         assert "5.0020" in page
-        assert "SetToken" in page
+        assert "generic key write" in page
         assert "0xffffffff" in page
         assert "0x1234" in page
         assert "existing" in page
+        assert "0x94" in page
+        assert "+0x40" in page
+        assert "truly keyless" in page
         assert "RamSet/eyefi-recovery" in page
+
+
+def test_synthetic_raw_board_record_matches_reported_layout():
+    board = SPEC["protocol_details"]["board_data"]
+    fields = board["fields"]
+    assert board["verification"] == "reported"
+    assert board["record_bytes"] == 0x94
+    assert "outside" in board["storage"]
+    assert "FAT" in board["storage"]
+
+    intervals = sorted(
+        (field["offset"], field["offset"] + field["length"])
+        for field in fields.values()
+    )
+    assert intervals[0][0] == 0
+    assert intervals[-1][1] == board["record_bytes"]
+    assert all(
+        intervals[index][1] == intervals[index + 1][0]
+        for index in range(len(intervals) - 1)
+    )
+
+    synthetic_key = "00112233445566778899aabbccddeeff"
+    values = {
+        "card_registration_key": b"000102030405060708090a0b0c0d0e0f",
+        "cloud_upload_key": b"101112131415161718191a1b1c1d1e1f",
+        "desktop_agent_upload_key": synthetic_key.encode("ascii"),
+        "firmware_version_data": bytes(range(32)),
+        "board_marker": bytes.fromhex(fields["board_marker"]["value_hex"]),
+        "board_feature_flags": b"\x00",
+        "mac": bytes.fromhex("00005e005301"),
+        "remaining_board_fields": b"REV00",
+    }
+    record = bytearray(board["record_bytes"])
+    for name, value in values.items():
+        field = fields[name]
+        assert len(value) == field["length"]
+        start = field["offset"]
+        record[start : start + field["length"]] = value
+
+    assert len(record) == 0x94
+    desktop = fields["desktop_agent_upload_key"]
+    assert desktop["offset"] == 0x40
+    extracted = record[desktop["offset"] : desktop["offset"] + desktop["length"]]
+    assert extracted.decode("ascii") == synthetic_key
+    assert bytes.fromhex(extracted.decode("ascii")) == bytes.fromhex(
+        SPEC["protocol_details"]["credentials"]["test_vectors"]["x2_upload_key"]
+    )
+    mac = fields["mac"]
+    assert record[mac["offset"] : mac["offset"] + mac["length"]].hex() == (
+        "00005e005301"
+    )
+
+
+def test_reset_board_intact_and_keyless_invalid_are_distinct_verdicts():
+    board = SPEC["protocol_details"]["board_data"]
+    resets = board["reset_semantics"]
+    for operation in (
+        "configuration_reset",
+        "camera_format",
+        "public_or_private_fat_reformat",
+    ):
+        assert "not" in resets[operation].lower()
+        assert "eras" in resets[operation]
+    assert "erased, invalid" in resets["truly_keyless"]
+
+    def verdict(board_record):
+        if board_record["present"] and board_record["valid"]:
+            return "board_intact"
+        return "truly_keyless_erased_or_invalid"
+
+    reset_but_intact = {"present": True, "valid": True}
+    keyless_invalid = {"present": True, "valid": False}
+    keyless_erased = {"present": False, "valid": False}
+    assert verdict(reset_but_intact) == "board_intact"
+    assert verdict(keyless_invalid) == "truly_keyless_erased_or_invalid"
+    assert verdict(keyless_erased) == "truly_keyless_erased_or_invalid"
+    assert "Recover the existing desktop/agent key" in board[
+        "activation_verdicts"
+    ][verdict(reset_but_intact)]
+    assert "No complete owner-controlled activation" in board[
+        "activation_verdicts"
+    ][verdict(keyless_invalid)]
+    assert "unsolved, not a proof of impossibility" in board[
+        "activation_verdicts"
+    ][verdict(keyless_erased)]
+
+    inference = board["server_disclosure_vs_minting"]
+    assert inference["card_residence_before_activation"] == "reported"
+    assert inference["server_disclosure_of_existing_desktop_agent_key"].startswith(
+        "likely"
+    )
+    assert inference["arbitrary_host_side_agent_key_rekeys_card"] is False
+
+
+def test_board_image_remains_research_only_with_unresolved_integrity_input():
+    image = SPEC["protocol_details"]["board_data"]["research_only_board_image"]
+    assert image["image_bytes"] == 4096
+    assert image["live_record_prefix_bytes"] == 0x94
+    assert image["integrity_digest_offset"] == 0xFEC
+    assert image["integrity_digest_length"] == 20
+    assert image["unresolved_additional_integrity_input_bytes"] == 60
+    assert image["valid_reference_image_or_generator_recovered"] is False
+    assert image["owner_write_procedure"] is False
+    assert "steps" not in image
+    assert "procedure" not in image

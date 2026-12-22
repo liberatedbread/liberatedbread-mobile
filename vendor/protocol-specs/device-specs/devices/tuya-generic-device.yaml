@@ -86,6 +86,7 @@ device:
           # No probe: Tuya devices beacon unsolicited. Listen only.
           passive_ok: true
           response_format: "json_aes"
+          platform_fallback: true
           identity_mapping:
             stable_keys:
               - source: "json:gwId"
@@ -100,6 +101,7 @@ device:
           broadcast_address: "255.255.255.255"
           passive_ok: true
           response_format: "json"
+          platform_fallback: true
           identity_mapping:
             stable_keys:
               - source: "json:gwId"

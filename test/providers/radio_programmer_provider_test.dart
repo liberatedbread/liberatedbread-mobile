@@ -48,8 +48,8 @@ void main() {
       shared = [];
       container = ProviderContainer(
         overrides: [
-          fileShareProvider.overrideWithValue((file, {origin}) async {
-            shared.add((file: file, origin: origin));
+          fileShareProvider.overrideWithValue((files, {origin}) async {
+            shared.add((file: files.single, origin: origin));
           }),
         ],
       );

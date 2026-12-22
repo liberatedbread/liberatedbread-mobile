@@ -303,6 +303,28 @@ on the phone to install yourself or hand off. All combine with `--release` and
 `build/app/outputs/flutter-apk/`. To run a physical phone: enable Developer
 options → USB debugging, plug in, and accept the prompt.
 
+#### A play copy next to the real app: `sideload.sh`
+
+```bash
+./scripts/sideload.sh                # whichever phone is attached (Android or iPhone)
+./scripts/sideload.sh --android      # pick one when both are plugged in
+./scripts/sideload.sh --mock --no-launch
+./scripts/sideload.sh --uninstall    # Android: remove only the sideload copy
+```
+
+This builds a release **sideload variant**, installs it on the attached physical
+phone and launches it untethered. On Android it gets its own application id
+(`ca.pigscanfly.liberatedbread.sideload`) and the launcher name **LB Sideload**,
+so it sits next to the Play or regular install, with separate data. On iOS it
+keeps the regular bundle id, because the Wi-Fi scan's multicast entitlement is
+granted per App ID, so it *replaces* a TestFlight or App Store install. Both
+platforms show a purple **SIDELOAD** ribbon in the top corner, and the
+Diagnostics screen shows a `<git describe>-sideload` build stamp. All of this
+comes from one define, `LIBERATED_BREAD_SIDELOAD=true`, which
+`android/app/build.gradle` and `AppConstants.isSideload` both read. Underneath,
+it runs `run-android.sh --sideload --side-by-side` or
+`run-ios-device.sh --sideload`.
+
 #### A phone that is plugged in but not listed: bouncing the adb server
 
 A wedged adb server (after sleep/resume, a USB hub reset, or two SDKs' adb
@@ -957,10 +979,94 @@ flutter run --dart-define=LIBERATED_BREAD_MOCK=true
 - **iOS simulator**: no Bluetooth radio (see
   [Integration tests on a physical iPhone](#integration-tests-on-a-physical-iphone));
   run with `--mock` there and use a physical iPhone for real BLE.
-- **Other scaffolds**: `macos/` and `web/` are committed alongside `android/`,
-  `ios/` and `linux/` (the branding pipeline generates icons for them too), but
-  the supported app targets are Android, iOS and Linux; see the README's
-  "About platform scaffolds".
+- **macOS desktop app**: `./scripts/run-macos.sh` — see
+  [Desktop targets: macOS and Windows](#desktop-targets-macos-and-windows).
+- **Other scaffolds**: `web/` is committed alongside the real targets (the
+  branding pipeline generates icons for it too) and cannot work; see the
+  README's "About platform scaffolds".
+
+<a id="desktop-targets-macos-and-windows"></a>
+
+### Desktop targets: macOS and Windows
+
+Android, iOS and Linux are the targets this app is built around. macOS and
+Windows are here for one job: running the app **beside** something else that
+needs that operating system. They are built and launched in CI on every pull
+request and are not released — no signing, notarization, installer or store.
+
+| | macOS | Windows |
+|---|---|---|
+| Run | `./scripts/run-macos.sh [--mock]` | `flutter run -d windows [--dart-define=LIBERATED_BREAD_MOCK=true]` |
+| Needs | full Xcode, CocoaPods, Rust | Visual Studio 2022 or later with "Desktop development with C++", Rust (`x86_64-pc-windows-msvc`), Git for Windows |
+| Bluetooth | real, through CoreBluetooth (`flutter_blue_plus_darwin`, as on iOS) | **none** — see below |
+| Wi-Fi/LAN devices | yes | yes |
+| Saved secrets (HA token, hub credentials) | release builds signed with a team only — see below | yes |
+| USB serial (radio cables) | yes, `/dev/cu.*` | yes, `COM` ports |
+| In-app camera video | HLS | none (as on Linux) |
+| CI job | `macos-desktop` | `windows-desktop` |
+
+Both open a phone-shaped 430x900 window, for the reason
+`linux/my_application.cc` gives: every screen is laid out for a phone.
+
+**macOS** is sandboxed. What it may touch is `macos/Runner/*.entitlements` —
+Bluetooth, the local network (client *and* server: mDNS binds a port), serial
+devices, location and the keychain — and
+`test/platform/macos_entitlements_test.dart` audits both files. The first scan
+raises the system Bluetooth prompt; on macOS 15+ the first Wi-Fi scan raises
+the local-network one. `pod install` runs as part of the build; there is no
+committed `macos/Podfile.lock` yet, so pods resolve fresh on each machine.
+
+**A debug build on a Mac does not save secrets.** The macOS project signs
+ad-hoc (no `DEVELOPMENT_TEAM`, unlike `ios/`), and `flutter_secure_storage`
+needs `keychain-access-groups`, a *restricted* entitlement that macOS honours
+only from a signature a provisioning profile vouches for. An ad-hoc build that
+claims it is killed at exec — no window, and `flutter run` says only "The log
+reader stopped unexpectedly" — so `DebugProfile.entitlements` leaves it out and
+`Release.entitlements` keeps it. In a debug build the Home Assistant token and
+hub credentials are therefore not stored; Bluetooth, the Wi-Fi scan, device
+control and serial cables are unaffected. To get the keychain while developing,
+open `macos/Runner.xcworkspace`, give the Runner target your team under
+Signing & Capabilities (which replaces the ad-hoc identity), and add
+`keychain-access-groups` (an empty array) back to `DebugProfile.entitlements`
+— locally: committed, either change stops the build launching for everyone
+without that team, CI included. That signed path is not exercised by CI.
+
+**Windows has no Bluetooth.** `flutter_blue_plus` is pinned at 1.36.8, the last
+BSD-licensed release (pubspec.yaml explains the ceiling), and that release
+federates Android, Apple and Linux backends only. Rather than let every call
+end in a `MissingPluginException`, `bleServiceProvider` hands out
+`UnsupportedBleService` there: the Nearby tab reads "Bluetooth unavailable"
+with the reason, and everything that does not need a BLE link — the Wi-Fi
+scan, HTTP/SOAP control, Home Assistant, radio programming over a cable — is
+whole. Mock mode replaces the BLE service entirely, so `--dart-define=
+LIBERATED_BREAD_MOCK=true` gives you the simulated devices on Windows too.
+Adding real Windows BLE means a WinRT backend behind
+`FlutterBluePlusPlatform` at interface 7.0.0, under a licence the app can
+ship; nothing here blocks it.
+
+Setting Windows up by hand (there is no `setup.sh` for it):
+
+1. Install Visual Studio 2022 or later with the "Desktop development with C++"
+   workload, [rustup](https://rustup.rs) (default `stable-x86_64-pc-windows-msvc`)
+   and Git for Windows.
+2. Install the Flutter version `FLUTTER_VERSION` names in
+   `.github/workflows/ci.yml`, then `flutter doctor`.
+3. `flutter pub get`, then the `flutter run -d windows` line above. cargokit
+   compiles the Rust crate during the build; the first one takes several
+   minutes.
+
+The shell scripts under `scripts/` assume a POSIX shell. The ones CI runs on
+Windows (`ci-retry.sh`, `verify_desktop_bundle.sh`) work under Git Bash; the
+`run-*.sh` and `setup.sh` family is not written for it.
+
+Neither desktop can be built from Linux, so a change to `macos/`, `windows/`
+or `rust_builder/{macos,windows}/` is proven only by its CI job. What can be
+checked from Linux is that the Rust core still compiles for Windows:
+
+```bash
+rustup target add x86_64-pc-windows-gnu      # needs gcc-mingw-w64-x86-64
+cd rust && cargo clippy --target x86_64-pc-windows-gnu --lib -- -D warnings
+```
 
 ### Android
 
@@ -977,7 +1083,21 @@ flutter run --dart-define=LIBERATED_BREAD_MOCK=true
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and
-every pull request. Nine jobs:
+every pull request. Eleven jobs, with some that don't run on every pull
+request:
+
+- **Docs-only pull requests** (`**.md`, `docs/**`) run no CI. The push to
+  `main` after the merge still runs everything.
+- **`ios-build` and `windows-desktop` are path-gated on pull requests.**
+  `scripts/ci-changes.sh`, run inside `analyze`, decides which of the two a PR
+  can affect. Each runs when its platform tree, the Rust crate, `rust_builder/`,
+  the plugin set (`pubspec.*`, `packages/`), `integration_test/`, its own
+  scripts or `ci.yml` changes. On `main` and on a manual dispatch they always
+  run, so a Dart-only change that breaks iOS shows up on its merge commit.
+- **`ios-build` is advisory** (`continue-on-error`). Hosted macOS runners have
+  repeatedly gone 15 minutes without picking the job up and then cancelled it,
+  so a red iOS job no longer fails the run. Look at its result anyway.
+- **`macos-desktop` runs only by hand** (Actions → CI → Run workflow).
 
 | Job | Runner | What it does |
 |-----|--------|--------------|
@@ -988,10 +1108,12 @@ every pull request. Nine jobs:
 | `rust-coverage` | ubuntu-latest | `scripts/ci-rust-coverage.sh` — the same suite under `cargo-llvm-cov`, uploaded under the `rust` flag. Gates nothing and is gated by nothing, so a coverage tool never holds up the native matrix |
 | `android-build` | ubuntu-latest | debug **and** release APK, each checked with `scripts/verify_apk.sh`; uploads the debug APK artifact |
 | `android-integration` | ubuntu-latest (API 34 `aosp_atd` emulator) | warms the Gradle/cargokit caches with an `--target-platform android-x64` APK build (the emulator's ABI), frees runner disk, then runs `integration_test/ci_all_test.dart` on the emulator via `scripts/ci-emulator-tests.sh` — twice if the first attempt hits its per-attempt timeout (see below) |
-| `ios-build` | macos-latest | starts a simulator booting in the background, builds the **test entrypoint** for the simulator (`--target=integration_test/ci_all_test.dart`) so the build inside `flutter test`'s 12-minute loading window is incremental rather than a near-repeat, verifies the pods and the bundle, then runs that entrypoint on the simulator via `scripts/ci-ios-tests.sh` |
+| `ios-build` | macos-latest | *advisory; path-gated on PRs.* Starts a simulator booting in the background, builds the **test entrypoint** for the simulator (`--target=integration_test/ci_all_test.dart`) so the build inside `flutter test`'s 12-minute loading window is incremental rather than a near-repeat, verifies the pods and the bundle, then runs that entrypoint on the simulator via `scripts/ci-ios-tests.sh` |
 | `linux-desktop` | ubuntu-latest | installs the GTK toolchain, builds release + debug (`--target-platform=linux-x64`), runs `scripts/verify_linux_bundle.sh` against both bundles, then runs `scripts/ci-linux-tests.sh` headlessly under Xvfb in mock mode |
+| `macos-desktop` | macos-latest | *manual dispatch only.* One debug build in mock mode, `scripts/verify_desktop_bundle.sh macos` on the `.app` (engine, assets, the Bluetooth plugin, and the Rust core's FFI symbols inside its framework), then `integration_test/native_core_test.dart` and `app_launch_test.dart` with `-d macos`. A smoke for a side-by-side target, not the flow suites |
+| `windows-desktop` | windows-latest | *path-gated on PRs.* The same shape under Git Bash: one debug build, `scripts/verify_desktop_bundle.sh windows` on the runner directory (the `.exe`, the engine, assets and `liberated_bread_core.dll` with its FFI exports), then the same two suites with `-d windows` |
 
-`analyze` and `rust` are the gate: the four native jobs wait on those two, so a
+`analyze` and `rust` are the gate: the six native jobs wait on those two, so a
 change that does not compile or does not lint never reaches a platform build.
 `network-discovery` waits on `analyze` alone; `unit-tests` and `rust-coverage`
 wait on nothing and gate nothing.

@@ -1,0 +1,371 @@
+# NETGEAR Orbi RBR20 2.7.6.6 local session — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "NETGEAR Orbi RBR20 (firmware 2.7.6.6)"
+  manufacturer: "NETGEAR"
+  manufacturer_status: "active"
+  model: "RBR20"
+  testing:
+    status: "untested"
+    notes: >
+      No router was contacted and no project hardware login was performed.
+      Static analysis covered the public RBR20 2.7.6.6 image and the mobile
+      client's normal local login flow. An isolated token-mint routine was
+      executed in a scratch emulator, but full CGI login did not complete and
+      produced no session. Idle timeout, absolute timeout, exact-session
+      validation and reboot loss are reported firmware findings, not live
+      observations. Offline tests use only synthetic values.
+  protocol: "wifi"
+  category: "network"
+  type: "router"
+  pictogram: "router"
+  transport: "soap"
+  integration: "identify_only"
+  admin_url: "http://{address}/"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      The exact-model local session behavior was recovered from firmware and
+      client static analysis. No vendor session API documentation is asserted.
+  notes: >
+    SCOPE IS EXACTLY RBR20 RUNNING V2.7.6.6. This build advertises
+    LoginMethod=2.0. Do not apply this document to RBS20, RBR750, RAX50,
+    other Orbi or Nighthawk hardware, other RBR20 firmware, or LoginMethod 3.
+
+    Integration is identify_only: no generic consumer session handler or
+    router-control surface is claimed. The documented local session mint is
+    ordinary administrative SOAPLogin. Its jwt_local value is an opaque
+    credential, not a portable token format. A standalone or self-signed
+    value is insufficient without the matching live router session entry.
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      verification: "trust_on_first_use"
+      notes: >
+        Pin the router certificate only after an owner-verified inspection.
+        The reviewed client disabled normal certificate checks; that behavior
+        is deliberately not copied. The exact RBR20 certificate chain was not
+        captured in this research.
+    notes: >
+      HTTPS/443 is the SOAP port declared by this exact image's
+      currentsetting.htm. A port, OUI, web page or product-family name alone is
+      not identification. First validate the HTTP/80 currentsetting.htm
+      response using protocol_details.fingerprint; never select this spec for
+      a different model or firmware.
+  discovery:
+    none: >
+      No model-specific automatic broadcast, mDNS or SSDP identity exchange is
+      established. Manual address selection is required, followed by the
+      validating currentsetting.htm read in protocol_details.fingerprint.
+      Do not auto-select another NETGEAR product from a shared discovery reply.
+    static_ip_required: true
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      This entry starts with an already configured RBR20 reachable at an
+      owner-known LAN address. Initial router onboarding and WAN/Wireless
+      provisioning are outside this exact local-session specification.
+    methods:
+      - type: "none"
+        verified: false
+        description: >
+          No client provisioning is asserted. Validate the existing router's
+          identity before using its administrative session endpoint.
+        steps:
+          - action: "Supply the RBR20 LAN address from the owner's network configuration."
+            actor: "user"
+          - action: "GET http://<address>/currentsetting.htm and require every exact field in protocol_details.fingerprint."
+            actor: "client"
+            expect: "Model RBR20, Firmware V2.7.6.6 and LoginMethod 2.0; otherwise stop."
+          - action: "Use the SOAP_HTTPs_Port value from the validated document, 443 on this image, for the administrative session flow."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not established. No factory-reset, password-recovery or
+        administrative-reset operation is included in this specification.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        The RBR20 is the gateway, not a Wi-Fi client being provisioned here.
+        After an address or network change, restore LAN reachability and repeat
+        exact fingerprint validation. Any reboot invalidates prior sessions.
+      steps:
+        - action: "Restore the RBR20's owner-configured LAN reachability; no client Wi-Fi rejoin flow is asserted."
+          actor: "user"
+        - action: "Repeat currentsetting.htm validation and perform a fresh administrative login if the old cookie is rejected."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Owner administrative credential; storage format is outside scope"
+        - "Volatile SOAP session entries under /tmp/soap_sessions"
+      issued_to_client:
+        - "Opaque jwt_local session cookie returned by successful SOAPLogin"
+      notes: >
+        Owner credentials and session cookies are secrets. Do not put either in
+        logs, examples or exports. Only synthetic credentials and opaque dummy
+        tokens appear in this specification and its tests.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: >
+        Authorization uses the router's existing local administrative username
+        and password. No default password, cloud account token, recovery
+        answer or physical pairing code is supplied by this specification.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        On HTTP 401, discard the cached cookie and reauthenticate with normal
+        SOAPLogin. Do not edit, decode-and-resign or otherwise manufacture a
+        replacement token.
+      notes: >
+        A session is not a persistent client bond. Concurrent-client eviction
+        policy was not exercised and is not inferred from the session-table
+        capacity in firmware.
+    enter_pairing_mode:
+      required: false
+    notes: >
+      There is no link-layer pairing exchange. The normal administrative login
+      is the application-layer authorization and local session mint. No
+      LoginMethod-3 relay or security-question fallback is documented.
+
+http_endpoints:
+  - method: "GET"
+    path: "/currentsetting.htm"
+    name: "Validate exact model and firmware"
+    status: "unverified"
+    description: >
+      HTTP/80 on the owner-selected address. Require HTTP success and the exact
+      fields in protocol_details.fingerprint before selecting this spec.
+    response_body:
+      content_type: "text/plain"
+      fields:
+        - {name: "Model", type: "string", description: "Must be exactly RBR20."}
+        - {name: "Firmware", type: "string", description: "Must be exactly V2.7.6.6."}
+        - {name: "LoginMethod", type: "string", description: "Must be exactly 2.0."}
+        - {name: "SOAPVersion", type: "string", description: "This image emits 3.76."}
+        - {name: "SOAP_HTTPs_Port", type: "integer", description: "This image emits 443."}
+      example: |
+        Firmware=V2.7.6.6
+        Model=RBR20
+        SOAPVersion=3.76
+        LoginMethod=2.0
+        SOAP_HTTPs_Port=443
+    verification: "reported"
+  - method: "POST"
+    path: "/soap/server_sa/"
+    name: "Mint local admin SOAP session"
+    status: "unverified"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    description: >
+      HTTPS/443 on this exact image. Send SOAPAction
+      urn:NETGEAR-ROUTER:service:DeviceConfig:1#SOAPLogin with the evidenced
+      DeviceConfig envelope. A successful response sets jwt_local. The complete
+      success SOAP body and cookie attributes were not captured and are not
+      specified. This is not a project-verified hardware login.
+    request_body:
+      content_type: "text/xml"
+      fields:
+        - {name: "Username", type: "string", required: true, description: "Existing local admin username; XML-escape its value."}
+        - {name: "Password", type: "string", required: true, description: "Owner-supplied local admin password; XML-escape and never log it."}
+      example: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <v:Envelope xmlns:v="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="urn:NETGEAR-ROUTER:service:DeviceConfig:1"><v:Header><SessionId>A7D88AE69687E58D9A0</SessionId></v:Header><v:Body><m:SOAPLogin><Username>admin</Username><Password>synthetic-password-not-for-hardware</Password></m:SOAPLogin></v:Body></v:Envelope>
+    verification: "reported"
+
+protocol_details:
+  fingerprint:
+    verification: "reported"
+    request:
+      scheme: "http"
+      port: 80
+      method: "GET"
+      path: "/currentsetting.htm"
+      authentication: "none"
+    parsing:
+      format: "One case-sensitive key=value record per line; accept CR, LF or CRLF and ignore blank lines."
+      required_record: "Every nonblank line must contain a key and an equals sign; reject HTML or a login page instead of parsing it as identity. Non-required records may have empty values, such as Region=. Required fields must still match their exact nonempty values below."
+      duplicates: "Reject duplicate keys rather than letting a later value override an earlier one."
+      comparison: "Require every required field below with an exact, case-sensitive whole value. Prefix and substring matches are invalid."
+    required_fields:
+      Model: "RBR20"
+      Firmware: "V2.7.6.6"
+      LoginMethod: "2.0"
+      SOAPVersion: "3.76"
+      SOAP_HTTPs_Port: "443"
+    example: |
+      Firmware=V2.7.6.6
+      Model=RBR20
+      SOAPVersion=3.76
+      LoginMethod=2.0
+      SOAP_HTTPs_Port=443
+    acceptance: "Select this spec only when parsing succeeds and all five required fields match. Any wrong, missing or duplicate required field rejects the candidate."
+  local_session:
+    verification: "reported"
+    transport:
+      scheme: "https"
+      port_source: "Validated currentsetting.htm field SOAP_HTTPs_Port"
+      port: 443
+      method: "POST"
+      path: "/soap/server_sa/"
+      soap_action_header: "SOAPAction"
+      soap_action: "urn:NETGEAR-ROUTER:service:DeviceConfig:1#SOAPLogin"
+      service_namespace: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    request_envelope:
+      xml_declaration: '<?xml version="1.0" encoding="UTF-8"?>'
+      envelope_namespace_prefix: "v"
+      envelope_namespace: "http://schemas.xmlsoap.org/soap/envelope/"
+      method_namespace_prefix: "m"
+      header: "<SessionId>A7D88AE69687E58D9A0</SessionId>"
+      header_verification: "unverified"
+      header_notes: >-
+        This 19-character value and the SessionId spelling come from the
+        reviewed vendor mobile client's static analysis only and have not been
+        sent to hardware. The cited open-source client uses a different form
+        (open_source_header below): 20 characters, one more trailing 0, in a
+        SessionID element. Which one the RBR20 requires, or whether it checks
+        the header at all, is unknown.
+      open_source_header:
+        source: "MatMaul/pynetgear@d9b34149 pynetgear/const.py (SESSION_ID and SOAP_REQUEST)"
+        element: "SessionID"
+        value: "A7D88AE69687E58D9A00"
+        header: "<SessionID>A7D88AE69687E58D9A00</SessionID>"
+        verification: "reported"
+      method: "SOAPLogin"
+      argument_order: ["Username", "Password"]
+      escaping: "XML-escape both argument values before substitution."
+      template: |-
+        <?xml version="1.0" encoding="UTF-8"?>
+        <v:Envelope xmlns:v="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="urn:NETGEAR-ROUTER:service:DeviceConfig:1"><v:Header><SessionId>A7D88AE69687E58D9A0</SessionId></v:Header><v:Body><m:SOAPLogin><Username>{username}</Username><Password>{password}</Password></m:SOAPLogin></v:Body></v:Envelope>
+    cookie:
+      name: "jwt_local"
+      response_header: "Set-Cookie: jwt_local=<opaque-value>"
+      request_header: "Cookie: jwt_local=<opaque-value>"
+      handling: "Treat the value as an opaque, case-sensitive credential. Do not log it or derive a replacement. Cookie attributes beyond the value were not established."
+    acceptance:
+      session_store: "/tmp/soap_sessions"
+      client_mac: "Case-insensitive match against the client MAC recorded for the session."
+      valid_flag: "The session entry must still be valid."
+      token: "Exact case-sensitive match against the token in that same session entry."
+      standalone_tokens: "A token without a matching valid router session entry is rejected, even if its own claims or signature appear valid."
+    lifetime:
+      clock: "Router uptime in whole seconds, not wall-clock time and not solely a token expiry claim."
+      sliding_idle_seconds: 300
+      absolute_seconds: 3600
+      on_mint: "idle_deadline = uptime + 300; absolute_deadline = uptime + 3600."
+      on_successful_request: "Set only idle_deadline = uptime + 300; absolute_deadline remains the original mint value."
+      rejection_rule: "Reject when uptime is greater than either deadline. At exact equality the static comparison still accepts; any later whole-second value rejects."
+      activity_limit: "Activity can extend idle acceptance but cannot extend the absolute deadline."
+    reboot:
+      session_survival: false
+      rule: "The volatile session table is lost and uptime resets. Every pre-reboot cookie requires a fresh administrative login, regardless of any unexpired-looking embedded value."
+    reauthentication:
+      trigger_status: 401
+      trigger_response_code: "401"
+      trigger_rule: "Reauthenticate on either an HTTP 401 status or a SOAP ResponseCode of 401, including a SOAP 401 carried by an HTTP 200 response."
+      retry_limit: 1
+      steps:
+        - "Discard the rejected cached cookie and mark its session unusable locally."
+        - "Perform normal administrative SOAPLogin and store the newly returned jwt_local value."
+        - "Retry the original request at most once with the replacement cookie. A second HTTP or SOAP 401 in either form stops the flow; do not loop or manufacture a token."
+    test_vectors:
+      client_mac: "00:00:5E:00:53:01"
+      other_client_mac: "00:00:5E:00:53:02"
+      minted_token: "dummy-session-token-A"
+      replacement_token: "dummy-session-token-B"
+      standalone_token: "dummy-standalone-token-not-in-table"
+      issued_uptime: 100
+
+local_access:
+  status: "native"
+  summary: "On exact RBR20 V2.7.6.6, ordinary local administrative SOAPLogin mints a bounded router-backed session without a cloud relay."
+  covers:
+    - "Validated currentsetting.htm model/firmware identification"
+    - "Local administrative session mint, opaque cookie replay, idle/absolute expiry and 401 reauthentication policy"
+  not_covered:
+    - "General router monitoring, configuration, reboot or firmware-update commands"
+    - "Password recovery, administrative reset, security-question or token-forging paths"
+    - "Other models, other firmware and LoginMethod-3 session acquisition or validation"
+  notes: >
+    Local session availability does not make this an implemented router-control
+    integration. It remains identify_only until a dedicated consumer implements
+    and validates the state machine and exact fingerprint gate.
+
+cloud:
+  required: false
+  vendor_service: "No cloud service participates in the documented RBR20 2.7.6.6 local administrative session mint."
+  failure_mode: "A cloud outage does not remove the documented local login path. Unknown administrative credentials and expired/rebooted sessions still require owner action; no recovery bypass is provided."
+  notes: "Initial router onboarding and vendor remote-management features are outside scope and are not claimed to be cloud-free."
+
+evidence:
+  firmware_static_analysis: >
+    The public RBR20 2.7.6.6 image supplied module_name RBR20,
+    firmware_version V2.7.6.6, currentsetting field formats and constants
+    (LoginMethod 2.0, SOAPVersion 3.76, SOAP_HTTPs_Port 443), the DeviceConfig
+    SOAPLogin handler, jwt_local Set-Cookie strings, volatile session storage,
+    300/3600-second bounds, successful-request idle refresh and exact session
+    validation. These are reported static findings, not a completed router
+    login or timing run.
+  client_static_analysis: >
+    The reviewed mobile client supplied HTTP/80 currentsetting.htm detection,
+    /soap/server_sa/, DeviceConfig:1#SOAPLogin, the SessionId-bearing envelope,
+    Username/Password ordering, jwt_local cookie use and 401 reauthentication.
+    No internal vendor symbol names are reproduced here.
+  execution_boundary: >
+    A scratch execution reproduced only the isolated token-mint routine. Full
+    CGI login stopped at an unavailable router configuration service and
+    returned no token or session. No token text, owner credential or router
+    identifier is included in this specification.
+  open_questions: >
+    Live fingerprint formatting, TLS certificate handling, full login response
+    framing, cookie attributes, exact deadline behavior, reboot loss and 401
+    replacement still need exact-model hardware validation. Concurrent-client
+    behavior and client-MAC changes also remain unmeasured.
+  artifacts:
+    - type: "firmware_image"
+      artifact: "RBR20-V2.7.6.6.zip"
+      sha256: "652fbf9012d4747075a3954a6d685c91b8f8490f86acc04c21504afab87e4a73"
+      url: "https://www.downloads.netgear.com/files/GDC/RBR20/RBR20-V2.7.6.6.zip"
+      obtained_via: "NETGEAR public firmware download"
+      description: "Exact firmware analyzed; extracted IMG SHA-256 4e514f1008afe4196367be23bdf652af2d5de6232941d8b6bbb4389744fd62f5."
+    - type: "static_analysis"
+      artifact: "RBR20 2.7.6.6 extracted usr/sbin/soap-api"
+      sha256: "c48be7f95a6adf0b0e1fac3e4674c881576f071be61ba05511897b0bb75b8154"
+      description: "Derived session mint, validation, lifetime and cookie facts only; no vendor binary is included."
+    - type: "static_analysis"
+      artifact: "com.netgear.netgearup 2.54.2.5699"
+      sha256: "2710e54d144f7c463bba20d8a4624d11b342d958b18337c21e164b3883452215"
+      description: "Derived normal local detection/login framing and 401 behavior only; no app artifact or owner data is included."
+
+remaining_unknowns:
+  - "Does an exact RBR20 V2.7.6.6 unit emit the five required currentsetting fields byte-for-byte as modeled, including line endings and any regional suffix?"
+  - "What certificate does the unit present on SOAP HTTPS/443, and what owner-verified pin should a client retain?"
+  - "What are the complete successful SOAPLogin response body and Set-Cookie attributes? Only jwt_local issuance is established."
+  - "Do live requests remain accepted at exact 300/3600-second equality and fail on the following second as the static comparisons indicate?"
+  - "Do live reboot and repeated 401 flows behave as the volatile-table and client static analysis indicates?"
+  - "How are sessions affected when a client changes MAC address, and what concurrent-client eviction policy applies?"
+  - "Other RBR20 firmware, RBS20, RBR750, RAX50, other Orbi/Nighthawk models and LoginMethod 3 require separate evidence; none is covered here."
+  - "Which SOAP session header does RBR20 V2.7.6.6 accept: this spec's 19-character <SessionId>A7D88AE69687E58D9A0</SessionId> (vendor-client static analysis, unverified) or pynetgear's 20-character <SessionID>A7D88AE69687E58D9A00</SessionID>, and does it validate the header at all?"
+
+helpful_urls:
+  - title: "NETGEAR RBR20 firmware V2.7.6.6"
+    url: "https://www.downloads.netgear.com/files/GDC/RBR20/RBR20-V2.7.6.6.zip"
+    kind: "vendor_support"
+    description: "Exact public RBR20 firmware package analyzed for this bounded session specification; not evidence for any other model or build."
+  - title: "Orbi Router Model RBR20 Quick Reference Guide (PDF)"
+    url: "https://www.downloads.netgear.com/files/GDC/RBR20/RBR20_QRG_EN.pdf"
+    kind: "manual"
+    description: "Vendor-hosted RBR20 hardware and setup guide; it does not document the local SOAP session behavior recovered here."

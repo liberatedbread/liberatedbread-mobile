@@ -1,0 +1,40 @@
+{
+  "description": "Wholly synthetic pairing-required tiers and entry-key polling. No password is stored in this fixture and no real serial or claim credential is used.",
+  "paired_serial": "02AA0EXAMPLE0001",
+  "pending_serial": "02AA0EXAMPLE0002",
+  "unknown_serial": "02AA0EXAMPLE0003",
+  "entry_key": {
+    "request_time": 1786051200000,
+    "initial_ttl_ms": 3600000,
+    "near_expiry_remaining_ms": 60000,
+    "replacement_value": "DEF5678",
+    "response": {
+      "value": "ABC1234",
+      "expires": 1786054800000
+    }
+  },
+  "tiers": {
+    "unknown": {
+      "subscribe_status": 401,
+      "put_status": 401,
+      "entry_status": 200,
+      "passphrase_status": 200
+    },
+    "pending": {
+      "subscribe_status": 200,
+      "put_status": 200,
+      "expected_put": {
+        "objects": []
+      },
+      "owner_user_bucket": false,
+      "state_merge": false
+    },
+    "paired": {
+      "subscribe_status": 200,
+      "put_status": 200,
+      "metadata_status": 200,
+      "owner_user_bucket": true,
+      "state_merge": true
+    }
+  }
+}

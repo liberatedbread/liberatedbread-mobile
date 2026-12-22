@@ -1,0 +1,915 @@
+# Neato Botvac Connected / D3-D7 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Protocol sources — all public prior art. The vendor APK
+# (com.neatorobotics.android) was fetched and hashed but NOT decompiled;
+# nothing below came from it.
+#
+#   - Neato's own published programmer's manual for the USB/serial text
+#     command interface (XV / Botvac era). It names the classic command set
+#     (GetVersion, GetCharger, TestMode, SetMotor, PlaySound, Clean, ...).
+#     Descriptions here are paraphrased; command names are protocol facts.
+#   - renjfk/OpenNeato (MIT): ESP32 bridge for D3-D7. Source of the serial
+#     settings (115200 8N1, Ctrl-Z response terminator, 3 s timeout), the
+#     echo-line framing, the SetEvent/SKey cleaning path, the SetMotor wheel
+#     limits and the manual-drive safety sequence.
+#   - vacuula/fang (MIT, formerly "Brainslug"; Quiwy/neato-connected is a
+#     fork): ESPHome bridge for gen2 (Botvac Connected) and gen3 (D3-D7).
+#     Second, independent implementation of the SKey derivation and the
+#     source of the gen2-vs-gen3 command split and debug-port wiring notes.
+#   - brannonvann/neato-driver-python: Python transcription of the classic
+#     command set and its CSV response shapes.
+#   - stianaske/pybotvac (MIT): the dead cloud's robot-message API, cited only
+#     to describe what went away.
+#
+# This project has NOT driven a robot from this document — see
+# device.testing and every method's `verified: false`.
+
+device:
+  name: "Neato Botvac Connected, D3 / D3 Pro, D4, D5, D6, D7"
+  manufacturer: "Neato Robotics (Vorwerk) — company closed 2023, cloud shut down Q4 2025"
+  manufacturer_status: "shutdown"
+  testing:
+    status: untested
+  protocol: "uart"
+  category: "robot"
+  type: "robot vacuum"
+  aliases:
+    - "Botvac Connected"
+    - "Botvac D3 Connected"
+    - "Botvac D3 Pro"
+    - "Botvac D4 Connected"
+    - "Botvac D5 Connected"
+    - "Botvac D6 Connected"
+    - "Botvac D7 Connected"
+  # Not `supported`: the control surface is a 115200-baud text console on a
+  # debug header or a USB port, and a phone reaches it only through a wired
+  # bridge (an ESP32 running OpenNeato or vacuula/fang) or a computer with a
+  # USB cable. The bridge's own network API is what a phone would talk to,
+  # and that belongs to the bridge project, not to this spec. The robot's
+  # stock HTTPS port is documented below as far as it is known — one read
+  # endpoint — which is identification, not control.
+  integration: "identify_only"
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    source_code: "https://github.com/renjfk/OpenNeato"
+    license: "MIT"
+    notes: >
+      Neato published a programmer's manual for the USB/serial text command
+      interface, so the classic command set (Get*/Set*/TestMode/Clean) is a
+      documented API. Two parts are NOT in it and were recovered by the
+      community: the SetEvent command that the D3-D7 firmware uses for its own
+      app-driven cleaning state machine, and the per-robot SKey that SetEvent
+      requires. OpenNeato and vacuula/fang implement both identically. The
+      stock HTTPS surface on TCP 4443 is undocumented beyond its info
+      endpoint.
+  safety_advisory:
+    severity: "caution"
+    summary: "Manual-drive and motor commands move a robot with spinning brushes; drive it only in view, and keep a stop path that does not depend on the network."
+    detail: >
+      The SetMotor wheel commands and the manual-drive SetEvent family move the
+      robot with nothing in the robot's own navigation checking the path;
+      cliff and bumper sensors are reported but a TestMode motor command is
+      not interrupted by them the way an autonomous clean is. OpenNeato stops
+      the wheels when the controlling browser goes quiet for 5 s, polls the
+      bumpers every 500 ms and treats sustained wheel load above 60 % as a
+      stall; a client should do the same. Opening the robot to reach the
+      debug header means removing the bumper — take the battery out first,
+      because the header carries live 3.3 V and the pack is lithium-ion.
+  notes: >
+    Neato Robotics stopped operating in 2023. Vorwerk first promised cloud
+    service until 2028 and then announced on 2025-10-06 that all Neato cloud
+    services would be phased out in Q4 2025; by December 2025 the app showed a
+    shutdown notice and the robots fell back to button-only operation — house
+    and spot cleaning from the Start button, with no schedules, maps or no-go
+    lines.
+
+    THE CONTROL SURFACE IS THE SERIAL CONSOLE, AND IT NEEDS A WIRE. Every
+    Botvac in this family carries Neato's text command interface: a
+    line-oriented ASCII console at 115200 baud, 8N1, reachable on the USB
+    port under the dust bin and on a 4-pin JST-XH debug header on the main
+    board (behind the bumper). A client writes one command line terminated
+    by LF; the robot echoes the command on the first line, answers in
+    CRLF-separated lines (most of them `Label,Value` CSV) and ends every
+    response with a single Ctrl-Z (0x1a). There is no checksum and no
+    session. To make it network-reachable, wire an ESP32 to the debug
+    header (OpenNeato for a local web UI, vacuula/fang for ESPHome / Home
+    Assistant) — the robot itself does not expose this console over Wi-Fi.
+
+    TWO GENERATIONS, TWO WAYS TO CLEAN. The 2015 Botvac Connected (fang's
+    "gen2", firmware 2.2.x) starts and stops cleaning with the classic
+    `Clean House` / `Clean Spot` and button-emulation `SetButton` commands.
+    D3-D7 (fang's "gen3", firmware 4.x, last release 4.5.3 build 189 and a
+    4.6.0) are driven through `SetEvent event <UIMGR_EVENT_...> SKey <skey>`,
+    the same event path the vendor app used; the classic `Clean` command is
+    still listed but the bridges avoid it because SetEvent moves the robot's
+    UI state machine correctly and preserves the map across pause/resume.
+    The SKey is not a secret anyone issues: it is computed from the robot's
+    own MAC address (read from GetVersion) with a fixed RC4 key — see
+    protocol_details.neato_serial.skey and its test vector.
+
+    THE STOCK HTTPS PORT. On Wi-Fi, and on its own setup access point, the
+    stock firmware serves HTTPS on TCP 4443 with a legacy TLS configuration
+    (a modern OpenSSL client needs `--ciphers ALL:@SECLEVEL=0`). Only
+    `GET /info` is publicly mapped. Nothing here claims the port offers
+    control; whether it accepts the cloud's robot-message format locally is
+    an open question (remaining_unknowns).
+
+    OUT OF SCOPE. The D8, D9, D10 and D800 ("gen4") run different hardware
+    and firmware with a password-locked debug console; neither bridge works
+    on them. The vacuula replacement server (github.com/vacuula/vacuula,
+    AGPL-3.0) is a community re-implementation of the Neato cloud for D3-D10
+    that this spec links to but does not document.
+  discovery:
+    none: >
+      Nothing to discover for the control surface: the serial console is a
+      wire to a header or a USB cable, chosen by the person holding the
+      robot. On Wi-Fi the robot does answer HTTPS on TCP 4443, but that port
+      is not distinctive (it is a common alternate-HTTPS port) and no mDNS,
+      SSDP or DHCP-hostname signal is documented, so this spec declares no
+      network matcher — it carries advanced commands and must not be
+      auto-matched on a non-unique signal. A bridge board appears on the LAN
+      under its own project's discovery (OpenNeato serves `neato.local`).
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      "Setup" here means getting a wire onto the console; the robot's own
+      Wi-Fi onboarding went through the dead Neato app and account, and a
+      robot already on Wi-Fi gains nothing usable from it now. Confidence
+      medium: the serial parameters and command set are implemented by two
+      independent, actively used bridges and match Neato's published manual,
+      but this project has not wired or driven a robot.
+    methods:
+      - type: "wired"
+        name: "ESP32 bridge on the debug header"
+        role: "primary"
+        verified: false
+        description: >
+          Wire an ESP32 (ESP32, ESP32-S3 or ESP32-C3) to the robot's 4-pin
+          debug header and flash a bridge firmware: OpenNeato (D3-D7; local
+          web UI, scheduler, manual drive) or vacuula/fang (gen2 Botvac
+          Connected and D3-D7; ESPHome, optionally Home Assistant). The bridge
+          speaks the serial console and exposes it on Wi-Fi. Permanent, fits
+          inside the robot, and the only way to make this family
+          network-controllable without the vendor cloud.
+        steps:
+          - action: "Remove the battery, then remove the bumper to reach the main board's 4-pin JST-XH debug header (front-left of the board on D3-D7; the Botvac Connected has solder pads on the right side instead)."
+            actor: "user"
+          - action: "Connect robot TX to the ESP32's RX pin, robot RX to the ESP32's TX pin, robot 3.3 V to the ESP32's 3.3 V input and ground to ground. A pre-made JST-XH to DuPont lead avoids bending the header pins."
+            actor: "user"
+            notes: "Pin order on the header is not stated by either bridge project; fang's guide tells the installer to confirm the working TX/RX pairing first over a temporary connection."
+          - action: "Flash the bridge firmware to the ESP32 and join it to the home Wi-Fi through its own provisioning (captive portal or serial)."
+            actor: "user"
+          - action: "Refit the battery and power the robot on. The bridge opens the UART at 115200 8N1, sends GetVersion and derives the SKey from the reported MAC."
+            actor: "client"
+            expect: "GetVersion returns a `Software` line (4,5,3,189 on the last stock release) and the bridge reports the robot's state."
+        troubleshooting:
+          - symptom: "No response to GetVersion over the header."
+            fix: "Swap TX and RX, confirm a common ground, and confirm the robot is powered on (a robot switched off with a 15 s Start hold does not answer). The robot may need several seconds after power-on before it answers; OpenNeato retries with backoff from 2 s to 30 s."
+          - symptom: "SetEvent commands are ignored on a D3-D7."
+            fix: "The SKey is missing or wrong. Re-read GetVersion, take the 12 characters after the serial field exactly as printed, and recompute (see protocol_details.neato_serial.skey)."
+      - type: "wired"
+        name: "USB cable to a computer"
+        role: "alternative"
+        verified: false
+        description: >
+          The same console appears as a USB serial device on the port under
+          the dust bin. Useful for checking the firmware version, reading
+          diagnostics and one-off commands from a laptop
+          (`screen /dev/ttyUSB0 115200`, then `GetVersion`); it is not a
+          standing control path, because the robot cannot clean tethered to
+          a computer.
+        steps:
+          - action: "Lift out the dust bin and connect a USB cable from the robot's USB port to a computer."
+            actor: "user"
+          - action: "Open the new serial device at 115200 baud and send `GetVersion` followed by a newline."
+            actor: "client"
+            expect: "A `Software,<major>,<minor>,<build>` line among the CSV rows, terminated by Ctrl-Z. GetErr reports the USB state as connected while the cable is in."
+      - type: "cloud_account"
+        name: "Neato app and MyNeato account (shut down)"
+        role: "historical"
+        verified: false
+        description: >
+          The original onboarding: the Neato app joined the robot's setup
+          access point, handed it the home Wi-Fi credentials and linked it to
+          a MyNeato account; all control after that went through the Neato
+          cloud. The cloud was shut down in Q4 2025, so this route no longer
+          works and a robot onboarded through it keeps only its Wi-Fi
+          association and button operation.
+        cloud:
+          local_alternative: >
+            Yes — the serial console (wired ESP32 bridge or USB) needs no
+            account and no cloud. A community replacement server (vacuula)
+            also exists for robots that should keep using a Neato-style cloud
+            API.
+        steps:
+          - action: "Historical only: the app connected to the robot's setup access point and provisioned Wi-Fi and the account link."
+            actor: "user"
+            expect: "No longer possible: the vendor cloud and account service are gone."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not established. The user guide's "Reset" is a power-off: holding
+        Start for 15 seconds turns the robot off, and pressing Start again
+        boots it; that clears a hung state but not settings or Wi-Fi. A
+        settings-level reset over the console is listed in Neato's programmer's
+        manual (RestoreDefaults) but its scope on D3-D7 firmware is not
+        documented. No button sequence that wipes the stored Wi-Fi network
+        and account link is confirmed by a source this project could still
+        read (the vendor support site now requires a login).
+      description: >
+        Treat the 15-second hold as a power cycle, which it is. The console
+        route is listed as a candidate only: RestoreDefaults returns user
+        settings to defaults on the XV/Botvac generation the manual
+        describes, and nothing confirms what else it clears on 4.x firmware.
+      procedures:
+        - name: "Start button held 15 seconds — power off and on (not a wipe)"
+          verified: false
+          basis: "Neato Botvac D4 Connected user guide, 'Important Items and Tips' (retailer-hosted PDF linked in helpful_urls); not performed by this project."
+          hold_seconds: 15
+          power_state: "on"
+          indicator: "All lights go out."
+          steps:
+            - action: "Take the robot off the charge base, then press and hold the Start button for 15 seconds until every light goes out."
+              actor: "user"
+            - action: "Press Start once to turn the robot back on."
+              actor: "user"
+              expect: "The robot boots with its settings and Wi-Fi network unchanged."
+        - name: "RestoreDefaults over the serial console (candidate)"
+          verified: false
+          basis: "Listed in Neato's published programmer's manual and in brannonvann/neato-driver-python's command set; scope on D3-D7 firmware 4.x undocumented."
+          steps:
+            - action: "Over the serial console, send `RestoreDefaults` followed by a newline."
+              actor: "client"
+              expect: "User settings return to factory defaults. Whether the stored Wi-Fi network, schedule or map is also cleared is unknown."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        The serial console does not depend on the robot's Wi-Fi at all; an
+        ESP32 bridge joins the network on its own and is re-provisioned
+        through its own firmware. Moving the ROBOT's own Wi-Fi to a new router
+        went through the dead Neato app; no local re-provisioning route on
+        the HTTPS port is documented.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Home Wi-Fi network and passphrase from the original app onboarding (robot)"
+        - "SKey, derived — not stored by the robot as a credential, recomputed by the bridge from GetVersion at every boot"
+      issued_to_client: []
+      notes: >
+        No credential crosses the serial console. The SKey that SetEvent
+        demands is derived from the robot's MAC with a fixed public key, so
+        anyone holding the wire can compute it; it is an interlock, not
+        authentication. How the stock app protected the Wi-Fi passphrase in
+        transit is not documented; the setup access point serves the same
+        HTTPS port 4443, which suggests TLS, but that is a hypothesis.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: >
+        One process should own the serial line, and one command should be in
+        flight at a time: responses carry no request id, only the echoed
+        command line. If a response echoes a different command than the one
+        just sent, the stream is desynchronised — drain input until a Ctrl-Z
+        and retry (OpenNeato flushes and fails the request).
+      notes: "Exclusivity is host-side: the robot answers whoever writes to the line."
+    enter_pairing_mode:
+      required: false
+      notes: "There is no pairing mode for the serial console; physical access to the header or USB port is the only gate."
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      clears: "Nothing; there is no bond. Unplugging the wire ends the association."
+    notes: >
+      Nothing pairs. The serial console answers any well-formed command line.
+      SetEvent additionally requires the SKey, but the SKey is a deterministic
+      function of the robot's own MAC address and a fixed key, readable from
+      the same console with GetVersion — it gates nothing for someone holding
+      the wire. The stock HTTPS port's authorisation model is not documented.
+  variants:
+    - model: "Botvac Connected (2015; 905-0249, 905-0317; firmware 2.2.x)"
+    - model: "Botvac D3 Connected / D3 Pro"
+    - model: "Botvac D4 Connected"
+    - model: "Botvac D5 Connected"
+    - model: "Botvac D6 Connected"
+    - model: "Botvac D7 Connected"
+
+local_access:
+  status: "bridge_hardware"
+  summary: >
+    Full local control through the robot's serial text console, reached by an
+    ESP32 bridge wired to the debug header (or a USB cable for one-off use).
+    The stock HTTPS port 4443 is mapped only as far as a read-only info
+    endpoint.
+  covers:
+    - "Start/stop/pause/resume house and spot cleaning, return to base (D3-D7 via SetEvent; Botvac Connected via Clean / SetButton)"
+    - "Battery, charging, error/alert, UI state and robot state readout"
+    - "User settings (eco mode, intense clean, click sounds, bin-full detect, Wi-Fi on/off) and navigation mode"
+    - "Locate (play sound), LIDAR scan readout, manual drive in TestMode"
+    - "Scheduling — performed by the bridge, not by the robot's own schedule commands"
+  not_covered:
+    - "Persistent maps, floor plans and no-go lines — those lived in the vendor cloud and app"
+    - "Re-provisioning the robot's own Wi-Fi without the vendor app"
+    - "Any control over the stock HTTPS port beyond GET /info"
+    - "Botvac D8 / D9 / D10 / D800 — password-locked debug console"
+  hardware:
+    - name: "OpenNeato (ESP32-C3 / ESP32-S3)"
+      vendor: "renjfk (open source, MIT)"
+      url: "https://github.com/renjfk/OpenNeato"
+      role: "bridge"
+      fits: "Botvac D3-D7, inside the robot on the debug header"
+      reversible: true
+      verification: "reported"
+      notes: "Local web UI at neato.local: dashboard, manual drive with live LIDAR map, 7-day scheduler, cleaning history. No cloud, no account."
+    - name: "vacuula fang (ESPHome; formerly Brainslug)"
+      vendor: "vacuula (open source, MIT)"
+      url: "https://github.com/vacuula/fang"
+      role: "bridge"
+      fits: "Botvac Connected (gen2) and D3-D7 (gen3); ESP32, ESP32-S3 or ESP32-C3"
+      reversible: true
+      verification: "reported"
+      notes: "ESPHome firmware with optional Home Assistant integration; Quiwy/neato-connected is a fork of it."
+
+bus:
+  link:
+    type: "uart"
+    baud: 115200
+    framing: "8N1"
+    logic_level: "3.3V TTL"
+    verification: "reported"
+    wiring:
+      - signal: "robot TX -> bridge RX"
+        connector: "4-pin JST-XH debug header on the main board (D3-D7); solder pads on the right side (Botvac Connected)"
+        verification: "reported"
+      - signal: "robot RX <- bridge TX"
+        connector: "same header"
+        verification: "reported"
+      - signal: "3.3 V supply"
+        connector: "same header"
+        notes: "Both bridge guides power the ESP32 from this pin. The 3.3 V logic level is inferred from that supply rail; no source measures the TX swing."
+        verification: "reported"
+      - signal: "ground"
+        connector: "same header"
+        verification: "reported"
+      - signal: "USB CDC serial (same console)"
+        connector: "USB port under the dust bin"
+        notes: "Opened at 115200 by neato-connected's version check; on a CDC device the baud setting is nominal."
+        verification: "reported"
+  style: "request_response"
+  checksum:
+    algorithm: "none"
+    scope: "No checksum or length field; framing is the LF-terminated command line out and the Ctrl-Z (0x1a) terminator back."
+    verification: "reported"
+  notes: >
+    Text protocol. Request: the command and its space-separated arguments in
+    ASCII, terminated by LF (0x0a); a trailing space before the LF is
+    tolerated (fang sends one). Command words are matched case-insensitively
+    (the two bridges send `SoundId` and `SoundID` for the same argument and
+    both work, as reported). Response: the first line echoes the command
+    (sometimes only its first word — `Clean` for `Clean House`), then
+    CRLF-separated lines, then one 0x1a byte. Most Get* responses are a
+    header row (`Label,Value` or similar) followed by `Key,Value` rows. An
+    unsupported command answers with a line containing `Unknown Cmd`. Keep
+    one command in flight; OpenNeato waits 3 s for the terminator and leaves
+    50 ms between commands. GetLDSScan returns about 5 KB, so size the
+    receive buffer accordingly (OpenNeato uses 4096 bytes; the default 256
+    overflows). Each message's `request` below is the exact byte string for
+    a fixed command; parameterised commands carry their template in
+    protocol_details.neato_serial.templates.
+  messages:
+    - name: "get_version"
+      description: "Model, serial number (with the 12-character MAC field the SKey is derived from), software version, LDS and battery details."
+      direction: "bidirectional"
+      request: "47 65 74 56 65 72 73 69 6f 6e 0a"
+      writes: false
+      verification: "reported"
+      notes: "Rows are `Component,Major,Minor,Build` style CSV. Key rows: `Model,<name>,<part number>` (e.g. BotVacD7Connected,905-0415 on D3-D7; `Product Model` on older units), `Serial Number,<serial>,<12-char MAC>,<suffix>`, `Software,4,5,3,189` on the last stock release."
+    - name: "get_state"
+      description: "UI state and robot state, e.g. UIMGR_STATE_IDLE, UIMGR_STATE_HOUSECLEANINGRUNNING."
+      direction: "bidirectional"
+      request: "47 65 74 53 74 61 74 65 0a"
+      writes: false
+      verification: "reported"
+      notes: "D3-D7 only. Lines `Current UI State is: <state>` and `Current Robot State is: <state>`. fang's parser finds the two separated by a bare LF inside one CRLF line; OpenNeato's documents CRLF — accept either. The robot reports UIMGR_STATE_TESTMODE while in TestMode."
+    - name: "get_err"
+      description: "Current error and alert codes and the USB connection state."
+      direction: "bidirectional"
+      request: "47 65 74 45 72 72 0a"
+      writes: false
+      verification: "reported"
+      notes: "D3-D7 layout: echo, `Error`, <error code>, `Alert`, <alert code>, `USB state`, `NOT connected` or connected. Codes are UI_ERROR_* / UI_ALERT_* symbols (e.g. UI_ERROR_DUST_BIN_FULL, UI_ALERT_RETURN_TO_BASE)."
+    - name: "get_err_clear"
+      description: "Read and clear the current error."
+      direction: "bidirectional"
+      request: "47 65 74 45 72 72 20 43 6c 65 61 72 0a"
+      writes: true
+      verification: "reported"
+    - name: "get_charger"
+      description: "Battery and charging state as Key,Value rows."
+      direction: "bidirectional"
+      request: "47 65 74 43 68 61 72 67 65 72 0a"
+      writes: false
+      verification: "reported"
+      notes: "Rows after the header include FuelPercent (0-100, percent), BatteryOverTemp, ChargingActive, ChargingEnabled, ConfidentOnFuel, OnReservedFuel, EmptyFuel, BatteryFailure, ExtPwrPresent, ThermistorPresent (all 0/1), BattTempCAvg (degrees Celsius), VBattV and VExtV (volts), Charger_mAH and Discharge_mAH (milliampere-hours). Field layout in payload_formats.neato_get_charger."
+    - name: "get_user_settings"
+      description: "User settings: click sounds, LED, wall mode, eco mode, intense clean, Wi-Fi, melody and warning sounds, bin-full detect, consumable timers."
+      direction: "bidirectional"
+      request: "47 65 74 55 73 65 72 53 65 74 74 69 6e 67 73 0a"
+      writes: false
+      verification: "reported"
+    - name: "get_warranty"
+      description: "Cumulative cleaning time and battery cycles, as hexadecimal values."
+      direction: "bidirectional"
+      request: "47 65 74 57 61 72 72 61 6e 74 79 0a"
+      writes: false
+      verification: "reported"
+      notes: "CumulativeCleaningTimeInSecs and CumulativeBatteryCycles are hexadecimal strings (e.g. 001ce34f, 01f7); ValidationCode is an opaque hex string."
+    - name: "get_lds_scan"
+      description: "One LIDAR revolution: angle, distance, intensity and error code per degree."
+      direction: "bidirectional"
+      request: "47 65 74 4c 44 53 53 63 61 6e 0a"
+      writes: false
+      verification: "reported"
+      notes: "Rows `<angle_deg>,<distance_mm>,<intensity>,<error_code>` for 0-359. Needs the LDS turret spinning (SetLDSRotation On, which needs TestMode). About 5 KB."
+    - name: "locate"
+      description: "Play the 'thank you' sound (SoundID 20) so the robot can be found."
+      direction: "to_device"
+      request: "50 6c 61 79 53 6f 75 6e 64 20 53 6f 75 6e 64 49 44 20 32 30 0a"
+      writes: true
+      verification: "reported"
+      notes: "Sound IDs 0-20 are listed in protocol_details.neato_serial.sound_ids. fang's gen2 config plays SoundId 2 for the same purpose."
+    - name: "set_event"
+      description: "D3-D7 cleaning control: send a UIMGR_EVENT_SMARTAPP_* event authenticated by the SKey. Template and events in protocol_details.neato_serial."
+      direction: "to_device"
+      writes: true
+      verification: "reported"
+      notes: "Starts, pauses, resumes and stops house or spot cleaning and sends the robot to base. An autonomous clean drives the robot with its own navigation and cliff sensors in charge; that is the product's normal function and is not flagged advanced here. The manual-drive events are a separate message."
+    - name: "set_event_manual_drive"
+      description: "D3-D7 manual-drive events (forward, backwards, turn, arc; key down / key up)."
+      direction: "to_device"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Moves the robot under remote control: a key-down event keeps it
+        driving until the matching key-up or the button-timeout event
+        arrives. A dropped key-up over a flaky link leaves it moving toward
+        whatever is in front. Drive only with the robot in view; to stop, send
+        the key-up, then STOP_CLEANING, or press the robot's Start button.
+      verification: "reported"
+      notes: "Event names in protocol_details.neato_serial.set_event.manual_drive_events. Implemented by fang as buttons; whether the firmware enforces its own key-up timeout is not documented."
+    - name: "clean_house"
+      description: "Classic command: start a house clean. The Botvac Connected's (gen2) way to start; listed on D3-D7 but SetEvent is preferred there."
+      direction: "to_device"
+      request: "43 6c 65 61 6e 20 48 6f 75 73 65 0a"
+      writes: true
+      verification: "reported"
+    - name: "clean_spot"
+      description: "Classic command: start a spot clean; optional `Width <cm> Height <cm>` arguments size the spot (template in protocol_details)."
+      direction: "to_device"
+      request: "43 6c 65 61 6e 20 53 70 6f 74 0a"
+      writes: true
+      verification: "reported"
+    - name: "clean_stop"
+      description: "Classic command: stop cleaning."
+      direction: "to_device"
+      request: "43 6c 65 61 6e 20 53 74 6f 70 0a"
+      writes: true
+      verification: "reported"
+    - name: "set_button_start"
+      description: "Botvac Connected (gen2): emulate a Start button press — fang's pause / resume / stop path (stop is followed by `SetButton soft`)."
+      direction: "to_device"
+      request: "53 65 74 42 75 74 74 6f 6e 20 73 74 61 72 74 0a"
+      writes: true
+      verification: "reported"
+    - name: "set_user_settings"
+      description: "Change one user setting: `SetUserSettings <Name> ON|OFF` (template and names in protocol_details)."
+      direction: "to_device"
+      writes: true
+      verification: "reported"
+    - name: "set_navigation_mode"
+      description: "Set the navigation mode used by the next house clean: Normal, Gentle, Deep or Quick (D3-D7)."
+      direction: "to_device"
+      writes: true
+      verification: "reported"
+    - name: "test_mode_on"
+      description: "Enter TestMode, which motor, LDS and system-mode commands require."
+      direction: "to_device"
+      request: "54 65 73 74 4d 6f 64 65 20 4f 6e 0a"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Takes the robot out of its normal UI state machine (it reports
+        UIMGR_STATE_TESTMODE) so that individual motors can be driven
+        directly. While in TestMode the robot does not clean, dock or react
+        to its buttons as usual. Leave it with `TestMode Off`; a power cycle
+        (15 s Start hold, then Start) also returns it to normal.
+      verification: "reported"
+    - name: "test_mode_off"
+      description: "Leave TestMode and return to normal operation."
+      direction: "to_device"
+      request: "54 65 73 74 4d 6f 64 65 20 4f 66 66 0a"
+      writes: true
+      verification: "reported"
+    - name: "set_lds_rotation_on"
+      description: "Spin up the LIDAR turret (TestMode only)."
+      direction: "to_device"
+      request: "53 65 74 4c 44 53 52 6f 74 61 74 69 6f 6e 20 4f 6e 0a"
+      writes: true
+      verification: "reported"
+    - name: "set_lds_rotation_off"
+      description: "Stop the LIDAR turret."
+      direction: "to_device"
+      request: "53 65 74 4c 44 53 52 6f 74 61 74 69 6f 6e 20 4f 66 66 0a"
+      writes: true
+      verification: "reported"
+    - name: "set_motor_wheels"
+      description: "Drive each wheel a signed distance in millimetres at a speed in mm/s (TestMode only). Template in protocol_details."
+      direction: "to_device"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Moves the robot directly, with no navigation, cliff avoidance or
+        bumper stop in charge — it will drive off a stair edge if told to.
+        The robot only accepts distances within +/-10000 mm and OpenNeato
+        caps speed at 300 mm/s. A move of 0/0 is ignored and the robot coasts
+        about a second, so stop with `SetMotor LWheelDisable RWheelDisable`
+        (then re-enable before the next move). Keep the robot in view and
+        stop the wheels if your control link goes quiet.
+      verification: "reported"
+    - name: "set_motor_wheels_stop"
+      description: "Immediate wheel stop: disable both wheel drivers. Re-enable with `SetMotor LWheelEnable RWheelEnable` before the next move."
+      direction: "to_device"
+      request: "53 65 74 4d 6f 74 6f 72 20 4c 57 68 65 65 6c 44 69 73 61 62 6c 65 20 52 57 68 65 65 6c 44 69 73 61 62 6c 65 0a"
+      writes: true
+      verification: "reported"
+    - name: "set_motor_wheels_enable"
+      description: "Re-enable both wheel drivers after a stop (TestMode only)."
+      direction: "to_device"
+      request: "53 65 74 4d 6f 74 6f 72 20 4c 57 68 65 65 6c 45 6e 61 62 6c 65 20 52 57 68 65 65 6c 45 6e 61 62 6c 65 0a"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Re-arms the wheel drivers so that the next SetMotor distance command
+        moves the robot. Send it only when a move is intended; a stop is
+        `SetMotor LWheelDisable RWheelDisable`.
+      verification: "reported"
+    - name: "set_motor_brush_vacuum"
+      description: "Run the main brush (RPM), vacuum (percent) or side brush (milliwatts) directly (TestMode only). Templates in protocol_details."
+      direction: "to_device"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Spins brushes and the vacuum fan outside a cleaning run, with nothing
+        watching for a jam: a cable, sock or finger in the brush deck can be
+        caught. Turn each motor off with its Disable / Off form; leaving
+        TestMode also stops them.
+      verification: "reported"
+    - name: "set_system_mode_power_cycle"
+      description: "Reboot the robot (sent after TestMode On by both bridges)."
+      direction: "to_device"
+      request: "53 65 74 53 79 73 74 65 6d 4d 6f 64 65 20 50 6f 77 65 72 43 79 63 6c 65 0a"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Reboots the robot, abandoning any cleaning run and dropping the serial
+        console for about a minute (OpenNeato allows up to 2 minutes for the
+        boot). Harmless otherwise; the robot comes back on its own.
+      verification: "reported"
+    - name: "set_system_mode_shutdown"
+      description: "Power the robot off (sent after TestMode On by both bridges)."
+      direction: "to_device"
+      request: "53 65 74 53 79 73 74 65 6d 4d 6f 64 65 20 53 68 75 74 64 6f 77 6e 0a"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Turns the robot off. It cannot be turned back on over the console —
+        someone has to press Start, or put it on its charge base — so a
+        remote shutdown strands a robot nobody is near.
+      verification: "reported"
+    - name: "set_ui_error_clearall"
+      description: "Clear all displayed UI errors and alerts (D3-D7)."
+      direction: "to_device"
+      request: "53 65 74 55 49 45 72 72 6f 72 20 63 6c 65 61 72 61 6c 6c 0a"
+      writes: true
+      verification: "reported"
+    - name: "diagnostic_reads"
+      description: "Further reads from the classic set: GetAnalogSensors, GetDigitalSensors, GetMotors, GetCalInfo, GetLifeStatLog, GetSysLog, GetTime, GetSchedule, GetButtons, GetAccel, GetRobotPos Raw|Smooth (D3-D7), Help."
+      direction: "bidirectional"
+      writes: false
+      verification: "reported"
+      notes: "Not all exist on every generation; a missing one answers `Unknown Cmd`. GetLifeStatLog was reported missing on early Botvac firmware."
+    - name: "maintenance_writes"
+      description: "Further writes from the classic set: SetTime, SetSchedule, SetLED, SetLCD (XV only), SetFuelGauge, SetDistanceCal, SetWallFollower, RestoreDefaults, NewBattery, DiagTest."
+      direction: "to_device"
+      writes: true
+      advanced: true
+      advanced_reason: >
+        Grouped because each changes calibration, battery accounting or
+        stored settings rather than doing a job: SetFuelGauge and NewBattery
+        rewrite the battery gauge's state, SetDistanceCal changes drop/wall
+        sensor calibration, RestoreDefaults resets user settings, and
+        DiagTest runs drive tests that move the robot. Read and note the
+        current values (GetCalInfo, GetCharger, GetUserSettings) first so
+        they can be restored; run DiagTest only with the robot on the floor
+        in view.
+      verification: "reported"
+
+payload_formats:
+  neato_get_charger:
+    encoding: "text"
+    notes: >
+      CRLF lines of `Key,Value` after the echo and a header row; values are
+      decimal ASCII. The 0/1 keys are booleans.
+    fields:
+      - name: "FuelPercent"
+        type: "uint8"
+        unit: "%"
+        notes: "Battery state of charge, 0-100."
+      - name: "BattTempCAvg"
+        type: "float"
+        unit: "C"
+      - name: "VBattV"
+        type: "float"
+        unit: "V"
+      - name: "VExtV"
+        type: "float"
+        unit: "V"
+        notes: "Charger / base input voltage; near zero off the base."
+      - name: "ChargingActive"
+        type: "bool"
+      - name: "ExtPwrPresent"
+        type: "bool"
+
+http_endpoints:
+  - method: "GET"
+    path: "/info"
+    name: "info"
+    service: "stock-https-4443"
+    status: "unverified"
+    description: >
+      Served by the stock firmware over HTTPS on TCP 4443, both on the home
+      Wi-Fi and on the robot's own setup access point. Reported to return
+      version information; the response body has not been published, so the
+      field list is unknown. The TLS stack is old: a current OpenSSL client
+      must lower its security level (`curl -k --ciphers ALL:@SECLEVEL=0
+      https://<robot-ip>:4443/info`) and the certificate is not one a client
+      can validate against a public CA. Read-only as far as anyone has
+      reported.
+
+cloud:
+  required: false
+  vendor_service: "Neato cloud (Vorwerk) — shut down Q4 2025"
+  hosts:
+    - "nucleo.neatocloud.com"
+  endpoints:
+    - path: "/vendors/neato/robots/{serial}/messages"
+      method: "POST"
+      name: "robot messages"
+      returns: "JSON command replies (startCleaning, pauseCleaning, sendToBase, getRobotState, findMe, ...)"
+      notes: "Signed with `Authorization: NEATOAPP <hex HMAC-SHA256>` over lower-cased serial, RFC 2822 Date and body, keyed by the robot's secret key. Dead; recorded so the vacuula replacement server and the local :4443 question make sense."
+      verification: "reported"
+  failure_mode: >
+    With the cloud gone the robot keeps button operation (house clean, spot
+    clean, docking) and its Wi-Fi association; app control, schedules, maps
+    and no-go lines are lost. The serial console is unaffected.
+  notes: >
+    The cloud API ran on nucleo.neatocloud.com port 4443 (per pybotvac) — the
+    same port the robot itself serves locally. A community replacement,
+    vacuula (github.com/vacuula/vacuula, AGPL-3.0, with an installer in
+    vacuula/installer), redirects D3-D10 robots to a self-hosted server; it
+    is linked here and not documented.
+
+protocol_details:
+  neato_serial:
+    line_terminator_out: "LF (0x0a)"
+    line_separator_in: "CRLF (0x0d 0x0a)"
+    response_terminator: "0x1a"
+    response_timeout_ms: 3000
+    inter_command_delay_ms: 50
+    unknown_command_marker: "Unknown Cmd"
+    verification: "reported"
+    templates:
+      set_event: "SetEvent event {event} SKey {skey}"
+      clean_spot_sized: "Clean Spot Width {width_cm} Height {height_cm}"
+      set_user_settings: "SetUserSettings {name} {ON|OFF}"
+      set_navigation_mode: "SetNavigationMode {Normal|Gentle|Deep|Quick}"
+      play_sound: "PlaySound SoundID {0-20}"
+      set_motor_wheels: "SetMotor LWheelDist {left_mm} RWheelDist {right_mm} Speed {speed_mm_s}"
+      set_motor_brush: "SetMotor BrushEnable  then  SetMotor Brush RPM {rpm}  (off: SetMotor BrushDisable)"
+      set_motor_vacuum: "SetMotor VacuumOn VacuumSpeed {percent}  (off: SetMotor VacuumOff)"
+      set_motor_side_brush: "SetMotor SideBrushEnable  then  SetMotor SideBrushOn SideBrushPower {milliwatts}  (off: SetMotor SideBrushOff, then SetMotor SideBrushDisable)"
+    fixed_requests:
+      get_version: "GetVersion"
+      get_state: "GetState"
+      get_err: "GetErr"
+      get_err_clear: "GetErr Clear"
+      get_charger: "GetCharger"
+      get_user_settings: "GetUserSettings"
+      get_warranty: "GetWarranty"
+      get_lds_scan: "GetLDSScan"
+      locate: "PlaySound SoundID 20"
+      clean_house: "Clean House"
+      clean_spot: "Clean Spot"
+      clean_stop: "Clean Stop"
+      set_button_start: "SetButton start"
+      test_mode_on: "TestMode On"
+      test_mode_off: "TestMode Off"
+      set_lds_rotation_on: "SetLDSRotation On"
+      set_lds_rotation_off: "SetLDSRotation Off"
+      set_motor_wheels_stop: "SetMotor LWheelDisable RWheelDisable"
+      set_motor_wheels_enable: "SetMotor LWheelEnable RWheelEnable"
+      set_system_mode_power_cycle: "SetSystemMode PowerCycle"
+      set_system_mode_shutdown: "SetSystemMode Shutdown"
+      set_ui_error_clearall: "SetUIError clearall"
+    parameter_limits:
+      wheel_distance_mm: {min: -10000, max: 10000, verification: "reported"}
+      wheel_speed_mm_s: {min: 0, max: 300, verification: "reported", notes: "OpenNeato's clamp; the robot's own ceiling is not documented."}
+      manual_brush_rpm_default: 1200
+      manual_vacuum_percent_default: 80
+      manual_side_brush_mw_default: 1500
+    user_settings:
+      d3_d7: ["ButtonClick", "StealthLED", "WallEnable", "EcoMode", "IntenseClean", "WiFi", "Melodies", "Warnings", "BinFullDetect"]
+      botvac_connected_adds: ["LEDEnable", "AutoShutdown", "Schedule"]
+    sound_ids:
+      0: "waking up"
+      1: "starting cleaning"
+      2: "cleaning completed"
+      3: "attention needed"
+      4: "backing up into base"
+      5: "docking completed"
+      6: "test sound 1"
+      7: "test sound 2"
+      8: "test sound 3"
+      9: "test sound 4"
+      10: "test sound 5"
+      11: "exploring"
+      12: "shutdown"
+      13: "picked up"
+      14: "going to sleep"
+      15: "returning home"
+      16: "user cancelled cleaning"
+      17: "user terminated cleaning"
+      18: "slipped off base"
+      19: "alert"
+      20: "thank you"
+    set_event:
+      applies_to: "Botvac D3-D7 (firmware 4.x)"
+      events:
+        start_house: "UIMGR_EVENT_SMARTAPP_START_HOUSE_CLEANING"
+        start_spot: "UIMGR_EVENT_SMARTAPP_START_SPOT_CLEANING"
+        pause: "UIMGR_EVENT_SMARTAPP_PAUSE_CLEANING"
+        resume: "UIMGR_EVENT_SMARTAPP_RESUME_CLEANING"
+        stop: "UIMGR_EVENT_SMARTAPP_STOP_CLEANING"
+        send_to_base: "UIMGR_EVENT_SMARTAPP_SEND_TO_BASE"
+      manual_drive_events:
+        - "UIMGR_EVENT_SMARTAPP_START_MANUAL_CLEANING"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_FORWARD_DOWN"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_FORWARD_UP"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_BACKWARDS_DOWN"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_BACKWARDS_UP"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_TURN_LEFT_DOWN"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_TURN_LEFT_UP"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_TURN_RIGHT_DOWN"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_TURN_RIGHT_UP"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_ARC_LEFT_DOWN"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_ARC_LEFT_UP"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_ARC_RIGHT_DOWN"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_ARC_RIGHT_UP"
+        - "UIMGR_EVENT_SMARTAPP_DRIVE_MANUAL_BTN_TIMEOUT"
+      notes: >
+        Resume is only meaningful from a *CLEANINGPAUSED UI state; OpenNeato
+        sends RESUME then and a fresh START otherwise, and sends
+        `SetNavigationMode <mode>` before START_HOUSE when the mode is not
+        Normal.
+      verification: "reported"
+    skey:
+      description: >
+        The SKey argument of SetEvent. Take the `Serial Number` row of
+        GetVersion; its value is `<serial>,<mac12>,<suffix>`. The 12
+        characters after the first comma of that value are the robot's MAC
+        as ASCII hex, used exactly as printed (case matters). Run RC4 with the
+        fixed 11-byte key below: the standard key schedule over a 256-byte
+        state, then 12 bytes of keystream (i and j starting at 0). XOR each
+        keystream byte with the corresponding MAC character's ASCII code and
+        write each result as two lower-case hex digits, giving 24
+        characters. Then append a copy of character 6 (0-based) of that
+        string: the SKey is 25 characters. Both public implementations do
+        this last step; it reads like an off-by-one preserved for
+        compatibility, but it is what the robot accepts as reported.
+      rc4_key_hex: "68 36 43 58 09 09 3a 3c 2a 7b 59"
+      keystream_hex: "82 3f af c9 ea 1c 59 25 28 e3 31 69"
+      length_chars: 25
+      verification: "reported"
+      test_vectors:
+        # Inputs are RFC 7042 documentation MACs and an all-zero MAC; none
+        # identifies a real robot. Outputs computed from the algorithm above
+        # and checked by scripts/test_neato_botvac_d_series_spec.py.
+        - serial_number_value: "<serial>,00005e005301,P"
+          mac12: "00005e005301"
+          skey: "b20f9ff9df7969151dd00158f"
+        - serial_number_value: "<serial>,00005E005301,P"
+          mac12: "00005E005301"
+          skey: "b20f9ff9df5969151dd00158f"
+        - serial_number_value: "<serial>,000000000000,P"
+          mac12: "000000000000"
+          skey: "b20f9ff9da2c691518d30159f"
+    generation_split:
+      botvac_connected: >
+        fang "gen2", firmware 2.2.0 / 2.2.1. Starts with `Clean House` /
+        `Clean Spot`; pause, resume and stop by `SetButton start`, stop
+        completed with `SetButton soft`; send-to-start by `SetButton down`
+        then `SetButton soft`. No SetEvent, no GetState in fang's gen2 config.
+        Not supported by OpenNeato or the vacuula installer.
+      d3_to_d7: >
+        fang "gen3", firmware 4.x (4.5.3 build 189 and 4.6.0 confirmed by
+        fang). SetEvent + SKey for cleaning; GetState for UI/robot state.
+    manual_drive_sequence:
+      - "TestMode On"
+      - "SetLDSRotation On (optional, for a live LIDAR view)"
+      - "SetMotor LWheelDist ... RWheelDist ... Speed ... per move"
+      - "stop: SetMotor LWheelDisable RWheelDisable, then SetMotor LWheelEnable RWheelEnable"
+      - "exit: wheels stopped, motors off, SetLDSRotation Off, TestMode Off"
+    firmware:
+      last_stock_release: "4.5.3 build 189 (D3-D7)"
+      notes: >
+        Images with still-valid certificates are archived by the community
+        (RobertSundling/neato-botvac; vacuula/neato-firmware), so a reflash
+        does not need the dead vendor CDN. This spec does not document an
+        update procedure.
+
+remaining_unknowns:
+  - "The full API of the stock HTTPS port 4443 beyond GET /info, and the shape of /info's reply. Since the dead cloud's robot-message API also ran on port 4443, whether the robot accepts NEATOAPP-signed /vendors/neato/robots/{serial}/messages requests locally is worth a probe; it is a hypothesis, nothing more."
+  - "The debug header's pin order, and whether the TX line idles at 3.3 V (inferred from the 3.3 V supply pin, not measured). The research note behind this spec mentions 500000 baud on some units; no implementation uses it and it is unconfirmed."
+  - "Whether the D3-D7 firmware enforces its own timeout after a manual-drive key-down event if no key-up arrives."
+  - "What RestoreDefaults clears on firmware 4.x, and whether any console command or button sequence wipes the stored Wi-Fi network without the vendor app."
+  - "Whether the SKey's trailing duplicated character is required by the robot or merely tolerated; both public implementations send 25 characters and no one has reported trying 24."
+  - "How the stock app protected the Wi-Fi passphrase when provisioning over the setup access point."
+
+helpful_urls:
+  - title: "Neato Botvac D4 Connected user guide (PDF)"
+    url: "https://images.homedepot-static.com/catalog/pdfImages/22/22cfc06d-a332-45a6-b1e1-a3e417dacaa5.pdf"
+    kind: "manual"
+    description: >
+      Retailer-hosted copy of the D4 Connected user guide; the D3-D7 guides
+      share its layout. Source of the 15-second Start-button power cycle and
+      the Start-button house/spot cleaning used once the app is gone.
+  - title: "renjfk/OpenNeato"
+    url: "https://github.com/renjfk/OpenNeato"
+    kind: "implementation"
+    description: "ESP32 bridge for D3-D7 (MIT): local web UI, manual drive with LIDAR, scheduler. Serial settings, SetEvent/SKey and the manual-drive safety limits come from its firmware."
+  - title: "vacuula/fang"
+    url: "https://github.com/vacuula/fang"
+    kind: "implementation"
+    description: "ESPHome bridge for the Botvac Connected and D3-D7 (MIT), with gen2 and gen3 configs and debug-port install guides. Quiwy/neato-connected is a fork."
+  - title: "Quiwy/neato-connected"
+    url: "https://github.com/Quiwy/neato-connected"
+    kind: "implementation"
+    description: "Fork of fang with Home Assistant card; its setup notes give the USB GetVersion check and the curl command for the robot's :4443 /info endpoint."
+  - title: "vacuula — community replacement server"
+    url: "https://github.com/vacuula/vacuula"
+    kind: "implementation"
+    description: "Self-hosted re-implementation of the Neato cloud (AGPL-3.0) for D3-D10, installed with vacuula/installer. Linked only; not documented by this spec."
+  - title: "brannonvann/neato-driver-python"
+    url: "https://github.com/brannonvann/neato-driver-python"
+    kind: "implementation"
+    description: "Python driver over the classic serial command set, including argument forms and CSV response parsing."
+  - title: "RobertSundling/neato-botvac"
+    url: "https://github.com/RobertSundling/neato-botvac"
+    kind: "implementation"
+    description: "Community archive of the final D3-D7 firmware images with non-expired certificates, and the D8+ fake-cloud discussion."
+  - title: "Vacuum Wars: Neato ending cloud services"
+    url: "https://vacuumwars.com/neato-ending-cloud-services/"
+    kind: "other"
+    description: "Dated (2025-12-29) account of the Q4 2025 shutdown and what the robots can still do without the app."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      url: "https://github.com/renjfk/OpenNeato"
+      description: "Firmware source read for serial parameters (115200 8N1, 0x1a terminator, 3 s timeout, 50 ms gap), echo validation, SetEvent events, SKey derivation, SetMotor forms and limits, and the TestMode manual-drive sequence."
+    - type: "public_implementation"
+      url: "https://github.com/vacuula/fang"
+      description: "gen2 and gen3 ESPHome configs read for the command strings each generation uses, the GetState/GetErr/GetCharger/GetUserSettings parsers and an independent SKey implementation; install guides for debug-port wiring."
+    - type: "public_implementation"
+      url: "https://github.com/brannonvann/neato-driver-python"
+      description: "Classic command set and argument syntax, cross-checked against Neato's published programmer's manual."
+    - type: "firmware_image"
+      artifact: "Neato D3-D7 firmware 4.5.3_189 (.bin, community archive)"
+      sha256: "3d36076fbf3c196ef452b81d54857c75c17ac6eca24ef614aff27a8decc56ef8"
+      obtained_via: "RobertSundling/neato-botvac archive"
+      description: "Hash recorded from the research note; the image was not unpacked or analysed for this spec."
+    - type: "apk"
+      artifact: "com.neatorobotics.android (41.7 MB)"
+      sha256: "9edcc603f84074beed105b8b4019099e65ef6749f3a2800d145994c4a6472b02"
+      obtained_via: "apkeep (Google Play mirror), 2026-08-07"
+      description: "Fetched and hashed, not decompiled. Nothing in this spec derives from it."

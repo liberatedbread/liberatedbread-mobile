@@ -31,6 +31,8 @@ exit 99
 STUB
 chmod +x "$BIN/flutter"
 export PATH="$BIN:$PATH"
+# Set (to nothing) so the picker does not read this machine's real profiles.
+export LB_IOS_PROVISIONED_UDIDS=""
 
 # shellcheck source=ios-device-select.sh
 source scripts/ios-device-select.sh
@@ -61,7 +63,44 @@ check_eq() { # label expected actual
 export STUB_DEVICES="$MIXED"
 check_eq "iOS: first phone, never a booted simulator" "00008140-AAAA" "$(pick_ios_device 2>/dev/null)"
 check_eq "iOS: by name" "00008140-BBBB" "$(pick_ios_device HK16 2>/dev/null)"
+# A paired phone the developer account never registered cannot be signed for:
+# the unfiltered pick goes to one an installed development profile names.
+check_eq "iOS: a provisioned phone before an unprovisioned one" "00008140-BBBB" \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-BBBB" pick_ios_device 2>/dev/null)"
+check_eq "iOS: ...and says which phone it passed over" \
+  "Picked HK16: no installed development profile names Dev16 (pass --device to override)." \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-BBBB" pick_ios_device 2>&1 >/dev/null)"
+check_eq "iOS: no profile names any paired phone: the first, as before" "00008140-AAAA" \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-ZZZZ" pick_ios_device 2>/dev/null)"
+check_eq "iOS: --device still wins over the preference" "00008140-AAAA" \
+  "$(LB_IOS_PROVISIONED_UDIDS="00008140-BBBB" pick_ios_device Dev16 2>/dev/null)"
 check_eq "iOS: by UDID" "00008140-BBBB" "$(pick_ios_device 00008140-BBBB 2>/dev/null)"
+
+# The profile scan itself, over a throwaway HOME and a stub `security` that
+# hands each profile back as the plist it is. An expired development profile
+# can no longer sign for the phones it names, so they are not provisioned.
+PROFILE_HOME="$BIN/home"
+PROFILE_DIR="$PROFILE_HOME/Library/MobileDevice/Provisioning Profiles"
+mkdir -p "$PROFILE_DIR"
+cat > "$BIN/security" <<'STUB'
+#!/usr/bin/env bash
+# security cms -D -i PATH
+cat "${!#}"
+STUB
+chmod +x "$BIN/security"
+profile() { # profile FILE UDID EXPIRATION
+  cat > "$PROFILE_DIR/$1.mobileprovision" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>ExpirationDate</key><date>$3</date>
+<key>ProvisionedDevices</key><array><string>$2</string></array>
+</dict></plist>
+PLIST
+}
+profile current 00008140-BBBB 2999-01-01T00:00:00Z
+profile expired 00008140-AAAA 2000-01-01T00:00:00Z
+check_eq "iOS: an expired profile provisions nothing" "00008140-BBBB" \
+  "$(HOME="$PROFILE_HOME" PROJECT_DIR="$BIN" provisioned_ios_udids)"
 if pick_ios_device "iPhone 17" >/dev/null 2>&1; then
   fail "iOS: a booted simulator must not be selectable by name"
 else

@@ -127,7 +127,10 @@ def test_exact_scan_names_sensor_roles_and_pro_boundary() -> None:
     )
 
     enforcement = spec["protocol_details"]["paywall"]["enforcement"]
-    assert "testing == 1" in spec["protocol_details"]["paywall"]["mechanism"]
+    mechanism = " ".join(spec["protocol_details"]["paywall"]["mechanism"].split())
+    assert "vendor test-device flag" in mechanism
+    # Clean-room: the vendor app's own field expression must stay paraphrased.
+    assert "testing ==" not in mechanism
     assert "unconditionally" not in enforcement
     assert "firmware does not enforce entitlement" in enforcement
 
@@ -163,5 +166,10 @@ def test_cooling_table_matches_hardware_and_tsonic_role() -> None:
     assert commands["set_tsonic_level"]["template"] == [0x0A, 0x01, "{level}"]
     assert "not IPL output" in commands["set_tsonic_level"]["description"]
     assert "0B01 still read 02" in commands["set_tsonic_level"]["description"]
-    assert commands["set_removal_mode_pro"]["verification"] == "confirmed"
-    assert commands["set_removal_mode_pro"]["advanced"] is True
+    pro = commands["set_removal_mode_pro"]
+    assert pro["verification"] == "confirmed"
+    assert pro["advanced"] is True
+    assert "read the mode back with get_removal_mode" in pro["description"]
+    assert "Pro persists in the handset after disconnect" in pro["advanced_reason"]
+    assert "level 1 in Pro is not Basic level 1" in pro["advanced_reason"]
+    assert "read the mode back" not in pro["advanced_reason"]

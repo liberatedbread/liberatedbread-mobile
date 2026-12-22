@@ -29,11 +29,14 @@ device:
     has no secure Eye-Fi receiver transport, so the YAML documents a host
     implementation rather than pretending the mobile app can poll a card.
 
-    A card must already know its network and receiver destination, or have a
-    working direct-mode configuration. Historical fresh X2 activation called
-    the vendor registration service, so this document does NOT rescue a reset
-    card by itself. Do not infer the opposite either: configured cards can still
-    use a local receiver after the Eye-Fi/Keenai services disappeared.
+    A receiver still needs the card's network and listener configuration, or a
+    working direct-mode configuration. That is a separate question from key
+    survival: configuration reset, camera format and FAT reformat do not by
+    themselves erase the raw-flash board record. On a board-intact X2, recover
+    the existing desktop/agent key and configure the receiver locally. The
+    negative activation verdict is reserved for a truly keyless, erased or
+    invalid board with no recoverable original key; historical registration
+    does not supply an owner-selected replacement.
 
     SECURITY: the legacy protocol is cleartext with reusable upload credentials,
     and one reviewed Mobi path uses a 16-zero-byte key placeholder. Use only an
@@ -82,12 +85,13 @@ device:
           route below: direct o 0xfd on X2 5.2010/5.2011 or Mobi Pro 5.3008,
           and dump recovery on X2 5.0018/5.0019. Other versions are not
           interchangeable. Mailbox recreation restores that recovery channel;
-          it does not create a key or activate a card. A historical O 0x06
-          record may allow listener provisioning but is not hardware-verified.
+          it does not create a key or activate a truly keyless card. A
+          historical O 0x06 record may allow listener provisioning but is not
+          hardware-verified.
         steps:
           - action: "Back up the mounted card and obtain owner consent before reading private configuration or changing any record."
             actor: "user"
-          - action: "Read firmware with o 0x02, then use only its qualified direct/dump recovery route; stop on 5.0020 or an unlisted version rather than attempting a generic SetToken/write."
+          - action: "Read firmware with o 0x02, then use only its qualified direct/dump recovery route; stop on 5.0020 or an unlisted version rather than attempting a generic key write."
             actor: "client"
           - action: "Read the existing receiver/network settings and recovered owner upload key without logging the key or real card address."
             actor: "client"
@@ -122,24 +126,29 @@ device:
         basis: "Static analysis of first-party X2 Utility 1.1.1; the registration service is retired."
         description: >
           The historical utility's fresh-activation path called the vendor's
-          /3/cards.json registration endpoint. That service is gone, so this is
-          evidence about the reset-card boundary, not a usable setup route.
+          /3/cards.json registration endpoint and saved the returned agent key
+          on the host. Disclosure of the existing board +0x40 key is the likely
+          interpretation; response/dump equality and server-side minting are
+          unproven. The retired service is not a usable setup route.
         cloud:
           provider: "Eye-Fi / Keenai registration (retired)"
           local_alternative: >
-            Yes only for a card that retains working network/receiver
-            configuration: use the primary mounted-card route or the direct-
-            mode alternative above. There is no known local alternative for
-            first-time activation of a reset card.
+            For a board-intact card, recover its existing desktop/agent key
+            through the primary mounted-card route or use working direct mode;
+            network/listener configuration remains separate. There is no known
+            local alternative for a truly keyless, erased or invalid board.
         steps:
-          - action: "Do not promise offline activation for a reset card; recover an existing configuration or research a replacement activation path first."
+          - action: "Do not treat configuration reset or formatting as key erasure, and do not promise owner-selected activation for a truly keyless, erased or invalid board."
             actor: "user"
     factory_reset:
       applicable: "unknown"
       confidence: "low"
       effect: >
-        No factory-reset procedure or offline reactivation path is established.
-        Do not erase a working card to test the retired cloud flow.
+        Configuration reset, camera format and public/private FAT reformat do
+        not by themselves erase the raw-flash board record. Exact low-level
+        factory-reset variants were not captured, so check board-data presence
+        and validity rather than assuming either survival or erasure. Do not
+        erase a working card to test the retired cloud flow.
     rejoin:
       in_place_supported: false
       requires_factory_reset: false
@@ -198,8 +207,8 @@ local_access:
     - "Multipart TAR media reception with conservative validation and storage"
     - "Read-side mounted-card configuration export with owner consent, restricted to the exact firmware key-recovery matrix"
   not_covered:
-    - "Generic SetToken/upload-key creation, offline activation including 5.0020, universal receiver-IP discovery and unverified network provisioning"
-    - "Camera shutter/delete/format control, universal RAW/video profiles and verified interruption resume"
+    - "Owner-selected key writing/creation or activation of a truly keyless, erased or invalid board, including any unestablished 5.0020 route; board-intact existing-key recovery is covered separately"
+    - "Universal receiver-IP discovery, unverified network provisioning, camera shutter/delete/format control, universal RAW/video profiles and verified interruption resume"
 
 protocol_details:
   receiver:
@@ -251,7 +260,7 @@ protocol_details:
       mobi_pro_infrastructure:
         start_session: "Same formula with the real owner upload key where configured"
         get_photo_status: "Same formula with the real owner upload key where configured"
-        key_source: "Existing owner key via lowercase o 0xfd only on reported Mobi Pro 5.3008 (or X2 5.2010/5.2011 for X2 profiles); never a generic SetToken or offline activation"
+        key_source: "Existing owner key via lowercase o 0xfd only on reported Mobi Pro 5.3008 (or X2 5.2010/5.2011 for X2 profiles); never a generic key write or offline activation"
     session_policy: "Bind state to card identity, session, server nonce and expected item; use single-use expiring nonces and one defined outstanding transfer per card."
     test_vectors:
       mac: "00005e005301"
@@ -299,6 +308,71 @@ protocol_details:
     reject: ["absolute/traversal/backslash paths", "symbolic/hard links", "devices/FIFOs/unknown types", "normalized/case-folded collisions", "oversized requests/members/expanded totals"]
     storage: "Controlled destination, exclusive creation, no overwrite of different content, remove partial output on failure"
     side_effects: "Skip historical geolocation/log sidecars and do not invoke external services"
+  board_data:
+    verification: "reported"
+    storage: "Raw-flash slots and redundant copies outside both the public and private FAT filesystems"
+    record_bytes: 0x94
+    fields:
+      card_registration_key:
+        offset: 0x00
+        length: 32
+        encoding: "32 ASCII hexadecimal characters"
+        consumer: "Raw o 0x03 response and historical X2 Utility registration_key"
+      cloud_upload_key:
+        offset: 0x20
+        length: 32
+        encoding: "32 ASCII hexadecimal characters"
+        consumer: "Cloud StartSession credential path"
+      desktop_agent_upload_key:
+        offset: 0x40
+        length: 32
+        encoding: "32 ASCII hexadecimal characters, hex-decoded to the existing 16-byte upload key"
+        consumer: "Desktop/agent StartSession credential paths"
+      firmware_version_data:
+        offset: 0x60
+        length: 32
+        encoding: "Raw firmware/version-related bytes; exact subfields unresolved"
+      board_marker:
+        offset: 0x80
+        length: 8
+        encoding: "Raw bytes"
+        value_hex: "c0decafeaa526922"
+      board_feature_flags:
+        offset: 0x88
+        length: 1
+        encoding: "Raw feature/flag byte"
+      mac:
+        offset: 0x89
+        length: 6
+        encoding: "Six raw MAC bytes"
+      remaining_board_fields:
+        offset: 0x8f
+        length: 5
+        encoding: "Raw trailing board fields; exact subfields unresolved"
+    reset_semantics:
+      configuration_reset: "Does not by itself imply upload-key erasure; check raw-board presence and validity"
+      camera_format: "Does not by itself imply upload-key erasure; the board record is outside the camera-facing FAT filesystem"
+      public_or_private_fat_reformat: "Can remove mounted configuration/mailbox files but does not by itself erase the raw-board record"
+      truly_keyless: "Requires an erased, invalid, or otherwise unrecoverable board record, not merely lost configuration"
+    activation_verdicts:
+      board_intact: "Recover the existing desktop/agent key at +0x40 through the exact firmware-qualified route, then use a local receiver; no registration service is needed"
+      truly_keyless_erased_or_invalid: "No complete owner-controlled activation or owner-selected key-install recipe is supported by the reviewed evidence; this is unsolved, not a proof of impossibility on every firmware"
+    server_disclosure_vs_minting:
+      card_residence_before_activation: "reported"
+      server_disclosure_of_existing_desktop_agent_key: "likely; no registration-response/board-dump equality capture exists"
+      server_minting_during_activation: "unsupported by the reviewed clients; original factory entropy is unknown"
+      arbitrary_host_side_agent_key_rekeys_card: false
+    research_only_board_image:
+      path: "/public/eyefibrd.bin"
+      image_bytes: 4096
+      selection_gate: "Current raw-board MAC is ff:ff:ff:ff:ff:ff"
+      live_record_prefix_bytes: 0x94
+      integrity_digest_offset: 0xfec
+      integrity_digest_length: 20
+      unresolved_additional_integrity_input_bytes: 60
+      valid_reference_image_or_generator_recovered: false
+      owner_write_procedure: false
+      notes: "Research lead only. The runtime provenance of the additional integrity input is unresolved; do not construct, upload, or present this file as an owner-selected key-install procedure."
   mounted_configuration:
     verification: "reported"
     channel: "Files under EyeFi/ on a mounted FAT card, not a single XML settings file"
@@ -306,7 +380,7 @@ protocol_details:
     buffer_bytes: 16384
     padding: "zero"
     information_request: "ASCII o + one-byte subcommand"
-    one_byte_write: "ASCII O + subcommand + 01 + value; a shape, not permission to use 0xfd as a key-writing SetToken operation"
+    one_byte_write: "ASCII O + subcommand + 01 + value; a shape, not permission to use 0xfd as a key-writing operation"
     transaction: "Read RSPC. If it is 0x00000000 or 0xffffffff, use 0x1234 as the next REQC; otherwise use previous RSPC + 1 as u32. Never wrap 0xffffffff to sequence zero. Write reqc, poll rspc up to 50 times at 300 ms intervals, then read rspm only on a matching fresh nonzero sequence."
     sequence_encoding: "Native u32 in the reference utility, little-endian on its Linux host; do not generalize without checking the card representation. Sequence zero means no request."
     read_tokens:
@@ -347,15 +421,15 @@ protocol_details:
         dump_recovery: "Existing-dump key extraction and the '?' assertion trigger are static-analysis-derived only; no live crash/dump confirmation"
       "5.0020":
         card: "firmware-specific negative report"
-        direct_o_0xfd: "lowercase o 0xfd returns no upload key/read"
+        direct_o_0xfd: "lowercase o 0xfd returns no upload key/read; an empty read does not prove an empty raw-board key"
         write_O_0xfd: "uppercase O 0xfd is rejected"
-        generic_set_token: false
-        offline_activation: "not established; do not infer SetToken or activation from the generic one-byte-write shape or mailbox recreation"
+        generic_key_write: false
+        offline_activation: "No generic key write or owner-selected activation is established for a truly keyless, erased or invalid board; board-intact recovery is a separate scenario"
         dump_recovery: "not established"
     mailbox_recreation:
-      operation: "Recreate EyeFi/ and four zero-filled 16 KiB control files after a format removed them"
+      operation: "Recreate EyeFi/ and four zero-filled 16 KiB control files after a format removed them; this FAT operation does not establish raw-board erasure"
       effect: "Restores the mounted-card request channel so direct/dump operations can recover an upload key that already exists on the card"
-      does_not: "Does not create or assign an upload key, activate a reset card, recover erased photos, or substitute for retired activation services"
+      does_not: "Does not create or assign an upload key, activate a truly keyless card, recover erased photos, or substitute for retired activation services"
     caution: "Back up first. Network changes, AP start, reboot, command sweeps and Mobi coverage are unverified except where an exact source report is quoted; the reference utility also has a compiler-reported mount-path lifetime warning."
   firmware_delivery:
     advanced: true
@@ -384,7 +458,8 @@ features:
       notes: "Do not offer firmware from this documentary block without an exact card profile, valid image and interruption recovery evidence."
 
 remaining_unknowns:
-  - "Factory-reset activation and reset-card upload-key creation without retired services, including any 5.0020 SetToken/offline-activation path."
+  - "Which exact low-level/factory-reset variants erase raw-board slots, and any owner-selected activation route for a truly keyless, erased or invalid board, including the unresolved 5.0020 surface."
+  - "The 4096-byte board image's additional 60-byte integrity input and a valid reference image/generator; the route remains research-only with no owner-write procedure."
   - "Receiver-IP selection after DHCP, real X2/Mobi/Mobi Pro sessions and the correct MarkLastPhotoInRoll compatibility response."
   - "filesignature, nonzero interruption/resume, concurrent cards, RAW/video/log variants and remaining transfer-mode bits."
   - "Mounted-utility coverage across unlisted firmware, live 4.5166 behavior, 5.0020 dump recovery, and hardware-validated network/listener changes."

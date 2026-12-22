@@ -133,3 +133,14 @@ def test_platform_geometry_bounds_remain_device_reported():
     assert SPEC["protocol_details"]["raw_gif_upload"]["verification"] == "confirmed"
     observed = SPEC["protocol_details"]["panel_discovery"]["observed_reply"]
     assert (observed["width"], observed["height"]) == (64, 64)
+
+
+def test_resource_chunk_count_is_little_endian_everywhere():
+    framing = SPEC["protocol_details"]["panel_discovery"]["resource_framing"]
+    assert framing["resource_chunk_count"] == "little-endian uint16"
+    assert (4).to_bytes(2, "little") == bytes.fromhex("04 00")
+    notes = " ".join(SPEC["device"]["notes"].split())
+    assert "little-endian u16 resource chunk count" in notes
+    assert "big-endian u16 resource chunk count" not in notes
+    guide = (ROOT / "docs" / "devices" / "autobaba-led-backpack.md").read_text(encoding="utf-8")
+    assert "big-endian 16-bit chunk count" not in guide

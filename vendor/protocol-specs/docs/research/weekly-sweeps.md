@@ -530,3 +530,237 @@ device change.
 - **Eargo / Lexie**: still no coverage confirming whether the apps or the
   cloud went off after 2026-10-22.
 - **June Oven** and **Futurehome**: already logged; nothing new.
+
+## 2026-11-15
+
+### Added this week
+
+Three *Do these next* picks. Every spec is `testing: untested`; wire facts
+from open clients are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Slingbox](../devices/slingbox.md) | #25 | UDP 5004 discovery (product id, name, control port), the control connection's HTTP-style opening and its 32-byte binary header, TEA encryption under the fixed key then the 0xC6 session key, admin/guest login, input select (`advanced`), stream settings, IR button numbers, Pro-HD tuning, keep-alive and logout. How the video payload is decrypted (older boxes' ASF walk, the 350/500 HLS keys) is left out pending the DMCA §1201 review the backlog row asks for. The IR code database is not reproduced. Header and login layouts agree across Slinger, SlingboxLib and slingboxstream-py; the session-key rule is in two of them. `scripts/test_slingbox_spec.py`. |
+| [Anki Cozmo Robot](../devices/anki-cozmo.md) | #26 | Joining the robot's AP (passphrase shown on its face, never recorded), the 14-byte frame header, selective-repeat ARQ with cumulative acks, the start-up sequence and 0.5 s keep-alive, drive/turn and head/lift motion (`advanced` with `stop_all_motors` recovery), ordinary stop/cliff-stop enable, separate cliff-stop disable (`advanced`), volume, face image and audio structure, the 91-byte RobotState layout, and the firmware chunk transfer (`advanced`). From pycozmo (MIT); every example is rebuilt from invented values. `scripts/test_anki_cozmo_spec.py`. |
+| [Echelon Connect Bikes and Stride Treadmills](../devices/echelon-connect.md) | #21 | Pre-July-2025 firmware only; the spec says once that later firmware waits for a server challenge and that it does not apply there, and nothing more. Name-only operative activation with longest-prefix unsupported variants for Rogue ECHO_BIKE, Stride 4, rowers and the stair climber (the service UUID is documentary only), the `f0 type len payload sum8` frame, subscribe-then-query initialisation, bike cadence/resistance/elapsed time, treadmill speed/incline/heart rate. Treadmill speed, incline and start are `advanced`, under a `safety_advisory` (warning). Bike facts agree across QZ and Gymnasticon; treadmill facts are QZ only. `scripts/test_echelon_connect_spec.py`. |
+
+Slingbox and Cozmo join `ENTITYLESS_CONTROL_SURFACES`: both need a live
+session (TEA keys, ARQ sequence numbers) that no generic renderer opens.
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no variant match on a discovery reply's numeric
+product id and no TEA-framed binary command body (Slingbox); no binary UDP
+request template with typed holes, no session/ARQ layer around commands, no
+byte offsets in `payload_formats`, and no `robot` taxonomy domain (Cozmo);
+initialisation steps and characteristic commands that cannot be limited to
+one variant, no "echo this notification back" acknowledgement, and one
+`format_match` per characteristic (Echelon).
+
+### New candidates
+
+| Device | Why now | Local path | Notes |
+|---|---|---|---|
+| ecobee Switch+ (smart light switch with Alexa) | ecobee [announced](https://mobilesyrup.com/2026/11/11/ecobee-switch-end-smart-features-compensation/) on 2026-11-11 that the Switch+ loses app setup, control, configuration and Alexa on 2027-03-02; a factory reset after that date loses them too. Owners get a US$25 / C$35 gift card, claimable until 2027-06-30. | HomeKit (HAP), which ecobee says continues "as long as supported by Apple". | Pair it to Apple Home before 2027-03-02 and don't factory-reset it afterwards. HAP is a public protocol, so this is a link-don't-spec item unless a non-HAP local surface turns up ([HA community thread](https://community.home-assistant.io/t/ecobee-cancels-the-switch/1028738)). The repo only has `research-notes/ecobee-thermostat`. |
+
+### Status changes to items already listed
+
+- **Samsung SmartThings Tracker**: ended 2026-10-31; SmartTags moved to
+  Samsung Find, so they are not orphaned and need no spec.
+- **Fitbit Web API**: stopped 2026-11-02. That is a cloud API, not a device
+  path, so nothing to add.
+- **Eargo / Lexie**: still no coverage confirming the apps or cloud went
+  off after 2026-10-22.
+
+## 2026-11-22
+
+### Added this week
+
+One *Do these next* pick and two news picks. Every spec is
+`testing: untested`; wire facts from open clients are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Fossil Hybrid HR / Gen 6 Hybrid](../devices/fossil-hybrid-hr.md) | #9 | Shared `3dda0001-…` scan service, so a client classifies the watch by firmware-revision prefix before writing. The key handshake (two 8-byte randoms under AES-128 with the owner's 16-byte watch key, which the owner exports from their own account; no account API), the file-handle layer (get/put/lookup/close/delete, 64-wrap packet sequence, CRC-32 and CRC-32C), AES-128-CTR encrypted files with the IV built from the randoms, and the operations they carry: time and settings, notifications, activity sync, button JSON, hands, find-my-watch, watch apps and the raw firmware put. `identify_only`. Gadgetbridge (AGPL, facts only) and Hybridge (MIT) agree on the crypto. `scripts/test_fossil_hybrid_hr_spec.py`. |
+| [BGH Smart Control](../devices/bgh-smart-control.md) | News (cloud closed 2025-12-31; local integrations now public) | Built-in-Wi-Fi BGH air conditioners and the HPA-4911 retrofit kit. Plain UDP: commands to 20910, replies and broadcasts on 20911, one 17-byte header, the 29-byte status report, 22 commands, and a climate entity. Setup-AP join, IR pairing and codec learning, with four unverified reset procedures. Three MIT clients agree on the core; their conflicts (SSID field width, fan auto value) are recorded. `scripts/test_bgh_smart_control_spec.py`. |
+| [Coway Airmega Wi-Fi Purifiers (local server)](../devices/coway-air-purifier-local.md) | News (coway-local, released 2026-11-11) | The setup message (over BLE or the unit's hotspot) tells the fan where to fetch its CA over plain HTTP, where to enrol, and which MQTT/TLS broker to use, so an owner-run server replaces Coway's cloud with no DNS tricks. Setup encryption (AES-256-CBC), the enrolment exchange, eight MQTT topics, settings and telemetry attributes, eight commands and eleven entities. The plain-HTTP CA fetch is a prose security note, not a `security_advisory`, because an advisory would hide the controls this route exists for. `scripts/test_coway_air_purifier_local_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: multi-step session crypto, per-handle encryption and
+"inside an authenticated session" commands (Fossil); UDP commands with no
+`response` shape, replies on a different port, and fixed-width NUL-padded
+strings (BGH); a device that is the MQTT *client* of an owner-run broker,
+attribute keys containing a literal `.`, a hotspot whose setup channel is
+raw TCP, and a non-standard BLE fragment header (Coway).
+
+### New candidates
+
+| Device | Why now | Local path | Notes |
+|---|---|---|---|
+| Haier air conditioners (SmartAir2) | A community [local integration](https://community.home-assistant.io/t/haier-air-conditioner-local-integration-no-cloud-smartair2/1017649) is now public. | LAN, no cloud | Not yet in the repo; a spec could follow the BGH pattern. |
+
+### Status changes to items already listed
+
+- **Google Nest app**: Google [announced](https://www.droid-life.com/2026/11/20/google-officially-killing-off-nest-app-and-google-assistant-on-home-devices/)
+  on 2026-11-20 that the Nest app ends on 2027-01-25 and Google Assistant
+  leaves non-Gemini speakers and displays on 2027-08-02. Devices move to the
+  Google Home app, so nothing is orphaned yet; the existing
+  Dropcam and Nest Protect research notes
+  specs are unchanged.
+- **Eargo / Lexie**: still no coverage confirming the apps or cloud went
+  off after 2026-10-22.
+
+## 2026-11-29
+
+### Added this week
+
+Two *Do these next* picks. Both specs are `testing: untested` and
+`integration: identify_only`: every command rides an encrypted session a
+generic renderer cannot open. Wire facts from open clients are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [GE Cync / C by GE Bluetooth mesh](../devices/ge-cync-ble-mesh.md) | #13 | BLE mesh only; the Wi-Fi cloud-impersonation path stays open. The Telink mesh service and its four characteristics, the login that proves the mesh name and password with byte-reversed AES, the session key from both randoms, per-packet encryption with a nonce built from the connected node's address and a 2-byte CBC-MAC, the Cync opcodes (on/off, brightness, colour temperature, RGB, status query) and the `0xdc` status record. Mesh credentials are a one-time owner export; the spec says what is lost without it (a reset of every node). Crypto agrees across four codebases, two independent; the Cync opcodes rest on one lineage. The Telink layer is written generically, so AwoX and EGLO could reuse it. `scripts/test_ge_cync_ble_mesh_spec.py`. |
+| [EcoFlow Power Stations (BLE)](../devices/ecoflow-ble.md) | #14 | Advertisement and serial-prefix identification for RIVER/DELTA/DELTA Pro, the ECDH (secp160r1) handshake, AES-128-CBC frames with CRC-8 and CRC-16, the account-user-ID auth token (the owner's own ID, looked up once), V3 protobuf status fields and V2 heartbeat offsets, and output and charge-limit commands. AC output and power-off are `advanced` under a warning `safety_advisory`. The vendor key table is described by shape only and not reproduced. The archived main RE repo derived its schemas from the app, so fields are named by role. `scripts/test_ecoflow_ble_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no encryption algorithm for Telink's construction or
+for AES-128-CBC, no `format_match` that applies after decryption, no way to
+select one of several records in a notification by node address, and a new
+`telink_mesh` handler name no consumer implements yet (Cync); no framing
+scheme for a double frame, no CRC-16/ARC `auto` role, no protobuf field
+numbers or varint/float types in `payload_formats`, and no serial-prefix to
+model mapping in discovery (EcoFlow).
+
+### New candidates
+
+None worth a row this week. The searches turned up no new cloud shutdowns,
+bankruptcies or withdrawn apps dated since 2026-11-22.
+
+### Status changes to items already listed
+
+- **Roku smart home**: Roku said on 2026-11-11 that it will wind down sales of
+  its smart home hardware but keep supporting existing products and
+  services, so nothing is orphaned. The repo already has the Roku ECP spec
+  for its TVs and players.
+- **Google Nest app**: still set to end on 2027-01-25, with devices moving to
+  Google Home.
+- **Eargo / Lexie**: still no coverage confirming the apps or cloud went
+  off after 2026-10-22.
+
+## 2026-12-06
+
+### Added this week
+
+Three *Graduate these research notes* picks and one news pick. All four are
+`testing: untested`; wire facts from public clients and vendor documents are
+`reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Neurio W1-HEM / Generac PWRview](../devices/neurio-w1-hem.md) | research note | Generac ended support on 2025-03-10. The one local read is a plain HTTP `GET /current-sample`: up to six logical channels and four CT ports, energy in watt-seconds. Entities bind only CT readings, because channel order depends on how the sensor was installed. Owner replies spell two fields differently from the vendor docs (`v_V`, `q_VAR`), so the spec reads the observed spelling first. Some firmware reportedly adds an HTTP Basic auth mode. `scripts/test_neurio_w1_hem_spec.py`. |
+| [HYDRAO smart shower heads](../devices/hydrao-smart-shower.md) | research note | Vendor in liquidation since 2026-06-02. Water-powered: it only advertises and accepts a plain connection while water runs. Volumes, temperature (raw ÷ 2 °C, from a client tested on an Aloe; the Wireshark dissector's ÷ 100 guess is recorded as a conflict), duration, and the 16-byte LED threshold table, written whole after a read. The OTA service is the CSR family, not Cypress as the note said. The "total" sums the last N showers and can go down. `scripts/test_hydrao_smart_shower_spec.py`. |
+| [Neato Botvac Connected / D3–D7](../devices/neato-botvac-d-series.md) | research note | Cloud shut down Q4 2025. `identify_only` and `bridge_hardware`: the main surface is the serial console (115200 8N1) through an ESP32 bridge on the debug header, or USB. D3–D7 cleaning commands need a per-robot key derived from the robot's MAC; test vectors use documentation MACs. Drive and motor commands are `advanced`; ordinary autonomous cleaning is not. The phone-direct HTTPS side is bounded to `GET /info` on 4443. Community server: [Vacuula](https://github.com/vacuula). `scripts/test_neato_botvac_d_series_spec.py`. |
+| [Crownstone smart plugs and built-ins](../devices/crownstone-ble.md) | news | Home Assistant 2026.12 (released 2026-12-02) removed its Crownstone integration because the Crownstone cloud has shut down; no shutdown date from Crownstone itself was found. The vendor published the BLE protocol under open licences. `identify_only`: service-data advertisements (plaintext in setup mode, AES-ECB in normal mode), the AES-128-CTR session under per-sphere keys, switch, dim and power/energy reads, local setup with owner-generated keys, and the power-on recovery reset that lets an owner without keys start over. Switching and destructive commands are `advanced` under a warning `safety_advisory`. `scripts/test_crownstone_ble_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no way to select an array element by a key's value in
+`state_mapping` (Neurio); no read-modify-write flag on a command, and no
+handle-to-UUID map with per-link confidence (HYDRAO); no text-protocol form for
+`bus.messages` and no `uart` command transport (Neato); no way to say a 16-bit
+UUID appears only as service data, no per-command access levels, and no
+`switch` or `energy` domain in `category_hierarchy` (Crownstone).
+
+### New candidates
+
+| Device | Why now | Local path |
+|---|---|---|
+| AURALiC streamers (Aries, Altair, Vega, Polaris; G and S series) | The company ceased operations in late 2025. On 2026-11-24 its China arm confirmed that over-the-internet firmware updates are no longer available, and owners report device registration and activation no longer work. | UPnP/OpenHome renderer, Roon Ready and AirPlay keep playback working; a community project aims to add newer streaming services. A spec would document the LAN control surface its app used. *Unverified*: the dates rest on search snippets and forum threads. |
+| Olisto | The consumer automation app shuts down on 2027-01-15. | App only, no hardware; listed so later sweeps do not rediscover it. |
+
+### Status changes to items already listed
+
+- **Neato**: now covered (above).
+- **Google Nest app**: still set to end on 2027-01-25.
+- **Samsung SmartThings**: reports say the Home Assistant SmartThings
+  integration changes after 2026-12-15, with a paid tier; *unverified*. The
+  repo already has the SmartThings Hub v2 spec.
+- **Eargo / Lexie**: still no coverage confirming the apps or cloud went off.
+
+## 2026-12-13
+
+### Added this week
+
+Three *Graduate these research notes* picks and the AURALiC candidate from
+last week. All four are `testing: untested`; wire facts from open clients,
+public service definitions and vendor manuals are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Parrot Zik / Zik 2.0 / Zik 3](../devices/parrot-zik.md) | research note | Parrot left consumer audio. A per-model vendor RFCOMM service found by SDP; each frame has a 3-byte header (big-endian whole-frame length, type byte), then a plain-text `GET /api/...?arg=` request; replies are XML. 44 commands; factory reset and firmware-upload start are `advanced`. Three independent open clients agree on the framing. Corrects the note's Zik 1 UUID, the flight-mode path and the `?arg=` parameter. iOS cannot open RFCOMM. `scripts/test_parrot_zik_spec.py`. |
+| [BowFlex SelectTech 560](../devices/bowflex-selecttech-560.md) | research note | BowFlex went through Chapter 11 in 2024 and the app is delisted. `identify_only`: the vendor service and its 13 characteristics, named by role, with sensor behaviour from the vendor manuals. No open client, capture or FCC filing was found, so formats and the challenge exchange stay unknown. The challenge characteristic's version-1 UUID dates from a year after the rest, so early sensors may lack it (inference). The weight selector is mechanical, so there is nothing to actuate. Only the 16-step units with the sensor assembly are covered; the current 560 manual describes a non-Bluetooth model. `scripts/test_bowflex_selecttech_560_spec.py`. |
+| [Jawbone Jambox / Big Jambox / Mini Jambox](../devices/jawbone-jambox.md) | research note | Jawbone was liquidated in 2017. `identify_only`: audio is ordinary A2DP/AVRCP/HFP; the companion app's control channel over SPP has a 6-byte header whose size byte counts 16-bit words. Command and result tables are recorded by role, but tag byte order, reply layout and payloads are unknown, so no command is sendable. The USB firmware path through the archived updater is a feature, with its warning that the Mac updater bricks a Mini. Corrects the note's tag start value (0xfeed). `scripts/test_jawbone_jambox_spec.py`. |
+| [AURALiC Lightning DS streamers](../devices/auralic-lightning-streamer.md) | 2026-12-06 candidate | AURALiC ceased trading in September 2025 ([StereoNET](https://stereonet.com/news/auralic-ceases-trading-effective-immediately)); on 2026-11-24 its China arm confirmed internet firmware updates are gone (single press source). SSDP discovery, OpenHome Product and Playlist (reported) and further services to probe, UPnP AV transport and rendering control, and bounded notes on the vendor app's extensions. Practical facts from an open bridge: the UPnP port changes every few minutes, so re-resolve by UDN; Roon cannot wake the units. Roon Ready keeps working. `scripts/test_auralic_lightning_streamer_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no XML/text response format for state, no envelope for a
+binary header around a text body (the `body` field's own description cites the
+Zik), no `variants` on commands, and no way to tell an unsolicited frame by its
+XML root (Zik); no "unknown" for characteristic `properties` and no matcher
+confidence in `identification` (BowFlex); no word-counted length in
+`serial.framing` and no `unknown` correlation (Jambox); no SSDP SERVER field,
+no entity state over SOAP with dynamic control URLs, and no audio domain in
+`category_hierarchy` (AURALiC).
+
+### New candidates
+
+None worth a row this week. The searches turned up no new cloud shutdowns,
+bankruptcies or withdrawn apps dated since 2026-12-06.
+
+### Status changes to items already listed
+
+- **Samsung SmartThings**: free API access for Home Assistant ends on
+  2026-12-15, replaced by a paid subscription; the SmartThings app itself
+  continues. The repo has the SmartThings Hub v2 spec for the local side.
+- **Roku smart home**: a 2026-11-11 report says cameras and doorbells have no
+  migration path once support ends; Roku has not given an end date.
+- **Google Nest app**: still set to end on 2027-01-25.
+- **Olisto**: still set to shut down on 2027-01-15.
+
+## 2026-12-20
+
+### Added this week
+
+Four *Graduate these research notes* picks, added to the still-open
+2026-12-13 PR. All four are `testing: untested`; wire facts from open clients
+and vendor knowledge-base articles are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Netgear Meural Canvas I & II](../devices/meural-canvas.md) | research note | Netgear ended the line in 2024. An unauthenticated HTTP remote-control surface on port 80 under `/remote/`, with a `{"status","response"}` JSON envelope: identify and system reads, sleep and wake, backlight, navigation keys, orientation, gallery and item changes, and the postcard image upload (multipart part `photo`; `image/jpg` is rejected). Account-free setup through the frame's own access point is community-reported; the SD card is the confirmed cloud-free content path. The clock-set and Wi-Fi provisioning endpoints are `advanced`, the clock endpoint because a public teardown reports it as a command-execution path. Five independent open clients agree. `scripts/test_meural_canvas_spec.py`. |
+| [Samsung Wireless Audio Multiroom (WAM)](../devices/samsung-wam-multiroom.md) | research note | Discontinued 2014–2017. Unauthenticated HTTP on 55001: GETs to `/UIC` or `/CPM` carrying URL-encoded XML, with XML replies. 25 fixed commands (volume, mute, source, playback, now-playing, grouping name and ungroup); multi-speaker grouping is a template. Corrects the note: a held-open connection receives every reply and unsolicited events (not poll-only); the group command is `SetMultispkGroup`; no power-off command is known. Records the July 2023 boot loop caused by failing streaming-provider APIs. `scripts/test_samsung_wam_multiroom_spec.py`. |
+| [Green Mountain Grills Wi-Fi pellet grills](../devices/green-mountain-grills.md) | research note | Unauthenticated ASCII commands over UDP 8080: discovery, firmware query, status with byte maps for the 36- and 52-byte frames, grill and probe set points, power on, cold smoke and off. Power-on and set points are `advanced` under a warning `safety_advisory`; set points are clamped to 150–500 °F; power-off keeps the grill's fan cool-down, and the spec forbids interrupting it. Server Mode turns the LAN protocol off. Checked against 11 open clients; one conflicting byte layout is recorded as rejected. `scripts/test_green_mountain_grills_spec.py`. |
+| [Frontier Silicon FSAPI internet radios](../devices/frontier-silicon-fsapi.md) | research note | Millions of radios under dozens of brands. SSDP discovery, the `/device` base-URL lookup (port 80 or 2244), PIN 1234 and the single-session limit (a new session evicts the old holder with HTTP 404), GET/SET/LIST_GET_NEXT and notifications, the `fsapiResponse` XML, and a node table with enums for power, mode, volume, mute, playback, presets and device info. Mode numbers differ between models. `scripts/test_frontier_silicon_fsapi_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no JSON `options_source` and no `media_player` platform,
+and no DHCP-hostname discovery type (Meural); no field for an HTTP query value
+that is a percent-encoded document, no variable-length argument list, and no
+push channel on a held-open HTTP connection (Samsung WAM); no plain-ASCII
+`response_format`, no zero-padded text parameter, and no place for a
+must-not-interrupt shutdown or state-gated commands (Green Mountain); no
+option labels from a child element, no optional query parameter, no
+base-path resolution, and no dynamic number maximum (FSAPI).
+
+### New candidates
+
+| Device | Why now | Local path |
+|---|---|---|
+| Older Samsung Wi-Fi air conditioners (non-SmartThings "Smart Appliance" models) | Samsung's Smart Appliance service reportedly ended on 2026-12-01, and owners report older units dropping off Wi-Fi afterwards. *Unverified*: from one GitHub issue quoting Samsung's notice. | The community `samsungrac` integration controls these units locally; a spec would document that local protocol. |
+
+### Status changes to items already listed
+
+- **Samsung SmartThings**: the free Home Assistant API path ended on
+  2026-12-15; Home Assistant 2026.12 ships the paid-plan setup, and some
+  countries have no paid option.
+- **Google Nest app**: still set to end on 2027-01-25.
+- **Olisto**: still set to shut down on 2027-01-15.

@@ -149,7 +149,9 @@ fn the_poll_crosses_the_ffi_only_where_its_reply_can_be_decoded() {
 // ── A BLE climate entity's power pair ────────────────────────────────────
 
 #[test]
-fn anova_can_be_started_and_stopped() {
+fn anova_stops_in_one_tap_but_does_not_start_in_one() {
+    // The spec flags start_cooking advanced (it runs an immersion heater), so
+    // it stays on the typed-command path, which shows the reason first.
     let spec = spec("anova-precision-cooker.yaml");
     let actions = resolve_entity_actions(&spec, entity(&spec, "Sous Vide"));
     let command = |role: &str| {
@@ -158,20 +160,20 @@ fn anova_can_be_started_and_stopped() {
             .find(|a| a.role == role)
             .and_then(|a| a.command_name)
     };
-    assert_eq!(command("turn_on"), Some("start_cooking"));
+    assert_eq!(command("turn_on"), None);
     assert_eq!(command("turn_off"), Some("stop_cooking"));
 }
 
 #[test]
 fn a_climate_entity_that_binds_no_power_gets_none_inferred() {
-    // Hotwired's heated gear binds a heat level and nothing else. Whatever
-    // commands its characteristics happen to be named, none becomes "on".
+    // Hotwired's heated gear binds a heat level and an off. The level is
+    // flagged advanced, so only the off is one tap, and nothing becomes "on".
     let spec = spec("hotwired-heated-gear.yaml");
     let roles: Vec<&str> = resolve_entity_actions(&spec, entity(&spec, "Heat Level"))
         .iter()
         .map(|a| a.role)
         .collect();
-    assert_eq!(roles, ["set_value"]);
+    assert_eq!(roles, ["turn_off"]);
 }
 
 // ── auth / auth_schemes ──────────────────────────────────────────────────

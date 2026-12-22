@@ -24,8 +24,14 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- Export compliance: false holds only while the app uses standard,
+	     published algorithms (and is not distributed in France). A
+	     proprietary / non-standard encryption scheme needs export
+	     documentation: set this true and add the
+	     ITSEncryptionExportComplianceCode Apple issues (true with no code is
+	     refused at upload, 409). See docs/APP_STORE_SUBMISSION.md, Step 6. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
-	<true/>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -96,6 +102,7 @@
 		<string>_kizboxdev._tcp</string>
 		<string>_leap._tcp</string>
 		<string>_lutron._tcp</string>
+		<string>_matic_hermes._tcp</string>
 		<string>_matter._tcp</string>
 		<string>_matterc._udp</string>
 		<string>_miio._udp</string>

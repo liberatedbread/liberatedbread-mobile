@@ -14,9 +14,14 @@ void main() {
       expect(serialPortServiceFor('android'), isA<AndroidUsbSerialService>());
     });
 
-    test('Linux and macOS go through the Rust core', () {
-      expect(serialPortServiceFor('linux'), isA<DesktopSerialPortService>());
-      expect(serialPortServiceFor('macos'), isA<DesktopSerialPortService>());
+    test('the desktops go through the Rust core', () {
+      for (final os in ['linux', 'macos', 'windows']) {
+        expect(
+          serialPortServiceFor(os),
+          isA<DesktopSerialPortService>(),
+          reason: os,
+        );
+      }
     });
 
     test('iOS says why it cannot', () {
@@ -30,7 +35,7 @@ void main() {
     });
 
     test('anything else says it cannot, without claiming to be an iPhone', () {
-      for (final os in ['windows', 'fuchsia', 'plan9']) {
+      for (final os in ['fuchsia', 'plan9']) {
         final service = serialPortServiceFor(os);
         expect(service.availability.supported, isFalse, reason: os);
         expect(

@@ -80,7 +80,7 @@ The reply:
 ```
 
 `hostname` is the identity carrier: it is `Roomba-<blid>` (or `iRobot-<blid>` on
-Braava), so **the BLID is the substring after the first hyphen** — and the BLID
+Braava and newer Roombas), so **the BLID is the substring after the first hyphen** — and the BLID
 is the MQTT username. A datagram whose hostname starts with neither prefix is
 not a robot; the probe reaches every host on the segment, so filter on it.
 
@@ -139,34 +139,27 @@ dorita980's `get-roomba-password <ip>`.
 |---|---|
 | **Probe** | `f0 05 ef cc 3b 29 00` |
 | | `0xf0` — an MQTT reserved packet type<br>`0x05` — payload length<br>`ef cc 3b 29 00` — the payload |
-| **Reply** | `[0xf0][length][payload]`. Read until you have `2 + length` bytes. |
-| **Extraction** | Drop the 2-byte header, drop any remaining **leading non-printable bytes**, decode the rest as UTF-8, strip trailing NULs. That whole remaining string is the password. |
+| **Reply** | `[0xf0][length][payload]`. Read until you have `2 + length` bytes, and use only those. A connection that closes sooner gave you an incomplete reply, not a short password. |
+| **Payload** | `ef cc 3b 29` (the probe's magic, echoed), one status byte, then the password. |
+| **Extraction** | Check byte 0 is `0xf0`. The password is bytes **7** to `2 + length` of the reply, decoded as ASCII and cut at the first NUL. |
 | **Not in disclosure mode** | A reply **shorter than 8 bytes**. Release, re-hold HOME, retry. |
-| **Model can't disclose** | A reply equal to `f0 05 ef cc 3b 29 03`. Use the account route. |
+| **Model can't disclose** | Status byte `0x03`, as in `f0 05 ef cc 3b 29 03`. Use the account route; holding the button again will not help. |
 
-!!! note "Why a rule and not an offset"
-    Published clients each hardcode a *different* fixed offset for the same
-    reply: roombapy slices at 7 of the whole reply, dorita980 at 13 when the
-    socket delivers everything in one read and at 9 when the 2-byte header
-    arrives separately. Scanning for the printable run is correct under all
-    three, which is why that is what the spec states as the contract and the
-    offsets are recorded only as evidence.
+!!! note "dorita980's offsets 13 and 9 are offset 7"
+    roombapy slices the raw reply at 7. dorita980 appears to slice at 13, or
+    at 9 when the header arrives in its own read, but it decodes the reply as
+    UTF-8 first. The bytes `f0`, `ef` and `cc` are not valid UTF-8, so each
+    becomes a three-byte replacement character when the string is turned
+    back into a buffer: 3 + 1 + 3 + 3 + 1 + 1 + 1 = 13, and 3 + 3 + 1 + 1 + 1
+    = 9. All three point at the same byte.
 
-!!! warning "That rule is our hypothesis, not anyone's transcription"
-    Everything else on this page came out of a working client. The extraction
-    rule did not — it was derived by asking what single rule satisfies all
-    three offsets, and it assumes **every byte between the header and the
-    credential is non-printable**. Nobody has confirmed that against a robot,
-    here or upstream. If a firmware puts a printable byte in that gap, the rule
-    returns it glued to the front of the password and the only symptom is the
-    broker refusing your login.
+    An earlier revision of this page read them as three different framings
+    and told clients to skip the non-printable bytes after the header
+    instead. That fails on the real reply: the echoed `3b 29` is `;)`, which
+    is printable, so the "password" came back with `;)` and the status byte
+    on the front, and the broker refused it.
 
-    A cautious client implements the rule *and* a fixed slice at each observed
-    offset, and warns when they disagree. If you hit a robot where they
-    disagree, report it to
-    [dorita980](https://github.com/koalazak/dorita980) and
-    [roombapy](https://github.com/pschmitt/roombapy) — they own this protocol,
-    not us.
+    Still not replayed against a robot here.
 
 Keep the **whole** string. A Roomba password looks like
 `:1:1486937829:gktkDoYpWaDxCfGh` — it starts with a colon and contains colons,
@@ -200,8 +193,13 @@ the local route would have — nothing about steady-state control needs an
 account.
 
 1. `GET https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code=<CC>`
-   for the regional Gigya API key and the two base URLs.
-2. `POST {gigyaBase}/accounts.login` with the account email and password →
+   for the regional Gigya API key (`gigya.api_key`), the Gigya data-centre
+   domain (`gigya.datacenter_domain`, a bare domain such as `us1.gigya.com`)
+   and the iRobot API base, which sits at
+   `deployments[current_deployment].httpBase` — there is no top-level
+   `httpBase`.
+2. `POST https://accounts.<datacenter_domain>/accounts.login` with the account
+   email and password →
    `UID`, `UIDSignature`, `signatureTimestamp`.
 3. `POST {httpBase}/v2/login` with that assertion and the client's `app_id` →
    a **`robots`** map **keyed by BLID**, each entry carrying `password`,
@@ -221,9 +219,9 @@ keep nothing. Store `password` against `blid`, discard the Gigya assertion.
 | **Password** | The extracted per-robot secret |
 | **Ciphers** | `AES128-SHA256` on older firmware; newer firmware negotiates TLS 1.3 suites |
 
-Subscribe to `#` after connecting: it picks up `delta` and the shadow topics in
-one go, which saves guessing which topic shape a given firmware publishes
-locally.
+Subscribe to `#` after connecting and treat every message as state, which is
+what roombapy does (dorita980 reads every payload without looking at its
+topic). That saves guessing which topic a given firmware publishes on.
 
 ## Commands
 
@@ -249,14 +247,16 @@ than a constant. `initiator` is `localApp` for a LAN client.
 
 ## State
 
-The robot pushes changes to **`delta`** as `{"state":{"reported":{...}}}`, and
-publishes the full shadow to an `$aws/things/<blid>/shadow/update`-shaped topic.
-The fields worth binding:
+The robot pushes state as `{"state":{"reported":{...}}}` documents, reported to
+include an `$aws/things/<blid>/shadow/update` topic. Each push is partial, so
+merge it into what you already hold. **`delta` is not a state feed**: it is the
+topic a client *publishes* settings to, as `{"state":{...}}` (dorita980's
+`setPreferences`). The fields worth binding:
 
 | Path under `state.reported` | Type | Meaning |
 |---|---|---|
 | `batPct` | integer % | Battery charge |
-| `cleanMissionStatus.phase` | string | `charge`, `run`, `stop`, `hmUsrDock` (going home on request), `hmMidMsn` (going home to recharge), `hmPostMsn` (going home, mission done), `evac`, `stuck` |
+| `cleanMissionStatus.phase` | string | `charge`, `run`, `stop`, `hmUsrDock` (going home on request), `hmMidMsn` (going home to recharge), `hmPostMsn` (going home, mission done), `evac`, `stuck`, `chargingerror` (docked but not charging) |
 | `cleanMissionStatus.cycle` | string | `none`, `clean`, `spot`, `evac`, `dock` |
 | `bin.full` | boolean | Bin needs emptying |
 | `bin.present` | boolean | False when the bin has been removed |

@@ -14,6 +14,16 @@ class AppConstants {
     'LIBERATED_BREAD_BUILD',
     defaultValue: 'dev build',
   );
+
+  /// True in the play copy scripts/sideload.sh installs
+  /// (`--dart-define=LIBERATED_BREAD_SIDELOAD=true`). The app then wears a
+  /// SIDELOAD ribbon, and on Android the same define gives it its own
+  /// application id and launcher name (android/app/build.gradle), so it sits
+  /// next to the regular install rather than replacing it.
+  static const bool isSideload = bool.fromEnvironment(
+    'LIBERATED_BREAD_SIDELOAD',
+  );
+
   // 30s, not 10: some controllers (e.g. the SmartDawn/Daniao curtain) advertise
   // slowly, and a short window ended before they appeared.
   static const int defaultScanDuration = 30;

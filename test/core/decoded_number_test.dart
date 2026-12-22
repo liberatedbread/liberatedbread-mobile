@@ -399,6 +399,21 @@ void main() {
       },
     );
 
+    test('an enumerated status has no measurement unit', () {
+      expect(
+        unitOf(
+          _field(
+            valueType: 'string',
+            stringValue: 'disconnected',
+            valueLabel: 'disconnected',
+            unit: 'C',
+          ),
+          entityUnit: '°C',
+        ),
+        isNull,
+      );
+    });
+
     test('empty units read as absent', () {
       expect(unitOf(_field(unit: '')), isNull);
       expect(unitOf(_field(unit: '%'), entityUnit: ''), '%');

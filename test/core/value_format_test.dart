@@ -141,4 +141,28 @@ void main() {
     expect(decimalsForStep(0), 0);
     expect(decimalsForStep(double.nan), 0);
   });
+
+  test('millimetres are written without zeros that say nothing', () {
+    expect([3.0, 2.5, 0.25, 100.0, 0.0, -0.001].map(formatMm), [
+      '3',
+      '2.5',
+      '0.25',
+      '100',
+      '0',
+      '0',
+    ]);
+  });
+
+  test('a time left is said the way a person would', () {
+    expect(
+      const [
+        Duration(seconds: 20),
+        Duration(seconds: 89),
+        Duration(minutes: 59),
+        Duration(hours: 2),
+        Duration(hours: 1, minutes: 5),
+      ].map(sayDuration),
+      ['under a minute', '1 min', '59 min', '2 h', '1 h 5 min'],
+    );
+  });
 }

@@ -396,6 +396,19 @@ def find_version(api: Api, app: str, version: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def find_editable_version(api: Api, app: str) -> Optional[Dict[str, Any]]:
+    """The iOS version still being prepared, whatever it is called. An app
+    has at most one, so a version to create while this exists must be this
+    one renamed: the record's first version is born "1.0" in App Store
+    Connect, whatever the tag says."""
+    for candidate in api.get_all(f'/v1/apps/{app}/appStoreVersions', {
+            'filter[platform]': 'IOS', 'limit': '50'}):
+        if attrs(candidate).get('platform', 'IOS') == 'IOS' and \
+                state_of(candidate) in EDITABLE_STATES:
+            return candidate
+    return None
+
+
 def require_version(api: Api, app: str, version: str) -> Dict[str, Any]:
     found = find_version(api, app, version)
     if found is None:
@@ -533,6 +546,17 @@ def cmd_prepare_version(api: Api, args: argparse.Namespace) -> Dict[str, Any]:
     fields: Dict[str, Any] = {'version': args.version, 'build': args.build,
                               'buildId': build['id'], 'created': False}
     version = find_version(api, app, args.version)
+    fields['renamedFrom'] = None
+    if version is None and not args.no_create:
+        other = find_editable_version(api, app)
+        if other is not None:
+            old = attrs(other).get('versionString')
+            doc = api.request('PATCH', f'/v1/appStoreVersions/{other["id"]}', body={'data': {
+                'type': 'appStoreVersions', 'id': other['id'],
+                'attributes': {'versionString': args.version}}}) or {}
+            version = doc.get('data') or other
+            fields['renamedFrom'] = old
+            log(f'renamed the editable iOS App Store version {old} to {args.version}')
     if version is None:
         if args.no_create:
             raise Failure(EXIT_API, f'no iOS App Store version {args.version} '

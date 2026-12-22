@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # A docs-only pull request runs nothing: no test reads prose (the .md
+    # files are cited in comments, never opened). The push to main after it
+    # merges still runs the full workflow, so that commit is checked anyway.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   # Re-runnable by hand, on any branch. Two things needed it: a red job whose
   # cause was a third-party server having a bad minute (the reason
   # scripts/ci-retry.sh exists), and a toolchain bump on a branch with no pull
@@ -256,6 +262,12 @@ jobs:
     name: Flutter (format + analyze + shell)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Which path-gated jobs this pull request needs (scripts/ci-changes.sh).
+    # Computed here rather than in a job of its own: this job already has the
+    # full history checked out, and every gated job already waits on it.
+    outputs:
+      ios: ${{ steps.changes.outputs.ios }}
+      windows: ${{ steps.changes.outputs.windows }}
     steps:
       # Full history, unlike every other job. The vendored-subtree check at the
       # end of this job asks "has anything touched vendor/protocol-specs since
@@ -266,7 +278,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      # On a pull request the checkout is GitHub's merge commit, so its first
+      # parent is the base branch and the diff is exactly the PR. Anything else
+      # (push to main, manual dispatch) runs every job.
+      - name: Which path-gated jobs does this change need?
+        id: changes
+        run: |
+          ./scripts/ci-changes.sh --selftest
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            git diff --name-only HEAD^1 HEAD | ./scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'ios=true\nwindows=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -368,6 +392,8 @@ jobs:
         run: ./scripts/release-lib-selftest.sh
       - name: device-select selftest
         run: ./scripts/device-select-selftest.sh
+      - name: e2e-walkthrough selftest
+        run: ./scripts/e2e-walkthrough-selftest.sh
       # The adb-server bounce the Android runners offer when they find no
       # device, against a stub adb: never prompts here (no terminal), and a
       # phone hidden by a wedged server is found after one restart.
@@ -460,7 +486,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -655,7 +681,7 @@ jobs:
     needs: [analyze]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -819,7 +845,7 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -852,7 +878,7 @@ jobs:
             build-tools;${{ env.ANDROID_BUILD_TOOLS }}
             cmake;${{ env.ANDROID_CMAKE }}
             ndk;${{ env.FLUTTER_NDK_VERSION }}
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
       - name: Write android/local.properties
         run: |
           echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
@@ -980,7 +1006,7 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1027,7 +1053,7 @@ jobs:
       # above), setup-gradle touches only GRADLE_USER_HOME: it does not install
       # or replace platform-tools, so it cannot disturb the adb/emulator setup
       # that made setup-android unusable in this job.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
       # Warm up the native build BEFORE the emulator step.
       #
       # This step — not the --timeout flag further down — is what fixes the
@@ -1161,9 +1187,16 @@ jobs:
     # test step still carries its own tighter timeout below.
     timeout-minutes: 95
     needs: [analyze, rust]
+    # Path-gated on pull requests (scripts/ci-changes.sh says when), always on
+    # main. And ADVISORY: hosted macOS runners have repeatedly gone 15 minutes
+    # without picking the job up and then cancelled it, so a red or cancelled
+    # iOS job does not fail the run. Read its result; it is still the only
+    # thing that builds and runs the iOS app.
+    if: github.event_name != 'pull_request' || needs.analyze.outputs.ios == 'true'
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1545,7 +1578,7 @@ jobs:
     needs: [analyze, rust]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1681,3 +1714,150 @@ jobs:
       - name: Run integration tests headlessly (Xvfb, mock mode)
         timeout-minutes: 20
         run: ./scripts/ci-linux-tests.sh
+
+  # ── the two side-by-side desktops ───────────────────────────────────────────
+  # macOS and Windows are not release targets. They exist so the app can run
+  # next to whatever else needs that operating system, and these two jobs are
+  # sized for that: ONE build each, an inspection of what landed in the bundle
+  # (scripts/verify_desktop_bundle.sh), and the two integration suites that
+  # answer "does the built app start and can it call Rust" — native_core_test
+  # dlopens the BUNDLED core and calls through it, app_launch_test boots the
+  # shipped main(). The flow suites stay on Linux, Android and iOS, where the
+  # same Dart runs; repeating them here would buy no coverage of the things
+  # that actually differ per desktop, which are the runner, the plugin set and
+  # how cargokit's output reaches the bundle.
+  #
+  # Debug, with the mock define, for the reason linux-desktop's debug build
+  # gives: it is what `flutter run` produces locally, and it is the build
+  # `flutter test integration_test` would otherwise do from cold inside
+  # package:test_core's 12-minute loading cap. Mock mode because a hosted
+  # runner has no Bluetooth radio, and on Windows there is no BLE backend to
+  # leave out (lib/services/unsupported_ble_service.dart). No release build:
+  # nothing ships from here, and on macOS a release build is universal, which
+  # compiles the crate a second time for an architecture nobody will run.
+  macos-desktop:
+    name: macOS desktop build + bundle verification + launch smoke
+    runs-on: macos-latest
+    # 10x-billed minutes, so the ceiling is close to the work: one debug build
+    # (pod install, cargokit compiling the crate for the host arch only —
+    # ONLY_ACTIVE_ARCH is on in Debug) and two test launches of it.
+    timeout-minutes: 40
+    needs: [analyze, rust]
+    # DISABLED except by hand (Actions -> CI -> Run workflow). macOS runners
+    # are the scarce ones, and this is a never-released side target whose
+    # build shares the Rust crate and plugin set with ios-build. Re-enable by
+    # deleting this line.
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # No `targets:` — the desktop target is the host, as on linux-desktop.
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - run: flutter pub get
+      - name: Build macOS desktop (debug) and warm the test build cache
+        timeout-minutes: 25
+        run: flutter build macos --debug --dart-define=LIBERATED_BREAD_MOCK=true
+      - name: Verify the app bundle
+        run: ./scripts/verify_desktop_bundle.sh macos "build/macos/Build/Products/Debug/Liberated Bread.app"
+      # One invocation per file, as scripts/ci-linux-tests.sh does and for its
+      # reason (a desktop `flutter test` given several integration files loses
+      # the VM service between them).
+      - name: Launch smoke (mock mode)
+        timeout-minutes: 12
+        run: |
+          for t in integration_test/native_core_test.dart integration_test/app_launch_test.dart; do
+            flutter test "$t" -d macos --dart-define=LIBERATED_BREAD_MOCK=true
+          done
+      # `flutter test -d macos` reports an app that died at launch as "The log
+      # reader stopped unexpectedly, or never started" and nothing else. The
+      # reasons a sandboxed, ad-hoc-signed Mac app dies there (a signature or
+      # entitlement the system refuses, a dylib that will not load) are all
+      # written down by the OS, just not anywhere the test runner looks — so
+      # this starts the built app directly and collects what the system said.
+      - name: Diagnose a failed launch
+        if: failure()
+        timeout-minutes: 5
+        run: |
+          app="build/macos/Build/Products/Debug/Liberated Bread.app"
+          [ -d "$app" ] || { echo "no built app to diagnose"; exit 0; }
+          echo "::group::signature and entitlements"
+          codesign -dvvv --entitlements - "$app" 2>&1 || true
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 || true
+          echo "::endgroup::"
+          echo "::group::direct launch (10s)"
+          "$app/Contents/MacOS/Liberated Bread" &
+          pid=$!
+          sleep 10
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "still running after 10s — it launches outside flutter test"
+            kill "$pid" 2>/dev/null || true
+          else
+            wait "$pid" && rc=0 || rc=$?
+            echo "exited by itself with status $rc"
+          fi
+          echo "::endgroup::"
+          echo "::group::system log (amfid, kernel, the app)"
+          log show --last 6m --style compact --predicate 'process == "amfid" OR process == "taskgated-helper" OR process == "Liberated Bread" OR (process == "kernel" AND (eventMessage CONTAINS[c] "Liberated" OR eventMessage CONTAINS "AMFI")) OR eventMessage CONTAINS "ca.pigscanfly.liberatedbread"' 2>&1 | tail -150 || true
+          echo "::endgroup::"
+          echo "::group::crash reports"
+          for f in "$HOME"/Library/Logs/DiagnosticReports/*; do
+            [ -f "$f" ] || continue
+            echo "=== $f"
+            head -120 "$f"
+          done
+          echo "::endgroup::"
+
+  windows-desktop:
+    name: Windows desktop build + bundle verification + launch smoke
+    runs-on: windows-latest
+    # Standard-rate minutes, but the slowest cold compile of the crate in the
+    # workflow (MSVC, no sccache) and a CMake/MSBuild configure in front of it.
+    timeout-minutes: 50
+    needs: [analyze, rust]
+    # Path-gated on pull requests (scripts/ci-changes.sh), always on main.
+    if: github.event_name != 'pull_request' || needs.analyze.outputs.windows == 'true'
+    # Git Bash, so the same scripts run here as everywhere else; the runner's
+    # default is PowerShell.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Not subosito/flutter-action, which every other job uses. On this
+      # runner image its setup.sh downloads the SDK archive and then dies on
+      # `unzip: command not found` — the Git Bash it runs under ships none —
+      # which is how this job's first run ended, seven seconds in. A shallow
+      # clone of the release tag is the SDK's own supported install, needs
+      # nothing the image lacks, and reads the same FLUTTER_VERSION pin; the
+      # first `flutter` command bootstraps the Dart SDK and engine artifacts.
+      # The clone is removed before each attempt so a retry does not meet the
+      # half-written directory the failed one left.
+      - name: Install the pinned Flutter (git checkout of the release tag)
+        timeout-minutes: 10
+        run: |
+          ./scripts/ci-retry.sh bash -c 'rm -rf "$RUNNER_TEMP/flutter" && git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"'
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: rust
+      - run: flutter pub get
+      - name: Build Windows desktop (debug, x64) and warm the test build cache
+        timeout-minutes: 30
+        run: flutter build windows --debug --dart-define=LIBERATED_BREAD_MOCK=true
+      - name: Verify the runner directory
+        run: ./scripts/verify_desktop_bundle.sh windows build/windows/x64/runner/Debug
+      - name: Launch smoke (mock mode)
+        timeout-minutes: 12
+        run: |
+          for t in integration_test/native_core_test.dart integration_test/app_launch_test.dart; do
+            flutter test "$t" -d windows --dart-define=LIBERATED_BREAD_MOCK=true
+          done

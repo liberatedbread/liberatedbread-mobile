@@ -23,7 +23,7 @@ SerialPortService serialPortServiceFor(
   if (mock) return MockSerialPortService();
   return switch (operatingSystem) {
     'android' => AndroidUsbSerialService(),
-    'linux' || 'macos' => DesktopSerialPortService(),
+    'linux' || 'macos' || 'windows' => DesktopSerialPortService(),
     'ios' => const UnsupportedSerialPortService(
       UnsupportedSerialPortService.iosReason,
     ),

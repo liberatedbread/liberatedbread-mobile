@@ -11,13 +11,13 @@ holds the spec to it — the sibling of `test_kasa_spec.py` (raw-socket JSON)
 and `test_wemo_spec.py` (SOAP).
 
 The password handshake gets the most attention here for a reason. Published
-implementations each hardcode a *different* fixed offset into the same reply
-(roombapy 7, dorita980 13 or 9 depending on how the socket delivered the
-bytes), so the spec states an extraction *rule* and records those offsets only
-as evidence. The test below builds a reply at every documented offset and
-asserts the rule recovers the same password from all of them — if it cannot,
-the rule is wrong and a client written from this document would ship a broken
-credential.
+implementations appear to slice the same reply at different offsets (roombapy
+7, dorita980 13 or 9), and an earlier revision of the spec took that for three
+framings and stated a "skip the non-printable bytes" rule. That rule fails on
+the real reply, whose payload opens with the probe's magic echoed back — two
+of those bytes are printable. dorita980's numbers are offsets into the reply
+after a UTF-8 decode and re-encode; the test below performs that round trip and
+shows all three land on raw byte 7.
 
 None of this has been replayed against a robot. What it proves is that the
 document is self-consistent and implementable, not that the protocol is
@@ -42,6 +42,14 @@ SAMPLE_PASSWORD = ":1:1486937829:gktkDoYpWaDxCfGh"
 
 class NotDisclosing(ValueError):
     """The robot was not in password-disclosure mode. Retrying can work."""
+
+
+class NotAReply(ValueError):
+    """Whatever answered was not the robot's disclosure reply."""
+
+
+class Truncated(ValueError):
+    """The connection closed before the declared payload arrived."""
 
 
 class UnsupportedModel(ValueError):
@@ -96,9 +104,9 @@ def blid_from_hostname(hostname: str, prefixes: tuple[str, ...]) -> str:
 def extract_password(reply: bytes, response_rules: dict) -> str:
     """The password-extraction rule, transcribed from `password_extraction`.
 
-    Drop the 2-byte header, drop remaining leading non-printable bytes, decode
-    the rest as UTF-8, strip trailing NULs. Deliberately offset-free: that is
-    the whole point of stating it as a rule.
+    Check the 0xf0 type byte, read only the payload the length byte declares,
+    recognise the unsupported status, then take everything from the password
+    offset to the end of the payload, cut at the first NUL.
     """
     header = response_rules["header_length"]
     # The sentinel FIRST, and the order is load-bearing: the unsupported reply
@@ -107,38 +115,48 @@ def extract_password(reply: bytes, response_rules: dict) -> str:
     # send the user to different places — hold the button again, versus stop
     # trying and use the account route — so collapsing them into "not in
     # disclosure mode" is worse than no check at all.
-    if reply.hex() == response_rules["unsupported_reply_hex"]:
+    unsupported = bytes.fromhex(response_rules["unsupported_reply_hex"])
+    status_at = len(unsupported) - 1
+    if reply == unsupported or (
+        len(reply) > status_at
+        and reply[2:status_at] == unsupported[2:status_at]
+        and reply[status_at] == unsupported[status_at]
+    ):
         raise UnsupportedModel("this model cannot disclose its password locally")
     if len(reply) < response_rules["minimum_length"]:
         raise NotDisclosing("robot is not in password-disclosure mode")
+    if reply[0] != 0xF0:
+        raise NotAReply(f"reply opens with {reply[0]:#04x}, not 0xf0")
+    declared = reply[response_rules["length_byte_index"]]
+    if len(reply) < header + declared:
+        raise Truncated(
+            f"reply declares {declared} payload bytes, carries {len(reply) - header}"
+        )
+    payload_end = header + declared
+    credential = reply[response_rules["password_offset"] : payload_end]
+    password = credential.split(b"\x00", 1)[0].decode("ascii")
+    if not password:
+        raise NotDisclosing("reply carries an empty password")
+    return password
 
-    body = reply[header:]
-    start = 0
-    while start < len(body) and not (0x20 <= body[start] < 0x7F):
-        start += 1
-    return body[start:].decode("utf-8").rstrip("\x00")
 
+def build_reply(password: str, status: int = 0x00, trailing: bytes = b"") -> bytes:
+    """A disclosure reply in the shape the spec documents.
 
-def build_reply(password: str, offset: int, filler: bytes | None = None) -> bytes:
-    """A disclosure reply whose password begins at `offset` of the whole reply.
-
-    The default filler cycles through control bytes rather than repeating 0x00,
-    so a rule that happens to work only against a run of NULs does not pass
-    here. It is still an *assumed* filler: the spec's
-    `password_extraction_notes` is explicit that nobody has confirmed what a
-    real robot puts in that gap, and this function cannot know better than the
-    document does.
+    [0xf0][length] then the probe's magic echoed back, one status byte, the
+    password, and `trailing` (NUL padding, say) inside the declared payload.
     """
-    encoded = password.encode()
-    gap = offset - 2
-    if filler is None:
-        filler = bytes((i % 0x20) for i in range(1, gap + 1))
-    assert len(filler) == gap
-    payload_len = len(encoded) + gap
-    reply = bytearray(b"\xf0" + bytes([payload_len & 0xFF]))
-    reply.extend(filler)
-    reply.extend(encoded)
-    return bytes(reply)
+    payload = bytes.fromhex("efcc3b29") + bytes([status]) + password.encode() + trailing
+    return b"\xf0" + bytes([len(payload)]) + payload
+
+
+def dorita980_view(raw: bytes) -> bytes:
+    """What dorita980 slices: the reply after a UTF-8 decode and re-encode.
+
+    Its socket is set to utf-8, so invalid bytes become U+FFFD, and its
+    `new Buffer(data)` turns the string back into UTF-8 bytes.
+    """
+    return raw.decode("utf-8", errors="replace").encode("utf-8")
 
 
 def render(command: dict, values: dict) -> str:
@@ -262,36 +280,57 @@ def test_password_probe_is_the_documented_seven_bytes(protocol):
     assert probe[1] == len(probe) - 2, "the second byte is the payload length"
 
 
-def test_the_rule_recovers_the_password_at_every_observed_offset(protocol):
-    """The point of the whole block: one rule, three disagreeing clients.
+def test_every_observed_offset_is_the_same_byte(protocol):
+    """roombapy's 7 and dorita980's 13 and 9 all name one position.
 
-    roombapy slices at 7, dorita980 at 13 or at 9 depending on how the socket
-    delivered the bytes. Those are three framing assumptions about the same
-    reply, so a rule that only works under one of them would send some users a
-    truncated credential and no way to tell.
+    dorita980 slices a UTF-8 round trip of the reply, not the raw bytes. Done
+    here to a reply in the documented shape, its offsets land exactly where
+    roombapy's raw offset does, so there is one framing and one offset.
     """
-    disclosure = protocol["password_disclosure"]
-    rules = disclosure["response"]
-    offsets = [entry["offset"] for entry in rules["observed_offsets"]]
-    assert sorted(offsets) == [7, 9, 13], (
-        "the observed offsets changed; re-check the rule against the clients"
-    )
-    for offset in offsets:
-        reply = build_reply(SAMPLE_PASSWORD, offset)
-        assert extract_password(reply, rules) == SAMPLE_PASSWORD, (
-            f"extraction rule fails on a reply framed at offset {offset}"
-        )
+    rules = protocol["password_disclosure"]["response"]
+    raw = build_reply(SAMPLE_PASSWORD)
+    by_impl = {(e["implementation"], e["offset"]) for e in rules["observed_offsets"]}
+    assert by_impl == {
+        ("pschmitt/roombapy", 7),
+        ("koalazak/dorita980", 13),
+        ("koalazak/dorita980", 9),
+    }, "the observed offsets changed; re-check them against the clients"
+    assert raw[rules["password_offset"] :].decode() == SAMPLE_PASSWORD
+    assert dorita980_view(raw)[13:].decode() == SAMPLE_PASSWORD
+    assert dorita980_view(raw[2:])[9:].decode() == SAMPLE_PASSWORD
+    assert rules["password_offset"] == 7
+
+
+def test_the_rule_recovers_the_password(protocol):
+    rules = protocol["password_disclosure"]["response"]
+    assert extract_password(build_reply(SAMPLE_PASSWORD), rules) == SAMPLE_PASSWORD
+
+
+def test_the_echoed_magic_does_not_leak_into_the_password(protocol):
+    """The failure the old rule had: 3b 29 is ';)', which is printable.
+
+    A client that skips non-printable bytes after the header stops at ';' and
+    returns ';)' plus the status byte glued to the password. The spec names the
+    echo so a client knows to step over it.
+    """
+    rules = protocol["password_disclosure"]["response"]
+    raw = build_reply(SAMPLE_PASSWORD)
+    assert raw[2:6] == bytes.fromhex(rules["echoed_magic_hex"])
+    assert raw[4:6] == b";)"
+    body = raw[2:]
+    first_printable = next(i for i, b in enumerate(body) if 0x20 <= b < 0x7F)
+    assert body[first_printable:].startswith(b";)"), "the old rule's failure"
+    assert extract_password(raw, rules) == SAMPLE_PASSWORD
 
 
 def test_the_whole_string_survives_extraction(protocol):
     """Roomba passwords start with ':' and contain ':' — nothing may be split.
 
-    This is the failure the spec calls out in prose, asserted: an extractor
-    that trims the leading colon, or splits on one, produces a credential the
-    broker rejects with no clue why.
+    An extractor that trims the leading colon, or splits on one, produces a
+    credential the broker rejects with no clue why.
     """
     rules = protocol["password_disclosure"]["response"]
-    recovered = extract_password(build_reply(SAMPLE_PASSWORD, 13), rules)
+    recovered = extract_password(build_reply(SAMPLE_PASSWORD), rules)
     assert recovered.startswith(":")
     assert recovered.count(":") == SAMPLE_PASSWORD.count(":")
 
@@ -299,8 +338,28 @@ def test_the_whole_string_survives_extraction(protocol):
 def test_trailing_nulls_are_stripped(protocol):
     """Real replies pad; a padded password fails the broker's comparison."""
     rules = protocol["password_disclosure"]["response"]
-    padded = build_reply(SAMPLE_PASSWORD, 13) + b"\x00\x00\x00"
+    padded = build_reply(SAMPLE_PASSWORD, trailing=b"\x00\x00\x00")
     assert extract_password(padded, rules) == SAMPLE_PASSWORD
+
+
+def test_bytes_past_the_declared_payload_are_not_password(protocol):
+    """The length byte bounds the reply; a later read is not part of it."""
+    rules = protocol["password_disclosure"]["response"]
+    reply = build_reply(SAMPLE_PASSWORD) + b"0\x00"
+    assert extract_password(reply, rules) == SAMPLE_PASSWORD
+
+
+def test_a_reply_cut_short_is_not_a_shorter_password(protocol):
+    rules = protocol["password_disclosure"]["response"]
+    reply = build_reply(SAMPLE_PASSWORD)[:12]
+    with pytest.raises(Truncated):
+        extract_password(reply, rules)
+
+
+def test_something_other_than_the_robot_is_refused(protocol):
+    rules = protocol["password_disclosure"]["response"]
+    with pytest.raises(NotAReply):
+        extract_password(b"HTTP/1.1 400 Bad Request", rules)
 
 
 def test_a_short_reply_is_the_not_in_disclosure_mode_case(protocol):
@@ -318,12 +377,15 @@ def test_the_unsupported_reply_is_distinguished_from_a_password(protocol):
     bytes and the minimum length is eight, so checking length first makes this
     branch unreachable — and a test that accepted any ValueError would keep
     passing while every client copied from this reference sent users into
-    futile button retries.
+    futile button retries. A longer reply with the same status byte is the
+    same answer.
     """
     rules = protocol["password_disclosure"]["response"]
     unsupported = bytes.fromhex(rules["unsupported_reply_hex"])
     with pytest.raises(UnsupportedModel):
         extract_password(unsupported, rules)
+    with pytest.raises(UnsupportedModel):
+        extract_password(build_reply("", status=0x03, trailing=b"\x00"), rules)
 
 
 def test_the_sentinel_is_shorter_than_the_minimum_length(protocol):
@@ -341,36 +403,39 @@ def test_the_sentinel_is_shorter_than_the_minimum_length(protocol):
     )
 
 
-def test_the_extraction_rule_admits_it_is_a_hypothesis(protocol):
-    """The rule is this project's synthesis and the spec must not hide that.
+def test_the_sentinel_is_the_echo_with_the_unsupported_status(protocol):
+    rules = protocol["password_disclosure"]["response"]
+    sentinel = bytes.fromhex(rules["unsupported_reply_hex"])
+    assert sentinel[2:6] == bytes.fromhex(rules["echoed_magic_hex"])
+    assert sentinel[6] == 0x03
+    assert rules["password_offset"] == 2 + len(rules["echoed_magic_hex"]) // 2 + 1
 
-    Everything else in this file is transcribed from a working client. This one
-    rule is not: it was derived by asking what satisfies all three published
-    offsets at once, and it assumes the gap between header and credential holds
-    no printable byte. That assumption is load-bearing and unverified, so the
-    spec carries it as `hypothesis` — the same grade a guessed opcode gets.
+
+def test_the_setup_steps_state_the_same_extraction(spec, protocol):
+    """The button method's prose, credential notes and client step say it too.
+
+    A setup wizard renders those, not the protocol block. When the protocol
+    block was corrected they still said "drop the leading non-printable
+    bytes", the rule that returns ';)' glued to the password.
     """
     rules = protocol["password_disclosure"]["response"]
-    assert rules["password_extraction_verification"] == "hypothesis"
-    assert "assumption" in rules["password_extraction_notes"]
-
-
-def test_a_printable_byte_in_the_gap_defeats_the_rule(protocol):
-    """The known failure mode, asserted rather than left as a warning.
-
-    If a firmware puts a printable byte between the header and the credential,
-    the rule returns it glued to the front of the password and the only symptom
-    is a login the broker refuses. Pinning it here means the day someone
-    captures a real reply, this test says exactly what to re-check.
-    """
-    rules = protocol["password_disclosure"]["response"]
-    gap = b"\x01\x02\x03\x04\x05\x06\x07\x08\x09\x41\x0b"  # 0x41 == 'A'
-    reply = build_reply(SAMPLE_PASSWORD, 13, filler=gap)
-    recovered = extract_password(reply, rules)
-    assert recovered != SAMPLE_PASSWORD
-    assert recovered.startswith("A"), (
-        "the documented failure mode changed shape; re-read "
-        "password_extraction_notes against it"
+    method = next(
+        m for m in spec["device"]["setup"]["methods"] if "issues_credentials" in m
+    )
+    texts = [
+        method["description"],
+        method["issues_credentials"]["password"]["notes"],
+        *(step["action"] for step in method["steps"] if step["actor"] == "client"),
+    ]
+    for text in texts:
+        assert "leading non-printable" not in text, text
+    offset = str(rules["password_offset"])
+    assert offset in method["description"]
+    assert offset in method["issues_credentials"]["password"]["notes"]
+    assert any(
+        offset in step["action"] and "NUL" in step["action"]
+        for step in method["steps"]
+        if step["actor"] == "client"
     )
 
 
@@ -451,6 +516,18 @@ def test_every_button_binds_a_real_command(entities, commands):
         assert target in commands, (
             f"{entity['name']}: press binds {target!r}, which is undeclared"
         )
+
+
+def test_delta_is_where_settings_go_not_where_state_comes_from(topics, entities):
+    """dorita980 and roombapy both PUBLISH settings to `delta`.
+
+    An earlier revision declared it a subscription and bound every reading to
+    it, so a consumer following the spec subscribed to a topic the robot only
+    reads.
+    """
+    assert topics["delta"]["direction"] == "publish"
+    assert all(e.get("state_topic") != "delta" for e in entities)
+    assert topics["#"]["direction"] == "subscribe"
 
 
 def test_every_stateful_entity_reads_a_declared_field(entities, topics):

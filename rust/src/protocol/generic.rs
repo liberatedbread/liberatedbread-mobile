@@ -140,7 +140,7 @@ impl DeviceProtocol for GenericProtocol {
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {
         let (_, characteristic) = self
             .spec
-            .find_decodable_characteristic(char_uuid)
+            .find_decodable_characteristic_in(self.service_scope.as_deref(), char_uuid)
             .ok_or_else(|| ProtocolError::CharacteristicNotFound {
                 uuid: char_uuid.to_string(),
             })?;
@@ -154,14 +154,47 @@ impl DeviceProtocol for GenericProtocol {
 
         // Another kind of frame on the same characteristic: nothing to say,
         // which callers read as "keep the last state".
-        if characteristic
-            .format_match
-            .as_ref()
-            .is_some_and(|m| !m.matches(bytes))
+        if !super::ble_stream::applies(&self.spec, self.service_scope.as_deref(), char_uuid)
+            && characteristic
+                .format_match
+                .as_ref()
+                .is_some_and(|m| !m.matches(bytes))
         {
             return Ok(DecodedValues::new());
         }
 
+        if let Some(decoded) = super::ibbq::decode_value(characteristic, bytes) {
+            return decoded;
+        }
+
+        if super::ble_stream::applies(&self.spec, self.service_scope.as_deref(), char_uuid) {
+            let mut decoded = DecodedValues::new();
+            for frame in super::ble_stream::FrameStream::default().push(bytes) {
+                if characteristic
+                    .format_match
+                    .as_ref()
+                    .is_some_and(|m| !m.matches(&frame))
+                {
+                    continue;
+                }
+                // Firmware extends the dash payload. Do not decode checksum
+                // bytes as fields or reject older, shorter payloads.
+                let payload_end = frame.len() - 2;
+                for field in format
+                    .iter()
+                    .filter(|field| field.offset + field.length <= payload_end)
+                {
+                    let values = types::decode_all_fields(
+                        &frame[..payload_end],
+                        std::slice::from_ref(field),
+                    )?;
+                    for (name, value) in values.iter() {
+                        decoded.insert(name.clone(), value.clone());
+                    }
+                }
+            }
+            return Ok(decoded);
+        }
         types::decode_all_fields(bytes, format)
     }
 
@@ -175,7 +208,7 @@ impl DeviceProtocol for GenericProtocol {
 
     fn fields_for_characteristic(&self, char_uuid: &str) -> Vec<String> {
         self.spec
-            .find_decodable_characteristic(char_uuid)
+            .find_decodable_characteristic_in(self.service_scope.as_deref(), char_uuid)
             .and_then(|(_, c)| c.format.as_ref())
             .map(|fields| fields.iter().map(|f| f.name.clone()).collect())
             .unwrap_or_default()
@@ -183,7 +216,7 @@ impl DeviceProtocol for GenericProtocol {
 
     fn field_meta_for_characteristic(&self, char_uuid: &str) -> Vec<FieldMeta> {
         self.spec
-            .find_decodable_characteristic(char_uuid)
+            .find_decodable_characteristic_in(self.service_scope.as_deref(), char_uuid)
             .and_then(|(_, c)| c.format.as_ref())
             .map(|fields| {
                 fields
@@ -266,6 +299,16 @@ services:
 "#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn short_generic_fixed_width_reply_is_an_error() {
+        let proto = GenericProtocol::new(Arc::new(example_spec()));
+
+        assert!(matches!(
+            proto.decode_value("0000fff2-0000-1000-8000-00805f9b34fb", &[1]),
+            Err(ProtocolError::BufferTooShort { needed: 2, got: 1 })
+        ));
     }
 
     #[test]

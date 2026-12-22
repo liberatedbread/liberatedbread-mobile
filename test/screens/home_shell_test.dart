@@ -153,7 +153,13 @@ void main() {
     await tester.tap(find.byType(AppSettingsMenuButton));
     await tester.pumpAndSettle();
     for (final entry in AppSettingsDestination.values) {
-      expect(find.text(entry.label), findsOneWidget);
+      expect(
+        find.text(entry.label),
+        // Hidden until the app can drive a UV printer.
+        entry == AppSettingsDestination.uvStudio
+            ? findsNothing
+            : findsOneWidget,
+      );
     }
   });
 

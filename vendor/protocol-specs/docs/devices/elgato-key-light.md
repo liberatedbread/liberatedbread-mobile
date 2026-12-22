@@ -13,8 +13,9 @@ temperature on CCT models, hue/saturation on Light Strips, identification, and
 battery telemetry on the Key Light Mini.
 
 The **Key Light Air MK.2 is different** and is not covered by this guide. It
-uses mutual-TLS WebSocket JSON-RPC on the same port. Do not send it plain HTTP
-commands. The machine-readable discovery rule requires `mf=Elgato` and no
+uses mutual-TLS WebSocket JSON-RPC on the same port; see its
+[separate Air MK.2 guide](elgato-key-light-air-mk2.md). Do not send it plain
+HTTP commands. The machine-readable discovery rule requires `mf=Elgato` and no
 `tls` TXT key, which keeps the two transports apart even after a rename.
 
 See `device-specs/devices/elgato-key-light.yaml` for discovery matchers,
@@ -27,7 +28,7 @@ unknowns.
 | --- | --- |
 | Key Light (53), Key Light Air (200), Key Light MK.2 (205), Key Light Neo (210), Key Light Mini (202), Ring Light (201) | CCT: on/off, brightness, mired white point |
 | Light Strip (70), Light Strip Pro (206) | Colour-capable: on/off, brightness, hue/saturation, and a white point limited to 153–285 mired; read-only scene state |
-| Key Light Air MK.2 (214) | **Excluded** — mutual-TLS WebSocket, not this API |
+| Key Light Air MK.2 (214) | **Excluded** — [mutual-TLS WebSocket specification](elgato-key-light-air-mk2.md), not this API |
 
 Board ids are naming hints, not the capability test. `GET /elgato/lights`
 alone cannot tell a white-only light from a strip: a Light Strip in white mode
@@ -160,3 +161,4 @@ recovery claim as verified for every model or interruption point.
 - [frenck/python-elgato](https://github.com/frenck/python-elgato)
 - [Key Light Mini firmware reverse engineering](https://github.com/schlarpc/elgato-key-light-mini-firmware-re)
 - [Original Key Light quick-start guide (PDF)](https://help.elgato.com/hc/en-us/articles/360055262831-Key-Light-Quick-Start-Guide-PDF)
+- [Separate Key Light Air MK.2 BLE + mTLS WSS guide](elgato-key-light-air-mk2.md)

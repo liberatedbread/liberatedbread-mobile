@@ -370,7 +370,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     final List<DecodedValueDto> decoded;
     try {
       decoded = await ref
-          .read(specCodecProvider)
+          .read(bleSpecCodecProvider(widget.deviceId))
           .decodeValue(
             specYaml: widget.specYaml,
             serviceUuid: widget.serviceUuid,
@@ -416,6 +416,7 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(bleSpecCodecProvider(widget.deviceId));
     // Re-read once a command in this service lands. The cards write through
     // [writeServiceCommand], which bumps this; only the GATT browser's
     // reader listened, so a card's own headline (Gerbing's Heat Level:

@@ -208,6 +208,21 @@ pub(crate) fn normalize_uuid(uuid: &str) -> Cow<'_, str> {
     }
 }
 
+/// Services nearly every BLE peripheral exposes whatever it is — GAP, GATT,
+/// Device Information, Battery — in [`normalize_uuid`] form.
+///
+/// A spec declaring one says nothing about which device this is, so the
+/// matcher reports it and never admits on it (`match_axes`), and Dart's
+/// `_infrastructureServices` (lib/providers/device_spec_match_provider.dart)
+/// leaves the same four out of a GATT fingerprint. `vendored_assets.rs`
+/// holds the two lists equal.
+pub const INFRASTRUCTURE_SERVICE_UUIDS: &[&str] = &["1800", "1801", "180a", "180f"];
+
+/// Whether `uuid` is one of [`INFRASTRUCTURE_SERVICE_UUIDS`], in any spelling.
+pub(crate) fn is_infrastructure_service(uuid: &str) -> bool {
+    INFRASTRUCTURE_SERVICE_UUIDS.contains(&normalize_uuid(uuid).as_ref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

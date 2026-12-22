@@ -1,0 +1,574 @@
+# Jawbone Jambox / Big Jambox / Mini Jambox -- Bluetooth Classic speakers
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: the three Jambox speakers (original Jambox, Big Jambox, Mini Jambox).
+# Audio rides the standard A2DP / AVRCP / HFP profiles. The vendor companion
+# app (Android package com.jawbone.companion, v2.5.13) talks to the speaker
+# over plain SPP with a small binary request/response protocol; this spec
+# records the frame header, the command-id and result-code tables, and nothing
+# that would need a payload layout nobody has recovered. Firmware and voice
+# packs go over USB with the vendor's desktop updater, which the community
+# archived after Jawbone's 2017 liquidation.
+#
+# Evidence base: this project's static read of the Android companion app (no
+# source, class name or string from it is reproduced here), the community
+# Jambox support page for the USB update path, and owner reports for the
+# button procedures. Nothing has been run against hardware: device.testing is
+# untested and every protocol fact is `reported` or `hypothesis`.
+
+device:
+  name: "Jawbone Jambox / Big Jambox / Mini Jambox (Bluetooth Classic speakers)"
+  manufacturer: "Jawbone (AliphCom)"
+  manufacturer_status: "shutdown"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Jawbone never published the speaker control protocol, and there is no
+      public third-party client. AliphCom entered liquidation in July 2017;
+      support had gone dark at the start of that year and jawbone.com, the
+      MyTALK update cloud and the companion app's account backend are all
+      offline. The frame header and the command and result tables below come
+      from this project's static analysis of the Android companion app; the
+      USB update path comes from a community archive of the desktop updater.
+  testing:
+    status: untested
+    notes: >
+      No speaker was paired, connected or driven from this document. The
+      control-protocol facts are static analysis of one app version and have
+      never been replayed; the USB update path is a community procedure this
+      project has not run.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "speaker"
+  type: "bluetooth-speaker"
+  integration: "identify_only"
+  aliases: ["JAMBOX", "BIG JAMBOX", "MINI JAMBOX", "Jawbone Jambox"]
+  companion_apps:
+    - name: "Jawbone (companion app for Jambox and Jawbone headsets)"
+      package: "com.jawbone.companion"
+      role: "primary"
+      platform: "android"
+      notes: >
+        Version 2.5.13 (versionCode 34) was read statically; APK SHA-256
+        7dda1109ff4af871e21a3c64e325857e0eafedf353ff637d62e6cb552eed20d5. It
+        launched alongside the Mini Jambox in 2013 and also covers the older
+        Jambox and Big Jambox. It asks for a Jawbone account sign-in on first
+        use and that backend is gone; whether the device screens work without
+        it was not established. An iOS version existed; how it reached the
+        speaker (presumably an MFi accessory session) was not examined.
+  notes: >
+    Portable Bluetooth speakers sold 2010-2016. Music and calls use the
+    standard Classic profiles (A2DP, AVRCP, HFP), so any phone or computer can
+    still pair and play with no app, account or cloud. What died with Jawbone
+    is the personalisation layer: voice packs, firmware updates and the
+    companion app's settings.
+
+    CONTROL CHANNEL. The companion app opens the standard Serial Port Profile
+    (00001101-0000-1000-8000-00805f9b34fb) and exchanges binary frames with a
+    six-byte header: a 0xa0 signature, a one-byte command id, a 16-bit
+    request tag, a one-byte attribute field and a one-byte payload size
+    counted in 16-bit WORDS, so a frame is size * 2 + 6 bytes. The app's tag
+    counter starts at -275 (0xfeed as an unsigned 16-bit value). The command
+    ids (version read, persistent-key read/write, notifications, rename, LED,
+    tone and prompt playback, locator, custom EQ, an authentication step) and
+    the result codes are tabled in protocol_details.control_protocol. No SPP
+    connection-level authentication was found, but the protocol carries its
+    own authentication command (0x12) whose role is unknown.
+
+    WHY IDENTIFY-ONLY. The header is known; the rest is not. The byte order of
+    the tag, the reply header layout, every command's payload, and whether the
+    authentication command must precede the others were not recovered, so not
+    one command can be written as bytes a client could send and parse with
+    confidence. What would earn `supported`: an HCI snoop log of the vendor
+    app reading the version (0x01) and internal data (0x0d) from any Jambox,
+    which would settle the tag order, the reply layout and the auth question
+    in one capture.
+
+    THE PERSISTENT-KEY COMMANDS ARE THE DANGEROUS ONES. The speakers are
+    reported to be CSR BlueCore designs, and commands 0x02 / 0x03 read and
+    write the chip's persistent-store keys. A wrong PS-key write can leave a
+    unit that will not boot its application; the recovery is the USB
+    bootloader and a full reflash (see features). Treat 0x03 as advanced if
+    it is ever declared as a command.
+
+    FIRMWARE. Updates and voice packs were delivered by the Jawbone Updater
+    desktop app over micro-USB, originally fed by MyTALK. The community kept
+    the final updater builds and the last image for every model and voice,
+    and the updater's "local package" option flashes them with no cloud. See
+    features[0].
+  identification:
+    notes: >
+      Classic-only matching. The friendly name is the strongest signal before
+      connecting, but the default names are not documented in any source this
+      project could read (owner reports and listings render them as JAMBOX /
+      BIG JAMBOX / MINI JAMBOX, sometimes with "by Jawbone" appended), and
+      command 0x10 lets an owner rename a unit. After connecting, an SDP
+      record offering SPP alongside A2DP and HFP narrows it; a reply starting
+      with the 0xa0 signature to a version read would confirm it. No MAC
+      prefix is recorded: the source research had no unit's address.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "regex"
+            value: "(?i)jambox"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "hypothesis"
+        notes: >
+          Case-insensitive match on "jambox" anywhere in the remote name,
+          narrowed by SPP. The default name strings were not read from a
+          device or manual, hence hypothesis. A renamed unit falls through;
+          the paired-device list is then the only route.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        The BR/EDR address is public and fixed, so it is the identity. The
+        friendly name is owner-settable.
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      Nothing is provisioned beyond an ordinary Classic pairing from the
+      host's Bluetooth settings; there is no Wi-Fi, account or cloud step a
+      client needs. Confidence is low because the pairing-mode procedures are
+      from owner reports and search excerpts of third-party manual copies,
+      not a manual this project read end to end, and none was performed here.
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair from the host's Bluetooth settings, then open SPP"
+        role: "primary"
+        verified: false
+        description: >
+          Put the speaker in pairing mode (model-specific, see
+          device.pairing.enter_pairing_mode), pick it from the host's
+          Bluetooth list, then resolve the SPP record by SDP and open RFCOMM.
+        steps:
+          - action: "Switch the speaker on and put it in pairing mode with the model's procedure (device.pairing.enter_pairing_mode)."
+            actor: "user"
+            expect: "The indicator flashes red and white (original Jambox and Big Jambox, per owner reports and manual excerpts)."
+          - action: "Pick the Jambox from the host's Bluetooth list; enter 0000 only if a legacy PIN is asked for."
+            actor: "user"
+            expect: "The speaker connects and announces it in its voice pack."
+          - action: "Look up the SPP record (00001101-0000-1000-8000-00805f9b34fb) by SDP and open RFCOMM to the channel it names."
+            actor: "client"
+            expect: "An RFCOMM socket opens. Nothing further is declared: see device.notes for why no command is sent."
+        troubleshooting:
+          - symptom: "The pairing control is broken or does nothing (Big Jambox)."
+            causes:
+              - "Owner-reported workaround: press the J button (leftmost on top) seven to ten times quickly and hold it on the last press until the power indicator blinks red and orange."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      description: >
+        No vendor factory-reset procedure was found in a source this project
+        could read. A widely repeated owner procedure (power off, hold the
+        Talk / play button, plug in USB power, release when the power light
+        glows red) is the same gesture the community documents for entering
+        the USB recovery bootloader on the Mini Jambox, so what it actually
+        does -- clear pairings, or just enter update mode and fall out of it
+        on unplug -- is not established. It is listed below as a candidate
+        only, and under features as the bootloader entry.
+      effect: >
+        Unknown. The candidate below is claimed by its poster to clear the
+        pairing memory so the speaker can pair with new hosts; it may instead
+        only enter the USB update bootloader. Commenters report a power
+        switch that stopped turning the unit off afterwards, so expect to
+        power-cycle it by unplugging and letting it idle.
+      procedures:
+        - name: "Candidate: hold Talk / play while plugging in USB power"
+          verified: false
+          basis: "iFixit Answers 618493, a 2023 owner answer written for Jawbone speakers and headsets generally; mixed results in the comments."
+          power_state: "off"
+          indicator: "The power-switch light glows red; release then."
+          steps:
+            - action: "Switch the speaker off. Press and hold the Talk / play button (the large round button on top) and, still holding it, plug in a USB charger."
+              actor: "user"
+              expect: "The power light glows red."
+            - action: "Release the button, unplug, wait a few seconds and switch the speaker on."
+              actor: "user"
+              expect: "Reportedly ready to pair with new hosts; remove the old entry from each host's Bluetooth list."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        No network binds the speaker. A new host pairs the same way the first
+        one did; how many hosts the speaker remembers is not recorded.
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Classic link keys for remembered hosts"]
+      issued_to_client: ["The Classic bond, held by the host stack"]
+      notes: >
+        No application-layer key was found in the SPP channel. The companion
+        app's account sign-in is a cloud gate on the app, not a credential
+        the speaker checks, as far as static analysis shows.
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+      notes: >
+        Jawbone's long-standing default for its Bluetooth products, per owner
+        reports; only relevant if a host falls back to legacy PIN pairing.
+        Whether the speakers use Secure Simple Pairing (most hosts would then
+        show no prompt) is not recorded.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        If another phone is connected, disconnect it or switch its Bluetooth
+        off before pairing a new host.
+    enter_pairing_mode:
+      required: true
+      indicator: "Flashing red and white (original Jambox, Big Jambox)."
+      procedures:
+        - name: "Original Jambox: power switch held at its top (pair) position"
+          verified: false
+          basis: "Search-engine excerpt of the Jawbone JAMBOX user guide as copied on manuals.plus (the page itself answers 403 to scripted clients and was not read in full)."
+          applies_to: ["Jambox"]
+          hold_seconds: 3
+          power_state: "on"
+          indicator: "Light flashes red and white."
+          steps:
+            - action: "Slide the side power switch past ON to its top position and hold it there for about three seconds."
+              actor: "user"
+              expect: "The indicator flashes red and white; the speaker is discoverable."
+        - name: "Big Jambox: hold the pairing button"
+          verified: false
+          basis: "Search-engine excerpt of a third-party copy of the Big Jambox user guide; not read in full."
+          applies_to: ["Big Jambox"]
+          power_state: "on"
+          indicator: "Light flashes red and white."
+          steps:
+            - action: "Press and hold the pairing button until the light flashes red and white."
+              actor: "user"
+        - name: "Big Jambox: J-button press sequence (broken pairing button)"
+          verified: false
+          basis: "iFixit Answers 538264, accepted owner answer confirmed by several commenters."
+          applies_to: ["Big Jambox"]
+          power_state: "on"
+          indicator: "Power indicator blinks red and orange."
+          steps:
+            - action: "Press the J button (leftmost on top) seven to ten times quickly, holding it down on the last press until the power indicator blinks."
+              actor: "user"
+      notes: >
+        The Mini Jambox's pairing gesture is not recorded from a source this
+        project trusts; the copies of its guide that turned up are on
+        unrelated domains and contradict each other. The pairing window's
+        length is unknown for all three.
+    unpair:
+      supported: "unknown"
+      notes: >
+        A host can forget the speaker at any time. No way to clear the
+        speaker's own pairing list is established (see setup.factory_reset).
+    notes: >
+      Ordinary Classic pairing. The SPP control channel showed no separate
+      pairing or key exchange in the app, but command 0x12 is an
+      application-level authentication step whose payload and necessity are
+      unknown.
+  host_compatibility:
+    - stack: "bluez"
+      link: "br_edr"
+      status: "compatible"
+      verification: "hypothesis"
+      basis: "Plain SPP over RFCOMM, which BlueZ exposes; not tried against a Jambox."
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "The vendor companion app is an Android app opening an SPP RFCOMM socket by UUID (static analysis)."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "The control channel is SPP/RFCOMM, which CoreBluetooth does not expose."
+      notes: >
+        Limited to an independent CoreBluetooth client. The historical iOS
+        companion app presumably reached the speaker through an MFi accessory
+        session; that path was not examined and is not a route open to a
+        third-party app. macOS IOBluetooth is a separate stack with RFCOMM.
+  variants:
+    - model: "Jambox"
+      notes: >
+        The original (2010). One manual copy names model SPA-K901 and FCC ID
+        V3J-JBE; not cross-checked against the FCC database here. Updater
+        images are .dfu files.
+    - model: "Big Jambox"
+      notes: >
+        2012, six top buttons including a dedicated pairing button. FCC ID
+        V3J-J2011 (grant dated 2012-02-02, per the FCC database listing).
+        Updater images are .dfu files. LiveAudio is on by default.
+    - model: "Mini Jambox"
+      notes: >
+        2013, three top buttons (volume down, Talk / play-pause, volume up)
+        and a side power switch; Bluetooth 4.0 with A2DP 1.2 and HFP 1.6 per
+        launch coverage. Its control still runs over SPP. Updater images are
+        .jbz packages, not .dfu. Holding both volume buttons toggles
+        LiveAudio, per a third-party audio-filter vendor's notes. Whether it
+        exposes any BLE service is not established.
+
+bluetooth_classic:
+  dual_mode: "unknown"
+  ble_role: "unknown"
+  address_shared_with_ble: "unknown"
+  verification: "reported"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: "unknown"
+      verification: "reported"
+      notes: >
+        The companion app's control channel, opened by UUID; resolve the
+        RFCOMM channel by SDP. The app is able to open it as an insecure
+        socket, so it may answer without an encrypted link; which form the
+        speaker requires is not established.
+    - profile: "a2dp"
+      role: "audio"
+      verification: "reported"
+      notes: "Music. Universal across the family."
+    - profile: "avrcp"
+      role: "media_control"
+      verification: "reported"
+      notes: "Play/pause and track control from the speaker's buttons."
+    - profile: "hfp"
+      uuid: "0000111e-0000-1000-8000-00805f9b34fb"
+      role: "telephony"
+      verification: "reported"
+      notes: "Speakerphone. The companion app references the Hands-Free UUID; Mini Jambox is reported at HFP 1.6."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    framing:
+      length_prefix: true
+      checksum: "none"
+      tx_start_bytes: "a0"
+      max_frame_bytes: 516
+      resync: "reconnect"
+      notes: >
+        Header: signature 0xa0, command id (u8), tag (u16, byte order NOT
+        established), attribute (u8, 0x00 in the requests seen), size (u8).
+        The size byte counts 16-bit WORDS of payload, so total frame bytes =
+        size * 2 + 6, at most 516. That word scaling is why no
+        length_offset / length_size / length_adjust is given here: those
+        fields would tell a consumer total = size + adjust, which is wrong.
+        No checksum field appears in the header; whether replies start with
+        0xa0 too is not established, so no rx_start_bytes is listed.
+    verification: "reported"
+    notes: >
+      Request/response with a client-chosen tag that the reply echoes, so
+      several requests can presumably be in flight; `correlation` is left
+      out (the schema has no 'unknown') until the reply layout is confirmed. The speaker can also push
+      event-notification frames (command 0x0a) after a client registers for
+      them.
+  notes: >
+    The profile list is from the app's own references and the launch
+    coverage, not from an SDP dump of a unit. HSP and an iAP accessory
+    profile are plausible and unrecorded.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["custom"]
+      transport: "usb"
+      verification: "reported"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "public_url"
+        format: "Original Jambox and Big Jambox: .dfu files; Mini Jambox: .jbz packages. One image per model and voice pack (ten themed voices plus several languages)."
+        notes: >
+          The final images for all three models, with md5 sums, are on the
+          community Jambox support page (see helpful_urls). Check the md5
+          before flashing. The bootloader is presumably CSR's USB DFU; not
+          established.
+      enter:
+        how: "power_cycle"
+        notes: >
+          Normal update: switch the speaker off and connect it to the computer
+          with micro-USB; the updater finds it. Recovery for a unit that will
+          not boot (documented for the Mini Jambox): unplug and power off,
+          hold the round Talk / play-pause button and plug in USB power while
+          still holding it.
+      dfu_mode:
+        notes: >
+          The speaker enumerates on USB for the updater; its USB VID/PID in
+          update mode is not recorded. No Bluetooth presence is claimed in
+          update mode.
+      recovery:
+        interrupted: "stays_in_bootloader"
+        notes: >
+          Community reports: a Mini Jambox flashed from the Mac updater
+          bricks, and comes back through the held-button recovery entry plus
+          a reflash from the Windows updater. Updater 1.6.2 (Windows) is
+          reported to recover other bricked units. Single-bank behaviour is
+          inferred from that recovery, not established.
+      notes: >
+        Procedure (community support page, not run here): power off, connect
+        micro-USB, start Jawbone Updater 2.2.5 from the system tray, choose
+        the local-package update from the Big Jambox menu (it serves all
+        three models), pick the file, wait about five minutes, unplug and
+        power on. The updater is a 32-bit app: it will not run on macOS
+        Catalina or later, and for the Mini Jambox the Windows build is the
+        one to use (and native Windows, not a VM, per one report). The
+        companion app's protocol may also carry an over-SPP update path; none
+        was identified and none is claimed.
+
+protocol_details:
+  control_protocol:
+    verification: "reported"
+    source: "Static analysis of com.jawbone.companion 2.5.13; names below are this project's paraphrases of each command's role."
+    request_header:
+      - {offset: 0, size: 1, field: "signature", value: "0xa0"}
+      - {offset: 1, size: 1, field: "command_id", notes: "From command_ids below."}
+      - {offset: 2, size: 2, field: "tag", notes: "Client-chosen request tag, echoed in the reply. The app's counter starts at -275 (0xfeed unsigned) and increments; byte order not established."}
+      - {offset: 4, size: 1, field: "attribute", notes: "0x00 in the app's ordinary requests; meaning of other values unknown."}
+      - {offset: 5, size: 1, field: "size_words", unit: "16-bit words", notes: "Payload length / 2. Total frame bytes = size_words * 2 + 6."}
+    reply:
+      fields: ["tag", "command_id", "result_code", "attribute", "size_words", "payload"]
+      notes: >
+        The app parses these fields out of a reply; their byte offsets, and
+        whether a signature byte leads, were not recovered.
+    command_ids:
+      - {id: 0x01, role: "read_version", notes: "Speaker firmware/version information. Payload of reply unknown."}
+      - {id: 0x02, role: "read_persistent_key", notes: "Read a CSR persistent-store key."}
+      - {id: 0x03, role: "write_persistent_key", advanced: true, notes: "Write a CSR persistent-store key. A wrong write can stop the application booting; recovery is the USB bootloader and a reflash."}
+      - {id: 0x05, role: "post_message", notes: "Post a message to the speaker application; semantics unknown."}
+      - {id: 0x06, role: "cancel_message"}
+      - {id: 0x07, role: "register_notification", notes: "Ask the speaker to push events."}
+      - {id: 0x08, role: "cancel_notification"}
+      - {id: 0x0a, role: "event_notification", direction: "device_to_host", notes: "Pushed event frame."}
+      - {id: 0x0c, role: "reset_control_interface", notes: "Resets the control layer; whether this restarts the speaker is unknown."}
+      - {id: 0x0d, role: "read_internal_data", notes: "Speaker state; the source research guessed battery among it. Unconfirmed."}
+      - {id: 0x10, role: "set_friendly_name"}
+      - {id: 0x11, role: "configure_led"}
+      - {id: 0x12, role: "authentication", notes: "Payload and whether it gates other commands unknown."}
+      - {id: 0x13, role: "play_tone"}
+      - {id: 0x14, role: "play_prompt", notes: "Play a stored voice prompt."}
+      - {id: 0x19, role: "read_file"}
+      - {id: 0x1b, role: "set_locator", notes: "Presumably a find-my-speaker sound or light; unconfirmed."}
+      - {id: 0x1c, role: "set_custom_eq"}
+    result_codes:
+      - {code: 0, meaning: "success"}
+      - {code: 1, meaning: "unrecognised command"}
+      - {code: 2, meaning: "invalid parameter"}
+      - {code: 3, meaning: "out of memory on the speaker"}
+      - {code: 4, meaning: "payload length does not match size field"}
+      - {code: 9, meaning: "persistent-key write failed"}
+      - {code: 16, meaning: "too many notifications registered"}
+      - {code: 21, meaning: "register table does not exist"}
+      - {code: 22, meaning: "native command too long"}
+      - {code: 23, meaning: "DSP not started"}
+      - {code: 24, meaning: "command not supported in streaming mode"}
+      - {code: 25, meaning: "not implemented"}
+    app_features: >
+      Settings the companion app offers, presumably over this channel:
+      LiveAudio on/off, voice announcements, caller-ID announcements, the
+      tap / shake gesture modes, a paired-device priority list, custom EQ and
+      the friendly name. Which command carries each is not mapped.
+    test_vectors:
+      provenance: "Derived from the header rule alone. Both tag byte orders are given because the true one is unknown; neither has been seen on the wire."
+      first_tag_signed: -275
+      first_tag_unsigned_hex: "feed"
+      read_version_empty_payload:
+        size_words: 0
+        frame_hex_if_tag_big_endian: "a0 01 fe ed 00 00"
+        frame_hex_if_tag_little_endian: "a0 01 ed fe 00 00"
+        total_bytes: 6
+      two_word_payload:
+        command_id: 0x10
+        payload_hex: "41 42 43 00"
+        size_words: 2
+        total_bytes: 10
+      max_frame_bytes: 516
+
+evidence:
+  static_analysis: >
+    This project's read of the Android companion app com.jawbone.companion
+    2.5.13 (versionCode 34, from a third-party APK mirror) supplied the SPP
+    UUID, the request header, the command-id and result-code tables, the tag
+    counter's starting value and the HFP UUID reference. The app is not
+    obfuscated; none of its source, internal names or strings is reproduced.
+  community_update_archive: >
+    The community Jambox support page (Robert Hawdon) hosts Jawbone Updater
+    2.2.5 for Windows and macOS, recovery updater 1.6.2 for Windows, and the
+    final firmware images for every model and voice with md5 sums, plus the
+    update procedure. A 2018 owner write-up (ruibm.com) documents the Mini
+    Jambox recovery entry and the Mac-updater brick.
+  owner_reports: >
+    iFixit Answers for the Big Jambox alternate pairing sequence and the
+    USB-power held-button gesture; search excerpts of third-party manual
+    copies for the original Jambox and Big Jambox pairing gestures.
+  correction_to_research_note: >
+    The research note gave the tag counter's start as -275 / 0xFEE5; -275 as
+    an unsigned 16-bit value is 0xfeed (65261). The note's CSR BC03/BC05/BC07
+    chipset list had no cited source and is carried here as a hypothesis.
+  open_questions:
+    - "Tag byte order and the reply header layout."
+    - "Whether command 0x12 (authentication) must succeed before other commands, and its payload."
+    - "Payload layouts for every command, starting with 0x01 and 0x0d."
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.jawbone.companion 2.5.13 (versionCode 34), SHA-256 7dda1109ff4af871e21a3c64e325857e0eafedf353ff637d62e6cb552eed20d5"
+      obtained_via: "third-party APK mirror, 2026-08"
+      description: "Source of the SPP UUID, header and command/result tables; nothing replayed."
+    - type: "community_repo"
+      artifact: "Unofficial Jambox support page (updater builds, firmware images, update and recovery notes)"
+      url: "https://robert.hawdon.net/jambox/"
+      description: "USB update path, md5-listed images for all three models, Mac/Catalina caveats."
+    - type: "community_thread"
+      artifact: "iFixit Answers: alternative pairing mode for Big Jambox"
+      url: "https://www.ifixit.com/Answers/View/538264/Alternative+pairing+mode+for+big+jambox"
+      description: "Owner-confirmed J-button press sequence."
+
+remaining_unknowns:
+  - "Byte order of the 16-bit tag, and the reply header's byte layout (does it repeat the 0xa0 signature?)."
+  - "Whether the authentication command (0x12) gates the rest of the protocol, and what it exchanges."
+  - "Payload layout of every command; which command carries LiveAudio, the gesture modes, the priority list and voice announcements."
+  - "Whether the SPP socket must be secure (bonded/encrypted) or answers on an insecure one."
+  - "Whether any firmware update path exists over SPP; only the USB updater is established."
+  - "Default friendly names, a MAC/OUI prefix, the SDP record and RFCOMM channel of a real unit."
+  - "The chipset per model (CSR BlueCore is reported, not confirmed) and the USB update-mode identity."
+  - "A real factory-reset / pairing-list clear procedure, the number of remembered hosts, and the Mini Jambox pairing gesture."
+  - "Whether the Mini Jambox (Bluetooth 4.0) exposes any BLE service."
+
+helpful_urls:
+  - title: "Jawbone JAMBOX user guide (manuals.plus copy)"
+    url: "https://manuals.plus/m/6e85ca3267f396f8d6f00e007fe4588fb22f3cc0eaa5239de3a81403d3405464"
+    kind: "manual"
+    description: >
+      Third-party copy of the original Jambox user guide (pairing switch,
+      LED meanings, Talk button). Answers HTTP 403 to scripted clients when
+      checked 2026-12-13 (browser-blocked, not dead). Not the Big or Mini.
+  - title: "Unofficial Jambox support page: Jawbone Updater and final firmware"
+    url: "https://robert.hawdon.net/jambox/"
+    kind: "other"
+    description: "Archived Jawbone Updater 2.2.5 / 1.6.2, the last .dfu / .jbz images for Jambox, Big Jambox and Mini Jambox with md5 sums, and the offline update procedure."
+  - title: "Upgrading Jawbone Mini Jambox (ruibm.com, 2018)"
+    url: "https://ruibm.com/2018/07/07/upgrading-jawbone-mini-jambox/"
+    kind: "forum"
+    description: "Owner write-up: the Mac updater bricks a Mini Jambox; held-button USB recovery entry and a Windows reflash bring it back."
+  - title: "iFixit Answers: alternative pairing mode for Big Jambox"
+    url: "https://www.ifixit.com/Answers/View/538264/Alternative+pairing+mode+for+big+jambox"
+    kind: "forum"
+    description: "J-button press sequence for a Big Jambox whose pairing button has failed."
+  - title: "iFixit Answers: how to soft/hard reset a Mini Jambox"
+    url: "https://www.ifixit.com/Answers/View/618493/How+to+soft-hard+reset+mini+jambox"
+    kind: "forum"
+    description: "Owner reset candidates (held Talk button while plugging in USB power), with mixed results reported."
+  - title: "Engadget Mini Jambox review (2013)"
+    url: "https://www.engadget.com/2013-09-24-jawbone-mini-jambox-review.html"
+    kind: "other"
+    description: "Launch review of the Mini Jambox and the companion app that arrived with it."

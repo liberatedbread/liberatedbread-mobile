@@ -12,14 +12,25 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `decode_hex`, `entry_at`, `identities`, `parse_chunk`, `permitted_probe_destination`, `popled_field`, `specs_at`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CatalogueSpec`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Parse a spec and keep it, returning the handle that addresses it.
 ///
 /// The YAML crosses the boundary once, here. Every later call about this
-/// spec sends a pointer.
+/// spec sends a pointer. The handle keeps no per-device state: a framed
+/// notification split across packets decodes only through a
+/// [`load_stream_spec`] handle.
 Future<LoadedSpec> loadSpec({required String yaml}) =>
     RustLib.instance.api.crateApiSpecHandleLoadSpec(yaml: yaml);
+
+/// [`load_spec`] for ONE connection's notification stream: the handle also
+/// reassembles frames a spec's declared envelope splits across packets.
+///
+/// The caller owns the lifetime — one handle per connected device, fed in
+/// arrival order, and dropped on disconnect so no partial frame outlives
+/// the link it came from.
+Future<LoadedSpec> loadStreamSpec({required String yaml}) =>
+    RustLib.instance.api.crateApiSpecHandleLoadStreamSpec(yaml: yaml);
 
 /// An empty catalogue, ready for [`CatalogueHandle::add_specs`].
 Future<CatalogueHandle> newCatalogue() =>

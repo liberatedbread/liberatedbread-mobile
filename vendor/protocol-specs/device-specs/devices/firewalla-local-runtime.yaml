@@ -1,0 +1,526 @@
+# Firewalla Gold / Gold Plus / Gold SE / Purple — encrypted local runtime
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Firewalla Gold / Gold Plus / Gold SE / Purple Local Runtime"
+  manufacturer: "Firewalla"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      This project did not contact a Firewalla, run a cloud session, replay a
+      capture, pair or reauthenticate a client, reset a box, or revoke access.
+      The endpoint and cryptography are reported from the pinned public
+      firewalla-local-ha implementation; its upstream Gold testing, supported
+      model list, and Gold/Gold Plus captures are third-party evidence, not
+      hardware verification by this project. Offline continuity and reset
+      effects come from separate static key-lifecycle analysis. All tests and
+      vectors here use invented values and no network.
+  protocol: "lan"
+  transport: "http"
+  category: "network"
+  type: "router"
+  pictogram: "router"
+  integration: "identify_only"
+  aliases:
+    - "Firewalla Gold"
+    - "Firewalla Gold Plus"
+    - "Firewalla Gold SE"
+    - "Firewalla Purple"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/ccpk1/firewalla-local-ha/tree/03c90b5a2a7fdc263dca0d5cdf51b5bddad7c22e"
+    notes: >
+      The runtime is an undocumented encrypted HTTP interface transcribed from
+      a public implementation. Vendor installation guides cover hardware and
+      official app setup, not this runtime envelope.
+  notes: >
+    SCOPE: only the post-pairing, read-only encrypted HTTP endpoint and its
+    request/response envelope on Gold, Gold Plus, Gold SE, and Purple. The sole
+    message profile is the runtime init read; no router mutation, settings
+    write, BLE provisioning, app-embedded BLE signer, reset, revocation, AP7,
+    Orange, or other-model support is declared.
+
+    INTEGRATION: identify_only because this project has no consumer handler for
+    this encrypted envelope and no runtime data model. A dedicated handler must
+    implement owner-bundle storage, key selection, strict response handling,
+    privacy redaction, and model-specific hardware validation before supported
+    status or rendered telemetry can be earned. The endpoint declaration is an
+    implementation contract, not live telemetry or a generic plain-JSON POST.
+  identification:
+    default_port: 8833
+    default_scheme: "http"
+    notes: >
+      Select the owner-known host from the preserved bundle. An open TCP/8833,
+      a Firewalla-looking hostname, a MAC prefix, or a router DHCP entry alone
+      is not model identification. No unauthenticated model fingerprint or
+      automatic LAN discovery matcher is established by this spec.
+  discovery:
+    none: >
+      No automatic broadcast, mDNS, or SSDP identity exchange is declared.
+      Start with the host in the owner-preserved bundle and the owner-selected
+      model; do not probe arbitrary routers on port 8833 or infer a covered
+      model from a response to this shared encrypted endpoint.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      An existing, correctly paired client bundle is the prerequisite for the
+      local runtime. First-time provisioning and reauthentication remain
+      cloud-assisted in the recovered official flow. BLE rendezvous does not
+      replace cloud login, full license issuance, or group setup. No BLE
+      provisioning flow or embedded signing material is included here.
+    methods:
+      - type: "cloud_account"
+        name: "Official cloud-assisted pairing and owner bundle export"
+        role: "primary"
+        verified: false
+        description: >
+          Before depending on offline access, complete official initial setup
+          and additional-client pairing while the vendor cloud is available,
+          then export the six durable values through an owner-authorized local
+          client. This is a reported public-client flow, not a pairing path
+          executed by this project.
+        cloud:
+          provider: "Firewalla account, license, and group provisioning"
+          local_alternative: >
+            No cloud-free first-time or reauthentication route is established.
+            Subsequent runtime requests are local only while intact box state
+            and the exported bundle remain compatible; offline continuity is
+            likely, not hardware-confirmed by this project.
+        steps:
+          - action: "Use the official app and its cloud-assisted setup/additional-pairing flow to authorize a client for the intended covered box."
+            actor: "user"
+            expect: "The box has a full license and an authorized group/client association; do not substitute BLE-only enrollment or app-embedded signing material."
+          - action: "During cloud-assisted provisioning, unwrap symmetricKeys[0].key and apply protocol_details.key_selection so a valid rotation key takes priority and malformed rotation JSON retains the direct key."
+            actor: "client"
+            expect: "The correct symmetric_key is selected before the first runtime request; HTTP 412 is not used as a key-selection oracle."
+          - action: "Persist exactly host, gid, eid, aid, license, and symmetric_key in encrypted owner storage, discard the ephemeral provisioning RSA private key, and redact all six values from diagnostics and exported fixtures."
+            actor: "client"
+            expect: "The durable bundle contains no provisioning RSA private key, QR/rendezvous data, real value in diagnostics, or unnecessary credential."
+          - action: "Where hardware is available, validate the read-only init request with the cloud blocked before relying on offline continuity; stop without resetting or mutating the router if it fails."
+            actor: "client"
+            expect: "A local decrypted code-200 response establishes that particular unit and bundle; absence of this test leaves continuity unverified."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Static Gold/Purple analysis reports that factory reset removes box-side
+        license/group/key/cache state required by an exported client bundle;
+        the bundle cannot recreate that state. Gold Plus and Gold SE reset
+        behavior is not independently established by this spec.
+      description: >
+        No reset procedure or reset operation is included. Do not use reset as
+        a pairing, 412, offline-recovery, or revocation remedy. The destructive
+        effect is a reported static finding for Gold and Purple, not a reset
+        performed by this project; fresh cloud-assisted provisioning is needed
+        afterward. Restoring a complete box image is unproven and out of scope.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        For an address or ordinary LAN change, restore reachability to the same
+        intact box and update only the bundle's host. Keep gid/eid/aid/license/
+        symmetric_key associated with that box. Reauthentication or group/key
+        changes require the cloud-assisted provisioning path, not a reset.
+      steps:
+        - action: "Restore LAN reachability to the intended box and obtain its current address without changing its group or pairing state."
+          actor: "user"
+        - action: "Update host if necessary and retry only the read-only init request; if authorization remains rejected, repeat cloud-assisted pairing rather than trying alternate keys or resetting."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Existing license, group/client authorization, wrapped group keys, and cached runtime state; exact storage layout is outside this spec"
+      issued_to_client:
+        - "host"
+        - "gid"
+        - "eid"
+        - "aid"
+        - "license"
+        - "symmetric_key"
+      notes: >
+        All six durable values are owner-sensitive and must be redacted from
+        diagnostics and fixtures, including host and the three identifiers.
+        The provisioning RSA private key is ephemeral and is not part of the
+        durable bundle. This spec does not provision Wi-Fi or handle a Wi-Fi
+        passphrase.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    pin:
+      source: "vendor_app"
+      notes: >
+        There is no fixed local PIN. The official cloud-assisted app flow
+        supplies the account/license/group context and authorizes the client;
+        no BLE-only substitute is declared.
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        On persistent authorization or not-ready failures, verify the saved
+        bundle and repeat cloud-assisted reauthentication. Do not reset the
+        box, switch between direct and rotation keys at runtime, or manufacture
+        replacement credentials.
+      notes: >
+        Group provisioning wraps key material for authorized clients. Runtime
+        concurrency and eviction behavior were not measured here.
+    enter_pairing_mode:
+      required: true
+      notes: >
+        Pairing begins in the official cloud-assisted app flow. No hardware
+        button sequence, BLE pairing procedure, QR fixture, or revocation
+        procedure is included in this runtime-only document.
+    notes: >
+      Local authorization is the matching gid/eid policy plus symmetric_key on
+      an intact box, not an HTTP bearer token and not a BLE JWT. The device
+      retains pairing/group state, so bonding is required in the application
+      layer; this says nothing about link-layer BLE bonding.
+  variants:
+    - model: "Gold"
+      verification: "reported"
+      notes: >
+        The public client reports active Gold development/testing. Separate
+        static analysis supports likely offline continuity for intact Gold
+        state. Neither is hardware verification by this project.
+    - model: "Gold Plus"
+      verification: "reported"
+      notes: >
+        The public client lists Gold Plus as working and its upstream captures
+        support optional outer mtype behavior. Offline continuity after cloud
+        loss is not established for Gold Plus by the Gold/Purple static work.
+    - model: "Gold SE"
+      verification: "reported"
+      notes: >
+        The public client lists Gold SE as working. This project did not run a
+        Gold SE, and the Gold/Purple offline static evidence is not broadened
+        to this model.
+    - model: "Purple"
+      verification: "reported"
+      notes: >
+        The public client lists Purple as working. Separate static analysis
+        supports likely offline continuity for intact Purple state, without a
+        cloud-disabled hardware test by this project.
+
+http_endpoints:
+  - method: "POST"
+    path: "/v1/encipher/message/{gid}"
+    name: "Encrypted read-only local runtime init"
+    status: "unverified"
+    description: >
+      Plain HTTP on owner-selected host port 8833. The JSON body carries an
+      AES-256-CBC-encrypted compact inner message; it is not a plaintext init
+      API. Only the read-only init profile in protocol_details.local_runtime
+      is in scope. A generic consumer must not issue this request without the
+      dedicated envelope handler and correct six-field owner bundle.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "message", type: "string", required: true, description: "Standard Base64 ciphertext of the compact inner JSON, with no IV prefix."}
+        - {name: "timestamp", type: "integer", required: true, unit: "s", min: 0, description: "Client wall-clock Unix time in whole seconds."}
+        - {name: "mtype", type: "string", required: false, enum: ["msg"], description: "Optional outer discriminator; accept and support both its absence and mtype=msg."}
+      example: '{"message":"54S/EBP8tDvr3IowyoEkXWC8Z+Tq97FaRgQ+zpTIzy+SCw6V4MwmhM/Umbz4Ol5vgIT1G9H4c7O/cPeBukBDyHC8fF7GiJ+EaEozFvIFIxYrB8sRhDGhb23PQjzwx0d0waz6zUxVTVkDoJ+dv/wNYVUbfip2PebnmcMXf4ekEyrltfaofumUAXzdTKnSOu4sKJq8TwcsMpMpLuaL40jRUx72l5bUORe7dvfW+XtRrvUWiv3FwwuGCxCC04hPAzIvQfSjVa1jZTN1xyqR07/nsnrd6QLNU4nfv3sAyH+j8EcmWx5f+sn2VgrkqH8ylD5ozCsGFsuhoQ2od+Y2HgdJyW6xJ4CCzQ5SErFPOvMO/8lLyv3Ri2BomXYu9y9r5rKECnNUj6GflnMu+pmAXWmaXtmNd8TML2z+XK1TWLLCvtRjnT9VKh+4Ei+GgGSMhFkgFDZd+p/f2NKAynZiFPe+RheB6GpwmCcQmM/22GeutYbpi/DflAWhNxtxedvlMwjIzqpbBlrxkYyj5N0jKzLp291wDpKRYH9bCk3+K28CWGviJrxnt1M5rm9qIX/l/xRNw55EhHng/nvwjLLhCWusiH4JdHBsXcAU2vcShQRMpXKzaAMsMU/iH4CO/ecLHMi+TCKwbygXj7vFm9ygGBe2+g==","timestamp":1700000000}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "message", type: "string", description: "Required nonempty Base64 ciphertext on success; decrypt with the same key and all-zero IV."}
+        - {name: "error", type: "object", description: "A truthy value is a protocol error, not a successful response to decrypt."}
+      example: '{"message":"pDNHGo0+BvMY00xfuZ8SW5XoG01Ciue+bSiHXnsaQoo="}'
+    verification: "reported"
+
+protocol_details:
+  local_runtime:
+    verification: "reported"
+    read_only: true
+    transport:
+      scheme: "http"
+      port: 8833
+      method: "POST"
+      path_template: "/v1/encipher/message/{gid}"
+      content_type: "application/json"
+      gid_source: "owner_bundle.gid; substitute one path segment without logging the real value"
+    outer_envelope:
+      required_fields:
+        message: "Base64 AES-256-CBC ciphertext of the compact inner envelope"
+        timestamp: "Integer Unix epoch seconds"
+      optional_fields:
+        mtype:
+          value: "msg"
+          required: false
+          rule: "A sender may include mtype=msg or omit it; a receiver/decoder must accept both shapes. Do not require it or confuse it with the mandatory inner mtype fields."
+          verification: "reported"
+          evidence: "Upstream Gold and Gold Plus captures omitted outer mtype, while the reviewed app construction included it; the public workflow reports acceptance of both. This project did not replay those captures."
+      baseline_profile:
+        include_mtype: false
+        serialization: "Compact JSON. The retained client emits message then timestamp; JSON object order is not an authentication rule, but the synthetic examples preserve this order for byte comparison."
+      rotation_timestamp_boundary: >
+        App captures also report rkeyts associated with rotation metadata, but
+        the retained six-field runtime client neither preserves that metadata
+        nor emits rkeyts. Do not invent a timestamp or add it to the durable
+        bundle. Correct provisioning-time key selection is the bounded profile;
+        fresh rotation-metadata requirements remain an open question.
+    inner_request:
+      serialization: "Serialize compact JSON with separators (',', ':') and UTF-8 encode before PKCS7 padding. The retained implementation uses JSON's default ASCII escaping for non-ASCII text; the vectors are ASCII-only."
+      object:
+        mtype: "msg"
+        message:
+          mtype: "msg"
+          type: "jsondata"
+          msg: ""
+          from: "{device_name}"
+          obj:
+            type: "jsonmsg"
+            id: "{new_lowercase_uuid}"
+            mtype: "init"
+            target: "0.0.0.0"
+            data:
+              get: "0.0.0.0"
+              includeInactiveHosts: true
+          appInfo:
+            deviceName: "{device_name}"
+            appID: "com.rottiesoft.circle"
+            platform: "{client_platform}"
+            timezone: "{client_timezone_or_UTC}"
+            language: "en"
+            version: "1.68.89"
+            eid: "{owner_bundle_eid}"
+          compressMode: 1
+      profile_rules:
+        - "obj.mtype=init is the only permitted request type in this bounded read-only spec; do not substitute get, set, or cmd."
+        - "Generate a fresh lowercase UUID for each request and a current whole-second outer timestamp."
+        - "Use a stable client-selected device_name for both from and appInfo.deviceName, the client's platform/timezone, and the preserved eid. aid and license are preserved but are not inserted by this retained runtime envelope."
+        - "The appID/version values are the pinned public client's reported protocol constants, not a claim about every vendor app version."
+    response_contract:
+      outer: "Require HTTP 200 and a JSON object. A truthy error is a protocol failure. Otherwise require a nonempty string message, Base64-decode and decrypt it, and parse a decrypted JSON object."
+      decrypted: "Require code == 200 and return data. For the init identification profile require data to be an object; do not infer router mutations or unsupported entities from additional fields."
+      http_statuses:
+        401:
+          classification: "authorization_failure"
+          behavior: "Retry the identical outer payload once. A second 401 is an authorization error; do not loop, change keys, or treat it as success."
+        412:
+          classification: "temporary_local_runtime_not_ready"
+          behavior: "Stop after 412 and surface that the new pairing may not yet be accepted. An initial 412 ends after one POST; the documented single 401 retry may precede the request returning 412. Make zero additional POSTs after 412, do not decrypt the error body, and do not fall back from the selected rotation key to the direct key."
+          direct_key_fallback: false
+          maximum_additional_posts_after_412: 0
+          evidence: "Matches the retained test's temporary pairing-activation classification. The upstream investigation also found wrong direct-versus-rotation selection can cause 412, so persistent failure requires bundle/provisioning verification and cloud-assisted reauthentication, not a runtime key swap or reset."
+        other_non_200:
+          classification: "protocol_error"
+          behavior: "Do not parse the response as a successful encrypted runtime reply."
+    cryptography:
+      algorithm: "AES-256-CBC"
+      key_material: "owner_bundle.symmetric_key"
+      key_derivation: "Take key_material[:32] by text characters, UTF-8 encode that substring, and require exactly 32 bytes. Do not Base64-decode the symmetric_key, pad a short key, or truncate the encoded bytes. The box-generated key is reported as 24 random bytes represented by 32 Base64 characters; those 32 ASCII characters themselves are the AES-256 key."
+      iv_hex: "00000000000000000000000000000000"
+      padding: "PKCS7 with a 16-byte block size, always adding a full 0x10 block when plaintext is block-aligned"
+      ciphertext_encoding: "Standard Base64 with padding; transmit ciphertext only, with no salt or IV prefix"
+      authentication: "No MAC or authenticated-encryption tag is present in the recovered construction. Use only on a trusted LAN, validate JSON/code strictly, and do not treat ciphertext malleability resistance as established."
+      test_vectors:
+        description: "Newly invented values only. OpenSSL enc -aes-256-cbc with explicit key/IV independently generated the known answers; the offline test transcribes the algorithm with the cryptography package and imports no upstream code."
+        key_material: "firewalla-spec-vector-key-0001!!"
+        key_hex: "6669726577616c6c612d737065632d766563746f722d6b65792d303030312121"
+        iv_hex: "00000000000000000000000000000000"
+        synthetic_eid: "10000000-0000-4000-8000-000000000002"
+        synthetic_message_id: "10000000-0000-4000-8000-000000000004"
+        request_plaintext: '{"mtype":"msg","message":{"mtype":"msg","type":"jsondata","msg":"","from":"Liberated Bread Spec Vector","obj":{"type":"jsonmsg","id":"10000000-0000-4000-8000-000000000004","mtype":"init","target":"0.0.0.0","data":{"get":"0.0.0.0","includeInactiveHosts":true}},"appInfo":{"deviceName":"Liberated Bread Spec Vector","appID":"com.rottiesoft.circle","platform":"linux","timezone":"UTC","language":"en","version":"1.68.89","eid":"10000000-0000-4000-8000-000000000002"},"compressMode":1}}'
+        request_ciphertext_base64: "54S/EBP8tDvr3IowyoEkXWC8Z+Tq97FaRgQ+zpTIzy+SCw6V4MwmhM/Umbz4Ol5vgIT1G9H4c7O/cPeBukBDyHC8fF7GiJ+EaEozFvIFIxYrB8sRhDGhb23PQjzwx0d0waz6zUxVTVkDoJ+dv/wNYVUbfip2PebnmcMXf4ekEyrltfaofumUAXzdTKnSOu4sKJq8TwcsMpMpLuaL40jRUx72l5bUORe7dvfW+XtRrvUWiv3FwwuGCxCC04hPAzIvQfSjVa1jZTN1xyqR07/nsnrd6QLNU4nfv3sAyH+j8EcmWx5f+sn2VgrkqH8ylD5ozCsGFsuhoQ2od+Y2HgdJyW6xJ4CCzQ5SErFPOvMO/8lLyv3Ri2BomXYu9y9r5rKECnNUj6GflnMu+pmAXWmaXtmNd8TML2z+XK1TWLLCvtRjnT9VKh+4Ei+GgGSMhFkgFDZd+p/f2NKAynZiFPe+RheB6GpwmCcQmM/22GeutYbpi/DflAWhNxtxedvlMwjIzqpbBlrxkYyj5N0jKzLp291wDpKRYH9bCk3+K28CWGviJrxnt1M5rm9qIX/l/xRNw55EhHng/nvwjLLhCWusiH4JdHBsXcAU2vcShQRMpXKzaAMsMU/iH4CO/ecLHMi+TCKwbygXj7vFm9ygGBe2+g=="
+        response_plaintext: '{"code":200,"data":{}}'
+        response_ciphertext_base64: "pDNHGo0+BvMY00xfuZ8SW5XoG01Ciue+bSiHXnsaQoo="
+        outer_timestamp: 1700000000
+  key_selection:
+    verification: "reported"
+    scope: "Cloud-assisted provisioning only. The ephemeral provisioning RSA private key unwraps ciphertexts here; it is not retained for runtime use."
+    source: "The first object in the matched cloud group's symmetricKeys array"
+    direct_path: "Require a nonempty string symmetricKeys[0].key, Base64-decode it, and RSA-2048-OAEP decrypt with SHA-1, MGF1-SHA1, and no label. Keep this direct plaintext as the initial symmetric_key."
+    rotation_priority: "If symmetricKeys[0].rkey is a nonempty string, parse it as JSON. When the parsed object has a nonempty string key, RSA-OAEP-decrypt that ciphertext with the same parameters and replace the direct plaintext with the rotation plaintext. The retained implementation unwraps the direct ciphertext first, then the rotation ciphertext."
+    malformed_metadata: "If rkey is absent, empty, not a string, lacks a usable key, or its JSON parsing raises ValueError/TypeError, retain the direct plaintext. A ValueError/TypeError from rotation parsing/unwrapping likewise retains the direct plaintext. Behavior for valid JSON that is not an object is outside the retained tests; reject unsupported metadata rather than broadening the fallback silently."
+    runtime_rule: "After provisioning, use only the selected symmetric_key. HTTP 412 never triggers an ad-hoc switch between direct and rotation plaintexts."
+    test_vectors:
+      direct:
+        direct_ciphertext: "synthetic-direct-ciphertext"
+        rkey: null
+        unwrap_results:
+          synthetic-direct-ciphertext: "synthetic-direct-key"
+        expected_unwrap_calls: ["synthetic-direct-ciphertext"]
+        expected_key: "synthetic-direct-key"
+      rotation:
+        direct_ciphertext: "synthetic-direct-ciphertext"
+        rkey: '{"key":"synthetic-rotation-ciphertext","ts":1700000000}'
+        unwrap_results:
+          synthetic-direct-ciphertext: "synthetic-intermediate-key"
+          synthetic-rotation-ciphertext: "synthetic-rotation-key"
+        expected_unwrap_calls: ["synthetic-direct-ciphertext", "synthetic-rotation-ciphertext"]
+        expected_key: "synthetic-rotation-key"
+      malformed_rotation:
+        direct_ciphertext: "synthetic-direct-ciphertext"
+        rkey: "not-valid-json{"
+        unwrap_results:
+          synthetic-direct-ciphertext: "synthetic-direct-key"
+        expected_unwrap_calls: ["synthetic-direct-ciphertext"]
+        expected_key: "synthetic-direct-key"
+      missing_rotation_key:
+        direct_ciphertext: "synthetic-direct-ciphertext"
+        rkey: '{"ts":1700000000}'
+        unwrap_results:
+          synthetic-direct-ciphertext: "synthetic-direct-key"
+        expected_unwrap_calls: ["synthetic-direct-ciphertext"]
+        expected_key: "synthetic-direct-key"
+  owner_bundle:
+    verification: "reported"
+    durable_fields: ["host", "gid", "eid", "aid", "license", "symmetric_key"]
+    field_roles:
+      host: "Runtime host for HTTP/8833; owner-network data, redact"
+      gid: "Runtime URL path group identifier; redact"
+      eid: "Runtime appInfo.eid and box-side client policy identity; redact"
+      aid: "Durable cloud/account identity retained for reauthentication context; not sent by the baseline runtime envelope; redact"
+      license: "Raw QR/box-license UUID retained unchanged for stable box identity and reauthentication; explicitly not the full cloud-issued license object; not sent by the baseline runtime envelope; redact"
+      symmetric_key: "Selected direct-or-rotation AES key material; redact"
+    excluded_fields:
+      provisioning_rsa_private_key: "Ephemeral unwrapping credential; discard after provisioning and never include in the durable runtime bundle"
+      qr_rendezvous_data: "Time-limited provisioning input, not a runtime master key or durable export"
+    storage: "Encrypted owner storage, bound to the intended intact box. No real owner bundle, QR code, or credential is included in this spec or its tests."
+    redaction:
+      recursive: true
+      replacement: "**REDACTED**"
+      apply_to: ["diagnostics", "fixtures", "logs"]
+      keys: ["host", "gid", "eid", "aid", "license", "symmetric_key"]
+      rule: "Redact every occurrence by exact case-insensitive field name before publishing diagnostics or a sanitized fixture, including nested occurrences. Do not log values, prefixes, lengths used as identifiers, or decrypted owner payloads."
+    public_fixture:
+      host: "**REDACTED**"
+      gid: "**REDACTED**"
+      eid: "**REDACTED**"
+      aid: "**REDACTED**"
+      license: "**REDACTED**"
+      symmetric_key: "**REDACTED**"
+  offline_continuity:
+    status: "likely"
+    verification: "hypothesis"
+    hardware_verified: false
+    summary: >
+      An intact box is designed to reload cached group/box state and has an
+      offline fallback, so an already exported bundle is likely to keep working
+      without the vendor cloud. This is not a guarantee and was not tested by
+      this project with the cloud blocked.
+    static_evidence:
+      verification: "reported"
+      models: ["Gold", "Purple"]
+      basis: "Static key-lifecycle analysis found cached group/box material and offline reload/fallback paths for intact Gold/Purple state."
+    model_boundaries:
+      Gold: "likely_static_backed_untested"
+      Purple: "likely_static_backed_untested"
+      Gold Plus: "unestablished_no_offline_inference"
+      Gold SE: "unestablished_no_offline_inference"
+    reset_boundary:
+      verification: "reported"
+      models: ["Gold", "Purple"]
+      destroys_required_box_state: true
+      owner_bundle_can_restore_box_state: false
+      hardware_verified: false
+      rule: "An exported client bundle does not recreate the box private key, group record, caches, or cloud identity after reset. No reset or image-restore recovery procedure is declared."
+
+local_access:
+  status: "native"
+  summary: "A previously authorized client with the six-field bundle can address the encrypted runtime directly on the LAN; steady-state requests do not traverse the vendor cloud, while complete offline continuity remains likely rather than proven."
+  covers:
+    - "Post-pairing HTTP/8833 endpoint and optional outer mtype"
+    - "Read-only encrypted init envelope, AES-CBC response handling, and direct/rotation key selection"
+    - "Owner-bundle persistence and redaction rules"
+  not_covered:
+    - "First-time or reauthenticated cloud-free provisioning"
+    - "Router mutations, runtime data entities, BLE provisioning, or app-embedded signing"
+    - "Reset, image restoration, revocation, live rekey, or recovery after box state destruction"
+    - "AP7, Orange, Gold Pro, Purple SE, and all other models"
+  notes: >
+    Native local transport does not mean cloud-free enrollment or guaranteed
+    survival after reset. It also does not make this identify_only spec a
+    rendered monitoring integration.
+
+cloud:
+  required: false
+  vendor_service: "Firewalla cloud is required for first-time and reauthenticated license/group provisioning in the recovered flow; established runtime POSTs are local."
+  failure_mode: "On an intact Gold/Purple box, cached state makes continued local access likely but unverified. Gold Plus/Gold SE offline continuity is unestablished. A lost/revoked/re-keyed authorization or a reset can require cloud-assisted pairing again; an exported bundle alone cannot rebuild box state."
+  notes: "Validate and export the bundle while official cloud provisioning is still available. Do not treat BLE rendezvous, an old QR code, or the provisioning RSA private key as a replacement for full license/group setup."
+
+evidence:
+  public_implementation: >
+    ccpk1/firewalla-local-ha at 03c90b5a2a7fdc263dca0d5cdf51b5bddad7c22e
+    supplied the HTTP/8833 path, outer message/timestamp body, inner init
+    envelope, AES-256-CBC key derivation/all-zero IV/PKCS7/Base64 handling,
+    response/code validation, direct-versus-rotation selection, malformed-rkey
+    fallback, 401 retry, and 412 temporary-not-ready behavior. Its offline
+    tests were read as behavioral evidence; no upstream code is imported by
+    this spec's independent vectors.
+  static_analysis: >
+    The completed Firewalla key-lifecycle review supplied the six-field durable
+    bundle, ephemeral nature of the provisioning RSA private key, cloud-assisted
+    first-time/reauthenticated setup, likely intact-box offline continuity,
+    and Gold/Purple reset destruction. These are static findings, not live
+    cloud, rekey, reset, revocation, or cloud-disabled tests. No embedded BLE
+    signer is reproduced or offered as an enrollment mechanism.
+  third_party_hardware_reports: >
+    The public client README reports active Gold testing and working Gold,
+    Gold Plus, Gold SE, and Purple. Its public workflow describes Gold and Gold
+    Plus captures in which outer mtype was absent and reports both forms are
+    accepted. Those reports support per-fact reported evidence only. They are
+    not this project's device.testing verification and are not broadened into
+    offline claims for Gold Plus or Gold SE.
+  test_boundary: >
+    The new offline tests independently transcribe the YAML and use only
+    invented 32-byte key material, synthetic UUIDs/ciphertexts, fake unwrap
+    functions, and simulated HTTP statuses. OpenSSL generated the AES known
+    answers independently of the public client. No QR code, real bundle,
+    private key, router write, network request, reset, or revocation is used.
+  open_questions: >
+    Live behavior from this document remains open on every covered model,
+    especially fresh rotation metadata/rkeyts, persistent 412, rekey and
+    revocation timing, and the exact runtime init data schema. Cloud-blocked
+    continuity needs explicit hardware testing even on Gold/Purple, and no
+    offline inference is made for Gold Plus/Gold SE.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "ccpk1/firewalla-local-ha 03c90b5a2a7fdc263dca0d5cdf51b5bddad7c22e"
+      url: "https://github.com/ccpk1/firewalla-local-ha/tree/03c90b5a2a7fdc263dca0d5cdf51b5bddad7c22e"
+      obtained_via: "Pinned public Git repository reviewed locally"
+      description: "Runtime client, cryptography, diagnostics, model report, capture notes, and focused tests; derived protocol facts only."
+    - type: "static_analysis"
+      artifact: "Firewalla key architecture review, app 1.70 (54), pinned router source, and Gold/Purple reset paths"
+      obtained_via: "Completed local clean-room audit"
+      description: "Key lifecycle, cloud boundary, likely offline continuity, and reset state loss; no vendor source tree, signer, credential, or owner artifact is committed."
+    - type: "vendor_documentation"
+      artifact: "Firewalla Gold and Purple online installation tutorials"
+      obtained_via: "Official vendor help center, links resolved and content checked on 2026-12-02"
+      description: "Model hardware and official setup references only; not evidence for the encrypted runtime."
+
+remaining_unknowns:
+  - "Can this project obtain a decrypted code-200 init response from each exact model using only this document and a valid exported bundle?"
+  - "Does an intact Gold or Purple actually preserve this read path during a sustained cloud outage, and under what reboot/cache conditions?"
+  - "Is offline continuity available on Gold Plus or Gold SE? The Gold/Purple static evidence does not answer this."
+  - "When is fresh rkeyts metadata required, and which persistent 412 cases are activation delay versus wrong/revoked/re-keyed credentials?"
+  - "How do live rekey and revocation affect an already exported bundle? No live operation was performed and neither is a runtime fallback in this spec."
+  - "What reset procedures and effects apply to Gold Plus/Gold SE? No reset procedure is provided for any model, and Gold/Purple state-loss findings are not broadened by inference."
+
+helpful_urls:
+  - title: "Firewalla Local Home Assistant client at reviewed revision"
+    url: "https://github.com/ccpk1/firewalla-local-ha/tree/03c90b5a2a7fdc263dca0d5cdf51b5bddad7c22e"
+    kind: "implementation"
+    description: "Public local client, crypto helpers, diagnostics, tests, model support report, and capture notes used as reported runtime evidence; its hardware results are not this project's verification."
+  - title: "Firewalla Gold installation tutorial"
+    url: "https://help.firewalla.com/hc/en-us/articles/360046669734-Firewalla-Gold-Tutorial-Installation#01JWG8Z3FJHAAQFDCHM6Z1VZ4G"
+    kind: "manual"
+    description: "Official Gold Original/Gold Rev B hardware and installation section; covers vendor app setup only, not this encrypted runtime or a cloud-free enrollment path."
+  - title: "Firewalla Gold Plus installation tutorial"
+    url: "https://help.firewalla.com/hc/en-us/articles/360046669734-Firewalla-Gold-Tutorial-Installation#h_01HKX22R93V1B5ZVZGVAJTV9M5"
+    kind: "manual"
+    description: "Official Gold Original and Gold Plus mounting/installation section, with the shared Gold Plus hardware section in the same guide; no Gold Plus offline-continuity claim is inferred."
+  - title: "Firewalla Gold SE installation tutorial"
+    url: "https://help.firewalla.com/hc/en-us/articles/360046669734-Firewalla-Gold-Tutorial-Installation#01JWG8ZFX5BDV6PVJXC286ABCK"
+    kind: "manual"
+    description: "Official Gold SE hardware and installation section; this guide does not establish the local runtime or Gold SE behavior after cloud loss."
+  - title: "Firewalla Purple installation tutorial"
+    url: "https://help.firewalla.com/hc/en-us/articles/4406178984467#01JWG7ZPPYJ8X687A0JG1E3QT4"
+    kind: "manual"
+    description: "Official Purple hardware, installation, and vendor app pairing guide; use the Purple sections only because Purple SE is outside this spec."

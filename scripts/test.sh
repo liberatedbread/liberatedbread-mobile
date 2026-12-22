@@ -143,6 +143,15 @@ check_frb_bindings() {
   git diff --exit-code \
     -I '^// These function are ignored because they are on traits' \
     lib/src/rust/ rust/src/frb_generated.rs
+  # What is left differing now is the exempted hunk alone. Put those files
+  # back, or a check that passed leaves the tree modified: a release worktree
+  # then fails its clean check, and a developer commits the comment by habit.
+  local exempt
+  exempt="$(git diff --name-only -- lib/src/rust/ rust/src/frb_generated.rs)"
+  if [[ -n "$exempt" ]]; then
+    # shellcheck disable=SC2086  # generated paths: no spaces, split on purpose
+    git checkout -- $exempt
+  fi
   # `git diff` is blind to brand-new (untracked) files, so a first-ever
   # generated file would pass the check above.
   local untracked
@@ -257,6 +266,11 @@ log "verify-apk selftest"
 # against a throwaway repo and origin. It runs a few times a year otherwise.
 log "release-lib selftest"
 ./scripts/release-lib-selftest.sh
+
+# The store-screenshot walkthrough clears the simulator status bar on every
+# exit, pass or fail, against stubbed xcrun/flutter.
+log "e2e-walkthrough selftest"
+./scripts/e2e-walkthrough-selftest.sh
 
 # The emulated-network responder answers only what was asked — the property the
 # netdisco suites' "the app sent the right query" claims rest on. No sockets,

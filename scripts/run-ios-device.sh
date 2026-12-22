@@ -14,6 +14,17 @@
 #   ./scripts/run-ios-device.sh --device <id>       # Specific device UDID or name
 #   ./scripts/run-ios-device.sh --list              # List paired iPhones and exit
 #   ./scripts/run-ios-device.sh --mock -- --verbose # Pass extras to `flutter run`
+#   ./scripts/run-ios-device.sh --sideload          # Untethered SIDELOAD play copy
+#   ./scripts/run-ios-device.sh --sideload --no-launch
+#
+# --sideload builds a release app with the SIDELOAD ribbon
+# (--dart-define=LIBERATED_BREAD_SIDELOAD=true), installs it with
+# `xcrun devicectl` and launches it; it keeps running after you unplug. Release
+# because a debug Flutter build will not start on iOS without a debugger. It
+# keeps the regular bundle id: the multicast entitlement the Wi-Fi scan needs
+# is granted per App ID (see ios/Runner/Runner.entitlements), so a separate
+# ".sideload" id would sign without it. So on iOS it REPLACES a TestFlight or
+# App Store install; the ribbon is what tells them apart.
 #
 # WIRELESS PAIRING (one-time setup on macOS):
 #   1. Connect iPhone via USB.
@@ -56,6 +67,8 @@ MOCK=false
 RELEASE=false
 DEVICE_ID=""
 LIST_ONLY=false
+SIDELOAD=false
+LAUNCH=true
 PASSTHROUGH=()
 SEEN_DDASH=false
 
@@ -67,6 +80,8 @@ while (( $# > 0 )); do
     --mock)    MOCK=true; shift ;;
     --release) RELEASE=true; shift ;;
     --list)    LIST_ONLY=true; shift ;;
+    --sideload)  SIDELOAD=true; shift ;;
+    --no-launch) LAUNCH=false; shift ;;
     --device)
       [[ $# -lt 2 ]] && { err "--device requires a UDID or device name."; exit 1; }
       DEVICE_ID="$2"; shift 2 ;;
@@ -150,6 +165,36 @@ print(udid)
 " 2>/dev/null || echo "$UDID")"
 
 log "Target device: $DEVICE_NAME_DISPLAY ($UDID)"
+
+# ── sideload: build, install, launch (untethered) ────────────────────────────
+
+if [[ "$SIDELOAD" == "true" ]]; then
+  (( ${#PASSTHROUGH[@]} > 0 )) && \
+    warn "Ignoring passthrough args ${PASSTHROUGH[*]} with --sideload."
+  BUNDLE_ID="ca.pigscanfly.liberatedbread"
+  build_stamp="$(git -C "$PROJECT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
+  BUILD_ARGS=("build" "ios" "--release"
+              "--dart-define=LIBERATED_BREAD_SIDELOAD=true"
+              "--dart-define=LIBERATED_BREAD_BUILD=${build_stamp}-sideload")
+  [[ "$MOCK" == "true" ]] && BUILD_ARGS+=("--dart-define=LIBERATED_BREAD_MOCK=true")
+  warn "iOS sideload keeps the bundle id $BUNDLE_ID: it REPLACES a TestFlight or"
+  warn "App Store install on this phone (look for the SIDELOAD ribbon)."
+  log "Running: flutter ${BUILD_ARGS[*]}"
+  flutter "${BUILD_ARGS[@]}"
+  APP="build/ios/iphoneos/Runner.app"
+  [[ -d "$APP" ]] || { err "Expected $APP after the build."; exit 1; }
+
+  # devicectl ships with Xcode 15, which this Flutter already requires.
+  log "Installing $APP on $DEVICE_NAME_DISPLAY..."
+  xcrun devicectl device install app --device "$UDID" "$APP"
+  if [[ "$LAUNCH" == "true" ]]; then
+    log "Launching $BUNDLE_ID..."
+    xcrun devicectl device process launch --device "$UDID" "$BUNDLE_ID" \
+      || warn "Installed, but could not auto-launch — open it from the home screen."
+  fi
+  log "Installed. It runs on its own now; you can unplug."
+  exit 0
+fi
 
 # ── build flutter args ───────────────────────────────────────────────────────
 

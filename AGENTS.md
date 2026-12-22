@@ -17,14 +17,21 @@ It also programs handheld radios, which are not spec-driven: each radio family
 has its own codec in `rust/src/protocol/radio/`, reached over the radio's own
 Bluetooth or a **USB serial** programming cable.
 
+It lays out artwork and relief for UV printers, which are not spec-driven
+either: `rust/src/uv_art.rs` turns images into colour and height rasters, and
+every make of printer extends `UvPrinterController`
+(`lib/services/uv/uv_printer_controller.dart`) behind one studio and one
+controls screen. Only simulated ones exist so far, so all of it is hidden
+unless the app runs in mock mode (`LIBERATED_BREAD_MOCK`).
+
 Flutter owns the UI, transports, and permissions; the Rust core
 (`rust/src/`, wired via `flutter_rust_bridge`) owns all protocol logic — spec
 parsing, byte codecs, BLE profiles, and rendering the HTTP/SOAP requests that
 drive Wi-Fi devices. Both transports run through the same spec-driven pipeline,
 so a change that only touches one transport should still leave the other whole.
 
-**One deliberate exception: desktop serial ports live in Rust.** On Linux and
-macOS, `rust/src/serial.rs` (bridged by `rust/src/api/serial_api.rs`) opens,
+**One deliberate exception: desktop serial ports live in Rust.** On Linux,
+macOS and Windows, `rust/src/serial.rs` (bridged by `rust/src/api/serial_api.rs`) opens,
 reads and writes ports through the `serialport` crate — the way to a port there
 without an LGPL library. libserialport, the usual Dart route, is LGPL-3.0, with
 its obligation to let users relink the app against a modified copy;
@@ -37,12 +44,28 @@ Don't move either "back" to match the rule above.
 ## Setup
 
 - **Local:** `./scripts/setup.sh` (Linux/macOS) installs Flutter, Rust, FRB
-  codegen, and the platform toolchains.
+  codegen, and the platform toolchains. Windows has no setup script: see
+  "Desktop targets" in [docs/BUILD_AND_TEST.md](docs/BUILD_AND_TEST.md).
 - **Claude Code on the web:** `.claude/hooks/session-start.sh` provisions the
   session automatically (Flutter + host Rust always; Linux-desktop deps and the
   Android SDK/emulator when the machine can use them). Toolchain versions are
   read from `.github/workflows/ci.yml` by `scripts/ci-versions.sh` — never pin
   them here.
+
+## Targets
+
+Android, iOS and Linux are what the app is built around and what CI covers in
+depth. **macOS and Windows are side-by-side desktops**: committed, built and
+launch-smoked in CI (`macos-desktop`, `windows-desktop`), never released.
+`macos-desktop` only runs by hand (Actions → CI → Run workflow) because macOS
+runners are scarce, and `windows-desktop` runs on PRs only when
+`scripts/ci-changes.sh` says the change can reach it.
+Don't trade anything on the three main targets for them. Windows has **no
+BLE** — the pinned BSD `flutter_blue_plus` has no Windows backend, so
+`bleServiceProvider` hands out `UnsupportedBleService` there — but keeps
+Wi-Fi/LAN, USB serial and mock mode. Neither can be built from Linux; a change
+to `macos/`, `windows/` or `rust_builder/{macos,windows}` is only proven by
+those two CI jobs, so dispatch the workflow by hand for a `macos/` change.
 
 ## Build, test, lint
 
@@ -108,6 +131,20 @@ optional here — they're a feature.
   Radios live in `rust/src/protocol/radio/` (codecs), `*_programmer.dart`
   (sessions: serial, and the radio's own BLE in `baofeng_ble_programmer.dart`,
   all implementing `RadioProgrammer`) and `*serial_port_service.dart` (cables).
+- **Nothing about one make of UV printer goes in the screens.** A driver
+  extends `UvPrinterController`: it declares what its printer has (beds,
+  layers, options, tasks, calibrations), `report`s how it is and `send`s what
+  it is told. The screens draw what is declared, and the base class holds back
+  what makes no sense yet, so neither is a driver's to work out. Adding the
+  driver's printers to `uvPrintersProvider` is what makes the feature appear.
+- **A non-standard encryption scheme changes the iOS export-compliance
+  filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = false`,
+  which holds only while the app uses *standard, published* algorithms. Before merging a cipher, KDF or key agreement
+  that is proprietary or not published by a standards body (IETF, IEEE, ITU,
+  NIST…) — including a vendor's home-grown obfuscation we have to reproduce —
+  update the vendor settings per
+  [docs/APP_STORE_SUBMISSION.md](docs/APP_STORE_SUBMISSION.md) Step 6 and say
+  so in the PR.
 - Bundled specs are discovered from the subtree's `device-specs/index.json`,
   not a list in Dart: adding a device is a spec refresh, never a Dart edit.
   `rust/tests/vendored_assets.rs` fails if `device_spec_provider.dart` names a

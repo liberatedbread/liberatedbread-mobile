@@ -1317,6 +1317,13 @@ fn qualify_network<'a>(
     command: &'a SpecCommand,
     takes_value: bool,
 ) -> Option<NetworkAction<'a>> {
+    // An `advanced` command is one its spec says to confirm before each send.
+    // An entity control sends on a tap (a slider on release) with no such
+    // step, so the command resolves no control — the BLE rule in
+    // `qualify`/`qualify_valued`, which the network path lacked.
+    if command.advanced {
+        return None;
+    }
     let protocol_handler = spec.protocol_handler.as_deref();
     // Resolved once and carried on the action, so the string a command is
     // ADMITTED on is the string a caller later dispatches on. A handler that
@@ -3342,6 +3349,70 @@ entities:
         let on: Vec<_> = actions.iter().filter(|a| a.role == "turn_on").collect();
         assert_eq!(on.len(), 1, "power_on names a real command: {actions:?}");
         assert_eq!(on[0].command_name, "relay_on");
+    }
+
+    /// A network command its spec flags `advanced` resolves no entity
+    /// control, as on BLE: the spec asks for a confirmation each send, and a
+    /// switch or slider sends on a tap. The plain command beside it resolves.
+    #[test]
+    fn an_advanced_network_command_resolves_no_entity_control() {
+        let yaml = r#"
+device:
+  name: Test Charger
+  manufacturer: Test
+  manufacturer_status: active
+  protocol: wifi
+commands:
+  start:
+    description: Starts charging.
+    transport: http
+    method: POST
+    path: /override
+    body: '{"state":"active"}'
+    advanced: true
+    advanced_reason: Starts mains charging.
+  stop:
+    description: Stops charging.
+    transport: http
+    method: POST
+    path: /override
+    body: '{"state":"disabled"}'
+    advanced: false
+  set_current:
+    description: Sets the current.
+    transport: http
+    method: POST
+    path: /override
+    body: '{"charge_current":{amps}}'
+    parameters:
+      amps: {type: integer, min: 6, max: 48}
+    advanced: true
+    advanced_reason: Changes the mains current limit.
+entities:
+  - name: Charging
+    platform: switch
+    state_topic: /status
+    commands:
+      turn_on: start
+      turn_off: stop
+  - name: Current Limit
+    platform: number
+    state_topic: /status
+    commands:
+      set_value: set_current
+"#;
+        let spec = parse_device_spec(yaml).expect("test spec should parse");
+        assert!(spec.commands["start"].advanced);
+        assert_eq!(
+            spec.commands["start"].advanced_reason.as_deref(),
+            Some("Starts mains charging.")
+        );
+        let switch: Vec<_> = resolve_network_actions(&spec, &spec.entities[0])
+            .iter()
+            .map(|a| a.role)
+            .collect();
+        assert_eq!(switch, vec!["turn_off"]);
+        assert!(resolve_network_actions(&spec, &spec.entities[1]).is_empty());
     }
 
     /// An HTTP command without its address is not sendable, so the control

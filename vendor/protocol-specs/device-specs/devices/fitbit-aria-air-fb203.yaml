@@ -1,0 +1,435 @@
+# Fitbit Aria Air FB203 H01/A16 — authenticated local BLE weigh-ins
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Fitbit Aria Air (FB203 H01/A16) — local BLE"
+  manufacturer: "Fitbit"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/BigWebstas/ha-fitbit-aria-air/tree/d43708a1eb6acee368bde5a06b34208c9ece88f8"
+    notes: >
+      No vendor protocol specification is published. The GATT layout,
+      authenticated frame and provisioning behavior come from the pinned
+      community protocol notes and decoder, whose author analyzed app/scale
+      captures. No source code is imported into this spec's independent test.
+  testing:
+    status: "untested"
+    detail: "capture-verified"
+    notes: >
+      This project did not connect to a scale or use an owner key, Bluetooth
+      address or health measurement. The pinned researcher documents real
+      captures only for FB203 hardware H01/firmware A16 and reports successful
+      AES-CCM authentication against them. The retained upstream decoder tests
+      passed 23/23 on 2026-11-27, but that is attributed upstream evidence, not
+      independent hardware reproduction or broad firmware coverage.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "scale"
+  category_hierarchy: ["measurement", "health", "body_composition"]
+  type: "smart-scale"
+  integration: "identify_only"
+  aliases: ["Fitbit Aria Air", "FB203"]
+  notes: >
+    SCOPE: only Aria Air FB203 hardware H01, firmware/software A16. Other
+    firmware is unverified. Original Aria FB201 uses cleartext HTTP to a
+    replacement server and Aria 2 FB202 is explicitly unsupported; neither
+    protocol may be inferred from this BLE document. Aria Air has no Wi-Fi.
+
+    A live weigh-in is a 19-byte INDICATION on vendor characteristic
+    67b0ab2c-8323-427a-b1c9-70324bb5e228 inside the SIG Weight Scale service.
+    It is not sent on standard Weight Measurement
+    00002a9d-0000-1000-8000-00805f9b34fb. The vendor characteristic declares
+    indicate, but the captured client writes CCCD 01 00 (notification bit), not
+    02 00; a dedicated handler must reproduce that quirk and confirm each ATT
+    indication. The shared service UUID alone is never an identity matcher.
+
+    Each indication carries an 8-byte nonce, 8-byte AES-CCM tag and 3-byte
+    ciphertext. AES-128-CCM with the provisioned per-scale key and no
+    associated data yields a raw unit flag and little-endian unsigned weight
+    in hundredths. The unit-flag mapping is UNKNOWN: expose the raw flag and
+    require the owner to select the unit shown on the scale rather than
+    labeling the value kg or lb from flag 1. Wrong keys, altered packets and
+    wrong lengths must produce no reading.
+
+    Consumer integration is identify_only because no bespoke authenticated
+    indication/deduplication handler ships here. No generic mobile weight
+    entity or write control is declared. Offline storage, history retrieval,
+    the meaning of repeated/extra indications and other firmware remain
+    unknown. Keep per-scale keys and health measurements in private storage.
+  identification:
+    local_names: ["Aria Air"]
+    notes: >
+      Exact local name is a candidate filter, not sufficient proof for a
+      decoder. Do not add 0000181d-0000-1000-8000-00805f9b34fb as a standalone
+      identity matcher: it is a shared SIG service. After the owner selects a
+      candidate, require Device Information model FB203, hardware H01 and
+      firmware/software A16 plus the exact vendor indication characteristic
+      before enabling decode. Manufacturer company 0x018e scan-response data
+      can corroborate awake state but is optional and often missed by passive
+      or short-window active scans.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Aria Air"
+          verification: "reported"
+        notes: >
+          The scale advertises even asleep and stops while connected. It accepts
+          a connection only while awake, normally after someone steps on. Use
+          active scanning when possible for the optional scan-response status;
+          never require that response for identity and never connect on the
+          shared Weight Scale service alone.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Use the host's stable peripheral identifier where hardware addresses are private. Do not publish the six-byte scan-response address or serial."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "high"
+    notes: >
+      High confidence reflects a working public implementation and attributed
+      captures, not a replay here. An existing 16-byte provisioned key is the
+      simplest route. A factory-reset/unlinked scale reports provision status
+      00 and can be given a freshly generated 16-byte key locally; never
+      overwrite status 01 because that would replace the owner's key. No
+      link-layer pairing, PIN, account or cloud session is required by the
+      documented GATT exchange.
+    methods:
+      - type: "ble_direct"
+        name: "Use the existing provisioned scale key"
+        role: "primary"
+        verified: false
+        basis: "Pinned ha-fitbit-aria-air protocol notes and decoder at d43708a1eb6acee368bde5a06b34208c9ece88f8; not replayed by this project."
+        description: "Read live indications without changing provisioning. Supply the owner's existing key through a secret store and retain the raw unit flag."
+        ble:
+          pairing_required: false
+          service_uuid: "0000181d-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "67b0ab2c-8323-427a-b1c9-70324bb5e228"
+        steps:
+          - action: "Provide the scale's existing 16-byte key through private storage and close the vendor app or any other central."
+            actor: "user"
+            expect: "The key is not logged and no other client holds the scale."
+          - action: "Step on the scale, connect without bonding, and require model FB203, hardware H01, firmware/software A16 and the exact vendor indication characteristic."
+            actor: "client"
+            expect: "All identity gates pass. Stop rather than trying this decoder on another model or firmware."
+          - action: "Write 01 00 to the vendor characteristic's Client Characteristic Configuration descriptor and confirm each received ATT indication."
+            actor: "client"
+            expect: "Nineteen-byte indications arrive; do not substitute the indicate-bit value 02 00."
+          - action: "Authenticate and decrypt each indication with AES-128-CCM and no associated data, then emit only the raw unit flag and weight in hundredths with an owner-selected display unit."
+            actor: "client"
+            expect: "Valid tags yield readings; wrong keys, tampering and non-19-byte frames are rejected without a measurement."
+      - type: "ble_provisioning"
+        name: "Provision only an unlinked scale with a fresh local key"
+        role: "alternative"
+        verified: false
+        basis: "Pinned protocol notes report status 00 followed by a 16-byte key write and status 01 when linked; this project did not execute the write."
+        description: "Local first-writer provisioning for a reset or otherwise unlinked scale. This is not recovery of an existing key and must not be used on status 01."
+        ble:
+          pairing_required: false
+          service_uuid: "26f33a00-52a8-414b-99a2-1db75c99c032"
+          read_characteristic: "26f33a01-52a8-414b-99a2-1db75c99c032"
+        steps:
+          - action: "Connect without bonding and read the one-byte provisioning status."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+            expect: "Exactly 00 means unlinked; 01 means already linked. Any other value or length is unsupported."
+          - action: "Only after reading 00, generate a cryptographically random 16-byte key, write exactly those 16 bytes to the provisioning characteristic and store the key privately."
+            actor: "client"
+            expect: "The scale becomes provisioned. Never write a key after status 01 and never reuse the synthetic test key."
+          - action: "Continue with the existing-key primary route and its strict H01/A16 and authenticated-frame checks."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The vendor manual establishes a reset. Community captures report that provisioning returns to 00 and a new key is created on setup; existing exported keys must be treated as compromised copies, and stored-measurement retention is unknown."
+      description: "Reset is required to rotate the scale's provisioned key, not to change an ordinary unbonded reader. Preserve owner data and expect to provision again. The manual's two holds are both required; a single five-second hold is incomplete."
+      procedures:
+        - name: "Two-stage back-button reset"
+          verified: false
+          basis: "Fitbit Aria Air v1.1 user manual, Restart your scale: hold five seconds until ota flashes, then hold another five seconds until clr appears. Pinned protocol notes establish the provisioning/key effect; not run here."
+          indicator: "The display flashes ota after the first hold and shows clr after the second."
+          steps:
+            - action: "On the back of the scale, touch and hold the button for five seconds."
+              actor: "user"
+              expect: "The display flashes ota. Do not stop here or write to the firmware-update service."
+            - action: "Touch and hold the button for another five seconds."
+              actor: "user"
+              expect: "The display shows clr and the scale is reset; subsequent community-reported provisioning status is 00."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "There is no Wi-Fi network to rejoin and no bond to move. A replacement central can reuse the existing key after the previous central disconnects; reset only when deliberate key rotation/re-provisioning is required."
+      steps:
+        - action: "Disconnect the old central and transfer the existing 16-byte key to the replacement central through private storage."
+          actor: "user"
+        - action: "Wake the scale, reconnect without bonding, repeat strict model/firmware checks and subscribe with CCCD 01 00."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["16-byte provisioned AES-128 key", "one-byte provisioning status"]
+      issued_to_client: ["16-byte provisioned AES-128 key"]
+      notes: "The key decrypts health measurements for anyone within Bluetooth range. Never commit it, print it in diagnostics or reuse the throwaway vector key. No Wi-Fi credential exists on FB203."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the vendor app and other readers, wake the scale and retry the unbonded connection. Early refusals just after stepping on are reported; a failed CCM tag instead means a wrong/stale key or altered frame."
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing-mode button, PIN or Bluetooth bond is used. The per-scale encryption key is application-level provisioning, not link-layer pairing."
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "There is no OS bond to forget. Delete a reader's stored key to withdraw that reader; deliberate scale-wide key rotation uses the two-stage factory reset and re-provisioning."
+    notes: "An unbonded connection is sufficient for GATT, but a valid per-scale key is still mandatory to authenticate and decrypt measurements."
+
+initialization:
+  - description: "Dedicated handler: after wake/connect, read Device Information and require model FB203, hardware H01 and firmware/software A16, then require the exact vendor indication characteristic. Do not select this decoder from the shared SIG service alone."
+    when: "connect"
+  - description: "Write 01 00 to the vendor characteristic's CCCD rather than using a generic indicate subscription that writes 02 00. Confirm every ATT indication and authenticate before publishing any value."
+    when: "connect"
+
+services:
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: "Post-connect identity gate for the capture-backed profile. Do not log the unit serial or address."
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer Name"
+        properties: ["read"]
+        notes: "Reported value Fitbit; corroboration only, not sufficient identity."
+        verification: "reported"
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number"
+        properties: ["read"]
+        notes: "Require FB203 for this spec."
+        verification: "reported"
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Revision"
+        properties: ["read"]
+        notes: "Require H01 for the capture-backed profile."
+        verification: "reported"
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision"
+        properties: ["read"]
+        notes: "Require A16; no behavior is inferred for other firmware."
+        verification: "reported"
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision"
+        properties: ["read"]
+        notes: "Reported A16; check together with hardware and firmware revisions."
+        verification: "reported"
+  - uuid: "0000181d-0000-1000-8000-00805f9b34fb"
+    name: "Weight Scale Service"
+    notes: "Shared SIG service, not product identity. Weight uses the vendor indication below, not standard Weight Measurement 00002a9d-0000-1000-8000-00805f9b34fb."
+    characteristics:
+      - uuid: "67b0ab2c-8323-427a-b1c9-70324bb5e228"
+        name: "Vendor authenticated weigh-in indication"
+        properties: ["indicate"]
+        role: "notify"
+        notes: >
+          Exactly 19 encrypted bytes; decode only with protocol_details.weigh_in.
+          Its CCCD 00002902-0000-1000-8000-00805f9b34fb requires 01 00 despite
+          the indicate property. Confirm indications at ATT. No fixed-offset
+          plaintext format is declared because the wire bytes are encrypted.
+        verification: "reported"
+      - uuid: "00002a9e-0000-1000-8000-00805f9b34fb"
+        name: "Weight Scale Feature"
+        properties: ["read"]
+        notes: "Reported bytes 00 00 00 00 on H01/A16; informational only."
+        verification: "reported"
+  - uuid: "26f33a00-52a8-414b-99a2-1db75c99c032"
+    name: "Vendor provisioning service"
+    notes: "Application-level key provisioning, not BLE pairing."
+    characteristics:
+      - uuid: "26f33a01-52a8-414b-99a2-1db75c99c032"
+        name: "Provision status and key"
+        properties: ["read", "write"]
+        notes: "Read exactly one byte: 00 unlinked or 01 linked. Only after 00, write a fresh 16-byte per-scale key. Never write after 01; no other status is mapped."
+        verification: "reported"
+  - uuid: "00001530-1212-efde-1523-785feabcd123"
+    name: "Nordic legacy DFU service — read-only listing"
+    notes: "Presence is reported on H01/A16. Never write to it from this spec: no entry, image, transfer or recovery flow was verified and a bad write may brick the scale."
+
+local_access:
+  status: "native"
+  summary: "A nearby BLE central with the provisioned per-scale key can receive authenticated live weigh-ins without Fitbit cloud or a phone app, after a dedicated H01/A16 handler implements the CCCD quirk."
+  covers:
+    - "Unbonded GATT connection and exact model/hardware/firmware verification"
+    - "Local first-writer provisioning only when status is 00"
+    - "AES-128-CCM authentication/decryption of 19-byte live indications with raw unit flag and hundredths weight"
+  not_covered:
+    - "Generic mobile weight controls, unit-flag inference, offline/history retrieval and deduplication semantics"
+    - "FB201, FB202, firmware other than A16 and firmware update execution"
+
+protocol_details:
+  advertising:
+    local_name: "Aria Air"
+    flags: "0x05"
+    advertised_service: "A partial UUID list includes 0000181d-0000-1000-8000-00805f9b34fb; shared and never sufficient identity"
+    manufacturer_scan_response:
+      company_id: 398
+      company_id_hex: "0x018e"
+      payload_length: 8
+      fields:
+        - {offset: 0, length: 1, name: "zero", observed_value: 0}
+        - {offset: 1, length: 1, name: "awake_status", type: "uint8", values: {0: "asleep", 1: "awake/in use"}}
+        - {offset: 2, length: 6, name: "scale_address", type: "bytes", notes: "Private per-unit identity; never publish it or use it as a fixture."}
+      collection: "Active scan response, not the primary advertisement; passive scanners can miss all of it."
+    connection_behavior: "Advertising stops while connected. Asleep connections drop quickly; wake by stepping on and tolerate early refusals."
+    verification: "reported"
+  subscription:
+    service: "0000181d-0000-1000-8000-00805f9b34fb"
+    characteristic: "67b0ab2c-8323-427a-b1c9-70324bb5e228"
+    cccd: "00002902-0000-1000-8000-00805f9b34fb"
+    cccd_write_hex: "01 00"
+    prohibited_generic_cccd_hex: "02 00"
+    reason: "The characteristic declares indicate, but the captured working client sets the notification bit. Do not let a generic indicate-only subscription silently select 02 00."
+    indication_confirmation: "Confirm every ATT indication; the local BLE stack normally handles this."
+    standard_weight_measurement_present: false
+    standard_weight_measurement_uuid: "00002a9d-0000-1000-8000-00805f9b34fb"
+    verification: "reported"
+  weigh_in:
+    wire_length: 19
+    wire_fields:
+      - {offset: 0, length: 8, name: "nonce", type: "bytes"}
+      - {offset: 8, length: 8, name: "authentication_tag", type: "bytes"}
+      - {offset: 16, length: 3, name: "ciphertext", type: "bytes"}
+    cryptography:
+      algorithm: "AES-128-CCM"
+      standards: ["FIPS 197 AES with a 128-bit key", "RFC 3610 CCM"]
+      key_length: 16
+      nonce_length: 8
+      tag_length: 8
+      plaintext_length: 3
+      associated_data: "empty (zero bytes)"
+      counter_length_octets: 7
+      counter_encoding: "Unsigned big-endian counter in the final seven bytes; counter 0 encrypts the tag and counter i encrypts plaintext block i"
+      b0: "0x1e || nonce[8] || 00 00 00 00 00 00 03. Flags 0x1e encode no AAD, (tag_length-2)/2=3 and counter_length-1=6."
+      cbc_mac: "CBC-MAC B0 followed by the three plaintext bytes and thirteen zero padding bytes to a 16-byte boundary; no AAD length block exists. The tag is the first eight bytes of the final CBC-MAC value XOR AES_K(counter block 0)."
+      ciphertext: "Plaintext XOR the first three bytes of AES_K(counter block 1), where a counter block is 0x06 || nonce[8] || counter:u64be-with-top-byte-zero (seven-byte counter)."
+      wire_order_warning: "The wire order is nonce || tag || ciphertext, not the ciphertext || tag order returned by many AEAD APIs."
+      authentication: "Decrypt, recompute the eight-byte tag and compare in constant time before parsing or publishing. Any mismatch is wrong key, corruption or tampering, never a zero reading."
+      verification: "reported; authenticated against the researcher's H01/A16 captures"
+    plaintext_fields:
+      - {offset: 0, length: 1, name: "unit_flag", type: "uint8", observed_value: 1, mapping: "unknown; preserve the raw flag and do not infer kg or lb"}
+      - {offset: 1, length: 2, name: "weight_hundredths", type: "uint16", endianness: "little", scale: 0.01, unit: "owner-selected scale display unit", notes: "Decoded value = raw / 100 in the unit the owner sees on the scale. The flag does not currently establish that unit."}
+    rejection:
+      - "Reject every packet whose total length is not exactly 19 bytes and every key whose length is not exactly 16 bytes."
+      - "Reject authentication failure, including nonce, tag or ciphertext modification and wrong keys. Do not emit a partial or unauthenticated measurement."
+      - "A valid packet with an unmapped unit flag retains the raw flag and an owner-selected unit; it is not grounds to invent a new enum mapping."
+    delivery_caveats: "A weigh-in is commonly repeated and other unexplained values were reported. A production handler needs a deduplication/session policy; this document does not define one or claim every indication is a distinct weigh-in."
+    offline_storage: "unknown; every researched capture had a subscribed client during the weigh-in and no history-read protocol is declared"
+  firmware_update_boundary:
+    service: "00001530-1212-efde-1523-785feabcd123"
+    mechanism: "Nordic legacy DFU service presence only"
+    entry: "unknown; no stack-default buttonless write is asserted for this scale"
+    dfu_mode: "unknown; no bootloader name, address offset or advertised service is asserted"
+    image: "unknown source, format and signing"
+    recovery: "unknown"
+    instruction: "List the service read-only and do not write it. A bad write may brick the scale."
+
+  test_vectors:
+    provenance: "Entirely synthetic. The 16-byte key is a throwaway pattern, nonce and health/weight values are invented, and no captured packet, owner key, address, serial or unit record is reproduced."
+    key_hex: "10 21 32 43 54 65 76 87 98 a9 ba cb dc ed fe 0f"
+    vectors:
+      - name: "raw-unit-flag-and-65.43-display-units"
+        nonce_hex: "01 23 45 67 89 ab cd ef"
+        plaintext_hex: "01 8f 19"
+        unit_flag: 1
+        weight_hundredths: 6543
+        decoded_value: 65.43
+        decoded_unit: "owner-selected scale display unit; flag mapping unknown"
+        ciphertext_hex: "ca a5 f0"
+        tag_hex: "cc c8 b9 ac bf 73 d7 7b"
+        packet_hex: "01 23 45 67 89 ab cd ef cc c8 b9 ac bf 73 d7 7b ca a5 f0"
+      - name: "zero-weight-and-different-raw-flag"
+        nonce_hex: "01 23 45 67 89 ab cd ef"
+        plaintext_hex: "00 00 00"
+        unit_flag: 0
+        weight_hundredths: 0
+        decoded_value: 0.0
+        decoded_unit: "owner-selected scale display unit; flag mapping unknown"
+        ciphertext_hex: "cb 2a e9"
+        tag_hex: "15 8e 54 e2 63 76 90 e6"
+        packet_hex: "01 23 45 67 89 ab cd ef 15 8e 54 e2 63 76 90 e6 cb 2a e9"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_legacy_dfu"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+        notes: "No firmware image, image format, signing or source was established."
+      enter:
+        how: "unknown"
+        notes: "Do not infer or send the Nordic legacy stack's buttonless entry bytes; no Aria Air entry was tested."
+      dfu_mode:
+        notes: "Not observed. No DfuTarg name, address offset or update-mode advertisement is attributed to this product."
+      services: ["00001530-1212-efde-1523-785feabcd123"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "Only service presence on H01/A16 is established. The update service is a read-only warning boundary here, never an executable update feature."
+
+evidence:
+  public_implementation: >
+    BigWebstas/ha-fitbit-aria-air at d43708a1eb6acee368bde5a06b34208c9ece88f8
+    documents app/scale captures and supplies the 19-byte AES-CCM decoder,
+    exact GATT UUIDs, CCCD quirk, provisioning status/key behavior and H01/A16
+    limits. Its retained 23 decoder tests passed on 2026-11-27; those tests and
+    captures establish researcher findings, not testing by this project.
+  documentation_review: >
+    Fitbit Aria Air user manual v1.1 identifies FB203 and documents display-unit
+    selection plus the two-stage five-second ota/clr reset. It contains no BLE
+    packet format and is not used as byte-level evidence.
+  open_questions:
+    - "Unit-flag values cannot yet be mapped to kilograms or pounds; retain the raw flag and owner-selected display unit."
+    - "Whether readings made without a subscribed central are stored, and whether any history surface exists."
+    - "Repeated and extra indication values need a capture-backed session/deduplication policy."
+    - "No behavior is asserted for firmware other than A16 or hardware other than H01."
+    - "DFU entry, image, update mode and recovery are unknown; only service presence is reported."
+    - "FB201 and FB202 are separate unsupported profiles for this decoder; FB202 has no inferred compatibility with either sibling."
+  artifacts:
+    - type: "source_review"
+      artifact: "BigWebstas/ha-fitbit-aria-air at d43708a1eb6acee368bde5a06b34208c9ece88f8"
+      url: "https://github.com/BigWebstas/ha-fitbit-aria-air/tree/d43708a1eb6acee368bde5a06b34208c9ece88f8"
+      description: "Pinned protocol notes, decoder and 23 attributed tests based on H01/A16 app/scale captures; no upstream implementation is imported by the independent vector test."
+    - type: "vendor_documentation"
+      artifact: "Fitbit Aria Air FB203 user manual v1.1"
+      url: "https://staticcs.fitbit.com/content/assets/help/manuals/manual_aria_air_en_US.pdf"
+      description: "Model-specific units and two-stage reset documentation; not BLE protocol evidence."
+
+remaining_unknowns:
+  - "Unit flag mapping and behavior when the owner changes the scale's display unit."
+  - "Offline storage, history retrieval and production deduplication of repeated/extra indications."
+  - "Compatibility with any hardware/firmware other than H01/A16."
+  - "Firmware-update execution and recovery beyond the reported legacy service's presence."
+  - "Aria 2 FB202 remains unsupported; do not apply FB201 HTTP or FB203 BLE to it."
+
+helpful_urls:
+  - title: "Fitbit Aria Air FB203 user manual (vendor PDF)"
+    url: "https://staticcs.fitbit.com/content/assets/help/manuals/manual_aria_air_en_US.pdf"
+    kind: "manual"
+    description: "Aria Air v1.1 guide for FB203, including display-unit selection and the two five-second ota/clr reset holds; not for original Aria or Aria 2. HTTP/PDF resolution verified during this spec pass."
+  - title: "Aria Air H01/A16 protocol notes (pinned)"
+    url: "https://github.com/BigWebstas/ha-fitbit-aria-air/blob/d43708a1eb6acee368bde5a06b34208c9ece88f8/docs/PROTOCOL.md"
+    kind: "protocol_writeup"
+    description: "Capture-backed GATT, provisioning, CCCD and 19-byte AES-CCM framing notes with explicit unit/storage/firmware unknowns."
+  - title: "Aria Air authenticated decoder (pinned)"
+    url: "https://github.com/BigWebstas/ha-fitbit-aria-air/blob/d43708a1eb6acee368bde5a06b34208c9ece88f8/custom_components/fitbit_aria_air/decode.py"
+    kind: "implementation"
+    description: "Researcher's decoder used as a cross-check only; the independent repository test uses its own standard-library AES-CCM transcription and synthetic vectors."

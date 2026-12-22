@@ -1,0 +1,1342 @@
+# AURALiC Lightning DS streamers (Aries, Altair, Vega, Polaris; G and S
+# series) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# AURALiC's network streamers all run one firmware platform, "Lightning DS"
+# (also the name of the vendor's iOS control app). The platform is built on
+# OpenHome, the open UPnP service set Linn published, and adds standard UPnP
+# AV, Roon Ready and AirPlay sinks. That is why these units outlive their
+# maker: the vendor ceased trading in September 2025, and on 2026-11-24 its
+# China arm confirmed over-the-internet firmware updates are gone, but every
+# surface a third-party controller ever used is on the LAN and needs no
+# account.
+#
+# What this spec covers, in order of how much it can be trusted:
+#
+#   * SSDP + the UPnP description document (standard; identity by UDN).
+#   * The OpenHome services AURALiC advertises. Product and Playlist are
+#     shown by public sources to be present; Receiver (Songcast) was seen
+#     advertised on a VEGA G2.2; Volume, Info, Time and Radio are what an
+#     OpenHome control point such as Linn Kazoo needs and AURALiC claims
+#     compatibility with, but no public source lists them on an AURALiC
+#     unit, so they are graded `hypothesis` and must be probed.
+#   * The standard UPnP AV renderer services (AVTransport, RenderingControl,
+#     ConnectionManager), which the firmware offers in its "UPnP mode".
+#   * The vendor's own extension services, bounded: their NAMES are public
+#     through a community rebuild of the app; their actions are not
+#     documented here.
+#
+# Sources (all public; clean-room — derived facts only, paraphrased):
+#   - The OpenHome service definitions Linn published (the Av:Developer
+#     reference and LinnDocs), and the openhomedevice Python client
+#     (bazwilliams/openhomedevice) that Home Assistant uses.
+#   - Community projects that drove AURALiC hardware in 2026 and say what
+#     they observed: dxdxdxlm123/AppleMusic-OpenHome (CHANGELOG, VEGA G2 and
+#     G2.2) and NonSpecific44/LightningDS-Modern-Android (README and test
+#     fixtures). The second states its control vocabulary was recovered from
+#     the vendor APK; only the wire-visible service type names are taken
+#     from it, nothing of the app's internal structure.
+#   - Press and forum reporting for the shutdown timeline
+#     (`protocol_details.vendor_status`).
+#
+# Nothing here has been driven against hardware by this project.
+
+device:
+  name: "AURALiC Lightning DS Network Streamers"
+  manufacturer: "AURALiC"
+  manufacturer_status: "shutdown"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The OpenHome and UPnP AV
+      action vocabulary is transcribed from the public OpenHome and UPnP AV
+      service definitions; which of those services an AURALiC unit actually
+      advertises rests on third-party reports (an open-source Apple Music
+      bridge that drove a VEGA G2 and G2.2 in November 2026, a community
+      rebuild of the Lightning DS app whose test fixtures model an ARIES,
+      retailer and forum descriptions). Every per-service claim carries its
+      own `verification` in `protocol_details.openhome.services`.
+  protocol: "wifi"
+  category: "speaker"
+  transport: "soap"
+  admin_url: "http://{address}/"
+  aliases:
+    - "AURALiC ARIES"
+    - "AURALiC ARIES LE"
+    - "AURALiC ARIES MINI"
+    - "AURALiC ARIES FEMTO"
+    - "AURALiC ARIES G1 / G1.1 / G2 / G2.1 / G2.2"
+    - "AURALiC ALTAIR G1 / G1.1 / G2 / G2.1"
+    - "AURALiC VEGA G1 / G2 / G2.1 / G2.2"
+    - "AURALiC POLARIS"
+    - "AURALiC ARIES S1 / VEGA S1"
+    - "Lightning DS streamer"
+  companion_apps:
+    - name: "Lightning DS"
+      role: "primary"
+      platform: "ios"
+      notes: >
+        The vendor's own controller and the platform's namesake. It is an
+        OpenHome control point plus the vendor extension services below.
+        AURALiC China said in November 2026 that no application updates are
+        offered, so its future on new iOS releases is unknown.
+    - name: "Lightning DS (community rebuild for Android)"
+      role: "alternative"
+      platform: "android"
+      url: "https://github.com/NonSpecific44/LightningDS-Modern-Android"
+      notes: >
+        Community project, not affiliated with AURALiC. Speaks the same
+        OpenHome/UPnP surface and the vendor extension services.
+    - name: "Any OpenHome control point (Linn Kazoo, BubbleUPnP, Lumin, mconnect)"
+      role: "alternative"
+      platform: "cross_platform"
+      notes: >
+        Owner reports have long used these instead of the vendor app.
+        BubbleUPnP drives the units in both their OpenHome and plain UPnP
+        modes. Some OpenHome-only controllers never listed an AURALiC unit,
+        so "OpenHome" does not mean every OpenHome app finds it.
+  notes: >
+    Local control of an AURALiC streamer needs no account, no pairing and no
+    vendor server. The units announce themselves over SSDP, serve a UPnP
+    description document, and take SOAP control on the services that
+    document lists. Two families of service do the work. OpenHome (the
+    `urn:av-openhome-org:service:*` set) gives the device its own queue
+    (Playlist), standby and source selection (Product), and, where present,
+    volume, now-playing metadata and position (Volume, Info, Time). The
+    standard UPnP AV renderer (AVTransport, RenderingControl,
+    ConnectionManager) gives the "hand it a URL and press Play" path every
+    DLNA controller already speaks. Owner and forum reports describe an
+    OpenHome mode and a plain UPnP mode; which services a unit advertises
+    in each is not settled, so read the service list every time rather than
+    assume. Roon Ready (RAAT) and AirPlay are streaming sinks run by those
+    ecosystems' own senders. They are not control surfaces this spec can
+    bind, but they are the routes most owners still use. Three traps are
+    worth knowing before writing a client. The UPnP HTTP port is not stable
+    and has been seen to change every few minutes on a running unit, so
+    resolve by UDN and never cache LOCATION. The renderer fetches media with
+    strict HTTP expectations: it needs a Content-Length, Range support and
+    the MIME spelling `audio/x-flac`. And Roon cannot wake a unit from
+    standby, while the vendor app can.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "http://wiki.openhome.org/wiki/Av:Developer"
+        title: "OpenHome Av:Developer — published OpenHome service definitions"
+        covers: >
+          The Product, Playlist, Volume, Info, Time, Radio and Receiver
+          service actions, arguments and state variables this spec binds.
+          Published by Linn for OpenHome as a whole, not by AURALiC for its
+          devices.
+      - url: "https://docs.linn.co.uk/wiki/index.php/Developer:Davaar:Topology"
+        title: "LinnDocs — OpenHome product topology"
+        covers: >
+          How a control point treats a Product (room, name, source list) and
+          discovers it by the Product service.
+    notes: >
+      `undocumented` because AURALiC never published its LAN interface. The
+      standards it implements are public (UPnP AV from the UPnP Forum, the
+      OpenHome service set from Linn), so the generic half of this spec reads
+      straight off those. What AURALiC exposes, and its own extension
+      services, are known only from observation and from the community
+      rebuild of its app.
+
+  identification:
+    ssdp_search_targets:
+      - "urn:av-openhome-org:service:Product:1"
+      - "urn:schemas-upnp-org:device:MediaRenderer:1"
+    # Both targets are shared. The OpenHome Product service is answered by
+    # Linn, Lumin, upmpdcli, BubbleUPnP Server and others; MediaRenderer is
+    # every DLNA renderer. The narrowing is the descriptor's manufacturer.
+    ssdp_match:
+      - field: "manufacturer"
+        match: "exact"
+        value: "AURALiC"
+        case_sensitive: false
+        description: >
+          `<manufacturer>AURALiC</manufacturer>` in the description document
+          the SSDP LOCATION header points at. That spelling, with the
+          lower-case "i", is what the community Lightning DS rebuild's test
+          fixture models for an ARIES. Compare case-insensitively: this
+          project has not read a descriptor itself, and the brand is written
+          "Auralic" in much third-party text.
+    default_port: 80
+    notes: >
+      `default_port` is the Lightning web control interface on plain HTTP
+      (owner's manuals say to type the unit's IP address into a browser).
+      It is NOT the UPnP port. The description document and SOAP control
+      URLs live on a port named by SSDP LOCATION, and that port changes
+      while the unit runs. No `mac_prefixes` entry is declared. IEEE lists a
+      28-bit MA-M block, BC:34:00:A, as assigned to AURALiC Limited
+      (registries/ieee-oui28.tsv). No cited source has seen it on a
+      streamer's interface, and the schema forbids filling prefixes in
+      from a vendor-name lookup. Many units may use the Wi-Fi/Ethernet
+      module maker's own OUI. Add the block once a unit's MAC confirms it.
+
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets:
+            - "urn:av-openhome-org:service:Product:1"
+            - "urn:schemas-upnp-org:device:MediaRenderer:1"
+            - "upnp:rootdevice"
+          match:
+            description: >
+              Keep a reply whose fetched descriptor names AURALiC as
+              manufacturer. A Product:1 hit without it is some other OpenHome
+              device. A MediaRenderer:1 hit without it is any DLNA renderer.
+            rule: "lower(manufacturer) == 'auralic'"
+            manufacturer_exact: "AURALiC"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - source: "xml://root/device/UDN"
+                      key: "udn"
+                  display:
+                    source: "xml://root/device/friendlyName"
+                  variant:
+                    source: "xml://root/device/modelName"
+                parse_rules:
+                  - >
+                    Take the description URL verbatim from LOCATION and do not
+                    cache it across sessions. An open-source bridge that
+                    drove a VEGA G2 and G2.2 for days (AppleMusic-OpenHome,
+                    0.2.1 and 0.3.15, November 2026) reports the UPnP port
+                    changing every few minutes while the unit stays up. Its
+                    fix was to re-resolve by UDN whenever a request fails,
+                    which took 31-47 ms on a G2.2. Do the same: key every
+                    device by UDN and re-run M-SEARCH on a connection
+                    refusal or an HTTP 502.
+                  - >
+                    The OpenHome services may sit on the root device or on an
+                    embedded device. The community rebuild's fixtures model
+                    an OpenHome device of type
+                    `urn:av-openhome-org:device:Source:1`. Walk `deviceList`
+                    recursively and collect every `<service>`, rather than
+                    reading the root's `serviceList` alone.
+                  - >
+                    Service versions are the device's to choose. Match a
+                    service by its type with the trailing version stripped,
+                    and send the version the descriptor advertises in
+                    SOAPACTION and in the action element's namespace.
+                    Product:1 and Playlist:1 are the versions public sources
+                    show.
+                  - >
+                    A unit with internal storage or attached USB drives runs
+                    "Lightning Server" too. That is a separate UPnP
+                    MediaServer (ContentDirectory) device, with its own
+                    vendor configuration service, at the same address. Do
+                    not mistake it for the renderer: it has no Product
+                    service.
+                control_endpoints:
+                  source: "xml://root/device//serviceList/service"
+                  fields:
+                    service_type: "serviceType"
+                    control_url: "controlURL"
+                    event_sub_url: "eventSubURL"
+                    scpd_url: "SCPDURL"
+    identity:
+      stable_keys: ["udn"]
+      display: "friendly_name"
+      notes: >
+        The UDN is the only stable key a public source supports. The address
+        and the UPnP port both move: the port while the unit runs, the
+        address with DHCP. The friendly name is the room or device name the
+        owner set and changes with a rename.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      Joining the network is done on the unit or through its own hotspot.
+      No cloud account is involved, so setup still works after the
+      shutdown. Activation/registration with AURALiC's servers was always
+      described by the vendor as optional, and owners report it no longer
+      works at all, with no effect on playback. Nothing in this section has
+      been performed by this project. The procedures are paraphrased from
+      vendor support articles and the ARIES G2 manual as summarised by
+      search results; the vendor support site no longer resolved from this
+      project's network on 2026-12-13.
+    methods:
+      - type: "wired"
+        name: "Ethernet — plug in and take a DHCP lease"
+        role: "primary"
+        verified: false
+        description: >
+          With an Ethernet cable connected, the unit takes a DHCP lease and
+          appears on SSDP without further setup. Every model has an
+          Ethernet port. This is the reliable route.
+        steps:
+          - action: "Connect the unit's Ethernet port to the LAN and power it on."
+            actor: "user"
+          - action: "Wait for boot; the front-panel display (where fitted) shows the unit's IP address."
+            actor: "device"
+          - action: "Send an SSDP M-SEARCH for urn:av-openhome-org:service:Product:1 and keep the reply whose descriptor names AURALiC."
+            actor: "client"
+            request:
+              protocol: "ssdp"
+              action: "M-SEARCH * HTTP/1.1 to 239.255.255.250:1900, ST urn:av-openhome-org:service:Product:1"
+            expect: "A unicast 200 reply whose LOCATION descriptor carries <manufacturer>AURALiC</manufacturer>."
+      - type: "device_ui"
+        name: "Wi-Fi from the front-panel Home Menu (G-series)"
+        role: "alternative"
+        verified: false
+        description: >
+          On G-series units with a display, Network > Connection Type >
+          Wireless in the front-panel Home Menu lists networks. The owner
+          picks one and enters the passphrase with the panel controls.
+        steps:
+          - action: "Home Menu > Network > Connection Type > Wireless."
+            actor: "user"
+          - action: "Pick the home network and enter its passphrase."
+            actor: "user"
+            expect: "The unit joins the network and its temporary setup network goes away."
+      - type: "softap_http"
+        name: "Wi-Fi through the unit's own setup hotspot"
+        role: "alternative"
+        verified: false
+        description: >
+          A unit with no network configured raises an open setup hotspot,
+          which vendor support material names `AURALiC-Lightning`. Owners
+          join it from a phone or tablet. The original route then used the
+          Lightning DS app to hand over the home network. The G2 manual also
+          describes choosing the network in the Lightning web control
+          interface (Hardware Setup > Network Configuration), which needs no
+          app and is the route that survives the vendor. The unit's address
+          on its own hotspot, and the web interface's request format, are
+          not established here.
+        softap:
+          ssid_prefix: "AURALiC-Lightning"
+        steps:
+          - action: "Power on a unit with no network configured and wait for it to raise its setup hotspot."
+            actor: "device"
+          - action: "Join the AURALiC-Lightning network from a phone, tablet or computer."
+            actor: "user"
+          - action: "Open the unit's web interface in a browser and choose the home network under the network configuration page (or use the Lightning DS app)."
+            actor: "user"
+            expect: "The unit leaves its hotspot and joins the home network."
+    factory_reset:
+      confidence: "low"
+      effect: >
+        Erases user settings (network, renamed device, playback and output
+        settings). Firmware stays at whatever version the unit already runs.
+        Firmware can no longer be reinstalled over the internet, so a reset
+        never costs an update, and it does not need the vendor's servers.
+      description: >
+        Vendor support material describes an erase-all-user-settings
+        operation, reachable from the front-panel SYSTEM > RESET menu on
+        units with a display. It is to be started only after the unit has
+        fully booted, onto a network or into hotspot mode. A button
+        combination is documented for the ARIES MINI, but the source
+        available here did not give it reliably, so it is not transcribed.
+        Neither route has been run by this project.
+      procedures:
+        - name: "Erase user settings from the front-panel menu (G-series)"
+          verified: false
+          basis: >
+            Vendor support article "SYSTEM > RESET" and "Erase All User
+            Settings", known here only through search-result summaries; the
+            vendor support site did not resolve from this project's network.
+          steps:
+            - action: "Let the unit boot fully (joined to a network, or in hotspot mode)."
+              actor: "device"
+            - action: "Front-panel Home Menu > SYSTEM > RESET, choose the erase-all-user-settings option and confirm."
+              actor: "user"
+              expect: "The unit restarts with default settings and raises its setup hotspot if it has no wired link."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Changing networks is the same as first setup. On a display model,
+        use the front-panel Home Menu. On any model, plug in Ethernet, or
+        use the web interface's network page while the unit is still
+        reachable. The old network need not be up for the front-panel or
+        Ethernet route. A display-less unit (ARIES MINI, ARIES LE) on Wi-Fi
+        whose network has gone can be brought back with a cable. Otherwise
+        a settings reset drops it back to the setup hotspot.
+      steps:
+        - action: "Connect Ethernet, or Home Menu > Network > Connection Type > Wireless and pick the new network."
+          actor: "user"
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "WiFi credentials"
+        - "Streaming-service logins entered through the vendor app (TIDAL, Qobuz and the like)"
+        - "Device name, output and playback settings"
+      issued_to_client: []
+      notes: >
+        No credential protects the LAN control surface. Anything that can
+        reach the SOAP control URLs can drive the unit. How the setup
+        hotspot route carries the passphrase (plaintext form post or
+        otherwise) is not established. The hotspot is open, so assume
+        plaintext on an open network.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: >
+        UPnP and OpenHome are multi-client by design. Several control points
+        can subscribe and send at once, and the shared Playlist means they
+        all see one queue. No source reports a client limit.
+    enter_pairing_mode:
+      required: false
+      notes: "Nothing to enter. The renderer answers any client on the LAN."
+    notes: >
+      Unauthenticated, as UPnP AV and OpenHome are everywhere: no PIN, no
+      token, no session. Network reachability is the whole access-control
+      model. The vendor's activation/registration was an online warranty
+      step, not a local pairing. It never gated control, and owners report
+      its servers stopped answering after the 2025 shutdown. Roon Ready and
+      AirPlay carry their own sender-side flows and are outside this block.
+
+  variants:
+    - model: "ARIES"
+      name: "ARIES (2014) / ARIES LE"
+      identification:
+        model_prefix: "ARIES"
+      characteristics:
+        - "First Lightning streaming transport. The community rebuild's fixture models an ARIES reporting modelName `ARIES`."
+        - "Owner reports from this era describe OpenHome and plain UPnP renderer modes, and the vendor's own TIDAL access through a non-OpenHome mechanism."
+        - "A model_prefix of ARIES also matches every ARIES G and S unit. Order variant matching longest-prefix first."
+    - model: "ARIES MINI"
+      name: "ARIES MINI (2015)"
+      identification:
+        model_prefix: "ARIES MINI"
+      characteristics:
+        - "Roon Ready and the settings-only web interface arrived with firmware 5.0 (a beta announced in 2017)."
+        - "No display: network setup is the hotspot or Ethernet route."
+    - model: "ARIES G"
+      name: "ARIES G1 / G1.1 / G2 / G2.1 / G2.2"
+      identification:
+        model_prefix: "ARIES G"
+      characteristics:
+        - "Roon Ready (certified). Retail listings for G2.2 name AirPlay, Spotify Connect and UPnP/DLNA media-server playback."
+        - "Roon support said in 2018 that Roon cannot wake an ARIES G1 from standby. The owner reported that the vendor app could."
+    - model: "ALTAIR G"
+      name: "ALTAIR G1 / G1.1 / G2 / G2.1"
+      identification:
+        model_prefix: "ALTAIR"
+      characteristics:
+        - "Streaming DAC/preamp on the same platform. A community write-up lists Playlist and Product as present and Info, Time, Volume and Radio as expected (unconfirmed)."
+    - model: "VEGA G"
+      name: "VEGA G1 / G2 / G2.1 / G2.2"
+      identification:
+        model_prefix: "VEGA G"
+      characteristics:
+        - "The most-observed unit in 2026: AppleMusic-OpenHome drove a VEGA G2 and G2.2 through Playlist.Insert, SeekId and Play, and saw the UPnP port change during long runs."
+        - "On the G2.2 firmware that project had, the OpenHome Receiver (Songcast) service was advertised with empty protocol info, and SetSender hung. Treat Songcast as unusable."
+        - "The original VEGA (2013) is a USB DAC without a network renderer and is out of scope."
+    - model: "POLARIS"
+      name: "POLARIS (streaming amplifier)"
+      identification:
+        model_prefix: "POLARIS"
+      characteristics:
+        - "Lightning streaming amplifier. Listed for completeness. No public source here describes its service list."
+    - model: "S1"
+      name: "ARIES S1 / VEGA S1"
+      identification:
+        model_prefix: "S1"
+      characteristics:
+        - "S-series units announced on the same Lightning platform. Whether modelName reads `ARIES S1` or `S1` is not established, so the prefix here is a placeholder to be confirmed against a real descriptor."
+
+# The shared SOAP shape. Textbook UPnP 1.0 control: one envelope per
+# action, the action element namespaced to the service type the descriptor
+# advertises, arguments unqualified. Declared first-class because a consumer
+# binds to it (see the schema's soap_common description).
+soap_common:
+  transport: "HTTP POST"
+  content_type: "text/xml; charset=\"utf-8\""
+  soapaction_format: "\"<serviceType>#<Action>\""
+  request_format:
+    description: >
+      POST to the service's controlURL, resolved against the description
+      document's base URL (the LOCATION host and port, which changes, see
+      discovery). Header SOAPACTION carries the service type and action in
+      literal double quotes. OpenHome arguments are named exactly as the
+      published service definition spells them (most single-value setters
+      take `Value`). UPnP AV actions take InstanceID 0 and, for
+      RenderingControl, Channel `Master`.
+    http:
+      method: "POST"
+      url: "http://<host>:<port from LOCATION><controlURL>"
+      headers:
+        Content-Type: "text/xml; charset=\"utf-8\""
+        SOAPACTION: "\"<serviceType>#<Action>\"  (the literal double quotes are part of the value)"
+    argument_qualification: >
+      Arguments are unqualified child elements of the action element. Only
+      the action element carries the `u:` prefix and its xmlns declaration.
+    escaping: >
+      XML-escape argument values. DIDL-Lite metadata passed to
+      Playlist.Insert, Radio.SetChannel or SetAVTransportURI is itself XML,
+      so it travels escaped (`&lt;DIDL-Lite ...`) inside the argument, never
+      as raw child elements.
+    template: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+      <s:Body>
+      <u:{action} xmlns:u="{serviceType}">
+      {arguments}
+      </u:{action}>
+      </s:Body>
+      </s:Envelope>
+    example:
+      description: "Product.SetStandby(false), waking the unit, as it goes on the wire."
+      body: |
+        <?xml version="1.0" encoding="utf-8"?>
+        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+        <s:Body>
+        <u:SetStandby xmlns:u="urn:av-openhome-org:service:Product:1">
+        <Value>false</Value>
+        </u:SetStandby>
+        </s:Body>
+        </s:Envelope>
+  response_format:
+    description: >
+      The Body's single child is `<Action>Response`, whose direct children
+      are the named out-arguments. A Body child named Fault is an error,
+      carried with HTTP 500 and a UPnPError errorCode.
+    parse_rule: "envelope -> Body -> first child -> {child.tag: child.text}"
+    example: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+      <s:Body>
+      <u:TransportStateResponse xmlns:u="urn:av-openhome-org:service:Playlist:1">
+      <Value>Playing</Value>
+      </u:TransportStateResponse>
+      </s:Body>
+      </s:Envelope>
+
+protocol_details:
+  vendor_status:
+    summary: >
+      AURALiC Ltd ceased trading in September 2025, by press and distributor
+      reports. No official statement was issued. On 2026-11-24 AURALiC China
+      confirmed that over-the-internet firmware updates are no longer
+      available. Owners report that the activation/registration servers no
+      longer respond. Local playback and control are unaffected.
+    timeline:
+      - date: "2025 (early)"
+        event: "Founder Xuanqian Wang stepped down from leadership, keeping his ownership stake. AURALiC also suspended shipments to US addresses, citing US tariff policy."
+        source: "https://stereonet.com/news/auralic-ceases-trading-effective-immediately"
+        verification: "reported"
+      - date: "2025-09 (mid-month)"
+        event: "AURALiC's community forum disappeared without explanation, and the company stopped answering email."
+        source: "https://stereonet.com/news/auralic-ceases-trading-effective-immediately"
+        verification: "reported"
+      - date: "2025-09-25"
+        event: "StereoNET reported, citing multiple unnamed sources, that AURALiC was ceasing trading effective immediately after an estimated 80% fall in sales. The company said it would make no official statement. Some sources said its IP was for sale for US$2 million."
+        source: "https://stereonet.com/news/auralic-ceases-trading-effective-immediately"
+        verification: "reported"
+      - date: "2025-09-29"
+        event: "Roon staff stated that Roon Ready AURALiC endpoints keep working. Only device-side RAAT fixes that need AURALiC will no longer come."
+        source: "https://community.roonlabs.com/t/auralic-out-of-business/307251"
+        verification: "reported"
+      - date: "late 2025 (exact date not established)"
+        event: "Owners report that registration/de-registration and activation/deactivation no longer work because the vendor's servers do not respond. Activation was always optional and does not affect function."
+        source: "https://pinkfishmedia.net/forum/threads/keeping-my-auralic-streamer-what-actions-to-take.308900/"
+        verification: "reported"
+      - date: "2026-02-01"
+        event: "SoundStage! Simplifi feature on the aftermath: no one officially maintains AURALiC software. European distributors describe the products as relatively open (Roon Ready)."
+        source: "https://www.soundstagesimplifi.com/index.php/feature-articles/301-after-auralic"
+        verification: "reported"
+      - date: "2026-11-23"
+        event: "An owner in the Audiophile Style official AURALiC thread reported that AURALiC China offers an offline firmware-upgrade service."
+        source: "https://audiophilestyle.com/forums/topic/71366-official-auralic-forum-thread/page/10/"
+        verification: "reported"
+      - date: "2026-11-24"
+        event: "AURALiC China confirmed that firmware updates over the internet are no longer available. The last firmware for each model can still be installed through a local upgrade service in mainland China."
+        source: "https://www.headphonesty.com/2026/12/audiophiles-hacking-streamers-hifi-gear-company-collapse/"
+        verification: "reported"
+      - date: "2026-11-25"
+        event: "A customer-support email from AURALiC China set out the terms: RMB 175 per unit to upgrade to a model's final firmware, repairs case by case, no original-manufacturer warranty, and no application software updates. Overseas owners face banking and shipping obstacles."
+        source: "https://www.headphonesty.com/2026/12/audiophiles-hacking-streamers-hifi-gear-company-collapse/"
+        verification: "reported"
+    notes: >
+      The 2026-11-24 and 2026-11-25 facts come from one press article
+      (Headphonesty, December 2026). This project could not fetch that
+      article or the forum threads directly, and read them only through
+      search-result summaries. They are corroborated in outline by the
+      2026-11-23 forum report, but no AURALiC-authored notice was found.
+      The same article describes a community unlock that works over SSH on
+      the LAN without opening the case. Its developer says it is unrelated
+      to firmware updates. Its details are deliberately unpublished and are
+      not part of this spec.
+
+  ssdp:
+    multicast_group: "239.255.255.250"
+    port: 1900
+    m_search_example: |+
+      M-SEARCH * HTTP/1.1
+      HOST: 239.255.255.250:1900
+      MAN: "ssdp:discover"
+      MX: 2
+      ST: urn:av-openhome-org:service:Product:1
+
+    notes: >
+      Standard UPnP 1.0 discovery. Lines end CRLF and a blank line ends the
+      request. Replies are unicast 200 OK carrying LOCATION, ST, USN and
+      SERVER. AURALiC's SERVER string is not established by any public
+      source. Do not identify by it until one is recorded. The unit also
+      sends NOTIFY ssdp:alive. A new LOCATION port in an alive notice is the
+      port-change behaviour above, and is the cue to refresh.
+    verification: "reported"
+
+  openhome:
+    description: >
+      The OpenHome service set as Linn published it, restricted to what a
+      controller of an AURALiC renderer needs. `present_on_auralic` says
+      what public sources show about AURALiC specifically. A service graded
+      `hypothesis` is standard OpenHome that AURALiC is likely to expose
+      (Kazoo-class controllers need it and AURALiC claimed full OpenHome
+      compatibility) but that no public source lists on a unit. Probe the
+      descriptor's service list before offering it.
+    services:
+      - service_type: "urn:av-openhome-org:service:Product:1"
+        present_on_auralic: "yes"
+        verification: "reported"
+        basis: >
+          Modelled for an ARIES in the community rebuild's test fixtures,
+          listed by the ALTAIR integration write-up, and implied by every
+          OpenHome controller that finds the units.
+        actions:
+          - "Manufacturer -> Name, Info, Url, ImageUri"
+          - "Model -> Name, Info, Url, ImageUri"
+          - "Product -> Room, Name, Info, Url, ImageUri"
+          - "Standby -> Value (boolean)"
+          - "SetStandby(Value boolean)"
+          - "SourceCount -> Value"
+          - "SourceXml -> Value (XML list of Source elements: SystemName, Type, Name, Visible)"
+          - "SourceIndex -> Value"
+          - "SetSourceIndex(Value)"
+          - "SetSourceIndexByName(Value)"
+          - "Source(Index) -> SystemName, Type, Name, Visible"
+          - "Attributes -> Value (space-separated list naming the other services, e.g. Info Time Volume)"
+        notes: >
+          `Attributes` is the cheapest way to learn which of the
+          hypothesis-graded services below a unit has. Read it once after
+          discovery. Standby is the control the vendor app appears to use to
+          wake a unit Roon cannot wake; that is an inference.
+      - service_type: "urn:av-openhome-org:service:Playlist:1"
+        present_on_auralic: "yes"
+        verification: "reported"
+        basis: >
+          Driven on a VEGA G2 and G2.2 by AppleMusic-OpenHome (Insert,
+          SeekId, Play; November 2026), modelled in the rebuild's fixtures,
+          and the on-device queue owners and press describe.
+        actions:
+          - "Play / Pause / Stop / Next / Previous"
+          - "SetRepeat(Value) / Repeat -> Value; SetShuffle(Value) / Shuffle -> Value"
+          - "SeekSecondAbsolute(Value) / SeekSecondRelative(Value)"
+          - "SeekId(Value) / SeekIndex(Value)"
+          - "TransportState -> Value (Playing | Paused | Stopped | Buffering)"
+          - "Id -> Value"
+          - "Read(Id) -> Uri, Metadata; ReadList(IdList) -> TrackList"
+          - "Insert(AfterId, Uri, Metadata) -> NewId"
+          - "DeleteId(Value) / DeleteAll"
+          - "TracksMax -> Value; IdArray -> Token, Array; IdArrayChanged(Token) -> Value"
+          - "ProtocolInfo -> Value"
+        notes: >
+          Insert followed by SeekId(NewId) and Play is the sequence observed
+          to work. AppleMusic-OpenHome found that without the SeekId the
+          renderer rolled back to the first queue entry. The queue is on
+          the device, shared by every controller, and survives the
+          controller disconnecting.
+      - service_type: "urn:av-openhome-org:service:Receiver:1"
+        present_on_auralic: "advertised, not usable"
+        verification: "reported"
+        basis: >
+          AppleMusic-OpenHome 0.4.6-preview: on a VEGA G2.2 it advertised
+          empty protocol info, and SetSender hung. Probing it restarted the
+          UPnP service, which changed the port and caused HTTP 502.
+        actions:
+          - "Play / Stop"
+          - "SetSender(Uri, Metadata) / Sender -> Uri, Metadata"
+          - "ProtocolInfo -> Value; TransportState -> Value"
+        notes: "Do not offer Songcast on this platform without probing ProtocolInfo first; an empty value means no."
+      - service_type: "urn:av-openhome-org:service:Volume:1"
+        present_on_auralic: "unverified"
+        verification: "hypothesis"
+        basis: >
+          Needed by Kazoo-class controllers and listed as expected (not
+          observed) in a community ALTAIR write-up. A transport-only unit
+          (ARIES without a DAC) may have no volume of its own.
+        actions:
+          - "Volume -> Value; SetVolume(Value); VolumeInc; VolumeDec"
+          - "Mute -> Value; SetMute(Value boolean)"
+          - "VolumeLimit -> Value"
+          - "Characteristics -> VolumeMax, VolumeUnity, VolumeSteps, VolumeMilliDbPerStep, BalanceMax, FadeMax"
+        notes: "Read VolumeMax from Characteristics, or VolumeLimit; do not assume 100."
+      - service_type: "urn:av-openhome-org:service:Info:1"
+        present_on_auralic: "unverified"
+        verification: "hypothesis"
+        basis: "Needed for now-playing metadata by OpenHome controllers; listed as expected in the ALTAIR write-up."
+        actions:
+          - "Track -> Uri, Metadata (DIDL-Lite)"
+          - "Details -> Duration, BitRate, BitDepth, SampleRate, Lossless, CodecName"
+          - "Metatext -> Value"
+          - "Counters -> TrackCount, DetailsCount, MetatextCount"
+      - service_type: "urn:av-openhome-org:service:Time:1"
+        present_on_auralic: "unverified"
+        verification: "hypothesis"
+        basis: "Needed for a progress bar by OpenHome controllers; listed as expected in the ALTAIR write-up."
+        actions:
+          - "Time -> TrackCount, Duration, Seconds"
+      - service_type: "urn:av-openhome-org:service:Radio:1"
+        present_on_auralic: "unverified"
+        verification: "hypothesis"
+        basis: >
+          Mentioned in the ALTAIR write-up only as part of the generic
+          OpenHome list. The community app rebuild sources radio from a
+          public station directory and plays it through the queue, which
+          suggests the vendor app need not have used Radio.
+        actions:
+          - "Play / Pause / Stop"
+          - "SetChannel(Uri, Metadata) / Channel -> Uri, Metadata"
+          - "TransportState -> Value; Id -> Value; SetId(Value, Uri)"
+          - "ReadList(IdList) -> ChannelList; IdArray -> Token, Array; ChannelsMax -> Value"
+    eventing: >
+      Every OpenHome service evented its state variables over GENA. SUBSCRIBE
+      to the eventSubURL with a callback and timeout, then renew before it
+      expires. When the UPnP port moves, subscriptions are lost and must be
+      remade against the new LOCATION. Polling the same actions is the
+      fallback.
+
+  upnp_av:
+    description: >
+      The standard UPnP AV MediaRenderer: AVTransport, RenderingControl and
+      ConnectionManager. Owner reports describe the firmware running either
+      in an OpenHome mode or a plain UPnP mode, chosen in the vendor app. In
+      UPnP mode a controller without OpenHome sends SetAVTransportURI and
+      then Play. Whether both sets are advertised at once in OpenHome mode
+      is not established, so read the service list.
+    services:
+      - "urn:schemas-upnp-org:service:AVTransport:1"
+      - "urn:schemas-upnp-org:service:RenderingControl:1"
+      - "urn:schemas-upnp-org:service:ConnectionManager:1"
+    media_fetch_rules:
+      - >
+        Serve a file-shaped HTTP response: a Content-Length, Accept-Ranges:
+        bytes and 206 answers to Range requests. AppleMusic-OpenHome found
+        that a body with no declared length (chunked or live) is read for
+        one chunk and then dropped (VEGA G2.2, November 2026).
+      - >
+        Use the MIME spelling `audio/x-flac` for FLAC. That project reports
+        it as the FLAC form the G2.2's ConnectionManager sink protocol info
+        lists. `audio/flac` was not accepted.
+      - >
+        Expect a probe read before the real fetch. The renderer reads
+        roughly 128 KB at stream rate, disconnects, then GETs again from
+        byte 0.
+    verification: "reported"
+
+  vendor_extensions:
+    description: >
+      What the vendor's Lightning DS app adds on top of OpenHome, as far as
+      public sources bound it. Neither extension is needed to play music.
+    services:
+      - service_type: "urn:av-openhome-org:service:HardwareConfig:1"
+        role: >
+          Hardware settings the vendor app shows, such as output and
+          device configuration. The service type is modelled for an ARIES
+          in the community rebuild's test fixtures. It sits in OpenHome's
+          namespace but is not one of the services Linn published.
+        verification: "reported"
+      - service_type: "ServerConfig (exact URN not established)"
+        role: >
+          Configuration of the on-device Lightning Server (library
+          scanning, storage). Named in the community rebuild's README. Its
+          type string is not given there.
+        verification: "reported"
+    streaming_uris: >
+      The rebuild's README says the app queues TIDAL and Qobuz tracks by
+      handing the device a `Streaming://TIDAL?...` or `Streaming://Qobuz?...`
+      URI. The device itself then talks to the service with the login it
+      holds. That matches a much older owner report that AURALiC accessed
+      TIDAL by its own non-OpenHome method rather than OpenHome's streaming
+      services. The query format is not documented here. These URIs depend
+      on the third-party services' APIs, which the device's frozen firmware
+      can no longer follow.
+    action_names: >
+      Deliberately not transcribed. The rebuild says its extension action
+      names were recovered from the vendor app's bundled native library. A
+      client that needs them should read the device's own SCPD at the
+      service's SCPDURL, which publishes every action and argument on the
+      wire.
+    lightningcast: >
+      AURALiC also announced "LightningCast", its own open-source casting
+      protocol, integrated into G, S and X-series firmware. No
+      specification for it was found, and it is not documented here.
+    verification: "reported"
+
+  streaming_sinks:
+    roon_ready:
+      notes: >
+        G-series units and the ARIES MINI (from firmware 5.0) are Roon Ready
+        RAAT endpoints. RAAT is Roon's closed protocol and its sender is a
+        Roon Core, so nothing here binds it. Roon has said existing
+        endpoints keep working. Roon cannot wake a unit from standby. Wake
+        it with Product.SetStandby(false) first.
+      verification: "reported"
+    airplay:
+      notes: >
+        Retail and press listings name AirPlay on G-series units. Whether
+        that is AirPlay 1 (RAOP) or AirPlay 2 is not established here. Read
+        the `_raop._tcp` / `_airplay._tcp` TXT records (an AirPlay 2
+        receiver advertises a `pk` record).
+      verification: "reported"
+    spotify_connect:
+      notes: >
+        Listed for G2.2 by retailers. It is Spotify's protocol and depends
+        on Spotify keeping old receiver firmware working.
+      verification: "reported"
+
+  web_interface:
+    notes: >
+      A settings-only web page on plain HTTP at the unit's address, added
+      with firmware 5.0 (beta 2017) and described in the ARIES G2 manual as
+      the "Lightning web control interface" (hardware setup, network
+      configuration, Wi-Fi). Owners describe it as having no music control.
+      Its request format is not documented here. Use a browser.
+    verification: "reported"
+
+  firmware:
+    notes: >
+      Updates were pulled by the unit from AURALiC's servers when the owner
+      started them from the app or front panel. That path ended on
+      2026-11-24 (vendor_status). The only remaining official route is
+      the offline service in mainland China. Units keep whatever firmware
+      they have. The firmware runs on Linux and is reachable over SSH by the
+      community unlock mentioned in vendor_status, which this spec does not
+      document.
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    name: "Lightning web control interface"
+    status: "unverified"
+    description: >
+      The unit's settings page (hardware setup, network configuration) on
+      port 80, for a human with a browser. It has no playback control.
+      Listed so a consumer can offer "open settings" via
+      `device.admin_url`. Its form posts are not documented, so nothing
+      binds to it.
+    response_body:
+      content_type: "text/html"
+
+commands:
+  # -- OpenHome Product: standby. Product:1 is shown present on AURALiC.
+  standby_on:
+    description: "Put the unit into standby (Product.SetStandby true)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Product:1"
+    action: "SetStandby"
+    arguments:
+      Value: "true"
+    verification: "reported"
+  standby_off:
+    description: >
+      Wake the unit from standby (Product.SetStandby false). This is the
+      route to try before handing playback to Roon, which cannot wake these
+      units itself.
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Product:1"
+    action: "SetStandby"
+    arguments:
+      Value: "false"
+    verification: "reported"
+    example_body: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+      <s:Body>
+      <u:SetStandby xmlns:u="urn:av-openhome-org:service:Product:1">
+      <Value>false</Value>
+      </u:SetStandby>
+      </s:Body>
+      </s:Envelope>
+  get_standby:
+    description: "Read standby state (Product.Standby -> Value)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Product:1"
+    action: "Standby"
+    arguments: {}
+    returns:
+      - name: "Value"
+        description: "`true` in standby, `false` awake."
+    verification: "reported"
+  get_attributes:
+    description: >
+      Read the Product service's Attributes (a space-separated service
+      list). Use it once after discovery to decide which hypothesis-graded
+      services (Volume, Info, Time, Radio) to offer.
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Product:1"
+    action: "Attributes"
+    arguments: {}
+    returns:
+      - name: "Value"
+        description: "e.g. `Info Time Volume` — tokens name the optional services the product has."
+    verification: "reported"
+  set_source_index:
+    description: "Select an input by its index in Product.SourceXml."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Product:1"
+    action: "SetSourceIndex"
+    arguments:
+      Value: "{index}"
+    parameters:
+      index:
+        type: "integer"
+        required: true
+        min: 0
+        description: "Zero-based index into the SourceXml list; read SourceXml first, the list differs by model."
+    verification: "reported"
+
+  # -- OpenHome Playlist: transport. Playlist:1 driven on VEGA G2 / G2.2.
+  playlist_play:
+    description: "Start or resume the on-device queue (Playlist.Play)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "Play"
+    arguments: {}
+    verification: "reported"
+    example_body: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+      <s:Body>
+      <u:Play xmlns:u="urn:av-openhome-org:service:Playlist:1">
+
+      </u:Play>
+      </s:Body>
+      </s:Envelope>
+  playlist_pause:
+    description: "Pause the queue (Playlist.Pause)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "Pause"
+    arguments: {}
+    verification: "reported"
+  playlist_stop:
+    description: "Stop the queue (Playlist.Stop)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "Stop"
+    arguments: {}
+    verification: "reported"
+  playlist_next:
+    description: "Skip to the next queue entry (Playlist.Next)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "Next"
+    arguments: {}
+    verification: "reported"
+  playlist_previous:
+    description: "Go back to the previous queue entry (Playlist.Previous)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "Previous"
+    arguments: {}
+    verification: "reported"
+  playlist_transport_state:
+    description: "Read the queue's transport state (Playlist.TransportState)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "TransportState"
+    arguments: {}
+    returns:
+      - name: "Value"
+        description: "Playing, Paused, Stopped or Buffering."
+    verification: "reported"
+  playlist_insert:
+    description: >
+      Add a track to the on-device queue after an existing entry
+      (Playlist.Insert). Follow with playlist_seek_id on the returned NewId
+      and then playlist_play; that sequence is the one observed to work.
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "Insert"
+    arguments:
+      AfterId: "{after_id}"
+      Uri: "{uri}"
+      Metadata: "{metadata}"
+    parameters:
+      after_id:
+        type: "integer"
+        required: true
+        min: 0
+        default: 0
+        description: "Queue id to insert after; 0 inserts at the head."
+      uri:
+        type: "string"
+        required: true
+        description: "HTTP URL the renderer will fetch. Serve it file-shaped; see protocol_details.upnp_av.media_fetch_rules."
+      metadata:
+        type: "string"
+        required: true
+        description: "DIDL-Lite item describing the track, XML-escaped into the argument. Its res@protocolInfo must use a MIME type the renderer lists (audio/x-flac for FLAC)."
+    returns:
+      - name: "NewId"
+        description: "Queue id of the inserted entry."
+    verification: "reported"
+  playlist_seek_id:
+    description: "Make a queue entry current by id (Playlist.SeekId)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Playlist:1"
+    action: "SeekId"
+    arguments:
+      Value: "{id}"
+    parameters:
+      id:
+        type: "integer"
+        required: true
+        min: 1
+        description: "A queue id, typically the NewId from playlist_insert."
+    verification: "reported"
+
+  # -- OpenHome Volume: hypothesis. Probe Product.Attributes for `Volume`.
+  volume_up:
+    description: "One volume step up (Volume.VolumeInc). Only where the unit advertises Volume."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Volume:1"
+    action: "VolumeInc"
+    arguments: {}
+    verification: "hypothesis"
+  volume_down:
+    description: "One volume step down (Volume.VolumeDec). Only where the unit advertises Volume."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Volume:1"
+    action: "VolumeDec"
+    arguments: {}
+    verification: "hypothesis"
+  mute_on:
+    description: "Mute (Volume.SetMute true)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Volume:1"
+    action: "SetMute"
+    arguments:
+      Value: "true"
+    verification: "hypothesis"
+  mute_off:
+    description: "Unmute (Volume.SetMute false)."
+    transport: "soap"
+    service: "urn:av-openhome-org:service:Volume:1"
+    action: "SetMute"
+    arguments:
+      Value: "false"
+    verification: "hypothesis"
+
+  # -- Standard UPnP AV (the renderer's "UPnP mode").
+  avt_set_uri:
+    description: >
+      Hand the renderer a media URL (AVTransport.SetAVTransportURI). Follow
+      with avt_play. Plain-DLNA route; in OpenHome mode prefer
+      playlist_insert.
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    action: "SetAVTransportURI"
+    arguments:
+      InstanceID: "0"
+      CurrentURI: "{uri}"
+      CurrentURIMetaData: "{metadata}"
+    parameters:
+      uri:
+        type: "string"
+        required: true
+        description: "HTTP URL the renderer will fetch; see protocol_details.upnp_av.media_fetch_rules."
+      metadata:
+        type: "string"
+        required: false
+        default: ""
+        description: "XML-escaped DIDL-Lite for the item, or empty."
+    verification: "reported"
+  avt_play:
+    description: "Play the current transport URI (AVTransport.Play, Speed 1)."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    action: "Play"
+    arguments:
+      InstanceID: "0"
+      Speed: "1"
+    verification: "reported"
+  avt_pause:
+    description: "Pause (AVTransport.Pause)."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    action: "Pause"
+    arguments:
+      InstanceID: "0"
+    verification: "reported"
+  avt_stop:
+    description: "Stop (AVTransport.Stop)."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    action: "Stop"
+    arguments:
+      InstanceID: "0"
+    verification: "reported"
+  rc_set_volume:
+    description: "Set absolute volume on the Master channel (RenderingControl.SetVolume)."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:RenderingControl:1"
+    action: "SetVolume"
+    arguments:
+      InstanceID: "0"
+      Channel: "Master"
+      DesiredVolume: "{volume}"
+    parameters:
+      volume:
+        type: "integer"
+        required: true
+        min: 0
+        max: 100
+        description: >
+          0-100 is the UPnP AV convention. The unit's real range is the
+          RenderingControl SCPD's allowedValueRange for Volume, which should
+          be read rather than assumed.
+    verification: "reported"
+    example_body: |
+      <?xml version="1.0" encoding="utf-8"?>
+      <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+      <s:Body>
+      <u:SetVolume xmlns:u="urn:schemas-upnp-org:service:RenderingControl:1">
+      <InstanceID>0</InstanceID>
+      <Channel>Master</Channel>
+      <DesiredVolume>30</DesiredVolume>
+      </u:SetVolume>
+      </s:Body>
+      </s:Envelope>
+
+entities:
+  - platform: "button"
+    name: "Wake"
+    key: "power_on"
+    icon: "mdi:power"
+    commands:
+      press: "standby_off"
+    notes: "Product.SetStandby(false). Use before a Roon or AirPlay session; Roon cannot wake these units."
+  - platform: "button"
+    name: "Standby"
+    key: "power_off"
+    icon: "mdi:power-sleep"
+    commands:
+      press: "standby_on"
+  - platform: "button"
+    name: "Play"
+    key: "play"
+    icon: "mdi:play"
+    commands:
+      press: "playlist_play"
+  - platform: "button"
+    name: "Pause"
+    key: "pause"
+    icon: "mdi:pause"
+    commands:
+      press: "playlist_pause"
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    icon: "mdi:stop"
+    commands:
+      press: "playlist_stop"
+  - platform: "button"
+    name: "Next Track"
+    key: "next"
+    icon: "mdi:skip-next"
+    commands:
+      press: "playlist_next"
+  - platform: "button"
+    name: "Previous Track"
+    key: "previous"
+    icon: "mdi:skip-previous"
+    commands:
+      press: "playlist_previous"
+  - platform: "button"
+    name: "Volume Up"
+    key: "volume_up"
+    icon: "mdi:volume-plus"
+    commands:
+      press: "volume_up"
+    notes: "OpenHome Volume is hypothesis-graded; offer only when Product.Attributes lists Volume."
+  - platform: "button"
+    name: "Volume Down"
+    key: "volume_down"
+    icon: "mdi:volume-minus"
+    commands:
+      press: "volume_down"
+    notes: "As Volume Up."
+  - platform: "button"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-off"
+    commands:
+      press: "mute_on"
+    notes: "As Volume Up."
+  - platform: "button"
+    name: "Unmute"
+    icon: "mdi:volume-high"
+    commands:
+      press: "mute_off"
+    notes: "As Volume Up."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_cloud"]
+      transport: "cloud"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "device_pulls"
+        notes: >
+          The unit downloaded its own updates from AURALiC's servers when
+          the owner started one. No image has been published, and the
+          download path is gone.
+      enter:
+        how: "unknown"
+        notes: >
+          Started from the vendor app or the front panel. The trigger was
+          never documented, and with the update servers gone there is
+          nothing for it to fetch.
+      dfu_mode:
+        notes: "How a unit presents during an update is not documented."
+      recovery:
+        interrupted: "unknown"
+        notes: >
+          No public source. With no OTA server left, an interrupted update
+          has no official remedy outside AURALiC China's offline service.
+      verification: "reported"
+    notes: >
+      Recorded as a closed path. As of 2026-11-24 no client, this one
+      included, can deliver firmware to these units over the network.
+
+cloud:
+  required: false
+  vendor_service: "AURALiC update, activation/registration and app services"
+  failure_mode: >
+    Gone already: over-the-internet firmware updates (confirmed ended
+    2026-11-24), device activation/registration and de-registration (owners
+    report the servers no longer answer), and any further vendor-app
+    releases. Not affected: playback and control over OpenHome/UPnP, Roon
+    Ready, AirPlay, local media servers and the on-device Lightning Server.
+    In-device streaming-service integrations (TIDAL, Qobuz) work only as
+    long as those services keep accepting the frozen firmware.
+  notes: >
+    No egress hosts are recorded: no public source names the vendor's
+    update or activation hosts, and this project has not captured a unit.
+
+local_access:
+  status: "native"
+  summary: >
+    Fully local as shipped. The renderer speaks OpenHome and UPnP AV SOAP on
+    the LAN with no authentication, and is a Roon Ready and AirPlay sink.
+  covers:
+    - "Discovery and identity (SSDP, UDN)"
+    - "Standby and wake, source selection (OpenHome Product)"
+    - "On-device queue and transport (OpenHome Playlist)"
+    - "Play-a-URL and absolute volume (UPnP AVTransport / RenderingControl)"
+    - "Volume, now-playing and position where the unit advertises OpenHome Volume, Info and Time"
+    - "Playback from Roon, AirPlay senders and any UPnP media server"
+  not_covered:
+    - "Firmware updates (vendor OTA ended 2026-11-24)"
+    - "Device activation/registration (servers unresponsive)"
+    - "The vendor extension services' action vocabulary (read the device's own SCPD)"
+    - "Songcast (Receiver advertised but unusable on the firmware observed)"
+
+remaining_unknowns:
+  - "The SSDP SERVER header AURALiC firmware sends; no public source records it."
+  - "Exact modelName strings for each variant (only ARIES is attested)."
+  - "Which OpenHome services beyond Product, Playlist and Receiver each model advertises, and at what versions; read Product.Attributes and the service list."
+  - "Whether OpenHome and the UPnP AV services are advertised simultaneously, or only in the corresponding mode."
+  - "The full URN of the Lightning Server configuration service, and both vendor extensions' actions."
+  - "AirPlay generation (1 or 2) per model."
+  - "The setup hotspot's address and the web interface's network-configuration request."
+  - "The ARIES MINI button-combination reset, and whether G-series units have one."
+  - "The registration-server failure date; owner reports place it in late 2025."
+
+evidence:
+  documentation_review: >
+    The OpenHome action vocabulary was transcribed from the published
+    service definitions and cross-checked against the openhomedevice
+    client's calls (Product SetStandby/Standby/SourceIndex/SetSourceIndex/
+    SourceXml, Volume, Playlist transport, Radio SetChannel). UPnP AV
+    actions are the UPnP Forum's AVTransport:1 and RenderingControl:1.
+  public_implementation: >
+    dxdxdxlm123/AppleMusic-OpenHome CHANGELOG (entries 0.2.0 to 0.4.8, dated
+    2026-11-04 to 2026-11-09) records direct use of a VEGA G2 and G2.2. It
+    covers Playlist.Insert, SeekId and Play; the port changes; the
+    Content-Length and Range requirements; audio/x-flac; and the unusable
+    Receiver. NonSpecific44/LightningDS-Modern-Android README and test
+    fixtures give the manufacturer string, modelName ARIES, the
+    av-openhome-org device and service types (Source, Product, Playlist,
+    HardwareConfig) and the Streaming:// URI shape. Its README says it
+    recovered the vendor protocol from the APK. Nothing from it beyond
+    wire-visible names is used here.
+  press_and_forums: >
+    StereoNET (2025-09-25), the Roon community (2025-09-29), SoundStage!
+    Simplifi (2026-02-01), Pinkfish Media, Audiophile Style and Headphonesty
+    (December 2026). Several were readable here only through search-result
+    summaries, because the sites refused automated fetches.
+  open_questions: >
+    Everything in remaining_unknowns. The single most useful contribution
+    would be one unit's description document and SCPDs with the UDN
+    placeholdered, plus an SSDP reply.
+
+helpful_urls:
+  - title: "StereoNET — AURALiC Ceases Trading Effective Immediately (2025-09-25)"
+    url: "https://stereonet.com/news/auralic-ceases-trading-effective-immediately"
+    kind: "other"
+    description: "Press report of the shutdown and its background."
+  - title: "Headphonesty — Audiophiles are hacking music streamers after the company's collapse (Dec 2026)"
+    url: "https://www.headphonesty.com/2026/12/audiophiles-hacking-streamers-hifi-gear-company-collapse/"
+    kind: "other"
+    description: "Source for AURALiC China's 2026-11-24 confirmation that internet firmware updates ended, and the 2026-11-25 service terms."
+  - title: "SoundStage! Simplifi — After AURALiC (2026-02-01)"
+    url: "https://www.soundstagesimplifi.com/index.php/feature-articles/301-after-auralic"
+    kind: "other"
+  - title: "Roon Community — Auralic out of business"
+    url: "https://community.roonlabs.com/t/auralic-out-of-business/307251"
+    kind: "forum"
+    description: "Roon staff on what keeps working for Roon Ready AURALiC endpoints."
+  - title: "Roon Community — Can Roon wake up Auralic G1"
+    url: "https://community.roonlabs.com/t/can-roon-wake-up-auralic-g1/51539"
+    kind: "forum"
+  - title: "Audiophile Style — Official Auralic forum thread"
+    url: "https://audiophilestyle.com/forums/topic/71366-official-auralic-forum-thread/page/10/"
+    kind: "forum"
+  - title: "Pinkfish Media — Keeping my Auralic streamer: what actions to take"
+    url: "https://pinkfishmedia.net/forum/threads/keeping-my-auralic-streamer-what-actions-to-take.308900/"
+    kind: "forum"
+    description: "Owner reports that activation/registration servers no longer respond."
+  - title: "AppleMusic-OpenHome CHANGELOG — observed VEGA G2 / G2.2 renderer behaviour"
+    url: "https://github.com/dxdxdxlm123/AppleMusic-OpenHome/blob/main/CHANGELOG.md"
+    kind: "implementation"
+  - title: "LightningDS-Modern-Android — community rebuild of the Lightning DS controller"
+    url: "https://github.com/NonSpecific44/LightningDS-Modern-Android"
+    kind: "implementation"
+  - title: "openhomedevice — Python OpenHome client (Home Assistant's backend)"
+    url: "https://github.com/bazwilliams/openhomedevice"
+    kind: "implementation"
+  - title: "Home Assistant OpenHome integration"
+    url: "https://www.home-assistant.io/integrations/openhome/"
+    kind: "implementation"
+  - title: "OpenHome Av:Developer — service definitions"
+    url: "http://wiki.openhome.org/wiki/Av:Developer"
+    kind: "standard"
+  - title: "AURALiC ARIES G2 user manual"
+    url: "https://www.manualslib.com/manual/1353630/Auralic-Aries-G2.html"
+    kind: "manual"
+    description: >
+      Owner's manual for the ARIES G2 (aggregator copy). It covers the
+      front-panel Home Menu network setup and the Lightning web control
+      interface. It refuses non-browser clients.

@@ -1,0 +1,855 @@
+# DJI Power plaintext local BLE (Power 2000, Power 1000 V2, Power 1000 Mini)
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: zuyan9/ha-dji-power-ble at
+# 01a5be914f31d718cfd27c27b67b1dad34f7f104. Source-derived only; this
+# project has not connected to a station or used an owner credential.
+
+device:
+  name: "DJI Power 2000 / 1000 V2 / 1000 Mini — plaintext local BLE"
+  manufacturer: "DJI"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      No hardware, owner pair_key, account, member token or new radio capture
+      was used by this project. The pinned public implementation attributes
+      hardware testing to these three models, but those reports are not testing
+      by this project. Its focused DUML/GATT tests passed 108/108 in the
+      research environment; independent tests here are offline synthetic
+      vectors, not physical qualification. Auro 2000 Elite and the original
+      Power 1000 are deliberately outside this plaintext profile.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "energy"
+  type: "portable-power-station"
+  integration: "identify_only"
+  pictogram: "power-station"
+  aliases:
+    - "DJI Power 2000"
+    - "DJI Power 1000 V2"
+    - "DJI Power 1000 Mini"
+  notes: >
+    Local BLE monitoring and control for an already-bound station using the
+    owner-exported 32-character ASCII-hex pair_key. Runtime traffic is direct
+    between one BLE central and the station; no account password, member token,
+    cloud session or captured credential is part of this spec. The vendor app
+    is needed only for the existing owner binding/key export, not normal use.
+
+    Consumer integration is identify_only: authenticated DUML, arbitrary
+    notification reassembly, keyed configuration snapshots and attended writes
+    require a bespoke handler. No generic supported claim, fixed-write command
+    or automatic write during discovery is made. Safe decoded telemetry may be
+    ordinary. Every control operation under protocol_details.control_policy is
+    advanced and attended, requires fresh state and matching readback, and is
+    never a generic entity binding.
+
+    SCOPE: only manufacturer model codes 0x94 (Power 2000), 0x97 (Power 1000
+    V2) and 0x98 (Power 1000 Mini) use this plaintext profile. Original Power
+    1000 code 0x91 has a distinct AES-256-CBC transport and is bounded by the
+    separate dji-power-1000-original-ble spec; never send it plaintext. Auro
+    2000 Elite code 0x9e shares the upstream app profile but remains untested
+    there and is not qualified here. Other codes under the same DJI company
+    ID, including unrelated DJI products, are ignored. Bare
+    0000fff0-0000-1000-8000-00805f9b34fb is never identity.
+
+    No cell-level BMS schema, unrecognized SDC consumer/HMS semantics, BLE
+    station power-off operation, firmware update or recovery path is asserted.
+    Raw private records, serial numbers and owner credentials must not enter
+    diagnostics or fixtures.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/zuyan9/ha-dji-power-ble/tree/01a5be914f31d718cfd27c27b67b1dad34f7f104"
+    notes: >
+      Facts come from the retained public implementation, its protocol and
+      architecture notes, accessory-control documentation and deterministic
+      tests. The retained RESEARCH.md and protocol-verification.log corroborate
+      the same pinned source and offline vectors, including 102 test_duml
+      checks. DJI Home 1.7.5 strings confirm code surfaces, not current byte
+      offsets or model behavior; no incomplete string reconstruction is used.
+      Open-source filenames are cited for attribution only. No vendor fixed
+      transport key material is reproduced in this spec or its sibling.
+  safety_advisory:
+    severity: "warning"
+    summary: "Output and energy-management writes can remove or restore mains/DC power, change vehicle charging, or schedule grid import/export. Keep the station and connected loads attended."
+    detail: >
+      Use only on the owner's station with the owner present and an independent
+      way to disconnect inputs/loads and restore the previous setting. Read and
+      preserve the current complete records before every write. Do not schedule
+      or automate consequential operations, do not treat a GATT/write ACK as
+      physical success, and stop on missing, malformed or unexpected readback.
+      This unofficial implementation is not a substitute for the model-specific
+      DJI manual, electrical clearances, ventilation or load ratings.
+    acknowledge_required: true
+    advisory_url: "https://dl.djicdn.com/downloads/DJI_Power_2000/UM/20250731/DJI_Power_2000_User_Manual_v1.2_en.pdf"
+  variants:
+    - model: "DJI Power 2000"
+      notes: >
+        Manufacturer model 0x94. Upstream reports hardware testing, including
+        Energy Saver reads and some attended writes. Firmware 01.00.1500 is an
+        observed version, not a minimum or allowlist. Grid-tied BLE selection,
+        scheduled controls and Auto Resume still need attended physical
+        qualification before being offered by a new client.
+    - model: "DJI Power 1000 V2"
+      notes: >
+        Manufacturer model 0x97. Upstream reports hardware testing. Supports
+        the same base profile plus device/screen/AC timeout writes. Its station
+        rules can be absent from every GET and must then come from 0x62 pushes;
+        absence is not permission to invent defaults.
+    - model: "DJI Power 1000 Mini"
+      notes: >
+        Manufacturer model 0x98. Upstream attributes a community hardware test.
+        It does not poll expansion packs and can report 500 W and 1000 W AC
+        recharge-speed records. Its observed Power1000Mini- name prefix is a
+        fallback clue only, not a substitute for manufacturer model matching.
+  identification:
+    manufacturer_data:
+      company_id: 2218
+      company_id_hex: "0x08AA"
+      description: >
+        Candidate ranking only: DJI uses this company ID for unrelated products.
+        A consumer MUST then apply the exact model+bound masked payload rules in
+        device.discovery before selecting this profile or offering any control.
+        No name or service-only identity is declared.
+    notes: >
+      Require company ID 0x08aa and an exact in-scope model byte with the
+      bound-state bit in device.discovery. Company ID alone covers unrelated
+      DJI products, and 0000fff0-0000-1000-8000-00805f9b34fb is shared by
+      unrelated protocols. Optional address bytes in advertisements are owner
+      identifiers, not reusable match data or values to publish.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "9410"
+            mask: "ff10"
+            description: "DJI 0x08aa; payload model 0x94 Power 2000 and bound bit 4 set. Other status bits and later bytes are ignored."
+        notes: "Select the Power 2000 plaintext profile. Reject unbound/unknown candidates for this owner-key route."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "9710"
+            mask: "ff10"
+            description: "DJI 0x08aa; payload model 0x97 Power 1000 V2 and bound bit 4 set."
+        notes: "Select the Power 1000 V2 plaintext profile, including its display-setting and rules-push behavior."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "9810"
+            mask: "ff10"
+            description: "DJI 0x08aa; payload model 0x98 Power 1000 Mini and bound bit 4 set."
+        notes: "Select the Mini plaintext profile; do not infer expansion-pack polling or another model's options."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Address is a connection locator on platforms that expose it. Do not log or publish the optional advertised address or use it as a shared identifier."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      No provisioning is performed by this spec. The station must already be
+      bound through its owner/vendor onboarding, and the owner must export its
+      existing pair_key before the authenticated runtime connection. This spec
+      deliberately provides no account-login, password, member-token,
+      initial-binding or pair_key-generation route. Confidence is medium from
+      the retained public implementation and attributed hardware reports, not
+      a local replay.
+    methods:
+      - type: "ble_direct"
+        name: "Owner-exported pair_key and authenticated local BLE"
+        role: "primary"
+        verified: false
+        description: "Use an existing bound station and its exported local credential; no online credential path is included."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Complete the station's existing owner binding in DJI Home, export only its 32-character pair_key, and store it in a secret store. Do not supply an account password, member token or captured authentication frame."
+            actor: "user"
+          - action: "Close DJI Home and every other BLE central, then select the exact model from company 0x08aa manufacturer data with bound bit 4 set."
+            actor: "user"
+            expect: "One central remains. The station accepts only one BLE central at a time."
+          - action: "Connect and select one complete GATT layout from this connection, preferring 0000a002-0000-1000-8000-00805f9b34fb with notify 0000c305-0000-1000-8000-00805f9b34fb and write 0000c304-0000-1000-8000-00805f9b34fb; otherwise use the complete 0000fff0-0000-1000-8000-00805f9b34fb / 0000fff4-0000-1000-8000-00805f9b34fb / 0000fff5-0000-1000-8000-00805f9b34fb layout. Never combine characteristics from different services."
+            actor: "client"
+            expect: "The selected notification characteristic is subscribed before any DUML request. If no complete layout is found, make at most one cache-clear/reconnect/rediscovery attempt, then fail."
+          - action: "Run protocol_details.authentication with the owner key, then perform the initial keyed GET before accepting telemetry or enabling any control."
+            actor: "client"
+            expect: "A zero authentication status and valid matched configuration response arrive within the overall 30-second connection deadline. A failure closes the session; no write is retried blindly."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No factory-reset procedure or cleared-state list was established from
+        the retained implementation. The troubleshooting notes say resetting
+        and re-onboarding can refresh a pair_key but do not specify a safe reset
+        sequence. Disconnecting BLE or power-cycling outputs is not a factory
+        reset.
+      description: >
+        Do not invent a button hold or borrow another model's procedure. Use
+        the exact model manual/vendor flow for owner reset decisions; this spec
+        has no reset command.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Changing the local BLE reader reuses the existing pair_key and does not
+        require reset. Wi-Fi/router changes and owner re-binding are outside
+        this local spec. A genuinely reset/rebound station needs its current
+        owner-exported key.
+      steps:
+        - action: "Disconnect the old central and close DJI Home; preserve the current pair_key in the owner's secret store."
+          actor: "user"
+        - action: "Reconnect with the same exact model, reselect the GATT layout, authenticate afresh and require a valid keyed read before publishing state."
+          actor: "client"
+        - action: "If authentication is rejected after previously working, disconnect inputs, hold the physical power button until the screen is dark and outputs are off, then power on and retry once with the current key. This attended power cycle is not a factory reset."
+          actor: "user"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Existing DJI owner binding and local pair_key"]
+      issued_to_client: ["Owner-exported 32-character ASCII-hex pair_key"]
+      notes: >
+        The pair_key is a password-equivalent local credential. Never publish
+        it, challenges, addresses, serials, account credentials, member tokens,
+        raw authentication frames or private keyed records. The plaintext DUML
+        profile does not encrypt the pair_key on the radio; use only on the
+        owner's station and do not capture or replay another station's session.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close DJI Home or the other central and reconnect. If a previously valid key is rejected, use the attended physical power-cycle in setup.rejoin; do not delete an OS bond because none is used."
+    enter_pairing_mode:
+      required: false
+      notes: "No link-layer pairing-mode button or OS bond is used. Application authentication runs on every new session against the existing owner binding."
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "There is no OS bond to remove and disconnecting does not revoke pair_key. A reset/rebinding route for rotating the owner key was not established and is not claimed here."
+    notes: "The bound advertisement bit and application pair_key are separate from BLE bonding. A bare GATT connection or accepted write is not authenticated."
+
+initialization:
+  - description: "Select a complete 0000a002-0000-1000-8000-00805f9b34fb / 0000c305-0000-1000-8000-00805f9b34fb / 0000c304-0000-1000-8000-00805f9b34fb or 0000fff0-0000-1000-8000-00805f9b34fb / 0000fff4-0000-1000-8000-00805f9b34fb / 0000fff5-0000-1000-8000-00805f9b34fb layout in that preference order, subscribe to its notify characteristic, and use its sibling write characteristic with response. Reselect after every reconnect."
+    when: "connect"
+    notes: "No fixed write can express this stateful step. Both characteristics must come from the selected service."
+  - description: "Run the bespoke 0x5a/0x6a challenge + owner pair_key authentication and one conditional fresh-challenge retry in protocol_details.authentication before keyed configuration or telemetry."
+    when: "connect"
+    notes: "Overall connection setup is bounded to 30 seconds; individual requests are bounded to 8 seconds. Authentication secrets and challenges are never logged."
+
+services:
+  - uuid: "0000a002-0000-1000-8000-00805f9b34fb"
+    name: "DJI Power preferred DUML service"
+    notes: "Preferred when complete, independent of model. Both characteristics must belong to this service. Its presence alone is not model identity."
+    characteristics:
+      - uuid: "0000c305-0000-1000-8000-00805f9b34fb"
+        name: "DUML notification stream"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Arbitrary fragmentation and coalescing; decode only through protocol_details.duml.stream. No fixed notification offsets are declared."
+        verification: "reported"
+      - uuid: "0000c304-0000-1000-8000-00805f9b34fb"
+        name: "DUML request write"
+        properties: ["write"]
+        role: "command"
+        notes: "Write complete checksummed DUML frames with response. Dynamic sequence, authentication and keyed records prevent safe generic fixed commands."
+        verification: "reported"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "DJI Power alternate DUML service"
+    notes: "Complete alternate layout only. This service is shared by unrelated devices and MUST NOT appear in identity or scan service matchers."
+    characteristics:
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Alternate DUML notification stream"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Same DUML stream and fragmentation behavior as the preferred layout; use only with sibling 0000fff5-0000-1000-8000-00805f9b34fb."
+        verification: "reported"
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "Alternate DUML request write"
+        properties: ["write"]
+        role: "command"
+        notes: "Same DUML requests with response as the preferred layout. No bare-service activation."
+        verification: "reported"
+
+protocol_handler: "dji_power_duml"
+
+protocol_details:
+  model_scope:
+    company_id: 2218
+    company_id_hex: "0x08AA"
+    company_wire_bytes: "aa 08"
+    payload_origin: "Offsets are into manufacturer-data value after the two company-ID bytes."
+    fields:
+      - {offset: 0, length: 1, name: "model_code", type: "uint8"}
+      - {offset: 1, length: 1, name: "status", type: "uint8", bits: {4: "bound when set"}}
+      - {offset: 2, length: 1, name: "address_prefix", type: "bytes", notes: "Present only in the longer observed shape; not decoded as identity here."}
+      - {offset: 3, length: 6, name: "optional_address", type: "bytes", notes: "Present when payload length is at least nine bytes. Owner-identifying; discard and never publish."}
+    models:
+      0x91: {name: "DJI Power 1000", scope: "separate encrypted-transport boundary; excluded here", spec: "dji-power-1000-original-ble"}
+      0x94: {name: "DJI Power 2000", scope: "implemented plaintext profile"}
+      0x97: {name: "DJI Power 1000 V2", scope: "implemented plaintext profile"}
+      0x98: {name: "DJI Power 1000 Mini", scope: "implemented plaintext profile"}
+      0x9e: {name: "DJI Power Auro 2000 Elite", scope: "upstream app profile only; untested and excluded pending qualification"}
+    unknown_codes: "Reject, including other DJI products under 0x08aa. Never map an unknown code to Power 2000 by default."
+    bound_gate: "The owner-key discovery methods require status bit 4. A model match without it is not ready for this already-bound route."
+  gatt_selection:
+    preference:
+      - {service: "0000a002-0000-1000-8000-00805f9b34fb", notify: "0000c305-0000-1000-8000-00805f9b34fb", write: "0000c304-0000-1000-8000-00805f9b34fb"}
+      - {service: "0000fff0-0000-1000-8000-00805f9b34fb", notify: "0000fff4-0000-1000-8000-00805f9b34fb", write: "0000fff5-0000-1000-8000-00805f9b34fb"}
+    algorithm:
+      - "Enumerate services on every new connection; discard handles learned on an earlier connection."
+      - "Choose the first row whose service contains BOTH listed characteristics. Subscribe before requests and write only to the sibling write characteristic with response=true."
+      - "If both layouts exist choose 0000a002-0000-1000-8000-00805f9b34fb regardless of discovery order. If it is incomplete choose the complete 0000fff0-0000-1000-8000-00805f9b34fb row; never split notify/write across services."
+      - "On missing layout or notification setup failure, clear the GATT cache, reconnect and rediscover once. A second failure ends setup without authentication."
+  duml:
+    description: "DUML v1 over either selected GATT layout. Multi-byte integers and the trailing CRC are little-endian unless explicitly stated."
+    addresses: {client: 0x02, station: 0xab, command_set: 0x5a}
+    frame_fields:
+      - {offset: 0, length: 1, name: "start", value: 0x55}
+      - {offset: 1, length: 1, name: "length_low", description: "Low eight bits of complete frame length."}
+      - {offset: 2, length: 1, name: "version_length_high", description: "Version in bits 7..2, length bits 9..8 in bits 1..0. Version is 1 for this profile."}
+      - {offset: 3, length: 1, name: "header_crc8", description: "CRC8 over bytes 0..2."}
+      - {offset: 4, length: 1, name: "sender", description: "Device type and index."}
+      - {offset: 5, length: 1, name: "receiver", description: "Device type and index."}
+      - {offset: 6, length: 2, name: "sequence", type: "uint16", endianness: "little"}
+      - {offset: 8, length: 1, name: "attributes", description: "Bit 7 response; bits 6..5 report/ack context; low nibble payload encryption type. Plaintext type is 0."}
+      - {offset: 9, length: 1, name: "command_set", value: 0x5a}
+      - {offset: 10, length: 1, name: "command_id"}
+      - {offset: 11, length: "length-13", name: "payload", type: "bytes", min_length: 0, max_length: 1010}
+      - {offset: "length-2", length: 2, name: "frame_crc16", type: "uint16", endianness: "little", description: "CRC16 over every preceding frame byte."}
+    length_rule: "Complete length is 13 + payload_length, range 13..1023. Encode length as byte1 = length & 0xff and byte2 = (version << 2) | (length >> 8); version 1 contributes 0x04."
+    crc8:
+      width: 8
+      polynomial: 0x8c
+      reflected: true
+      initial: 0x77
+      final_xor: 0x00
+      coverage: "Frame bytes 0..2"
+      algorithm: "For each input byte XOR it into value, then repeat eight times: value = (value >> 1) XOR 0x8c when the old low bit was 1, otherwise value >>= 1."
+    crc16:
+      width: 16
+      polynomial: 0x8408
+      reflected: true
+      initial: 0x3692
+      final_xor: 0x0000
+      storage: "little-endian"
+      coverage: "Every frame byte before the final two CRC bytes"
+      algorithm: "For each input byte XOR it into value, then repeat eight times: value = (value >> 1) XOR 0x8408 when the old low bit was 1, otherwise value >>= 1."
+    attributes:
+      plaintext_request: 0x20
+      plaintext_response: 0x80
+      plaintext_push: 0x00
+      response_mask: 0x80
+      encryption_mask: 0x0f
+      plaintext_encryption_type: 0x00
+      settings_ack_request_mask: 0x60
+      reject_other_encryption: "Do not interpret encrypted or unknown-type payload bytes as plaintext status or state. Original Power 1000 type 0x06 belongs only to its separate boundary."
+    requests_and_responses:
+      sequence: "Start at 0x1000, increment before each request and wrap modulo 65536. A settings-report ACK reuses the report sequence and does not advance the request counter."
+      matching: "A response completes a pending request only when sequence, command set and command ID match and attributes bit 7 is set. A stale/wrong-sequence, wrong-command or non-response packet does not complete it; unsolicited valid pushes continue to be handled."
+      writes: "Serialize GATT writes. Keep normal operations serialized through acknowledgement and readback; a requested settings-report ACK may proceed independently but shares the GATT write lock."
+      timeouts: {request_seconds: 8, connection_seconds: 30, source: "Bounded public-client policy, not a measured firmware constant."}
+      settings_report_ack: "For non-response 0x62 addressed to client 0x02 with attributes & 0x60 nonzero, respond on the same connection with payload 01, reversed addresses, the same sequence/version/command set/command ID and response attributes 0x80 for plaintext. ACK delivery is not SET confirmation."
+    stream:
+      description: "Notifications are a byte stream and may split at any byte or contain several frames/noise."
+      algorithm:
+        - "Append each notification to a persistent per-connection buffer. Find 0x55; discard bytes before it, or clear the buffer if none exists. Retain a short partial header."
+        - "As soon as four header bytes exist, require version 1 (byte2 >> 2) and validate CRC8 over bytes 0..2 against byte3 BEFORE waiting for the declared body. On either failure delete only the false 0x55 and rescan from the next byte; a large declared length must never hold a valid later frame hostage."
+        - "With a valid header, compute declared length = byte1 | ((byte2 & 0x03) << 8). If it is below 13 or above 1023, delete only the false 0x55 and rescan."
+        - "Wait for the complete declared length. Recheck exact length, CRC8, supported version and CRC16 before exposing any command or payload."
+        - "On any later invalid candidate, delete only its first 0x55 byte and rescan so a valid inner/later frame survives. On success delete exactly that frame and emit it, then continue with remaining bytes."
+        - "Clear the buffer on a new connection. Never treat notification callback boundaries as frame boundaries or publish a partial frame."
+  authentication:
+    credential: "Exactly 32 ASCII hexadecimal characters supplied by the owner. Trim surrounding whitespace, validate ASCII hex, normalize to lowercase ASCII, and transmit those 32 ASCII characters (not 16 decoded bytes), followed by NUL."
+    operation_ids: {start_bind: 0x00, check_secret_key: 0x01}
+    steps:
+      - "After subscribing, send command 0x5a/0x6a payload 00 (startBind) with plaintext request attributes 0x20."
+      - "Require a matched decoded response with status byte 00 and at least four following challenge bytes. Use exactly response bytes 1..4; reject a short or nonzero challenge response before sending the key."
+      - "Send command 0x5a/0x6a payload 01 || challenge[4] || pair_key_ascii[32] || 00, total 38 bytes, with a new sequence."
+      - "Accept authentication only when the matched decoded check response begins with status 00. A one-byte 00 success is valid; trailing bytes are not required."
+    retry:
+      trigger: "Only a complete decoded check response with status 03 and at least five payload bytes."
+      policy: "Restart the FULL handshake once on the same connection: request a fresh challenge with a new sequence and echo that fresh challenge with the same owner key. Ignore stale responses from the first attempt."
+      stop: "A second rejection, any other status, a short 03 response, malformed challenge, decode error, timeout or transport failure ends setup. No third attempt and no GET/SET follows."
+      deadlines: "The retry stays inside the existing 30-second overall connection deadline and each request's 8-second bound."
+    privacy: "Never log the pair_key, challenge or complete auth payload. Do not treat status 03 as proof of a wrong key; retain the numeric status for diagnosis."
+  command_catalogue:
+    0x60: {name: "keyed_config_get", direction: "request/response", verification: "reported"}
+    0x61: {name: "battery_power_report", direction: "station push", verification: "reported"}
+    0x62: {name: "keyed_config_snapshot", direction: "station push/readback", verification: "reported"}
+    0x63: {name: "keyed_config_set", direction: "request/per-key response", verification: "reported"}
+    0x66: {name: "hms_uninterpreted", direction: "station push", handling: "retain privately as raw diagnostics only; no alarm semantics or entities", verification: "reported"}
+    0x6a: {name: "local_authentication", direction: "request/response", verification: "reported"}
+  keyed_config:
+    shared_header:
+      length: 16
+      fields:
+        - {offset: 0, length: 2, name: "record_slot", type: "uint16", endianness: "little", value: 0}
+        - {offset: 2, length: 2, name: "marker", type: "uint16", endianness: "little", value: 0x0010}
+        - {offset: 4, length: 8, name: "unix_timestamp_ms", type: "uint64", endianness: "little"}
+        - {offset: 12, length: 4, name: "zero_padding", type: "bytes", value: "00 00 00 00"}
+      note: "Check this header before looking for a GET response's status+header marker; timestamp bytes can themselves contain 10 00."
+    record: "key:u8 || marker:u8=0x10 || length:u16 LE || value[length]. Require exact bounds and no trailing partial record. Reject duplicate top-level key IDs as ambiguous rather than letting a later value silently replace an earlier one. Preserve unknown values privately without naming their semantics."
+    get:
+      request: "operation 00 followed by (key | 0x1000) as uint16 LE for each requested key. Thus one charge-limit GET is 00 05 10; initial keys 00,02,05,06,0c,0d,0e,15 produce 00 00 10 02 10 05 10 06 10 0c 10 0d 10 0e 10 15 10."
+      response: "status:u32 LE || shared_header || records. Status 0 success and 2 unsupported keys missing are complete; 1 over and 3 over+missing trigger bounded individual-key fallback, not publication as a complete snapshot."
+      discovery_keys: [0x00, 0x02, 0x03, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x15, 0x16, 0x18, 0x19, 0x1b, 0x1c, 0x1d, 0x1e, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28]
+      discovery_bounds: "45 seconds overall and 8 seconds per request. Failed/unvisited keys cannot retain stale capability state. Unknown key IDs are discovery facts, not decoded features."
+      omitted_records: "An unrelated or complete reply that omits a key preserves prior state, especially station rules 0x0e. A malformed explicit record invalidates that record's derived control state. Never treat missing optional data as permission to write defaults."
+    set:
+      payload: "shared_header followed by complete changed records. Read fresh records under the operation lock, change only requested fields, preserve other rows and unknown tails, and include the applicable client rules record."
+      acknowledgement: "The 0x63 response uses keyed records whose values are status:u32 LE. Require an entry for every written key, exactly four bytes each, all zero. Missing, malformed or nonzero status fails the operation."
+      readback: "ACK means accepted, not applied. GET the affected records immediately, then make up to eight further reads two seconds apart until the requested values appear. Cached values and unrelated pushes do not confirm. Keep writes serialized through confirmation and never auto-resend a timed-out SET."
+    records:
+      0x00:
+        name: "base_information"
+        read_only: true
+        fields:
+          - {offset: 7, length: 16, name: "firmware_ascii", encoding: "NUL-padded ASCII"}
+          - {offset: 24, length: 16, name: "wireless_firmware_ascii", encoding: "NUL-padded ASCII"}
+          - {offset: 44, length: 2, name: "battery_cycle_count", type: "uint16", endianness: "little"}
+          - {offset: 52, length: 1, name: "charge_type", values: {0: "unknown", 1: "normal", 2: "maintenance; fills to 100% despite recharge limit"}}
+        privacy: "Region, device type, serial-like material and unused fields are not exported."
+      0x02:
+        name: "network_state"
+        read_only: true
+        fields: [{offset: 0, length: 1, name: "cloud_connected", type: "uint8", values: {0: false, 1: true}}]
+        note: "Diagnostic only; local BLE does not depend on this value."
+      0x04:
+        name: "attached_accessories"
+        row: "Nested tag/length rows of at least 33 bytes: 16-byte serial, type:u8, 16-byte ASCII firmware. Discard serials and retain only type/firmware for control matching."
+      0x05:
+        name: "charge_limits"
+        length: 24
+        fields:
+          - {offset: 0, length: 4, name: "recharge_maximum_percent", type: "uint32", endianness: "little", unit: "%"}
+          - {offset: 4, length: 4, name: "recharge_minimum_percent", type: "uint32", endianness: "little", unit: "%"}
+          - {offset: 8, length: 4, name: "recharge_current_percent", type: "uint32", endianness: "little", unit: "%"}
+          - {offset: 12, length: 4, name: "discharge_maximum_percent", type: "uint32", endianness: "little", unit: "%"}
+          - {offset: 16, length: 4, name: "discharge_minimum_percent", type: "uint32", endianness: "little", unit: "%"}
+          - {offset: 20, length: 4, name: "discharge_current_percent", type: "uint32", endianness: "little", unit: "%"}
+        validation: "For each direction 0 <= minimum < maximum <= 100 and minimum <= current <= maximum. Discharge current must be below recharge current. Invalid/missing records block writes."
+      0x06:
+        name: "backup_reserve"
+        fields:
+          - {offset: 0, length: 1, name: "available", values: {0: false, 1: true}}
+          - {offset: 1, length: 1, name: "switch", values: {1: true, 2: false}}
+          - {offset: 2, length: 2, name: "level_percent", type: "uint16", endianness: "little", unit: "%"}
+        validation: "Preserve availability, switch and every tail byte. Direct level edits require availability=1 and fresh 0x05 bounds: discharge+5 through recharge. Do not create an absent record."
+      0x0a:
+        name: "car_charger_configuration"
+        container: "The keyed value is a sequence of nested tag:u16 LE | length:u16 LE | value records. SET uses child tag 0x000a inside outer keyed property 0x0a; GET/readback child tags may differ and are interpreted by the enclosing property schema. Every child length must fit its parent and every container must be consumed exactly with no trailing/partial bytes. Rows may exceed the 65-byte prefix; preserve every extension/tail byte on writes."
+        row_prefix_length: 65
+        row_fields:
+          - {offset: 0, length: 1, name: "interface_type", values: {5: "SDC", 6: "SDC Lite"}}
+          - {offset: 1, length: 1, name: "sequence", type: "uint8"}
+          - {offset: 2, length: 1, name: "accessory_type", values: {1: "car power outlet cable", 3: "1 kW car charger", 4: "1.8 kW solar/car charger"}}
+          - {offset: 3, length: 1, name: "switch", values: {1: "enabled", 2: "disabled"}}
+          - {offset: 4, length: 1, name: "mode", values: {1: "auto", 2: "car to station", 3: "station to car"}}
+          - {offset: 5, length: 12, name: "car_to_station_power", encoding: "maximum, minimum, setting as u32 LE watts"}
+          - {offset: 17, length: 12, name: "station_to_car_power", encoding: "maximum, minimum, setting as u32 LE watts"}
+          - {offset: 29, length: 12, name: "car_to_station_voltage", encoding: "maximum, minimum, setting as u32 LE hundredths of a volt"}
+          - {offset: 41, length: 12, name: "station_to_car_voltage", encoding: "maximum, minimum, setting as u32 LE hundredths of a volt"}
+          - {offset: 53, length: 12, name: "auto_voltage", encoding: "maximum, minimum, setting as u32 LE hundredths of a volt"}
+        validation: "Reject truncated/duplicate identities. Enable/mode changes require a fresh matching row; mode changes also require an enabled charger. Numeric edits require enabled charger, a mode that exposes that field, valid reported bounds and exactly one changed field. Type-1 cable allows only car-to-station watts and must still be attached in current telemetry. Every SET requires a fresh rules read; a failed read blocks the write."
+        mode_fields:
+          1_auto: "Rule 0 set: car-to-station and station-to-car power plus auto voltage. A valid rules snapshot with rule 0 clear, including an authoritative empty list, permits both powers and both direction voltages. Unknown rules permit only the two power fields."
+          2_car_to_station: "Car-to-station power and car-to-station voltage."
+          3_station_to_car: "Station-to-car power and station-to-car voltage."
+      0x0c:
+        name: "display_and_timeouts"
+        length: 13
+        fields:
+          - {offset: 0, length: 4, name: "device_timeout_seconds", type: "uint32", endianness: "little", unit: "s", zero_means: "never"}
+          - {offset: 4, length: 4, name: "screen_timeout_seconds", type: "uint32", endianness: "little", unit: "s", zero_means: "never"}
+          - {offset: 8, length: 4, name: "ac_timeout_seconds", type: "uint32", endianness: "little", unit: "s", zero_means: "never"}
+          - {offset: 12, length: 1, name: "temperature_unit", type: "uint8", notes: "Preserve exactly; no enum inferred."}
+        writes: "Power 1000 V2 only. Replace one selected timeout in a fresh exact 13-byte record, preserve the other two and unit byte. AC timeout is consequential and attended."
+        domains:
+          device_timeout_seconds: [0, 1800, 3600, 10800, 18000, 43200]
+          screen_timeout_seconds: [0, 10, 30, 60, 300, 1800]
+          ac_timeout_seconds: [0, 1800, 3600, 10800, 18000, 43200]
+        domain_rule: "Only these discrete source-supported options may be written; arbitrary u32 values outside the selected field's set are rejected, not presented as verified alternatives. Zero means Never."
+      0x0d:
+        name: "power_switch_rows"
+        container: "Nested tag:u16 LE, length:u16 LE, value rows of at least three bytes. SET uses child tag 0x000d inside outer key 0x0d; readback child tags can differ."
+        row: "type:u8, sequence:u8, switch:u8 (1 on, 2 off), then preserved extension bytes. Reject duplicate type+sequence identities and truncated rows."
+        types: {2: "AC; legacy main output sequence 1", 3: "USB-A", 4: "USB-C", 5: "SDC", 6: "SDC Lite", 7: "car outlet"}
+        capability_rules: "AC and car require valid rows. USB/SDC additionally require station rule 11. Telemetry watts alone never establish a writable switch. Rule 21 selects complete-list SET; clear bit selects only the addressed row. Unknown/malformed rules block every port write, including AC."
+      0x0e:
+        name: "station_rules_and_client_declaration"
+        station_record: "u16 LE text length followed by ASCII hex, optionally NUL-terminated. Decoded bytes contain u16 LE rule count then a little-endian mask; rule n is set only when n < count and mask bit n is 1. Text shorter than four characters means no rules."
+        rules_push_exception: "Power 1000 V2 can omit this key from every GET and provide it in periodic 0x62 pushes. A complete reply without it preserves the last valid rules; malformed/failed explicit rules make them unknown."
+        client_rules_1_6_9_hex: "0c00316530306566666666663366"
+        client_rules_1_7_1_hex: "0c00316630306566666666663766"
+        client_declaration_validation: "For each declaration, the initial u16 LE value 0x000c declares exactly 12 following bytes. Require total length 14, decode those 12 bytes as ASCII, and require even-length full-match ASCII hex: 1e00efffff3f for 1.6.9 and 1f00efffff7f for 1.7.1. Reject prefix-length mismatch, odd-length text, non-ASCII or non-hex content before constructing a SET."
+        client_declaration_note: "These length-prefixed ASCII client declarations are protocol constants, not station rules. Use 1.6.9 for port/charger/limit/reserve/eco/schedule/recharge-speed SET and 1.7.1 for display timeout and type-1 cable SET. Do not substitute one for the station capability mask."
+        meaningful_rules: {0: "auto charger layout", 5: "Energy Saver page", 6: "grid-tied section", 8: "recharge speed", 11: "SDC/USB switches", 17: "Auto Resume", 21: "full-list port SET"}
+      0x15:
+        name: "timezone"
+        length: 2
+        fields: [{offset: 0, length: 2, name: "utc_offset_minutes", type: "int16", endianness: "little", unit: "min"}]
+      0x16:
+        name: "electricity_price_periods"
+        container: "Read nested rows under outer key 0x1016 regardless of child tag; SET uses child tag 0x0016. Each row is exactly ten bytes."
+        row: "type:u8 (1 peak, 2 off-peak), recurrence:u8 (1 daily, 2 weekday mask), weekday_mask:u32 LE (bits Mon..Sun), start_hour:u8, start_minute:u8, end_hour:u8, end_minute:u8. Daily ignores the mask; masked form requires 1..0x7f."
+        validation: "For BOTH inbound and outgoing rows require hour 0..23 and minute 0..59 for both start and end, and require start != end (zero-length periods are invalid). Times use station timezone. End earlier than start crosses midnight/week boundary. Reads may preserve otherwise-valid overlaps; outgoing edits reject overlaps and allow at most eight rows per tariff type. Keep an edit snapshot for conflict detection. Do not clear the final period while scheduled or grid operation is active."
+      0x18:
+        name: "energy_saver_eco_mode"
+        minimum_length: 86
+        fields:
+          - {offset: 0, length: 1, name: "available", values: {1: "offered"}}
+          - {offset: 1, length: 1, name: "mode", values: {1: "disabled", 2: "scheduled periods", 3: "grid-tied"}}
+          - {offset: 2, length: 1, name: "discharge_during_peak", values: {1: "on", 2: "off"}}
+          - {offset: 3, length: 1, name: "charge_during_off_peak", values: {1: "on", 2: "off"}}
+          - {offset: 4, length: 12, name: "off_peak_charging_power", encoding: "maximum, minimum, setting u32 LE watts"}
+          - {offset: 16, length: 1, name: "grid_mode", values: {2: "max self-consumption", 3: "time of use"}}
+          - {offset: 17, length: 1, name: "power_adjustment", values: {1: "automatic", 2: "manual"}}
+          - {offset: 18, length: 12, name: "manual_recharge_power", encoding: "maximum, minimum, setting u32 LE watts"}
+          - {offset: 30, length: 12, name: "manual_discharge_power", encoding: "maximum, minimum, setting u32 LE watts"}
+          - {offset: 42, length: 37, name: "meter_identifier_private", handling: "preserve on write, never export"}
+          - {offset: 79, length: 17, name: "meter_brand_private", handling: "present in 1.6.9 layout; preserve, never export"}
+        tails: "Exactly 86 bytes: meter phase at 79, preserved u32 at 81, Auto Resume at 85. At least 103 bytes: those fields begin at 96, with Auto Resume at 102. Other lengths leave tail fields unknown. Preserve every byte and extended tail on writes."
+        gates: "Page requires available=1 and rule 5. Grid section additionally needs rule 6 and an existing grid mode 2/3; self-consumption also needs a nonempty valid UTF-8 meter identifier. Automatic adjustment requires that linked meter. Scheduled switches and Time of Use need fresh nonempty 0x16 periods. Auto Resume needs rule 17 and a known tail. Manual watts require mode 3, grid mode 3, adjustment 2 and valid bounds."
+        qualification: "Disabled/scheduled mode changes and manual watts have some upstream hardware reports. Grid-tied selection over BLE, scheduled switches/off-peak watts, Auto Resume and meter phase are not physically validated there; a new client must not offer them until attended model-specific validation succeeds."
+      0x1e:
+        name: "ac_recharge_speeds"
+        row: "Repeated child TLV 0x101f, length 6: index:u8, watts:u32 LE, switch:u8 (1 selected, 2 unselected)."
+        validation: "Offer only with station rule 8, at least two unique nonzero speeds and exactly one selected. SET preserves all tags/index/other bytes, changes only switch bytes, and uses fresh readback. Mini's reported example is 500 W and 1000 W, not a universal list."
+    private_and_unknown_records: "Do not export raw 0x01 expansion, 0x03 parallel, 0x04 accessory, station 0x0e, unknown or identifier-bearing records. No expansion serial, cell-level BMS or unrecognized keyed semantics are published in this profile."
+  telemetry_report:
+    container: "0x61 starts with the shared 16-byte header then nested tag:u16 LE, length:u16 LE, value records. At EVERY nesting level each child's declared length must fit its immediate parent and the parent must be consumed exactly: reject truncated children, trailing partial headers and trailing bytes rather than silently ignoring them. Bare TLV trees are accepted only by offline capture tools, not as proof of a live frame."
+    battery_0x3020:
+      minimum_core_length: 9
+      fields:
+        - {offset: 0, length: 2, name: "battery_percent", type: "uint16", endianness: "little", scale: 0.01, unit: "%"}
+        - {offset: 2, length: 2, name: "duration_minutes", type: "uint16", endianness: "little", unit: "min"}
+        - {offset: 4, length: 1, name: "time_type", values: {0: "remaining", 1: "recharging", 2: "remaining"}}
+        - {offset: 5, length: 2, name: "primary_battery_percent", type: "uint16", endianness: "little", scale: 0.01, unit: "%"}
+        - {offset: 7, length: 2, name: "primary_runtime_minutes", type: "uint16", endianness: "little", unit: "min"}
+        - {offset: 9, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.01, unit: "temperature_c", requires: "length >= 12 and status in 1..3"}
+        - {offset: 11, length: 1, name: "temperature_status", values: {0: "unknown", 1: "normal", 2: "high", 3: "low"}}
+        - {offset: 12, length: 1, name: "primary_io_status", values: {1: "recharging", 2: "discharging", other: "unknown"}}
+      invalidation: "Short/unknown temperature status clears only temperature; a short battery record clears primary status. Reports without battery preserve previous battery state."
+      charging_derivation: "Time type 0/2 => not charging; type 1 with known total input >0 W => charging, with 0 W => not charging, without input => unknown. Other/no battery data => unknown. Recharging time can exist at 0 W while charging is false. Duration values including 0 and 5940 are preserved."
+    power_0x3030:
+      totals: [{offset: 0, length: 2, name: "output_w", type: "uint16", endianness: "little", unit: "W"}, {offset: 2, length: 2, name: "input_w", type: "uint16", endianness: "little", unit: "W"}]
+      nesting: "After totals: 0x3031 interface container -> 0x3032 group (first value byte group type) -> 0x3033 wrapper -> 0x3034 port."
+      port: "sequence:u8, interface_type:u8, switch_state:u8, output_w:u16 LE, input_w:u16 LE, reserved:u8, optional nested records. Switch 1 enabled, 2 disabled, others unknown. Unknown types remain unknown, not renamed."
+      group_types: {1: "power / AC input port", 2: "AC", 3: "USB", 4: "SDC", 5: "12 V car outlet", 6: "XT60"}
+      interface_types: {1: "power", 2: "AC", 3: "USB-A", 4: "USB-C", 5: "SDC", 6: "SDC Lite", 7: "12 V car outlet", 8: "XT60"}
+      aggregates: "AC output = group 2 output; DC output = group 3 output; charging input = group 1 input; grid-tied feed = group 1 output only when fresh eco availability and rules 5+6 qualify. Idle ports may be absent and aggregate to zero; do not retain a stale per-port value."
+    accessory_records:
+      nesting: "Port tail 0x3038 -> 17-byte head (16-byte serial discarded + accessory type:u8) -> 0x3039 -> 0x303a rows."
+      accessory_types: {1: "car power outlet cable", 2: "solar panel adapter", 3: "1 kW car charger", 4: "1.8 kW solar/car charger", 5: "PoE cable"}
+      row: "form:u8 (1 solar, 2 car, 3 grid), output_w:u16 LE, input_w:u16 LE, output_voltage:u32 LE /100 V, input_voltage:u32 LE /100 V. Require at least 13 bytes; preserve station order and skip zero-power rows for display."
+      exclusions: "0x3035 -> 0x3036 consumer rows and unrecognized SDC/HMS semantics stay private raw diagnostics, never guessed sensors. Cell-level BMS is not present on this app-facing path."
+  control_policy:
+    common:
+      advanced: true
+      attended: true
+      generic_binding: false
+      verification: "reported"
+      prerequisites:
+        - "Exact in-scope model, complete current GATT layout and fresh authenticated session. Discovery never writes."
+        - "Explicit owner confirmation naming the target, consequence and recovery. Keep connected loads/vehicle attended and an independent physical recovery available."
+        - "Under one operation lock, read complete fresh target and applicable rules/limits; validate identity, capability and bounds. Preserve every unrelated record, row and extension byte."
+        - "Send one SET. Require zero per-key ACK for every expected key, then immediate and up to eight delayed matching readbacks two seconds apart. No automatic SET replay after uncertainty."
+      client_rules: "Include key 0x0e using the declaration assigned in keyed_config.records. It does not relax station capability gates."
+    operations:
+      set_port_switch:
+        command: 0x63
+        keys: [0x0d, 0x0e]
+        targets: "AC type 2 (main sequence 1), USB-A/C types 3/4, SDC/SDC Lite types 5/6, car outlet type 7; use reported sequence."
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Cuts or energizes mains/DC outputs and everything connected. Recover with the opposite setting or the physical port control after inspecting the load."
+        policy: "Change only switch byte 1 on / 2 off in a fresh row. USB/SDC require rule 11; all writes need known rules. Rule 21 sends the full list, otherwise one row. Require matching targeted 0x0d readback."
+      set_charge_limits:
+        command: 0x63
+        keys: [0x05, "0x06 when present", 0x0e]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Changes battery charge/discharge limits and can alter backup reserve, runtime and charging behavior. Preserve the old limits and restore them if behavior is unexpected."
+        policy: "Use reported bounds; discharge must remain below recharge. Preserve four bound fields. If fresh 0x06 exists, include it with level clamped to discharge+5..recharge while preserving flags/tail; malformed reserve blocks the write. Require matching 0x05 and included 0x06 readback."
+      set_backup_reserve:
+        command: 0x63
+        keys: [0x06, 0x0e]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Changes energy held back versus supplied to loads. Restore the previous switch and level from the saved snapshot."
+        policy: "Only when offered; change requested switch/level in a fresh record and preserve other bytes. Level uses fresh 0x05-derived bounds. Require matching 0x06 readback."
+      set_car_charger:
+        command: 0x63
+        keys: [0x0a, 0x0e]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Changes vehicle/station power direction, current or voltage and can interrupt or start charging. Keep the vehicle and cable attended and restore the complete previous row on unexpected behavior."
+        policy: "Change exactly one switch/mode/numeric field in the fresh matching row and preserve the full list/tails. Require accessory and mode/rule/bound gates, type-1 attachment where applicable, zero ACK and matching addressed row readback. Readback does not prove physical charging."
+      set_display_or_ac_timeout:
+        command: 0x63
+        keys: [0x0c, 0x0e]
+        variants: ["DJI Power 1000 V2"]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Device/screen timeouts change availability; AC timeout can remove mains power from connected loads. Restore the previous timeout and use the physical AC control if needed."
+        policy: "Change one exact 13-byte fresh record field to one of keyed_config.records[0x0c].domains for that field, preserve the other timeouts and temperature unit, use the validated 1.7.1 declaration and require matching 0x0c readback. Reject arbitrary u32 alternatives."
+      set_recharge_speed:
+        command: 0x63
+        keys: [0x1e, 0x0e]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Changes AC charging power, heat, noise and recharge time. Restore the previously selected reported speed and follow the manual's ventilation limits."
+        policy: "Only among fresh reported speeds with rule 8 and exactly one current selection. Preserve complete child records, set chosen switch 1 and all others 2, and require matching 0x1e readback."
+      set_energy_saver:
+        command: 0x63
+        keys: [0x18, 0x0e]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Changes scheduled or grid-tied import/export and charge/discharge power, which can energize loads or feed a premises circuit. Preserve the complete old record and use an attended validated recovery path."
+        policy: "Apply all eco/rules/period/meter/bounds gates. Change only the requested mode/switch/watt/Auto Resume bytes in a fresh complete record, preserve meter identifier/brand and tail, and require matching 0x18 readback. Unvalidated grid/scheduled operations remain documentation until attended model-specific qualification."
+      set_electricity_price_periods:
+        command: 0x63
+        keys: [0x16, 0x0e]
+        advanced: true
+        attended: true
+        generic_binding: false
+        advanced_reason: "Replaces the complete tariff schedule used for physical charge/discharge decisions. Preserve the old list and restore it if the resulting schedule is not intended."
+        policy: "Require valid eco/rules, fresh schedule/eco snapshots, no outgoing overlap, max eight per type and conflict detection against the edit snapshot. Never clear the last period in active scheduled/grid mode. Require exact 0x16 readback; codec success is not proof of physical execution."
+      station_power_off:
+        declared: false
+        advanced: true
+        attended: true
+        reason: "No local BLE station power-off operation is established in the retained implementation. Do not alias AC-output off, display timeout or disconnect to station power-off. Physical power cycling is attended and cuts outputs."
+    firmware_update:
+      declared: false
+      reason: "Vendor manuals describe update paths, but no local BLE update/bootloader/recovery protocol was established. No feature, reboot command, image transfer or recovery claim is made."
+  test_vectors:
+    provenance: "Entirely synthetic known-answer vectors generated for this spec. Pair key, challenges, sequence numbers, timestamps, accessory metadata and measurements are invented. No captured private payload, account credential, serial or owner address is used. scripts/test_dji_power_spec.py transcribes the algorithms independently with the Python standard library and does not import the upstream client."
+    pair_key_ascii: "0123456789abcdef0123456789abcdef"
+    auth_start_frame_hex: "550e046602ab0110205a6a00739e"
+    auth_check_frame_hex: "553304c202ab0210205a6a01112233443031323334353637383961626364656630313233343536373839616263646566008335"
+    auth_challenge_1_frame_hex: "551204c7ab020110805a6a00112233446854"
+    auth_reject_03_frame_hex: "551204c7ab020210805a6a0300000000becc"
+    auth_challenge_2_frame_hex: "551204c7ab020310805a6a00556677880c20"
+    auth_retry_check_frame_hex: "553304c202ab0410205a6a01556677883031323334353637383961626364656630313233343536373839616263646566000a68"
+    auth_success_frame_hex: "550e0466ab020410805a6a007f5d"
+    get_charge_limit_frame_hex: "5510045602ab0510205a600005108bfa"
+    config_get_response_frame_hex: "5559047fab020510805a600000000000001000e80300000000000000000000051018005f00000028000000550000003c00000005000000190000000c100d000000000008070000c0a8000001151002005cfe0210010001e228"
+    set_ack_frame_hex: "55350468ab020610805a6300001000e80300000000000000000000051004000000000006100400000000000e100400000000004944"
+    charge_limit_set_payload_hex: "00001000e80300000000000000000000051018005f00000028000000500000003c000000050000001e0000000610060001012300ffee0e100e000c00316530306566666666663366"
+    display_timeout_set_frame_hex: "5540042102ab0710205a6300001000e803000000000000000000000c100d00080700002c010000c0a80000010e100e000c00316630306566666666663766d049"
+    charger_get_response_frame_hex: "556d0469ab020810805a600000000000001000e803000000000000000000000a1048000a1044000502040103e8030000320000009001000008070000640000002003000060090000e8030000b004000060090000e80300007805000060090000e803000040060000aabbcc37fc"
+    charger_set_frame_hex: "557b042f02ab0910205a6300001000e803000000000000000000000a1048000a0044000502040103e803000032000000900100000807000064000000e803000060090000e8030000b004000060090000e80300007805000060090000e803000040060000aabbcc0e100e000c0031653030656666666666336650e7"
+    tariff_periods_value_hex: "16000a0001021f00000007000b1e16000a0002017f00000017000600"
+    tariff_set_frame_hex: "554f043902ab0a10205a6300001000e8030000000000000000000016101c0016000a0001021f00000007000b1e16000a0002017f000000170006000e100e000c00316530306566666666663366cbb7"
+    battery_report_frame_hex: "55b804ceab020020005a6100001000d0070000000000000000000020300d006a18780002d4177300ce09010230308600a500520031307e00323011000133300c00343008000101018800000000323011000233300c00343008000102011300000000323011000333300c0034300800010401080000000032303b00043330360034303200010501000052000038302600494e56454e5445442d4143434553533004393011003a300d000100002b0000000000ac0f0000647a"
+    battery_report_payload_hex: "00001000d0070000000000000000000020300d006a18780002d4177300ce09010230308600a500520031307e00323011000133300c00343008000101018800000000323011000233300c00343008000102011300000000323011000333300c0034300800010401080000000032303b00043330360034303200010501000052000038302600494e56454e5445442d4143434553533004393011003a300d000100002b0000000000ac0f0000"
+    crc_known_answers:
+      crc8_empty: 0x77
+      crc16_empty: 0x3692
+      crc8_ascii_123456789: 0xfb
+      crc16_ascii_123456789: 0x7109
+      auth_header_hex: "550e04"
+      auth_header_crc8: 0x66
+      auth_start_crc16: 0x9e73
+      false_large_header_hex: "55 ff 07 00"
+      false_large_header_expected_crc8: 0xd9
+    decoded_config:
+      recharge: {maximum: 95, minimum: 40, current: 85}
+      discharge: {maximum: 60, minimum: 5, current: 25}
+      display_seconds: {device: 0, screen: 1800, ac: 43200, temperature_unit_raw: 1}
+      timezone_offset_minutes: -420
+      cloud_connected: true
+    decoded_charge_limit_set:
+      recharge_current: 80
+      discharge_current: 30
+      reserve_level: 35
+      reserve_record_hex: "01012300ffee"
+    decoded_battery_report:
+      battery_percent: 62.5
+      duration_minutes: 120
+      time_type: 2
+      primary_battery_percent: 61.0
+      primary_runtime_minutes: 115
+      temperature_c: 25.1
+      primary_status: "discharging"
+      total_output_w: 165
+      total_input_w: 82
+      grid_output_w: 136
+      ac_output_w: 19
+      dc_output_w: 8
+      sdc_input_w: 82
+      accessory_type: 4
+      accessory_solar_input_w: 43
+      accessory_solar_input_v: 40.12
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    notes: "0x61/0x3020 aggregate battery percent, scale 0.01. Dedicated DUML decoder required."
+  - platform: "sensor"
+    name: "Primary Battery"
+    device_class: "battery"
+    unit: "%"
+    notes: "0x3020 primary pack percent, independent of expansion state."
+  - platform: "sensor"
+    name: "Battery Temperature"
+    device_class: "temperature"
+    unit: "temperature_c"
+    notes: "Signed hundredths at 0x3020[9:11] only with valid status 1..3."
+  - platform: "sensor"
+    name: "Remaining Time"
+    device_class: "duration"
+    unit: "min"
+    notes: "Duration for time type 0/2; unavailable during recharge type 1."
+  - platform: "sensor"
+    name: "Recharging Time"
+    device_class: "duration"
+    unit: "min"
+    notes: "Duration for time type 1, including zero-input reports."
+  - platform: "sensor"
+    name: "Input Power"
+    device_class: "power"
+    unit: "W"
+    notes: "0x3030 total input, ordinary read-only telemetry."
+  - platform: "sensor"
+    name: "Output Power"
+    device_class: "power"
+    unit: "W"
+    notes: "0x3030 total output, ordinary read-only telemetry."
+  - platform: "sensor"
+    name: "Charging Input"
+    device_class: "power"
+    unit: "W"
+    notes: "Group-1 AC input-port input watts."
+  - platform: "sensor"
+    name: "AC Output Power"
+    device_class: "power"
+    unit: "W"
+    notes: "Group-2 output sum."
+  - platform: "sensor"
+    name: "DC Output Power"
+    device_class: "power"
+    unit: "W"
+    notes: "Group-3 output sum."
+  - platform: "sensor"
+    name: "Grid-Tied AC Port Output"
+    device_class: "power"
+    unit: "W"
+    notes: "Group-1 output only when fresh eco availability and rules 5+6 establish grid-tied support; otherwise do not create it."
+  - platform: "sensor"
+    name: "SDC Accessory Input Power"
+    device_class: "power"
+    unit: "W"
+    notes: "Recognized 0x303a solar/car/grid rows only; no serial or unknown consumer semantics."
+  - platform: "sensor"
+    name: "SDC Accessory Input Voltage"
+    device_class: "voltage"
+    unit: "V"
+    notes: "u32 LE hundredths of a volt from the same recognized row."
+  - platform: "sensor"
+    name: "Battery Cycle Count"
+    notes: "Keyed 0x00 u16 LE at offset 44 when present."
+  - platform: "sensor"
+    name: "Timezone Offset"
+    unit: "min"
+    notes: "Keyed 0x15 signed 16-bit LE; diagnostic only."
+  - platform: "binary_sensor"
+    name: "Charging"
+    notes: "Derived from fresh time type and total input as specified, never from input watts alone."
+  - platform: "binary_sensor"
+    name: "Cloud Connected"
+    notes: "Keyed 0x02 diagnostic; local BLE remains independent."
+  - platform: "binary_sensor"
+    name: "AC Output Enabled"
+    notes: "Read-only decoded keyed 0x0d main row. Advanced attended SET is documented only in protocol_details and is not a generic switch binding."
+
+evidence:
+  public_implementation: >
+    zuyan9/ha-dji-power-ble at 01a5be914f31d718cfd27c27b67b1dad34f7f104
+    supplied the advertisement parser, both complete GATT layouts, DUML codec,
+    stream recovery, authentication/retry, keyed records, report parser,
+    preservation/readback logic and model/capability gates. README.md,
+    docs/protocol.md, docs/architecture.md and docs/accessory-controls.md were
+    cross-checked against source and deterministic tests, not treated as a
+    substitute for them. Its focused tests.test_duml and tests.test_gatt_layout
+    passed 108 tests in this research environment.
+  evidence_boundary: >
+    The retained RESEARCH.md and protocol-verification.log corroborate the
+    pinned source, exact offline frame/CRC behavior and 102 test_duml checks;
+    the six GATT-layout tests bring the focused total to 108. DJI Home 1.7.5
+    strings confirm continuing code surfaces but do not establish unchanged
+    byte offsets or model behavior, so no incomplete string reconstruction is
+    relied on. No owner capture or credential was read and no hardware was
+    driven. Upstream hardware labels remain attributed reports. In particular
+    the Auro profile is explicitly untested upstream, and the original Power
+    1000 protocol note says physical validation of its encrypted implementation
+    is pending despite a broader README support label.
+  documentation_review: >
+    DJI-hosted Power 2000 v1.2, Power 1000 V2 v1.0 and Power 1000 Mini v1.00
+    English PDFs resolved and were content-checked for the exact models on
+    2026-11-29. They establish owner controls and physical power/recovery
+    context, not DUML bytes. The original Power 1000/500 manual is linked only
+    from the sibling boundary spec.
+  open_questions:
+    - "Independent hardware replay of this document on each included model/firmware, including both GATT layouts and arbitrary fragmentation."
+    - "Attended validation of every write, actual load/vehicle behavior, grid-tied BLE selection, scheduled controls and Auto Resume."
+    - "Auro 2000 Elite physical qualification before any plaintext-profile inheritance."
+    - "Factory reset/pair_key rotation, exact central/bond behavior across firmware and unknown keyed/SDC/HMS records."
+  artifacts:
+    - type: "public_implementation"
+      artifact: "zuyan9/ha-dji-power-ble@01a5be914f31d718cfd27c27b67b1dad34f7f104"
+      obtained_via: "Retained public source repository reviewed offline, 2026-11"
+      url: "https://github.com/zuyan9/ha-dji-power-ble/tree/01a5be914f31d718cfd27c27b67b1dad34f7f104"
+      description: "Primary protocol implementation, documentation and deterministic tests; no code imported by the independent tests."
+    - type: "vendor_documentation"
+      artifact: "DJI Power 2000 User Manual v1.2 English, DJI Power 1000 V2 User Manual v1.0 English, DJI Power 1000 Mini User Manual v1.00 English"
+      obtained_via: "DJI CDN; each URL returned the correct model PDF, 2026-11-29"
+      description: "Model-specific owner/safety manuals; not protocol evidence."
+
+remaining_unknowns:
+  - "No project hardware verification exists for advertisement variants, authentication, either GATT layout, telemetry or any write."
+  - "Auro 2000 Elite 0x9e is intentionally unqualified; original Power 1000 0x91 must use its separate encrypted boundary."
+  - "Grid-tied selection over BLE, Scheduled Periods controls, Auto Resume and some charger/accessory writes still need attended physical validation."
+  - "Factory reset and pair_key rotation, exact behavior after owner rebinding, and all firmware/recovery commands are unresolved."
+  - "Cell-level BMS, expansion-pack private identity handling, consumer 0x3036 rows, unknown SDC keyed records and HMS 0x66 semantics are deliberately omitted."
+  - "Unknown keyed records and model/firmware capability differences must remain unknown rather than inherited from another Power model."
+
+helpful_urls:
+  - title: "zuyan9/ha-dji-power-ble public local implementation (pinned)"
+    url: "https://github.com/zuyan9/ha-dji-power-ble/tree/01a5be914f31d718cfd27c27b67b1dad34f7f104"
+    kind: "implementation"
+    description: "Primary retained source, protocol/accessory documentation and deterministic tests used for this spec."
+  - title: "DJI Power 2000 User Manual v1.2 (English PDF)"
+    url: "https://dl.djicdn.com/downloads/DJI_Power_2000/UM/20250731/DJI_Power_2000_User_Manual_v1.2_en.pdf"
+    kind: "manual"
+    description: "Vendor-hosted manual specifically for Power 2000, including physical power, output, SDC and Energy Optimization safety context; correct PDF verified 2026-11-29."
+  - title: "DJI Power 1000 V2 User Manual v1.0 (English PDF)"
+    url: "https://dl.djicdn.com/downloads/DJI_Power_1000_V2/20250709/DJI_Power_1000_V2_User_Manual_v1.0_en.pdf"
+    kind: "manual"
+    description: "Vendor-hosted manual specifically for Power 1000 V2, including power, outputs, accessories and update warnings; correct PDF verified 2026-11-29."
+  - title: "DJI Power 1000 Mini User Manual v1.00 (English PDF)"
+    url: "https://dl.djicdn.com/downloads/DJI_Power_1000_Mini/UM/20260420/DJI_Power_1000_Mini_User_Manual_v1.00_en.pdf"
+    kind: "manual"
+    description: "Vendor-hosted manual specifically for Power 1000 Mini, including its distinct physical controls and recharge behavior; correct PDF verified 2026-11-29."

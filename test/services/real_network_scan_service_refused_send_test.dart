@@ -228,6 +228,37 @@ void main() {
     );
   });
 
+  test('a probe whose reply no dialect here reads is not sent', () async {
+    // Slingbox and BGH name their keys as `binary:`, whose layout is prose.
+    // Sending would be a broadcast for no possible result, and BGH's would
+    // also take the reply port a local Home Assistant listens on.
+    final network = _Network(refuse: (_, _) => false);
+    await _scan(network, [
+      _probe(
+        specKey: 'bgh-smart-control.yaml',
+        address: '255.255.255.255',
+        port: 20910,
+        listenPort: 20911,
+        stableKeys: const [
+          UdpIdentityFieldDto(
+            dialect: 'binary',
+            path: 'source_mac',
+            name: 'source_mac',
+          ),
+        ],
+      ),
+      _milight,
+    ]);
+
+    expect(network.sentTo('255.255.255.255', 20910), isEmpty);
+    expect(network.bindsOf(20911), 0);
+    expect(
+      network.sentTo('255.255.255.255', _milight.port),
+      isNotEmpty,
+      reason: 'the readable probe beside it still goes out',
+    );
+  });
+
   test(
     'a refused broadcast probe on Apple is a denied Local Network',
     () async {

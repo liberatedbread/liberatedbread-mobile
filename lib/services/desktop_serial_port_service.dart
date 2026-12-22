@@ -1,7 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// Serial ports on Linux and macOS, through the Rust core.
+// Serial ports on Linux, macOS and Windows, through the Rust core.
 
 import 'dart:async';
 import 'dart:io' show Platform;

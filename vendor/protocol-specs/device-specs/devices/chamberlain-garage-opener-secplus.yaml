@@ -31,6 +31,20 @@ device:
   # becomes a mobile target only through a bridge that exposes it on the
   # LAN, and that bridge gets its own spec.
   integration: "identify_only"
+  safety_advisory:
+    severity: "warning"
+    summary: "door_command moves a heavy motorised door. Only send it with someone watching the door opening, and never from a timer, scene or retry loop."
+    detail: >
+      The only control is a single toggle that opens a closed door or closes
+      an open one, so the same bytes do opposite things depending on a state
+      the sender may have wrong. A bridge with door-position status should
+      gate each command on the current state and refuse to toggle while the
+      door is moving or the obstruction sensor reports a block. Closing is the
+      crush and entrapment hazard: the opener's own reversal is the last line
+      of defence, not a reason to close unattended. The Security+ rolling code
+      is anti-replay, not authorisation; anyone who can reach the wall-control
+      wires can drive the door, so physical access to the terminals is the
+      only gate.
   notes: >
     Chamberlain's MyQ CLOUD product has no local control (see the
     research-notes/myq-cloud-hub dud: the MyQ Wi-Fi hub is outbound-cloud-only,
@@ -58,22 +72,26 @@ device:
       that defeats a plain relay. Best target: mature firmware, bidirectional
       status (door position, obstruction, light, motion, lockout). The bridge
       persists the rolling-code counter across reboots to stay in sync.
-    - Security+ 3.0 (WHITE learn button, Nov 2025+): NOT locally controllable
-      by anyone. Accessory comms moved to encrypted BLE; the wall-button wires
-      carry power only, no data to tap. Uncracked. Out of scope — flag and
-      stop.
+    - Security+ 3.0 (WHITE learn button, Nov 2025+): no Security+ 3.0
+      software client, BLE enrollment/session protocol, or ratgdo/gdolib path
+      has been recovered from the reviewed apps and public implementations.
+      Accessory comms moved to encrypted BLE; the wall-button wires carry
+      power only, no data for this UART spec to tap. This is an evidence-
+      scoped negative, not a claim that local control is impossible for
+      everyone. Out of scope for this wired spec — flag and stop.
+
+      A separately paired Security+ 3.0 remote used as a contact bridge is an
+      UNVERIFIED hardware fallback reported by third-party documentation, not
+      a recovered protocol or a new control recipe. It can provide only local
+      door-button actuation: no opener status, light control, or lock control.
+      See protocol_details.security_plus_3; no pairing, wiring, or actuation
+      instructions are provided here.
 
     NO LEARN STEP FOR THE WIRED LINK: the opener's learn button enrols RADIO
     remotes and keypads, not wall controls. A Sec+ 2.0 bridge picks a random
     client ID (the 40-bit fixed field) and the opener accepts its packets as
     long as the rolling counter keeps moving forward; Sec+ 1.0 wired commands
     carry no rolling code at all. See device.pairing.
-
-    SAFETY: this actuates a heavy motorised door. Control is a single toggle
-    that opens or closes; a bridge with door-position status should gate
-    commands on the current state. The Security+ rolling code is anti-replay,
-    not authorisation — anyone who can reach the wall-control wires can drive
-    the door, so physical access to the terminals is the only gate.
 
     SIBLING HARDWARE (VERIFIED LIVE 2026-08-19): a LAN sweep found a SECOND
     Chamberlain-family device alongside the closed-port MyQ hub from the
@@ -235,22 +253,44 @@ device:
       of wall controls it knows about (ratgdo's Paired Devices), which
       suggests it records client IDs as it hears them, but nothing has to be
       enrolled first. Security+ 3.0 (white learn button) moved accessories to
-      encrypted BLE and is out of reach.
+      encrypted BLE; no enrollment/session implementation is declared here.
 
 local_access:
   status: bridge_hardware
   summary: >
-    No local interface on the stock opener/MyQ hub; local control requires an
-    aftermarket wired bridge (ratgdo/Konnected) speaking Security+ 1.0/2.0.
-    Blocked on Security+ 3.0 (encrypted BLE, uncracked). The sibling MyQ
-    Smart Garage Control hub MYQ-G0401 (verified live 2026-08-19) exposes
-    only a read-only identity endpoint (/jabout) and a Wi-Fi setup UI on
-    :80 — useful for identification, not control.
+    This spec's local control is an aftermarket wired bridge
+    (ratgdo/Konnected) speaking Security+ 1.0/2.0. No Security+ 3.0 software
+    client, BLE enrollment/session protocol, or ratgdo/gdolib path was
+    recovered. The sibling MyQ Smart Garage Control hub MYQ-G0401 (verified
+    live 2026-08-19) exposes only a read-only identity endpoint (/jabout) and
+    a Wi-Fi setup UI on :80 — useful for identification, not control.
   covers:
-    - "Open/close/stop the door"
+    - "Open/close/stop the door on Security+ 1.0/2.0 through the wired bridge"
     - "Door position, obstruction, light and motion status (Security+ 2.0)"
   not_covered:
     - "Any local control via MyQ hubs — the MYQ-G0401's LAN surface is identity/setup only; door control stays cloud + BLE"
+    - "Security+ 3.0 GATT enrollment/session control, opener status, light or lock through the unverified separate-remote contact fallback"
+
+protocol_details:
+  security_plus_3:
+    verification: "reported"
+    scope: "Reviewed Android apps, ratgdo/gdolib, and cited public research; not a proof that firmware or every hardware method is impossible"
+    software_client_recovered: false
+    ble_enrollment_protocol_recovered: false
+    ble_session_protocol_recovered: false
+    ratgdo_gdolib_path_recovered: false
+    app_qr_auto_learn: "Sends the fixed code to OAuth cloud enrollment; no app-side GATT, session key, export, or local pairing fallback was recovered"
+    remote_contact_bridge:
+      status: "unverified_hardware_fallback"
+      hardware_verified_by_this_project: false
+      requires_separately_paired_remote: true
+      door_button_actuation_only: true
+      opener_status: false
+      light_control: false
+      lock_control: false
+      security_plus_3_session_or_key_export: false
+      control_recipe_provided: false
+      notes: "Third-party documentation reports driving a separately paired remote's contacts locally. No pairing, wiring, replay, or actuation instructions are provided; this is not a Security+ 3.0 software implementation."
 
 bus:
   link:
@@ -277,12 +317,20 @@ bus:
     28-bit rolling, obfuscated by bit-reverse -> base-3 -> 2-bit remap +
     permutation; counter +1/press) is fully implemented in argilo/secplus and
     ratgdo — this spec points at those rather than restating the bit math.
-    Security+ 3.0 (white learn button) is not on the wire at all (encrypted
-    BLE) and cannot be bridged.
+    Security+ 3.0 (white learn button) is not on this UART wire (encrypted
+    BLE); no 3.0 BLE enrollment/session or ratgdo/gdolib path is declared.
   messages:
     - name: "door_command (toggle)"
       direction: "to_device"
       verification: "reported"
+      advanced: true
+      advanced_reason: >
+        Starts the opener motor and moves the door: a toggle, so it closes an
+        open door as readily as it opens a closed one. A closing door can
+        crush or trap a person, pet or car in its path. Send it only with the
+        door in view and its current position known; if the door does not do
+        what you expected, pressing the wall button while it moves stops or
+        reverses it.
       notes: >
         Emulated wall-panel button press: opens a closed door / closes an open
         one (single-button toggle). Security+ 2.0 carries it in a 19-byte
