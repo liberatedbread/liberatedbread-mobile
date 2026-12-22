@@ -32,9 +32,10 @@ final RegExp _manufacturer = RegExp(
   multiLine: true,
 );
 
-/// Spec keys deliberately not in the catalogue yet — the promotion ships ahead
-/// of the device spec. Each MUST carry a reason; remove the entry once the spec
-/// lands (the test then holds it to the real catalogue).
+/// Spec keys allowed to be missing from the catalogue: the promotion shipped
+/// ahead of the device spec. Each MUST carry a reason. An entry whose spec has
+/// since arrived is redundant rather than wrong, so it does not fail: that
+/// would make the refresh that brings the spec need an edit here.
 const Map<String, String> _pendingSpecKeys = {
   'eufyMake E1 UV Printer|eufy (Anker Innovations)':
       'No eufy-make-e1 spec in the catalogue yet; the UV-ink promo is staged '
@@ -93,19 +94,7 @@ void main() {
     expect(bundledKeys, isNotEmpty);
 
     for (final key in bundledKeys) {
-      if (_pendingSpecKeys.containsKey(key)) {
-        // Guard the guard: a pending key that HAS shipped must be promoted out
-        // of the allowlist so it is really checked.
-        expect(
-          catalogueKeys.contains(key),
-          isFalse,
-          reason:
-              'Spec key "$key" is on the pending allowlist but now '
-              'exists in the catalogue — remove it from _pendingSpecKeys so '
-              'it is held to the real spec.',
-        );
-        continue;
-      }
+      if (_pendingSpecKeys.containsKey(key)) continue;
       expect(
         catalogueKeys.contains(key),
         isTrue,

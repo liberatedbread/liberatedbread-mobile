@@ -828,6 +828,10 @@ Plus integration tests under `rust/tests/`:
   that `device_spec_provider.dart` names no spec file but the example-bulb
   fallback. There is no expected-file list to update: adding a device is a
   spec refresh (`./scripts/update-specs.sh`), never a Dart edit
+- `catalogue_refresh.rs` — loads a made-up spec full of things the app does not
+  know and checks it is left alone, so the next refresh needs no edit here.
+  `./scripts/spec_coverage.sh` lists what the real specs describe that the app
+  does not use yet
 
 ### Linting and Formatting
 

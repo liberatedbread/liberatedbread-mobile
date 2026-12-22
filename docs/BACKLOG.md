@@ -55,6 +55,42 @@ the exact sites.
   deliberately inert to the app (no `commands:`, role-less entity) and must
   stay that way until this entry is done properly.
 
+## Devices the Wi-Fi scan cannot find yet
+
+`scripts/spec_coverage.sh` lists every UDP discovery probe the specs declare
+and the scan does not perform, worked out from the specs themselves. These are
+the notes behind the ones that need more than a line of explanation.
+
+- **A reader for `binary:` reply fields** would add three devices. The scan
+  skips a probe when it can read none of the reply's keys. Green Mountain
+  Grills (:8080) is the simplest: the reply is ASCII "GMG" plus the serial.
+  Slingbox (:5004) and BGH (:20910) answer with a struct whose offsets are in
+  prose. BGH also needs :20911 bound, which the Home Assistant integration
+  holds on a host running both.
+- **A bound passive listener** that applies a spec's `response_match` before
+  emitting anything would add Bambu Lab (:2021, an SSDP-style NOTIFY read
+  through `header:` fields) and WeatherFlow Tempest (:50222, JSON).
+- **Synology (:9999)** needs a capture upstream first: the spec says `tlv` and
+  names the fields but gives neither the framing nor the field numbers. It also
+  needs a listener bound to :9999 that tells its beacon from Kasa's by shape,
+  the way :5678 already does for MikroTik and iRobot.
+- **Tapo (:20002, and :20004 for battery devices)**: the declared packet is a
+  synthetic-key test vector. A live client makes its own RSA-2048 key and
+  recomputes length, serial and CRC, and the reply needs a TDP codec (16-byte
+  header, CRC32, then JSON).
+- **Brother embroidery (:161)** is an SNMP query whose request id changes per
+  datagram, so it needs an SNMP reader rather than fixed bytes.
+- **Aqara hub (:10008)** wants a multicast send to 230.0.0.1 carrying this
+  phone's address and a listen port, plus a bound socket for the reply. Its
+  mDNS method already works.
+- **Tuya gas sensor (:6666)** is declared AES where the generic Tuya spec, and
+  every published client, says that port is plaintext. One spec is wrong; until
+  upstream settles it, a sensor beaconing AES there is dropped.
+- **Furbo (:32761) and eufyMake E1 (:32108)** use ThroughTek's LAN search, whose
+  probe and reply bytes neither spec recovered. Both ports are the stack's
+  usual one rather than an observation, and a reply carries only a P2P id, so
+  the cloud device list is still needed to name the device.
+
 ## Deliberate refactor deferral
 
 - **W15: the ×5-duplicated handler plumbing.** `resolve_tx_characteristic`

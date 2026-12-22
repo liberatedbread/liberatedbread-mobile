@@ -333,8 +333,8 @@ const PLATFORM_ROLES: &[(&str, &[&RoleSpec])] = &[
 /// error anywhere: the spec said `set_rgb`, the table says `set_color`, and
 /// the control simply did not appear.
 ///
-/// Exported so a test can hold the catalogue against the table. It cannot make
-/// the two agree, but it can make a disagreement loud.
+/// Exported so `scripts/spec_coverage.sh` can hold the catalogue against the
+/// table and list what does not agree.
 pub fn known_role_aliases(platform: &str) -> Vec<&'static str> {
     platform_roles(Some(platform))
         .map(|roles| {

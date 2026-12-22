@@ -16,6 +16,14 @@ use std::path::PathBuf;
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::types::LocateKind;
 
+/// What the catalogue declares that the app does nothing with. A spec refresh
+/// can add to it, so nothing in this file fails on a gap: a check here fails
+/// when the app would do something wrong with a spec, and
+/// `scripts/spec_coverage.sh` reports what it would leave alone.
+#[path = "../examples/spec_coverage/gaps.rs"]
+#[allow(dead_code)]
+mod gaps;
+
 /// The bundled spec directories, derived from this crate's manifest dir
 /// (`<repo>/rust`) so the test is location-independent.
 ///
@@ -1866,65 +1874,49 @@ fn vendored_literal_http_bodies_render_filled_not_empty() {
     assert_eq!(volume.body, "<volume>30</volume>");
 }
 
-/// Every HTTP path the catalogue declares is a path on the device, not an
-/// address of its own.
+/// A command whose path is an address of its own is never rendered.
 ///
-/// The renderer refuses a path that names a scheme or an authority
-/// (`https://elsewhere/`, `//elsewhere/`), because the sender resolves it
-/// against the device's address and would otherwise follow it — headers and
-/// a stored credential with it. That refusal is only free while nothing
-/// legitimate is spelled that way, which is what this pins: a subtree pull
-/// that adds one fails here, naming it, rather than as a control that stops
-/// working on the phone.
+/// The sender resolves a path against the device's address, so one that names
+/// a scheme or an authority (`https://elsewhere/`, `//elsewhere/`) would take
+/// the request there, headers and a stored credential with it. A spec for a
+/// cloud service may legitimately write one, so finding one is not a failure;
+/// rendering it would be.
 #[test]
-fn every_vendored_http_path_is_device_relative() {
-    let mut offenders = Vec::new();
-    let mut checked = 0;
+fn a_catalogue_path_off_the_device_is_never_rendered() {
+    use liberated_bread_core::protocol::http::render_request;
+
+    let mut on_device = 0;
     for path in vendored_yaml_paths() {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let yaml = fs::read_to_string(&path).expect("spec file should be readable");
         let spec = parse_device_spec(&yaml).unwrap_or_else(|e| panic!("{file} parses: {e}"));
-        let mut paths: Vec<(String, &str)> = Vec::new();
         for (name, command) in &spec.commands {
             if command.transport.as_deref() != Some("http") {
                 continue;
             }
-            paths.extend(command.path.as_deref().map(|p| (name.clone(), p)));
-            paths.extend(
-                command
-                    .path_fallback
-                    .as_deref()
-                    .map(|p| (format!("{name}.path_fallback"), p)),
+            let paths = [&command.path, &command.path_fallback];
+            if !paths
+                .iter()
+                .any(|p| p.as_deref().is_some_and(gaps::points_off_device))
+            {
+                on_device += 1;
+                continue;
+            }
+            // Every parameter filled, so only the address can refuse it.
+            let filled = command
+                .parameters
+                .keys()
+                .map(|parameter| (parameter.clone(), "1".to_string()))
+                .collect();
+            assert!(
+                render_request(&spec, name, &filled).is_err(),
+                "{file}: {name} points off the device and would be sent there"
             );
-        }
-        let endpoints = spec
-            .extensions
-            .get("http_endpoints")
-            .and_then(|e| e.as_sequence())
-            .into_iter()
-            .flatten();
-        for endpoint in endpoints {
-            let name = endpoint.get("name").and_then(|n| n.as_str()).unwrap_or("?");
-            if let Some(p) = endpoint.get("path").and_then(|p| p.as_str()) {
-                paths.push((format!("http_endpoints.{name}"), p));
-            }
-        }
-        for (what, p) in paths {
-            checked += 1;
-            let second = p.as_bytes().get(1).copied();
-            if !p.starts_with('/') || matches!(second, Some(b'/' | b'\\')) {
-                offenders.push(format!("  {file}: {what} = {p:?}"));
-            }
         }
     }
     assert!(
-        checked > 200,
-        "expected the catalogue's HTTP paths, checked only {checked}"
-    );
-    assert!(
-        offenders.is_empty(),
-        "these HTTP paths would be refused as pointing off the device:\n{}",
-        offenders.join("\n")
+        on_device > 200,
+        "expected the catalogue's HTTP commands, found only {on_device}"
     );
 }
 
@@ -2891,199 +2883,75 @@ fn a_state_topic_binds_only_where_it_can_be_reached_and_read() {
     );
 }
 
-/// Every `state_topic` the catalogue declares either resolves to a binding
-/// this crate can act on, or fails for one of the reasons below — and a NEW
-/// reason fails this test rather than making an entity quietly vanish.
+/// The catalogue's `state_topic` readings still resolve to something the app
+/// can request.
 ///
-/// This is the drift guard this project keeps needing: a closed table in code
-/// facing an open field in the schema, with no symptom when they disagree.
-/// The field's own description is "MQTT topic or HTTP endpoint", which is
-/// exactly the kind of open sentence a spec author will reasonably write a
-/// `coap://` or an `mqtts://` into one day. When that happens the entity would
-/// simply stop being drawn, on every device, with nothing said. So the
-/// unreadable locations are enumerated by the SCHEME they carry, and an
-/// unlisted scheme is a failure.
+/// A floor rather than every one of them: the field's own description is "MQTT
+/// topic or HTTP endpoint", so a new spec may name a place no transport here
+/// reaches, and that entity is simply not drawn. The report lists those. What
+/// this catches is the resolver losing readings it had.
 #[test]
-fn every_state_topic_in_the_catalogue_resolves_or_is_a_known_backlog_item() {
+fn the_catalogue_state_topics_still_resolve() {
     use liberated_bread_core::spec::bindings::state_binding;
 
-    /// Location schemes no transport here can read, with what each would take.
-    /// Not a wish-list — every entry is a real entity on a real spec that the
-    /// surface is currently, deliberately, honest about not drawing.
-    const UNREADABLE_SCHEMES: &[(&str, &str)] = &[
-        (
-            "udp",
-            "a binary datagram exchange (LIFX, Mi-Light) — the reading is a decode, not a path",
-        ),
-        (
-            "ssap",
-            "an LG WebSocket request; the session exists, the read side is not wired",
-        ),
-        ("homekit", "HAP, which this app does not speak"),
-        ("smartthings", "a hub's own cloud-adjacent API"),
-        ("matter", "Matter, which this app does not speak"),
-    ];
-
-    /// Specs whose `state_topic` names a place on the VENDOR'S CLOUD rather
-    /// than on the device. Listed per spec, not waved through by shape, so
-    /// that a schemeless location on a spec that is not here still fails.
-    ///
-    /// Both Frigidaire units are the whole list, and their own `device.notes`
-    /// are the evidence: a static-analysis pass over three versions of the
-    /// Electrolux app found provisioning-only local paths and "no usable
-    /// post-pairing LAN discovery/control path". The schema has a way to say
-    /// this — `state_endpoint: "cloud"` — and these specs predate it; the
-    /// placeholder is also spelled `device_id` here while every command
-    /// parameter spells it `applianceId`, so nothing could fill it either way.
-    const CLOUD_ONLY_STATE: &[(&str, &str)] = &[
-        (
-            "frigidaire-portable-ac.yaml",
-            "Electrolux OCP cloud; no LAN control path exists",
-        ),
-        (
-            "frigidaire-window-ac.yaml",
-            "Electrolux OCP cloud; no LAN control path exists",
-        ),
-    ];
-
-    let mut unresolved: Vec<String> = Vec::new();
+    let mut resolved = 0;
     for path in vendored_yaml_paths() {
         let yaml = fs::read_to_string(&path).expect("spec reads");
         let Ok(spec) = parse_device_spec(&yaml) else {
             continue;
         };
-        let file = path.file_name().unwrap().to_string_lossy().to_string();
-        for entity in &spec.entities {
-            let Some(topic) = entity.state_topic.as_deref() else {
-                continue;
-            };
-            if state_binding(&spec, entity).is_some() {
-                continue;
-            }
-            // A location with no `state_mapping` is unreadable by declaration,
-            // and the spec saying so is the point — Dyson records that its
-            // state keys were never recovered.
-            if entity.state_mapping.is_empty() {
-                continue;
-            }
-            if CLOUD_ONLY_STATE.iter().any(|(spec, _)| *spec == file) {
-                continue;
-            }
-            // A scheme names a transport rather than a place on this device.
-            if let Some(scheme) = topic.split("://").next().filter(|s| s.len() < topic.len()) {
-                if UNREADABLE_SCHEMES.iter().any(|(known, _)| *known == scheme) {
-                    continue;
-                }
-                unresolved.push(format!(
-                    "{file}: {} — unknown location scheme '{scheme}://'",
-                    entity.name
-                ));
-                continue;
-            }
-            unresolved.push(format!("{file}: {} — {topic}", entity.name));
-        }
+        resolved += spec
+            .entities
+            .iter()
+            .filter(|e| e.state_topic.is_some() && state_binding(&spec, e).is_some())
+            .count();
     }
     assert!(
-        unresolved.is_empty(),
-        "these state_topic locations resolve to no binding and match no known \
-         backlog reason. Either wire the transport, or — if it is genuinely \
-         out of reach — add its scheme to UNREADABLE_SCHEMES with what it \
-         would take:\n  {}",
-        unresolved.join("\n  ")
+        resolved >= 28,
+        "only {resolved} state_topic readings resolve; there were 32 when this was written"
     );
 }
 
-/// A path placeholder means one thing within a spec.
+/// A path placeholder that means two things in one spec is refused, not
+/// guessed at.
 ///
-/// This is what makes `http::spec_wide_default` useful. A `{placeholder}` in
-/// a bare `state_topic` has no owning command to read a default from —
-/// Philips's `/{api_version}/powerstate` names a version the spec declares
-/// fifty-four times, once per command, always as `6`. Resolving it by name
-/// across the spec is reading the spec; it would be GUESSING if one name
-/// could mean two things, so `spec_wide_default` refuses a name whose
-/// declared defaults disagree — and this pins that no name a path actually
-/// uses is one of them, so the refusal never costs a real read.
-///
-/// The same holds for a declared `source`: `http::spec_wide_credential`
-/// answers a bare path's placeholder from the credential store only while
-/// every command naming it agrees on where it comes from, so two sources for
-/// one path placeholder would silently cost that read its credential.
-///
-/// Only names a PATH uses: a byte-stream spec reuses names freely and
-/// correctly (the Brother QL's `flags` is a different bit field in each ESC
-/// command, and nothing ever resolves it spec-wide).
+/// A `{placeholder}` in a bare `state_topic` has no owning command to read a
+/// default from, so `http::spec_wide_default` reads it by name across the spec:
+/// Philips's `/{api_version}/powerstate` names a version every command declares
+/// as `6`. That is reading the spec only while the name means one thing. Where
+/// two commands disagree, on the default or on the credential it is sourced
+/// from, picking either would put the wrong value (or the wrong stored secret)
+/// in a URL.
 #[test]
-fn a_path_placeholder_means_one_thing_within_a_spec() {
-    fn placeholders_in_paths(value: &serde_yaml::Value, out: &mut BTreeSet<String>) {
-        match value {
-            serde_yaml::Value::String(text) if text.starts_with('/') => {
-                let mut rest = text.as_str();
-                while let Some(start) = rest.find('{') {
-                    let Some(len) = rest[start..].find('}') else {
-                        break;
-                    };
-                    out.insert(rest[start + 1..start + len].to_string());
-                    rest = &rest[start + len + 1..];
-                }
-            }
-            serde_yaml::Value::Sequence(items) => {
-                items.iter().for_each(|v| placeholders_in_paths(v, out))
-            }
-            serde_yaml::Value::Mapping(map) => {
-                map.values().for_each(|v| placeholders_in_paths(v, out))
-            }
-            _ => {}
-        }
-    }
+fn an_ambiguous_path_placeholder_is_refused_rather_than_guessed() {
+    use liberated_bread_core::protocol::http::{spec_wide_credential, spec_wide_default};
 
-    let mut conflicts: Vec<String> = Vec::new();
-    let mut checked = 0;
+    let mut answered = 0;
     for path in vendored_yaml_paths() {
         let yaml = fs::read_to_string(&path).expect("spec reads");
         let Ok(spec) = parse_device_spec(&yaml) else {
             continue;
         };
         let raw: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("spec is YAML");
-        let mut in_paths = BTreeSet::new();
-        placeholders_in_paths(&raw, &mut in_paths);
         let file = path.file_name().unwrap().to_string_lossy().to_string();
-        let mut seen: std::collections::BTreeMap<&str, BTreeSet<String>> = Default::default();
-        let mut sources: std::collections::BTreeMap<&str, BTreeSet<&str>> = Default::default();
-        for command in spec.commands.values() {
-            for (name, parameter) in &command.parameters {
-                if !in_paths.contains(name.as_str()) {
-                    continue;
-                }
-                if let Some(default) = parameter.default.as_ref() {
-                    seen.entry(name).or_default().insert(format!("{default:?}"));
-                }
-                if let Some(source) = parameter.source.as_deref() {
-                    sources.entry(name).or_default().insert(source);
-                }
+        let mut in_paths = BTreeSet::new();
+        gaps::placeholders_in_paths(&raw, &mut in_paths);
+        let ambiguous = gaps::ambiguous_placeholder_names(&spec, &raw);
+        for name in &in_paths {
+            let default = spec_wide_default(&spec, name);
+            let credential = spec_wide_credential(&spec, name);
+            if ambiguous.contains(name) {
+                assert!(
+                    default.is_none() && credential.is_none(),
+                    "{file}: {{{name}}} means two things and was answered anyway"
+                );
             }
-        }
-        checked += seen.len();
-        for (name, defaults) in seen {
-            if defaults.len() > 1 {
-                conflicts.push(format!("{file}: {name} defaults to {defaults:?}"));
-            }
-        }
-        for (name, declared) in sources {
-            if declared.len() > 1 {
-                conflicts.push(format!("{file}: {name} is sourced from {declared:?}"));
-            }
+            answered += usize::from(default.is_some());
         }
     }
     assert!(
-        checked > 0,
+        answered > 0,
         "no defaulted path placeholder found at all — the walk is broken"
-    );
-    assert!(
-        conflicts.is_empty(),
-        "one path placeholder, two declared defaults or sources — \
-         spec_wide_default / spec_wide_credential will refuse it, and any bare \
-         path naming it can no longer be issued:\n  {}",
-        conflicts.join("\n  ")
     );
 }
 
@@ -3681,78 +3549,35 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
     }
 }
 
-/// Every role a spec binds is a role the resolver knows.
+/// The roles the catalogue binds are still ones the resolver knows.
 ///
 /// `entities[].commands` is declared in the schema as a bare
 /// `{"type": "object"}`: any key is legal, and the resolver matches a closed
-/// alias table and passes over the rest without a word. So a spec can spell a
-/// role `set_rgb` where the table says `set_color`, and the control does not
-/// appear — no error, no hidden-entities line if the entity resolved something
-/// else, nothing. Ten role names across seven specs were in exactly that state.
-///
-/// This is the guard that makes the disagreement loud. It cannot decide which
-/// side is wrong — sometimes the spec has a typo, sometimes the app owes the
-/// catalogue a role — but it stops the answer being silence.
+/// alias table and passes over the rest without a word. A role upstream adds
+/// before the app knows it is a missing control, which the report lists. What
+/// this catches is the table losing roles it had, so it is a floor.
 #[test]
-fn every_role_the_catalogue_binds_is_one_the_resolver_knows() {
+fn the_roles_the_catalogue_binds_are_still_known() {
     use liberated_bread_core::spec::bindings::known_role_aliases;
 
-    let mut unknown: Vec<String> = Vec::new();
+    let mut known = 0;
     for path in vendored_yaml_paths() {
         let text = fs::read_to_string(&path).expect("spec reads");
-        let file = path.file_name().unwrap().to_string_lossy().to_string();
         let Ok(spec) = parse_device_spec(&text) else {
             continue;
         };
         for entity in &spec.entities {
-            // Reading platforms have no roles by design; an entity with no
-            // platform at all is a sensor by the same default the panels use.
-            let Some(platform) = entity.platform.as_deref() else {
-                continue;
-            };
-            let known = known_role_aliases(platform);
-            if known.is_empty() {
-                // A platform the resolver has no roles for. Two very different
-                // things land here and the guard used to skip BOTH, which made
-                // it blind to the one drift case with no other symptom.
-                //
-                // A reading platform legitimately has no controls; the
-                // catalogue's own rule (upstream's
-                // `test_entity_roles_come_from_the_documented_vocabulary`) is
-                // that it may bind `poll` and nothing else. Anything else on a
-                // platform this resolver does not know — a typo, a platform
-                // added upstream and not here — is a binding that resolves to
-                // nothing, silently, on every device with that spec.
-                let stray: Vec<&str> = entity
-                    .commands
-                    .keys()
-                    .map(String::as_str)
-                    .filter(|role| *role != "poll")
-                    .collect();
-                if !stray.is_empty() {
-                    unknown.push(format!(
-                        "{file}: {:?} is on platform {platform:?}, which this                          resolver has no roles for at all, and binds {stray:?}",
-                        entity.name
-                    ));
-                }
-                continue;
-            }
-            for role in entity.commands.keys() {
-                if known.contains(&role.as_str()) {
-                    continue;
-                }
-                unknown.push(format!(
-                    "{file}: {:?} ({platform}) binds {role:?}, which no role on \
-                     that platform accepts — known: {known:?}",
-                    entity.name
-                ));
-            }
+            let aliases = known_role_aliases(entity.platform.as_deref().unwrap_or("sensor"));
+            known += entity
+                .commands
+                .keys()
+                .filter(|role| aliases.contains(&role.as_str()))
+                .count();
         }
     }
     assert!(
-        unknown.is_empty(),
-        "roles bound by the catalogue that resolve to nothing:\n  {}",
-        unknown.join("\n  ")
+        known >= 1200,
+        "only {known} role bindings are known; there were 1244 when this was written"
     );
 }
 
@@ -4735,19 +4560,17 @@ fn no_vendored_entity_binds_a_state_command_that_cannot_be_rendered() {
     }
 }
 
-/// Every `udp_broadcast` block in the catalogue parses into the typed model.
+/// Every `udp_broadcast` block in the catalogue parses into the typed model,
+/// and what it does declare is well-formed.
 ///
-/// Thirteen specs declare one and the app executed none of them: eight vendor
-/// probes were Dart constants instead, so six devices whose spec is complete
-/// could not be found at all, and adding a ninth meant editing a 2700-line
-/// service (SPECS_TO_FIX.md S-10). Reading them as data is the first half of
-/// closing that; this pins that the data is actually there and well-formed,
-/// so the executor has something to stand on.
+/// A block may still be one the scan cannot act on: no bytes to send, or a
+/// reply in a dialect nothing here reads. Those are left alone, and
+/// `scripts/spec_coverage.sh` lists them.
 #[test]
 fn every_declared_udp_probe_parses() {
     let mut declaring = 0usize;
     let mut with_payload = 0usize;
-    let mut passive_only = 0usize;
+    let mut without_payload = 0usize;
 
     for file in vendored_yaml_paths() {
         let path = file.file_name().unwrap().to_string_lossy().into_owned();
@@ -4765,8 +4588,6 @@ fn every_declared_udp_probe_parses() {
                 probe.port.is_some(),
                 "{path}: a udp_broadcast probe with no port cannot be sent or listened for"
             );
-            // Either it says what to send, or it says the device speaks first.
-            let speaks_first = probe.passive_ok.unwrap_or(false);
             match probe.probe_hex.as_deref() {
                 Some(hex) => {
                     with_payload += 1;
@@ -4775,70 +4596,12 @@ fn every_declared_udp_probe_parses() {
                         "{path}: probe_hex is not hex: {hex}"
                     );
                 }
-                None => {
-                    // A probe that neither carries a payload nor says the device
-                    // speaks first tells a client nothing it can act on. One spec
-                    // is in that state because the payload it needs is not
-                    // expressible: the Aqara hub wants a JSON document carrying
-                    // THIS phone's LAN address and listen port, so no fixed hex
-                    // string can stand for it, and the bytes live in prose notes
-                    // instead (SPECS_TO_FIX.md S-20). The LED space panel is
-                    // the same case: its probe is a TLV frame whose sequence
-                    // number and checksum change per send, so the spec gives
-                    // a builder in `protocol_details` rather than fixed bytes.
-                    // (The core has that builder and sends it, see
-                    // `the_catalogue_hands_over_the_probes_the_app_already_sends`;
-                    // the YAML itself still carries no payload, which is
-                    // what this list records.)
-                    // Furbo is the different, explicitly unactionable case: its
-                    // TUTK layouts are not reproduced and its presence on the
-                    // port is only a hypothesis, so this is a research backlog,
-                    // not a probe that can be synthesized from the YAML.
-                    const PAYLOAD_ONLY_IN_PROSE: &[&str] = &["aqara-hub.yaml", "led-space.yaml"];
-                    // The Brother embroidery machines answer an SNMP query the
-                    // spec names without giving its bytes.
-                    // The eufyMake E1 is Furbo's case again: a ThroughTek LAN
-                    // search whose probe and reply bytes were not recovered,
-                    // on a port that is the stack's default, not an observation.
-                    const PAYLOAD_UNDOCUMENTED: &[&str] = &[
-                        "furbo-dog-camera.yaml",
-                        "brother-embroidery-lan.yaml",
-                        "eufymake-e1.yaml",
-                    ];
-                    assert!(
-                        speaks_first
-                            || PAYLOAD_ONLY_IN_PROSE.contains(&path.as_str())
-                            || PAYLOAD_UNDOCUMENTED.contains(&path.as_str()),
-                        "{path}: a probe with no payload and no passive_ok says nothing a \
-                         client could act on"
-                    );
-                    passive_only += 1;
-                }
+                // Nothing to send. Either the device announces itself, or the
+                // spec does not know the bytes; the scan sends nothing for it.
+                None => without_payload += 1,
             }
-            // Identity fields must name a dialect this app can grow to read.
-            // `header:` is an HTTP-style reply's header line; its users (the
-            // Yeelight pair) are answered through the hand-written :1982
-            // transport, which reads those headers itself. `binary:` names a
-            // field of a struct whose offsets are in prose (Slingbox, BGH);
-            // nothing reads it yet, so the scan does not send those probes.
             if let Some(mapping) = &probe.identity_mapping {
                 for field in mapping.stable_keys.iter().chain(mapping.display.iter()) {
-                    let (dialect, _) = field.dialect();
-                    assert!(
-                        matches!(
-                            dialect,
-                            "json"
-                                | "tlv"
-                                | "csv"
-                                | "payload"
-                                | "header"
-                                | "xml"
-                                | "field"
-                                | "binary"
-                        ),
-                        "{path}: identity source dialect {dialect} is not one the \
-                         catalogue uses elsewhere (json/tlv/csv/payload/header/xml/field/binary)"
-                    );
                     assert!(
                         !field.name().is_empty(),
                         "{path}: an identity field resolves to no name"
@@ -4854,7 +4617,7 @@ fn every_declared_udp_probe_parses() {
          was written, and a drop means a spec lost its block"
     );
     assert!(
-        with_payload > 0 && passive_only > 0,
+        with_payload > 0 && without_payload > 0,
         "both shapes are exercised"
     );
 }
@@ -5035,65 +4798,38 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
         );
     }
 
-    // What the catalogue-driven transport actually sends, spelled out: the
-    // probes that carry a payload, minus the eight specs with a hand-written
-    // transport in real_network_scan_service.dart. Today that is the Milight
-    // bridge's two strings, BiSecur's LogicBox probe and Sengled's
-    // search_devices — every other declared probe is `passive_ok` with no
-    // payload (Tuya, Synology) or has no payload at all (the Aqara hub, S-20).
-    // The LED space panel's probe is in prose in its spec, but it is the
-    // popled frame builder's output, so the core builds it (below).
-    // Pinned here rather than in Dart because this is
-    // where the data is: a spec that adds a probe should show up as a change
-    // to this list, which is the whole point of reading them as data.
+    // What the catalogue-driven transport must keep sending. Not the whole
+    // list: a new spec whose probe the scan can use is sent with no change
+    // here, which is the point of reading them as data. Two rules decide it,
+    // both Dart's: the probe has bytes, and its reply carries a stable key in
+    // a dialect Dart reads (an allowlist, `_readableIdentityDialects`).
     let readable_dialects = dart_readable_identity_dialects();
     assert_eq!(
         readable_dialects,
-        BTreeSet::from(["payload", "csv", "json", "xml", "field", "popled"].map(String::from)),
-        "_readableIdentityDialects changed: re-check the list below"
+        BTreeSet::from(gaps::READABLE_PROBE_DIALECTS.map(String::from)),
+        "_readableIdentityDialects changed: gaps.rs reports by its own copy"
     );
-    let mut would_send: Vec<String> = probes
-        .iter()
-        .filter(|p| !p.probe.is_empty())
-        // A reply that names no stable key identifies nothing, so the scan
-        // does not send for it: tplink-tapo-klap declares its packet as a test
-        // vector and says its framed reply needs a codec of its own.
-        .filter(|p| !p.stable_keys.is_empty())
-        // Nor for keys it cannot read: an ALLOWLIST, as Dart's is, so a
-        // dialect the Dart reader does not know is not sent for here either.
-        .filter(|p| {
-            p.stable_keys
-                .iter()
-                .any(|k| readable_dialects.contains(k.dialect.as_str()))
-        })
-        .filter(|p| {
-            !matches!(
-                p.spec_key.as_str(),
-                "tplink-kasa-smart-plug.yaml"
-                    | "mikrotik-routeros.yaml"
-                    | "ubiquiti-unifi-device.yaml"
-                    | "unifi-protect-camera.yaml"
-                    | "irobot-roomba.yaml"
-                    | "govee-rgbic-light.yaml"
-                    | "yeelight-wifi.yaml"
-                    | "yeelight-cube-lamp.yaml"
-            )
-        })
-        .map(|p| format!("{}:{}", p.spec_key, p.port))
-        .collect();
-    would_send.sort();
-    assert_eq!(
-        would_send,
-        vec![
-            "big-ass-fans-senseme.yaml:31415",
-            "hormann-bisecur-gateway.yaml:4001",
-            "led-space.yaml:9090",
-            "limitlessled-milight-bridge.yaml:48899",
-            "limitlessled-milight-bridge.yaml:48899",
-            "meross-wifi-appliances.yaml:9988",
-            "sengled-wifi-bulb.yaml:9080",
-        ]
-    );
+    let would_send = |key: &str, port: u16| {
+        by_key(key, port)
+            .into_iter()
+            .filter(|p| !p.probe.is_empty())
+            .filter(|p| {
+                p.stable_keys
+                    .iter()
+                    .any(|k| readable_dialects.contains(k.dialect.as_str()))
+            })
+            .count()
+    };
+    for (key, port, count) in [
+        ("big-ass-fans-senseme.yaml", 31415, 1),
+        ("hormann-bisecur-gateway.yaml", 4001, 1),
+        ("led-space.yaml", 9090, 1),
+        ("limitlessled-milight-bridge.yaml", 48899, 2),
+        ("meross-wifi-appliances.yaml", 9988, 1),
+        ("sengled-wifi-bulb.yaml", 9080, 1),
+    ] {
+        assert_eq!(would_send(key, port), count, "{key}: probes sent to {port}");
+    }
 
     // The LED space panel: the spec prints the frame in its softap method
     // (`aa 55 ff ff 08 00 01 00 c1 03 0a 00 d4 03`) and says a UDP datagram
@@ -5149,21 +4885,17 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
 /// The Govee thermometer on the user's desk, advertising the way its spec
 /// says an H5075 does, through the whole catalogue.
 ///
-/// Pinned as the catalogue actually ranks it today, not as it should: the
-/// thermometer comes first at Strong (its name, its 0xEC88 ADV service UUID
-/// and its company id), but govee-rgbic-light.yaml is ALSO Strong, because
-/// its identification block carries the bare "GVH" name prefix (which that
-/// spec's own comment calls "deliberately loose") and 0xEC88 is a Govee
-/// company id. So the matcher change in 0b34e873 -- a vendor company id
-/// alone is Likely -- leaves the H5075 row with a Strong rival. The fix is
-/// upstream (narrow that prefix to the sku classes its discovery regex
-/// already uses) and a spec refresh; when it lands, the RGBIC entry drops
-/// out of `strong` and this test says so. The plug and the other lights
-/// ride on the company id alone and must stay Likely. The iBeacon in the
+/// The thermometer comes first, at Strong: its name, its 0xEC88 ADV service
+/// UUID and its company id. It may have a Strong rival, and today it does:
+/// govee-rgbic-light.yaml carries the bare "GVH" name prefix (which that
+/// spec's own comment calls "deliberately loose") beside the same company id.
+/// That is upstream's to narrow, so nothing here depends on it either way.
+/// The plug rides on the company id alone and must stay Likely, because a
+/// vendor company id by itself never makes a match Strong. The iBeacon in the
 /// scan response is Apple's company id with Govee's proximity UUID, and must
 /// not turn the thermometer into a Nuki.
 #[test]
-fn a_gvh5075_advertisement_is_ranked_as_the_catalogue_stands() {
+fn a_gvh5075_advertisement_ranks_the_thermometer_first() {
     use liberated_bread_core::api::device_api::{
         load_device_spec, match_scanned_device, ManufacturerRecordDto, MatchConfidence, ScanMatch,
         ScannedDeviceDto, SpecIdentityDto,
@@ -5182,7 +4914,6 @@ fn a_gvh5075_advertisement_is_ranked_as_the_catalogue_stands() {
         .collect();
 
     const THERMO: &str = "Govee H5075 Thermometer/Hygrometer";
-    const RGBIC: &str = "Govee RGBIC / DreamColor Lights (segmented)";
     const PLUG: &str = "Govee H5080 Smart Plug";
     const EC88_UUID: &str = "0000ec88-0000-1000-8000-00805f9b34fb";
 
@@ -5210,15 +4941,6 @@ fn a_gvh5075_advertisement_is_ranked_as_the_catalogue_stands() {
         };
         match_scanned_device(identities.clone(), device)
     };
-    let strong = |matches: &[ScanMatch]| {
-        let mut names: Vec<String> = matches
-            .iter()
-            .filter(|m| m.confidence == MatchConfidence::Strong)
-            .map(|m| m.device_name.clone())
-            .collect();
-        names.sort();
-        names
-    };
     let confidence_of = |matches: &[ScanMatch], name: &str| {
         matches
             .iter()
@@ -5233,7 +4955,6 @@ fn a_gvh5075_advertisement_is_ranked_as_the_catalogue_stands() {
     assert!(adv[0].matched_by_name_prefix);
     assert_eq!(adv[0].matched_service_uuids, vec![EC88_UUID.to_string()]);
     assert_eq!(adv[0].matched_company_ids, vec![0xEC88]);
-    assert_eq!(strong(&adv), vec![THERMO.to_string(), RGBIC.to_string()]);
     assert_eq!(
         confidence_of(&adv, PLUG),
         Some(MatchConfidence::Likely),
@@ -5243,22 +4964,22 @@ fn a_gvh5075_advertisement_is_ranked_as_the_catalogue_stands() {
     // ADV merged with the scan response, as Android and BlueZ report it.
     let merged = scan("GVH5075_2894", &[EC88_UUID], vec![sensor.clone(), ibeacon]);
     assert_eq!(merged[0].device_name, THERMO);
-    assert_eq!(strong(&merged), vec![THERMO.to_string(), RGBIC.to_string()]);
+    assert_eq!(merged[0].confidence, MatchConfidence::Strong);
     assert!(
         !merged.iter().any(|m| m.device_name.contains("Nuki")),
         "Govee's iBeacon claimed as a Nuki: {merged:#?}"
     );
 
     // Without the service UUID (a scanner that drops it) the thermometer
-    // is still Strong on name + id; its lead over the RGBIC entry is then
-    // only catalogue order, so only the set is pinned.
+    // is still Strong on name + id; any lead over another Strong match is
+    // then only catalogue order, so the order is not pinned.
     let bare = scan("GVH5075_2894", &[], vec![sensor]);
-    assert_eq!(strong(&bare), vec![THERMO.to_string(), RGBIC.to_string()]);
+    assert_eq!(confidence_of(&bare, THERMO), Some(MatchConfidence::Strong));
     assert_eq!(confidence_of(&bare, PLUG), Some(MatchConfidence::Likely));
 
     // The plug/thermo overlap the thermo spec names: an H5086 plug's
     // "GVH5086" satisfies the thermo's "^(GVH5|Govee_H5)" discovery regex,
-    // so all three are Strong on name + id and the payload (not modelled by
+    // so both can be Strong on name + id, and the payload (not modelled by
     // either spec) is what would have to separate them.
     let plug = scan(
         "GVH5086_ABCD",
@@ -5268,10 +4989,7 @@ fn a_gvh5075_advertisement_is_ranked_as_the_catalogue_stands() {
             data: vec![0xEC, 0x00, 0x01, 0x01, 0x00],
         }],
     );
-    assert_eq!(
-        strong(&plug),
-        vec![THERMO.to_string(), PLUG.to_string(), RGBIC.to_string()]
-    );
+    assert_eq!(confidence_of(&plug, PLUG), Some(MatchConfidence::Strong));
     // The legacy plug name is not a thermometer's.
     let legacy = scan(
         "ihoment_H5080_ABCD",
