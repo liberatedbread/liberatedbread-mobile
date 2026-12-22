@@ -57,6 +57,7 @@ spec's `device.setup` block; the patterns are explained in
 | [CHEMION LED Glasses & Hat](chemion-glasses.md) | BLE | Spec Available | None needed | CHEMION (Funiot) |
 | [Aurora LED Shoes](aurora-led-shoes.md) | BLE | Spec Available | None needed | jtkj OEM |
 | [EmazingLights Spectra Gloves](emazinglights-spectra.md) | BLE (hub → 2.4 GHz gloves) | Spec Available | Hub pairing mode (medium) | EmazingLights (app delisted) |
+| [SugarFur Light DJ / Zengge LEDnetWF](sugarfur-lightdj.md) | BLE GATT | Spec Available (untested) | Direct connection; controller security unknown (low) | SugarFur / Zengge |
 | [Ignis Pixel Flow Props](ignis-pixel.md) | BLE (+ nRF24 prop sync) | Spec Available | None needed | Ignis Pixel |
 | [Astral Hoops Atomic V AF](astral-hoops.md) | BLE | Spec Available | None needed | Astral Hoops |
 | [MoTool Slacker](motool-slacker.md) | BLE | In Progress | None needed | MoTool |
@@ -99,6 +100,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Neurio W1-HEM / Generac PWRview Home Energy Monitor](neurio-w1-hem.md) | WiFi (read-only HTTP) | Spec Available (untested) | Already-networked: none; new setup needs withdrawn app (low) | Neurio / Generac |
 | [Dyson Air Purifier](dyson-air-purifier.md) | WiFi | Complete | SoftAP, sticker creds (medium) | Dyson |
 | [iRobot Roomba (Wi-Fi models)](irobot-roomba.md) | WiFi (MQTT over TLS 8883) | Complete | Button-press or account credential extraction (medium) | iRobot / Picea Robotics |
+| [iRobot Roomba V4 (105/205/Combo 405)](irobot-roomba-v4.md) | Cloud MQTT/WebSocket custom authorizer | Identify-only (capture-verified) | Gigya + /v2/login + short-lived IoT credentials (medium) | iRobot / Picea Robotics |
 | [Neato Botvac Connected / D3–D7](neato-botvac-d-series.md) | UART (serial console 115200) + HTTPS 4443 (info only) | Spec Available (untested, needs bridge) | ESP32 bridge on debug header or USB (medium) | Neato Robotics / Vorwerk |
 | [LIFX Z](lifx-z.md) | WiFi | Complete | SoftAP, uncaptured (low) | LIFX |
 | [Lutron Caseta Smart Bridge 2](lutron-caseta-smart-bridge.md) | WiFi | In Progress | Wired + cert pairing (medium) | Lutron |
@@ -206,6 +208,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Pebble Smartwatch](pebble-smartwatch.md) | BLE | Spec Available | Bluetooth pairing | Pebble (Rebble / Core revival) |
 | [Samsung Galaxy Ring SM-Q509 (bounded second client)](samsung-galaxy-ring.md) | BLE (SAP gestures + standard HR) | Identify-only (untested) | Existing official provisioning and bond (high) | Samsung Electronics |
 | [openScale BLE Body Scales](openscale-body-scales.md) | BLE | Spec Available | None needed | Beurer / Medisana / Trisa |
+| [iHealth Wireless Scale HS3](ihealth-hs3.md) | Bluetooth Classic SPP | Spec Available (live weight; untested) | Host pairing uncertain (low) | iHealth Labs / Andon Health |
 | [Victron Instant Readout (BLE)](victron-instant-readout-ble.md) | BLE (broadcast) | Spec Available | Key from VictronConnect (high) | Victron Energy |
 | [JBD / Xiaoxiang Smart BMS](jbd-xiaoxiang-bms-ble.md) | BLE | Spec Available | None needed | Shenzhen Jiabaida (JBD) |
 | [Renogy BT-1 / BT-2 Solar Controllers](renogy-bt-ble.md) | BLE | Spec Available | None needed | Renogy |
@@ -309,6 +312,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Root Coding Robot (RT0 / RT1)](sam-root-robot.md) | BLE | Spec Available (untested) | ble_direct (medium) | Root Robotics / SAM Labs |
 | [Brother Skitch PP1](brother-skitch-pp1.md) | BLE | Spec Available (untested; information/status) | Pairing unknown (low) | Brother |
 | [Genki Wave](genki-wave.md) | BLE + BLE-MIDI | Spec Available (untested) | Manual selection (low) | Genki |
+| [Sphero Specdrums](sphero-specdrums.md) | BLE-MIDI + R2 GATT | Spec Available (bounded; untested) | Owner selection; pairing unknown (low) | Sphero (product discontinued) |
 | [Teenage Engineering OP-Z](teenage-engineering-op-z.md) | BLE-MIDI + USB | Spec Available (untested) | Manual BLE-MIDI selection (low) | teenage engineering |
 | [Sensirion BLE Gadgets](sensirion-ble-gadgets.md) | BLE (passive + GATT logger) | Spec Available (untested) | Model-specific (low) | Sensirion |
 | [Sensirion SHT31 Smart Humigadget](sensirion-sht31-smart-gadget.md) | BLE | Spec Available (untested) | ble_direct (medium) | Sensirion |

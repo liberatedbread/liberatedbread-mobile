@@ -1,0 +1,374 @@
+# SugarFur Light DJ / Zengge LEDnetWF clothing controllers
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from the reviewed SugarFur Light DJ protocol report (2026-12-03) and
+# public Zengge reference captures. All SugarFur behavior is static app evidence;
+# no SugarFur garment or controller has been driven by this project.
+
+device:
+  name: "SugarFur Light DJ / Zengge LEDnetWF clothing controllers"
+  manufacturer: "SugarFur LLC (Zengge LEDnetWF controller)"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      No SugarFur device, firmware or live capture was used. Packet layouts
+      come from the reviewed com.sugarfur.lightdj v1.0 app and two review
+      passes. Reference-device captures establish only the related Zengge
+      behavior explicitly cited below. Acceptance of the HSV checksum/hue flip,
+      99-byte scene, remote-set command and headerless small-MTU slices needs
+      owner hardware validation.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  category_hierarchy: ["light", "led"]
+  type: "led-clothing-controller"
+  aliases: ["SugarFur Light DJ", "SugarFur LED clothing", "LEDnetWF", "Zengge LEDnetWF"]
+  notes: >
+    Phone-direct BLE control with no vendor cloud or app account. Power,
+    effects and music mostly use the Zengge LEDnetWF layouts. HSV adds the
+    whole 20-byte pre-checksum packet to its checksum and reflects hue after
+    the app's RGB round/reorder/reconvert pipeline. Scenes use a distinct
+    99-byte raw payload with 30 RGB slots, not the 150-byte/48-color form seen
+    on other LEDnetWF hardware.
+
+    The app requests no pairing key and has no INTERNET permission. That does
+    not establish what the controller requires. Controller generation,
+    security enforcement and command acceptance are unknown. Keep the HSV,
+    scene and remote behavior independently selectable rather than applying
+    them to every LEDnetWF device.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/8none1/lednetwf_ble/tree/367bf5f1f1f09adc8d01365437129636c2c60d47"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/8none1/lednetwf_ble/tree/367bf5f1f1f09adc8d01365437129636c2c60d47"
+        title: "Public LEDnetWF reference implementation (pinned)"
+        covers: "Related GATT layout and reference-device behavior; SugarFur-specific HSV/scene/remote differences are not upstream features."
+    notes: >
+      SugarFur's own app was statically analyzed. The public MIT integration is
+      prior art only. Its commands must not be applied wholesale to SugarFur,
+      and the older unlicensed reference clone is used for facts only.
+  identification:
+    local_name_prefix: "LEDnetWF"
+    notes: >
+      The app checks only this prefix. A suffix can resemble a product ID and
+      MAC ending on reference devices, but no SugarFur advertisement or product
+      ID is known. Do not select protocol variants by that suffix.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "LEDnetWF"
+        verification: "reported"
+        notes: "Owner-confirmed controller selection is still required because other Zengge devices share the prefix and can use different scene/effect layouts."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      No provisioning or cloud account. The app connects directly, requests
+      MTU 517 with fallback to 23, discovers services and attempts to enable
+      FF02 notifications. It sends the state query when ready and the remote
+      query only when notifications are available.
+    methods:
+      - type: "ble_direct"
+        name: "Direct GATT connection"
+        role: "primary"
+        verified: false
+        basis: "Static app connection sequence; not replayed on a SugarFur controller."
+        description: "Connect directly and negotiate enough MTU for the intended packet before writing."
+        ble:
+          pairing_required: false
+          service_uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Select the owner-confirmed LEDnetWF controller and close other clients."
+            actor: "user"
+          - action: "Connect and request MTU 517, accepting fallback to 23 if refused."
+            actor: "client"
+          - action: "Discover FFFF/FF01/FF02 and attempt to enable FF02 notifications; continue if the attempt is not pending, otherwise wait for its callback."
+            actor: "client"
+            expect: "Lighting writes may remain available; remote settings require notifications."
+          - action: "Send state_query. If notifications are active, also send query_remote_mode and preserve the current mode before any change."
+            actor: "client"
+          - action: "Use at least MTU 27 for ordinary commands and MTU 110 for scenes; MTU 25 is required for the 22-byte remote reply. Smaller-MTU app slicing is documented but unverified."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory-reset procedure or cleared-state list was identified for the controller."
+      description: "The app contains no identified reset command. Do not substitute power cycling, forgetting a host bond or changing physical-remote mode for a factory reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "There is no Wi-Fi membership. Close the previous central, rediscover by LEDnetWF prefix, re-enumerate GATT and repeat the MTU/notification setup."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No API key, account token or Wi-Fi credential is used. The phone locally stores nickname, address and RGB order; those are client preferences, not controller credentials."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: "Close the vendor app or other central and reconnect; no controller-specific bond-clear procedure is known."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The app requests no key, password or pairing exchange, but controller/OS enforcement was not tested."
+    unpair:
+      supported: "unknown"
+      requires_factory_reset: false
+      notes: "No device-side unpair procedure is established."
+    notes: "Physical-remote access mode 03 is about allowed 2.4 GHz remotes, not BLE pairing or BLE authentication."
+
+services:
+  - uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+    name: "LEDnetWF light control"
+    notes: >
+      FF01 writes use write-without-response when property 04 is present,
+      otherwise write-with-response. Every packet carries its own 8-byte
+      header. Fragment into plain MTU-3 slices only when necessary; later
+      slices have no replacement header, and controller reassembly is
+      unverified. Prefer MTU 110 for scenes and MTU 27 otherwise.
+    initialization:
+      - characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        when: "connect"
+        notes: "Required only for remote-mode replies; lighting commands may remain writable without it."
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Command write"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        framing:
+          max_chunk_size: 20
+          notes: "Default-MTU illustration only. Actual chunk size is ATT MTU minus 3. Continue the same packet with no new headers; use a larger MTU whenever possible."
+        commands:
+          state_query:
+            description: "Initial state query; the app does not parse the answer."
+            value: [0x00, 0x00, 0x80, 0x00, 0x00, 0x04, 0x05, 0x0A, 0x81, 0x8A, 0x8B, 0x96]
+            verification: "reported"
+          turn_on:
+            description: "Power on, sequence 1 example."
+            value: [0x00, 0x01, 0x80, 0x00, 0x00, 0x0D, 0x0E, 0x0B, 0x3B, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x90]
+            verification: "reported"
+          turn_off:
+            description: "Power off, sequence 2 example."
+            value: [0x00, 0x02, 0x80, 0x00, 0x00, 0x0D, 0x0E, 0x0B, 0x3B, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32, 0x00, 0x00, 0x91]
+            verification: "reported"
+          set_hsv:
+            description: "Set color using SugarFur's reflected hue byte and whole-packet checksum (sum bytes 0-19)."
+            template: [0x00, "{sequence}", 0x80, 0x00, 0x00, 0x0D, 0x0E, 0x0B, 0x3B, 0xA1, "{hue}", "{saturation}", "{brightness}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              sequence: {type: "uint8", default: 0, description: "Packet sequence; increment and wrap at 0xff in a long-lived client."}
+              hue: {type: "uint8", min: 0, max: 120, description: "floor(((240 - recovered_hue) mod 360) / 2) after RGB rounding, channel reorder and HSV reconversion. Red=0x78, green=0x3c, blue=0x00."}
+              saturation: {type: "uint8", min: 0, max: 100, unit: "%"}
+              brightness: {type: "uint8", min: 0, max: 100, unit: "%"}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0, checksum_xor: 0, description: "Sum of every packet byte before this checksum, including the 8-byte header."}
+            verification: "reported"
+          set_effect:
+            description: "Run a built-in effect by numeric ID, speed and brightness."
+            template: [0x00, "{sequence}", 0x80, 0x00, 0x00, 0x05, 0x06, 0x0B, 0x42, "{effect}", "{speed}", "{brightness}", "{checksum}"]
+            parameters:
+              sequence: {type: "uint8", default: 0}
+              effect: {type: "uint8", min: 1, max: 100, description: "Effect ID; names exist only in the app."}
+              speed: {type: "uint8", min: 1, max: 100}
+              brightness: {type: "uint8", min: 1, max: 100, unit: "%"}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 8, checksum_xor: 0, description: "Raw-byte sum excluding the 8-byte header."}
+            verification: "reported"
+          set_music:
+            description: "Enable music mode with two RGB colors, mode, sensitivity and brightness; all wire fields are explicit."
+            template: [0x00, "{sequence}", 0x80, 0x00, 0x00, 0x0D, 0x0E, 0x0B, 0x73, "{enabled}", 0x27, "{mode}", "{color1_r}", "{color1_g}", "{color1_b}", "{color2_r}", "{color2_g}", "{color2_b}", "{sensitivity}", "{brightness}", "{checksum}"]
+            parameters:
+              sequence: {type: "uint8", default: 0}
+              enabled: {type: "uint8", default: 1, min: 0, max: 1, labels: ["off", "on"]}
+              mode: {type: "uint8", min: 1, max: 16, description: "Music effect number; no public name mapping is asserted."}
+              color1_r: {type: "uint8", min: 0, max: 255, default: 0}
+              color1_g: {type: "uint8", min: 0, max: 255, default: 0}
+              color1_b: {type: "uint8", min: 0, max: 255, default: 0}
+              color2_r: {type: "uint8", min: 0, max: 255, default: 0}
+              color2_g: {type: "uint8", min: 0, max: 255, default: 0}
+              color2_b: {type: "uint8", min: 0, max: 255, default: 0}
+              sensitivity: {type: "uint8", min: 0, max: 100, default: 0, description: "Raw wire value. App slider conversion is int(slider*0.68+32), clamped to 32-100; do not apply that UI formula to an explicitly supplied wire byte."}
+              brightness: {type: "uint8", min: 0, max: 100, default: 0, unit: "%", description: "Raw wire value. App slider conversion is int(slider*0.64), clamped to 0-100."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 8, checksum_xor: 0}
+            verification: "reported"
+          music_off:
+            description: "Disable music mode with zeroed optional fields; field 1 is the on/off flag."
+            template: [0x00, "{sequence}", 0x80, 0x00, 0x00, 0x0D, 0x0E, 0x0B, 0x73, 0x00, 0x27, "{mode}", "{color1_r}", "{color1_g}", "{color1_b}", "{color2_r}", "{color2_g}", "{color2_b}", "{sensitivity}", "{brightness}", "{checksum}"]
+            parameters:
+              sequence: {type: "uint8", default: 0}
+              mode: {type: "uint8", default: 1, min: 1, max: 16}
+              color1_r: {type: "uint8", default: 0, min: 0, max: 255}
+              color1_g: {type: "uint8", default: 0, min: 0, max: 255}
+              color1_b: {type: "uint8", default: 0, min: 0, max: 255}
+              color2_r: {type: "uint8", default: 0, min: 0, max: 255}
+              color2_g: {type: "uint8", default: 0, min: 0, max: 255}
+              color2_b: {type: "uint8", default: 0, min: 0, max: 255}
+              sensitivity: {type: "uint8", default: 0, min: 0, max: 100}
+              brightness: {type: "uint8", default: 0, min: 0, max: 100, unit: "%"}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 8, checksum_xor: 0}
+            verification: "reported"
+          set_scene:
+            description: "Write a SugarFur 107-byte scene: 30 RGB slots, animation 1-4 and brightness; extra colors are dropped and missing colors padded black."
+            template: [0x00, "{sequence}", 0x80, 0x00, 0x00, 0x63, 0x64, 0x0B, 0x59, 0x00, 0x63, "{colors}", 0x00, 0x1E, "{animation}", "{brightness}", 0x00, "{checksum}"]
+            parameters:
+              sequence: {type: "uint8", default: 0}
+              colors: {type: "bytes", min_length: 90, max_length: 90, description: "Exactly 30 RGB triples in the configured RGB order. Pad missing entries with 00 00 00 and discard entries beyond 30."}
+              animation: {type: "uint8", min: 1, max: 4, description: "Animation ID; visual meanings are not established."}
+              brightness: {type: "uint8", min: 1, max: 100, unit: "%"}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 8, checksum_xor: 0}
+            verification: "reported"
+          query_remote_mode:
+            description: "Query physical-remote access mode; requires the 22-byte cmdId 0x15 reply on FF02."
+            value: [0x00, 0x06, 0x80, 0x00, 0x00, 0x04, 0x05, 0x0A, 0x2B, 0x2C, 0x2D, 0x84]
+            verification: "reported"
+          set_remote_mode:
+            description: "Set which 2.4 GHz remotes the controller obeys; read the current mode first."
+            advanced: true
+            advanced_reason: "App-only mode can stop an existing handheld remote from working. Preserve the current mode and obtain the owner's confirmation before changing it."
+            template: [0x00, "{sequence}", 0x80, 0x00, 0x00, 0x10, 0x11, 0x0B, 0x2A, "{mode}", 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0F, "{checksum}"]
+            parameters:
+              sequence: {type: "uint8", default: 0}
+              mode: {type: "uint8", min: 1, max: 3, labels: ["app only", "any remote", "paired remotes only"]}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 8, checksum_xor: 0}
+            verification: "reported"
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Remote-mode reply"
+        properties: ["notify"]
+        role: "notify"
+        format_match: {offset: 7, value: 0x15}
+        notes: >
+          Accept a remote-mode value only with a complete 22-byte notification
+          (requires MTU 25). A stricter client should also require opcode 0x2B
+          and validate the checksum; the app ignores opcode, sequence and
+          checksum. JSON replies are not this binary format.
+        format:
+          - {offset: 0, length: 1, name: "reply_flags", type: "uint8", values: {4: "reply"}}
+          - {offset: 1, length: 1, name: "sequence", type: "uint8"}
+          - {offset: 2, length: 2, name: "segment", type: "uint16", endianness: "big", values: {32768: "complete"}}
+          - {offset: 4, length: 2, name: "raw_length", type: "uint16", endianness: "big", values: {14: "remote reply"}}
+          - {offset: 6, length: 1, name: "raw_length_plus_one", type: "uint8", values: {15: "remote reply"}}
+          - {offset: 7, length: 1, name: "cmd_id", type: "uint8", values: {21: "binary remote reply"}}
+          - {offset: 8, length: 1, name: "opcode", type: "uint8", values: {43: "remote mode (0x2b)"}}
+          - {offset: 9, length: 1, name: "mode", type: "uint8", values: {1: "app only", 2: "any remote", 3: "paired remotes only"}}
+          - {offset: 10, length: 12, name: "trailing", type: "bytes", notes: "Includes a checksum that stricter clients can validate; the app ignores it."}
+
+protocol_details:
+  packet_header:
+    raw_length_endianness: "big"
+    fields:
+      - {offset: 0, length: 1, name: "flags", notes: "00 sent, 04 in accepted remote replies."}
+      - {offset: 1, length: 1, name: "sequence", notes: "Increment per packet and wrap at 0xff."}
+      - {offset: 2, length: 2, name: "segment", value_hex: "80 00"}
+      - {offset: 4, length: 2, name: "raw_length", type: "uint16", endianness: "big"}
+      - {offset: 6, length: 1, name: "raw_length_plus_one", type: "uint8"}
+      - {offset: 7, length: 1, name: "cmd_id", values: {10: "query", 11: "write", 21: "accepted remote reply"}}
+      - {offset: 8, name: "raw_command", notes: "Includes the command checksum as its final byte."}
+  checksums:
+    raw: "C(raw) = sum(raw bytes before the checksum) & 0xff."
+    hsv: "Sum packet bytes 0-19, including the header. Equivalently C(raw) + sequence + 0xa6 modulo 0x100; sequence 0x5a makes both forms equal."
+    scene: "C(raw) over the 99-byte raw scene."
+    remote_set: "C(raw) over the 16-byte raw set payload; equals mode + 0x34 for the documented payload."
+  hue_pipeline:
+    steps:
+      - "Convert the selected HSV to RGB and round each channel to a whole number."
+      - "Reorder channels for the saved controller RGB order (all six permutations are supported by the app)."
+      - "Convert the reordered RGB back to HSV, producing the recovered hue."
+      - "Send floor(((240 - recovered_hue) mod 360) / 2); never apply the reflection directly to the slider's original hue."
+    example: "Hue 14 degrees with S=V=100 and RGB order rounds to (255,60,0), recovers about 14.1176 degrees, and emits 0x70, not 0x71."
+    scope: "This is the hue-control path. Direct-RGB controls use a different rounding path."
+  scene_layout:
+    raw_bytes: 99
+    total_bytes: 107
+    fields:
+      - {offset: 0, length: 1, name: "opcode", value_hex: "59"}
+      - {offset: 1, length: 2, value_hex: "00 63", meaning: "Fixed value; length interpretation is a hypothesis."}
+      - {offset: 3, length: 90, name: "colors", notes: "30 RGB triples; extra colors dropped, missing entries black."}
+      - {offset: 93, length: 2, value_hex: "00 1e", meaning: "Fixed value; count interpretation is a hypothesis."}
+      - {offset: 95, length: 1, name: "animation", range: [1, 4]}
+      - {offset: 96, length: 1, name: "brightness", range: [1, 100], unit: "%"}
+      - {offset: 97, length: 1, value_hex: "00", meaning: "Unknown fixed trailing field."}
+      - {offset: 98, length: 1, name: "checksum", rule: "C(raw)"}
+    palette_inventory: "The app has 17 scene presets with 30 colors each. Their RGB inventory is not reproduced here."
+  mtu:
+    requested: 517
+    fallback: 23
+    payload_per_slice: "ATT MTU - 3"
+    minimum_scene: 110
+    minimum_other_commands: 27
+    minimum_remote_reply: 25
+    fragmentation: "Later slices contain only the next packet bytes and no replacement header. Whether controllers reassemble them is untested."
+  remote_reply:
+    length_bytes: 22
+    mode_offset: 9
+    validation: "Require cmdId 0x15, exact length and mode 1-3; a stricter client also checks opcode 0x2b, sequence and checksum. A JSON reply is not accepted by the app."
+    outcomes: "Plain read timeout or unknown mode => Unsupported. Set verification with different known mode or no usable reply after two attempts => Failed. A different known mode in a plain read is still Ready."
+    timing: "The app starts 350 ms and 1.5 s timers at queue insertion, with at most two query attempts. A client should start its timer after the final chunk is written and track every chunk; final-chunk success alone does not prove complete delivery."
+  reference_scope:
+    standard_scene: "The 150-byte/48-color scene belongs to a different captured reference layout. Cross-acceptance with SugarFur's 99-byte form is untested."
+    music_source: "Source 0x27 comes from the reference builder. Captures/notes also show 00 and 26."
+    family_identification: "The 0x56/0x80 controller-family match is only a hypothesis from effect/music commands, not from scene opcode 0x59."
+    acknowledgements: "The app has no general lighting ACK parser and does not prove the controller changed anything. A successful final chunk is not proof that every chunk or command was accepted."
+    firmware: "No firmware update path was identified in the SugarFur app."
+
+remaining_unknowns:
+  - "Controller product ID, firmware, circuit generation, security enforcement and actual acceptance of every command."
+  - "HSV hue/checksum behavior and whether reflected hue produces correct physical colors."
+  - "The 99-byte scene, animation meanings, and cross-acceptance with other scene layouts."
+  - "Headerless small-MTU reassembly and write-type behavior on hardware."
+  - "Remote-set acceptance and whether remote replies use binary cmdId 0x15 rather than JSON."
+  - "Meanings of scene 00 63, 00 1e and trailing 00, and remote-set FF/00/0F fields."
+  - "Whether iOS uses the same protocol, how the 2.4 GHz remote works, and whether any firmware-update path exists."
+
+helpful_urls:
+  - title: "SugarFur Light DJ on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.sugarfur.lightdj"
+    kind: "vendor_support"
+    description: "Vendor app identity for the statically analyzed local BLE controller."
+  - title: "SugarFur on the Apple App Store"
+    url: "https://apps.apple.com/app/id6793190478"
+    kind: "vendor_support"
+    description: "iOS listing; protocol parity with the reviewed Android app is unverified."
+  - title: "LEDnetWF public reference implementation (pinned)"
+    url: "https://github.com/8none1/lednetwf_ble/tree/367bf5f1f1f09adc8d01365437129636c2c60d47"
+    kind: "implementation"
+    description: "MIT reference for shared Zengge GATT and command layouts; SugarFur-specific HSV, scene and remote differences remain separate."
+
+entities:
+  - platform: "light"
+    name: "Garment Light"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_color: "set_hsv"
+      set_effect: "set_effect"
+    notes: "Power has no general state/ACK parser. Do not report a hardware change solely from a successful write."
+  - platform: "switch"
+    name: "Music Mode"
+    commands:
+      turn_on: "set_music"
+      turn_off: "music_off"
+    notes: "Music fields and app slider conversions are declared separately in the command parameters."
+  - platform: "select"
+    name: "Physical Remote Access"
+    state_characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      options:
+        "1": "app only"
+        "2": "any remote"
+        "3": "paired remotes only"
+    commands:
+      select_option: "set_remote_mode"
+    notes: "The set command is advanced because app-only mode can disable an existing handheld remote."

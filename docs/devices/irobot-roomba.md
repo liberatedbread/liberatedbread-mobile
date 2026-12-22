@@ -36,7 +36,8 @@ Covered generations: **690, 890, 960, 980, e5/e6, i3–i8, j7/j9, s9**, plus the
     listening. Cloud credentials are still retrievable, but there is no local
     broker to use them against. Reported against firmware `p25-105` (Home
     Assistant community, 2026-04). If you are buying a robot to control
-    locally, buy a 2024-or-earlier model.
+    locally, buy a 2024-or-earlier model. For V4's separate cloud
+    custom-authorizer protocol, see [iRobot Roomba V4](irobot-roomba-v4.md).
 
 !!! warning "One local client at a time"
     The robot accepts a single local MQTT connection, and a new one evicts the

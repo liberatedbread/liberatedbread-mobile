@@ -65,8 +65,9 @@ device:
     disconnect rather than hold the socket — that is why Home Assistant's
     integration is `local_polling` and why dorita980 tells callers to `.end()`.
     And the 2025 model line (Roomba 105/205, Combo 405 — the "V4 protocol"
-    reboot) refuses connections on 8883 outright; those are cloud-only and
-    nothing in this spec applies to them.
+    reboot) refuses connections on 8883 outright. The legacy local protocol
+    in this spec does not apply to them; their separate cloud custom-authorizer
+    flow is documented in irobot-roomba-v4.yaml.
 
     Coverage here is the 690/890, 960/980, e5/e6, i3–i8, j7/j9 and s9
     generations, plus the Braava jet m6, which speak the same protocol.
@@ -595,6 +596,7 @@ device:
         - "DUD for local control: refuses connections on 8883 outright — connection refused, not a timeout."
         - "Cloud credentials are still retrievable, but there is no local broker to use them against."
         - "Reported against firmware p25-105 (Home Assistant community, 2026-04); no local path known."
+        - "For the separate cloud custom-authorizer protocol, see irobot-roomba-v4.yaml and docs/devices/irobot-roomba-v4.md."
 
 # Names the consumer-side handler that drives this device. The local protocol
 # is MQTT-over-TLS with a push state stream, which no generic YAML-driven
@@ -1142,7 +1144,7 @@ local_access:
     - "Maps and per-room cleaning on i/j/s series — the pmap identifiers come from the vendor app, and are out of scope for this spec."
     - "Schedules stored in the cloud rather than on the robot."
     - "Firmware updates: blocking them is the recommendation here, but there is no local way to apply one."
-    - "The 2025 V4 models, which have no local broker at all."
+    - "The 2025 V4 models have no local broker; their separate cloud custom-authorizer path is covered by irobot-roomba-v4.yaml."
 
 helpful_urls:
   - title: "koalazak/dorita980 — the reference implementation, and the origin of everything in this spec"

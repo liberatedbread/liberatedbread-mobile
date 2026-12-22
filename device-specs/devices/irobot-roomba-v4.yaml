@@ -1,0 +1,641 @@
+# iRobot Roomba V4 (105/205/Combo 405) — cloud custom-authorizer protocol
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static iRobot Home 7.18.0 analysis, lvigilantecorreo-commits/roomba-v4,
+# johnnyh1975/roombapy-prime and samm-git/irobot-explore. No account, robot or
+# cloud session was used by this project.
+
+device:
+  name: "iRobot Roomba V4 (105/205/Combo 405 cloud protocol)"
+  manufacturer: "iRobot (Picea Robotics since 2026-01)"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    detail: "capture-verified"
+    notes: >
+      This project did not authenticate or control a robot. Static app analysis
+      establishes backend-issued IoT fields, while independent public
+      implementations report live V4 login, custom-authorizer MQTT, mission
+      commands and shadow reads. Native service-discovery analysis contains no
+      client-side IoT signature derivation; server-side RSA padding and
+      rotation policy remain open.
+  protocol: "wifi"
+  category: "robot"
+  type: "robot vacuum"
+  transport: "mqtts"
+  integration: "identify_only"
+  aliases: ["Roomba 105", "Roomba 205", "Roomba Combo 405", "V4 protocol", "Roomba Combo Essential"]
+  variants:
+    - model: "105, 205, Combo 405 (V4 protocol)"
+      name: "Cloud custom-authorizer generation"
+      characteristics:
+        - "No local BLID/password MQTT broker on TCP 8883."
+        - "Cloud /v2/login issues short-lived IoT token/signature/authorizer and temporary Cognito credentials."
+        - "Commands use {irbtTopics}/things/{blid}/cmd; state remains on AWS shadow topics."
+  notes: >
+    V4 is a cloud protocol, not another spelling of the legacy local protocol.
+    The 2025 models refuse local connections on 8883, so the older
+    irobot-roomba.yaml BLID/password, UDP discovery and one-local-client rules
+    do not apply. V4 instead uses account login, deployment-specific MQTT over
+    TLS/WebSocket on 443, and exactly three custom-authorizer headers.
+
+    The backend supplies iot_token, iot_signature and iot_authorizer_name. The
+    inspected native login-response code only copies them; it does not sign
+    anything locally. Public evidence reports a 256-byte RSA-2048-sized
+    signature, but its exact padding and rotation logic are unresolved. Do not
+    treat the separate RS256/PS256 JWT facility as proof of that algorithm.
+
+    Response shapes vary: held app 7.18.0 exposes top-level IoT fields, while
+    newer implementations request connection_tokens with
+    multiple_authorizer_token_support:true. Support both and never invent a
+    fourth authorization header such as User-Agent.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/johnnyh1975/roombapy-prime/tree/c867d89f92e812d5e3644d33c7cdd32276987848"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://github.com/lvigilantecorreo-commits/roomba-v4"
+        title: "roomba-v4 public protocol and controller"
+        covers: "Discovery/login, custom authorizer, command topic, shadow reads and four-minute refresh."
+      - url: "https://github.com/samm-git/irobot-explore"
+        title: "irobot-explore"
+        covers: "Token claims, 256-byte server signature, MQTT topics, maps and signed aPKG OTA research."
+    notes: >
+      The public clients supply implementation evidence, not vendor docs.
+      Native app evidence remains authoritative for the 7.18.0 response shape.
+  identification:
+    default_port: 443
+    notes: "Identify the V4 family through the account's deployment and model metadata, not an open port on the robot. No safe local broadcast matcher is established."
+  discovery:
+    methods:
+      - type: "cloud"
+        cloud:
+          provider: "iRobot Gigya identity + regional IoT API"
+          auth_method: "oauth2"
+          auth_params:
+            login_endpoint: "accounts.{gigya_datacenter}/accounts.login"
+            key_exchange_endpoint: "POST {http_base}/v2/login"
+            notes: "Gigya UID/signature/timestamp assertion, then backend-issued IoT and Cognito credentials."
+          device_list_endpoint:
+            method: "POST"
+            url: "/v2/login"
+            response_mapping:
+              stable_keys:
+                - source: "json://robots.<blid>"
+                - source: "json://connection_tokens[].devices"
+              display:
+                source: "json://robots.<blid>.name"
+        notes: >
+          The deployment response supplies httpBase, mqttAts, irbtTopics,
+          awsRegion and model/robot metadata. Accept top-level IoT fields and
+          connection_tokens lists; use the entry whose devices includes the
+          selected BLID and whose deployment matches.
+    identity:
+      stable_keys: ["blid"]
+      display: "robotname"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Account and cloud are mandatory for V4. Discovery returns the regional
+      identity/API endpoints. Gigya login yields an assertion, /v2/login
+      yields the robot map and short-lived authorizer material. Refresh the
+      short-lived session before it expires rather than treating it as a
+      durable bond.
+    methods:
+      - type: "cloud_account"
+        name: "Gigya + /v2/login + custom-authorizer MQTT"
+        role: "primary"
+        verified: false
+        basis: "Static app analysis and public V4 implementations; no live account was used by this project."
+        description: "Discover regional endpoints, authenticate, obtain short-lived IoT credentials, then connect with the exact three-header custom authorizer."
+        cloud:
+          provider: "iRobot Gigya identity + regional IoT API"
+          local_alternative: "No local V4 alternative is known. Only pre-V4 models support the legacy BLID/password local-MQTT route."
+        issues_credentials:
+          blid:
+            reply_path: "robots map key"
+            notes: "The robot's stable identity and MQTT topic segment. Select the corresponding authorizer entry; this is not a credential secret."
+          iot_token:
+            request: "irobot_login"
+            reply_path: "iot_token (or connection_tokens[].iot_token)"
+            notes: "Base64 JSON claims include cognito_id, clientid, expires_ts and devices. This is the x-irobot-auth value, not a client-derived token."
+          iot_signature:
+            request: "irobot_login"
+            reply_path: "iot_signature (or connection_tokens[].iot_signature)"
+            notes: "Backend-issued 256-byte signature; do not derive it locally or assume RS256 versus PS256 padding."
+          iot_authorizer_name:
+            request: "irobot_login"
+            reply_path: "iot_authorizer_name (or connection_tokens[].iot_authorizer_name)"
+          client_id:
+            request: "irobot_login"
+            reply_path: "iot_clientid or client_id (or connection_tokens[].client_id)"
+            notes: "Must match the clientid claim inside iot_token."
+          cognito:
+            request: "irobot_login"
+            reply_path: "credentials (AccessKeyId, SecretKey, SessionToken, CognitoId, Expiration)"
+            notes: "For SigV4 HTTPS APIs, not MQTT. Valid until Expiration minus 600000 ms."
+        token_flow:
+          description: "Deployment discovery, Gigya login, then /v2/login for V4 authorizer material and robot metadata. The account password is used only for Gigya and never stored."
+          inputs:
+            - {name: "country_code", kind: "region", required: true, description: "Two-letter account region such as US."}
+            - {name: "email", kind: "email", required: true, description: "iRobot account email."}
+            - {name: "password", kind: "password", secret: true, required: true, description: "iRobot account password, used only for Gigya and never stored."}
+          requests:
+            - id: "discover"
+              name: "Discover V4 regional deployment"
+              method: "GET"
+              path: "https://disc-prod.iot.irobotapi.com/v1/discover/endpoints?country_code={country_code}"
+              captures:
+                - {name: "gigya_api_key", reply_path: "gigya.api_key"}
+                - {name: "gigya_datacenter", reply_path: "gigya.datacenter_domain"}
+                - {name: "current_deployment", reply_path: "current_deployment"}
+                - {name: "http_base", reply_path: "deployments[{current_deployment}].httpBase"}
+                - {name: "mqtt_ats", reply_path: "deployments[{current_deployment}].mqttAts"}
+                - {name: "irbt_topics", reply_path: "deployments[{current_deployment}].irbtTopics"}
+                - {name: "aws_region", reply_path: "deployments[{current_deployment}].awsRegion"}
+              success: {http_status: 200}
+              verification: "reported"
+            - id: "gigya_login"
+              name: "Gigya account login"
+              method: "POST"
+              path: "https://accounts.{gigya_datacenter}/accounts.login"
+              encoding: "form"
+              body:
+                - {field: "apiKey", source: "capture:gigya_api_key"}
+                - {field: "loginID", source: "input:email"}
+                - {field: "password", source: "input:password"}
+                - {field: "targetEnv", source: "literal:mobile"}
+              captures:
+                - {name: "gigya_uid", reply_path: "UID"}
+                - {name: "gigya_signature", reply_path: "UIDSignature"}
+                - {name: "gigya_timestamp", reply_path: "signatureTimestamp"}
+              success: {reply_path: "errorCode", equals: 0}
+              outcomes:
+                - {reply_path: "errorCode", in: [403041, 403042], meaning: "bad_credentials", remedy: "Wrong email or password."}
+              verification: "reported"
+            - id: "irobot_login"
+              name: "V4 login and authorizer issuance"
+              method: "POST"
+              path: "{http_base}/v2/login"
+              encoding: "json"
+              body:
+                - field: "app_id"
+                  source: "literal:ANDROID-C7FB240E-DF34-42D7-AE4E-A8C17079A294"
+                  description: "Published Android application identifier used by public clients."
+                - {field: "assume_robot_ownership", source: "literal:0"}
+                - {field: "multiple_authorizer_token_support", source: "literal:true", description: "Requests connection_tokens in implementations that use that response shape."}
+                - {field: "authorizer_params", source: "literal:{\"devices_per_token\": 5}"}
+                - {field: "gigya.uid", source: "capture:gigya_uid"}
+                - {field: "gigya.signature", source: "capture:gigya_signature"}
+                - {field: "gigya.timestamp", source: "capture:gigya_timestamp"}
+              success: {http_status: 200}
+              outcomes:
+                - {http_status: 401, meaning: "bad_credentials", remedy: "The Gigya assertion was rejected; run Gigya login again."}
+                - {http_status: 500, meaning: "other", remedy: "Surface the JSON reason rather than treating it as a transport failure."}
+              verification: "reported"
+          result:
+            container: "map"
+            from: "irobot_login"
+            key_path: "robots"
+            per_device: ["blid", "iot_token", "iot_signature", "iot_authorizer_name", "client_id", "cognito"]
+            notes: >
+              Read top-level fields when present and connection_tokens entries
+              otherwise. The selected token's devices must include the BLID.
+              Robot password in the metadata belongs to the legacy local
+              protocol and is not the V4 MQTT password.
+        steps:
+          - action: "GET /v1/discover/endpoints for the regional deployment; capture the Gigya key/domain and deployment httpBase, mqttAts, irbtTopics and awsRegion."
+            actor: "client"
+          - action: "POST accounts.login with the account credentials to obtain UID, UIDSignature and signatureTimestamp."
+            actor: "user"
+          - action: "POST /v2/login with the assertion, published app_id, assume_robot_ownership 0 and multiple_authorizer_token_support true."
+            actor: "client"
+            expect: "Robot metadata plus short-lived IoT authorizer material and temporary Cognito credentials."
+          - action: "Select the entry for the intended BLID; verify iot_token's clientid claim matches the MQTT client ID and its devices includes that BLID."
+            actor: "client"
+          - action: "Open TLS to the deployment's mqttAts on 443 with ALPN x-amzn-mqtt-ca and WebSocket path /mqtt; send exactly x-irobot-auth, X-Amz-CustomAuthorizer-Name and X-Amz-CustomAuthorizer-Signature."
+            actor: "client"
+            expect: "Custom-authorizer MQTT session with no fourth header."
+          - action: "Refresh /v2/login every 240 seconds and reconnect before the roughly 300-second token lifetime; use keepalive 20 seconds."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No V4-specific factory-reset procedure or effect on cloud registration and authorizer sessions was established."
+      description: "Do not apply the legacy multi-button factory-reset instructions or local-password rotation claim to V4 without model-specific evidence. Reauthenticate after a reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Wi-Fi provisioning remains a vendor-app task. Reauthenticate and obtain a fresh deployment/token after a network or account change; no durable local V4 credential exists."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials", "Cloud registration"]
+      issued_to_client:
+        - "Gigya session token/secret"
+        - "Short-lived IoT token, signature and authorizer name"
+        - "Temporary Cognito AccessKeyId, SecretKey, SessionToken, CognitoId and Expiration"
+      notes: "All are secrets. Do not log or commit them. The account password and local legacy password are not the V4 MQTT password."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "vendor_app"
+      notes: "The backend issues a fresh short-lived token/signature after account authentication; there is no product-wide PIN or client-derived V4 secret."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: "Serialize connects with the same client ID, refresh credentials and reconnect. Duplicate client IDs can evict one another."
+    enter_pairing_mode:
+      required: false
+      notes: "No button window is used for V4 cloud authorization. The required work is account login and /v2/login."
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      notes: "Delete local token/session state and stop the MQTT client; account unbind is a separate vendor-account operation."
+    notes: "The legacy password-disclosure HOME-button flow is outside V4."
+
+protocol_handler: "roomba_v4_cloud_mqtt"
+
+protocol_details:
+  gigya_authenticated_requests:
+    verification: "reported"
+    initial_login: "The password login has no session-secret sig; it uses the application API key and HTTPS and returns sessionInfo.sessionToken/sessionSecret."
+    signing: >
+      For a valid non-anonymous session, add oauth_token, a server-offset-
+      adjusted timestamp and sig. Build
+      baseUrl = lowercase(scheme) + '://' + lowercase(host) +
+      optionalNonDefaultPort + path, then
+      canonical = UPPERCASE(method) + '&' + urlEncode(baseUrl) + '&' +
+      urlEncode(encodedSortedQuery). The signature is
+      base64Url(HMAC-SHA1(base64Decode(sessionSecret), canonical)).
+    query_rules: "Parameters are sorted before sig is added and include session token, timestamp, nonce and standard SDK fields. Timestamp uses the server offset learned from response headers."
+    storage: "Session token/secret are restored from account-managed JSON; this is not an Android-Keystore storage demonstration."
+    synthetic_vector:
+      session_secret_base64: "c3ludGhldGljLXNlY3JldA=="
+      method: "POST"
+      base_url: "https://api.example.com/v1/test"
+      encoded_sorted_query: "apiKey=test&nonce=abc&timestamp=1766330000"
+      canonical: "POST&https%3A%2F%2Fapi.example.com%2Fv1%2Ftest&apiKey%3Dtest%26nonce%3Dabc%26timestamp%3D1766330000"
+      expected_sig: "GHouO35ZIPOr5BpuCmFPpSO5GRM="
+      provenance: "Invented secret, host, query and timestamp. The secret decodes to the ASCII text synthetic-secret."
+  aws_sigv4:
+    verification: "reported"
+    credentials: "AccessKeyId, SecretKey, SessionToken, CognitoId and Expiration from account-service data; convert to AWSSessionCredentials and refresh/clear with account state."
+    algorithm: "AWS4-HMAC-SHA256 with SHA-256 payload hash, exact body, resource path and decoded query parameters, X-Amz-Date, x-amz-security-token and normal date/region/execute-api/aws4_request key chain."
+    signing_scope: "Service execute-api in the discovered region. Signed headers and hex signature are carried in Authorization; x-amz-content-sha256 starts as required and is replaced with the actual payload hash."
+    time: "Apply the provider's time offset and expire credentials 600000 ms before Expiration."
+    not_mqtt: "Cognito SigV4 is for HTTPS APIs such as maps, not the custom-authorizer MQTT handshake."
+  iot_custom_authorizer:
+    verification: "reported"
+    issuance: "Backend /v2/login supplies iot_token, iot_signature and iot_authorizer_name; native code only copies them. Public evidence reports 256-byte signatures."
+    websocket:
+      port: 443
+      alpn: "x-amzn-mqtt-ca"
+      path: "/mqtt"
+      keepalive_seconds: 20
+      headers:
+        x-irobot-auth: "<iot_token>"
+        X-Amz-CustomAuthorizer-Name: "<iot_authorizer_name>"
+        X-Amz-CustomAuthorizer-Signature: "<iot_signature>"
+      forbidden_extra_headers: ["User-Agent"]
+      client_id: "Must equal the clientid claim inside iot_token."
+    token_lifecycle:
+      expected_lifetime_seconds: 300
+      refresh_interval_seconds: 240
+      rule: "Refresh /v2/login and reconnect before expiry. These are community-reported timings, not a guaranteed server policy."
+    token_claims:
+      cognito_id: "Account identity."
+      clientid: "Required MQTT client ID."
+      expires_ts: "Token expiry."
+      devices: "Authorized BLID set; require the selected robot before connecting."
+    response_shapes:
+      top_level: "Held app 7.18.0 carries iot_token, iot_signature and iot_authorizer_name directly in service-discovery data."
+      connection_tokens: "Newer implementations request multiple_authorizer_token_support:true and iterate entries, selecting by devices and deployment."
+    signature_boundary: "The native login-response function has no HMAC/SHA/JWT/signing call. RS256 versus PS256 padding and server rotation are unresolved."
+  topics:
+    commands: "{irbtTopics}/things/{blid}/cmd"
+    shadow_get: "$aws/things/{blid}/shadow/get"
+    shadow_update: "$aws/things/{blid}/shadow/update"
+    shadow_get_accepted: "$aws/things/{blid}/shadow/get/accepted"
+    prefix_source: "Deployment's irbtTopics; v011-irbthbu is one observed production value, not a universal constant."
+    sub_shadows: ["ro-currentstate", "ro-stats", "ro-configinfo", "ro-services", "rw-settings", "rw-software", "rw-schedule", "rw-constatus"]
+    rule: "Commands and reads are separate: publish mission commands to cmd, read state from AWS shadows. Do not publish V4 commands to shadow/update."
+  firmware:
+    verification: "reported"
+    container: "irobot-explore documents signed aPKG OTA with a Starfield Class 2 CA in the metapackage. This is a future verification target, not a local flash recipe."
+
+http_endpoints:
+  - method: "GET"
+    path: "https://disc-prod.iot.irobotapi.com/v1/discover/endpoints"
+    name: "Discover V4 deployment"
+    status: "unverified"
+    description: "Query country_code for regional Gigya key/domain and deployment httpBase, mqttAts, irbtTopics and awsRegion."
+  - method: "POST"
+    path: "https://accounts.{gigya_datacenter}/accounts.login"
+    name: "Gigya account login"
+    status: "unverified"
+    description: "Form apiKey, loginID, password and targetEnv=mobile returns UID, UIDSignature and signatureTimestamp. Initial password login has no session-secret sig."
+  - method: "POST"
+    path: "{http_base}/v2/login"
+    name: "V4 login and authorizer issuance"
+    status: "unverified"
+    description: "JSON Gigya assertion, app_id, assume_robot_ownership 0 and multiple_authorizer_token_support true returns robots, short-lived IoT material and Cognito credentials."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "app_id", type: "string", required: true}
+        - {name: "assume_robot_ownership", type: "string", required: true}
+        - {name: "multiple_authorizer_token_support", type: "boolean", required: false}
+        - {name: "gigya", type: "object", required: true}
+      example: '{"app_id":"ANDROID-C7FB240E-DF34-42D7-AE4E-A8C17079A294","assume_robot_ownership":"0","multiple_authorizer_token_support":true,"gigya":{"uid":"<uid>","signature":"<signature>","timestamp":"<timestamp>"}}'
+
+mqtt:
+  transport_security: "tls"
+  auth:
+    client_id: "required"
+    credentials:
+      - {name: "iot_token", description: "Backend-issued token used as x-irobot-auth; decode and validate clientid/devices/expiry without logging it."}
+      - {name: "iot_signature", description: "Backend-issued 256-byte signature used as X-Amz-CustomAuthorizer-Signature."}
+      - {name: "iot_authorizer_name", description: "Backend-issued custom authorizer name."}
+
+mqtt_topics:
+  - topic: "{irbtTopics}/things/{blid}/cmd"
+    name: "V4 mission commands"
+    direction: "publish"
+    qos: 0
+    description: "Command envelope {command,time,initiator}; separate from device shadows."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "command", type: "string", description: "start, pause, stop, resume, dock, find, evac, reset or StartOnDemandOta."}
+        - {name: "time", type: "integer", unit: "s", description: "Sender's current Unix seconds."}
+        - {name: "initiator", type: "string", description: "localApp for a local client."}
+  - topic: "$aws/things/{blid}/shadow/get"
+    name: "Shadow read request"
+    direction: "publish"
+    qos: 0
+    description: "Request current V4 shadow state."
+    payload_format: {encoding: "json"}
+  - topic: "$aws/things/{blid}/shadow/update"
+    name: "Shadow state"
+    direction: "subscribe"
+    qos: 0
+    description: "Partial state documents for battery, mission, bin, pose and other shadow data; merge rather than replace."
+    payload_format: {encoding: "json"}
+  - topic: "$aws/things/{blid}/shadow/get/accepted"
+    name: "Shadow read response"
+    direction: "subscribe"
+    qos: 0
+    description: "Response to shadow/get, not a mission-command target."
+    payload_format: {encoding: "json"}
+
+commands:
+  start:
+    description: "Begin cleaning."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "start", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s", description: "Current Unix seconds from the sender."}
+    example_body: '{"command":"start","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  pause:
+    description: "Pause the current mission."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "pause", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"pause","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  stop:
+    description: "Stop the mission without requesting a dock return."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "stop", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"stop","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  resume:
+    description: "Resume a paused mission."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "resume", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"resume","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  dock:
+    description: "Return to the dock."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "dock", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"dock","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  find:
+    description: "Play an audible locate beep without starting a mission."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "find", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"find","time":1700000000,"initiator":"localApp"}'
+    locate: "sound"
+    verification: "reported"
+  evac:
+    description: "Empty the bin into a compatible Clean Base."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "evac", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"evac","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  reset:
+    description: "Request a soft reset, not a factory reset."
+    advanced: true
+    advanced_reason: "Reboots the robot, interrupts any active mission and drops the current cloud session. Reconnect and refresh credentials afterward."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "reset", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"reset","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+  start_on_demand_ota:
+    description: "Ask the robot to check for and apply an on-demand OTA update."
+    advanced: true
+    advanced_reason: "Starts a vendor firmware update process that can change protocol behavior and temporarily take the robot offline."
+    transport: "mqtt"
+    path: "{irbtTopics}/things/{blid}/cmd"
+    arguments: {command: "StartOnDemandOta", time: "{time}", initiator: "localApp"}
+    parameters:
+      irbtTopics: {type: "string", required: true, description: "Deployment irbtTopics value returned by /v1/discover/endpoints."}
+      blid: {type: "string", required: true, description: "Robot BLID authorized by the selected token's devices claim."}
+      time: {type: "integer", required: true, unit: "s"}
+    example_body: '{"command":"StartOnDemandOta","time":1700000000,"initiator":"localApp"}'
+    verification: "reported"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_cloud"]
+      transport: "cloud"
+      image:
+        signing: "signed"
+        algorithm: "unknown"
+        source: "vendor_cloud"
+        format: "Signed aPKG/metapackage; irobot-explore documents a Starfield Class 2 CA in the metapackage."
+        notes: "No package was downloaded or verified by this project. Signed does not imply a tested third-party update path."
+      enter:
+        how: "command"
+        command: "start_on_demand_ota"
+        notes: "Use only after the owner accepts a vendor update and its protocol effects."
+      dfu_mode:
+        notes: "Cloud OTA; no local bootloader name, address or console is documented."
+      recovery:
+        interrupted: "unknown"
+        notes: "Rollback, power-loss behavior and credential persistence are unverified."
+      verification: "reported"
+      notes: "The StartOnDemandOta command is identified by public implementations. No update was requested by this project."
+
+entities:
+  - platform: "button"
+    name: "Start Cleaning"
+    icon: "mdi:robot-vacuum"
+    commands: {press: "start"}
+  - platform: "button"
+    name: "Pause"
+    icon: "mdi:pause"
+    commands: {press: "pause"}
+  - platform: "button"
+    name: "Stop"
+    icon: "mdi:stop"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Resume"
+    icon: "mdi:play"
+    commands: {press: "resume"}
+  - platform: "button"
+    name: "Return to Dock"
+    icon: "mdi:home-map-marker"
+    commands: {press: "dock"}
+  - platform: "button"
+    name: "Empty Bin"
+    icon: "mdi:delete"
+    commands: {press: "evac"}
+  - platform: "button"
+    name: "Find Robot"
+    icon: "mdi:volume-high"
+    commands: {press: "find"}
+  - platform: "button"
+    name: "Soft Reset"
+    icon: "mdi:restart"
+    commands: {press: "reset"}
+  - platform: "button"
+    name: "Check for Firmware Update"
+    icon: "mdi:update"
+    commands: {press: "start_on_demand_ota"}
+
+cloud:
+  required: true
+  vendor_service: "iRobot Gigya identity + regional IoT API and MQTT custom authorizer"
+  data_leaves_device:
+    - "Account identity and Gigya session data"
+    - "Robot identity, maps, missions, shadows and commands"
+  failure_mode: "V4 has no known local control path. Discovery, /v2/login, token refresh and MQTT all require the vendor cloud."
+  auth:
+    type: "oauth2"
+    endpoint: "/v2/login"
+    verification: "reported"
+    notes: "Gigya assertion followed by backend-issued custom-authorizer fields; Cognito is for SigV4 HTTPS APIs, not MQTT."
+  egress:
+    - host: "disc-prod.iot.irobotapi.com"
+      roles: ["api", "provisioning"]
+      contacted_by: "app"
+      when_blocked:
+        impact: "breaks"
+        effect: "Regional deployment discovery fails, so login cannot obtain the API/MQTT endpoints or authorizer material."
+      verification: "reported"
+      basis: "Public V4 discovery flow."
+    - host: "accounts.us1.gigya.com"
+      roles: ["account"]
+      region: "US"
+      contacted_by: "app"
+      when_blocked:
+        impact: "breaks"
+        effect: "Gigya account login fails. Other regions use their discovered data-center host."
+      verification: "reported"
+      basis: "Public Gigya login flow."
+    - host: "unauth2.prod.iot.irobotapi.com"
+      roles: ["api", "provisioning"]
+      contacted_by: "app"
+      when_blocked:
+        impact: "breaks"
+        effect: "/v2/login cannot issue V4 tokens or refresh them; existing sessions expire within minutes."
+      verification: "reported"
+      basis: "Public /v2/login flow; the deployment response supplies the concrete host."
+  endpoints:
+    - {path: "/v1/discover/endpoints", method: "GET", name: "Discover deployment", returns: "Regional Gigya and deployment endpoints", verification: "reported"}
+    - {path: "/v2/login", method: "POST", name: "V4 login", returns: "Robot map, IoT authorizer material and Cognito credentials", verification: "reported"}
+  notes: "The MQTT hostname comes from the deployment's mqttAts field, so no static hostname is asserted here. WebSocket uses TLS 443 with ALPN x-amzn-mqtt-ca."
+
+local_access:
+  status: "none_known"
+  summary: "No local V4 control interface is known. V4 requires the vendor cloud for login, token refresh and MQTT."
+  not_covered:
+    - "Local BLID/password MQTT, UDP-5678 discovery and the HOME-button password-disclosure flow; those belong only to pre-V4 models."
+    - "Map/room-cleaning support beyond the documented mission commands and shadow reads."
+    - "A third-party firmware-download, verification or recovery procedure."
+  notes: "Use irobot-roomba.yaml for pre-V4 local-MQTT models and this document for V4's cloud protocol."
+
+remaining_unknowns:
+  - "Server-side IoT signature algorithm/padding, canonical input and rotation policy."
+  - "Exact V4 model/firmware coverage beyond deployment and model metadata."
+  - "A fresh test-account capture of Gigya signing, SigV4 and the custom-authorizer WebSocket upgrade with secrets redacted."
+  - "Map/room-cleaning payload schema, schedules and advanced settings."
+  - "V4-specific factory reset and its effect on registration, tokens and robot metadata."
+  - "Signed aPKG verification, rollback and power-loss recovery."
+
+helpful_urls:
+  - title: "roomba-v4 public protocol and controller"
+    url: "https://github.com/lvigilantecorreo-commits/roomba-v4"
+    kind: "implementation"
+    description: "Public V4 discovery/login, custom authorizer, mission commands, shadow reads and refresh loop."
+  - title: "roombapy-prime (pinned)"
+    url: "https://github.com/johnnyh1975/roombapy-prime/tree/c867d89f92e812d5e3644d33c7cdd32276987848"
+    kind: "implementation"
+    description: "MIT client with exact three-header authentication, response-shape handling, topic builders and mission-command tests."
+  - title: "irobot-explore"
+    url: "https://github.com/samm-git/irobot-explore"
+    kind: "protocol_writeup"
+    description: "Token claims, 256-byte backend signature, MQTT topics, maps and signed aPKG research."
+  - title: "dorita980 — legacy local-MQTT reference"
+    url: "https://github.com/koalazak/dorita980"
+    kind: "implementation"
+    description: "Reference for pre-V4 local BLID/password MQTT; it does not implement the V4 custom-authorizer path."

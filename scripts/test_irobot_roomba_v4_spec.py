@@ -1,0 +1,136 @@
+"""Independent Roomba V4 signature, token-shape and command checks."""
+
+import base64
+import hashlib
+import hmac
+import json
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = yaml.safe_load(
+    (ROOT / "device-specs/devices/irobot-roomba-v4.yaml").read_text(encoding="utf-8")
+)
+DETAILS = SPEC["protocol_details"]
+
+
+def test_gigya_authenticated_request_signature_vector():
+    vector = DETAILS["gigya_authenticated_requests"]["synthetic_vector"]
+    secret = base64.b64decode(vector["session_secret_base64"])
+    assert secret == b"synthetic-secret"
+    signature = base64.urlsafe_b64encode(
+        hmac.new(secret, vector["canonical"].encode("ascii"), hashlib.sha1).digest()
+    ).decode("ascii")
+    assert signature == vector["expected_sig"]
+    assert vector["canonical"].startswith("POST&https%3A%2F%2F")
+
+
+def test_exact_custom_authorizer_headers_and_transport():
+    websocket = DETAILS["iot_custom_authorizer"]["websocket"]
+    assert websocket["port"] == 443
+    assert websocket["alpn"] == "x-amzn-mqtt-ca"
+    assert websocket["path"] == "/mqtt"
+    assert websocket["keepalive_seconds"] == 20
+    assert set(websocket["headers"]) == {
+        "x-irobot-auth",
+        "X-Amz-CustomAuthorizer-Name",
+        "X-Amz-CustomAuthorizer-Signature",
+    }
+    assert "User-Agent" not in websocket["headers"]
+    assert websocket["forbidden_extra_headers"] == ["User-Agent"]
+    lifecycle = DETAILS["iot_custom_authorizer"]["token_lifecycle"]
+    assert lifecycle["refresh_interval_seconds"] < lifecycle["expected_lifetime_seconds"]
+
+
+def select_token(response, blid):
+    entries = response.get("connection_tokens")
+    if entries is None:
+        return response
+    for entry in entries:
+        if blid in entry.get("devices", []):
+            return entry
+    raise ValueError("no token for BLID")
+
+
+def test_top_level_and_connection_token_response_shapes():
+    top_level = {
+        "iot_token": "top-token",
+        "iot_signature": "top-signature",
+        "iot_authorizer_name": "top-authorizer",
+        "client_id": "top-client",
+    }
+    assert select_token(top_level, "BLID") == top_level
+
+    listed = {
+        "connection_tokens": [
+            {
+                "iot_token": "other-token",
+                "iot_signature": "other-signature",
+                "iot_authorizer_name": "other-authorizer",
+                "client_id": "other-client",
+                "devices": ["OTHER"],
+            },
+            {
+                "iot_token": "selected-token",
+                "iot_signature": "selected-signature",
+                "iot_authorizer_name": "selected-authorizer",
+                "client_id": "selected-client",
+                "devices": ["BLID", "SECOND"],
+            },
+        ]
+    }
+    selected = select_token(listed, "BLID")
+    assert selected["iot_token"] == "selected-token"
+    assert selected["client_id"] == "selected-client"
+
+
+def test_token_claims_are_json_not_a_client_derived_secret():
+    claims = {
+        "cognito_id": "synthetic-account",
+        "clientid": "synthetic-client",
+        "expires_ts": 1766330300,
+        "devices": ["BLID"],
+    }
+    token = base64.urlsafe_b64encode(json.dumps(claims).encode("utf-8")).decode("ascii")
+    decoded = json.loads(base64.urlsafe_b64decode(token))
+    assert decoded["clientid"] == claims["clientid"]
+    assert "BLID" in decoded["devices"]
+    assert decoded["expires_ts"] > 1766330000
+    assert "signature_boundary" in DETAILS["iot_custom_authorizer"]
+
+
+def test_command_topics_examples_and_advanced_boundaries():
+    topics = DETAILS["topics"]
+    prefix = "v011-irbthbu"
+    blid = "BLID"
+    assert topics["commands"].format(irbtTopics=prefix, blid=blid) == (
+        "v011-irbthbu/things/BLID/cmd"
+    )
+    assert topics["commands"] != topics["shadow_update"]
+    for _name, command in SPEC["commands"].items():
+        arguments = command["arguments"]
+        assert arguments["initiator"] == "localApp"
+        assert command["path"] == "{irbtTopics}/things/{blid}/cmd"
+        assert command["parameters"]["irbtTopics"]["required"] is True
+        assert command["parameters"]["blid"]["required"] is True
+        if "example_body" in command:
+            body = json.loads(command["example_body"])
+            assert body["command"] == arguments["command"]
+            assert body["initiator"] == "localApp"
+            assert isinstance(body["time"], int)
+    assert SPEC["commands"]["find"]["locate"] == "sound"
+    assert "advanced" not in SPEC["commands"]["find"]
+    assert SPEC["commands"]["reset"]["advanced"] is True
+    assert SPEC["commands"]["start_on_demand_ota"]["advanced"] is True
+
+
+def test_firmware_entry_and_legacy_boundary():
+    feature = SPEC["features"][0]
+    dfu = feature["dfu"]
+    assert dfu["mechanisms"] == ["vendor_cloud"]
+    assert dfu["enter"]["command"] == "start_on_demand_ota"
+    assert SPEC["commands"][dfu["enter"]["command"]]["advanced"] is True
+    assert SPEC["local_access"]["status"] == "none_known"
+    assert SPEC["device"]["testing"]["detail"] == "capture-verified"
+    assert DETAILS["aws_sigv4"]["not_mqtt"].startswith("Cognito SigV4 is for HTTPS")

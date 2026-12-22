@@ -88,6 +88,7 @@ nav:
           - CHEMION LED Glasses & Hat: devices/chemion-glasses.md
           - Aurora LED Shoes: devices/aurora-led-shoes.md
           - EmazingLights Spectra Gloves: devices/emazinglights-spectra.md
+          - SugarFur Light DJ / Zengge LEDnetWF: devices/sugarfur-lightdj.md
           - Ignis Pixel Flow Props: devices/ignis-pixel.md
           - Astral Hoops Atomic V AF: devices/astral-hoops.md
           - MoTool Slacker: devices/motool-slacker.md
@@ -140,6 +141,7 @@ nav:
           - Xiaomi Mi Band / Amazfit: devices/xiaomi-huami-miband.md
           - Pebble Smartwatch: devices/pebble-smartwatch.md
           - openScale BLE Body Scales: devices/openscale-body-scales.md
+          - iHealth Wireless Scale HS3: devices/ihealth-hs3.md
           - Victron Instant Readout (BLE): devices/victron-instant-readout-ble.md
           - JBD / Xiaoxiang Smart BMS: devices/jbd-xiaoxiang-bms-ble.md
           - Renogy BT-1 / BT-2 Solar Controllers: devices/renogy-bt-ble.md
@@ -217,6 +219,7 @@ nav:
           - "Root Coding Robot (RT0 / RT1)": devices/sam-root-robot.md
           - "Brother Skitch PP1 (information and status)": devices/brother-skitch-pp1.md
           - "Genki Wave": devices/genki-wave.md
+          - "Sphero Specdrums": devices/sphero-specdrums.md
           - "Teenage Engineering OP-Z (BLE-MIDI)": devices/teenage-engineering-op-z.md
           - "Sensirion BLE Gadgets": devices/sensirion-ble-gadgets.md
           - "Sensirion SHT31 Smart Humigadget": devices/sensirion-sht31-smart-gadget.md
@@ -291,6 +294,7 @@ nav:
           - Coway Airmega Wi-Fi Purifiers (local server): devices/coway-air-purifier-local.md
           - "Nest Learning Thermostat Gen 2 (NoLongerEvil v7 host server)": devices/nest-learning-thermostat-gen2-nolongerevil.md
           - iRobot Roomba (Wi-Fi models): devices/irobot-roomba.md
+          - "iRobot Roomba V4 (105/205/Combo 405)": devices/irobot-roomba-v4.md
           - "Neato Botvac Connected / D3–D7 (serial, via bridge)": devices/neato-botvac-d-series.md
           - LIFX Z: devices/lifx-z.md
           - Lutron Caseta Smart Bridge 2: devices/lutron-caseta-smart-bridge.md
