@@ -33,6 +33,38 @@ class _LidOpen extends SimulatedUvPrinter {
       throw const UvPrinterException('The lid is open.');
 }
 
+/// Answers when it is asked, and only then.
+class _Asked extends SimulatedUvPrinter {
+  int asked = 0;
+
+  _Asked()
+    : super(
+        id: 'asked',
+        name: 'Asked',
+        profile: testUvProfile,
+        tasks: [
+          for (final (id, days) in [
+            ('Daily', 1),
+            ('Weekly', 7),
+            ('Monthly', 30),
+            ('Now and then', 90),
+          ])
+            UvPrinterTask(
+              id: id,
+              title: id,
+              group: UvTaskGroup.care,
+              every: Duration(days: days),
+            ),
+        ],
+      );
+
+  @override
+  Future<void> refresh() {
+    asked++;
+    return super.refresh();
+  }
+}
+
 Future<InMemorySettingsStore> _pump(
   WidgetTester tester,
   UvPrinterController printer,
@@ -110,6 +142,21 @@ void main() {
     ]) {
       expect(find.text(absent), findsNothing);
     }
+  });
+
+  testWidgets('how often a task is for is said in words', (tester) async {
+    await _pump(tester, _Asked());
+    for (final often in ['day', 'week', 'month', '90 days']) {
+      expect(find.text('Do this every $often.'), findsOneWidget);
+    }
+  });
+
+  testWidgets('it can be asked again how it is', (tester) async {
+    final printer = _Asked();
+    await _pump(tester, printer);
+    final before = printer.asked;
+    await _tap(tester, find.byIcon(Icons.refresh));
+    expect(printer.asked, before + 1);
   });
 
   testWidgets('a supply with no level says so rather than empty', (

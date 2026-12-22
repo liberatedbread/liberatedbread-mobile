@@ -66,7 +66,13 @@ void main() {
       ]) {
         await expectLater(
           decodeUvImage(bytes, pdf: pdf),
-          throwsA(isA<UvImageException>()),
+          throwsA(
+            isA<UvImageException>().having(
+              (e) => '$e',
+              'said',
+              contains('PNG, JPEG, WebP and PDF'),
+            ),
+          ),
         );
       }
     });

@@ -14,10 +14,13 @@ class FakePhotoSource implements PhotoSource {
   /// The longest side each photo was asked for at.
   final List<double?> picks = [];
 
-  FakePhotoSource(this.photo);
+  /// How many of [picks] were to be taken with the camera.
+  int taken = 0;
+
+  FakePhotoSource(this.photo, {this.canUseCamera = false});
 
   @override
-  bool get canUseCamera => false;
+  final bool canUseCamera;
 
   @override
   Future<Uint8List?> pick({
@@ -25,6 +28,7 @@ class FakePhotoSource implements PhotoSource {
     double? maxSide = 2400,
   }) async {
     picks.add(maxSide);
+    if (camera) taken++;
     return photo;
   }
 

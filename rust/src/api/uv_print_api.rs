@@ -102,3 +102,77 @@ impl UvLayout {
         self.layout.export(dpi, Path::new(&colour_path), height)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLACE: UvPlacement = UvPlacement {
+        x_mm: 5.0,
+        y_mm: 6.0,
+        width_mm: 20.0,
+        height_mm: 10.0,
+        mirrored: false,
+        quarter_turns: 0,
+    };
+
+    fn relief(source: UvReliefSource) -> UvRelief {
+        UvRelief {
+            source,
+            height_mm: 2.0,
+            invert: false,
+            floor: 0.0,
+            ceiling: 1.0,
+            gamma: 1.0,
+            smooth_mm: 0.0,
+            taper_mm: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_height_map_makes_a_second_artwork_and_leaves_the_first() {
+        let plain = uv_artwork(1, 1, vec![9, 9, 9, 255]).unwrap();
+        let mapped = plain.with_height_map(1, 1, vec![255; 4]).unwrap();
+        assert!(!plain.has_height_map() && mapped.has_height_map());
+
+        let r = relief(UvReliefSource::HeightMap);
+        let height = |art: &UvArtwork| art.preview(PLACE, r, UvView::Height, 2.0, 20);
+        assert!(height(&plain).is_err());
+        let drawn = height(&mapped).unwrap();
+        assert_eq!((drawn.width, drawn.height), (20, 10));
+        assert_eq!(drawn.rgba[..4], [255; 4]);
+        // 20 x 10 x 2 mm.
+        assert!((drawn.relief_ml - 0.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_height_file_is_written_only_when_asked_for() {
+        let art = uv_artwork(1, 1, vec![9, 9, 9, 255]).unwrap();
+        let mut layout = uv_layout(100.0, 100.0).unwrap();
+        layout
+            .add(&art, PLACE, relief(UvReliefSource::Raised))
+            .unwrap();
+
+        let dir = std::env::temp_dir().join(format!("uv_print_api_{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+        let files = || std::fs::read_dir(&dir).unwrap().count();
+        let placed = layout.export_png(254, path("a.png"), None).unwrap();
+        assert_eq!(files(), 1);
+        layout
+            .export_png(254, path("b.png"), Some(path("b-height.png")))
+            .unwrap();
+        assert_eq!(files(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((placed.x_mm, placed.y_mm), (5.0, 6.0));
+        assert_eq!((placed.width_mm, placed.height_mm), (20.0, 10.0));
+    }
+
+    #[test]
+    fn what_cannot_be_used_is_an_error() {
+        assert!(uv_artwork(2, 2, vec![0; 3]).is_err());
+        assert!(uv_layout(0.0, 10.0).is_err());
+        let art = uv_artwork(1, 1, vec![0; 4]).unwrap();
+        assert!(art.with_height_map(0, 1, vec![]).is_err());
+    }
+}

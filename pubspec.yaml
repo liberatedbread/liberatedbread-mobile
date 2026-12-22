@@ -105,6 +105,9 @@ dev_dependencies:
   # transitive via flutter_test; declared because depending on a transitive
   # is how an upstream change breaks a suite for no visible reason.
   fake_async: ^1.3.1
+  # To stand in for path_provider where a test needs a downloads folder: its
+  # method channel answers for one on macOS only.
+  path_provider_platform_interface: ^2.1.2
 
 flutter:
   # Plugins link through CocoaPods on Apple platforms, not Swift Package

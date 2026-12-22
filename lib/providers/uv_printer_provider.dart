@@ -20,8 +20,12 @@ import 'json_setting.dart';
 /// empty the app does not show that it can print on one at all. A driver's
 /// printers are added here, and that is all it takes: every screen works with
 /// any [UvPrinterController].
-final uvPrintersProvider = Provider<List<UvPrinterController>>((ref) {
-  if (!isMockMode) return const [];
+final uvPrintersProvider = Provider<List<UvPrinterController>>(
+  (ref) => isMockMode ? ref.watch(simulatedUvPrintersProvider) : const [],
+);
+
+/// The printers of demo mode, which are only pretending.
+final simulatedUvPrintersProvider = Provider<List<UvPrinterController>>((ref) {
   final printers = [
     SimulatedUvPrinter.workshop(),
     SimulatedUvPrinter.compact(),

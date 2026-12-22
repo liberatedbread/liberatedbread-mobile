@@ -1112,6 +1112,29 @@ mod tests {
     }
 
     #[test]
+    fn a_lit_preview_is_lit_from_the_top_left_however_it_lies() {
+        // A plateau with sloping sides, 100 grey all over.
+        let art = image(1, 1, |_, _| [100, 100, 100, 255]);
+        let mut r = relief(UvReliefSource::Raised);
+        r.taper_mm = 5.0;
+        for quarter_turns in 0..4 {
+            for mirrored in [false, true] {
+                let place = UvPlacement {
+                    mirrored,
+                    quarter_turns,
+                    ..placed(0.0, 0.0, 40.0, 20.0)
+                };
+                let p = preview(&art, place, r, UvView::Lit, 0.0, 80).unwrap();
+                let (w, h) = (p.width as usize, p.height as usize);
+                let at = |x: usize, y: usize| p.rgba[(y * w + x) * 4];
+                assert_eq!(at(w / 2, h / 2), 100, "the flat top");
+                assert!(at(5, h / 2) > 105 && at(w / 2, 5) > 105, "{place:?}");
+                assert!(at(w - 6, h / 2) < 95 && at(w / 2, h - 6) < 95, "{place:?}");
+            }
+        }
+    }
+
+    #[test]
     fn both_rasters_are_one_size_and_carry_it() {
         let mut layout = Layout::new(330.0, 420.0).unwrap();
         let art = image(3, 2, |_, _| [10, 20, 30, 255]);
@@ -1156,6 +1179,54 @@ mod tests {
         assert_eq!((grey[50], grey[150]), (255, 255));
         // Half the scale, less what the half-transparent ink leaves out.
         assert_eq!(grey[250], 64);
+    }
+
+    #[test]
+    fn what_no_ink_lands_on_is_clear_and_has_no_height() {
+        // A half-clear artwork, turned to stand on end, and one apart from it.
+        let half = image(2, 1, |x, _| if x == 0 { WHITE } else { CLEAR });
+        let whole = image(1, 1, |_, _| BLACK);
+        let raised = relief(UvReliefSource::Raised);
+        let mut layout = Layout::new(100.0, 100.0).unwrap();
+        let turned = UvPlacement {
+            quarter_turns: 1,
+            ..placed(0.0, 0.0, 20.0, 10.0)
+        };
+        layout.add(&half, turned, raised).unwrap();
+        layout
+            .add(&whole, placed(10.0, 30.0, 10.0, 10.0), raised)
+            .unwrap();
+        let (at, colour, height) = export(&layout, 254).unwrap();
+        assert_eq!((at.width_mm, at.height_mm), (20.0, 40.0));
+        assert_eq!((colour.width, colour.height), (200, 400));
+        let look = |x_mm: usize, y_mm: usize| {
+            let i = y_mm * 10 * 200 + x_mm * 10;
+            let rgba: [u8; 4] = colour.pixels[i * 4..i * 4 + 4].try_into().unwrap();
+            (rgba, height.pixels[i])
+        };
+        assert_eq!(look(5, 2), (WHITE, 255), "its left end, now the top");
+        assert_eq!(look(5, 18), (CLEAR, 0), "its clear end");
+        assert_eq!(look(15, 5), (CLEAR, 0), "beside it");
+        assert_eq!(look(15, 25), (CLEAR, 0), "between the two");
+        assert_eq!(look(15, 35), (BLACK, 255));
+        assert_eq!(look(5, 35), (CLEAR, 0));
+    }
+
+    #[test]
+    fn a_failed_export_takes_both_its_files_with_it() {
+        // The colours can be written, but there is no height map to read. That
+        // nothing is left behind is checked for every failure, by `export`.
+        let mut layout = Layout::new(10.0, 10.0).unwrap();
+        let art = image(1, 1, |_, _| WHITE);
+        layout
+            .add(
+                &art,
+                placed(0.0, 0.0, 5.0, 5.0),
+                relief(UvReliefSource::HeightMap),
+            )
+            .unwrap();
+        let why = export(&layout, 254).err().unwrap().to_string();
+        assert!(why.contains("needs a height map"), "{why}");
     }
 
     #[test]

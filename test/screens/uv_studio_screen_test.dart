@@ -3,6 +3,7 @@
 //
 // The UV print studio: import, lay out, raise, and print or save.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -23,7 +24,9 @@ import 'package:liberated_bread_mobile/services/print/photo_source.dart';
 import 'package:liberated_bread_mobile/services/share_in_service.dart';
 import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_art_engine.dart';
+import 'package:liberated_bread_mobile/services/uv/uv_layout.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
+import 'package:liberated_bread_mobile/widgets/uv/uv_item_controls.dart';
 
 import '../fakes/fake_os_print_service.dart';
 import '../fakes/fake_photo_source.dart';
@@ -34,6 +37,14 @@ import '../helpers/uv_fixtures.dart';
 
 /// 600 x 300, so 50.8 x 25.4 mm as imported.
 Future<Uint8List> _png() => testPng(600, 300);
+
+/// One the app cannot send a job to.
+class _FilesOnly extends SimulatedUvPrinter {
+  _FilesOnly() : super(id: 'files', name: 'Files', profile: testUvProfile);
+
+  @override
+  bool get canPrint => false;
+}
 
 /// A printer that takes jobs and has nothing to say about itself.
 SimulatedUvPrinter _plain() =>
@@ -53,8 +64,9 @@ class _Rig {
     List<UvPrinterController>? printers,
     SharedFile? file,
     bool shares = false,
+    bool camera = false,
   }) async {
-    photos = FakePhotoSource(await tester.runAsync(_png));
+    photos = FakePhotoSource(await tester.runAsync(_png), canUseCamera: camera);
     printers ??= [_plain()];
     for (final printer in printers) {
       addTearDown(printer.dispose);
@@ -183,6 +195,22 @@ void main() {
     expect(find.textContaining('off the bed'), findsNothing);
   });
 
+  testWidgets('it can be sized by its height and put by its top', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump();
+    await rig.addArtwork();
+    await rig.type('Height', '50');
+    expect(rig.typed('Width'), '100');
+    await rig.type('From top', '12');
+    expect(rig.typed('From top'), '12');
+    expect(rig.engine.arts.single.asked.last.placement.widthMm, 50.8);
+    await rig.tap(find.text('Save print files'));
+    expect(find.textContaining('100 × 50 mm'), findsOneWidget);
+    expect(find.textContaining('12 mm from the top'), findsOneWidget);
+  });
+
   testWidgets('a typed size that makes no sense changes nothing', (
     tester,
   ) async {
@@ -243,6 +271,55 @@ void main() {
     expect(rig.engine.arts.single.asked.last.relief.heightMm, 4);
   });
 
+  testWidgets('each control shapes its own part of the relief', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump();
+    await rig.addArtwork();
+    await rig.tap(find.text('From brightness'));
+    UvRelief relief() => rig.engine.arts.single.asked.last.relief;
+    Future<void> dial(String label, double to) async {
+      final dial = find.widgetWithText(UvDial, label);
+      tester
+          .widget<Slider>(
+            find.descendant(of: dial, matching: find.byType(Slider)),
+          )
+          .onChanged!(to);
+      await rig.settle();
+    }
+
+    final before = relief();
+    await rig.tap(find.text('Dark parts tall'));
+    expect(relief(), before.copyWith(invert: true));
+
+    // One doubling up, and one down.
+    await dial('Midtones', 1);
+    expect(relief(), before.copyWith(invert: true, gamma: 2));
+    expect(find.text('Taller'), findsOneWidget);
+    await dial('Midtones', -1);
+    expect(relief().gamma, 0.5);
+    expect(find.text('Lower'), findsOneWidget);
+    await dial('Midtones', 0);
+    expect(find.text('As they are'), findsOneWidget);
+
+    await dial('Smoothing', 1.5);
+    await dial('Edge slope', 4);
+    tester.widget<RangeSlider>(find.byType(RangeSlider)).onChanged!(
+      const RangeValues(0.2, 0.9),
+    );
+    await rig.settle();
+    expect(find.text('20% to 90%'), findsOneWidget);
+    expect(
+      relief(),
+      before.copyWith(
+        invert: true,
+        smoothMm: 1.5,
+        taperMm: 4,
+        floor: 0.2,
+        ceiling: 0.9,
+      ),
+    );
+  });
+
   testWidgets('choosing a height map asks for one, and backing out is fine', (
     tester,
   ) async {
@@ -293,6 +370,16 @@ void main() {
     await rig.settle();
     await tester.tap(find.text('Choose a photo'));
     await rig.settle();
+    expect(rig.photos.picks, [null]);
+    expect(find.text('Artwork 1'), findsOneWidget);
+  });
+
+  testWidgets('the camera is offered where there is one', (tester) async {
+    final rig = _Rig(tester);
+    await rig.pump(camera: true);
+    await rig.tap(find.text('Add artwork'));
+    await rig.tap(find.text('Take a photo'));
+    expect(rig.photos.taken, 1);
     expect(rig.photos.picks, [null]);
     expect(find.text('Artwork 1'), findsOneWidget);
   });
@@ -407,6 +494,34 @@ void main() {
     }
     // Due, but only for an option that is not on.
     expect(find.textContaining('• Due'), findsNothing);
+  });
+
+  testWidgets('care that is overdue is mentioned before a print', (
+    tester,
+  ) async {
+    final printer = SimulatedUvPrinter.workshop();
+    final rig = _Rig(tester);
+    final longAgo = DateTime.now().subtract(const Duration(days: 8));
+    rig.store.values[UvCareLogNotifier.key] = jsonEncode({
+      '${printer.id}/wipe-lamp': longAgo.toIso8601String(),
+    });
+    await rig.pump(printers: [printer]);
+    await rig.addArtwork();
+    await rig.tap(find.text('Print on Demo workshop printer'));
+    expect(find.textContaining('• Due: Wipe the UV lamp.'), findsOneWidget);
+  });
+
+  testWidgets('one that takes no jobs still has files and controls', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(printers: [_FilesOnly()]);
+    await rig.addArtwork();
+    expect(find.text('Print on Files'), findsNothing);
+    expect(find.textContaining("the printer's own software"), findsOneWidget);
+    expect(rig.enabled('Save print files'), isTrue);
+    await rig.tap(find.textContaining('Controls and care.'));
+    expect(find.byType(UvPrinterScreen), findsOneWidget);
   });
 
   testWidgets('layers and options go with the job', (tester) async {

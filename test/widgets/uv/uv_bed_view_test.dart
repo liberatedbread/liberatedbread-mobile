@@ -36,13 +36,82 @@ class _Grey extends FakeUvArt {
   );
 }
 
+const _bed = UvBed(id: 'bed', name: 'Bed', widthMm: 100, heightMm: 100);
+
+/// The bed, drawn a pixel to the millimetre.
+Widget _view(UvLayoutModel layout, UvPreviews previews, {Key? key}) => Center(
+  child: SizedBox.square(
+    dimension: 100,
+    child: Directionality(
+      textDirection: TextDirection.ltr,
+      child: MediaQuery(
+        data: const MediaQueryData(),
+        child: RepaintBoundary(
+          key: key,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([layout, previews]),
+            builder: (_, _) => UvBedView(layout: layout, previews: previews),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
 void main() {
+  testWidgets('a tap selects what it lands on, or nothing', (tester) async {
+    final layout = UvLayoutModel(
+      const UvPrinterProfile(beds: [_bed], maxReliefMm: 5),
+    );
+    addTearDown(layout.dispose);
+    for (final (name, x) in [('left', 5.0), ('right', 55.0)]) {
+      layout.add(FakeUvArt(), name: name, pixelWidth: 9, pixelHeight: 9);
+      final id = layout.selected!.id;
+      layout.resize(id, acrossMm: 40);
+      layout.moveTo(id, xMm: x, yMm: 5);
+    }
+    final previews = UvPreviews(layout);
+    addTearDown(previews.dispose);
+    await tester.pumpWidget(_view(layout, previews));
+    final corner = tester.getTopLeft(find.byType(UvBedView));
+
+    Future<String?> tap(double x, double y) async {
+      await tester.tapAt(corner + Offset(x, y));
+      await tester.pump();
+      return layout.selected?.name;
+    }
+
+    expect(await tap(15, 15), 'left');
+    expect(await tap(65, 15), 'right');
+    expect(await tap(50, 95), isNull);
+  });
+
+  testWidgets('an artwork that cannot be drawn shows that, in its place', (
+    tester,
+  ) async {
+    final layout = UvLayoutModel(
+      const UvPrinterProfile(beds: [_bed], maxReliefMm: 5),
+    );
+    addTearDown(layout.dispose);
+    layout.add(
+      FakeUvArt()..failure = StateError('no memory'),
+      name: 'cat',
+      pixelWidth: 9,
+      pixelHeight: 9,
+    );
+    layout.fit(layout.selected!.id);
+    final previews = UvPreviews(layout);
+    addTearDown(previews.dispose);
+    await tester.pumpWidget(_view(layout, previews));
+    await tester.pump();
+    expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+  });
+
   testWidgets('heights that overlap show the taller, as they print', (
     tester,
   ) async {
-    const bed = UvBed(id: 'bed', name: 'Bed', widthMm: 100, heightMm: 100);
     final layout = UvLayoutModel(
-      const UvPrinterProfile(beds: [bed], maxReliefMm: 5),
+      const UvPrinterProfile(beds: [_bed], maxReliefMm: 5),
     );
     addTearDown(layout.dispose);
     // The low one goes over the tall one.
@@ -58,27 +127,7 @@ void main() {
     addTearDown(previews.dispose);
 
     final key = GlobalKey();
-    await tester.pumpWidget(
-      Center(
-        child: SizedBox.square(
-          dimension: 100,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: MediaQuery(
-              data: const MediaQueryData(),
-              child: RepaintBoundary(
-                key: key,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([layout, previews]),
-                  builder: (_, _) =>
-                      UvBedView(layout: layout, previews: previews),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_view(layout, previews, key: key));
 
     /// The grey at a point of the bed, a pixel being a millimetre.
     Future<int> Function(int x, int y) bedAt() {

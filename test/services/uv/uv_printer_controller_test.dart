@@ -54,6 +54,17 @@ class _Driver extends UvPrinterController {
   }
 }
 
+/// One that says nothing of itself beyond what it must.
+class _Silent extends UvPrinterController {
+  _Silent() : super(id: 's', name: 'Silent', profile: testUvProfile);
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<void> send(UvCommand command) async {}
+}
+
 void main() {
   final print = UvPrint(testUvJob(testUvProfile.beds.first));
   late _Driver printer;
@@ -67,6 +78,14 @@ void main() {
 
   Matcher refuses(String why) =>
       throwsA(isA<UvPrinterException>().having((e) => e.message, 'why', why));
+
+  test('a driver that names no extras is taken to have none', () {
+    final silent = _Silent();
+    addTearDown(silent.dispose);
+    expect(silent.tasks, isEmpty);
+    expect(silent.jogSteps, isEmpty);
+    expect(silent.canPrint, isTrue);
+  });
 
   test('it is asked how it is when someone looks', () async {
     expect(printer.status.phase, UvPhase.unknown);
@@ -150,6 +169,11 @@ void main() {
     await expectLater(
       printer.run(const UvStop()),
       refuses('This cannot be stopped.'),
+    );
+    // And in a log too.
+    expect(
+      '${const UvPrinterException('The lid is open.')}',
+      'The lid is open.',
     );
   });
 
