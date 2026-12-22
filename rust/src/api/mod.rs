@@ -16,6 +16,7 @@ pub mod readonly_api;
 pub mod sdp_api;
 pub mod serial_api;
 pub mod spec_handle;
+pub mod uv_print_api;
 
 /// Runs once, when Dart calls `RustLib.init()` — flutter_rust_bridge's
 /// generated `executeRustInitializers` calls every `#[frb(init)]`.

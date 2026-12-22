@@ -500,6 +500,24 @@ Connection and service discovery screen.
 5. Error: error message with retry option
 6. `dispose()` disconnects from the device
 
+### UvStudioScreen — `lib/screens/uv_studio_screen.dart`
+
+Lays images out on a UV printer's bed. `UvLayoutModel` holds what is on the bed
+and where, in millimetres; `UvPreviews` keeps a drawing of each artwork current
+through the Rust engine (`rust/src/uv_art.rs`), always drawing the latest state
+rather than every state a slider passes through. `renderUvJob` turns the layout
+into a `UvPrintJob`: a colour PNG and, when anything is raised, a height map of
+the same rectangle in which white is `reliefMm` tall. `UvExportService` writes a
+job out as files; a `UvPrinterController` prints one.
+
+### UvPrinterScreen — `lib/screens/uv_printer_screen.dart`
+
+The controls for any UV printer, drawn from what its `UvPrinterController`
+declares: status, faults, inks, jogging and tasks. A printer that lacks one of
+those does not show it. Outside mock mode `uvPrintersProvider` is empty, since
+no make has a driver yet. Mock mode has two simulated printers, one with
+everything and one with little.
+
 ### HaSettingsScreen — `lib/screens/ha_settings_screen.dart`
 
 Home Assistant companion-mode setup and status. Unconfigured: URL +
@@ -570,6 +588,7 @@ rust/src/
 ├── lib.rs              # Crate root — declares all modules
 ├── error.rs            # ProtocolError + SpecError enums
 ├── test_fixtures.rs    # #[cfg(test)] shared spec fixtures for unit tests
+├── uv_art.rs           # Artwork + relief rasters for UV printers
 ├── api/
 │   ├── mod.rs
 │   ├── device_api.rs   # FFI API: DTOs + public functions

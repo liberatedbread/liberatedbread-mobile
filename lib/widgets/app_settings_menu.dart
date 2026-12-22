@@ -1,8 +1,8 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// The app's own settings and reference screens, as one labelled menu that
-// every top-level tab puts in its app bar.
+// The app's own settings, tools and reference screens, as one labelled menu
+// that every top-level tab puts in its app bar.
 
 import 'package:flutter/material.dart';
 
@@ -13,9 +13,11 @@ import '../screens/ha_settings_screen.dart';
 import '../screens/irobot_account_screen.dart';
 import '../screens/secrets_export_screen.dart';
 import '../screens/spec_pack_settings_screen.dart';
+import '../screens/uv_studio_screen.dart';
 
 /// Where the app-wide screens live.
 enum AppSettingsDestination {
+  uvStudio(Icons.layers_outlined, 'UV print studio'),
   homeAssistant(Icons.home_outlined, 'Home Assistant'),
   specPacks(Icons.extension_outlined, 'Device Spec Packs'),
   iRobotSignIn(Icons.cleaning_services_outlined, 'iRobot sign-in'),
@@ -32,6 +34,7 @@ enum AppSettingsDestination {
   const AppSettingsDestination(this.icon, this.label);
 
   Widget _screen() => switch (this) {
+    uvStudio => const UvStudioScreen(),
     homeAssistant => const HaSettingsScreen(),
     specPacks => const SpecPackSettingsScreen(),
     iRobotSignIn => const IRobotAccountScreen(),
@@ -46,9 +49,9 @@ enum AppSettingsDestination {
 }
 
 /// The overflow menu for the screens that belong to the app rather than to
-/// any one tab: Home Assistant, device definition packs, the iRobot and
-/// eufyMake account sign-ins, the tokens-and-passwords export, diagnostics,
-/// About.
+/// any one tab: the UV print studio, Home Assistant, device definition packs,
+/// the iRobot and eufyMake account sign-ins, the tokens-and-passwords export,
+/// diagnostics, About.
 ///
 /// These used to hang off the Nearby tab alone — and Home Assistant as a bare
 /// house icon, which reads as "Home" — so someone who only ever used the

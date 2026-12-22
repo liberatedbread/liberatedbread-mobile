@@ -8,11 +8,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/printer_provider.dart';
+import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/screens/print_shared_file_screen.dart';
+import 'package:liberated_bread_mobile/screens/uv_studio_screen.dart';
 import 'package:liberated_bread_mobile/services/print/os_print_service.dart';
 import 'package:liberated_bread_mobile/services/share_in_service.dart';
 
 import '../fakes/fake_os_print_service.dart';
+import '../fakes/in_memory_settings_store.dart';
 
 final _pdf = SharedFile(
   bytes: Uint8List.fromList('%PDF-1.7 a document'.codeUnits),
@@ -27,6 +30,9 @@ Future<FakeOsPrintService> _pump(WidgetTester tester, SharedFile file) async {
       overrides: [
         osPrintServiceProvider.overrideWithValue(osPrint),
         savedPrintersProvider.overrideWith((ref) async => const []),
+        prefsSettingsStoreProvider.overrideWith(
+          (ref) async => InMemorySettingsStore(),
+        ),
       ],
       child: MaterialApp(home: PrintSharedFileScreen(file: file)),
     ),
@@ -61,5 +67,13 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(find.textContaining('Save a label printer first'), findsOneWidget);
+  });
+
+  testWidgets('it opens in the UV print studio', (tester) async {
+    await _pump(tester, _pdf);
+    await tester.tap(find.text('On a UV printer'));
+    await tester.pumpAndSettle();
+    final studio = tester.widget<UvStudioScreen>(find.byType(UvStudioScreen));
+    expect(studio.file, _pdf);
   });
 }

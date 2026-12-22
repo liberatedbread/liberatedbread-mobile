@@ -15,10 +15,12 @@ import '../services/print/os_print_service.dart';
 import '../services/print/pdf_documents.dart';
 import '../services/share_in_service.dart';
 import '../widgets/print/printer_picker_sheet.dart';
+import 'uv_studio_screen.dart';
 
 /// "Print this" for a photo or PDF another app shared in: on a saved label
-/// printer (through the composer's photo mode, a PDF as its first page) or
-/// on a regular printer through the system print dialog.
+/// printer (through the composer's photo mode, a PDF as its first page), on
+/// a regular printer through the system print dialog, or on a UV printer
+/// through the UV print studio.
 class PrintSharedFileScreen extends ConsumerWidget {
   final SharedFile file;
 
@@ -157,6 +159,18 @@ class PrintSharedFileScreen extends ConsumerWidget {
               onPressed: () => unawaited(_onPaper(context, ref)),
               icon: const Icon(Icons.local_printshop_outlined),
               label: const Text('On a regular printer'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => UvStudioScreen(file: file),
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.layers_outlined),
+              label: const Text('On a UV printer'),
             ),
           ],
         ),

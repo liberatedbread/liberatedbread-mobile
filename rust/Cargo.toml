@@ -112,6 +112,10 @@ num-bigint = "0.5"
 # `aes` above; only the curve arithmetic and ECDH, no ECDSA or PEM.
 p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
 gif = { version = "0.14", default-features = false, features = ["color_quant", "std"] }
+# UV print exports (uv_art): PNGs written a row at a time, because a whole bed
+# at 720 dpi does not fit in a phone's memory, and stamped with their physical
+# size, which dart:ui's encoder cannot do. MIT OR Apache-2.0.
+png = "0.18"
 
 # Desktop serial ports, for programming a radio over a USB cable on Linux,
 # macOS and Windows — the one transport in the Rust core (AGENTS.md says why). MPL-2.0:

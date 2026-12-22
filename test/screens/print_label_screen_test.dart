@@ -58,7 +58,10 @@ class _FakePhotos implements PhotoSource {
   bool get canUseCamera => false;
 
   @override
-  Future<Uint8List?> pick({required bool camera}) async {
+  Future<Uint8List?> pick({
+    required bool camera,
+    double maxSide = PhotoSource.labelPhotoSide,
+  }) async {
     picks++;
     return photo;
   }

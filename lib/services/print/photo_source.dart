@@ -6,13 +6,22 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
-/// Where a photo for a label comes from. Tests override the provider.
+/// Where a picture to print comes from. Tests override the provider.
 abstract class PhotoSource {
   /// Whether this platform has a camera the picker can open (not Linux).
   bool get canUseCamera;
 
   /// The chosen photo's encoded bytes, or null when the user backed out.
-  Future<Uint8List?> pick({required bool camera});
+  ///
+  /// Scaled down to [maxSide] pixels on its long side. The default is for a
+  /// label printer, at most a couple of thousand dots wide: a full camera
+  /// frame is only memory there.
+  Future<Uint8List?> pick({
+    required bool camera,
+    double maxSide = labelPhotoSide,
+  });
+
+  static const double labelPhotoSide = 2400;
 
   /// An image or PDF file from a file dialog, or null when none was chosen.
   /// A PDF comes back as its own bytes; the caller rasterises it.
@@ -26,13 +35,14 @@ class PlatformPhotoSource implements PhotoSource {
   bool get canUseCamera => _picker.supportsImageSource(ImageSource.camera);
 
   @override
-  Future<Uint8List?> pick({required bool camera}) async {
+  Future<Uint8List?> pick({
+    required bool camera,
+    double maxSide = PhotoSource.labelPhotoSide,
+  }) async {
     final file = await _picker.pickImage(
       source: camera ? ImageSource.camera : ImageSource.gallery,
-      // A label printer is at most a couple of thousand dots wide; a full
-      // camera frame is only memory.
-      maxWidth: 2400,
-      maxHeight: 2400,
+      maxWidth: maxSide,
+      maxHeight: maxSide,
     );
     return file?.readAsBytes();
   }

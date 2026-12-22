@@ -9,6 +9,7 @@ pub mod mock;
 pub mod protocol;
 pub mod serial;
 pub mod spec;
+pub mod uv_art;
 
 #[cfg(test)]
 mod test_fixtures;

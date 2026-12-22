@@ -20,14 +20,24 @@ import '../services/plan_export_service.dart' show ExportedFile;
 /// iPhone and Android ignore it. Callers get it from [shareOriginOf].
 typedef FileShare = Future<void> Function(ExportedFile file, {Rect? origin});
 
+/// [FileShare] for files that belong together and go to one place.
+typedef FilesShare =
+    Future<void> Function(List<ExportedFile> files, {Rect? origin});
+
 /// Shares an exported file. Injected so widget tests never reach the
 /// share_plus platform channel, the same way `urlOpenerProvider` is.
-final fileShareProvider = Provider<FileShare>(
+final fileShareProvider = Provider<FileShare>((ref) {
+  final share = ref.watch(filesShareProvider);
+  return (exported, {origin}) => share([exported], origin: origin);
+});
+
+/// Shares several exported files as one. Injected as [fileShareProvider] is.
+final filesShareProvider = Provider<FilesShare>(
   (ref) => (exported, {origin}) async {
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(exported.file.path)],
-        fileNameOverrides: [exported.displayName],
+        files: [for (final e in exported) XFile(e.file.path)],
+        fileNameOverrides: [for (final e in exported) e.displayName],
         sharePositionOrigin: origin,
       ),
     );
