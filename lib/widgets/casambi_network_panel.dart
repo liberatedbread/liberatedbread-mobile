@@ -88,7 +88,9 @@ class _CasambiNetworkPanelState extends ConsumerState<CasambiNetworkPanel>
     }
   }
 
-  void _reload() => ref.invalidate(casambiNetworkProvider(widget.deviceId));
+  /// For every light, not only this one: a network is shared by all of its
+  /// lights, and another that was opened before would keep the old key.
+  void _reload() => ref.invalidate(casambiNetworkProvider);
 
   /// Run [work] with the fields locked, showing what goes wrong.
   Future<void> _run(Future<void> Function() work) async {

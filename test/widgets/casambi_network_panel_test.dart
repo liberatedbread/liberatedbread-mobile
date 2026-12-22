@@ -118,6 +118,29 @@ void main() {
     );
   });
 
+  testWidgets('forgetting a network forgets it for every light seen', (
+    tester,
+  ) async {
+    const other = '0A:0B:0C:0D:0E:0F';
+    await CasambiNetworkStore(settings).save(
+      CasambiNetwork(
+        id: _uuid,
+        key: 'c' * 32,
+        name: 'Hall',
+      ).withMember(_light).withMember(other),
+    );
+    await show(tester);
+    // As opening the other light's screen does.
+    expect(
+      (await container.read(casambiNetworkProvider(other).future))?.name,
+      'Hall',
+    );
+
+    await tester.tap(find.text('Forget this network'));
+    await tester.pumpAndSettle();
+    expect(await container.read(casambiNetworkProvider(other).future), isNull);
+  });
+
   testWidgets('a key can be typed, and has to look like one', (tester) async {
     await show(tester);
     await tester.tap(find.text('I already have the key'));

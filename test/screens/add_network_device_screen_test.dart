@@ -146,7 +146,44 @@ void main() {
       find.byType(NetworkDeviceScreen),
     );
     expect(screen.device.host, '192.0.2.7');
+    // None was given, so the spec's is the one to use.
+    expect(screen.device.port, isNull);
     final saved = container.read(savedNetworkDevicesProvider);
     expect(saved.single.specKey, 'Magic Home Controller|Zengge');
+  });
+
+  for (final (typed, port) in [
+    ('http://192.0.2.7:8080/setup', 8080),
+    ('192.0.2.7:8080', 8080),
+    // The scheme's own port is still one the user gave.
+    ('http://192.0.2.7:80', 80),
+  ]) {
+    testWidgets('keeps the port in $typed', (tester) async {
+      await pump(
+        tester,
+        controls: const NetworkControls(specYaml: 'yaml', entities: [_light]),
+      );
+      await tester.enterText(host, typed);
+      await tester.tap(find.text('Magic Home Controller'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      final screen = tester.widget<NetworkDeviceScreen>(
+        find.byType(NetworkDeviceScreen),
+      );
+      expect(screen.device.host, '192.0.2.7');
+      expect(screen.device.controlPort, port);
+      final saved = container.read(savedNetworkDevicesProvider);
+      expect(saved.single.port, port);
+    });
+  }
+
+  testWidgets('a port that cannot be one is refused', (tester) async {
+    await pump(tester);
+    await tester.enterText(host, '192.0.2.7:80800');
+    await tester.tap(find.text('SP108E'));
+    await tester.pumpAndSettle();
+    expect(find.text('A port is between 1 and 65535.'), findsOneWidget);
+    expect(container.read(savedNetworkDevicesProvider), isEmpty);
   });
 }

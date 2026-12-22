@@ -263,7 +263,8 @@ int _uint32At(List<int> bytes, int offset) =>
 
 /// Run [commandName] as the conversation it is, for a command that is one
 /// (see [SpecCodec.encodeCommandExchange]). False, with nothing sent, for
-/// every command that is only a write.
+/// every command that is only a write. [writeTimeout] is
+/// [runImageWritePlan]'s.
 Future<bool> runCommandExchange(
   BleService ble,
   SpecCodec codec, {
@@ -274,6 +275,7 @@ Future<bool> runCommandExchange(
   required String commandName,
   required Map<String, double> params,
   void Function()? onEncoded,
+  Duration? writeTimeout,
 }) async {
   if (specYaml == null) return false;
   // Sized for the smallest link: a setting is a few dozen bytes, and asking
@@ -288,7 +290,7 @@ Future<bool> runCommandExchange(
   );
   if (plan == null) return false;
   onEncoded?.call();
-  await runImageWritePlan(ble, deviceId, plan);
+  await runImageWritePlan(ble, deviceId, plan, writeTimeout: writeTimeout);
   return true;
 }
 

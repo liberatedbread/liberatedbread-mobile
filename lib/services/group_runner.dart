@@ -431,6 +431,7 @@ class GroupRunner {
       charUuid: write.charUuid,
       commandName: write.commandName,
       params: write.params,
+      writeTimeout: ioTimeout,
     );
     if (exchanged) return;
     final packets = await _codec.encodeCommandWrites(
@@ -440,8 +441,21 @@ class GroupRunner {
       commandName: write.commandName,
       params: write.params,
     );
+    final ble = _ble;
+    if (packets.length > 1 && ble is BlePacketWriter) {
+      // Whole, so that nothing else written to the device lands inside it.
+      await ble
+          .writeCharacteristicPackets(
+            member.id,
+            write.serviceUuid,
+            write.charUuid,
+            packets,
+          )
+          .timeout(ioTimeout * packets.length);
+      return;
+    }
     for (final packet in packets) {
-      await _ble
+      await ble
           .writeCharacteristic(
             member.id,
             write.serviceUuid,

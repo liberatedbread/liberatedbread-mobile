@@ -69,14 +69,21 @@ class _AddNetworkDeviceScreenState
     );
   }
 
+  /// What was typed, without the scheme a pasted URL has: with it, a port
+  /// that is the scheme's own (`http://…:80`) would not count as given.
+  Uri? get _address => Uri.tryParse(
+    '//${_host.text.trim().replaceFirst(RegExp('^[A-Za-z][A-Za-z0-9+.-]*://'), '')}',
+  );
+
   Future<void> _open(SpecIdentityDto spec) async {
-    // A pasted URL is as likely as a bare address.
-    final typed = _host.text.trim();
-    final host = Uri.tryParse(
-      typed.contains('://') ? typed : 'http://$typed',
-    )?.host;
-    if (host == null || host.isEmpty) {
+    final address = _address;
+    if (address == null || address.host.isEmpty) {
       setState(() => _error = 'Enter the address of the device first.');
+      return;
+    }
+    final port = address.hasPort ? address.port : null;
+    if (port != null && (port < 1 || port > 65535)) {
+      setState(() => _error = 'A port is between 1 and 65535.');
       return;
     }
     setState(() {
@@ -103,7 +110,8 @@ class _AddNetworkDeviceScreenState
         return;
       }
       final device = NetworkDevice(
-        host: host,
+        host: address.host,
+        port: port,
         name: spec.deviceName,
         // Nothing discovered it, and nothing should claim to have.
         sources: const {},
