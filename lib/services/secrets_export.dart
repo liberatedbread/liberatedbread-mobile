@@ -167,6 +167,7 @@ class SecretsExport {
   static const List<String> _labelOrder = [
     'Home Assistant',
     'iRobot Roomba',
+    'eufyMake',
     'Device sign-ins',
     'Hub devices',
     'Rabbit Air',
@@ -176,6 +177,7 @@ class SecretsExport {
 
   static String _labelOf(String key) {
     if (key.startsWith('roomba.')) return 'iRobot Roomba';
+    if (key.startsWith('eufy.')) return 'eufyMake';
     if (key == 'ha_config' || key == 'ha_device_id' || key.startsWith('ha_')) {
       return 'Home Assistant';
     }

@@ -343,6 +343,13 @@ self-classification report — a once-a-year email (template at the bottom) to
     credentials go to the vendor to read the robot's local password, which is
     what makes local control possible afterwards; the password is used once
     and not stored. Disclosed on the form that asks for them.
+  - a one-time sign-in to eufyMake's (Anker's) cloud, only if the user picks
+    the account route for a eufyMake printer
+    (`lib/services/eufy_cloud_service.dart`) — their vendor account
+    credentials go to the vendor to read each printer's local keys, which is
+    what makes local control possible afterwards; the account password is
+    sealed with the vendor's own key, sent once, and not stored. Disclosed on
+    the form that asks for them, the same as the iRobot route.
   - a repeater search the user starts on the Radio tab ("Suggest channels near
     me"): the US state(s) in range, worked out on the phone from one position,
     go to each directory the user has turned on — myGMRS (`api.mygmrs.com`,
@@ -379,8 +386,9 @@ self-classification report — a once-a-year email (template at the bottom) to
   or is linked to an account, the "Linked" answer changes with it.
 
   If App Review asks how the narrow answer squares with a sign-in form, the
-  answer is the iRobot bullet: the credentials are sent to the vendor, not to
-  us, and no identifier leaves the device for this app's benefit.
+  answer is the iRobot and eufyMake bullets: the credentials are sent to the
+  vendor, not to us, and no identifier leaves the device for this app's
+  benefit.
 
   If App Review asks how it squares with a location permission, the answer is
   the repeater bullet, and it is a decision, not an oversight (recorded in the

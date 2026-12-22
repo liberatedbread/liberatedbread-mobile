@@ -1,0 +1,114 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
+import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
+
+import '../fakes/in_memory_settings_store.dart';
+
+EufyAccount _account({List<EufyDevice>? devices}) => EufyAccount(
+  userId: '42',
+  email: 'someone@example.com',
+  devices:
+      devices ??
+      const [
+        EufyDevice(
+          stationSn: 'ST-001',
+          secretKey: 'aabbccddeeff',
+          dskKey: 'DSK-ABC',
+          p2pDid: 'P2P-XYZ',
+          name: 'Garage E1',
+          model: 'E1',
+          sku: 'A5400',
+        ),
+      ],
+);
+
+void main() {
+  group('EufyCredentialStore', () {
+    test('saves the account and a printer under their own keys', () async {
+      final backing = InMemorySettingsStore();
+      await EufyCredentialStore(backing).save(_account());
+
+      expect(backing.values['eufy.account.user_id'], '42');
+      expect(backing.values['eufy.account.email'], 'someone@example.com');
+      expect(backing.values['eufy.ST-001.secret_key'], 'aabbccddeeff');
+      expect(backing.values['eufy.ST-001.dsk_key'], 'DSK-ABC');
+      expect(backing.values['eufy.ST-001.p2p_did'], 'P2P-XYZ');
+      expect(backing.values['eufy.ST-001.name'], 'Garage E1');
+      expect(backing.values['eufy.ST-001.model'], 'E1');
+    });
+
+    test('reads a printer back, and null when its key is absent', () async {
+      final store = EufyCredentialStore(InMemorySettingsStore());
+      await store.save(_account());
+
+      final found = await store.credentials('ST-001');
+      expect(found, isNotNull);
+      expect(found!.secretKey, 'aabbccddeeff');
+      expect(found.dskKey, 'DSK-ABC');
+      expect(found.model, 'E1');
+
+      expect(await store.credentials('ST-UNKNOWN'), isNull);
+    });
+
+    test('reads the account secrets back, null when none stored', () async {
+      final store = EufyCredentialStore(InMemorySettingsStore());
+      expect(await store.account(), isNull);
+
+      await store.save(_account());
+      final account = await store.account();
+      expect(account!.userId, '42');
+      expect(account.email, 'someone@example.com');
+    });
+
+    test('lists stored serials and leaves the account scope out', () async {
+      final store = EufyCredentialStore(InMemorySettingsStore());
+      await store.save(
+        _account(
+          devices: const [
+            EufyDevice(stationSn: 'ST-001', secretKey: 'k1'),
+            EufyDevice(stationSn: 'ST-002', secretKey: 'k2'),
+          ],
+        ),
+      );
+      expect(await store.stationSerials(), ['ST-001', 'ST-002']);
+    });
+
+    test('does not write an absent DSK as an empty key', () async {
+      final backing = InMemorySettingsStore();
+      await EufyCredentialStore(
+        backing,
+      ).saveDevice(const EufyDevice(stationSn: 'ST-001', secretKey: 'k1'));
+      expect(backing.values.containsKey('eufy.ST-001.dsk_key'), isFalse);
+      expect(backing.values['eufy.ST-001.secret_key'], 'k1');
+    });
+
+    test('forgetDevice clears one printer only', () async {
+      final store = EufyCredentialStore(InMemorySettingsStore());
+      await store.save(
+        _account(
+          devices: const [
+            EufyDevice(stationSn: 'ST-001', secretKey: 'k1'),
+            EufyDevice(stationSn: 'ST-002', secretKey: 'k2'),
+          ],
+        ),
+      );
+      await store.forgetDevice('ST-001');
+      expect(await store.credentials('ST-001'), isNull);
+      expect(await store.credentials('ST-002'), isNotNull);
+      expect(await store.account(), isNotNull);
+    });
+
+    test('forgetAll wipes every printer and the account', () async {
+      final backing = InMemorySettingsStore();
+      final store = EufyCredentialStore(backing);
+      await store.save(_account());
+
+      await store.forgetAll();
+      expect(await store.stationSerials(), isEmpty);
+      expect(await store.account(), isNull);
+      expect(backing.values.keys.where((k) => k.startsWith('eufy.')), isEmpty);
+    });
+  });
+}

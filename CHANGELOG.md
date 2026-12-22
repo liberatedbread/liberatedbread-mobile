@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and lists the robots on the account. Your iRobot credentials go to iRobot to
   do this and are not stored; typing the robot's details in by hand still
   works for anyone who would rather not sign in.
+- **Sign in to a eufyMake (AnkerMake) printer with your account**, from a new
+  item in the settings menu. Sign in once and the app reads each printer's
+  local keys — the ones that let it drive the printer over your own network
+  without going back to the cloud — and keeps them on the device. It uses the
+  same sign-in form as the iRobot route. Your account password is sealed with
+  the printer maker's own key and sent once to sign in; it is never stored.
+  Accounts with two-factor sign-in turned on are not supported yet: the app
+  says so rather than hanging.
 - **Export your tokens and passwords**, from a new item in the settings menu,
   so you can move to another service or keep your own backup. The screen shows
   everything the app has stored — device sign-ins, a Home Assistant token, a

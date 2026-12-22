@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/about_screen.dart';
 import '../screens/diagnostics_screen.dart';
+import '../screens/eufy_account_screen.dart';
 import '../screens/ha_settings_screen.dart';
 import '../screens/irobot_account_screen.dart';
 import '../screens/secrets_export_screen.dart';
@@ -18,6 +19,7 @@ enum AppSettingsDestination {
   homeAssistant(Icons.home_outlined, 'Home Assistant'),
   specPacks(Icons.extension_outlined, 'Device Spec Packs'),
   iRobotSignIn(Icons.cleaning_services_outlined, 'iRobot sign-in'),
+  eufyMakeSignIn(Icons.print_outlined, 'eufyMake sign-in'),
   exportSecrets(Icons.vpn_key_outlined, 'Export tokens & passwords'),
   diagnostics(Icons.bug_report_outlined, 'Diagnostics'),
   about(Icons.info_outline, 'About');
@@ -33,6 +35,7 @@ enum AppSettingsDestination {
     homeAssistant => const HaSettingsScreen(),
     specPacks => const SpecPackSettingsScreen(),
     iRobotSignIn => const IRobotAccountScreen(),
+    eufyMakeSignIn => const EufyAccountScreen(),
     exportSecrets => const SecretsExportScreen(),
     diagnostics => const DiagnosticsScreen(),
     // Privacy policy, disclaimer, licences: the Terms gate shows them once
@@ -43,8 +46,9 @@ enum AppSettingsDestination {
 }
 
 /// The overflow menu for the screens that belong to the app rather than to
-/// any one tab: Home Assistant, device definition packs, the iRobot account
-/// sign-in, the tokens-and-passwords export, diagnostics, About.
+/// any one tab: Home Assistant, device definition packs, the iRobot and
+/// eufyMake account sign-ins, the tokens-and-passwords export, diagnostics,
+/// About.
 ///
 /// These used to hang off the Nearby tab alone — and Home Assistant as a bare
 /// house icon, which reads as "Home" — so someone who only ever used the
