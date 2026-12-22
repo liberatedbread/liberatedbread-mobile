@@ -13,6 +13,7 @@ import 'screens/print_shared_file_screen.dart';
 import 'screens/terms_screen.dart';
 import 'services/share_in_service.dart';
 import 'widgets/content_width.dart';
+import 'widgets/sideload_banner.dart';
 
 class LiberatedBreadApp extends StatelessWidget {
   const LiberatedBreadApp({super.key});
@@ -20,7 +21,9 @@ class LiberatedBreadApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Liberated Bread',
+      // The Android task switcher shows this, so the sideload copy says so
+      // there too.
+      title: AppConstants.isSideload ? 'LB Sideload' : 'Liberated Bread',
       // Pushed screens keep to a readable column on a tablet — see
       // [CappedWidthPageTransitionsTheme].
       theme: LiberatedBreadTheme.light.copyWith(
@@ -31,8 +34,11 @@ class LiberatedBreadApp extends StatelessWidget {
       ),
       // Every text field in the app, on every route, gives its keyboard back
       // on a tap elsewhere — see [TapOutsideUnfocus].
-      builder: (context, child) =>
-          TapOutsideUnfocus(child: child ?? const SizedBox.shrink()),
+      // The sideload build also wears a ribbon — see [SideloadBanner].
+      builder: (context, child) {
+        final app = TapOutsideUnfocus(child: child ?? const SizedBox.shrink());
+        return AppConstants.isSideload ? SideloadBanner(child: app) : app;
+      },
       // First launch shows the disclaimer gate; once accepted (for the current
       // terms version) the app opens straight onto the home shell.
       home: const _TermsGate(),
