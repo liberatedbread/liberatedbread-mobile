@@ -70,7 +70,7 @@ class UvStatusCard extends StatelessWidget {
                       icon: const Icon(Icons.pause),
                       label: const Text('Pause'),
                     ),
-                  if (status.phase == UvPhase.paused)
+                  if (status.canResume)
                     FilledButton.icon(
                       onPressed: () => send(const UvResume()),
                       icon: const Icon(Icons.play_arrow),

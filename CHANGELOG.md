@@ -17,12 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   works for anyone who would rather not sign in.
 - **Sign in to a eufyMake (AnkerMake) printer with your account**, from a new
   item in the settings menu. Sign in once and the app reads each printer's
-  local keys — the ones that let it drive the printer over your own network
-  without going back to the cloud — and keeps them on the device. It uses the
-  same sign-in form as the iRobot route. Your account password is sealed with
+  keys and keeps them on the device. It uses the same sign-in form as the
+  iRobot route. Your account password is sealed with
   the printer maker's own key and sent once to sign in; it is never stored.
   Accounts with two-factor sign-in turned on are not supported yet: the app
   says so rather than hanging.
+- **See and care for a eufyMake E1 UV printer.** Once you have signed in, the
+  UV print studio appears in the settings menu with your E1 in it: what it is
+  doing and how far along it is, its inks and when they expire, its waste ink,
+  which bed is on, and its cleanings, white ink recovery and test pattern.
+  Lay out artwork with relief and save the files to print from eufyMake's own
+  software; the app cannot send it prints yet. For now it is controlled through
+  eufyMake's cloud, and only while you have it on screen. When that cloud is
+  away the app looks for the printer on your own network and tells you if it
+  is there, but cannot control it that way yet. The keys for that are saved
+  when you sign in, so sign in while the cloud works.
 - **Export your tokens and passwords**, from a new item in the settings menu,
   so you can move to another service or keep your own backup. The screen shows
   everything the app has stored — device sign-ins, a Home Assistant token, a

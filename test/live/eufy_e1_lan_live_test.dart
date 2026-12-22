@@ -1,0 +1,74 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+//
+// Does a real eufyMake E1 answer on its own network, with no cloud asked?
+//
+// The spec leaves this open (`eufymake-e1.yaml`: the LAN search port and the
+// probe and reply bytes), and P2P is the way to the printer on a day the cloud
+// is not. This searches for one by its P2P id, opens a session, and prints how
+// far it got. It sends no command, so the printer does nothing.
+//
+// The id is on the app's eufyMake sign-in screen after signing in, and under
+// "Export your tokens and passwords". It is worth running a second time with
+// the printer's internet cut off at the router.
+//
+// Guarded twice like the other live suites: tagged `live_wifi`, and skipping
+// itself unless LB_LIVE_E1=1.
+//
+//   LB_LIVE_E1=1 LB_LIVE_E1_P2P_ID=ABCDEF-012345-WXYZ \
+//     flutter test --tags=live_wifi test/live/eufy_e1_lan_live_test.dart
+//
+// LB_LIVE_E1_HOST=<ip> tries that address as well as the broadcast one.
+@Tags(['live_wifi'])
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/services/pppp_link.dart';
+
+import '../helpers/host_rust_lib.dart';
+
+void main() {
+  test(
+    'a real E1 opens a P2P session on this network',
+    () async {
+      final env = Platform.environment;
+      final id = env['LB_LIVE_E1_P2P_ID'];
+      if (env['LB_LIVE_E1'] != '1' || id == null) {
+        markTestSkipped(
+          'live hardware run not requested '
+          '(set LB_LIVE_E1=1 and LB_LIVE_E1_P2P_ID=<id>)',
+        );
+        return;
+      }
+      expect(await initHostRustLib(), isTrue, reason: 'needs the Rust library');
+
+      // A failure says whether the printer was found and opened no session, or
+      // was not found at all.
+      final link = await PpppLink.open(
+        id,
+        lastAddress: env['LB_LIVE_E1_HOST'],
+        within: const Duration(seconds: 15),
+      );
+      printOnFailure('open with ${link.address.address}');
+      addTearDown(link.close);
+
+      // Whatever it says unasked, by channel: what the next step has to read.
+      // Lengths only, since the content may be private to its owner.
+      final said = <String>[];
+      final listening = link.data.listen(
+        (data) =>
+            said.add('channel ${data.channel}: ${data.bytes.length} bytes'),
+      );
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await listening.cancel();
+      // ignore: avoid_print
+      print(
+        'P2P session open with the printer.\n'
+        '${said.isEmpty ? 'It said nothing unasked.' : said.join('\n')}',
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+}

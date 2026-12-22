@@ -360,7 +360,7 @@ fn a_full_session_encodes_and_parses() {
     let command =
         render_network_roomba_command(ROOMBA.to_string(), "clean".to_string(), EXAMPLE_EPOCH)
             .expect("renders");
-    let publish = mqtt_publish_packet(command.topic.clone(), command.payload.clone())
+    let publish = mqtt_publish_packet(command.topic.clone(), command.payload.clone().into_bytes())
         .expect("the rendered topic fits");
     assert_eq!(publish[0], 0x30, "PUBLISH at QoS 0");
 
@@ -371,7 +371,7 @@ fn a_full_session_encodes_and_parses() {
     let mut stream = vec![0x20, 0x02, 0x00, 0x00]; // CONNACK, accepted
     stream.extend([0x90, 0x03, 0x00, 0x01, 0x00]); // SUBACK for packet id 1
     let shadow = format!("$aws/things/{blid}/shadow/update");
-    stream.extend(mqtt_publish_packet(shadow.clone(), state.to_string()).expect("fits"));
+    stream.extend(mqtt_publish_packet(shadow.clone(), state.into()).expect("fits"));
 
     // Delivered a byte at a time — the worst case a TLS stream can produce.
     let mut buffer: Vec<u8> = Vec::new();
@@ -391,7 +391,7 @@ fn a_full_session_encodes_and_parses() {
     assert_eq!(received[2].topic, shadow);
 
     // And the payload decodes into exactly the paths the entities bind to.
-    let fields = roomba_state_fields(received[2].payload.clone());
+    let fields = roomba_state_fields(String::from_utf8(received[2].payload.clone()).unwrap());
     for entity in entities() {
         let Some(path) = entity.value_field else {
             continue;

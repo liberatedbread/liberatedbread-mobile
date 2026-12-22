@@ -12,25 +12,33 @@ import '../services/uv/uv_art_engine.dart';
 import '../services/uv/uv_job.dart';
 import '../services/uv/uv_printer_controller.dart';
 import 'ble_provider.dart' show isMockMode;
+import 'eufy_provider.dart';
 import 'json_setting.dart';
 
 /// The UV printers this app can drive right now.
 ///
-/// Empty outside demo mode, since no make has a driver yet, and while it is
-/// empty the app does not show that it can print on one at all. A driver's
-/// printers are added here, and that is all it takes: every screen works with
-/// any [UvPrinterController].
-final uvPrintersProvider = Provider<List<UvPrinterController>>((ref) {
-  if (!isMockMode) return const [];
+/// While it is empty the app does not show that it can print on one at all. A
+/// driver's printers are added here, and that is all it takes: every screen
+/// works with any [UvPrinterController].
+///
+/// This only lists them. Each make has a provider that makes its printers and
+/// disposes of them, so that one coming or going leaves the others be.
+final uvPrintersProvider = Provider<List<UvPrinterController>>(
+  (ref) => [
+    if (isMockMode) ...ref.watch(_simulatedPrintersProvider),
+    // The eufyMake E1s of the account signed in to.
+    ...ref.watch(e1PrintersProvider),
+  ],
+);
+
+final _simulatedPrintersProvider = Provider<List<UvPrinterController>>((ref) {
   final printers = [
     SimulatedUvPrinter.workshop(),
     SimulatedUvPrinter.compact(),
   ];
-  ref.onDispose(() {
-    for (final printer in printers) {
-      unawaited(printer.dispose());
-    }
-  });
+  for (final printer in printers) {
+    ref.onDispose(printer.dispose);
+  }
   return printers;
 });
 

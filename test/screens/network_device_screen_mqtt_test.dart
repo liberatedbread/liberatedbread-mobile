@@ -14,6 +14,7 @@
 // poll and the retry timer never let the tree settle.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -338,7 +339,7 @@ void main() {
     // A real reading resets the backoff to zero, even with a retry armed.
     await deliver(
       tester,
-      const MqttMessage('device/state', '{"battery":"77"}'),
+      MqttMessage('device/state', utf8.encode('{"battery":"77"}')),
     );
 
     // The armed 8 s retry still fires, but its throw now sees a zero backoff —

@@ -346,10 +346,15 @@ self-classification report — a once-a-year email (template at the bottom) to
   - a one-time sign-in to eufyMake's (Anker's) cloud, only if the user picks
     the account route for a eufyMake printer
     (`lib/services/eufy_cloud_service.dart`) — their vendor account
-    credentials go to the vendor to read each printer's local keys, which is
-    what makes local control possible afterwards; the account password is
-    sealed with the vendor's own key, sent once, and not stored. Disclosed on
-    the form that asks for them, the same as the iRobot route.
+    credentials go to the vendor to read each printer's keys; the account
+    password is sealed with the vendor's own key, sent once, and not stored.
+    Disclosed on the form that asks for them, the same as the iRobot route.
+  - eufyMake's MQTT broker (`make-mqtt.ankermake.com`, or `-eu`), after that
+    sign-in and only while a eufyMake E1 is on screen
+    (`lib/services/uv/e1_link.dart`). It is the user's own printer on their own
+    account: the account id and email log in to the broker, and what crosses is
+    the printer's status and the tasks the user starts. Disclosed on the same
+    form.
   - a repeater search the user starts on the Radio tab ("Suggest channels near
     me"): the US state(s) in range, worked out on the phone from one position,
     go to each directory the user has turned on — myGMRS (`api.mygmrs.com`,

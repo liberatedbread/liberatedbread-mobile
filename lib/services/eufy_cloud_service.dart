@@ -15,12 +15,15 @@ import '../src/rust/api/eufy_api.dart';
 ///
 /// # Why this exists
 ///
-/// A eufyMake E1 is driven locally over a ThroughTek P2P tunnel and a local
-/// MQTT channel, but the keys that open both are only handed out by the cloud,
-/// once, to a signed-in account. This is that one sign-in: after it, the keys
-/// are on the device and the account is not needed again. It mirrors the iRobot
-/// route next door — the shape is the same, only the vendor and the crypto
-/// differ.
+/// A eufyMake E1 is driven through its maker's MQTT broker, or over a P2P
+/// tunnel on the local network, but the keys to both are only handed out by
+/// the cloud, once, to a signed-in account. This is that one sign-in: after
+/// it, the keys are on the device and the account is not needed again. It
+/// mirrors the iRobot route next door — the shape is the same, only the vendor
+/// and the crypto differ.
+///
+/// It keeps everything the reply has on P2P, used yet or not. The day it is
+/// needed is the day this cloud cannot be asked.
 ///
 /// # The account password
 ///
@@ -62,6 +65,11 @@ class EufyCloudService {
 
   static const timeout = Duration(seconds: 20);
 
+  /// The MQTT broker beside [apiHost]: the one for US accounts, or the EU's.
+  static String brokerFor(String apiHost) => apiHost.contains('-eu.')
+      ? 'make-mqtt-eu.ankermake.com'
+      : 'make-mqtt.ankermake.com';
+
   /// The regional sign-in host for a two-letter [region] code.
   static String hostForRegion(String region) =>
       _usGroup.contains(region.toUpperCase()) ? _usHost : _euHost;
@@ -83,7 +91,12 @@ class EufyCloudService {
       region: region.toUpperCase(),
     );
     final devices = await _devices(session);
-    return EufyAccount(userId: session.userId, email: email, devices: devices);
+    return EufyAccount(
+      userId: session.userId,
+      email: email,
+      broker: brokerFor(session.apiHost),
+      devices: devices,
+    );
   }
 
   Future<_Session> _login({
@@ -177,23 +190,14 @@ class EufyCloudService {
       );
     }
 
-    final machines = <String, _Machine>{};
-    for (final entry in list) {
-      if (entry is! Map) continue;
-      final sn = entry['station_sn']?.toString();
-      final secret = entry['secret_key'];
-      if (sn == null || sn.isEmpty || secret is! String || secret.isEmpty) {
-        continue;
-      }
-      machines[sn] = _Machine(
-        stationSn: sn,
-        name: entry['station_name']?.toString(),
-        model: entry['station_model']?.toString(),
-        sku: entry['sku_number']?.toString(),
-        secretKey: secret,
-        p2pDid: entry['p2p_did']?.toString(),
-      );
-    }
+    // With either way to it: its MQTT key, or its P2P id.
+    final machines = <String, Map<Object?, Object?>>{
+      for (final entry in list)
+        if (entry case {'station_sn': final Object sn} when '$sn'.isNotEmpty)
+          if (_text(entry['secret_key']) != null ||
+              _text(entry['p2p_did']) != null)
+            '$sn': entry,
+    };
     if (machines.isEmpty) {
       throw const EufyCloudException(
         'That account has no eufyMake printers with a local key on it. If you '
@@ -204,15 +208,20 @@ class EufyCloudService {
     final dsks = await _dskKeys(session, machines.keys.toList());
 
     final devices = [
-      for (final m in machines.values)
+      for (final MapEntry(key: sn, value: machine) in machines.entries)
         EufyDevice(
-          stationSn: m.stationSn,
-          name: m.name,
-          model: m.model,
-          sku: m.sku,
-          secretKey: m.secretKey,
-          p2pDid: m.p2pDid,
-          dskKey: dsks[m.stationSn],
+          stationSn: sn,
+          name: machine['station_name']?.toString(),
+          model: machine['station_model']?.toString(),
+          sku: machine['sku_number']?.toString(),
+          secretKey: _text(machine['secret_key']),
+          dskKey: dsks[sn]?.key,
+          dskExpiration: dsks[sn]?.expiration,
+          p2pDid: _text(machine['p2p_did']),
+          p2pLicense: machine['p2p_license']?.toString(),
+          p2pConn: machine['p2p_conn']?.toString(),
+          appConn: machine['app_conn']?.toString(),
+          address: machine['ip_addr']?.toString(),
         ),
     ];
     // Count only. The keys are exactly what must never reach a log line.
@@ -220,31 +229,42 @@ class EufyCloudService {
     return devices;
   }
 
-  /// The per-printer P2P login keys (DSK), by station serial. A printer whose
-  /// DSK the reply omits keeps a null one rather than failing the whole
-  /// sign-in: its MQTT key and P2P id are still worth saving.
-  Future<Map<String, String>> _dskKeys(
+  /// The per-printer P2P login keys (DSK), by station serial. A printer has
+  /// none when the reply omits it, or when there is no reply, rather than the
+  /// whole sign-in failing: its MQTT key and P2P id are still worth saving.
+  Future<Map<String, ({String key, String? expiration})>> _dskKeys(
     _Session session,
     List<String> stationSns,
   ) async {
-    final body = await _postJson(
-      Uri.parse('${session.apiHost}/v1/app/equipment/get_dsk_keys'),
-      {'station_sns': stationSns, 'invalid_dsks': <String, Object?>{}},
-      'printer keys',
-      authToken: session.authToken,
-    );
+    final Map<String, dynamic> body;
+    try {
+      body = await _postJson(
+        Uri.parse('${session.apiHost}/v1/app/equipment/get_dsk_keys'),
+        {'station_sns': stationSns, 'invalid_dsks': <String, Object?>{}},
+        'printer keys',
+        authToken: session.authToken,
+      );
+    } on EufyCloudException catch (e) {
+      Log.hub.warning('eufyMake sent no P2P keys', error: e);
+      return const {};
+    }
     final data = body['data'];
     final keys = data is Map ? data['dsk_keys'] : null;
-    final out = <String, String>{};
-    if (keys is List) {
-      for (final entry in keys) {
-        if (entry is! Map) continue;
-        final sn = entry['station_sn']?.toString();
-        final dsk = entry['dsk_key'];
-        if (sn != null && dsk is String && dsk.isNotEmpty) out[sn] = dsk;
-      }
-    }
-    return out;
+    return {
+      if (keys is List)
+        for (final entry in keys)
+          if (entry case {
+            'station_sn': final Object sn,
+            'dsk_key': final String key,
+          } when key.isNotEmpty)
+            '$sn': (key: key, expiration: _text(entry['expiration'])),
+    };
+  }
+
+  /// [value] as text, or null when there is nothing in it.
+  static String? _text(Object? value) {
+    final text = value?.toString() ?? '';
+    return text.isEmpty ? null : text;
   }
 
   String _loginCodeMessage(int code, Map<String, dynamic> body) {
@@ -371,24 +391,9 @@ class _Session {
   });
 }
 
-class _Machine {
-  final String stationSn;
-  final String? name;
-  final String? model;
-  final String? sku;
-  final String secretKey;
-  final String? p2pDid;
-  const _Machine({
-    required this.stationSn,
-    required this.name,
-    required this.model,
-    required this.sku,
-    required this.secretKey,
-    required this.p2pDid,
-  });
-}
-
-/// One printer on the account, with the local keys that drive it after sign-in.
+/// One printer on the account, with the keys that drive it after sign-in.
+/// They are passwords, not ids: whoever has them has the printer. The account
+/// can roll them, and [dskKey] expires.
 class EufyDevice {
   /// The printer's station serial — its stable identity and store key.
   final String stationSn;
@@ -396,38 +401,69 @@ class EufyDevice {
   final String? model;
   final String? sku;
 
-  /// The MQTT payload key (AES-CBC under a fixed IV), per printer. Hex.
-  final String secretKey;
+  /// The MQTT payload key (AES-CBC under a fixed IV), per printer. Hex. Only
+  /// the way through the cloud needs it.
+  final String? secretKey;
 
   /// The ThroughTek P2P login key (DSK), when the account handed one back.
   final String? dskKey;
 
+  /// When [dskKey] expires, as the cloud put it. The spec does not say in what
+  /// unit, so it is kept and not acted on.
+  final String? dskExpiration;
+
   /// The ThroughTek P2P device id.
   final String? p2pDid;
 
+  /// What the P2P stack is started with, as the cloud gave it. Nothing here
+  /// needs these on a local network so far, and only the cloud has them.
+  final String? p2pLicense;
+  final String? p2pConn;
+  final String? appConn;
+
+  /// Its address on its own network when it was last heard from, by the cloud
+  /// or by this app.
+  final String? address;
+
   const EufyDevice({
     required this.stationSn,
-    required this.secretKey,
+    this.secretKey,
     this.name,
     this.model,
     this.sku,
     this.dskKey,
+    this.dskExpiration,
     this.p2pDid,
+    this.p2pLicense,
+    this.p2pConn,
+    this.appConn,
+    this.address,
   });
+
+  /// Whether this is a UV printer. The same account holds the maker's plastic
+  /// printers, the AnkerMake M5 and M5C, whose models are V8111 and V8110.
+  /// Anything not known to be one of those counts, so that an E1 under a name
+  /// not seen here is not left out.
+  bool get isUvPrinter =>
+      !RegExp('M5|V811', caseSensitive: false).hasMatch('$model $sku');
 }
 
-/// The whole of what a sign-in yields: the account id, the email the local
-/// MQTT channel logs in with, and the printers.
+/// The whole of what a sign-in yields: the account id, the email the MQTT
+/// broker is logged in to with, and the printers.
 class EufyAccount {
   /// MQTT username is `eufy_` + this.
   final String userId;
 
   /// MQTT password is the account email.
   final String email;
+
+  /// The host of the MQTT broker for this account's part of the world.
+  final String broker;
   final List<EufyDevice> devices;
   const EufyAccount({
     required this.userId,
     required this.email,
+    required this.broker,
     required this.devices,
   });
 }

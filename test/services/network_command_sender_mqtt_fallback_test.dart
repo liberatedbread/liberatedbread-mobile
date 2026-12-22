@@ -11,6 +11,7 @@
 // spelling the caller asked for.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -133,7 +134,7 @@ void main() {
     broker.send(
       await codec.mqttPublishPacket(
         topic: '/cover/door',
-        payload: '{"state":"OPEN"}',
+        payload: utf8.encode('{"state":"OPEN"}'),
       ),
     );
     await pumpEventQueue();
@@ -157,7 +158,10 @@ void main() {
     addTearDown(sub.cancel);
 
     broker.send(
-      await codec.mqttPublishPacket(topic: '/cover/Door', payload: 'shut'),
+      await codec.mqttPublishPacket(
+        topic: '/cover/Door',
+        payload: utf8.encode('shut'),
+      ),
     );
     await pumpEventQueue();
 

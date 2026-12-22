@@ -5,17 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../providers/eufy_provider.dart';
+import '../providers/network_control_provider.dart' show tlsTrustProvider;
 import '../services/eufy_cloud_service.dart';
+import '../services/uv/e1_link.dart';
 import '../widgets/cloud_sign_in_form.dart';
 import '../widgets/copyable_field.dart';
 
 /// Sign in to eufyMake and keep every printer's local keys.
 ///
 /// The same shape as the iRobot sign-in next door — it even shares the form —
-/// because the problem is the same: the keys that let the app drive an E1
-/// locally (its MQTT payload key and its P2P login key) are only handed out by
-/// the cloud, once, to a signed-in account. After this, they are on the device
-/// and the account is not needed again.
+/// because the problem is the same: the keys that let the app drive an E1 (its
+/// MQTT payload key and its P2P login key) are only handed out by the cloud, to
+/// a signed-in account. After this, they are on the device, the password is not
+/// needed again, and an E1 is one of the UV printers.
 class EufyAccountScreen extends ConsumerStatefulWidget {
   const EufyAccountScreen({super.key});
 
@@ -47,6 +49,9 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
           );
       accepted = true;
       await store.save(account);
+      // A new sign-in is how a new certificate is accepted.
+      await ref.read(tlsTrustProvider).forget(E1CloudLink.pinOf(account));
+      ref.invalidate(eufyAccountProvider);
       if (mounted) setState(() => _saved = account);
     } catch (e) {
       if (mounted) {
@@ -100,10 +105,11 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
                 onSubmit: _signIn,
                 intro:
                     'Sign in with the account you use in the eufyMake or '
-                    'AnkerMake app. This reads each printer\'s local keys and '
-                    'saves them on this device, so the app can drive the '
-                    'printer without the cloud. Your account password is used '
-                    'for that one request and is never saved.',
+                    'AnkerMake app. This reads each printer\'s keys and saves '
+                    'them on this device. A eufyMake E1 is then in the UV '
+                    'print studio, and while it is on screen the app talks to '
+                    'it through eufyMake\'s cloud. Your account password is '
+                    'used for that one request and is never saved.',
                 emailLabel: 'eufyMake account email',
                 emailEmptyError: 'Enter your eufyMake account email',
                 passwordLabel: 'eufyMake account password',
@@ -145,9 +151,10 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       ),
       const SizedBox(height: 8),
       const Text(
-        'These keys drive the printer over your own network. The account '
-        'sign-in that fetched them is not needed again — you can export them '
-        'from Settings to move to another client.',
+        'An E1 is controlled through eufyMake\'s cloud for now, with these '
+        'keys and not your password. They include the ones for reaching it '
+        'over your own network, so that this app can use them once it knows '
+        'how. You can export them from Settings to move to another client.',
       ),
       const SizedBox(height: 16),
       for (final printer in printers)
@@ -167,13 +174,22 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
                   label: 'Station serial',
                   value: printer.stationSn,
                 ),
-                CopyableField(label: 'MQTT key', value: printer.secretKey),
+                if (printer.secretKey case final key?)
+                  CopyableField(label: 'MQTT key', value: key),
                 if (printer.dskKey case final dsk?)
                   CopyableField(label: 'P2P login key', value: dsk),
                 if (printer.p2pDid case final did?)
                   CopyableField(label: 'P2P id', value: did),
                 if (printer.model case final model?)
                   CopyableField(label: 'Model', value: model),
+                if (printer.dskKey == null || printer.p2pDid == null) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'eufyMake did not send all it takes to reach this printer '
+                    'over your own network. Sign in again another day to get '
+                    'the rest. What was saved before is kept.',
+                  ),
+                ],
               ],
             ),
           ),

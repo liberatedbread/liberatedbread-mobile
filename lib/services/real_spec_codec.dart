@@ -1020,7 +1020,7 @@ class RealSpecCodec implements SpecCodec {
   @override
   Future<List<int>> mqttPublishPacket({
     required String topic,
-    required String payload,
+    required List<int> payload,
   }) => rust.mqttPublishPacket(topic: topic, payload: payload);
 
   @override

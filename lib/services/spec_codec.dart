@@ -827,7 +827,7 @@ abstract class SpecCodec {
   /// commands, and a higher QoS needs bookkeeping the codec does not hold.
   Future<List<int>> mqttPublishPacket({
     required String topic,
-    required String payload,
+    required List<int> payload,
   });
 
   /// MQTT PINGREQ, to hold the session open inside the keepalive window.

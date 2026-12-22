@@ -4,7 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/eufy_cloud_service.dart';
 import '../services/eufy_credential_store.dart';
+import '../services/pppp_link.dart';
+import '../services/uv/e1_link.dart';
+import '../services/uv/e1_printer.dart';
+import 'network_control_provider.dart' show tlsTrustProvider;
 import 'settings_store_provider.dart';
+import 'spec_codec_provider.dart';
 
 /// A eufyMake sign-in's printers and keys, on the same secure settings store
 /// everything else is kept on. A test overriding [settingsStoreProvider] gets
@@ -21,4 +26,41 @@ final eufyCloudServiceProvider = Provider.autoDispose<EufyCloudService>((ref) {
   final service = EufyCloudService();
   ref.onDispose(service.close);
   return service;
+});
+
+/// The stored sign-in with its printers, or null when there is none.
+/// Invalidated by a new sign-in.
+final eufyAccountProvider = FutureProvider<EufyAccount?>(
+  (ref) => ref.watch(eufyCredentialStoreProvider).account(),
+);
+
+/// How an E1 is looked for on this network.
+final ppppFindProvider = Provider<PpppFind>((ref) => PpppLink.find);
+
+/// The E1s of the stored sign-in. New ones after a new sign-in, and no sooner:
+/// they may be on screen.
+final e1PrintersProvider = Provider<List<E1Printer>>((ref) {
+  final account = ref.watch(eufyAccountProvider.select((a) => a.valueOrNull));
+  if (account == null) return const [];
+  final store = ref.watch(eufyCredentialStoreProvider);
+  final find = ref.watch(ppppFindProvider);
+  final printers = [
+    for (final printer in account.devices.where((d) => d.isUvPrinter))
+      E1Printer(
+        id: printer.stationSn,
+        name: printer.name ?? 'eufyMake E1',
+        connect: (hear) => E1CloudLink.open(
+          hear,
+          codec: ref.read(specCodecProvider),
+          connect: E1CloudLink.pinned(ref.read(tlsTrustProvider), account),
+          account: account,
+          printer: printer,
+        ),
+        isNearby: () => isE1Nearby(printer.stationSn, store: store, find: find),
+      ),
+  ];
+  for (final printer in printers) {
+    ref.onDispose(printer.dispose);
+  }
+  return printers;
 });

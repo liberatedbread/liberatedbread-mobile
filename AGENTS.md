@@ -21,8 +21,14 @@ It lays out artwork and relief for UV printers, which are not spec-driven
 either: `rust/src/uv_art.rs` turns images into colour and height rasters, and
 every make of printer extends `UvPrinterController`
 (`lib/services/uv/uv_printer_controller.dart`) behind one studio and one
-controls screen. Only simulated ones exist so far, so all of it is hidden
-unless the app runs in mock mode (`LIBERATED_BREAD_MOCK`).
+controls screen. All of it is hidden until there is a printer: a eufyMake E1
+of the account signed in to, or the simulated ones of mock mode
+(`LIBERATED_BREAD_MOCK`). The E1 is **the one device here that is driven
+through a vendor's cloud**, and only for want of the bytes of its P2P
+handshake: `lib/services/uv/e1_link.dart` says what is missing, and
+`PpppLink` (`lib/services/pppp_link.dart`, over `rust/src/protocol/pppp.rs`)
+is as far as the local route goes. `rust/examples/pppp_capture.rs` reads the
+rest out of a packet capture (see `docs/BACKLOG.md`).
 
 Flutter owns the UI, transports, and permissions; the Rust core
 (`rust/src/`, wired via `flutter_rust_bridge`) owns all protocol logic — spec
@@ -140,6 +146,8 @@ optional here — they're a feature.
   it is told. The screens draw what is declared, and the base class holds back
   what makes no sense yet, so neither is a driver's to work out. Adding the
   driver's printers to `uvPrintersProvider` is what makes the feature appear.
+  They are made and disposed of in a provider of the driver's own
+  (`e1PrintersProvider`), so that a change to one make leaves the rest alone.
 - **A non-standard encryption scheme changes the iOS export-compliance
   filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = false`,
   which holds only while the app uses *standard, published* algorithms. Before merging a cipher, KDF or key agreement

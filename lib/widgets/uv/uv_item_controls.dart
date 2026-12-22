@@ -10,6 +10,7 @@ import '../../services/uv/uv_layout.dart';
 import '../../services/uv/uv_previews.dart';
 import '../device_list_tile.dart' show SectionHeader;
 import 'mm_field.dart';
+import 'uv_choices.dart';
 
 /// Where the selected artwork lies and how large it is.
 class UvPlacementControls extends StatelessWidget {
@@ -134,20 +135,22 @@ class UvReliefControls extends StatelessWidget {
     required this.onImportHeightMap,
   });
 
+  /// What each is called, and what it does.
   static const _sources = {
-    UvReliefSource.flat: 'Flat',
-    UvReliefSource.raised: 'Raised',
-    UvReliefSource.brightness: 'From brightness',
-    UvReliefSource.heightMap: 'Height map',
-  };
-
-  static const _explain = {
-    UvReliefSource.flat: 'Ink only, with no height.',
-    UvReliefSource.raised: 'The whole shape stands up to one height.',
-    UvReliefSource.brightness: 'Light parts stand tall and dark parts low.',
-    UvReliefSource.heightMap:
-        'The height comes from the greyscale picture you imported: white is '
-        'tallest, black is flat.',
+    UvReliefSource.flat: ('Flat', 'Ink only, with no height.'),
+    UvReliefSource.raised: (
+      'Raised',
+      'The whole shape stands up to one height.',
+    ),
+    UvReliefSource.brightness: (
+      'From brightness',
+      'Light parts stand tall and dark parts low.',
+    ),
+    UvReliefSource.heightMap: (
+      'Height map',
+      'The height comes from the greyscale picture you imported: white is '
+          'tallest, black is flat.',
+    ),
   };
 
   void _set(UvRelief relief) => layout.setRelief(item.id, relief);
@@ -175,19 +178,14 @@ class UvReliefControls extends StatelessWidget {
       children: [
         const SectionHeader(label: 'Relief'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final MapEntry(key: source, value: label) in _sources.entries)
-              ChoiceChip(
-                label: Text(label),
-                selected: relief.source == source,
-                onSelected: (_) => _pick(source),
-              ),
-          ],
+        UvChoices(
+          UvReliefSource.values,
+          selected: relief.source,
+          label: (source) => _sources[source]!.$1,
+          onSelected: _pick,
         ),
         const SizedBox(height: 4),
-        Text(_explain[relief.source]!, style: text.bodySmall),
+        Text(_sources[relief.source]!.$2, style: text.bodySmall),
         if (relief.source == UvReliefSource.heightMap)
           TextButton.icon(
             onPressed: onImportHeightMap,

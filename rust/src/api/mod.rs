@@ -10,6 +10,7 @@ pub mod ipl_api;
 pub mod mock_api;
 pub mod mpid_api;
 pub mod philips_air_api;
+pub mod pppp_api;
 pub mod print_api;
 pub mod radio_api;
 pub mod readonly_api;

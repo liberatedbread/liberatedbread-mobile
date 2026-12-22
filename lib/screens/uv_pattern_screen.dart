@@ -66,31 +66,33 @@ class _UvPatternScreenState extends ConsumerState<UvPatternScreen> {
             children: [
               UvStatusCard(_printer),
               const SizedBox(height: 24),
-              const SectionHeader(label: '1. Print the pattern'),
-              const SizedBox(height: 4),
-              if (_task.detail case final detail?) Text(detail),
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: FilledButton.icon(
-                  onPressed: free
-                      ? () => unawaited(
-                          startUvTask(context, ref, _printer, _task),
-                        )
-                      : null,
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('Print the pattern'),
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SectionHeader(label: '1. Print the pattern'),
+                  const SizedBox(height: 4),
+                  if (_task.detail case final detail?) Text(detail),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: free
+                        ? () => unawaited(
+                            startUvTask(context, ref, _printer, _task),
+                          )
+                        : null,
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text('Print the pattern'),
+                  ),
+                  const SizedBox(height: 24),
+                  ...switch (_task.pattern) {
+                    UvNozzleCheck() => _cleaning(free: free),
+                    final UvCalibration calibration => _numbers(
+                      calibration,
+                      free: free,
+                    ),
+                    null => const [],
+                  },
+                ],
               ),
-              const SizedBox(height: 24),
-              ...switch (_task.pattern) {
-                UvNozzleCheck() => _cleaning(free: free),
-                final UvCalibration calibration => _numbers(
-                  calibration,
-                  free: free,
-                ),
-                null => const [],
-              },
             ],
           );
         },
@@ -120,13 +122,10 @@ class _UvPatternScreenState extends ConsumerState<UvPatternScreen> {
                     'more.',
         ),
         const SizedBox(height: 8),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: OutlinedButton.icon(
-            onPressed: free ? () => unawaited(_clean(next)) : null,
-            icon: const Icon(Icons.cleaning_services_outlined),
-            label: Text(next.title),
-          ),
+        OutlinedButton.icon(
+          onPressed: free ? () => unawaited(_clean(next)) : null,
+          icon: const Icon(Icons.cleaning_services_outlined),
+          label: Text(next.title),
         ),
         if (uvTaskCost(next) case final cost?) Text(cost),
       ] else if (_cleaned > 0)
@@ -139,11 +138,7 @@ class _UvPatternScreenState extends ConsumerState<UvPatternScreen> {
   }
 
   List<Widget> _numbers(UvCalibration calibration, {required bool free}) {
-    final (:min, :max, :step) = (
-      min: calibration.min,
-      max: calibration.max,
-      step: calibration.step,
-    );
+    final UvCalibration(:min, :max, :step) = calibration;
     final held = _printer.status.calibrated[_task.id];
     final values = [
       for (var i = 0; i < calibration.values.length; i++)
@@ -186,12 +181,9 @@ class _UvPatternScreenState extends ConsumerState<UvPatternScreen> {
             ),
           ],
         ),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: FilledButton(
-          onPressed: free ? () => unawaited(_save(values)) : null,
-          child: const Text('Save'),
-        ),
+      FilledButton(
+        onPressed: free ? () => unawaited(_save(values)) : null,
+        child: const Text('Save'),
       ),
       if (calibration.allows case final option?)
         if (_printer.calibrationFor(option) != null) ...[

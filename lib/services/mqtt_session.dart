@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -39,8 +40,11 @@ abstract class MqttSocket {
 /// One PUBLISH the broker sent us.
 class MqttMessage {
   final String topic;
-  final String payload;
-  const MqttMessage(this.topic, this.payload);
+  final Uint8List bytes;
+  const MqttMessage(this.topic, this.bytes);
+
+  /// [bytes] as the text they are on most devices.
+  String get payload => utf8.decode(bytes, allowMalformed: true);
 }
 
 /// The broker could not be reached, or hung up.
@@ -666,7 +670,10 @@ class MqttSession {
   }
 
   /// Publish one message at QoS 0.
-  Future<void> publish(String topic, String payload) async {
+  Future<void> publish(String topic, String payload) =>
+      publishBytes(topic, utf8.encode(payload));
+
+  Future<void> publishBytes(String topic, List<int> payload) async {
     final socket = _requireSocket();
     socket.add(await _codec.mqttPublishPacket(topic: topic, payload: payload));
   }
