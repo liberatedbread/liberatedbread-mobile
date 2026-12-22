@@ -401,6 +401,15 @@ self-classification report — a once-a-year email (template at the bottom) to
 Draft copy below — **review/edit before pasting**, especially brand names and the
 safety wording. Then add screenshots for the required sizes.
 
+If App Review asks about the **Export tokens & passwords** screen (settings
+menu → `lib/screens/secrets_export_screen.dart`), it changes no form answer:
+it reads what the app already holds and either copies it to the clipboard or
+writes a scratch file and hands it to the system share sheet, where the user
+alone chooses the destination. It opens no connection and sends nothing to us;
+the scratch file lives in the cache directory and is swept on the next visit
+and when the screen closes. Nothing is collected by this app — the user is
+moving their own secrets off the device on purpose.
+
 **Screenshots** (Apple requires a 6.9" iPhone set, and a 13" iPad set because
 the app runs on iPad). The walkthrough takes them from the app in mock mode:
 ```sh

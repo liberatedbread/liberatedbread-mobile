@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Sign in to a Roomba with your iRobot account.** Adopting a robot vacuum
+  used to mean finding its local password by hand; now you can pick the
+  account route instead, sign in once, and the app reads the password for you
+  and lists the robots on the account. Your iRobot credentials go to iRobot to
+  do this and are not stored; typing the robot's details in by hand still
+  works for anyone who would rather not sign in.
+- **Export your tokens and passwords**, from a new item in the settings menu,
+  so you can move to another service or keep your own backup. The screen shows
+  everything the app has stored — device sign-ins, a Home Assistant token, a
+  radio token and the rest — grouped by what they belong to, with a copy
+  button on each. You can copy it all as JSON, or write it to a file and hand
+  it to the share sheet. It is all plaintext secrets, so the screen says as
+  much, and the file it writes is a scratch copy that is swept the moment you
+  leave.
 - **The app runs on Windows and macOS desktops**, for when you need it beside
   something else on that machine. Android, iOS and Linux remain the main
   targets; these two are built and launch-tested but not released. On a Mac
