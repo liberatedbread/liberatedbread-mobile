@@ -1,5 +1,6 @@
 """Independent openScale reassembled-record layout and scaling vectors."""
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -66,6 +67,68 @@ def test_medisana_public_example_is_kg_only_scaling():
     value = int.from_bytes(raw[1:3], "little") * weight["scale"]
     assert value == 96.0
     assert "only for the kg example" in weight["notes"]
+    assert (raw[0] >> 5) & 0x03 == 0
+    assert raw[13] == layout["decoded_example"]["user_id"] == 1
+
+
+def test_medisana_public_weight_and_feature_records_decode_together():
+    weight_layout = RECORDS["medisana_bs444"]
+    feature_layout = RECORDS["medisana_bs44x_feature"]
+    weight_raw = bytes.fromhex(weight_layout["example_hex"])
+    feature_raw = bytes.fromhex(feature_layout["example_hex"])
+    assert len(feature_raw) == feature_layout["length_bytes"] == 19
+
+    weight_timestamp = int.from_bytes(weight_raw[5:9], "little")
+    feature_timestamp = int.from_bytes(feature_raw[1:5], "little")
+    assert weight_timestamp == feature_timestamp
+    decoded_time = datetime.fromtimestamp(
+        weight_timestamp + 1262304000, timezone.utc
+    )
+    assert decoded_time.isoformat().replace("+00:00", "Z") == weight_layout[
+        "decoded_example"
+    ]["timestamp_utc"]
+    assert feature_layout["decoded_example"]["timestamp_utc"] == weight_layout[
+        "decoded_example"
+    ]["timestamp_utc"]
+    assert feature_raw[5] == weight_raw[13] == 1
+    assert int.from_bytes(feature_raw[6:8], "little") == 3105
+
+    expected = {
+        "body_fat": 34.3,
+        "body_water": 48.3,
+        "muscle": 34.7,
+        "bone": 3.5,
+    }
+    for field in feature_layout["fields"]:
+        name = field["name"]
+        if name not in expected:
+            continue
+        raw_value = int.from_bytes(
+            feature_raw[field["offset"] : field["offset"] + field["length"]],
+            field["endianness"],
+        )
+        mask = field["mask"]
+        shift = (mask & -mask).bit_length() - 1
+        decoded = ((raw_value & mask) >> shift) * field["scale"]
+        assert round(decoded, 1) == expected[name]
+        assert mask == 0x0FFF
+
+
+def test_medisana_time_write_is_dynamic_not_replayed_magic():
+    command = SPEC["services"][1]["characteristics"][4]["commands"][
+        "medisana_set_time"
+    ]
+    assert command["template"] == [0x02, "{timestamp}"]
+    assert "value" not in command
+    example = SPEC["protocol_details"]["medisana_session"]["time_sync"]
+    timestamp = int.from_bytes(bytes.fromhex(example["timestamp_le_hex"]), "little")
+    encoded = bytes((0x02,)) + timestamp.to_bytes(4, "little")
+    assert encoded == bytes.fromhex(example["example_hex"])
+    parameter = command["parameters"]["timestamp"]
+    assert "required" in parameter["description"].lower()
+    assert parameter["endianness"] == "little"
+    assert parameter["min"] == 0
+    assert parameter["max"] == 0xFFFFFFFF
 
 
 def parse_trisa(raw):
@@ -186,4 +249,7 @@ def test_medisana_bs430_epoch_is_unix_not_2010():
     notes = SPEC["device"]["notes"]
     assert "BS430" in notes and "Unix seconds" in notes and "0203B" in notes
     fields = {f["name"]: f for f in RECORDS["medisana_bs444"]["fields"]}
-    assert "Unix seconds" in fields["seconds_since_2010"]["notes"]
+    assert "Unix seconds" in fields["timestamp_raw"]["notes"]
+    epoch = SPEC["protocol_details"]["medisana_session"]["epoch"]
+    assert epoch["unix_to_2010_offset_seconds"] == 1262304000
+    assert epoch["bs430_name_prefix"] == "0203b"

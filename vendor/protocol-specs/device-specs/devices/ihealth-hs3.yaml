@@ -1,0 +1,337 @@
+# iHealth Wireless Scale HS3 — live weight over Bluetooth Classic SPP
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from current and legacy openScale implementations and the official
+# HS3 owner's manual. No scale or genuine health-data capture was used.
+
+device:
+  name: "iHealth Wireless Scale HS3 (live weight)"
+  manufacturer: "iHealth Labs / Andon Health"
+  manufacturer_status: "active"
+  model: "HS3"
+  testing:
+    status: "untested"
+    notes: >
+      This project did not connect to a scale or capture genuine traffic.
+      Current openScale 35a67c7eea706d0c0cbd6a48b98f7b352960d0a1 and legacy
+      openScale 8e55baf73286090c81f389b074200242c79cb3a5 agree on Classic
+      SPP discovery, framing and weight decoding. All vectors below are
+      synthetic; split/coalesced-stream tests verify the transcription, not
+      hardware compatibility.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "scale"
+  category_hierarchy: ["measurement", "health", "body_composition"]
+  type: "weight-scale"
+  integration: "identify_only"
+  aliases: ["iHealth HS3", "iHealth Wireless Scale", "HS3"]
+  notes: >
+    Phone-direct live weight arrives over Bluetooth Classic RFCOMM using the
+    Serial Port Profile. This is not BLE GATT and does not belong in the
+    YUNMAI or generic BLE-scale handlers. Local live collection needs no
+    iHealth account. Consumer integration is identify_only until a native
+    RFCOMM handler exists; openScale already implements the live path.
+
+    The scale sends an 11-byte weight record headed a0 09 a6 28. The final
+    two bytes are four hexadecimal display digits, not a binary uint16:
+    format each byte as two uppercase hexadecimal digits, require all four
+    digits to be 0-9, and put a decimal point before the last digit. Thus
+    12 34 means 123.4 kg. Use this decoding only with the physical unit
+    switch set to kg; lb/st wire behavior is unverified.
+
+    The official manual documents clock synchronization and 200 offline
+    results uploaded after reconnecting. Neither reviewed openScale driver
+    implements that history exchange or preserves original offline
+    timestamps. This spec covers live weight only and declares no history,
+    erase, clock, unit or firmware command.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/oliexdev/openScale/tree/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1"
+    license: "GPL-3.0"
+    upstream_docs:
+      - url: "https://github.com/oliexdev/openScale/wiki/Supported-scales-in-openScale"
+        title: "openScale supported-scale matrix"
+        covers: "HS3 identification as Classic SPP with live-weight support and no history/time/user/body-composition implementation."
+    notes: >
+      iHealth does not publish this wire protocol. The facts here restate two
+      independent openScale generations; no vendor SDK or app class names are
+      needed by an implementer.
+  identification:
+    notes: >
+      Classic inquiry name begins iHealth HS3, matched case-insensitively by
+      current openScale. The manual shows names of the form iHealth HS3xxxxx.
+      SPP is a narrowing SDP signal, never identity by itself. No BLE local-name
+      matcher is declared because this control surface is Classic.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "iHealth HS3"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: >
+          Wake the scale before inquiry. Match the name case-insensitively and
+          resolve the SPP channel through SDP. The manual's historical iOS
+          flow may take up to 30 seconds to discover the scale.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Use the current owner-authorized address only for the session; do not publish it or genuine measurement history."
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      There is no network provisioning or application credential to write.
+      Ordinary host Bluetooth pairing may still be required; that separate,
+      incompletely captured step is under pairing. The live protocol itself
+      sends no configuration after the socket opens.
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Wake, pair if the host asks, then collect live weight"
+        role: "primary"
+        verified: false
+        basis: "Official HS3 manual pairing steps and two openScale SPP drivers; not replayed against hardware."
+        description: "Set the scale to kg, wake it, select its Classic name, open SPP and read without writing."
+        steps:
+          - action: "Set the physical unit switch under the battery cover to kg."
+            actor: "user"
+          - action: "Wake the scale by tapping or stepping on it until 0.0 is displayed."
+            actor: "user"
+            expect: "The scale is awake and discoverable as iHealth HS3xxxxx."
+          - action: "Select the iHealth HS3xxxxx Classic entry and complete any host pairing prompt; no universal numeric PIN is documented."
+            actor: "user"
+          - action: "Resolve 00001101-0000-1000-8000-00805f9b34fb through SDP and open the RFCOMM socket."
+            actor: "client"
+          - action: "Read the byte stream without sending a command; reassemble weight frames across arbitrary socket reads and reject malformed digits."
+            actor: "client"
+            expect: "After the user steps on the scale and the reading stabilizes, an 11-byte live-weight frame arrives."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory-reset procedure or cleared-state list is established for the HS3."
+      description: >
+        The official manual gives battery removal and reinsertion after one
+        minute as troubleshooting when the scale does not turn on. It does
+        not call that a factory reset or say that it clears the 200 stored
+        results, clock or Bluetooth bond, so it is not presented as one.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "There is no Wi-Fi membership. Wake the scale and connect a replacement Classic host; if an old bond interferes, remove only that host's local Bluetooth entry and retry."
+      steps:
+        - action: "Close the previous client and wake the scale."
+          actor: "user"
+        - action: "Pair the replacement host if requested, resolve SPP again and start the read-only live stream."
+          actor: "client"
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No API key or account credential is used by the live SPP path. Offline measurements and any host bond are separate device state, not setup credentials."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: "Close the other client, wake the scale and retry. Remove a stale host-side bond if necessary; no device-side unpair or reset command is known."
+    enter_pairing_mode:
+      required: true
+      advertised_name: "iHealth HS3"
+      advertised_name_match: "prefix"
+      notes: "The manual's wake-and-select flow is historical iOS evidence. Modern Android/host pairing, SSP association and bonding persistence still need a capture."
+      procedures:
+        - name: "Wake and select the HS3"
+          verified: false
+          basis: "Official HS3 owner's manual, page 3; not run by this project and not established for every modern host."
+          indicator: "The scale displays 0.0; the host first reports the HS3 entry as not paired, then connected after a successful connection."
+          steps:
+            - action: "Tap or step on the scale until 0.0 is displayed, then enable Bluetooth on the host."
+              actor: "user"
+            - action: "Select the iHealth HS3xxxxx entry and complete the host's pairing flow without assuming a fixed PIN."
+              actor: "user"
+              expect: "The host reports the scale connected."
+    unpair:
+      supported: "unknown"
+      requires_factory_reset: false
+      notes: "A host can forget its own Bluetooth entry, but a device-side bond-clear procedure and its effect on offline history are unknown."
+    notes: "Legacy openScale opens Android's secure RFCOMM socket, which can trigger pairing. The current driver declares Classic SPP but this project did not capture its host negotiation."
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "Current and legacy openScale implement this HS3 parser over Android Classic SPP; this project did not run either driver on hardware."
+      notes: "Legacy openScale uses the platform secure RFCOMM socket constructor and the standard SPP UUID."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth exposes no RFCOMM/SPP socket. The manual documents a historical vendor iOS path, but no third-party RFCOMM API or reusable MFi protocol was established."
+      notes: "An iPhone or iPad cannot open this spec's SPP socket through CoreBluetooth. The historical MyVitals app's Made-for-iPhone packaging does not supply a third-party transport; macOS IOBluetooth is outside this verdict."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  wake_required: true
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Legacy openScale explicitly opens a secure Android RFCOMM socket by SPP UUID. Resolve the channel through SDP; no fixed channel is asserted."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: false
+      checksum: "none"
+      rx_start_bytes: ["a0 09 a6 28", "a0 09 a6 33"]
+      resync: "scan_to_start_bytes"
+      notes: >
+        A weight frame is exactly 11 bytes: a0 09 a6 28, five opaque bytes,
+        then two hexadecimal-digit weight bytes. There is no length field or
+        checksum in either reviewed parser. The a0 09 a6 33 time record's
+        length and payload are unknown; do not guess them or treat the five
+        opaque weight bytes as a timestamp, user or checksum.
+    verification: "reported"
+    notes: >
+      RFCOMM reads may split or coalesce records anywhere. Keep a persistent
+      reassembly buffer across reads. The live protocol has no outgoing host
+      writes, so there is no request/reply correlation or write pacing.
+    unsolicited:
+      - name: "weight"
+        prefix: "a0 09 a6 28"
+        length: 11
+        format:
+          - offset: 4
+            length: 5
+            name: "opaque"
+            type: "bytes"
+            notes: "Preserve for future analysis; no meaning is assigned."
+          - offset: 9
+            length: 1
+            name: "weight_hex_high"
+            type: "uint8"
+            notes: "Format as two uppercase hexadecimal digits; each nibble must be decimal 0-9 for the documented parser."
+          - offset: 10
+            length: 1
+            name: "weight_hex_low"
+            type: "uint8"
+            notes: "Second pair of hexadecimal digits. Combine using protocol_details.live_weight.decoding, never as binary uint16."
+        verification: "reported"
+      - name: "time"
+        prefix: "a0 09 a6 33"
+        notes: "Recognized by both drivers but not decoded. Total length, time fields and any following history payload are unknown."
+        verification: "reported"
+  verification: "reported"
+  notes: "Read-only live subset. No offline-history, clock-set, unit-change, erase or firmware operation is declared."
+
+protocol_details:
+  live_weight:
+    verification: "reported"
+    frame_length: 11
+    header_hex: "a0 09 a6 28"
+    weight_offset: 9
+    weight_length: 2
+    unit: "kg"
+    unit_condition: "Physical unit switch under the battery cover must be kg. lb/st encoding and scaling are unverified."
+    decoding: >
+      Let h and l be bytes 9 and 10. Format them as exactly two uppercase
+      hexadecimal digits each and concatenate to four digits d0 d1 d2 d3.
+      Reject the record if any digit is A-F. Publish
+      (1000*d0 + 100*d1 + 10*d2 + d3) / 10 kg. Equivalently, insert a decimal
+      point before the final digit and parse the decimal string. This is a
+      packed-decimal representation expressed through hexadecimal formatting,
+      not integer scaling of 0x1234.
+    timestamp: "Assign the phone's current time when a complete valid frame is decoded. The five opaque bytes and separate time header are not decoded into measurement timestamps."
+    duplicate_policy: >
+      Both openScale generations suppress identical weight bytes received
+      within 60 seconds. That is client behavior, not a wire timestamp or
+      record ID, and can suppress a genuine repeated weigh-in. New clients
+      should make duplicate policy explicit rather than silently losing it.
+    reassembly:
+      - "Append every RFCOMM chunk to one persistent buffer and scan for a0 09 a6 28; preserve a partial header across reads."
+      - "Once that header is present, wait for all 11 bytes before decoding. Multiple frames and trailing partial frames may share one read."
+      - "Reject a completed frame containing A-F in any weight digit and resume scanning after it; never reinterpret those bytes as an integer."
+      - "Recognize a0 09 a6 33 as an undecoded time header and resume scanning without inventing a record length. Reset parser and duplicate state on disconnect."
+    synthetic_vectors:
+      provenance: "Invented opaque bytes and format-check weights only; no genuine person, scale address or health measurement is represented. The 802.5 kg vector tests syntax and is outside the manual's 150 kg physical range."
+      valid:
+        - hex: "a0 09 a6 28 00 11 22 33 44 12 34"
+          weight_kg: 123.4
+        - hex: "a0 09 a6 28 00 11 22 33 44 80 25"
+          weight_kg: 802.5
+          physical_range_valid: false
+      invalid_digit:
+        hex: "a0 09 a6 28 00 11 22 33 44 1a 34"
+        reason: "The second weight byte contains hexadecimal digit a, which the documented decimal parser rejects."
+      stream_cases:
+        - "The 123.4 kg vector must decode identically at every one of its 12 chunk-split positions, including before the first byte and after the last."
+        - "Noise followed by two coalesced valid frames must emit two records in order and leave no phantom record from the opaque bytes."
+  offline_history:
+    manual_capacity_results: 200
+    overwrite: "Oldest results are overwritten when memory is full."
+    behavior: "After initial vendor time synchronization, the scale can store measurements while disconnected and upload them after reconnecting."
+    implementation_status: "Neither reviewed openScale version downloads stored results or restores their original timestamps. No request, response, delete or time-sync command is asserted."
+
+remaining_unknowns:
+  - "Offline-history request/response, original timestamps, record ordering, upload completion and overwrite behavior."
+  - "Meaning of the five opaque weight bytes and the complete a0 09 a6 33 time exchange."
+  - "Modern Android and desktop SDP/RFCOMM pairing, SSP association and bonding persistence."
+  - "kg/lb/st wire behavior and whether the encoded number changes unit or only scaling."
+  - "Error, low-battery and overload records, plus whether clients should suppress identical readings at all."
+
+evidence:
+  public_implementations: >
+    Current openScale at 35a67c7eea706d0c0cbd6a48b98f7b352960d0a1 and legacy
+    openScale at 8e55baf73286090c81f389b074200242c79cb3a5 independently agree
+    on the iHealth HS3 name filter, Classic SPP transport, both headers, five
+    skipped bytes, hexadecimal-digit weight conversion and 60-second duplicate
+    window. The legacy driver also establishes Android's secure RFCOMM socket.
+  documentation_review: >
+    The official ten-page HS3 owner's manual establishes model identity,
+    iHealth HS3xxxxx naming, the physical kg/lb/st switch, wake-and-pair setup,
+    initial time synchronization, 200-result offline memory and oldest-first
+    overwrite. It prints no universal numeric PIN and no factory reset.
+  validation: >
+    Independent bounded transcription passed all 12 split points of the
+    123.4 kg synthetic frame, coalesced/noise input, the 802.5 kg format-only
+    vector and rejection of a non-decimal a digit. No genuine HS3 capture or
+    upstream HS3 protocol test was found.
+  open_questions: "The live parser does not recover the manual's offline history; that capture is the next high-value target."
+
+helpful_urls:
+  - title: "iHealth Wireless Scale HS3 owner's manual (official PDF)"
+    url: "https://support.ihealthlabs.com/hc/article_attachments/46169033254541"
+    kind: "manual"
+    description: "Official ten-page HS3 manual covering model-specific setup, physical unit selection, pairing and 200-result offline memory."
+  - title: "iHealth scale manuals"
+    url: "https://support.ihealthlabs.com/hc/en-us/articles/8161778274317-Scale-Manuals"
+    kind: "vendor_support"
+    description: "Vendor support index naming the Wireless Scale HS3 user-manual attachment."
+  - title: "openScale supported scales"
+    url: "https://github.com/oliexdev/openScale/wiki/Supported-scales-in-openScale"
+    kind: "implementation"
+    description: "Current support matrix identifying HS3 as Classic SPP with live weight only."
+  - title: "openScale current HS3 implementation (pinned)"
+    url: "https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/IHealthHS3Handler.kt"
+    kind: "implementation"
+    description: "Current case-insensitive name matching, stateful stream reassembly, hexadecimal weight decoding and duplicate policy."
+  - title: "openScale legacy HS3 implementation (pinned)"
+    url: "https://github.com/oliexdev/openScale/blob/8e55baf73286090c81f389b074200242c79cb3a5/android_app/app/src/main/java/com/health/openscale/core/bluetooth/BluetoothIhealthHS3.java"
+    kind: "implementation"
+    description: "Independent legacy driver corroborating secure SPP setup and the same 11-byte live-weight format."

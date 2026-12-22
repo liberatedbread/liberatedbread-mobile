@@ -1,6 +1,6 @@
 # GAPS.md
 
-Last updated: 2026-12-02
+Last updated: 2026-12-21
 
 This file is a record of the ORIGINAL 27-target research wave and what
 became of it. It is not a live list of everything the catalogue is missing
@@ -98,7 +98,7 @@ network-action, DELETE and named-cover-state handlers. All four are
 questions and hardware verification gaps remain in the specs rather than being
 flattened into this file.
 
-## Validation: 378/378 passing (377 device specs + 1 example)
+## Validation: 382/382 passing (381 device specs + 1 example)
 
 Pinned by `test_gaps_md_states_the_real_spec_count` in
 `scripts/test_device_specs.py`: this line said 92/92 for a fortnight after
