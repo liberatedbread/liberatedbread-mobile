@@ -26,6 +26,11 @@
 #   --release     Release build (no hot reload).
 #   --mock        Simulated BLE devices (--dart-define=LIBERATED_BREAD_MOCK=true).
 #   --no-launch   With --sideload: install but do not open the app.
+#   --side-by-side  Build the SIDELOAD variant: its own application id
+#                 (ca.pigscanfly.liberatedbread.sideload), launcher name
+#                 "LB Sideload" and an in-app SIDELOAD ribbon, so it installs
+#                 NEXT TO the regular app instead of over it. What
+#                 ./scripts/sideload.sh uses.
 #   --list        List attached devices and exit.
 #   -- <args...>  Passed through to `flutter run` (live action only).
 #
@@ -73,6 +78,7 @@ ACTION="live"        # live | sideload | copy
 RELEASE=false
 MOCK=false
 LAUNCH=true          # sideload: launch after install
+SIDE_BY_SIDE=false   # build the .sideload variant (own id, name, ribbon)
 LIST_ONLY=false
 DEVICE=""            # explicit serial
 PASSTHROUGH=()       # extra args to `flutter run`
@@ -92,6 +98,7 @@ while [[ $# -gt 0 ]]; do
     --release)             RELEASE=true ;;
     --mock)                MOCK=true ;;
     --no-launch)           LAUNCH=false ;;
+    --side-by-side)        SIDE_BY_SIDE=true ;;
     --list)                LIST_ONLY=true ;;
     --)                    SEEN_DDASH=true ;;
     -h|--help)             awk 'NR>=5 && /^#/ {sub(/^# ?/, ""); print; next} NR>=5 {exit}' "$0"; exit 0 ;;
@@ -272,6 +279,16 @@ if [[ "$MOCK" == "true" ]]; then
   log "Mock mode — simulated BLE devices."
   DEFINES+=("--dart-define=LIBERATED_BREAD_MOCK=true")
 fi
+if [[ "$SIDE_BY_SIDE" == "true" ]]; then
+  # android/app/build.gradle reads this same define to add the .sideload
+  # application-id suffix and the "LB Sideload" label; Dart reads it for the
+  # ribbon. The build stamp names the commit, shown on the Diagnostics screen.
+  build_stamp="$(git -C "$PROJECT_DIR" describe --tags --always --dirty 2>/dev/null || echo dev)"
+  DEFINES+=("--dart-define=LIBERATED_BREAD_SIDELOAD=true"
+            "--dart-define=LIBERATED_BREAD_BUILD=${build_stamp}-sideload")
+  PACKAGE_ID="${PACKAGE_ID}.sideload"
+  log "Sideload variant: installs as $PACKAGE_ID, next to the regular app."
+fi
 
 # ── live: flutter run (tethered) ─────────────────────────────────────────────
 
@@ -305,7 +322,9 @@ flutter "${BUILD_ARGS[@]}"
 if [[ "$ACTION" == "copy" ]]; then
   # Push the FILE, do not install. Timestamped so repeated copies don't clobber.
   stamp="$(date +%Y%m%d-%H%M%S 2>/dev/null || echo build)"
-  dest="/sdcard/Download/liberated-bread-${BUILD_TYPE}-${stamp}.apk"
+  variant=""
+  [[ "$SIDE_BY_SIDE" == "true" ]] && variant="sideload-"
+  dest="/sdcard/Download/liberated-bread-${variant}${BUILD_TYPE}-${stamp}.apk"
   log "Copying $APK to the phone..."
   adb_retry_after_bounce "$ADB" -s "$DEVICE_ID" push "$APK" "$dest"
   log "Copied to $dest on $DEVICE_ID."

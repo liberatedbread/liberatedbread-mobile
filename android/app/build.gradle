@@ -33,6 +33,17 @@ if (keystorePropertiesFile.exists()) {
     }
 }
 
+// The sideload build (scripts/sideload.sh): a play copy that installs NEXT TO
+// the store/regular install instead of over it, and says so on the launcher.
+// Keyed off the same --dart-define the Dart side reads
+// (AppConstants.isSideload), which Flutter hands Gradle as -Pdart-defines: a
+// comma-separated list of base64 "KEY=value" entries. One flag, so the native
+// identity and the in-app ribbon cannot disagree.
+def dartDefines = (project.findProperty("dart-defines") ?: "").toString()
+    .split(",").findAll { it }
+    .collect { new String(it.decodeBase64(), "UTF-8") }
+def isSideload = dartDefines.contains("LIBERATED_BREAD_SIDELOAD=true")
+
 android {
     namespace = "ca.pigscanfly.liberatedbread"
     compileSdk = flutter.compileSdkVersion
@@ -59,6 +70,13 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Read by android:label in AndroidManifest.xml.
+        manifestPlaceholders += [appLabel: isSideload ? "LB Sideload" : "Liberated Bread"]
+        if (isSideload) {
+            // A suffix, not a second applicationId literal: the base id above
+            // stays the one namespace_consistency_test checks.
+            applicationIdSuffix = ".sideload"
+        }
     }
 
     signingConfigs {

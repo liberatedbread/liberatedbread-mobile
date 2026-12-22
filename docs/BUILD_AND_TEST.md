@@ -303,6 +303,28 @@ on the phone to install yourself or hand off. All combine with `--release` and
 `build/app/outputs/flutter-apk/`. To run a physical phone: enable Developer
 options → USB debugging, plug in, and accept the prompt.
 
+#### A play copy next to the real app: `sideload.sh`
+
+```bash
+./scripts/sideload.sh                # whichever phone is attached (Android or iPhone)
+./scripts/sideload.sh --android      # pick one when both are plugged in
+./scripts/sideload.sh --mock --no-launch
+./scripts/sideload.sh --uninstall    # Android: remove only the sideload copy
+```
+
+This builds a release **sideload variant**, installs it on the attached physical
+phone and launches it untethered. On Android it gets its own application id
+(`ca.pigscanfly.liberatedbread.sideload`) and the launcher name **LB Sideload**,
+so it sits next to the Play or regular install, with separate data. On iOS it
+keeps the regular bundle id, because the Wi-Fi scan's multicast entitlement is
+granted per App ID, so it *replaces* a TestFlight or App Store install. Both
+platforms show a purple **SIDELOAD** ribbon in the top corner, and the
+Diagnostics screen shows a `<git describe>-sideload` build stamp. All of this
+comes from one define, `LIBERATED_BREAD_SIDELOAD=true`, which
+`android/app/build.gradle` and `AppConstants.isSideload` both read. Underneath,
+it runs `run-android.sh --sideload --side-by-side` or
+`run-ios-device.sh --sideload`.
+
 #### A phone that is plugged in but not listed: bouncing the adb server
 
 A wedged adb server (after sleep/resume, a USB hub reset, or two SDKs' adb

@@ -443,6 +443,7 @@ instead, so building is the whole requirement.
 │   ├── ci-versions.sh          # Toolchain versions, read out of ci.yml
 │   ├── run.sh                  # Build and run with optional mock mode
 │   ├── run-android.sh          # Boot the Android emulator + run
+│   ├── sideload.sh             # Play copy on the attached phone (SIDELOAD ribbon)
 │   ├── run-ios.sh              # Boot the iOS Simulator + run (macOS)
 │   ├── run-ios-device.sh       # Run on a paired physical iPhone (macOS)
 │   ├── run-ios-device-tests.sh # Integration suites on that iPhone: real radio, Wi-Fi, keychain
