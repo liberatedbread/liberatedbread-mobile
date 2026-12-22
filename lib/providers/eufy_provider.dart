@@ -37,14 +37,14 @@ final eufyAccountProvider = FutureProvider<EufyAccount?>(
 /// How an E1 is looked for on this network.
 final ppppFindProvider = Provider<PpppFind>((ref) => PpppLink.find);
 
-/// The E1s of the stored sign-in, for the provider of [ref] to keep and to
-/// dispose of.
-List<E1Printer> watchE1Printers(Ref ref) {
-  final account = ref.watch(eufyAccountProvider).valueOrNull;
+/// The E1s of the stored sign-in. New ones after a new sign-in, and no sooner:
+/// they may be on screen.
+final e1PrintersProvider = Provider<List<E1Printer>>((ref) {
+  final account = ref.watch(eufyAccountProvider.select((a) => a.valueOrNull));
   if (account == null) return const [];
   final store = ref.watch(eufyCredentialStoreProvider);
   final find = ref.watch(ppppFindProvider);
-  return [
+  final printers = [
     for (final printer in account.devices.where((d) => d.isUvPrinter))
       E1Printer(
         id: printer.stationSn,
@@ -59,4 +59,8 @@ List<E1Printer> watchE1Printers(Ref ref) {
         isNearby: () => isE1Nearby(printer.stationSn, store: store, find: find),
       ),
   ];
-}
+  for (final printer in printers) {
+    ref.onDispose(printer.dispose);
+  }
+  return printers;
+});

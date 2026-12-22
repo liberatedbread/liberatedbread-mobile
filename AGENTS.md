@@ -146,6 +146,8 @@ optional here — they're a feature.
   it is told. The screens draw what is declared, and the base class holds back
   what makes no sense yet, so neither is a driver's to work out. Adding the
   driver's printers to `uvPrintersProvider` is what makes the feature appear.
+  They are made and disposed of in a provider of the driver's own
+  (`e1PrintersProvider`), so that a change to one make leaves the rest alone.
 - **A non-standard encryption scheme changes the iOS export-compliance
   filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = false`,
   which holds only while the app uses *standard, published* algorithms. Before merging a cipher, KDF or key agreement

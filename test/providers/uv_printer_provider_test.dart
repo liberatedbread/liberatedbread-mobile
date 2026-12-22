@@ -57,6 +57,16 @@ void main() {
     await container.read(eufyAccountProvider.future);
     final printer = container.read(uvPrintersProvider).single;
     expect((printer.id, printer.name), ('ST-1', 'Garage E1'));
+
+    // Another make's printer coming or going does not touch it, and a new
+    // sign-in replaces it.
+    container.invalidate(uvPrintersProvider);
+    expect(container.read(uvPrintersProvider).single, same(printer));
+    container.invalidate(eufyAccountProvider);
+    expect(container.read(uvPrintersProvider).single, same(printer));
+    await container.read(eufyAccountProvider.future);
+    expect(container.read(uvPrintersProvider).single, isNot(same(printer)));
+    expect(printer.statusChanges, emitsDone);
   });
 
   // What a day without the cloud comes to: nothing but the stored sign-in, and

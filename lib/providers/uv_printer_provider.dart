@@ -20,20 +20,25 @@ import 'json_setting.dart';
 /// While it is empty the app does not show that it can print on one at all. A
 /// driver's printers are added here, and that is all it takes: every screen
 /// works with any [UvPrinterController].
-final uvPrintersProvider = Provider<List<UvPrinterController>>((ref) {
-  final printers = <UvPrinterController>[
-    if (isMockMode) ...[
-      SimulatedUvPrinter.workshop(),
-      SimulatedUvPrinter.compact(),
-    ],
+///
+/// This only lists them. Each make has a provider that makes its printers and
+/// disposes of them, so that one coming or going leaves the others be.
+final uvPrintersProvider = Provider<List<UvPrinterController>>(
+  (ref) => [
+    if (isMockMode) ...ref.watch(_simulatedPrintersProvider),
     // The eufyMake E1s of the account signed in to.
-    ...watchE1Printers(ref),
+    ...ref.watch(e1PrintersProvider),
+  ],
+);
+
+final _simulatedPrintersProvider = Provider<List<UvPrinterController>>((ref) {
+  final printers = [
+    SimulatedUvPrinter.workshop(),
+    SimulatedUvPrinter.compact(),
   ];
-  ref.onDispose(() {
-    for (final printer in printers) {
-      unawaited(printer.dispose());
-    }
-  });
+  for (final printer in printers) {
+    ref.onDispose(printer.dispose);
+  }
   return printers;
 });
 
