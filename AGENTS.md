@@ -115,9 +115,12 @@ optional here — they're a feature.
   the app bundles the YAML, not the artwork. If a local `git lfs` install
   starts failing the pull's checkout, `git lfs install --local --skip-smudge`.
   Upstream's `device-specs/index.json` — the list the app's loader reads — is
-  built by upstream CI *after* a spec merges, so a branch's index never names
-  the spec you are writing. The script rebuilds it from the vendored specs for
-  you in that case (`--rebuild-index` forces it for any source), leaving it
+  built by upstream CI *after* a spec merges, some 15 minutes later. The script
+  refuses a commit whose index has not caught up, before merging anything; wait
+  for upstream's "rebuild device-specs/index.json" commit and run it again. A
+  local checkout's index never names the spec you are writing, so there the
+  script rebuilds it from the vendored specs instead (`--rebuild-index` forces
+  that for any source), leaving it
   uncommitted on purpose: it is local state, and committing it would put the
   next subtree pull back into conflict on a generated file. Needs a python3
   with `pyyaml` + `jsonschema`; nothing else here does.

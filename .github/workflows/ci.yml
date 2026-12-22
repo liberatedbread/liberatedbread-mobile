@@ -415,6 +415,11 @@ jobs:
       # passed only because that tree happened to satisfy the formatter.
       - name: ci-format selftest
         run: ./scripts/ci-format-selftest.sh
+      # The spec refresh, against a throwaway upstream: one whose index has not
+      # been rebuilt is refused before anything is merged. Otherwise only ever
+      # exercised by a real refresh, with the broken merge already in history.
+      - name: update-specs selftest
+        run: ./scripts/update-specs-selftest.sh
       # The emulated-network responder, asked directly — no sockets, so it
       # belongs here and not in the network-discovery job. It answered every
       # M-SEARCH with every device whatever the ST said, which made "the scan
