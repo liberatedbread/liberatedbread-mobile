@@ -100,8 +100,8 @@ Future<_Harness> _pump(
         (ref) async => InMemorySettingsStore(),
       ),
       planExportServiceProvider.overrideWithValue(exporter),
-      fileShareProvider.overrideWithValue((file, {origin}) async {
-        shared.add(file);
+      fileShareProvider.overrideWithValue((files, {origin}) async {
+        shared.add(files.single);
         origins.add(origin);
       }),
       if (shareSheet) hasShareSheetProvider.overrideWithValue(true),

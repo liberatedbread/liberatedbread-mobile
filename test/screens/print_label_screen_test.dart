@@ -4,7 +4,6 @@
 // The label composer: type, preview, print — and the job that reaches the
 // target is exactly the previewed raster at the head's width.
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +15,9 @@ import 'package:liberated_bread_mobile/services/print/photo_source.dart';
 import 'package:liberated_bread_mobile/services/print/print_target.dart';
 
 import '../fakes/fake_os_print_service.dart';
+import '../fakes/fake_photo_source.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/test_png.dart';
 
 class _RecordingTarget implements LabelPrintTarget {
   final PrintOutcome outcome;
@@ -47,45 +48,6 @@ class _NarrowTarget extends _RecordingTarget {
   @override
   LabelGeometry get geometry =>
       const LabelGeometry(widthDots: 96, dpi: 203, lengthDots: 240);
-}
-
-class _FakePhotos implements PhotoSource {
-  final Uint8List? photo;
-  _FakePhotos(this.photo);
-  int picks = 0;
-
-  @override
-  bool get canUseCamera => false;
-
-  @override
-  Future<Uint8List?> pick({required bool camera}) async {
-    picks++;
-    return photo;
-  }
-
-  /// What the file dialog returns; the photo when unset.
-  Uint8List? file;
-
-  @override
-  Future<Uint8List?> pickFile() async => file ?? photo;
-}
-
-/// A 40x20 PNG: black left half, white right half.
-Future<Uint8List> _png() async {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, 40, 20),
-    Paint()..color = const Color(0xFFFFFFFF),
-  );
-  canvas.drawRect(
-    const Rect.fromLTWH(0, 0, 20, 20),
-    Paint()..color = const Color(0xFF000000),
-  );
-  final image = await recorder.endRecording().toImage(40, 20);
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
-  return data!.buffer.asUint8List();
 }
 
 Future<void> _pump(
@@ -202,8 +164,8 @@ void main() {
   });
 
   testWidgets('a chosen photo prints at the head width', (tester) async {
-    final png = (await tester.runAsync(_png))!;
-    final photos = _FakePhotos(png);
+    final png = (await tester.runAsync(() => testPng(40, 20)))!;
+    final photos = FakePhotoSource(png);
     final target = _RecordingTarget();
     await _pump(tester, target, photos: photos);
 
@@ -221,7 +183,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
 
-    expect(photos.picks, 1);
+    expect(photos.picks, hasLength(1));
     final job = target.prints.single;
     expect(job.width, 200);
     // 40x20 scaled to 200 across keeps its 2:1 aspect.
@@ -233,7 +195,7 @@ void main() {
     tester,
   ) async {
     // The default read the thumb as a bare percentage of the track.
-    await _pump(tester, _RecordingTarget(), photos: _FakePhotos(null));
+    await _pump(tester, _RecordingTarget(), photos: FakePhotoSource(null));
     await tester.tap(find.text('Photo'));
     await tester.pump();
     final slider = tester.widget<Slider>(find.byType(Slider));
@@ -255,7 +217,7 @@ void main() {
   testWidgets('photo mode cannot print until a photo is chosen', (
     tester,
   ) async {
-    await _pump(tester, _RecordingTarget(), photos: _FakePhotos(null));
+    await _pump(tester, _RecordingTarget(), photos: FakePhotoSource(null));
     await tester.tap(find.text('Photo'));
     await tester.pump();
     await tester.tap(find.text('Choose a photo'));
@@ -323,8 +285,8 @@ void main() {
   testWidgets('a PDF becomes its first page, at the printer resolution', (
     tester,
   ) async {
-    final png = (await tester.runAsync(_png))!;
-    final photos = _FakePhotos(null)
+    final png = (await tester.runAsync(() => testPng(40, 20)))!;
+    final photos = FakePhotoSource(null)
       ..file = Uint8List.fromList('%PDF-1.7 fake'.codeUnits);
     final osPrint = FakeOsPrintService(pages: [png]);
     final target = _RecordingTarget();
@@ -348,7 +310,7 @@ void main() {
   testWidgets('a photo that fails to render cannot print the old label', (
     tester,
   ) async {
-    final photos = _FakePhotos(Uint8List.fromList([1, 2, 3]));
+    final photos = FakePhotoSource(Uint8List.fromList([1, 2, 3]));
     final target = _RecordingTarget();
     await _pump(tester, target, photos: photos);
     await tester.enterText(find.byKey(const ValueKey('label-line-0')), 'Old');

@@ -17,6 +17,13 @@ It also programs handheld radios, which are not spec-driven: each radio family
 has its own codec in `rust/src/protocol/radio/`, reached over the radio's own
 Bluetooth or a **USB serial** programming cable.
 
+It lays out artwork and relief for UV printers, which are not spec-driven
+either: `rust/src/uv_art.rs` turns images into colour and height rasters, and
+every make of printer extends `UvPrinterController`
+(`lib/services/uv/uv_printer_controller.dart`) behind one studio and one
+controls screen. Only simulated ones exist so far, so all of it is hidden
+unless the app runs in mock mode (`LIBERATED_BREAD_MOCK`).
+
 Flutter owns the UI, transports, and permissions; the Rust core
 (`rust/src/`, wired via `flutter_rust_bridge`) owns all protocol logic — spec
 parsing, byte codecs, BLE profiles, and rendering the HTTP/SOAP requests that
@@ -124,6 +131,12 @@ optional here — they're a feature.
   Radios live in `rust/src/protocol/radio/` (codecs), `*_programmer.dart`
   (sessions: serial, and the radio's own BLE in `baofeng_ble_programmer.dart`,
   all implementing `RadioProgrammer`) and `*serial_port_service.dart` (cables).
+- **Nothing about one make of UV printer goes in the screens.** A driver
+  extends `UvPrinterController`: it declares what its printer has (beds,
+  layers, options, tasks, calibrations), `report`s how it is and `send`s what
+  it is told. The screens draw what is declared, and the base class holds back
+  what makes no sense yet, so neither is a driver's to work out. Adding the
+  driver's printers to `uvPrintersProvider` is what makes the feature appear.
 - **A non-standard encryption scheme changes the iOS export-compliance
   filing.** `ios/Runner/Info.plist` sets `ITSAppUsesNonExemptEncryption = false`,
   which holds only while the app uses *standard, published* algorithms. Before merging a cipher, KDF or key agreement

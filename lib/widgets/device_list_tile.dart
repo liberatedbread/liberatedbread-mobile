@@ -106,11 +106,14 @@ class SectionHeader extends StatelessWidget {
     return Row(
       children: [
         Flexible(
-          child: Text(
-            label,
-            style: text.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
+          child: Semantics(
+            header: true,
+            child: Text(
+              label,
+              style: text.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+              ),
             ),
           ),
         ),

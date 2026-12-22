@@ -101,8 +101,8 @@ void main() {
       app([
         secretsExportProvider.overrideWithValue(recording),
         hasShareSheetProvider.overrideWithValue(true),
-        fileShareProvider.overrideWithValue((exported, {origin}) async {
-          shared = exported;
+        fileShareProvider.overrideWithValue((files, {origin}) async {
+          shared = files.single;
         }),
       ]),
     );

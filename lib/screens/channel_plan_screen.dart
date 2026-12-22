@@ -427,7 +427,7 @@ class _ChannelPlanScreenState extends ConsumerState<ChannelPlanScreen> {
       // Android and iOS have a share sheet; the desktop does not, so there
       // the path plus a copy action is the whole affordance.
       if (ref.read(hasShareSheetProvider)) {
-        await share(exported, origin: origin);
+        await share([exported], origin: origin);
         return;
       }
       await Clipboard.setData(ClipboardData(text: exported.file.path));

@@ -179,7 +179,7 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
     try {
       final exported = await _export.exportFile();
       if (ref.read(hasShareSheetProvider)) {
-        await share(exported, origin: origin);
+        await share([exported], origin: origin);
       } else {
         await Clipboard.setData(ClipboardData(text: exported.file.path));
         if (!mounted) return;
