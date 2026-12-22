@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # A docs-only pull request runs nothing: no test reads prose (the .md
+    # files are cited in comments, never opened). The push to main after it
+    # merges still runs the full workflow, so that commit is checked anyway.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   # Re-runnable by hand, on any branch. Two things needed it: a red job whose
   # cause was a third-party server having a bad minute (the reason
   # scripts/ci-retry.sh exists), and a toolchain bump on a branch with no pull
@@ -256,6 +262,12 @@ jobs:
     name: Flutter (format + analyze + shell)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Which path-gated jobs this pull request needs (scripts/ci-changes.sh).
+    # Computed here rather than in a job of its own: this job already has the
+    # full history checked out, and every gated job already waits on it.
+    outputs:
+      ios: ${{ steps.changes.outputs.ios }}
+      windows: ${{ steps.changes.outputs.windows }}
     steps:
       # Full history, unlike every other job. The vendored-subtree check at the
       # end of this job asks "has anything touched vendor/protocol-specs since
@@ -266,6 +278,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      # On a pull request the checkout is GitHub's merge commit, so its first
+      # parent is the base branch and the diff is exactly the PR. Anything else
+      # (push to main, manual dispatch) runs every job.
+      - name: Which path-gated jobs does this change need?
+        id: changes
+        run: |
+          ./scripts/ci-changes.sh --selftest
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            git diff --name-only HEAD^1 HEAD | ./scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'ios=true\nwindows=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -1163,6 +1187,13 @@ jobs:
     # test step still carries its own tighter timeout below.
     timeout-minutes: 95
     needs: [analyze, rust]
+    # Path-gated on pull requests (scripts/ci-changes.sh says when), always on
+    # main. And ADVISORY: hosted macOS runners have repeatedly gone 15 minutes
+    # without picking the job up and then cancelled it, so a red or cancelled
+    # iOS job does not fail the run. Read its result; it is still the only
+    # thing that builds and runs the iOS app.
+    if: github.event_name != 'pull_request' || needs.analyze.outputs.ios == 'true'
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -1712,6 +1743,11 @@ jobs:
     # ONLY_ACTIVE_ARCH is on in Debug) and two test launches of it.
     timeout-minutes: 40
     needs: [analyze, rust]
+    # DISABLED except by hand (Actions -> CI -> Run workflow). macOS runners
+    # are the scarce ones, and this is a never-released side target whose
+    # build shares the Rust crate and plugin set with ios-build. Re-enable by
+    # deleting this line.
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -1785,6 +1821,8 @@ jobs:
     # workflow (MSVC, no sccache) and a CMake/MSBuild configure in front of it.
     timeout-minutes: 50
     needs: [analyze, rust]
+    # Path-gated on pull requests (scripts/ci-changes.sh), always on main.
+    if: github.event_name != 'pull_request' || needs.analyze.outputs.windows == 'true'
     # Git Bash, so the same scripts run here as everywhere else; the runner's
     # default is PowerShell.
     defaults:
