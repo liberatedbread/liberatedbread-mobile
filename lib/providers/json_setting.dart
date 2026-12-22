@@ -1,7 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// A setting stored as one JSON object under one key.
+// A radio setting stored as one JSON object under one key.
 
 import 'dart:convert';
 
@@ -16,13 +16,11 @@ import 'spec_pack_provider.dart';
 /// stored that does not read as an object counts as nothing stored: a
 /// setting nobody can read is not worth failing a screen over. It is logged
 /// as a warning all the same, since for some settings — the limits a radio
-/// came with — the stored copy is the only one. The warning goes to [log], a
-/// radio setting's being the default.
+/// came with — the stored copy is the only one.
 Future<Map<String, dynamic>?> readJsonSetting(
   Ref<Object?> ref,
-  String key, {
-  Logger log = Log.radio,
-}) async {
+  String key,
+) async {
   final store = await ref.watch(prefsSettingsStoreProvider.future);
   final raw = await store.read(key);
   if (raw == null || raw.isEmpty) return null;
@@ -32,7 +30,7 @@ Future<Map<String, dynamic>?> readJsonSetting(
   } on FormatException {
     // Unreadable, and reported below with the wrong-shape case.
   }
-  log.warning('setting $key is unreadable; treating it as unset');
+  Log.radio.warning('setting $key is unreadable; treating it as unset');
   return null;
 }
 

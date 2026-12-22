@@ -507,16 +507,28 @@ and where, in millimetres; `UvPreviews` keeps a drawing of each artwork current
 through the Rust engine (`rust/src/uv_art.rs`), always drawing the latest state
 rather than every state a slider passes through. `renderUvJob` turns the layout
 into a `UvPrintJob`: a colour PNG and, when anything is raised, a height map of
-the same rectangle in which white is `reliefMm` tall. `UvExportService` writes a
-job out as files; a `UvPrinterController` prints one.
+the same rectangle in which white is `reliefMm` tall, with the layers and
+options chosen. It is printed by the `UvPrinterController`, or saved.
+
+The way in shows only while `uvPrintersProvider` has a printer, which outside
+mock mode it does not: no make has a driver yet. Mock mode has two simulated
+ones, one with everything and one with little.
 
 ### UvPrinterScreen — `lib/screens/uv_printer_screen.dart`
 
 The controls for any UV printer, drawn from what its `UvPrinterController`
-declares: status, faults, inks, jogging and tasks. A printer that lacks one of
-those does not show it. Outside mock mode `uvPrintersProvider` is empty, since
-no make has a driver yet. Mock mode has two simulated printers, one with
-everything and one with little.
+declares: status, faults, ink and fluid levels, moving by hand, and tasks
+(cleaning, checks, calibration, care). A printer that lacks one of those does
+not show it. `uvCareLogProvider` remembers when each task was last done, which
+is how one with an `every` comes due.
+
+### UvPatternScreen — `lib/screens/uv_pattern_screen.dart`
+
+For a task that prints a test pattern: print it, act on what is seen, print it
+again. A `UvNozzleCheck` leads on to the printer's cleanings, mildest first and
+two goes at each, and then says to stop. A `UvCalibration` takes the numbers
+read off, and until they are saved the studio offers the calibration in place
+of the option it `allows`, such as bidirectional printing.
 
 ### HaSettingsScreen — `lib/screens/ha_settings_screen.dart`
 

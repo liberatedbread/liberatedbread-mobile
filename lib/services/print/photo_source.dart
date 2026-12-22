@@ -13,15 +13,10 @@ abstract class PhotoSource {
 
   /// The chosen photo's encoded bytes, or null when the user backed out.
   ///
-  /// Scaled down to [maxSide] pixels on its long side. The default is for a
-  /// label printer, at most a couple of thousand dots wide: a full camera
-  /// frame is only memory there.
-  Future<Uint8List?> pick({
-    required bool camera,
-    double maxSide = labelPhotoSide,
-  });
-
-  static const double labelPhotoSide = 2400;
+  /// Scaled down to [maxSide] pixels on its long side, or as it was taken
+  /// when that is null. The default is for a label printer, at most a couple
+  /// of thousand dots wide: a full camera frame is only memory there.
+  Future<Uint8List?> pick({required bool camera, double? maxSide = 2400});
 
   /// An image or PDF file from a file dialog, or null when none was chosen.
   /// A PDF comes back as its own bytes; the caller rasterises it.
@@ -37,7 +32,7 @@ class PlatformPhotoSource implements PhotoSource {
   @override
   Future<Uint8List?> pick({
     required bool camera,
-    double maxSide = PhotoSource.labelPhotoSide,
+    double? maxSide = 2400,
   }) async {
     final file = await _picker.pickImage(
       source: camera ? ImageSource.camera : ImageSource.gallery,

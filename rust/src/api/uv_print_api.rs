@@ -7,13 +7,13 @@
 //! new preview several times a second, so the pixels cross once and Dart
 //! holds a handle to them.
 
+use std::path::Path;
+
 use flutter_rust_bridge::frb;
 
 use crate::uv_art::{self, Artwork, Layout};
 
-pub use crate::uv_art::{
-    UvExport, UvPlacement, UvPreview, UvRaster, UvRelief, UvReliefSource, UvView,
-};
+pub use crate::uv_art::{UvExport, UvPlacement, UvPreview, UvRelief, UvReliefSource, UvView};
 
 /// An imported image, with its height map once one is imported for it.
 #[derive(Debug)]
@@ -22,8 +22,9 @@ pub struct UvArtwork {
     art: Artwork,
 }
 
-/// Take in an image: straight-alpha RGBA, row by row from the top.
-pub fn uv_artwork(rgba: Vec<u8>, width: u32, height: u32) -> anyhow::Result<UvArtwork> {
+/// Take in an image: straight-alpha RGBA, row by row from the top. The pixels
+/// come last so the bridge's buffer is sized for them once, not doubled.
+pub fn uv_artwork(width: u32, height: u32, rgba: Vec<u8>) -> anyhow::Result<UvArtwork> {
     Ok(UvArtwork {
         art: Artwork::new(rgba, width, height)?,
     })
@@ -34,9 +35,9 @@ impl UvArtwork {
     /// stretched over it. The image's own pixels are shared, not copied.
     pub fn with_height_map(
         &self,
-        rgba: Vec<u8>,
         width: u32,
         height: u32,
+        rgba: Vec<u8>,
     ) -> anyhow::Result<UvArtwork> {
         Ok(UvArtwork {
             art: self.art.with_height_map(rgba, width, height)?,
@@ -58,14 +59,7 @@ impl UvArtwork {
         full_scale_mm: f32,
         max_side: u32,
     ) -> anyhow::Result<UvPreview> {
-        Ok(uv_art::preview(
-            &self.art,
-            placement,
-            relief,
-            view,
-            full_scale_mm,
-            max_side,
-        )?)
+        uv_art::preview(&self.art, placement, relief, view, full_scale_mm, max_side)
     }
 }
 
@@ -92,12 +86,19 @@ impl UvLayout {
         placement: UvPlacement,
         relief: UvRelief,
     ) -> anyhow::Result<()> {
-        Ok(self.layout.add(&art.art, placement, relief)?)
+        self.layout.add(&art.art, placement, relief)
     }
 
-    /// Write one raster of the bed as a PNG, cropped to the artwork. Seconds
-    /// of work for a full bed.
-    pub fn export_png(&self, raster: UvRaster, dpi: u32) -> anyhow::Result<UvExport> {
-        Ok(self.layout.export(raster, dpi)?)
+    /// Write the bed as PNGs, cropped to the artwork: the colours to
+    /// `colour_path` and, when given, the heights to `height_path` with white
+    /// as tall as the tallest relief. Seconds of work for a full bed.
+    pub fn export_png(
+        &self,
+        dpi: u32,
+        colour_path: String,
+        height_path: Option<String>,
+    ) -> anyhow::Result<UvExport> {
+        let height = height_path.as_deref().map(Path::new);
+        self.layout.export(dpi, Path::new(&colour_path), height)
     }
 }

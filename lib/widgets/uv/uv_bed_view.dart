@@ -14,7 +14,8 @@ import '../../services/uv/uv_previews.dart';
 /// print. Drag an artwork to move it and its corner to size it. What hangs
 /// off the bed is cut off, here as in the print.
 ///
-/// In the height view this is the height map as it is exported: black where
+/// Whoever shows it rebuilds it as [layout] and [previews] change. In the
+/// height view this is the height map as it is exported: black where
 /// there is no height, and where artworks overlap, the taller of them.
 class UvBedView extends StatelessWidget {
   final UvLayoutModel layout;
@@ -24,35 +25,32 @@ class UvBedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([layout, previews]),
-      builder: (context, _) => LayoutBuilder(
-        builder: (context, constraints) {
-          final bed = layout.bed;
-          final scale = math.min(
-            constraints.maxWidth / bed.widthMm,
-            constraints.maxHeight / bed.heightMm,
-          );
-          final selected = layout.selected;
-          return Center(
-            child: SizedBox(
-              width: bed.widthMm * scale,
-              height: bed.heightMm * scale,
-              child: ClipRect(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(child: _surface(context, bed)),
-                    for (final item in layout.items)
-                      _artwork(context, item, scale),
-                    if (selected != null) _handle(context, selected, scale),
-                  ],
-                ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bed = layout.bed;
+        final scale = math.min(
+          constraints.maxWidth / bed.widthMm,
+          constraints.maxHeight / bed.heightMm,
+        );
+        final selected = layout.selected;
+        return Center(
+          child: SizedBox(
+            width: bed.widthMm * scale,
+            height: bed.heightMm * scale,
+            child: ClipRect(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(child: _surface(context, bed)),
+                  for (final item in layout.items)
+                    _artwork(context, item, scale),
+                  if (selected != null) _handle(context, selected, scale),
+                ],
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -62,15 +60,16 @@ class UvBedView extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return GestureDetector(
       onTap: () => layout.select(null),
-      child: CustomPaint(
-        painter: _BedPainter(
-          bed: bed,
-          fill: _heights
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _heights
               ? const Color(0xFF000000)
               : scheme.surfaceContainerHighest,
-          line: _heights ? null : scheme.outlineVariant,
-          edge: scheme.outline,
+          border: Border.all(color: scheme.outline),
         ),
+        child: _heights
+            ? null
+            : CustomPaint(painter: _RulePainter(bed, scheme.outlineVariant)),
       ),
     );
   }
@@ -78,6 +77,7 @@ class UvBedView extends StatelessWidget {
   Widget _artwork(BuildContext context, UvLayoutItem item, double scale) {
     final scheme = Theme.of(context).colorScheme;
     final picture = previews[item.id];
+    final image = picture?.image;
     final selected = item.id == layout.selected?.id;
     return Positioned(
       key: ValueKey('uv-item-${item.id}'),
@@ -105,19 +105,22 @@ class UvBedView extends StatelessWidget {
                   ? Border.all(color: scheme.primary, width: 2)
                   : null,
             ),
-            child: picture != null
+            child: image != null
                 ? CustomPaint(
                     size: Size.infinite,
                     painter: _ArtworkPainter(
-                      picture.image,
+                      image,
                       _heights ? BlendMode.lighten : BlendMode.srcOver,
                     ),
                   )
                 : ColoredBox(
                     color: scheme.surfaceDim,
-                    child: previews.failed(item.id)
-                        ? Icon(Icons.broken_image_outlined, color: scheme.error)
-                        : null,
+                    child: picture == null
+                        ? null
+                        : Icon(
+                            Icons.broken_image_outlined,
+                            color: scheme.error,
+                          ),
                   ),
           ),
         ),
@@ -188,58 +191,32 @@ class _ArtworkPainter extends CustomPainter {
       !identical(old.image, image) || old.blend != blend;
 }
 
-/// The empty bed, ruled every 10 mm and more heavily every 50, or not at all
-/// without a [line] colour.
-class _BedPainter extends CustomPainter {
+/// Rules the bed every 10 mm, and more heavily every 50.
+class _RulePainter extends CustomPainter {
   final UvBed bed;
-  final Color fill;
-  final Color? line;
-  final Color edge;
+  final Color colour;
 
-  const _BedPainter({
-    required this.bed,
-    required this.fill,
-    required this.line,
-    required this.edge,
-  });
+  const _RulePainter(this.bed, this.colour);
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = fill);
-    if (line case final line?) _rule(canvas, size, line);
-    canvas.drawRect(
-      (Offset.zero & size).deflate(0.5),
-      Paint()
-        ..color = edge
-        ..style = PaintingStyle.stroke,
-    );
-  }
-
-  void _rule(Canvas canvas, Size size, Color line) {
     final scale = size.width / bed.widthMm;
     // Lines closer than a few pixels are only grey.
     final step = 10 * scale >= 5 ? 10 : 50;
-    for (final (length, across) in [
-      (bed.widthMm, false),
-      (bed.heightMm, true),
-    ]) {
-      for (var mm = step; mm < length; mm += step) {
-        final at = mm * scale;
-        canvas.drawLine(
-          across ? Offset(0, at) : Offset(at, 0),
-          across ? Offset(size.width, at) : Offset(at, size.height),
-          Paint()
-            ..color = line
-            ..strokeWidth = mm % 50 == 0 ? 1 : 0.4,
-        );
-      }
+    Paint line(int mm) => Paint()
+      ..color = colour
+      ..strokeWidth = mm % 50 == 0 ? 1 : 0.4;
+    for (var mm = step; mm < bed.widthMm; mm += step) {
+      final x = mm * scale;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), line(mm));
+    }
+    for (var mm = step; mm < bed.heightMm; mm += step) {
+      final y = mm * scale;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), line(mm));
     }
   }
 
   @override
-  bool shouldRepaint(_BedPainter old) =>
-      old.bed != bed ||
-      old.fill != fill ||
-      old.line != line ||
-      old.edge != edge;
+  bool shouldRepaint(_RulePainter old) =>
+      old.bed != bed || old.colour != colour;
 }

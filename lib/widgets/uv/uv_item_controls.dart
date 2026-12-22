@@ -4,10 +4,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/value_format.dart';
 import '../../services/uv/uv_art_engine.dart';
-import '../../services/uv/uv_export_service.dart' show formatMm;
 import '../../services/uv/uv_layout.dart';
 import '../../services/uv/uv_previews.dart';
+import '../device_list_tile.dart' show SectionHeader;
 import 'mm_field.dart';
 
 /// Where the selected artwork lies and how large it is.
@@ -21,9 +22,6 @@ class UvPlacementControls extends StatelessWidget {
     required this.item,
   });
 
-  /// Below this a print looks soft from arm's length.
-  static const _softDpi = 150;
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -33,7 +31,7 @@ class UvPlacementControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(header: true, child: Text(item.name, style: text.titleSmall)),
+        SectionHeader(label: item.name),
         const SizedBox(height: 8),
         for (final (left, right) in [
           (
@@ -41,12 +39,14 @@ class UvPlacementControls extends StatelessWidget {
               label: 'Width',
               value: item.acrossMm,
               min: 1,
+              max: UvLayoutModel.maxSideMm,
               onChanged: (mm) => layout.resize(id, acrossMm: mm),
             ),
             MmField(
               label: 'Height',
               value: item.downMm,
               min: 1,
+              max: UvLayoutModel.maxSideMm,
               onChanged: (mm) => layout.resize(id, downMm: mm),
             ),
           ),
@@ -54,11 +54,15 @@ class UvPlacementControls extends StatelessWidget {
             MmField(
               label: 'From left',
               value: item.xMm,
+              min: -item.acrossMm,
+              max: layout.bed.widthMm,
               onChanged: (mm) => layout.moveTo(id, xMm: mm),
             ),
             MmField(
               label: 'From top',
               value: item.yMm,
+              min: -item.downMm,
+              max: layout.bed.heightMm,
               onChanged: (mm) => layout.moveTo(id, yMm: mm),
             ),
           ),
@@ -79,6 +83,7 @@ class UvPlacementControls extends StatelessWidget {
           children: [
             for (final (icon, tip, act) in [
               (Icons.rotate_90_degrees_cw_outlined, 'Turn', layout.turn),
+              (Icons.flip, 'Mirror', layout.mirror),
               (Icons.filter_center_focus, 'Centre', layout.centre),
               (Icons.fit_screen_outlined, 'Fill the bed', layout.fit),
               (Icons.copy_outlined, 'Duplicate', layout.duplicate),
@@ -92,12 +97,12 @@ class UvPlacementControls extends StatelessWidget {
           ],
         ),
         Text(
-          dpi < _softDpi
+          item.isSoft
               ? 'The image has only $dpi dots per inch at this size, so it '
                     'will look soft.'
               : 'The image has $dpi dots per inch at this size.',
           style: text.bodySmall?.copyWith(
-            color: dpi < _softDpi ? scheme.error : scheme.onSurfaceVariant,
+            color: item.isSoft ? scheme.error : scheme.onSurfaceVariant,
           ),
         ),
         if (item.overhangs(layout.bed))
@@ -148,7 +153,7 @@ class UvReliefControls extends StatelessWidget {
   void _set(UvRelief relief) => layout.setRelief(item.id, relief);
 
   void _pick(UvReliefSource source) {
-    if (source == UvReliefSource.heightMap && !item.art.hasHeightMap) {
+    if (source == UvReliefSource.heightMap && !item.art.hasHeightMap()) {
       onImportHeightMap();
     } else {
       _set(item.relief.copyWith(source: source));
@@ -168,7 +173,7 @@ class UvReliefControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(header: true, child: Text('Relief', style: text.titleSmall)),
+        const SectionHeader(label: 'Relief'),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,

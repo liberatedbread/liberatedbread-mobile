@@ -3,48 +3,32 @@
 //
 // The Rust relief engine, behind an interface a widget test can stand in for.
 
-import '../../src/rust/api/uv_print_api.dart' as rust;
-import '../../src/rust/uv_art.dart';
-import 'uv_image_import.dart';
+import 'dart:typed_data';
 
+import '../../models/uv_printer.dart';
+import '../../src/rust/api/uv_print_api.dart';
+import '../../src/rust/uv_art.dart';
+
+export '../../src/rust/api/uv_print_api.dart' show UvArtwork;
 export '../../src/rust/uv_art.dart';
 
-/// An imported image, held by the engine.
-abstract class UvArt {
-  bool get hasHeightMap;
-
-  /// The same image with [map] for its height, white tallest. This one is
-  /// left as it was.
-  Future<UvArt> withHeightMap(UvPixels map);
-
-  /// Draw it as it will lie, at most [maxSide] pixels on its long side.
-  /// [fullScaleMm] is the height [UvView.height] paints white.
-  Future<UvPreview> preview({
-    required UvPlacement placement,
-    required UvRelief relief,
-    required UvView view,
-    required double fullScaleMm,
-    required int maxSide,
-  });
-
-  /// Let go of the pixels. Nothing may be asked of it afterwards; what is
-  /// already being drawn finishes.
-  void dispose();
-}
+/// An image's straight-alpha RGBA, row by row from the top.
+typedef UvPixels = ({Uint8List rgba, int width, int height});
 
 /// One artwork's place in an export.
-typedef UvPlacedArt = ({UvArt art, UvPlacement placement, UvRelief relief});
+typedef UvPlacedArt = ({UvArtwork art, UvPlacement placement, UvRelief relief});
 
 abstract class UvArtEngine {
-  Future<UvArt> load(UvPixels image);
+  Future<UvArtwork> load(UvPixels image);
 
-  /// Write one raster of a bed, later artworks over earlier ones.
+  /// Write [items] on [bed] as PNGs, later ones over earlier ones: the
+  /// colours, and to [heightPath] the heights, white as tall as the tallest.
   Future<UvExport> export({
-    required double bedWidthMm,
-    required double bedHeightMm,
+    required UvBed bed,
     required List<UvPlacedArt> items,
-    required UvRaster raster,
     required int dpi,
+    required String colourPath,
+    String? heightPath,
   });
 }
 
@@ -52,73 +36,29 @@ class RustUvArtEngine implements UvArtEngine {
   const RustUvArtEngine();
 
   @override
-  Future<UvArt> load(UvPixels image) async => _RustUvArt(
-    await rust.uvArtwork(
-      rgba: image.rgba,
-      width: image.width,
-      height: image.height,
-    ),
-  );
+  Future<UvArtwork> load(UvPixels image) =>
+      uvArtwork(width: image.width, height: image.height, rgba: image.rgba);
 
   @override
   Future<UvExport> export({
-    required double bedWidthMm,
-    required double bedHeightMm,
+    required UvBed bed,
     required List<UvPlacedArt> items,
-    required UvRaster raster,
     required int dpi,
+    required String colourPath,
+    String? heightPath,
   }) async {
-    final layout = rust.uvLayout(
-      bedWidthMm: bedWidthMm,
-      bedHeightMm: bedHeightMm,
-    );
+    final layout = uvLayout(bedWidthMm: bed.widthMm, bedHeightMm: bed.heightMm);
     try {
-      for (final item in items) {
-        layout.add(
-          art: (item.art as _RustUvArt).artwork,
-          placement: item.placement,
-          relief: item.relief,
-        );
+      for (final (:art, :placement, :relief) in items) {
+        layout.add(art: art, placement: placement, relief: relief);
       }
-      return await layout.exportPng(raster: raster, dpi: dpi);
+      return await layout.exportPng(
+        dpi: dpi,
+        colourPath: colourPath,
+        heightPath: heightPath,
+      );
     } finally {
       layout.dispose();
     }
   }
-}
-
-class _RustUvArt implements UvArt {
-  final rust.UvArtwork artwork;
-
-  @override
-  final bool hasHeightMap;
-
-  _RustUvArt(this.artwork) : hasHeightMap = artwork.hasHeightMap();
-
-  @override
-  Future<UvArt> withHeightMap(UvPixels map) async => _RustUvArt(
-    await artwork.withHeightMap(
-      rgba: map.rgba,
-      width: map.width,
-      height: map.height,
-    ),
-  );
-
-  @override
-  Future<UvPreview> preview({
-    required UvPlacement placement,
-    required UvRelief relief,
-    required UvView view,
-    required double fullScaleMm,
-    required int maxSide,
-  }) => artwork.preview(
-    placement: placement,
-    relief: relief,
-    view: view,
-    fullScaleMm: fullScaleMm,
-    maxSide: maxSide,
-  );
-
-  @override
-  void dispose() => artwork.dispose();
 }

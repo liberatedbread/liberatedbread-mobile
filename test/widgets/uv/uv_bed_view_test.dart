@@ -33,7 +33,6 @@ class _Grey extends FakeUvArt {
     height: 1,
     rgba: Uint8List.fromList([grey, grey, grey, 255]),
     reliefMl: 0,
-    peakMm: 0,
   );
 }
 
@@ -43,7 +42,7 @@ void main() {
   ) async {
     const bed = UvBed(id: 'bed', name: 'Bed', widthMm: 100, heightMm: 100);
     final layout = UvLayoutModel(
-      const UvPrinterProfile(id: 'p', name: 'P', beds: [bed], maxReliefMm: 5),
+      const UvPrinterProfile(beds: [bed], maxReliefMm: 5),
     );
     addTearDown(layout.dispose);
     // The low one goes over the tall one.
@@ -69,7 +68,11 @@ void main() {
               data: const MediaQueryData(),
               child: RepaintBoundary(
                 key: key,
-                child: UvBedView(layout: layout, previews: previews),
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([layout, previews]),
+                  builder: (_, _) =>
+                      UvBedView(layout: layout, previews: previews),
+                ),
               ),
             ),
           ),

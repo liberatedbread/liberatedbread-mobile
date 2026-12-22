@@ -70,10 +70,9 @@ final shareCodeplugBackupProvider =
         if (!await backup.file.exists()) {
           throw const CodeplugBackupMissingException();
         }
-        await share(
+        await share([
           ExportedFile(file: backup.file, displayName: backup.displayName),
-          origin: origin,
-        );
+        ], origin: origin);
       };
     });
 

@@ -11,33 +11,24 @@ import 'package:share_plus/share_plus.dart';
 
 import '../services/plan_export_service.dart' show ExportedFile;
 
-/// Shares [file] through the system share sheet.
+/// Shares files that go to one place together through the system share sheet.
 ///
-/// [origin] is the on-screen rectangle of the control that asked, in global
+/// `origin` is the on-screen rectangle of the control that asked, in global
 /// coordinates. An iPad presents the sheet as a popover and REQUIRES that
 /// anchor: without one share_plus throws and nothing is shared, which is
 /// how every export failed on iPad ("Could not export this plan."). An
 /// iPhone and Android ignore it. Callers get it from [shareOriginOf].
-typedef FileShare = Future<void> Function(ExportedFile file, {Rect? origin});
-
-/// [FileShare] for files that belong together and go to one place.
-typedef FilesShare =
+typedef FileShare =
     Future<void> Function(List<ExportedFile> files, {Rect? origin});
 
-/// Shares an exported file. Injected so widget tests never reach the
+/// Shares exported files. Injected so widget tests never reach the
 /// share_plus platform channel, the same way `urlOpenerProvider` is.
-final fileShareProvider = Provider<FileShare>((ref) {
-  final share = ref.watch(filesShareProvider);
-  return (exported, {origin}) => share([exported], origin: origin);
-});
-
-/// Shares several exported files as one. Injected as [fileShareProvider] is.
-final filesShareProvider = Provider<FilesShare>(
-  (ref) => (exported, {origin}) async {
+final fileShareProvider = Provider<FileShare>(
+  (ref) => (files, {origin}) async {
     await SharePlus.instance.share(
       ShareParams(
-        files: [for (final e in exported) XFile(e.file.path)],
-        fileNameOverrides: [for (final e in exported) e.displayName],
+        files: [for (final f in files) XFile(f.file.path)],
+        fileNameOverrides: [for (final f in files) f.displayName],
         sharePositionOrigin: origin,
       ),
     );

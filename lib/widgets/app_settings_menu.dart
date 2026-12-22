@@ -5,7 +5,9 @@
 // that every top-level tab puts in its app bar.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/uv_printer_provider.dart';
 import '../screens/about_screen.dart';
 import '../screens/diagnostics_screen.dart';
 import '../screens/eufy_account_screen.dart';
@@ -49,7 +51,8 @@ enum AppSettingsDestination {
 }
 
 /// The overflow menu for the screens that belong to the app rather than to
-/// any one tab: the UV print studio, Home Assistant, device definition packs,
+/// any one tab: the UV print studio (while there is a printer for it, see
+/// [uvPrintersProvider]), Home Assistant, device definition packs,
 /// the iRobot and eufyMake account sign-ins, the tokens-and-passwords export,
 /// diagnostics, About.
 ///
@@ -57,14 +60,15 @@ enum AppSettingsDestination {
 /// house icon, which reads as "Home" — so someone who only ever used the
 /// Wi-Fi tab had no way to find them. Every tab's app bar carries this now,
 /// and every entry says what it is in words.
-class AppSettingsMenuButton extends StatelessWidget {
+class AppSettingsMenuButton extends ConsumerWidget {
   const AppSettingsMenuButton({super.key});
 
   /// The button's tooltip and VoiceOver name.
   static const String tooltip = 'More';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final printsUv = ref.watch(uvPrintersProvider).isNotEmpty;
     return PopupMenuButton<AppSettingsDestination>(
       tooltip: tooltip,
       onSelected: (item) => Navigator.push(
@@ -73,14 +77,15 @@ class AppSettingsMenuButton extends StatelessWidget {
       ),
       itemBuilder: (_) => [
         for (final item in AppSettingsDestination.values)
-          PopupMenuItem(
-            value: item,
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(item.icon),
-              title: Text(item.label),
+          if (item != AppSettingsDestination.uvStudio || printsUv)
+            PopupMenuItem(
+              value: item,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(item.icon),
+                title: Text(item.label),
+              ),
             ),
-          ),
       ],
     );
   }

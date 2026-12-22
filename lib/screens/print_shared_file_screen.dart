@@ -11,6 +11,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../core/log.dart';
 import '../providers/printer_provider.dart';
+import '../providers/uv_printer_provider.dart';
 import '../services/print/os_print_service.dart';
 import '../services/print/pdf_documents.dart';
 import '../services/share_in_service.dart';
@@ -160,18 +161,20 @@ class PrintSharedFileScreen extends ConsumerWidget {
               icon: const Icon(Icons.local_printshop_outlined),
               label: const Text('On a regular printer'),
             ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => unawaited(
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => UvStudioScreen(file: file),
+            if (ref.watch(uvPrintersProvider).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => unawaited(
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => UvStudioScreen(file: file),
+                    ),
                   ),
                 ),
+                icon: const Icon(Icons.layers_outlined),
+                label: const Text('On a UV printer'),
               ),
-              icon: const Icon(Icons.layers_outlined),
-              label: const Text('On a UV printer'),
-            ),
+            ],
           ],
         ),
       ),

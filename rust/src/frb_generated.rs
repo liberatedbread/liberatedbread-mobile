@@ -1433,9 +1433,9 @@ fn wire__crate__api__uv_print_api__UvArtwork_with_height_map_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<UvArtwork>,
             >>::sse_decode(&mut deserializer);
-            let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_width = <u32>::sse_decode(&mut deserializer);
             let api_height = <u32>::sse_decode(&mut deserializer);
+            let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -1456,9 +1456,9 @@ fn wire__crate__api__uv_print_api__UvArtwork_with_height_map_impl(
                         let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::api::uv_print_api::UvArtwork::with_height_map(
                             &*api_that_guard,
-                            api_rgba,
                             api_width,
                             api_height,
+                            api_rgba,
                         )?;
                         Ok(output_ok)
                     })(),
@@ -1556,8 +1556,9 @@ fn wire__crate__api__uv_print_api__UvLayout_export_png_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<UvLayout>,
             >>::sse_decode(&mut deserializer);
-            let api_raster = <crate::uv_art::UvRaster>::sse_decode(&mut deserializer);
             let api_dpi = <u32>::sse_decode(&mut deserializer);
+            let api_colour_path = <String>::sse_decode(&mut deserializer);
+            let api_height_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -1578,8 +1579,9 @@ fn wire__crate__api__uv_print_api__UvLayout_export_png_impl(
                         let api_that_guard = api_that_guard.unwrap();
                         let output_ok = crate::api::uv_print_api::UvLayout::export_png(
                             &*api_that_guard,
-                            api_raster,
                             api_dpi,
+                            api_colour_path,
+                            api_height_path,
                         )?;
                         Ok(output_ok)
                     })(),
@@ -11436,15 +11438,15 @@ fn wire__crate__api__uv_print_api__uv_artwork_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_width = <u32>::sse_decode(&mut deserializer);
             let api_height = <u32>::sse_decode(&mut deserializer);
+            let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok =
-                            crate::api::uv_print_api::uv_artwork(api_rgba, api_width, api_height)?;
+                            crate::api::uv_print_api::uv_artwork(api_width, api_height, api_rgba)?;
                         Ok(output_ok)
                     })(),
                 )
@@ -17292,23 +17294,15 @@ impl SseDecode for crate::api::radio_api::Uv5rProbeDto {
 impl SseDecode for crate::uv_art::UvExport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_png = <Vec<u8>>::sse_decode(deserializer);
-        let mut var_width = <u32>::sse_decode(deserializer);
-        let mut var_height = <u32>::sse_decode(deserializer);
         let mut var_xMm = <f32>::sse_decode(deserializer);
         let mut var_yMm = <f32>::sse_decode(deserializer);
         let mut var_widthMm = <f32>::sse_decode(deserializer);
         let mut var_heightMm = <f32>::sse_decode(deserializer);
-        let mut var_fullScaleMm = <f32>::sse_decode(deserializer);
         return crate::uv_art::UvExport {
-            png: var_png,
-            width: var_width,
-            height: var_height,
             x_mm: var_xMm,
             y_mm: var_yMm,
             width_mm: var_widthMm,
             height_mm: var_heightMm,
-            full_scale_mm: var_fullScaleMm,
         };
     }
 }
@@ -17320,12 +17314,14 @@ impl SseDecode for crate::uv_art::UvPlacement {
         let mut var_yMm = <f32>::sse_decode(deserializer);
         let mut var_widthMm = <f32>::sse_decode(deserializer);
         let mut var_heightMm = <f32>::sse_decode(deserializer);
+        let mut var_mirrored = <bool>::sse_decode(deserializer);
         let mut var_quarterTurns = <u8>::sse_decode(deserializer);
         return crate::uv_art::UvPlacement {
             x_mm: var_xMm,
             y_mm: var_yMm,
             width_mm: var_widthMm,
             height_mm: var_heightMm,
+            mirrored: var_mirrored,
             quarter_turns: var_quarterTurns,
         };
     }
@@ -17338,25 +17334,11 @@ impl SseDecode for crate::uv_art::UvPreview {
         let mut var_height = <u32>::sse_decode(deserializer);
         let mut var_rgba = <Vec<u8>>::sse_decode(deserializer);
         let mut var_reliefMl = <f32>::sse_decode(deserializer);
-        let mut var_peakMm = <f32>::sse_decode(deserializer);
         return crate::uv_art::UvPreview {
             width: var_width,
             height: var_height,
             rgba: var_rgba,
             relief_ml: var_reliefMl,
-            peak_mm: var_peakMm,
-        };
-    }
-}
-
-impl SseDecode for crate::uv_art::UvRaster {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => crate::uv_art::UvRaster::Colour,
-            1 => crate::uv_art::UvRaster::Height,
-            _ => unreachable!("Invalid variant for UvRaster: {}", inner),
         };
     }
 }
@@ -23557,14 +23539,10 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::radio_api::Uv5rProbeDto>
 impl flutter_rust_bridge::IntoDart for crate::uv_art::UvExport {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.png.into_into_dart().into_dart(),
-            self.width.into_into_dart().into_dart(),
-            self.height.into_into_dart().into_dart(),
             self.x_mm.into_into_dart().into_dart(),
             self.y_mm.into_into_dart().into_dart(),
             self.width_mm.into_into_dart().into_dart(),
             self.height_mm.into_into_dart().into_dart(),
-            self.full_scale_mm.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -23583,6 +23561,7 @@ impl flutter_rust_bridge::IntoDart for crate::uv_art::UvPlacement {
             self.y_mm.into_into_dart().into_dart(),
             self.width_mm.into_into_dart().into_dart(),
             self.height_mm.into_into_dart().into_dart(),
+            self.mirrored.into_into_dart().into_dart(),
             self.quarter_turns.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -23602,7 +23581,6 @@ impl flutter_rust_bridge::IntoDart for crate::uv_art::UvPreview {
             self.height.into_into_dart().into_dart(),
             self.rgba.into_into_dart().into_dart(),
             self.relief_ml.into_into_dart().into_dart(),
-            self.peak_mm.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -23610,22 +23588,6 @@ impl flutter_rust_bridge::IntoDart for crate::uv_art::UvPreview {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::uv_art::UvPreview {}
 impl flutter_rust_bridge::IntoIntoDart<crate::uv_art::UvPreview> for crate::uv_art::UvPreview {
     fn into_into_dart(self) -> crate::uv_art::UvPreview {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::uv_art::UvRaster {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Colour => 0.into_dart(),
-            Self::Height => 1.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::uv_art::UvRaster {}
-impl flutter_rust_bridge::IntoIntoDart<crate::uv_art::UvRaster> for crate::uv_art::UvRaster {
-    fn into_into_dart(self) -> crate::uv_art::UvRaster {
         self
     }
 }
@@ -27876,14 +27838,10 @@ impl SseEncode for crate::api::radio_api::Uv5rProbeDto {
 impl SseEncode for crate::uv_art::UvExport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<u8>>::sse_encode(self.png, serializer);
-        <u32>::sse_encode(self.width, serializer);
-        <u32>::sse_encode(self.height, serializer);
         <f32>::sse_encode(self.x_mm, serializer);
         <f32>::sse_encode(self.y_mm, serializer);
         <f32>::sse_encode(self.width_mm, serializer);
         <f32>::sse_encode(self.height_mm, serializer);
-        <f32>::sse_encode(self.full_scale_mm, serializer);
     }
 }
 
@@ -27894,6 +27852,7 @@ impl SseEncode for crate::uv_art::UvPlacement {
         <f32>::sse_encode(self.y_mm, serializer);
         <f32>::sse_encode(self.width_mm, serializer);
         <f32>::sse_encode(self.height_mm, serializer);
+        <bool>::sse_encode(self.mirrored, serializer);
         <u8>::sse_encode(self.quarter_turns, serializer);
     }
 }
@@ -27905,23 +27864,6 @@ impl SseEncode for crate::uv_art::UvPreview {
         <u32>::sse_encode(self.height, serializer);
         <Vec<u8>>::sse_encode(self.rgba, serializer);
         <f32>::sse_encode(self.relief_ml, serializer);
-        <f32>::sse_encode(self.peak_mm, serializer);
-    }
-}
-
-impl SseEncode for crate::uv_art::UvRaster {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                crate::uv_art::UvRaster::Colour => 0,
-                crate::uv_art::UvRaster::Height => 1,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
     }
 }
 

@@ -43,7 +43,7 @@ extension UvReliefEdit on UvRelief {
 class UvLayoutItem {
   final int id;
   final String name;
-  final UvArt art;
+  final UvArtwork art;
 
   /// The size of the image as imported.
   final int pixelWidth;
@@ -55,6 +55,9 @@ class UvLayoutItem {
 
   /// The image's own width, before turning.
   final double widthMm;
+
+  /// Flipped left to right, before turning.
+  final bool mirrored;
 
   /// Quarter turns clockwise, 0 to 3.
   final int quarterTurns;
@@ -70,15 +73,17 @@ class UvLayoutItem {
     required this.yMm,
     required this.widthMm,
     required this.relief,
+    this.mirrored = false,
     this.quarterTurns = 0,
   });
 
   UvLayoutItem copyWith({
     int? id,
-    UvArt? art,
+    UvArtwork? art,
     double? xMm,
     double? yMm,
     double? widthMm,
+    bool? mirrored,
     int? quarterTurns,
     UvRelief? relief,
   }) => UvLayoutItem(
@@ -90,6 +95,7 @@ class UvLayoutItem {
     xMm: xMm ?? this.xMm,
     yMm: yMm ?? this.yMm,
     widthMm: widthMm ?? this.widthMm,
+    mirrored: mirrored ?? this.mirrored,
     quarterTurns: quarterTurns ?? this.quarterTurns,
     relief: relief ?? this.relief,
   );
@@ -100,20 +106,22 @@ class UvLayoutItem {
   double get acrossMm => quarterTurns.isOdd ? heightMm : widthMm;
   double get downMm => quarterTurns.isOdd ? widthMm : heightMm;
 
-  /// This at the size that makes it [mm] across as it lies.
-  UvLayoutItem scaledTo({required double acrossMm}) =>
-      copyWith(widthMm: widthMm * acrossMm / this.acrossMm);
+  UvLayoutItem scaled(double by) => copyWith(widthMm: widthMm * by);
 
   UvPlacement get placement => UvPlacement(
     xMm: xMm,
     yMm: yMm,
     widthMm: widthMm,
     heightMm: heightMm,
+    mirrored: mirrored,
     quarterTurns: quarterTurns,
   );
 
   /// The image's own pixels per inch at this size.
   double get imageDpi => pixelWidth / widthMm * _mmPerInch;
+
+  /// Whether a print looks soft from arm's length.
+  bool get isSoft => imageDpi < 150;
 
   bool overhangs(UvBed bed) =>
       xMm < -_slack ||
@@ -134,9 +142,7 @@ class UvLayoutModel extends ChangeNotifier {
   int? _selectedId;
   int _nextId = 1;
 
-  UvLayoutModel(UvPrinterProfile printer, {UvBed? bed})
-    : _printer = printer,
-      _bed = bed ?? printer.beds.first;
+  UvLayoutModel(this._printer) : _bed = _printer.beds.first;
 
   UvPrinterProfile get printer => _printer;
   UvBed get bed => _bed;
@@ -144,19 +150,18 @@ class UvLayoutModel extends ChangeNotifier {
   /// Bottom to top.
   List<UvLayoutItem> get items => List.unmodifiable(_items);
 
-  UvLayoutItem? get selected =>
-      _items.where((item) => item.id == _selectedId).firstOrNull;
+  UvLayoutItem? get selected => _find(_selectedId);
+
+  UvLayoutItem? _find(int? id) => _items.where((i) => i.id == id).firstOrNull;
 
   /// The height white stands for in this layout's height map.
   double get fullScaleMm =>
       _items.fold(0, (tallest, i) => math.max(tallest, i.relief.peakMm));
 
-  bool get hasRelief => fullScaleMm > 0;
-
   /// How much of an artwork always stays on the bed, so it can be got back.
   static const _keepOnBedMm = 5.0;
   static const _minSideMm = 2.0;
-  static const _maxSideMm = 3000.0;
+  static const maxSideMm = 3000.0;
 
   /// The size an image comes in at, when the bed has room: sharp, and not a
   /// decision its owner has to undo.
@@ -164,7 +169,7 @@ class UvLayoutModel extends ChangeNotifier {
 
   /// Put a new artwork in the middle of the bed and select it.
   void add(
-    UvArt art, {
+    UvArtwork art, {
     required String name,
     required int pixelWidth,
     required int pixelHeight,
@@ -179,9 +184,9 @@ class UvLayoutModel extends ChangeNotifier {
       xMm: 0,
       yMm: 0,
       widthMm: pixelWidth / _importDpi * _mmPerInch,
-      relief: UvRelief(
+      relief: const UvRelief(
         source: UvReliefSource.flat,
-        heightMm: math.min(1, _printer.maxReliefMm),
+        heightMm: 1,
         invert: false,
         floor: 0,
         ceiling: 1,
@@ -191,7 +196,10 @@ class UvLayoutModel extends ChangeNotifier {
       ),
     );
     final fitted = _fitted(raw);
-    final item = _centred(raw.widthMm > fitted.widthMm ? fitted : raw);
+    _addAndSelect(_centred(raw.widthMm > fitted.widthMm ? fitted : raw));
+  }
+
+  void _addAndSelect(UvLayoutItem item) {
     _items.add(_kept(item));
     _selectedId = item.id;
     notifyListeners();
@@ -210,10 +218,11 @@ class UvLayoutModel extends ChangeNotifier {
       _change(id, (i) => i.copyWith(xMm: xMm, yMm: yMm));
 
   /// Size it by how wide or how tall it lies, its shape and corner kept.
-  void resize(int id, {double? acrossMm, double? downMm}) => _change(id, (i) {
-    final across = acrossMm ?? downMm! * i.acrossMm / i.downMm;
-    return i.scaledTo(acrossMm: across);
-  });
+  void resize(int id, {double? acrossMm, double? downMm}) => _change(
+    id,
+    (i) =>
+        i.scaled(acrossMm != null ? acrossMm / i.acrossMm : downMm! / i.downMm),
+  );
 
   /// Turn it a quarter clockwise where it lies.
   void turn(int id) => _change(id, (i) {
@@ -224,23 +233,27 @@ class UvLayoutModel extends ChangeNotifier {
     );
   });
 
+  /// Flip it left to right as it lies. The turns go the other way about: a
+  /// mirrored quarter turn is a quarter turn back.
+  void mirror(int id) => _change(
+    id,
+    (i) => i.copyWith(
+      mirrored: !i.mirrored,
+      quarterTurns: (4 - i.quarterTurns) % 4,
+    ),
+  );
+
   void centre(int id) => _change(id, _centred);
 
   /// As large as the bed allows.
   void fit(int id) => _change(id, (i) => _centred(_fitted(i)));
 
-  void setRelief(int id, UvRelief relief) => _change(
-    id,
-    (i) => i.copyWith(
-      relief: relief.copyWith(
-        heightMm: math.min(relief.heightMm, _printer.maxReliefMm),
-      ),
-    ),
-  );
+  void setRelief(int id, UvRelief relief) =>
+      _change(id, (i) => i.copyWith(relief: relief));
 
   /// Give it [art], the same image with a height map, and print that height.
-  void useHeightMap(int id, UvArt art) {
-    final before = _items.where((i) => i.id == id).firstOrNull;
+  void useHeightMap(int id, UvArtwork art) {
+    final before = _find(id);
     if (before == null) return art.dispose();
     _change(
       id,
@@ -254,20 +267,15 @@ class UvLayoutModel extends ChangeNotifier {
 
   /// Another of the same, a little down and to the right.
   void duplicate(int id) {
-    final item = _items.where((i) => i.id == id).firstOrNull;
+    final item = _find(id);
     if (item == null) return;
-    final copy = item.copyWith(
-      id: _nextId++,
-      xMm: item.xMm + 10,
-      yMm: item.yMm + 10,
+    _addAndSelect(
+      item.copyWith(id: _nextId++, xMm: item.xMm + 10, yMm: item.yMm + 10),
     );
-    _items.add(_kept(copy));
-    _selectedId = copy.id;
-    notifyListeners();
   }
 
   void remove(int id) {
-    final item = _items.where((i) => i.id == id).firstOrNull;
+    final item = _find(id);
     if (item == null) return;
     _items.remove(item);
     if (_selectedId == id) _selectedId = _items.lastOrNull?.id;
@@ -278,19 +286,10 @@ class UvLayoutModel extends ChangeNotifier {
   /// Lay out for another printer or bed. Answers whether a relief had to be
   /// lowered to what [printer] can build.
   bool setPrinter(UvPrinterProfile printer, UvBed bed) {
+    final lowered = fullScaleMm > printer.maxReliefMm;
     _printer = printer;
     _bed = bed;
-    var lowered = false;
-    for (final (at, item) in _items.indexed) {
-      var kept = _kept(item);
-      if (kept.relief.heightMm > printer.maxReliefMm) {
-        lowered |= kept.relief.source != UvReliefSource.flat;
-        kept = kept.copyWith(
-          relief: kept.relief.copyWith(heightMm: printer.maxReliefMm),
-        );
-      }
-      _items[at] = kept;
-    }
+    _items.setAll(0, _items.map(_kept).toList());
     notifyListeners();
     return lowered;
   }
@@ -302,23 +301,18 @@ class UvLayoutModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  UvLayoutItem _fitted(UvLayoutItem i) => i.scaledTo(
-    acrossMm:
-        i.acrossMm *
-        math.min(_bed.widthMm / i.acrossMm, _bed.heightMm / i.downMm),
-  );
+  UvLayoutItem _fitted(UvLayoutItem i) =>
+      i.scaled(math.min(_bed.widthMm / i.acrossMm, _bed.heightMm / i.downMm));
 
   UvLayoutItem _centred(UvLayoutItem i) => i.copyWith(
     xMm: (_bed.widthMm - i.acrossMm) / 2,
     yMm: (_bed.heightMm - i.downMm) / 2,
   );
 
-  /// [i] at a size that can be printed and seen, and reachable on the bed.
+  /// [i] at a size and height that can be printed, and reachable on the bed.
   UvLayoutItem _kept(UvLayoutItem i) {
     final longest = math.max(i.acrossMm, i.downMm);
-    final sized = i.scaledTo(
-      acrossMm: i.acrossMm * longest.clamp(_minSideMm, _maxSideMm) / longest,
-    );
+    final sized = i.scaled(longest.clamp(_minSideMm, maxSideMm) / longest);
     double kept(double at, double size, double bed) {
       final keep = math.min(_keepOnBedMm, size);
       return at.clamp(keep - size, bed - keep);
@@ -327,11 +321,14 @@ class UvLayoutModel extends ChangeNotifier {
     return sized.copyWith(
       xMm: kept(sized.xMm, sized.acrossMm, _bed.widthMm),
       yMm: kept(sized.yMm, sized.downMm, _bed.heightMm),
+      relief: sized.relief.copyWith(
+        heightMm: math.min(sized.relief.heightMm, _printer.maxReliefMm),
+      ),
     );
   }
 
   /// Let go of [art] once no artwork on the bed is made from it.
-  void _release(UvArt art) {
+  void _release(UvArtwork art) {
     if (!_items.any((i) => identical(i.art, art))) art.dispose();
   }
 

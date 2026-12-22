@@ -1437,9 +1437,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UvPreview dco_decode_uv_preview(dynamic raw);
 
   @protected
-  UvRaster dco_decode_uv_raster(dynamic raw);
-
-  @protected
   UvRelief dco_decode_uv_relief(dynamic raw);
 
   @protected
@@ -3229,9 +3226,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   UvPreview sse_decode_uv_preview(SseDeserializer deserializer);
-
-  @protected
-  UvRaster sse_decode_uv_raster(SseDeserializer deserializer);
 
   @protected
   UvRelief sse_decode_uv_relief(SseDeserializer deserializer);
@@ -5548,9 +5542,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_uv_preview(UvPreview self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_uv_raster(UvRaster self, SseSerializer serializer);
 
   @protected
   void sse_encode_uv_relief(UvRelief self, SseSerializer serializer);

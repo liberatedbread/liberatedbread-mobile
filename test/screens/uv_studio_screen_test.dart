@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +13,7 @@ import 'package:liberated_bread_mobile/models/uv_printer.dart';
 import 'package:liberated_bread_mobile/providers/file_share_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/providers/uv_printer_provider.dart';
+import 'package:liberated_bread_mobile/screens/uv_pattern_screen.dart';
 import 'package:liberated_bread_mobile/screens/uv_printer_screen.dart';
 import 'package:liberated_bread_mobile/screens/uv_studio_screen.dart';
 import 'package:liberated_bread_mobile/services/plan_export_service.dart'
@@ -23,78 +23,42 @@ import 'package:liberated_bread_mobile/services/print/photo_source.dart';
 import 'package:liberated_bread_mobile/services/share_in_service.dart';
 import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_art_engine.dart';
-import 'package:liberated_bread_mobile/services/uv/uv_export_service.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
 
 import '../fakes/fake_os_print_service.dart';
+import '../fakes/fake_photo_source.dart';
 import '../fakes/fake_uv_art_engine.dart';
 import '../fakes/in_memory_settings_store.dart';
-
-class _Photos implements PhotoSource {
-  Uint8List? photo;
-  double? askedSide;
-  _Photos(this.photo);
-
-  @override
-  bool get canUseCamera => false;
-
-  @override
-  Future<Uint8List?> pick({
-    required bool camera,
-    double maxSide = PhotoSource.labelPhotoSide,
-  }) async {
-    askedSide = maxSide;
-    return photo;
-  }
-
-  @override
-  Future<Uint8List?> pickFile() async => photo;
-}
-
-/// Records jobs instead of writing them.
-class _Exports extends UvExportService {
-  final List<UvPrintJob> saved = [];
-  _Exports()
-    : super(dirResolver: () async => Directory.systemTemp, temporary: false);
-
-  @override
-  Future<List<ExportedFile>> save(UvPrintJob job) async {
-    saved.add(job);
-    return [
-      ExportedFile(file: File('/out/${job.name}.png'), displayName: job.name),
-    ];
-  }
-}
+import '../helpers/test_png.dart';
+import '../helpers/uv_fixtures.dart';
 
 /// 600 x 300, so 50.8 x 25.4 mm as imported.
-Future<Uint8List> _png() async {
-  final recorder = ui.PictureRecorder();
-  ui.Canvas(recorder).drawRect(
-    const Rect.fromLTWH(0, 0, 600, 300),
-    Paint()..color = const Color(0xFF3366CC),
-  );
-  final image = await recorder.endRecording().toImage(600, 300);
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
-  return data!.buffer.asUint8List();
-}
+Future<Uint8List> _png() => testPng(600, 300);
+
+/// A printer that takes jobs and has nothing to say about itself.
+SimulatedUvPrinter _plain() =>
+    SimulatedUvPrinter(id: 'plain', name: 'Plain', profile: testUvProfile);
 
 class _Rig {
   final WidgetTester tester;
   final engine = FakeUvArtEngine();
-  final exports = _Exports();
   final store = InMemorySettingsStore();
   final List<List<ExportedFile>> shared = [];
-  late final _Photos photos;
+  late final FakePhotoSource photos;
 
   _Rig(this.tester);
 
+  /// Open the studio with [printers], a plain one unless given.
   Future<void> pump({
-    List<UvPrinterController> printers = const [],
+    List<UvPrinterController>? printers,
     SharedFile? file,
     bool shares = false,
   }) async {
-    photos = _Photos(await tester.runAsync(_png));
+    photos = FakePhotoSource(await tester.runAsync(_png));
+    printers ??= [_plain()];
+    for (final printer in printers) {
+      addTearDown(printer.dispose);
+    }
     tester.view.physicalSize = const Size(600, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -103,12 +67,15 @@ class _Rig {
         overrides: [
           uvArtEngineProvider.overrideWithValue(engine),
           uvPrintersProvider.overrideWithValue(printers),
-          uvExportServiceProvider.overrideWithValue(exports),
+          uvFolderProvider.overrideWithValue(
+            (name, {required keep}) async =>
+                Directory(keep ? '/kept/$name' : '/passing'),
+          ),
           photoSourceProvider.overrideWithValue(photos),
           osPrintServiceProvider.overrideWithValue(FakeOsPrintService()),
           prefsSettingsStoreProvider.overrideWith((ref) async => store),
           hasShareSheetProvider.overrideWithValue(shares),
-          filesShareProvider.overrideWithValue(
+          fileShareProvider.overrideWithValue(
             (files, {origin}) async => shared.add(files),
           ),
         ],
@@ -139,6 +106,19 @@ class _Rig {
       );
       await tester.pump(const Duration(milliseconds: 100));
     }
+  }
+
+  Future<void> tap(Finder what) async {
+    await tester.tap(what);
+    await settle();
+  }
+
+  /// Print on [printer] and stop it again, for the job it was sent.
+  Future<UvPrintJob> printOn(SimulatedUvPrinter printer) async {
+    await tap(find.text('Print on ${printer.name}'));
+    await tap(find.widgetWithText(FilledButton, 'Print'));
+    await printer.run(const UvStop());
+    return printer.taken.whereType<UvPrint>().single.job;
   }
 
   Future<void> addArtwork() async {
@@ -178,10 +158,9 @@ void main() {
     final rig = _Rig(tester);
     await rig.pump();
     expect(rig.enabled('Save print files'), isFalse);
+    expect(rig.enabled('Print on Plain'), isFalse);
     expect(find.text('Relief'), findsNothing);
-    expect(find.textContaining('330 × 420 mm'), findsOneWidget);
-    expect(find.textContaining('cannot drive this printer'), findsOneWidget);
-    expect(find.byTooltip('Printer controls'), findsNothing);
+    expect(find.textContaining('300 × 200 mm'), findsOneWidget);
   });
 
   testWidgets('an imported image is laid out, sized and moved', (tester) async {
@@ -200,7 +179,7 @@ void main() {
     expect(find.textContaining('off the bed'), findsOneWidget);
     await tester.tap(find.byTooltip('Centre'));
     await rig.settle();
-    expect(rig.typed('From left'), '63.4');
+    expect(rig.typed('From left'), '48.4');
     expect(find.textContaining('off the bed'), findsNothing);
   });
 
@@ -211,7 +190,7 @@ void main() {
     await rig.pump();
     await rig.addArtwork();
     await rig.type('Width', 'wide');
-    expect(find.text('At least 1'), findsOneWidget);
+    expect(find.text('1 to 3000'), findsOneWidget);
     expect(rig.typed('Height'), '25.4');
   });
 
@@ -258,10 +237,10 @@ void main() {
     await rig.settle();
     expect(find.text('Tones used'), findsOneWidget);
     final height = tester.widget<Slider>(find.byType(Slider).first);
-    expect(height.max, 5);
-    height.onChanged!(5);
+    expect(height.max, 4);
+    height.onChanged!(4);
     await rig.settle();
-    expect(rig.engine.arts.single.asked.last.relief.heightMm, 5);
+    expect(rig.engine.arts.single.asked.last.relief.heightMm, 4);
   });
 
   testWidgets('choosing a height map asks for one, and backing out is fine', (
@@ -290,7 +269,7 @@ void main() {
     await tester.tap(find.text('Open a file'));
     await rig.settle();
     expect(chosen('Height map'), isTrue);
-    expect(rig.engine.arts.single.heightMaps, hasLength(1));
+    expect(rig.engine.arts.single.heightMap, isNotNull);
     expect(find.text('Use another height map'), findsOneWidget);
   });
 
@@ -307,16 +286,14 @@ void main() {
     expect(rig.enabled('Add artwork'), isTrue);
   });
 
-  testWidgets('a photo is asked for at more than a label needs', (
-    tester,
-  ) async {
+  testWidgets('a photo is asked for with every pixel it has', (tester) async {
     final rig = _Rig(tester);
     await rig.pump();
     await tester.tap(find.text('Add artwork'));
     await rig.settle();
     await tester.tap(find.text('Choose a photo'));
     await rig.settle();
-    expect(rig.photos.askedSide, greaterThan(PhotoSource.labelPhotoSide));
+    expect(rig.photos.picks, [null]);
     expect(find.text('Artwork 1'), findsOneWidget);
   });
 
@@ -342,12 +319,11 @@ void main() {
     await rig.settle();
     await tester.tap(find.text('Save print files'));
     await rig.settle();
-    expect(rig.exports.saved.single.dpi, 720);
-    expect(rig.engine.exports.map((e) => e.raster), [
-      UvRaster.colour,
-      UvRaster.height,
-    ]);
-    expect(find.textContaining('Saved /out/'), findsOneWidget);
+    expect(rig.engine.exports.single, (
+      colour: '/kept/Artwork-1/Artwork-1-colour.png',
+      height: '/kept/Artwork-1/Artwork-1-height-1mm.png',
+    ));
+    expect(find.textContaining('Saved /kept/Artwork-1/'), findsOneWidget);
     expect(find.textContaining('full height of 1 mm'), findsOneWidget);
     expect(rig.shared, isEmpty);
   });
@@ -360,8 +336,10 @@ void main() {
     await rig.addArtwork();
     await tester.tap(find.text('Save print files'));
     await rig.settle();
-    expect(rig.shared, hasLength(1));
-    expect(find.textContaining('/out/'), findsNothing);
+    final file = rig.shared.single.single;
+    expect(file.displayName, 'Artwork-1-colour.png');
+    expect(file.file.path, startsWith('/passing/'));
+    expect(find.textContaining('Saved'), findsNothing);
   });
 
   testWidgets('files that cannot be made say what might help', (tester) async {
@@ -376,61 +354,135 @@ void main() {
     expect(rig.enabled('Save print files'), isTrue);
   });
 
-  testWidgets('a printer the app can drive prints, once agreed to', (
+  testWidgets('it prints once agreed to, and shows how it goes', (
     tester,
   ) async {
-    final printer = SimulatedUvPrinter.compact();
-    addTearDown(printer.dispose);
+    final printer = _plain();
     final rig = _Rig(tester);
     await rig.pump(printers: [printer]);
     await rig.addArtwork();
-    await tester.tap(find.text('Print on Demo compact printer'));
-    await rig.settle();
+    await rig.tap(find.text('Print on Plain'));
     expect(find.textContaining('It starts at once'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await rig.settle();
-    expect(printer.jobs, isEmpty);
+    await rig.tap(find.text('Cancel'));
+    expect(printer.taken, isEmpty);
 
-    await tester.tap(find.text('Print on Demo compact printer'));
-    await rig.settle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Print'));
-    await rig.settle();
-    expect(printer.jobs.single.widthMm, closeTo(50.8, 0.01));
+    await rig.tap(find.text('Print on Plain'));
+    await rig.tap(find.widgetWithText(FilledButton, 'Print'));
+    final job = (printer.taken.single as UvPrint).job;
+    expect(job.widthMm, closeTo(50.8, 0.01));
+    expect(job.colours.path, startsWith('/passing/'));
+    // It was not offered a choice of these, so none was made.
+    expect(job.layers, isNull);
+    expect(job.options, isEmpty);
     expect(find.byType(UvPrinterScreen), findsOneWidget);
 
     // Back in the studio, the same printer is busy and says so.
     await tester.pageBack();
     await rig.settle();
     expect(find.text('The printer is busy.'), findsOneWidget);
-    expect(rig.enabled('Print on Demo compact printer'), isFalse);
+    expect(rig.enabled('Print on Plain'), isFalse);
     await tester.pump(const Duration(minutes: 1));
     await tester.pump();
-    expect(rig.enabled('Print on Demo compact printer'), isTrue);
+    expect(rig.enabled('Print on Plain'), isTrue);
+  });
+
+  testWidgets('what could spoil a print is said before it starts', (
+    tester,
+  ) async {
+    final rig = _Rig(tester);
+    await rig.pump(printers: [SimulatedUvPrinter.workshop()]);
+    await rig.addArtwork();
+    await rig.type('Width', '203.2');
+    await rig.type('From left', '-20');
+    await rig.tap(find.text('Print on Demo workshop printer'));
+    for (final doubt in [
+      '• Artwork 1 hangs off the bed',
+      '• Artwork 1 has too few pixels',
+      '• The air filter is worn.',
+      '• White is low.',
+      '• Gloss is past its date.',
+      '• Waste tank is nearly full.',
+    ]) {
+      expect(find.textContaining(doubt), findsOneWidget, reason: doubt);
+    }
+    // Due, but only for an option that is not on.
+    expect(find.textContaining('• Due'), findsNothing);
+  });
+
+  testWidgets('layers and options go with the job', (tester) async {
+    final printer = SimulatedUvPrinter.workshop();
+    final rig = _Rig(tester);
+    await rig.pump(printers: [printer]);
+    await rig.addArtwork();
+    await rig.tap(find.text('White over'));
+    expect(find.textContaining('Mirror the artwork'), findsOneWidget);
+    await rig.tap(find.byTooltip('Mirror'));
+    await rig.tap(find.text('Gloss on top'));
+    final job = await rig.printOn(printer);
+    expect(job.layers, UvLayers.whiteOver);
+    expect(job.options, {UvOption.gloss});
+    expect(rig.engine.arts.single.asked.last.placement.mirrored, isTrue);
+  });
+
+  testWidgets('bidirectional printing waits until it is calibrated', (
+    tester,
+  ) async {
+    final printer = SimulatedUvPrinter.workshop();
+    final rig = _Rig(tester);
+    await rig.pump(printers: [printer]);
+    await rig.addArtwork();
+    final bidirectional = find.widgetWithText(
+      SwitchListTile,
+      'Bidirectional printing',
+    );
+    expect(bidirectional, findsNothing);
+    await rig.tap(find.text('Bidirectional printing'));
+    expect(find.byType(UvPatternScreen), findsOneWidget);
+    await rig.tap(find.text('Save'));
+    await tester.pageBack();
+    await rig.settle();
+
+    await rig.tap(bidirectional);
+    expect((await rig.printOn(printer)).options, {UvOption.bidirectional});
+  });
+
+  testWidgets('a printer that cannot measure is told the height', (
+    tester,
+  ) async {
+    final printer = SimulatedUvPrinter.compact();
+    final rig = _Rig(tester);
+    await rig.pump(printers: [printer]);
+    await rig.addArtwork();
+    const print = 'Print on Demo compact printer';
+    const height = 'Height of what you print on';
+    expect(rig.enabled(print), isFalse);
+    expect(find.textContaining('Say how tall'), findsOneWidget);
+    await rig.type(height, '61');
+    expect(find.text('0 to 60'), findsOneWidget);
+    expect(rig.enabled(print), isFalse);
+    await rig.type(height, '12.5');
+    expect((await rig.printOn(printer)).surfaceMm, 12.5);
   });
 
   testWidgets('leaving while a print is being made does not print it', (
     tester,
   ) async {
-    final printer = SimulatedUvPrinter.compact();
-    addTearDown(printer.dispose);
+    final printer = _plain();
     final rig = _Rig(tester);
     await rig.pump(printers: [printer]);
     await rig.addArtwork();
     final gate = rig.engine.gate = Completer<void>();
-    await tester.tap(find.text('Print on Demo compact printer'));
-    await rig.settle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Print'));
-    await rig.settle();
+    await rig.tap(find.text('Print on Plain'));
+    await rig.tap(find.widgetWithText(FilledButton, 'Print'));
     expect(find.text('Getting the print ready…'), findsOneWidget);
 
     await tester.pageBack();
     await rig.settle();
-    await tester.tap(find.text('Leave'));
-    await rig.settle();
+    await rig.tap(find.text('Leave'));
     gate.complete();
     await rig.settle();
     expect(find.byType(UvStudioScreen), findsNothing);
-    expect(printer.jobs, isEmpty);
+    expect(printer.taken, isEmpty);
   });
 
   testWidgets('a layout is not thrown away without asking', (tester) async {
@@ -446,38 +498,30 @@ void main() {
 
     await tester.tap(find.byTooltip('Remove'));
     await rig.settle();
-    expect(rig.engine.arts.single.disposed, isTrue);
+    expect(rig.engine.arts.single.isDisposed, isTrue);
     // Nothing left to lose, so nothing to ask.
     await tester.pageBack();
     await rig.settle();
     expect(find.byType(UvStudioScreen), findsNothing);
   });
 
-  testWidgets('a printer the app does not know can be described', (
-    tester,
-  ) async {
+  testWidgets('another printer brings its own bed and limits', (tester) async {
     final rig = _Rig(tester);
-    await rig.pump();
+    await rig.pump(printers: [_plain(), SimulatedUvPrinter.compact()]);
     await rig.addArtwork();
-    await tester.tap(find.text('Raised'));
+    await rig.tap(find.text('Raised'));
+    tester.widget<Slider>(find.byType(Slider).first).onChanged!(3);
     await rig.settle();
-    await tester.tap(find.byType(DropdownButton<String>));
-    await rig.settle();
-    await tester.tap(find.text('Other UV printer').last);
-    await rig.settle();
-    await rig.type('Bed width', '9999');
-    expect(find.text('10 to 1500'), findsOneWidget);
-    await rig.type('Bed width', '610');
-    await rig.type('Tallest relief', '0.5');
-    expect(find.textContaining('Relief lowered to 0.5 mm'), findsOneWidget);
-    await tester.tap(find.byTooltip('Fill the bed'));
-    await rig.settle();
-    expect(rig.typed('Height'), '200');
+    await rig.tap(find.text('Small'));
+    expect(find.textContaining('100 × 50 mm'), findsOneWidget);
 
-    expect(
-      rig.store.values[UvPrinterChoiceNotifier.key],
-      allOf(contains('"other"'), contains('610')),
-    );
+    await rig.tap(find.byType(DropdownButton<UvPrinterController>));
+    await rig.tap(find.text('Demo compact printer').last);
+    expect(find.textContaining('120 × 170 mm'), findsOneWidget);
+    expect(find.textContaining('Relief lowered to 1 mm'), findsOneWidget);
+    // It has one resolution, so there is none to choose.
+    expect(find.text('300 dpi'), findsNothing);
+    expect(find.text('Print on Demo compact printer'), findsOneWidget);
   });
 
   testWidgets('the view switch shows heights against one scale', (

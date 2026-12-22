@@ -15,8 +15,9 @@ import 'uv_layout.dart';
 /// Everything a drawing depends on. Where the artwork lies is not in it, so
 /// dragging draws nothing.
 typedef _Look = ({
-  UvArt art,
+  UvArtwork art,
   double widthMm,
+  bool mirrored,
   int turns,
   UvRelief relief,
   UvView view,
@@ -25,7 +26,8 @@ typedef _Look = ({
 
 /// One artwork as last drawn. It may be a moment behind the layout.
 class UvPicture {
-  final ui.Image image;
+  /// Null when it could not be drawn.
+  final ui.Image? image;
 
   /// The ink its relief takes, in millilitres.
   final double reliefMl;
@@ -45,9 +47,6 @@ class UvPreviews extends ChangeNotifier {
 
   final UvLayoutModel _layout;
   final Map<int, UvPicture> _pictures = {};
-
-  /// What could not be drawn, so that it is not tried again until it changes.
-  final Map<int, _Look> _failed = {};
   UvView _view = UvView.colour;
   bool _drawing = false;
   bool _disposed = false;
@@ -68,25 +67,24 @@ class UvPreviews extends ChangeNotifier {
 
   UvPicture? operator [](int id) => _pictures[id];
 
-  bool failed(int id) => _failed.containsKey(id);
-
   _Look _lookOf(UvLayoutItem item) => (
     art: item.art,
-    widthMm: item.widthMm,
+    // Only a relief is of a size: smoothing and slopes are in mm.
+    widthMm: item.relief.source == UvReliefSource.flat ? 0 : item.widthMm,
+    mirrored: item.mirrored,
     turns: item.quarterTurns,
     relief: item.relief,
     view: _view,
-    fullScaleMm: _layout.fullScaleMm,
+    fullScaleMm: _view == UvView.height ? _layout.fullScaleMm : 0,
   );
 
   void _update() {
     final ids = {for (final item in _layout.items) item.id};
     _pictures.removeWhere((id, picture) {
       if (ids.contains(id)) return false;
-      picture.image.dispose();
+      picture.image?.dispose();
       return true;
     });
-    _failed.removeWhere((id, _) => !ids.contains(id));
     if (!_drawing) unawaited(_drawAll());
   }
 
@@ -106,10 +104,7 @@ class UvPreviews extends ChangeNotifier {
 
   /// An artwork whose drawing is out of date, the selected one first.
   UvLayoutItem? _next() {
-    bool stale(UvLayoutItem item) {
-      final look = _lookOf(item);
-      return _pictures[item.id]?._look != look && _failed[item.id] != look;
-    }
+    bool stale(UvLayoutItem item) => _pictures[item.id]?._look != _lookOf(item);
 
     final selected = _layout.selected;
     if (selected != null && stale(selected)) return selected;
@@ -117,6 +112,7 @@ class UvPreviews extends ChangeNotifier {
   }
 
   Future<void> _draw(UvLayoutItem item, _Look look) async {
+    var picture = UvPicture._(null, 0, look);
     try {
       final drawn = await look.art.preview(
         placement: item.placement,
@@ -125,24 +121,23 @@ class UvPreviews extends ChangeNotifier {
         fullScaleMm: look.fullScaleMm,
         maxSide: _maxSide,
       );
-      final image = await _toImage(drawn);
-      if (_disposed || !_layout.items.any((i) => i.id == item.id)) {
-        image.dispose();
-        return;
-      }
-      _pictures.remove(item.id)?.image.dispose();
-      _pictures[item.id] = UvPicture._(image, drawn.reliefMl, look);
-      _failed.remove(item.id);
+      picture = UvPicture._(await _toImage(drawn), drawn.reliefMl, look);
     } on Object catch (e) {
+      // Kept as it is, so that it is not tried again until something changes.
       Log.ui.warning('could not draw a UV artwork', error: e);
-      _failed[item.id] = look;
     }
+    if (_disposed || !_layout.items.any((i) => i.id == item.id)) {
+      picture.image?.dispose();
+      return;
+    }
+    _pictures[item.id]?.image?.dispose();
+    _pictures[item.id] = picture;
   }
 
   static Future<ui.Image> _toImage(UvPreview preview) {
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(
-      premultiplied(preview.rgba),
+      preview.rgba,
       preview.width,
       preview.height,
       ui.PixelFormat.rgba8888,
@@ -156,25 +151,9 @@ class UvPreviews extends ChangeNotifier {
     _disposed = true;
     _layout.removeListener(_update);
     for (final picture in _pictures.values) {
-      picture.image.dispose();
+      picture.image?.dispose();
     }
     _pictures.clear();
     super.dispose();
   }
-}
-
-/// [rgba] with each colour scaled by its alpha, which is how Flutter takes
-/// raw pixels. Without it, whatever colour lies under a transparent edge
-/// glows through.
-@visibleForTesting
-Uint8List premultiplied(Uint8List rgba) {
-  final out = Uint8List.fromList(rgba);
-  for (var i = 0; i < out.length; i += 4) {
-    final alpha = out[i + 3];
-    if (alpha == 255) continue;
-    for (var c = i; c < i + 3; c++) {
-      out[c] = (out[c] * alpha + 127) ~/ 255;
-    }
-  }
-  return out;
 }

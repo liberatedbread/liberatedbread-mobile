@@ -12,266 +12,295 @@ import 'uv_printer_controller.dart';
 ///
 /// Demo mode has two, deliberately unlike each other: one with everything
 /// and one with little, so a screen that quietly assumes a feature shows it.
-class SimulatedUvPrinter implements UvPrinterController {
-  /// How long each step of a print or task takes.
-  final Duration tick;
+class SimulatedUvPrinter extends UvPrinterController {
+  /// A print or task takes this many steps, each this long.
+  static const steps = 20;
+  static const step = Duration(milliseconds: 400);
 
-  /// How many steps a print or task has.
-  static const _ticks = 20;
-
-  final _changes = StreamController<UvPrinterStatus>.broadcast();
-  Timer? _work;
-  final Map<UvInk, double> _ink;
-
-  /// Every job taken, for a test to look at.
-  final List<UvPrintJob> jobs = [];
-
-  @override
-  final String id;
-  @override
-  final String name;
-  @override
-  final UvPrinterProfile profile;
   @override
   final List<UvPrinterTask> tasks;
   @override
-  final UvJogSupport? jog;
-  @override
-  final bool canPrint;
+  final List<double> jogSteps;
 
-  @override
-  UvPrinterStatus status = const UvPrinterStatus();
+  /// Every command taken, for a test to look at.
+  final List<UvCommand> taken = [];
+
+  /// What it is doing, none of it when it is idle.
+  UvPrinterStatus _doing = const UvPrinterStatus(phase: UvPhase.idle);
+  Timer? _work;
+
+  List<UvSupply> _supplies;
+  final List<UvFault> _faults;
+  final Set<String> _due;
+  final Map<String, List<double>> _calibrated = {};
 
   SimulatedUvPrinter({
-    required this.id,
-    required this.name,
-    required this.profile,
+    required super.id,
+    required super.name,
+    required super.profile,
     this.tasks = const [],
-    this.jog,
-    this.canPrint = true,
-    this.tick = const Duration(milliseconds: 400),
-  }) : _ink = {
-         for (final (i, ink) in profile.inks.indexed) ink: 0.92 - 0.11 * i,
-       };
+    this.jogSteps = const [],
+    this._supplies = const [],
+    this._faults = const [],
+    Set<String> due = const {},
+  }) : _due = {...due};
 
-  /// Everything the controls screen knows how to draw.
-  factory SimulatedUvPrinter.workshop({
-    Duration tick = const Duration(milliseconds: 400),
-  }) => SimulatedUvPrinter(
-    id: 'demo-workshop',
-    name: 'Demo workshop printer',
-    tick: tick,
-    profile: const UvPrinterProfile(
+  /// Everything the screens know how to draw.
+  factory SimulatedUvPrinter.workshop() {
+    const colours = ['Cyan', 'Magenta', 'Yellow', 'Black', 'White', 'Gloss'];
+    return SimulatedUvPrinter(
       id: 'demo-workshop',
       name: 'Demo workshop printer',
-      beds: [
-        UvBed(id: 'full', name: 'Full bed', widthMm: 330, heightMm: 420),
-        UvBed(id: 'small', name: 'Small bed', widthMm: 330, heightMm: 90),
-      ],
-      maxReliefMm: 5,
-      inks: [
-        UvInk.cyan,
-        UvInk.magenta,
-        UvInk.yellow,
-        UvInk.black,
-        UvInk.white,
-        UvInk.gloss,
-      ],
-    ),
-    jog: const UvJogSupport(
-      axes: {UvAxis.x, UvAxis.y, UvAxis.z},
-      steps: [1, 10, 50],
-    ),
-    tasks: const [
-      UvPrinterTask(
-        id: 'home',
-        title: 'Home the head',
-        group: UvTaskGroup.prepare,
-        warning: 'The head crosses the whole bed. Take anything tall off it.',
-      ),
-      UvPrinterTask(
-        id: 'stir-white',
-        title: 'Stir the white ink',
-        detail: 'White settles when the printer stands idle.',
-        group: UvTaskGroup.prepare,
-        usually: Duration(minutes: 2),
-      ),
-      UvPrinterTask(
-        id: 'light-clean',
-        title: 'Quick clean',
-        group: UvTaskGroup.clean,
-        usually: Duration(minutes: 3),
-        inks: [
-          UvInk.cyan,
-          UvInk.magenta,
-          UvInk.yellow,
-          UvInk.black,
-          UvInk.white,
-          UvInk.gloss,
+      profile: const UvPrinterProfile(
+        beds: [
+          UvBed(id: 'full', name: 'Full bed', widthMm: 330, heightMm: 420),
+          UvBed(id: 'small', name: 'Small bed', widthMm: 330, heightMm: 90),
         ],
+        maxReliefMm: 5,
+        layers: [
+          UvLayers.whiteUnder,
+          UvLayers.colour,
+          UvLayers.whiteOver,
+          UvLayers.whiteBetween,
+        ],
+        options: {UvOption.gloss, UvOption.bidirectional},
       ),
-      UvPrinterTask(
-        id: 'deep-clean',
-        title: 'Deep clean',
-        detail: 'For a channel a quick clean did not bring back.',
-        group: UvTaskGroup.clean,
-        usually: Duration(minutes: 12),
-        warning: 'A deep clean uses a good deal of ink and cannot be stopped.',
-      ),
-      UvPrinterTask(
-        id: 'nozzle-check',
-        title: 'Print a nozzle check',
-        detail: 'Gaps in the pattern are blocked nozzles.',
-        group: UvTaskGroup.check,
-        warning: 'It prints on whatever is on the bed. Put a test sheet down.',
-      ),
-    ],
-  );
+      jogSteps: const [1, 10, 50],
+      supplies: [
+        for (final (i, name) in colours.indexed)
+          UvSupply(
+            name,
+            level: name == 'White' ? 0.08 : 0.92 - 0.11 * i,
+            expires: name == 'Gloss' ? DateTime(2025, 12) : null,
+          ),
+        const UvSupply('Cleaning fluid', level: 0.55),
+        const UvSupply('Waste tank', level: 0.84, isWaste: true),
+      ],
+      faults: const [
+        UvFault(
+          'The air filter is worn',
+          detail: 'Swap it within the next 40 hours of printing.',
+        ),
+      ],
+      due: const {'bidirectional'},
+      tasks: const [
+        UvPrinterTask(
+          id: 'home',
+          title: 'Home the head',
+          group: UvTaskGroup.prepare,
+          warning: 'The head crosses the whole bed. Take anything tall off it.',
+        ),
+        UvPrinterTask(
+          id: 'stir-white',
+          title: 'Stir the white ink',
+          detail: 'White settles when the printer stands idle.',
+          group: UvTaskGroup.prepare,
+          takes: Duration(minutes: 2),
+          every: Duration(days: 1),
+        ),
+        UvPrinterTask(
+          id: 'clean',
+          title: 'Quick clean',
+          detail: 'For a few missing lines.',
+          group: UvTaskGroup.clean,
+          takes: Duration(minutes: 3),
+          uses: '0.2 ml of each ink',
+          channels: colours,
+        ),
+        UvPrinterTask(
+          id: 'deep-clean',
+          title: 'Deep clean',
+          detail: 'For what a quick clean did not bring back.',
+          group: UvTaskGroup.clean,
+          takes: Duration(minutes: 9),
+          uses: '1.5 ml of each ink',
+          warning: 'It cannot be stopped once it starts.',
+          channels: colours,
+        ),
+        UvPrinterTask(
+          id: 'nozzles',
+          title: 'Check the nozzles',
+          detail: 'Gaps in the pattern are blocked nozzles.',
+          group: UvTaskGroup.check,
+          warning: _onTheBed,
+          every: Duration(days: 1),
+          pattern: UvNozzleCheck(),
+        ),
+        UvPrinterTask(
+          id: 'bidirectional',
+          title: 'Calibrate bidirectional printing',
+          detail:
+              'Do it again after changing the bed or the head, and on what '
+              'you will print on: its height matters.',
+          group: UvTaskGroup.check,
+          warning: _onTheBed,
+          pattern: UvCalibration(
+            values: ['Left head', 'Right head'],
+            min: -15,
+            max: 15,
+            step: 0.5,
+            allows: UvOption.bidirectional,
+          ),
+        ),
+        UvPrinterTask(
+          id: 'wipe-lamp',
+          title: 'Wipe the UV lamp',
+          detail:
+              'Turn the printer off and let the lamp cool. Wear gloves. Wipe '
+              'the glass with a lint-free cloth and a little alcohol.',
+          group: UvTaskGroup.care,
+          every: Duration(days: 7),
+          byHand: true,
+        ),
+        UvPrinterTask(
+          id: 'store',
+          title: 'Put it away for a while',
+          detail: 'Fills the head with cleaning fluid so ink cannot dry in it.',
+          group: UvTaskGroup.care,
+          takes: Duration(minutes: 15),
+          warning:
+              'Do this before two weeks or more without printing. The ink in '
+              'the head is lost, and it needs filling before the next print.',
+        ),
+      ],
+    );
+  }
+
+  static const _onTheBed =
+      'It prints on whatever is on the bed. Put a test sheet down.';
 
   /// Prints, says when it is done, and that is all.
-  factory SimulatedUvPrinter.compact({
-    Duration tick = const Duration(milliseconds: 400),
-  }) => SimulatedUvPrinter(
+  factory SimulatedUvPrinter.compact() => SimulatedUvPrinter(
     id: 'demo-compact',
     name: 'Demo compact printer',
-    tick: tick,
     profile: const UvPrinterProfile(
-      id: 'demo-compact',
-      name: 'Demo compact printer',
       beds: [UvBed(id: 'bed', name: 'Bed', widthMm: 120, heightMm: 170)],
       maxReliefMm: 1,
+      resolutions: [300],
+      asksHeightUpToMm: 60,
     ),
     tasks: const [
       UvPrinterTask(id: 'clean', title: 'Clean', group: UvTaskGroup.clean),
     ],
   );
 
-  @override
-  Stream<UvPrinterStatus> get statusChanges => _changes.stream;
-
-  void _set(
-    UvPhase phase, {
-    String? activity,
-    double? progress,
-    Duration? timeLeft,
-    bool canStop = false,
-  }) {
-    if (_changes.isClosed) return;
-    status = UvPrinterStatus(
-      phase: phase,
-      activity: activity,
-      progress: progress,
-      timeLeft: timeLeft,
-      canStop: canStop,
-      inks: [for (final e in _ink.entries) UvInkLevel(e.key, left: e.value)],
-      faults: [
-        for (final e in _ink.entries)
-          if (e.value <= 0)
-            UvFault('${e.key.label} has run out', blocksPrinting: true),
-      ],
-      bedId: profile.beds.first.id,
+  void _report([UvPrinterStatus? doing]) {
+    _doing = doing ?? _doing;
+    report(
+      UvPrinterStatus(
+        phase: _doing.phase,
+        activity: _doing.activity,
+        progress: _doing.progress,
+        timeLeft: _doing.timeLeft,
+        canPause: _doing.canPause,
+        canStop: _doing.canStop,
+        supplies: _supplies,
+        faults: _faults,
+        bedId: profile.beds.first.id,
+        due: {..._due},
+        calibrated: {..._calibrated},
+      ),
     );
-    _changes.add(status);
   }
 
-  void _requireFree() {
-    if (status.phase.busy) {
-      throw const UvPrinterException('The printer is busy.');
-    }
-  }
-
-  /// Walk through [phase] and back to idle, spending [ink] of each of [inks].
+  /// Walk through [phase] and back to idle, using up [ink] of each of
+  /// [channels] on the way.
   void _act(
     UvPhase phase,
     String activity, {
-    required bool canStop,
-    Iterable<UvInk> inks = const [],
+    int from = 0,
+    bool canStop = true,
+    Set<String> channels = const {},
     double ink = 0,
+    void Function()? then,
   }) {
-    var done = 0;
-    void show() => _set(
-      phase,
-      activity: activity,
-      progress: done / _ticks,
-      timeLeft: tick * (_ticks - done),
-      canStop: canStop,
+    var done = from;
+    void show() => _report(
+      UvPrinterStatus(
+        phase: phase,
+        activity: activity,
+        progress: done / steps,
+        timeLeft: step * (steps - done),
+        canPause: phase == UvPhase.printing,
+        canStop: canStop,
+      ),
     );
     show();
-    _work = Timer.periodic(tick, (timer) {
+    _work = Timer.periodic(step, (timer) {
       done++;
-      for (final i in inks) {
-        final left = (_ink[i] ?? 0) - ink / _ticks;
-        _ink[i] = left < 0 ? 0 : left;
-      }
-      if (done < _ticks) return show();
+      _supplies = [
+        for (final s in _supplies)
+          if (s.level case final level? when channels.contains(s.name))
+            UvSupply(
+              s.name,
+              level: (level - ink / steps).clamp(0, 1),
+              expires: s.expires,
+            )
+          else
+            s,
+      ];
+      if (done < steps) return show();
       timer.cancel();
-      _set(UvPhase.idle);
+      then?.call();
+      _report(const UvPrinterStatus(phase: UvPhase.idle));
     });
   }
 
   @override
-  Future<void> refresh() async {
-    if (!status.phase.busy) _set(UvPhase.idle);
-  }
+  Future<void> refresh() async => _report();
 
   @override
-  Future<void> runTask(UvPrinterTask task, {Set<UvInk> inks = const {}}) async {
-    _requireFree();
-    final cleans = task.group == UvTaskGroup.clean;
-    _act(
-      UvPhase.maintenance,
-      task.title,
-      canStop: task.id != 'deep-clean',
-      inks: !cleans
-          ? const []
-          : inks.isEmpty
-          ? profile.inks
-          : inks,
-      ink: 0.02,
-    );
-  }
-
-  @override
-  Future<void> move(UvAxis axis, double amount) async {
-    final support = jog;
-    if (support == null || !support.axes.contains(axis)) {
-      throw const UvPrinterException('This printer cannot be moved by hand.');
+  Future<void> send(UvCommand command) async {
+    taken.add(command);
+    switch (command) {
+      case UvPrint(:final job):
+        final inks = {
+          for (final s in _supplies)
+            if (!s.isWaste) s.name,
+        };
+        _act(UvPhase.printing, job.name, channels: inks, ink: 0.03);
+      case UvRunTask(:final task, :final channels):
+        _act(
+          UvPhase.working,
+          task.title,
+          canStop: task.id != 'deep-clean',
+          channels: channels,
+          ink: 0.02,
+          // A calibration is only done once its numbers are in.
+          then: task.pattern == null ? () => _due.remove(task.id) : null,
+        );
+      case UvCalibrate(:final task, :final values):
+        _calibrated[task.id] = values;
+        _due.remove(task.id);
+        _report();
+      case UvMove(:final axis):
+        _act(
+          UvPhase.working,
+          'Moving ${axis.name.toUpperCase()}',
+          from: steps - 1,
+        );
+      case UvPause():
+        _work?.cancel();
+        _report(
+          UvPrinterStatus(
+            phase: UvPhase.paused,
+            activity: _doing.activity,
+            progress: _doing.progress,
+            canStop: true,
+          ),
+        );
+      case UvResume():
+        final done = ((_doing.progress ?? 0) * steps).round();
+        _act(UvPhase.printing, _doing.activity ?? '', from: done);
+      case UvStop():
+        _work?.cancel();
+        _report(const UvPrinterStatus(phase: UvPhase.idle));
     }
-    _requireFree();
-    _set(UvPhase.moving, activity: 'Moving ${axis.name.toUpperCase()}');
-    _work = Timer(tick, () => _set(UvPhase.idle));
   }
 
   @override
-  Future<void> print(UvPrintJob job) async {
-    if (!canPrint) {
-      throw const UvPrinterException('This printer cannot be sent jobs.');
-    }
-    final blocker = status.printBlocker;
-    if (blocker != null) throw UvPrinterException(blocker);
-    jobs.add(job);
-    _act(
-      UvPhase.printing,
-      job.name,
-      canStop: true,
-      inks: profile.inks,
-      ink: 0.03,
-    );
-  }
-
-  @override
-  Future<void> stop() async {
-    if (!status.phase.busy) return;
-    if (!status.canStop) {
-      throw const UvPrinterException('This cannot be stopped part way.');
-    }
+  Future<void> dispose() {
     _work?.cancel();
-    _set(UvPhase.idle);
-  }
-
-  @override
-  Future<void> dispose() async {
-    _work?.cancel();
-    await _changes.close();
+    return super.dispose();
   }
 }

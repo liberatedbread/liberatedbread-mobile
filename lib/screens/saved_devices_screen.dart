@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
 import '../core/error_text.dart';
+import '../core/value_format.dart' show relativeTime;
 import '../core/vendor_names.dart';
 import '../models/iot_device.dart';
 import '../models/radio_profile.dart';
@@ -740,15 +741,4 @@ class _EmptyState extends StatelessWidget {
       ),
     );
   }
-}
-
-/// "Just now", "3h ago", or a date once it stops being a useful relative time.
-String relativeTime(DateTime when) {
-  final diff = DateTime.now().difference(when);
-  if (diff.inMinutes < 1) return 'Just now';
-  if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-  if (diff.inDays < 1) return '${diff.inHours}h ago';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  return '${when.year}-${when.month.toString().padLeft(2, '0')}-'
-      '${when.day.toString().padLeft(2, '0')}';
 }

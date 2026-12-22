@@ -11,19 +11,7 @@ import '../../core/error_text.dart';
 import '../../core/log.dart';
 import '../print/os_print_service.dart';
 import '../print/pdf_documents.dart';
-
-/// An image's straight-alpha RGBA, row by row from the top.
-class UvPixels {
-  final Uint8List rgba;
-  final int width;
-  final int height;
-
-  const UvPixels({
-    required this.rgba,
-    required this.width,
-    required this.height,
-  });
-}
+import 'uv_art_engine.dart' show UvPixels;
 
 /// The file picked is not an image this device can read.
 class UvImageException implements UserFacingException {
@@ -70,41 +58,29 @@ Future<UvPixels> decodeUvImage(
 }
 
 Future<UvPixels> _decode(Uint8List bytes, int maxPixels) async {
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final ui.ImageDescriptor descriptor;
+  final codec = await ui.instantiateImageCodecWithSize(
+    await ui.ImmutableBuffer.fromUint8List(bytes),
+    getTargetSize: (width, height) {
+      final scale = math.min(1.0, math.sqrt(maxPixels / (width * height)));
+      int scaled(int side) => math.max(1, (side * scale).floor());
+      return ui.TargetImageSize(width: scaled(width), height: scaled(height));
+    },
+  );
   try {
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-  } finally {
-    buffer.dispose();
-  }
-  try {
-    final pixels = descriptor.width * descriptor.height;
-    final scale = pixels > maxPixels ? math.sqrt(maxPixels / pixels) : null;
-    int? scaled(int side) =>
-        scale == null ? null : math.max(1, (side * scale).floor());
-    final codec = await descriptor.instantiateCodec(
-      targetWidth: scaled(descriptor.width),
-      targetHeight: scaled(descriptor.height),
-    );
-    final ui.FrameInfo frame;
+    final image = (await codec.getNextFrame()).image;
     try {
-      frame = await codec.getNextFrame();
-    } finally {
-      codec.dispose();
-    }
-    try {
-      final data = await frame.image.toByteData(
+      final data = await image.toByteData(
         format: ui.ImageByteFormat.rawStraightRgba,
       );
-      return UvPixels(
+      return (
         rgba: Uint8List.sublistView(data!),
-        width: frame.image.width,
-        height: frame.image.height,
+        width: image.width,
+        height: image.height,
       );
     } finally {
-      frame.image.dispose();
+      image.dispose();
     }
   } finally {
-    descriptor.dispose();
+    codec.dispose();
   }
 }

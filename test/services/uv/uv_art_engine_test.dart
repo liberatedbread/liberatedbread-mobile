@@ -2,46 +2,27 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The import, the native engine and the export, for real, end to end.
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liberated_bread_mobile/models/uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_art_engine.dart';
-import 'package:liberated_bread_mobile/services/uv/uv_export_service.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_image_import.dart';
+import 'package:liberated_bread_mobile/services/uv/uv_job.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_layout.dart';
 
 import '../../fakes/fake_os_print_service.dart';
 import '../../helpers/host_rust_lib.dart';
+import '../../helpers/test_png.dart';
+import '../../helpers/uv_fixtures.dart';
 
 const _white = ui.Color(0xFFFFFFFF);
 const _black = ui.Color(0xFF000000);
 const _red = ui.Color(0xFFFF0000);
 
-/// A PNG whose left half is [left] and right half [right].
-Future<Uint8List> _png(
-  int width,
-  int height,
-  ui.Color left,
-  ui.Color right,
-) async {
-  final recorder = ui.PictureRecorder();
-  final half = width / 2;
-  ui.Canvas(recorder)
-    ..drawRect(
-      ui.Rect.fromLTWH(0, 0, half, height.toDouble()),
-      ui.Paint()..color = left,
-    )
-    ..drawRect(
-      ui.Rect.fromLTWH(half, 0, half, height.toDouble()),
-      ui.Paint()..color = right,
-    );
-  final image = await recorder.endRecording().toImage(width, height);
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
-  return data!.buffer.asUint8List();
-}
+Future<Uint8List> _png(int width, int height, ui.Color left, ui.Color right) =>
+    testPng(width, height, left: left, right: right);
 
 void main() {
   final pdf = FakeOsPrintService();
@@ -91,10 +72,10 @@ void main() {
     });
   });
 
-  test('an image with a height map becomes two matching rasters', () async {
+  test('an image with a height map becomes two matching files', () async {
     if (!native) return markTestSkipped('Rust library not built');
     const engine = RustUvArtEngine();
-    final layout = UvLayoutModel(builtInUvPrinters.first);
+    final layout = UvLayoutModel(testUvProfile);
     addTearDown(layout.dispose);
 
     final picture = await decodeUvImage(
@@ -102,16 +83,19 @@ void main() {
       pdf: pdf,
     );
     final art = await engine.load(picture);
-    expect(art.hasHeightMap, isFalse);
+    expect(art.hasHeightMap(), isFalse);
     layout.add(art, name: 'flag', pixelWidth: 60, pixelHeight: 30);
     final id = layout.selected!.id;
+    final map = await decodeUvImage(await _png(8, 8, _white, _black), pdf: pdf);
     layout.useHeightMap(
       id,
       await art.withHeightMap(
-        await decodeUvImage(await _png(8, 8, _white, _black), pdf: pdf),
+        width: map.width,
+        height: map.height,
+        rgba: map.rgba,
       ),
     );
-    expect(layout.selected!.art.hasHeightMap, isTrue);
+    expect(layout.selected!.art.hasHeightMap(), isTrue);
     layout.setRelief(
       id,
       layout.selected!.relief.copyWith(heightMm: 2, smoothMm: 0, taperMm: 0),
@@ -125,38 +109,41 @@ void main() {
       maxSide: 60,
     );
     expect((drawn.width, drawn.height), (60, 30));
-    expect(drawn.peakMm, closeTo(2, 0.01));
     // Half of 5.08 x 2.54 mm, 2 mm tall.
     expect(drawn.reliefMl, closeTo(5.08 * 2.54 / 1000, 0.002));
 
-    final job = await renderUvJob(engine, layout, dpi: 300);
-    expect(job.reliefMm, 2);
+    final dir = Directory.systemTemp.createTempSync('uv_engine');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    layout.mirror(id);
+    final job = await renderUvJob(engine, layout, dpi: 300, folder: dir);
     expect(job.widthMm, closeTo(5.08, 0.01));
-    final colour = await decodeUvImage(job.artworkPng, pdf: pdf);
-    final height = await decodeUvImage(job.heightMapPng!, pdf: pdf);
+    Future<UvPixels> read(File file) =>
+        decodeUvImage(file.readAsBytesSync(), pdf: pdf);
+    final colour = await read(job.colours);
+    final height = await read(job.heights!);
     expect((colour.width, colour.height), (60, 30));
     expect((height.width, height.height), (60, 30));
     List<int> at(UvPixels p, int x) => p.rgba.sublist(x * 4, x * 4 + 3);
-    expect(at(colour, 5), [255, 0, 0]);
-    expect(at(colour, 55), [255, 255, 255]);
-    expect(at(height, 5), [255, 255, 255]);
-    expect(at(height, 55), [0, 0, 0]);
+    // Mirrored, both of them.
+    expect(at(colour, 5), [255, 255, 255]);
+    expect(at(colour, 55), [255, 0, 0]);
+    expect(at(height, 5), [0, 0, 0]);
+    expect(at(height, 55), [255, 255, 255]);
   });
 
   test('what the engine cannot do is an error, not a crash', () async {
     if (!native) return markTestSkipped('Rust library not built');
     const engine = RustUvArtEngine();
     await expectLater(
-      engine.load(UvPixels(rgba: Uint8List(3), width: 1, height: 1)),
+      engine.load((rgba: Uint8List(3), width: 1, height: 1)),
       throwsA(anything),
     );
     await expectLater(
       engine.export(
-        bedWidthMm: 100,
-        bedHeightMm: 100,
+        bed: testUvProfile.beds.first,
         items: const [],
-        raster: UvRaster.colour,
         dpi: 300,
+        colourPath: '/nowhere/at/all.png',
       ),
       throwsA(anything),
     );

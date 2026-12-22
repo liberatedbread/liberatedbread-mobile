@@ -8,54 +8,33 @@
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// A PNG, and where on the bed it goes.
+/// Where on the bed an export goes.
 class UvExport {
-  final Uint8List png;
-  final int width;
-  final int height;
   final double xMm;
   final double yMm;
   final double widthMm;
   final double heightMm;
 
-  /// The height a white pixel of the Height raster stands for.
-  final double fullScaleMm;
-
   const UvExport({
-    required this.png,
-    required this.width,
-    required this.height,
     required this.xMm,
     required this.yMm,
     required this.widthMm,
     required this.heightMm,
-    required this.fullScaleMm,
   });
 
   @override
   int get hashCode =>
-      png.hashCode ^
-      width.hashCode ^
-      height.hashCode ^
-      xMm.hashCode ^
-      yMm.hashCode ^
-      widthMm.hashCode ^
-      heightMm.hashCode ^
-      fullScaleMm.hashCode;
+      xMm.hashCode ^ yMm.hashCode ^ widthMm.hashCode ^ heightMm.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is UvExport &&
           runtimeType == other.runtimeType &&
-          png == other.png &&
-          width == other.width &&
-          height == other.height &&
           xMm == other.xMm &&
           yMm == other.yMm &&
           widthMm == other.widthMm &&
-          heightMm == other.heightMm &&
-          fullScaleMm == other.fullScaleMm;
+          heightMm == other.heightMm;
 }
 
 /// Where an artwork lies. The size is the artwork's own, before turning; the
@@ -66,6 +45,9 @@ class UvPlacement {
   final double widthMm;
   final double heightMm;
 
+  /// Flipped left to right, before turning.
+  final bool mirrored;
+
   /// Quarter turns clockwise.
   final int quarterTurns;
 
@@ -74,6 +56,7 @@ class UvPlacement {
     required this.yMm,
     required this.widthMm,
     required this.heightMm,
+    required this.mirrored,
     required this.quarterTurns,
   });
 
@@ -83,6 +66,7 @@ class UvPlacement {
       yMm.hashCode ^
       widthMm.hashCode ^
       heightMm.hashCode ^
+      mirrored.hashCode ^
       quarterTurns.hashCode;
 
   @override
@@ -94,6 +78,7 @@ class UvPlacement {
           yMm == other.yMm &&
           widthMm == other.widthMm &&
           heightMm == other.heightMm &&
+          mirrored == other.mirrored &&
           quarterTurns == other.quarterTurns;
 }
 
@@ -101,27 +86,23 @@ class UvPlacement {
 class UvPreview {
   final int width;
   final int height;
+
+  /// The colours scaled by their alpha, as Flutter takes raw pixels.
   final Uint8List rgba;
 
   /// The ink the relief alone would take as a solid, in millilitres.
   final double reliefMl;
-  final double peakMm;
 
   const UvPreview({
     required this.width,
     required this.height,
     required this.rgba,
     required this.reliefMl,
-    required this.peakMm,
   });
 
   @override
   int get hashCode =>
-      width.hashCode ^
-      height.hashCode ^
-      rgba.hashCode ^
-      reliefMl.hashCode ^
-      peakMm.hashCode;
+      width.hashCode ^ height.hashCode ^ rgba.hashCode ^ reliefMl.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -131,12 +112,8 @@ class UvPreview {
           width == other.width &&
           height == other.height &&
           rgba == other.rgba &&
-          reliefMl == other.reliefMl &&
-          peakMm == other.peakMm;
+          reliefMl == other.reliefMl;
 }
-
-/// Which of the two rasters to write.
-enum UvRaster { colour, height }
 
 /// How an image becomes a height.
 class UvRelief {

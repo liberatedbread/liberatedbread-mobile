@@ -39,14 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Windows, devices on your Wi-Fi network and USB radio programming cables
   work; **Bluetooth devices do not yet**, and the Nearby tab says so rather
   than scanning.
-- **A UV print studio**, under More and offered for any image or PDF shared
-  into the app. Lay images out on the printer's bed, give each a relief (one
-  height, from its brightness, or from a height map you import), see the
-  colours, the heights and the lit surface as you go, and save the artwork
-  and height map as print-ready files. It knows the eufyMake E1's beds, and
-  any other UV printer by the bed size you type. **It cannot drive a UV
-  printer yet**: print the files from the printer's own software. Demo mode
-  shows the printer controls with two simulated printers.
 
 ### Fixed
 

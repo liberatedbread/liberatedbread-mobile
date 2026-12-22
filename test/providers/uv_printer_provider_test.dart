@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/uv_printer.dart';
@@ -18,43 +20,6 @@ ProviderContainer _container(InMemorySettingsStore store) {
 }
 
 void main() {
-  test('the printer and bed picked are there next time', () async {
-    final store = InMemorySettingsStore();
-    final printer = builtInUvPrinters.first;
-    final first = _container(store);
-    await first
-        .read(uvPrinterChoiceProvider.notifier)
-        .choose(printer, printer.bed('mini'));
-
-    final choice = await _container(store).read(uvPrinterChoiceProvider.future);
-    expect(choice.printerId, printer.id);
-    expect(choice.bedId, 'mini');
-  });
-
-  test('a described printer is kept while another is picked', () async {
-    final store = InMemorySettingsStore();
-    final notifier = _container(store).read(uvPrinterChoiceProvider.notifier);
-    await notifier.setOther(const UvCustomPrinter(widthMm: 555));
-    await notifier.choose(
-      builtInUvPrinters.first,
-      builtInUvPrinters.first.beds.first,
-    );
-
-    final choice = await _container(store).read(uvPrinterChoiceProvider.future);
-    expect(choice.printerId, builtInUvPrinters.first.id);
-    expect(choice.other.widthMm, 555);
-  });
-
-  test('a setting that does not read is as good as none', () async {
-    for (final stored in ['', 'nonsense', '[]', '{"printer":7,"other":"x"}']) {
-      final choice = await _container(
-        InMemorySettingsStore({UvPrinterChoiceNotifier.key: stored}),
-      ).read(uvPrinterChoiceProvider.future);
-      expect(choice.printerId, isNull, reason: stored);
-      expect(choice.other.widthMm, const UvCustomPrinter().widthMm);
-    }
-  });
-
   test('no printer is claimed outside demo mode', () {
     expect(
       _container(InMemorySettingsStore()).read(uvPrintersProvider),
@@ -62,16 +27,60 @@ void main() {
     );
   });
 
-  test('printers the app can drive come first, and each comes once', () {
-    final e1 = SimulatedUvPrinter(
-      id: 'mine',
-      name: 'Mine',
-      profile: builtInUvPrinters.first,
-    );
+  group('care', () {
+    final workshop = SimulatedUvPrinter.workshop();
     final compact = SimulatedUvPrinter.compact();
-    final profiles = uvPrinterProfiles([compact, e1], const UvCustomPrinter());
-    expect(profiles.first, compact.profile);
-    expect(profiles.last.id, otherUvPrinterId);
-    expect({for (final p in profiles) p.id}, hasLength(profiles.length));
+    UvPrinterTask task(String id) =>
+        workshop.tasks.firstWhere((t) => t.id == id);
+
+    test('what was done is remembered, for that printer only', () async {
+      final store = InMemorySettingsStore();
+      await _container(
+        store,
+      ).read(uvCareLogProvider.notifier).done(workshop, task('clean'));
+
+      final log = await _container(store).read(uvCareLogProvider.future);
+      final last = log.last(workshop, task('clean'))!;
+      expect(DateTime.now().difference(last), lessThan(_minute));
+      expect(log.last(workshop, task('wipe-lamp')), isNull);
+      expect(log.last(compact, compact.tasks.single), isNull);
+    });
+
+    test(
+      'it is due once it has been too long, not before it ever was',
+      () async {
+        Future<bool> due(String id, Duration ago) async {
+          final at = DateTime.now().subtract(ago).toIso8601String();
+          final store = InMemorySettingsStore({
+            UvCareLogNotifier.key: jsonEncode({'${workshop.id}/$id': at}),
+          });
+          final log = await _container(store).read(uvCareLogProvider.future);
+          return log.isDue(workshop, task(id));
+        }
+
+        expect(await due('wipe-lamp', const Duration(days: 6)), isFalse);
+        expect(await due('wipe-lamp', const Duration(days: 8)), isTrue);
+        // Done as needed, so never overdue.
+        expect(await due('clean', const Duration(days: 800)), isFalse);
+        expect(const UvCareLog().isDue(workshop, task('wipe-lamp')), isFalse);
+        // Whatever the app remembers, the printer's word counts.
+        await workshop.refresh();
+        expect(
+          const UvCareLog().isDue(workshop, task('bidirectional')),
+          isTrue,
+        );
+      },
+    );
+
+    test('a record that does not read is as good as none', () async {
+      for (final stored in ['', 'nonsense', '[]', '{"a/b":7,"c/d":"x"}']) {
+        final log = await _container(
+          InMemorySettingsStore({UvCareLogNotifier.key: stored}),
+        ).read(uvCareLogProvider.future);
+        expect(log.last(workshop, task('clean')), isNull, reason: stored);
+      }
+    });
   });
 }
+
+const _minute = Duration(minutes: 1);

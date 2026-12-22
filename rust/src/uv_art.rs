@@ -12,10 +12,15 @@
 //! pixels wide and an export thousands wide go through the same
 //! [`relief_mm`], so smoothing of 0.5 mm is 0.5 mm in both.
 //!
-//! Exports are encoded a row at a time. A 330 x 420 mm bed at 720 dpi is 111
-//! megapixels, 445 MB of RGBA, which a phone cannot hold.
+//! Exports are written to their files a row at a time. A 330 x 420 mm bed at
+//! 720 dpi is 111 megapixels, 445 MB of RGBA, which a phone cannot hold.
 
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
+use std::path::Path;
 use std::sync::Arc;
+
+use anyhow::{ensure, Context, Result};
 
 const MM_PER_INCH: f32 = 25.4;
 
@@ -26,31 +31,6 @@ const RELIEF_CELLS_PER_MM: f32 = 10.0;
 
 /// The largest export, in pixels: a 330 x 420 mm bed at 720 dpi, and room.
 const MAX_EXPORT_PIXELS: u64 = 130_000_000;
-
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum UvArtError {
-    #[error("the image is {got} bytes, not {want} for {width} x {height}")]
-    WrongLength {
-        got: usize,
-        want: usize,
-        width: u32,
-        height: u32,
-    },
-    #[error("the image is empty")]
-    EmptyImage,
-    #[error("{0} is not a usable number")]
-    BadNumber(&'static str),
-    #[error("this relief needs a height map, and none was imported")]
-    NoHeightMap,
-    #[error("nothing is on the bed")]
-    NothingToExport,
-    #[error("{width} x {height} pixels is too large to export; choose a lower resolution")]
-    TooLarge { width: u32, height: u32 },
-    #[error("could not write the PNG: {0}")]
-    Png(String),
-}
-
-type Result<T> = std::result::Result<T, UvArtError>;
 
 /// One size of an image: straight-alpha RGBA, and how many of its texels the
 /// original spans (fractional once an odd size has been halved).
@@ -141,18 +121,13 @@ struct Picture {
 
 impl Picture {
     fn new(rgba: Vec<u8>, width: u32, height: u32) -> Result<Self> {
-        if width == 0 || height == 0 {
-            return Err(UvArtError::EmptyImage);
-        }
-        let want = width as usize * height as usize * 4;
-        if rgba.len() != want {
-            return Err(UvArtError::WrongLength {
-                got: rgba.len(),
-                want,
-                width,
-                height,
-            });
-        }
+        let bytes = width as usize * height as usize * 4;
+        ensure!(bytes > 0, "the image is empty");
+        ensure!(
+            rgba.len() == bytes,
+            "the image is {} bytes, not {bytes} for {width} x {height}",
+            rgba.len()
+        );
         let mut levels = vec![Level {
             width: width as usize,
             height: height as usize,
@@ -249,21 +224,18 @@ pub struct UvRelief {
 
 impl UvRelief {
     fn checked(self) -> Result<Self> {
-        for (name, value) in [
-            ("the relief height", self.height_mm),
-            ("the floor", self.floor),
-            ("the ceiling", self.ceiling),
-            ("the midtone setting", self.gamma),
-            ("the smoothing", self.smooth_mm),
-            ("the edge taper", self.taper_mm),
-        ] {
-            if !value.is_finite() || value < 0.0 {
-                return Err(UvArtError::BadNumber(name));
-            }
-        }
-        if self.gamma == 0.0 {
-            return Err(UvArtError::BadNumber("the midtone setting"));
-        }
+        let lengths = [
+            self.height_mm,
+            self.floor,
+            self.ceiling,
+            self.gamma,
+            self.smooth_mm,
+            self.taper_mm,
+        ];
+        ensure!(
+            lengths.iter().all(|v| v.is_finite() && *v >= 0.0) && self.gamma > 0.0,
+            "not a usable relief: {self:?}"
+        );
         Ok(self)
     }
 
@@ -283,22 +255,21 @@ pub struct UvPlacement {
     pub y_mm: f32,
     pub width_mm: f32,
     pub height_mm: f32,
+    /// Flipped left to right, before turning.
+    pub mirrored: bool,
     /// Quarter turns clockwise.
     pub quarter_turns: u8,
 }
 
 impl UvPlacement {
     fn checked(self) -> Result<Self> {
-        for (name, value) in [("the position", self.x_mm), ("the position", self.y_mm)] {
-            if !value.is_finite() {
-                return Err(UvArtError::BadNumber(name));
-            }
-        }
-        for (name, value) in [("the width", self.width_mm), ("the height", self.height_mm)] {
-            if !value.is_finite() || value <= 0.0 {
-                return Err(UvArtError::BadNumber(name));
-            }
-        }
+        ensure!(
+            [self.x_mm, self.y_mm].iter().all(|v| v.is_finite())
+                && [self.width_mm, self.height_mm]
+                    .iter()
+                    .all(|v| v.is_finite() && *v > 0.0),
+            "not a usable place: {self:?}"
+        );
         Ok(self)
     }
 
@@ -313,12 +284,13 @@ impl UvPlacement {
 
     /// From a fraction across the footprint to one across the artwork.
     fn to_artwork(self, fx: f32, fy: f32) -> (f32, f32) {
-        match self.quarter_turns % 4 {
+        let (u, v) = match self.quarter_turns % 4 {
             0 => (fx, fy),
             1 => (fy, 1.0 - fx),
             2 => (1.0 - fx, 1.0 - fy),
             _ => (1.0 - fy, fx),
-        }
+        };
+        (if self.mirrored { 1.0 - u } else { u }, v)
     }
 }
 
@@ -335,15 +307,20 @@ fn relief_mm(
     relief: UvRelief,
     cols: usize,
     rows: usize,
-) -> Result<Vec<f32>> {
+) -> Result<Grid> {
     let cells = cols * rows;
     if relief.peak_mm() == 0.0 {
-        return Ok(vec![0.0; cells]);
+        return Ok(Grid {
+            cols,
+            rows,
+            heights: vec![0.0; cells],
+        });
     }
     let picture = art.picture.level_for(cols as f32);
     let map = match relief.source {
         UvReliefSource::HeightMap => {
-            let map = art.height_map.as_ref().ok_or(UvArtError::NoHeightMap)?;
+            let map = art.height_map.as_ref();
+            let map = map.context("this relief needs a height map, and none was imported")?;
             Some(map.level_for(cols as f32))
         }
         _ => None,
@@ -368,8 +345,6 @@ fn relief_mm(
             cover.push(colour[3]);
         }
     }
-    let cutout = cover.iter().any(|a| *a < 1.0);
-
     if relief.source != UvReliefSource::Raised {
         let sigma = relief.smooth_mm / 2.0;
         let blur = |grid: &mut Vec<f32>| {
@@ -381,7 +356,7 @@ fn relief_mm(
                 sigma * rows as f32 / height_mm,
             );
         };
-        if relief.smooth_mm > 0.0 && cutout {
+        if relief.smooth_mm > 0.0 {
             // Weighted by coverage, or a cut-out's empty surroundings would
             // pull its edges down.
             let mut weight = cover.clone();
@@ -391,8 +366,6 @@ fn relief_mm(
             tone.iter_mut()
                 .zip(&weight)
                 .for_each(|(t, w)| *t = if *w > 1e-4 { *t / w } else { 0.0 });
-        } else if relief.smooth_mm > 0.0 {
-            blur(&mut tone);
         }
         let span = (relief.ceiling - relief.floor).max(1.0 / 255.0);
         for t in &mut tone {
@@ -404,27 +377,21 @@ fn relief_mm(
     }
 
     if relief.taper_mm > 0.0 {
-        let (dx, dy) = (width_mm / cols as f32, height_mm / rows as f32);
-        let inside = cutout.then(|| distance_to_outside(&cover, cols, rows, dx, dy));
-        for y in 0..rows {
-            let edge_y = (y.min(rows - 1 - y) as f32 + 0.5) * dy;
-            for x in 0..cols {
-                let edge_x = (x.min(cols - 1 - x) as f32 + 0.5) * dx;
-                let i = y * cols + x;
-                let mut d = edge_x.min(edge_y);
-                if let Some(inside) = &inside {
-                    d = d.min(inside[i]);
-                }
-                let t = (d / relief.taper_mm).min(1.0);
-                tone[i] *= t * t * (3.0 - 2.0 * t);
-            }
+        let cell = (width_mm / cols as f32, height_mm / rows as f32);
+        for (tone, inside) in tone.iter_mut().zip(depth(&cover, cols, rows, cell)) {
+            let t = (inside / relief.taper_mm).min(1.0);
+            *tone *= t * t * (3.0 - 2.0 * t);
         }
     }
 
     tone.iter_mut()
         .zip(&cover)
         .for_each(|(t, a)| *t *= a * relief.height_mm);
-    Ok(tone)
+    Ok(Grid {
+        cols,
+        rows,
+        heights: tone,
+    })
 }
 
 /// A Gaussian blur, near enough: three box blurs each way.
@@ -473,63 +440,41 @@ fn box_line(
     }
 }
 
-/// How far each covered cell is from the nearest uncovered one, in mm: the
-/// exact Euclidean distance, by Felzenszwalb and Huttenlocher's two passes.
-fn distance_to_outside(cover: &[f32], cols: usize, rows: usize, dx: f32, dy: f32) -> Vec<f32> {
-    // Far enough to lose to any real distance, finite so it can be compared.
-    const FAR: f32 = 1e12;
-    let mut grid: Vec<f32> = cover
-        .iter()
-        .map(|a| if *a < 0.5 { 0.0 } else { FAR })
-        .collect();
-    let mut scratch = Envelope::default();
-    for y in 0..rows {
-        scratch.pass(&mut grid, y * cols, 1, cols, dx);
-    }
-    for x in 0..cols {
-        scratch.pass(&mut grid, x, cols, rows, dy);
-    }
-    grid.iter_mut().for_each(|d| *d = d.sqrt());
-    grid
-}
-
-/// The lower envelope of parabolas one distance pass walks.
-#[derive(Default)]
-struct Envelope {
-    values: Vec<f32>,
-    /// Which cell each parabola stands on, and where it takes over.
-    roots: Vec<(usize, f32)>,
-}
-
-impl Envelope {
-    fn pass(&mut self, grid: &mut [f32], start: usize, step: usize, len: usize, cell: f32) {
-        self.values.clear();
-        self.values.extend((0..len).map(|i| grid[start + i * step]));
-        self.roots.clear();
-        let at = |i: usize| i as f32 * cell;
-        for q in 0..len {
-            let mut from = f32::NEG_INFINITY;
-            while let Some(&(p, p_from)) = self.roots.last() {
-                let meet = ((self.values[q] + at(q) * at(q)) - (self.values[p] + at(p) * at(p)))
-                    / (2.0 * (at(q) - at(p)));
-                if meet > p_from {
-                    from = meet;
-                    break;
-                }
-                self.roots.pop();
-            }
-            self.roots.push((q, from));
-        }
-        let mut k = 0;
-        for i in 0..len {
-            while k + 1 < self.roots.len() && self.roots[k + 1].1 <= at(i) {
-                k += 1;
-            }
-            let p = self.roots[k].0;
-            let gap = at(i) - at(p);
-            grid[start + i * step] = gap * gap + self.values[p];
+/// How far each cell is from the nearest uncovered one or the edge, in mm:
+/// the shortest way there in steps across, down and diagonally, which on the
+/// square cells used here is right to within 9%.
+fn depth(
+    cover: &[f32],
+    cols: usize,
+    rows: usize,
+    (dx, dy): (f32, f32),
+) -> impl Iterator<Item = f32> {
+    // With a border one cell wide standing for all that is outside.
+    let wide = cols + 2;
+    let mut grid = vec![0.0f32; wide * (rows + 2)];
+    let at = move |i: usize| (i / cols + 1) * wide + i % cols + 1;
+    let covered = |i: &usize| cover[*i] >= 0.5;
+    (0..cover.len())
+        .filter(covered)
+        .for_each(|i| grid[at(i)] = f32::MAX);
+    let diagonal = dx.hypot(dy);
+    let steps = [
+        (1, dx),
+        (wide - 1, diagonal),
+        (wide, dy),
+        (wide + 1, diagonal),
+    ];
+    for i in (0..cover.len()).filter(covered).map(at) {
+        for (back, mm) in steps {
+            grid[i] = grid[i].min(grid[i - back] + mm);
         }
     }
+    for i in (0..cover.len()).rev().filter(covered).map(at) {
+        for (on, mm) in steps {
+            grid[i] = grid[i].min(grid[i + on] + mm);
+        }
+    }
+    (0..cols * rows).map(move |i| grid[at(i)])
 }
 
 /// What a preview shows.
@@ -548,10 +493,10 @@ pub enum UvView {
 pub struct UvPreview {
     pub width: u32,
     pub height: u32,
+    /// The colours scaled by their alpha, as Flutter takes raw pixels.
     pub rgba: Vec<u8>,
     /// The ink the relief alone would take as a solid, in millilitres.
     pub relief_ml: f32,
-    pub peak_mm: f32,
 }
 
 /// Draw `art` for the screen, at most `max_side` pixels on its long side.
@@ -570,21 +515,16 @@ pub fn preview(
     let per_mm = max_side.max(1) as f32 / w_mm.max(h_mm);
     let cols = ((w_mm * per_mm).round() as usize).max(1);
     let rows = ((h_mm * per_mm).round() as usize).max(1);
-    let heights = relief_mm(art, w_mm, h_mm, relief, cols, rows)?;
+    let grid = relief_mm(art, w_mm, h_mm, relief, cols, rows)?;
 
     let cell_mm2 = f64::from(w_mm / cols as f32) * f64::from(h_mm / rows as f32);
-    let relief_ml = (heights.iter().map(|h| f64::from(*h)).sum::<f64>() * cell_mm2 / 1000.0) as f32;
-    let peak_mm = heights.iter().copied().fold(0.0, f32::max);
+    let total: f64 = grid.heights.iter().map(|h| f64::from(*h)).sum();
+    let relief_ml = (total * cell_mm2 / 1000.0) as f32;
 
     let (out_w, out_h) = if placement.quarter_turns % 2 == 0 {
         (cols, rows)
     } else {
         (rows, cols)
-    };
-    let grid = Grid {
-        cols,
-        rows,
-        heights: &heights,
     };
     let picture = art.picture.level_for(cols as f32);
     let mut rgba = Vec::with_capacity(out_w * out_h * 4);
@@ -613,6 +553,8 @@ pub fn preview(
                     c[..3].iter_mut().for_each(|c| *c *= light);
                 }
             }
+            let alpha = c[3];
+            c[..3].iter_mut().for_each(|c| *c = c.min(255.0) * alpha);
             rgba.extend(to_bytes(c));
         }
     }
@@ -621,7 +563,6 @@ pub fn preview(
         height: out_h as u32,
         rgba,
         relief_ml,
-        peak_mm,
     })
 }
 
@@ -644,14 +585,15 @@ fn to_bytes(c: [f32; 4]) -> [u8; 4] {
     ]
 }
 
-/// A height grid to read between the cells of.
-struct Grid<'a> {
+/// Heights in mm, to read between the cells of.
+#[derive(Debug)]
+struct Grid {
     cols: usize,
     rows: usize,
-    heights: &'a [f32],
+    heights: Vec<f32>,
 }
 
-impl Grid<'_> {
+impl Grid {
     fn sample(&self, u: f32, v: f32) -> f32 {
         let (x0, x1, tx) = neighbours(u * self.cols as f32 - 0.5, self.cols);
         let (y0, y1, ty) = neighbours(v * self.rows as f32 - 0.5, self.rows);
@@ -662,25 +604,13 @@ impl Grid<'_> {
     }
 }
 
-/// Which of the two rasters to write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UvRaster {
-    Colour,
-    Height,
-}
-
-/// A PNG, and where on the bed it goes.
+/// Where on the bed an export goes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UvExport {
-    pub png: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
     pub x_mm: f32,
     pub y_mm: f32,
     pub width_mm: f32,
     pub height_mm: f32,
-    /// The height a white pixel of the Height raster stands for.
-    pub full_scale_mm: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -700,14 +630,12 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(bed_width_mm: f32, bed_height_mm: f32) -> Result<Self> {
-        for (name, value) in [
-            ("the bed width", bed_width_mm),
-            ("the bed height", bed_height_mm),
-        ] {
-            if !value.is_finite() || value <= 0.0 {
-                return Err(UvArtError::BadNumber(name));
-            }
-        }
+        ensure!(
+            [bed_width_mm, bed_height_mm]
+                .iter()
+                .all(|v| v.is_finite() && *v > 0.0),
+            "not a usable bed: {bed_width_mm} x {bed_height_mm} mm"
+        );
         Ok(Self {
             bed_width_mm,
             bed_height_mm,
@@ -740,146 +668,157 @@ impl Layout {
             b[2].min(self.bed_width_mm),
             b[3].min(self.bed_height_mm),
         ];
-        if b[2] <= b[0] || b[3] <= b[1] {
-            return Err(UvArtError::NothingToExport);
-        }
+        ensure!(b[2] > b[0] && b[3] > b[1], "nothing is on the bed");
         Ok(b)
     }
 
-    /// Write one raster of everything on the bed, cropped to what is
-    /// covered. Both rasters of a layout are the same size, pixel for pixel,
-    /// and carry their physical size.
-    pub fn export(&self, raster: UvRaster, dpi: u32) -> Result<UvExport> {
+    /// Write everything on the bed as PNGs, cropped to what is covered: the
+    /// colours to `colour`, and the heights, if wanted, to `height` with
+    /// white as tall as the tallest relief. The two are the same size, pixel
+    /// for pixel, and carry their physical size. Nothing is left behind by an
+    /// export that fails.
+    pub fn export(&self, dpi: u32, colour: &Path, height: Option<&Path>) -> Result<UvExport> {
         let [left, top, right, bottom] = self.bounds()?;
-        if dpi == 0 {
-            return Err(UvArtError::BadNumber("the resolution"));
-        }
         let per_mm = dpi as f32 / MM_PER_INCH;
-        let width = (((right - left) * per_mm).round() as u32).max(1);
-        let height = (((bottom - top) * per_mm).round() as u32).max(1);
-        if u64::from(width) * u64::from(height) > MAX_EXPORT_PIXELS {
-            return Err(UvArtError::TooLarge { width, height });
-        }
-        let full_scale_mm = self
-            .items
-            .iter()
-            .map(|i| i.relief.peak_mm())
-            .fold(0.0, f32::max);
+        let size = (
+            (((right - left) * per_mm).round() as u32).max(1),
+            (((bottom - top) * per_mm).round() as u32).max(1),
+        );
+        ensure!(
+            dpi > 0 && u64::from(size.0) * u64::from(size.1) <= MAX_EXPORT_PIXELS,
+            "cannot export {} x {} pixels at {dpi} dpi",
+            size.0,
+            size.1
+        );
+        let row_mm = |y: u32| top + (y as f32 + 0.5) / per_mm;
 
-        let heights = match raster {
-            UvRaster::Colour => Vec::new(),
-            UvRaster::Height => self
-                .items
-                .iter()
-                .map(Placed::height_grid)
-                .collect::<Result<Vec<_>>>()?,
+        let heights = |path: &Path| {
+            let grids = self.items.iter().map(Placed::height_grid);
+            let grids = grids.collect::<Result<Vec<_>>>()?;
+            let peaks = self.items.iter().map(|i| i.relief.peak_mm());
+            let white_mm = peaks.fold(1e-3, f32::max);
+            write_png(path, size, per_mm, png::ColorType::Grayscale, |y, row| {
+                for (item, grid) in self.items.iter().zip(&grids) {
+                    for (x, u, v) in item.across(left, row_mm(y), per_mm, row.len()) {
+                        let grey = grid.sample(u, v) / white_mm * 255.0 + 0.5;
+                        row[x] = row[x].max(grey as u8);
+                    }
+                }
+            })
         };
-
-        let mut png = Vec::new();
-        let channels = match raster {
-            UvRaster::Colour => 4,
-            UvRaster::Height => 1,
+        let colours = |path: &Path| {
+            write_png(path, size, per_mm, png::ColorType::Rgba, |y, row| {
+                for item in &self.items {
+                    let width_px = item.placement.width_mm * per_mm;
+                    let picture = item.art.picture.level_for(width_px);
+                    for (x, u, v) in item.across(left, row_mm(y), per_mm, row.len() / 4) {
+                        lay_over(&mut row[x * 4..x * 4 + 4], picture.sample(u, v));
+                    }
+                }
+            })
         };
-        let mut encoder = png::Encoder::new(&mut png, width, height);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_color(match raster {
-            UvRaster::Colour => png::ColorType::Rgba,
-            UvRaster::Height => png::ColorType::Grayscale,
+        let written = std::thread::scope(|scope| {
+            let heights = height.map(|path| scope.spawn(move || heights(path)));
+            let colours = colours(colour);
+            let heights = heights.map_or(Ok(()), |h| h.join().expect("the height map writer"));
+            colours.and(heights)
         });
-        encoder.set_compression(png::Compression::Fast);
-        let per_metre = (dpi as f32 / MM_PER_INCH * 1000.0).round() as u32;
-        encoder.set_pixel_dims(Some(png::PixelDimensions {
-            xppu: per_metre,
-            yppu: per_metre,
-            unit: png::Unit::Meter,
-        }));
-        let failed = |e: &dyn std::fmt::Display| UvArtError::Png(e.to_string());
-        let mut writer = encoder.write_header().map_err(|e| failed(&e))?;
-        let mut stream = writer.stream_writer().map_err(|e| failed(&e))?;
-
-        let mut row = vec![0u8; width as usize * channels];
-        for y in 0..height {
-            row.fill(0);
-            let bed_y = top + (y as f32 + 0.5) / per_mm;
-            for (i, item) in self.items.iter().enumerate() {
-                let grid = heights.get(i).map(|(cols, rows, heights)| Grid {
-                    cols: *cols,
-                    rows: *rows,
-                    heights,
-                });
-                item.draw_row(&mut row, left, bed_y, per_mm, grid, full_scale_mm);
+        if written.is_err() {
+            for path in [Some(colour), height].into_iter().flatten() {
+                let _ = fs::remove_file(path);
             }
-            std::io::Write::write_all(&mut stream, &row).map_err(|e| failed(&e))?;
         }
-        stream.finish().map_err(|e| failed(&e))?;
-        writer.finish().map_err(|e| failed(&e))?;
+        written?;
         Ok(UvExport {
-            png,
-            width,
-            height,
             x_mm: left,
             y_mm: top,
             width_mm: right - left,
             height_mm: bottom - top,
-            full_scale_mm,
         })
     }
 }
 
+/// Write a PNG, `paint` filling each row, which starts out all zero.
+fn write_png(
+    path: &Path,
+    (width, height): (u32, u32),
+    per_mm: f32,
+    colour: png::ColorType,
+    mut paint: impl FnMut(u32, &mut [u8]),
+) -> Result<()> {
+    let mut file = BufWriter::new(File::create(path)?);
+    let mut encoder = png::Encoder::new(&mut file, width, height);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_color(colour);
+    encoder.set_compression(png::Compression::Fast);
+    let per_metre = (per_mm * 1000.0).round() as u32;
+    encoder.set_pixel_dims(Some(png::PixelDimensions {
+        xppu: per_metre,
+        yppu: per_metre,
+        unit: png::Unit::Meter,
+    }));
+    let mut writer = encoder.write_header()?;
+    let mut stream = writer.stream_writer()?;
+    let mut row = vec![0u8; width as usize * colour.samples()];
+    for y in 0..height {
+        row.fill(0);
+        paint(y, &mut row);
+        stream.write_all(&row)?;
+    }
+    stream.finish()?;
+    writer.finish()?;
+    file.flush()?;
+    Ok(())
+}
+
+/// Lay `over`, alpha 0..1, on a pixel already painted.
+fn lay_over(under: &mut [u8], over: [f32; 4]) {
+    let under_a = f32::from(under[3]) / 255.0 * (1.0 - over[3]);
+    let alpha = over[3] + under_a;
+    if alpha <= 0.0 {
+        return;
+    }
+    let mut mixed = [0.0, 0.0, 0.0, alpha];
+    for c in 0..3 {
+        mixed[c] = (over[c] * over[3] + f32::from(under[c]) * under_a) / alpha;
+    }
+    under.copy_from_slice(&to_bytes(mixed));
+}
+
 impl Placed {
     /// This artwork's heights on a grid as fine as ink can show.
-    fn height_grid(&self) -> Result<(usize, usize, Vec<f32>)> {
+    fn height_grid(&self) -> Result<Grid> {
         let (w, h) = (self.placement.width_mm, self.placement.height_mm);
         let per_mm = RELIEF_CELLS_PER_MM.min((MAX_RELIEF_CELLS / (w * h)).sqrt());
         let cols = ((w * per_mm).round() as usize).max(1);
         let rows = ((h * per_mm).round() as usize).max(1);
-        let heights = relief_mm(&self.art, w, h, self.relief, cols, rows)?;
-        Ok((cols, rows, heights))
+        relief_mm(&self.art, w, h, self.relief, cols, rows)
     }
 
-    /// Paint this artwork's part of one row: colour over what is there, or
-    /// with `grid`, height where it is the taller.
-    fn draw_row(
+    /// The pixels this artwork covers in a row `pixels` long at `bed_y`, and
+    /// where in the artwork each falls.
+    fn across(
         &self,
-        row: &mut [u8],
         left_mm: f32,
         bed_y: f32,
         per_mm: f32,
-        grid: Option<Grid<'_>>,
-        full_scale_mm: f32,
-    ) {
-        let (w, h) = self.placement.footprint();
-        let fy = (bed_y - self.placement.y_mm) / h;
-        if !(0.0..1.0).contains(&fy) {
-            return;
-        }
-        let picture = self.art.picture.level_for(self.placement.width_mm * per_mm);
-        let pixels = row.len() / if grid.is_some() { 1 } else { 4 };
+        pixels: usize,
+    ) -> impl Iterator<Item = (usize, f32, f32)> {
+        let place = self.placement;
+        let (w, h) = place.footprint();
+        let fy = (bed_y - place.y_mm) / h;
         // The pixels whose centres fall inside, so neighbours never overlap.
         let column = |mm: f32| ((mm - left_mm) * per_mm - 0.5).ceil().max(0.0) as usize;
-        let from = column(self.placement.x_mm);
-        let to = column(self.placement.x_mm + w).min(pixels);
-        for x in from..to {
-            let fx = (left_mm + (x as f32 + 0.5) / per_mm - self.placement.x_mm) / w;
-            let (u, v) = self.placement.to_artwork(fx, fy);
-            if let Some(grid) = &grid {
-                let grey = grid.sample(u, v) / full_scale_mm.max(1e-3) * 255.0 + 0.5;
-                row[x] = row[x].max(grey as u8);
-                continue;
-            }
-            let over = picture.sample(u, v);
-            let under = &mut row[x * 4..x * 4 + 4];
-            let under_a = f32::from(under[3]) / 255.0 * (1.0 - over[3]);
-            let alpha = over[3] + under_a;
-            if alpha <= 0.0 {
-                continue;
-            }
-            let mut mixed = [0.0, 0.0, 0.0, alpha];
-            for c in 0..3 {
-                mixed[c] = (over[c] * over[3] + f32::from(under[c]) * under_a) / alpha;
-            }
-            under.copy_from_slice(&to_bytes(mixed));
-        }
+        let columns = if (0.0..1.0).contains(&fy) {
+            column(place.x_mm)..column(place.x_mm + w).min(pixels)
+        } else {
+            0..0
+        };
+        columns.map(move |x| {
+            let fx = (left_mm + (x as f32 + 0.5) / per_mm - place.x_mm) / w;
+            let (u, v) = place.to_artwork(fx, fy);
+            (x, u, v)
+        })
     }
 }
 
@@ -921,19 +860,55 @@ mod tests {
             y_mm,
             width_mm,
             height_mm,
+            mirrored: false,
             quarter_turns: 0,
         }
     }
 
-    /// Decode an export: its pixels, and its pixels per metre.
-    fn decode(export: &UvExport) -> (Vec<u8>, u32) {
-        let decoder = png::Decoder::new(std::io::Cursor::new(&export.png));
+    /// The heights of `art` over `cols` x `rows` cells.
+    fn heights(art: &Artwork, mm: (f32, f32), r: UvRelief, cells: (usize, usize)) -> Vec<f32> {
+        relief_mm(art, mm.0, mm.1, r, cells.0, cells.1)
+            .unwrap()
+            .heights
+    }
+
+    /// One raster of an export, read back.
+    struct Raster {
+        width: u32,
+        height: u32,
+        per_metre: u32,
+        pixels: Vec<u8>,
+    }
+
+    fn read(path: &Path) -> Raster {
+        let decoder = png::Decoder::new(std::io::BufReader::new(File::open(path).unwrap()));
         let mut reader = decoder.read_info().unwrap();
-        let mut out = vec![0; reader.output_buffer_size().unwrap()];
-        reader.next_frame(&mut out).unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
         let info = reader.info();
-        assert_eq!((info.width, info.height), (export.width, export.height));
-        (out, info.pixel_dims.unwrap().xppu)
+        Raster {
+            width: info.width,
+            height: info.height,
+            per_metre: info.pixel_dims.unwrap().xppu,
+            pixels,
+        }
+    }
+
+    /// Export both rasters of `layout`: where they go, the colours, the heights.
+    fn export(layout: &Layout, dpi: u32) -> Result<(UvExport, Raster, Raster)> {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("uv_art_{}_{n}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let (colour, height) = (dir.join("colour.png"), dir.join("height.png"));
+        let result = layout
+            .export(dpi, &colour, Some(&height))
+            .map(|e| (e, read(&colour), read(&height)));
+        if result.is_err() {
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "left files behind");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        result
     }
 
     #[test]
@@ -954,9 +929,9 @@ mod tests {
     fn light_tones_are_tall_unless_inverted() {
         let art = image(2, 1, |x, _| if x == 0 { BLACK } else { WHITE });
         let mut r = relief(UvReliefSource::Brightness);
-        assert_eq!(relief_mm(&art, 2.0, 1.0, r, 2, 1).unwrap(), [0.0, 2.0]);
+        assert_eq!(heights(&art, (2.0, 1.0), r, (2, 1)), [0.0, 2.0]);
         r.invert = true;
-        assert_eq!(relief_mm(&art, 2.0, 1.0, r, 2, 1).unwrap(), [2.0, 0.0]);
+        assert_eq!(heights(&art, (2.0, 1.0), r, (2, 1)), [2.0, 0.0]);
     }
 
     #[test]
@@ -968,12 +943,12 @@ mod tests {
         let mut r = relief(UvReliefSource::Brightness);
         r.floor = 0.26;
         r.ceiling = 0.74;
-        let heights = relief_mm(&art, 5.0, 1.0, r, 5, 1).unwrap();
-        assert_eq!((heights[0], heights[1]), (0.0, 0.0));
-        assert_eq!((heights[3], heights[4]), (2.0, 2.0));
-        assert!((heights[2] - 1.0).abs() < 0.02, "{heights:?}");
+        let mm = heights(&art, (5.0, 1.0), r, (5, 1));
+        assert_eq!((mm[0], mm[1]), (0.0, 0.0));
+        assert_eq!((mm[3], mm[4]), (2.0, 2.0));
+        assert!((mm[2] - 1.0).abs() < 0.02, "{mm:?}");
         r.gamma = 2.0;
-        let lifted = relief_mm(&art, 5.0, 1.0, r, 5, 1).unwrap();
+        let lifted = heights(&art, (5.0, 1.0), r, (5, 1));
         assert!(lifted[2] > 1.3, "{lifted:?}");
     }
 
@@ -981,14 +956,11 @@ mod tests {
     fn a_height_map_drives_the_height_whatever_its_size() {
         let art = image(4, 4, |_, _| BLACK);
         let r = relief(UvReliefSource::HeightMap);
-        assert_eq!(
-            relief_mm(&art, 4.0, 4.0, r, 4, 4),
-            Err(UvArtError::NoHeightMap)
-        );
+        assert!(relief_mm(&art, 4.0, 4.0, r, 4, 4).is_err(), "none yet");
         let map = pixels(2, 1, |x, _| if x == 0 { WHITE } else { CLEAR });
         let art = art.with_height_map(map, 2, 1).unwrap();
-        let heights = relief_mm(&art, 4.0, 4.0, r, 4, 4).unwrap();
-        assert_eq!((heights[0], heights[3]), (2.0, 0.0));
+        let mm = heights(&art, (4.0, 4.0), r, (4, 4));
+        assert_eq!((mm[0], mm[3]), (2.0, 0.0));
     }
 
     #[test]
@@ -997,9 +969,9 @@ mod tests {
         for source in [UvReliefSource::Raised, UvReliefSource::Brightness] {
             let mut r = relief(source);
             r.smooth_mm = 1.0;
-            let heights = relief_mm(&art, 4.0, 1.0, r, 4, 1).unwrap();
+            let mm = heights(&art, (4.0, 1.0), r, (4, 1));
             // Smoothing must not pull the cut-out's own edge down either.
-            assert_eq!(heights, [2.0, 2.0, 0.0, 0.0], "{source:?}");
+            assert_eq!(mm, [2.0, 2.0, 0.0, 0.0], "{source:?}");
         }
     }
 
@@ -1009,8 +981,7 @@ mod tests {
         let mut r = relief(UvReliefSource::Brightness);
         r.smooth_mm = 4.0;
         let at_mm = |cols: usize, mm: f32| {
-            let heights = relief_mm(&art, 40.0, 0.4, r, cols, 1).unwrap();
-            heights[(mm * cols as f32 / 40.0) as usize]
+            heights(&art, (40.0, 0.4), r, (cols, 1))[(mm * cols as f32 / 40.0) as usize]
         };
         for mm in [17.0, 19.0, 21.0, 23.0] {
             let (coarse, fine) = (at_mm(200, mm), at_mm(400, mm));
@@ -1021,36 +992,49 @@ mod tests {
     }
 
     #[test]
-    fn the_taper_rises_from_every_edge() {
-        let art = image(1, 1, |_, _| WHITE);
+    fn the_taper_rises_from_every_edge_the_cut_outs_own_included() {
+        // Clear from 20 mm across; 5 cells to the millimetre.
+        let art = image(3, 1, |x, _| if x < 2 { WHITE } else { CLEAR });
         let mut r = relief(UvReliefSource::Raised);
         r.taper_mm = 2.0;
-        let heights = relief_mm(&art, 10.0, 10.0, r, 100, 100).unwrap();
-        let at = |x: usize, y: usize| heights[y * 100 + x];
-        assert!(at(0, 50) < 0.01 && at(99, 50) < 0.01 && at(50, 0) < 0.01);
+        let mm = heights(&art, (30.0, 10.0), r, (150, 50));
+        let at = |x: usize, y: usize| mm[y * 150 + x];
+        let edge = (0..150).rev().find(|x| at(*x, 25) > 0.0).unwrap();
+        assert!((74..126).contains(&edge), "{edge}");
+        for (x, y) in [(0, 25), (edge, 25), (50, 0), (50, 49)] {
+            assert!(at(x, y) < 0.1, "({x}, {y}) is {}", at(x, y));
+        }
         // Halfway up the taper is half the height.
-        assert!((at(10, 50) - 1.0).abs() < 0.08, "{}", at(10, 50));
-        assert_eq!(at(50, 50), 2.0);
+        assert!((at(4, 25) - 1.0).abs() < 0.05, "{}", at(4, 25));
+        assert_eq!(at(50, 25), 2.0);
     }
 
     #[test]
-    fn the_distance_to_a_cut_out_edge_is_exact() {
-        // Odd sizes and cells that are not square, against brute force.
-        let (cols, rows, dx, dy) = (23usize, 17usize, 0.3f32, 0.5f32);
+    fn depth_is_the_distance_to_what_is_outside() {
+        // Against every cell outside by turns.
+        let (cols, rows, dx, dy) = (23usize, 17usize, 0.3f32, 0.3f32);
+        let covered = |x: usize, y: usize| (y * cols + x) * 7919 % 311 >= 4;
         let cover: Vec<f32> = (0..cols * rows)
-            .map(|i| if (i * 7919) % 31 < 2 { 0.0 } else { 1.0 })
+            .map(|i| f32::from(u8::from(covered(i % cols, i / cols))))
             .collect();
-        let fast = distance_to_outside(&cover, cols, rows, dx, dy);
-        for (i, got) in fast.iter().enumerate() {
-            let nearest = (0..cols * rows)
-                .filter(|j| cover[*j] < 0.5)
-                .map(|j| {
-                    let x = (i % cols) as f32 - (j % cols) as f32;
-                    let y = (i / cols) as f32 - (j / cols) as f32;
-                    (x * dx).hypot(y * dy)
+        for (i, got) in depth(&cover, cols, rows, (dx, dy)).enumerate() {
+            let (x, y) = (i % cols, i / cols);
+            let nearest = (0..cols + 2)
+                .flat_map(|ox| (0..rows + 2).map(move |oy| (ox, oy)))
+                .filter(|(ox, oy)| {
+                    let inside = (1..=cols).contains(ox) && (1..=rows).contains(oy);
+                    !inside || !covered(ox - 1, oy - 1)
+                })
+                .map(|(ox, oy)| {
+                    let across = ox as f32 - (x + 1) as f32;
+                    let down = oy as f32 - (y + 1) as f32;
+                    (across * dx).hypot(down * dy)
                 })
                 .fold(f32::MAX, f32::min);
-            assert!((got - nearest).abs() < 1e-3, "{i}: {got} v {nearest}");
+            assert!(
+                got > nearest - 1e-3 && got < nearest * 1.09 + 1e-3,
+                "({x}, {y}): {got} v {nearest}"
+            );
         }
     }
 
@@ -1070,13 +1054,21 @@ mod tests {
         assert_eq!((p.width, p.height), (20, 40));
         // 10 x 20 x 2 mm is 400 cubic millimetres.
         assert!((p.relief_ml - 0.4).abs() < 1e-4);
-        assert_eq!(p.peak_mm, 2.0);
         // Half of the 4 mm that paints white.
         assert_eq!(p.rgba[..4], [128, 128, 128, 255]);
     }
 
     #[test]
-    fn a_quarter_turn_is_clockwise() {
+    fn a_preview_scales_its_colours_by_their_alpha() {
+        let art = image(1, 1, |_, _| [200, 100, 0, 128]);
+        let flat = relief(UvReliefSource::Flat);
+        let place = placed(0.0, 0.0, 10.0, 10.0);
+        let p = preview(&art, place, flat, UvView::Colour, 0.0, 1).unwrap();
+        assert_eq!(p.rgba, [100, 50, 0, 128]);
+    }
+
+    #[test]
+    fn a_quarter_turn_is_clockwise_and_a_mirror_comes_before_it() {
         let art = image(2, 1, |x, _| {
             if x == 0 {
                 [255, 0, 0, 255]
@@ -1105,6 +1097,11 @@ mod tests {
         assert_eq!(corner(p), ((20, 10), false));
         p.quarter_turns = 3;
         assert_eq!(corner(p), ((10, 20), false));
+        // Mirrored first, so turned it starts from the other end.
+        p.mirrored = true;
+        assert_eq!(corner(p), ((10, 20), true));
+        p.quarter_turns = 0;
+        assert_eq!(corner(p), ((20, 10), false));
     }
 
     #[test]
@@ -1125,20 +1122,14 @@ mod tests {
                 relief(UvReliefSource::Raised),
             )
             .unwrap();
-        let colour = layout.export(UvRaster::Colour, 720).unwrap();
-        let height = layout.export(UvRaster::Height, 720).unwrap();
+        let (at, colour, height) = export(&layout, 720).unwrap();
         assert_eq!((colour.width, colour.height), (720, 360));
         assert_eq!((height.width, height.height), (720, 360));
-        assert_eq!((colour.x_mm, colour.y_mm), (5.0, 7.0));
-        assert_eq!(height.full_scale_mm, 2.0);
-        let (rgba, per_metre) = decode(&colour);
-        assert_eq!(per_metre, 28346, "720 dpi");
-        assert!(rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|p| *p == [10, 20, 30, 255]));
-        assert!(decode(&height).0.iter().all(|g| *g == 255));
+        assert_eq!((at.x_mm, at.y_mm), (5.0, 7.0));
+        assert_eq!(colour.per_metre, 28346, "720 dpi");
+        let colours = colour.pixels.as_chunks::<4>().0;
+        assert!(colours.iter().all(|p| *p == [10, 20, 30, 255]));
+        assert!(height.pixels.iter().all(|g| *g == 255));
     }
 
     #[test]
@@ -1155,14 +1146,13 @@ mod tests {
         layout
             .add(&blue, placed(10.0, 0.0, 20.0, 10.0), low)
             .unwrap();
-        let colour = layout.export(UvRaster::Colour, 254).unwrap();
+        let (_, colour, height) = export(&layout, 254).unwrap();
         assert_eq!((colour.width, colour.height), (300, 100));
-        let (rgba, _) = decode(&colour);
-        let pixel = |x: usize| &rgba[x * 4..x * 4 + 4];
+        let pixel = |x: usize| &colour.pixels[x * 4..x * 4 + 4];
         assert_eq!(pixel(50), [255, 0, 0, 255]);
         assert_eq!(pixel(150), [127, 0, 128, 255]);
         assert_eq!(pixel(250), [0, 0, 255, 128]);
-        let (grey, _) = decode(&layout.export(UvRaster::Height, 254).unwrap());
+        let grey = height.pixels;
         assert_eq!((grey[50], grey[150]), (255, 255));
         // Half the scale, less what the half-transparent ink leaves out.
         assert_eq!(grey[250], 64);
@@ -1171,20 +1161,17 @@ mod tests {
     #[test]
     fn an_export_stops_at_the_edge_of_the_bed() {
         let mut layout = Layout::new(50.0, 50.0).unwrap();
-        assert_eq!(
-            layout.export(UvRaster::Colour, 254),
-            Err(UvArtError::NothingToExport)
-        );
+        assert!(export(&layout, 254).is_err(), "nothing on it");
         let art = image(2, 1, |x, _| if x == 0 { BLACK } else { WHITE });
         let flat = relief(UvReliefSource::Flat);
         layout
             .add(&art, placed(-20.0, 40.0, 40.0, 40.0), flat)
             .unwrap();
-        let export = layout.export(UvRaster::Colour, 254).unwrap();
-        assert_eq!((export.width_mm, export.height_mm), (20.0, 10.0));
-        assert_eq!((export.width, export.height), (200, 100));
+        let (at, colour, _) = export(&layout, 254).unwrap();
+        assert_eq!((at.width_mm, at.height_mm), (20.0, 10.0));
+        assert_eq!((colour.width, colour.height), (200, 100));
         // Only the white half is on the bed.
-        assert_eq!(decode(&export).0[199 * 4..200 * 4], WHITE);
+        assert_eq!(colour.pixels[199 * 4..200 * 4], WHITE);
     }
 
     #[test]
@@ -1195,28 +1182,16 @@ mod tests {
         layout
             .add(&art, placed(0.0, 0.0, 330.0, 420.0), flat)
             .unwrap();
-        assert!(matches!(
-            layout.export(UvRaster::Colour, 1440),
-            Err(UvArtError::TooLarge { .. })
-        ));
-        let export = layout.export(UvRaster::Height, 72).unwrap();
-        assert_eq!((export.width, export.height), (935, 1191));
+        assert!(export(&layout, 1440).is_err());
+        assert!(export(&layout, 0).is_err());
+        let (_, colour, _) = export(&layout, 72).unwrap();
+        assert_eq!((colour.width, colour.height), (935, 1191));
     }
 
     #[test]
     fn unusable_input_is_an_error_and_not_a_panic() {
-        assert!(matches!(
-            Artwork::new(vec![0; 3], 1, 1),
-            Err(UvArtError::WrongLength {
-                got: 3,
-                want: 4,
-                ..
-            })
-        ));
-        assert_eq!(
-            Artwork::new(vec![], 0, 1).unwrap_err(),
-            UvArtError::EmptyImage
-        );
+        assert!(Artwork::new(vec![0; 3], 1, 1).is_err());
+        assert!(Artwork::new(vec![], 0, 1).is_err());
         assert!(Layout::new(0.0, 10.0).is_err());
         let art = image(1, 1, |_, _| WHITE);
         let mut layout = Layout::new(10.0, 10.0).unwrap();

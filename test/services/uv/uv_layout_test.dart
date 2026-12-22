@@ -6,27 +6,16 @@ import 'package:liberated_bread_mobile/services/uv/uv_art_engine.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_layout.dart';
 
 import '../../fakes/fake_uv_art_engine.dart';
-
-const _printer = UvPrinterProfile(
-  id: 'test',
-  name: 'Test printer',
-  beds: [
-    UvBed(id: 'big', name: 'Big', widthMm: 300, heightMm: 200),
-    UvBed(id: 'small', name: 'Small', widthMm: 100, heightMm: 50),
-  ],
-  maxReliefMm: 4,
-);
+import '../../helpers/uv_fixtures.dart';
 
 const _shallow = UvPrinterProfile(
-  id: 'shallow',
-  name: 'Shallow printer',
   beds: [UvBed(id: 'bed', name: 'Bed', widthMm: 100, heightMm: 100)],
   maxReliefMm: 1,
 );
 
 void main() {
   late UvLayoutModel layout;
-  setUp(() => layout = UvLayoutModel(_printer));
+  setUp(() => layout = UvLayoutModel(testUvProfile));
 
   /// 600 x 300 pixels, so 50.8 x 25.4 mm at 300 dpi.
   FakeUvArt add([int width = 600, int height = 300]) {
@@ -44,7 +33,8 @@ void main() {
     expect(item().xMm + item().acrossMm / 2, closeTo(150, 1e-6));
     expect(item().yMm + item().downMm / 2, closeTo(100, 1e-6));
     expect(item().imageDpi, closeTo(300, 1e-6));
-    expect(layout.hasRelief, isFalse);
+    expect(item().isSoft, isFalse);
+    expect(layout.fullScaleMm, 0);
   });
 
   test('an image too large for the bed comes in filling it', () {
@@ -70,6 +60,20 @@ void main() {
     }
     expect(item().quarterTurns, 0);
     expect(item().xMm, closeTo(before.xMm, 1e-6));
+  });
+
+  test('a mirror flips it where it lies, turned or not', () {
+    add();
+    layout.mirror(item().id);
+    expect(item().placement.mirrored, isTrue);
+    expect(item().placement.quarterTurns, 0);
+    layout.turn(item().id);
+    final before = item();
+    layout.mirror(item().id);
+    // Turned right and seen in a mirror is turned left.
+    expect(item().placement.mirrored, isFalse);
+    expect(item().placement.quarterTurns, 3);
+    expect((item().xMm, item().acrossMm), (before.xMm, before.acrossMm));
   });
 
   test('either side sizes it, as it lies, and its shape is kept', () {
@@ -121,9 +125,9 @@ void main() {
     expect(item().xMm, greaterThan(layout.items.first.xMm));
 
     layout.remove(first);
-    expect(art.disposed, isFalse);
+    expect(art.isDisposed, isFalse);
     layout.remove(item().id);
-    expect(art.disposed, isTrue);
+    expect(art.isDisposed, isTrue);
     expect(layout.items, isEmpty);
     expect(layout.selected, isNull);
   });
@@ -138,7 +142,7 @@ void main() {
     expect(layout.items.first.relief.source, UvReliefSource.heightMap);
     expect(layout.items.last.art, art);
     expect(layout.items.last.relief.source, UvReliefSource.flat);
-    expect(art.disposed, isFalse);
+    expect(art.isDisposed, isFalse);
   });
 
   test('a height map that arrives after its artwork has gone is let go', () {
@@ -147,7 +151,7 @@ void main() {
     layout.remove(id);
     final mapped = FakeUvArt(hasHeightMap: true);
     layout.useHeightMap(id, mapped);
-    expect(mapped.disposed, isTrue);
+    expect(mapped.isDisposed, isTrue);
   });
 
   test('the height scale is the tallest relief, and flat ones have none', () {
@@ -160,7 +164,6 @@ void main() {
     add();
     layout.setRelief(item().id, relief.copyWith(heightMm: 3));
     expect(layout.fullScaleMm, 2);
-    expect(layout.hasRelief, isTrue);
   });
 
   test('no relief is taller than the printer can build', () {
@@ -187,7 +190,7 @@ void main() {
   test('a smaller bed brings artwork back within reach', () {
     add();
     layout.moveTo(item().id, xMm: 250, yMm: 170);
-    layout.setPrinter(_printer, _printer.bed('small'));
+    layout.setPrinter(testUvProfile, testUvProfile.beds.last);
     expect(item().xMm, lessThanOrEqualTo(95));
     expect(item().yMm, lessThanOrEqualTo(45));
   });
@@ -198,7 +201,7 @@ void main() {
     final two = add();
     // The fake throws if it is disposed twice.
     layout.dispose();
-    expect(one.disposed, isTrue);
-    expect(two.disposed, isTrue);
+    expect(one.isDisposed, isTrue);
+    expect(two.isDisposed, isTrue);
   });
 }

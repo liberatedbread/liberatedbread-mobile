@@ -11,15 +11,16 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `fmt`
 
-/// Take in an image: straight-alpha RGBA, row by row from the top.
+/// Take in an image: straight-alpha RGBA, row by row from the top. The pixels
+/// come last so the bridge's buffer is sized for them once, not doubled.
 Future<UvArtwork> uvArtwork({
-  required List<int> rgba,
   required int width,
   required int height,
+  required List<int> rgba,
 }) => RustLib.instance.api.crateApiUvPrintApiUvArtwork(
-  rgba: rgba,
   width: width,
   height: height,
+  rgba: rgba,
 );
 
 UvLayout uvLayout({required double bedWidthMm, required double bedHeightMm}) =>
@@ -45,9 +46,9 @@ abstract class UvArtwork implements RustOpaqueInterface {
   /// The same image with a height map: a greyscale picture, white tallest,
   /// stretched over it. The image's own pixels are shared, not copied.
   Future<UvArtwork> withHeightMap({
-    required List<int> rgba,
     required int width,
     required int height,
+    required List<int> rgba,
   });
 }
 
@@ -60,7 +61,12 @@ abstract class UvLayout implements RustOpaqueInterface {
     required UvRelief relief,
   });
 
-  /// Write one raster of the bed as a PNG, cropped to the artwork. Seconds
-  /// of work for a full bed.
-  Future<UvExport> exportPng({required UvRaster raster, required int dpi});
+  /// Write the bed as PNGs, cropped to the artwork: the colours to
+  /// `colour_path` and, when given, the heights to `height_path` with white
+  /// as tall as the tallest relief. Seconds of work for a full bed.
+  Future<UvExport> exportPng({
+    required int dpi,
+    required String colourPath,
+    String? heightPath,
+  });
 }

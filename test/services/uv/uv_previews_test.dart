@@ -1,15 +1,14 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liberated_bread_mobile/models/uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_art_engine.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_layout.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_previews.dart';
 
 import '../../fakes/fake_uv_art_engine.dart';
+import '../../helpers/uv_fixtures.dart';
 
 void main() {
   // For the engine that turns pixels into an image.
@@ -20,7 +19,7 @@ void main() {
   late FakeUvArt art;
 
   setUp(() {
-    layout = UvLayoutModel(builtInUvPrinters.first);
+    layout = UvLayoutModel(testUvProfile);
     previews = UvPreviews(layout);
     art = FakeUvArt();
     layout.add(art, name: 'a', pixelWidth: 600, pixelHeight: 300);
@@ -48,16 +47,18 @@ void main() {
     expect(art.asked, hasLength(1));
     final id = layout.items.first.id;
     layout.moveBy(id, 5, 5);
+    // Nor does sizing it while it is flat: it only stretches.
+    layout.resize(id, acrossMm: 20);
     await pumpEventQueue();
     expect(art.asked, hasLength(1));
 
     raise(2);
     await settled(() => previews[id]!.reliefMl > 0);
     expect(art.asked, hasLength(2));
-    expect(art.asked.last.fullScaleMm, 2);
     previews.view = UvView.height;
     await settled(() => art.asked.length == 3);
     expect(art.asked.last.view, UvView.height);
+    expect(art.asked.last.fullScaleMm, 2);
   });
 
   test('a slider moved while one is being drawn is drawn once, last', () async {
@@ -82,15 +83,16 @@ void main() {
   test('one that cannot be drawn is not tried forever', () async {
     await settled();
     final id = layout.items.first.id;
+    bool failed() => previews[id]!.image == null;
     art.failure = StateError('no');
     raise(1);
-    await settled(() => previews.failed(id));
+    await settled(() => failed());
     await pumpEventQueue();
     expect(art.asked, hasLength(2));
 
     art.failure = null;
     raise(2);
-    await settled(() => !previews.failed(id));
+    await settled(() => !failed());
   });
 
   test('one removed while being drawn is forgotten', () async {
@@ -105,14 +107,5 @@ void main() {
     await pumpEventQueue();
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(previews[id], isNull);
-  });
-
-  test('colour under a transparent pixel does not glow through', () {
-    expect(
-      premultiplied(
-        Uint8List.fromList([255, 100, 0, 0, 255, 100, 0, 128, 9, 8, 7, 255]),
-      ),
-      [0, 0, 0, 0, 128, 50, 0, 128, 9, 8, 7, 255],
-    );
   });
 }

@@ -252,9 +252,9 @@ abstract class RustLibApi extends BaseApi {
 
   Future<UvArtwork> crateApiUvPrintApiUvArtworkWithHeightMap({
     required UvArtwork that,
-    required List<int> rgba,
     required int width,
     required int height,
+    required List<int> rgba,
   });
 
   void crateApiUvPrintApiUvLayoutAdd({
@@ -266,8 +266,9 @@ abstract class RustLibApi extends BaseApi {
 
   Future<UvExport> crateApiUvPrintApiUvLayoutExportPng({
     required UvLayout that,
-    required UvRaster raster,
     required int dpi,
+    required String colourPath,
+    String? heightPath,
   });
 
   Future<AcInfinityStoredDto> crateApiReadonlyApiAcinfinityDecodeModelData({
@@ -1501,9 +1502,9 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<UvArtwork> crateApiUvPrintApiUvArtwork({
-    required List<int> rgba,
     required int width,
     required int height,
+    required List<int> rgba,
   });
 
   UvLayout crateApiUvPrintApiUvLayout({
@@ -2569,9 +2570,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<UvArtwork> crateApiUvPrintApiUvArtworkWithHeightMap({
     required UvArtwork that,
-    required List<int> rgba,
     required int width,
     required int height,
+    required List<int> rgba,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2581,9 +2582,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_list_prim_u_8_loose(rgba, serializer);
           sse_encode_u_32(width, serializer);
           sse_encode_u_32(height, serializer);
+          sse_encode_list_prim_u_8_loose(rgba, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2597,7 +2598,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiUvPrintApiUvArtworkWithHeightMapConstMeta,
-        argValues: [that, rgba, width, height],
+        argValues: [that, width, height, rgba],
         apiImpl: this,
       ),
     );
@@ -2606,7 +2607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiUvPrintApiUvArtworkWithHeightMapConstMeta =>
       const TaskConstMeta(
         debugName: 'UvArtwork_with_height_map',
-        argNames: ['that', 'rgba', 'width', 'height'],
+        argNames: ['that', 'width', 'height', 'rgba'],
       );
 
   @override
@@ -2652,8 +2653,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<UvExport> crateApiUvPrintApiUvLayoutExportPng({
     required UvLayout that,
-    required UvRaster raster,
     required int dpi,
+    required String colourPath,
+    String? heightPath,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2663,8 +2665,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_uv_raster(raster, serializer);
           sse_encode_u_32(dpi, serializer);
+          sse_encode_String(colourPath, serializer);
+          sse_encode_opt_String(heightPath, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2677,7 +2680,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiUvPrintApiUvLayoutExportPngConstMeta,
-        argValues: [that, raster, dpi],
+        argValues: [that, dpi, colourPath, heightPath],
         apiImpl: this,
       ),
     );
@@ -2686,7 +2689,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiUvPrintApiUvLayoutExportPngConstMeta =>
       const TaskConstMeta(
         debugName: 'UvLayout_export_png',
-        argNames: ['that', 'raster', 'dpi'],
+        argNames: ['that', 'dpi', 'colourPath', 'heightPath'],
       );
 
   @override
@@ -11762,17 +11765,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<UvArtwork> crateApiUvPrintApiUvArtwork({
-    required List<int> rgba,
     required int width,
     required int height,
+    required List<int> rgba,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_list_prim_u_8_loose(rgba, serializer);
           sse_encode_u_32(width, serializer);
           sse_encode_u_32(height, serializer);
+          sse_encode_list_prim_u_8_loose(rgba, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -11786,7 +11789,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiUvPrintApiUvArtworkConstMeta,
-        argValues: [rgba, width, height],
+        argValues: [width, height, rgba],
         apiImpl: this,
       ),
     );
@@ -11795,7 +11798,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiUvPrintApiUvArtworkConstMeta =>
       const TaskConstMeta(
         debugName: 'uv_artwork',
-        argNames: ['rgba', 'width', 'height'],
+        argNames: ['width', 'height', 'rgba'],
       );
 
   @override
@@ -16444,17 +16447,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UvExport dco_decode_uv_export(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return UvExport(
-      png: dco_decode_list_prim_u_8_strict(arr[0]),
-      width: dco_decode_u_32(arr[1]),
-      height: dco_decode_u_32(arr[2]),
-      xMm: dco_decode_f_32(arr[3]),
-      yMm: dco_decode_f_32(arr[4]),
-      widthMm: dco_decode_f_32(arr[5]),
-      heightMm: dco_decode_f_32(arr[6]),
-      fullScaleMm: dco_decode_f_32(arr[7]),
+      xMm: dco_decode_f_32(arr[0]),
+      yMm: dco_decode_f_32(arr[1]),
+      widthMm: dco_decode_f_32(arr[2]),
+      heightMm: dco_decode_f_32(arr[3]),
     );
   }
 
@@ -16462,14 +16461,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UvPlacement dco_decode_uv_placement(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return UvPlacement(
       xMm: dco_decode_f_32(arr[0]),
       yMm: dco_decode_f_32(arr[1]),
       widthMm: dco_decode_f_32(arr[2]),
       heightMm: dco_decode_f_32(arr[3]),
-      quarterTurns: dco_decode_u_8(arr[4]),
+      mirrored: dco_decode_bool(arr[4]),
+      quarterTurns: dco_decode_u_8(arr[5]),
     );
   }
 
@@ -16477,21 +16477,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   UvPreview dco_decode_uv_preview(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return UvPreview(
       width: dco_decode_u_32(arr[0]),
       height: dco_decode_u_32(arr[1]),
       rgba: dco_decode_list_prim_u_8_strict(arr[2]),
       reliefMl: dco_decode_f_32(arr[3]),
-      peakMm: dco_decode_f_32(arr[4]),
     );
-  }
-
-  @protected
-  UvRaster dco_decode_uv_raster(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return UvRaster.values[raw as int];
   }
 
   @protected
@@ -22419,23 +22412,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   UvExport sse_decode_uv_export(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_png = sse_decode_list_prim_u_8_strict(deserializer);
-    var var_width = sse_decode_u_32(deserializer);
-    var var_height = sse_decode_u_32(deserializer);
     var var_xMm = sse_decode_f_32(deserializer);
     var var_yMm = sse_decode_f_32(deserializer);
     var var_widthMm = sse_decode_f_32(deserializer);
     var var_heightMm = sse_decode_f_32(deserializer);
-    var var_fullScaleMm = sse_decode_f_32(deserializer);
     return UvExport(
-      png: var_png,
-      width: var_width,
-      height: var_height,
       xMm: var_xMm,
       yMm: var_yMm,
       widthMm: var_widthMm,
       heightMm: var_heightMm,
-      fullScaleMm: var_fullScaleMm,
     );
   }
 
@@ -22446,12 +22431,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_yMm = sse_decode_f_32(deserializer);
     var var_widthMm = sse_decode_f_32(deserializer);
     var var_heightMm = sse_decode_f_32(deserializer);
+    var var_mirrored = sse_decode_bool(deserializer);
     var var_quarterTurns = sse_decode_u_8(deserializer);
     return UvPlacement(
       xMm: var_xMm,
       yMm: var_yMm,
       widthMm: var_widthMm,
       heightMm: var_heightMm,
+      mirrored: var_mirrored,
       quarterTurns: var_quarterTurns,
     );
   }
@@ -22463,21 +22450,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_height = sse_decode_u_32(deserializer);
     var var_rgba = sse_decode_list_prim_u_8_strict(deserializer);
     var var_reliefMl = sse_decode_f_32(deserializer);
-    var var_peakMm = sse_decode_f_32(deserializer);
     return UvPreview(
       width: var_width,
       height: var_height,
       rgba: var_rgba,
       reliefMl: var_reliefMl,
-      peakMm: var_peakMm,
     );
-  }
-
-  @protected
-  UvRaster sse_decode_uv_raster(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return UvRaster.values[inner];
   }
 
   @protected
@@ -27530,14 +27508,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_uv_export(UvExport self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_list_prim_u_8_strict(self.png, serializer);
-    sse_encode_u_32(self.width, serializer);
-    sse_encode_u_32(self.height, serializer);
     sse_encode_f_32(self.xMm, serializer);
     sse_encode_f_32(self.yMm, serializer);
     sse_encode_f_32(self.widthMm, serializer);
     sse_encode_f_32(self.heightMm, serializer);
-    sse_encode_f_32(self.fullScaleMm, serializer);
   }
 
   @protected
@@ -27547,6 +27521,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_f_32(self.yMm, serializer);
     sse_encode_f_32(self.widthMm, serializer);
     sse_encode_f_32(self.heightMm, serializer);
+    sse_encode_bool(self.mirrored, serializer);
     sse_encode_u_8(self.quarterTurns, serializer);
   }
 
@@ -27557,13 +27532,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.height, serializer);
     sse_encode_list_prim_u_8_strict(self.rgba, serializer);
     sse_encode_f_32(self.reliefMl, serializer);
-    sse_encode_f_32(self.peakMm, serializer);
-  }
-
-  @protected
-  void sse_encode_uv_raster(UvRaster self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -28098,14 +28066,14 @@ class UvArtworkImpl extends RustOpaque implements UvArtwork {
   /// The same image with a height map: a greyscale picture, white tallest,
   /// stretched over it. The image's own pixels are shared, not copied.
   Future<UvArtwork> withHeightMap({
-    required List<int> rgba,
     required int width,
     required int height,
+    required List<int> rgba,
   }) => RustLib.instance.api.crateApiUvPrintApiUvArtworkWithHeightMap(
     that: this,
-    rgba: rgba,
     width: width,
     height: height,
+    rgba: rgba,
   );
 }
 
@@ -28140,12 +28108,17 @@ class UvLayoutImpl extends RustOpaque implements UvLayout {
     relief: relief,
   );
 
-  /// Write one raster of the bed as a PNG, cropped to the artwork. Seconds
-  /// of work for a full bed.
-  Future<UvExport> exportPng({required UvRaster raster, required int dpi}) =>
-      RustLib.instance.api.crateApiUvPrintApiUvLayoutExportPng(
-        that: this,
-        raster: raster,
-        dpi: dpi,
-      );
+  /// Write the bed as PNGs, cropped to the artwork: the colours to
+  /// `colour_path` and, when given, the heights to `height_path` with white
+  /// as tall as the tallest relief. Seconds of work for a full bed.
+  Future<UvExport> exportPng({
+    required int dpi,
+    required String colourPath,
+    String? heightPath,
+  }) => RustLib.instance.api.crateApiUvPrintApiUvLayoutExportPng(
+    that: this,
+    dpi: dpi,
+    colourPath: colourPath,
+    heightPath: heightPath,
+  );
 }

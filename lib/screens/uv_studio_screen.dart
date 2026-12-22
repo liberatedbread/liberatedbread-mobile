@@ -7,30 +7,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/value_format.dart';
 import '../models/uv_printer.dart';
 import '../providers/file_share_provider.dart';
 import '../providers/uv_printer_provider.dart';
+import '../services/plan_export_service.dart' show ExportedFile;
 import '../services/print/os_print_service.dart';
 import '../services/print/photo_source.dart';
 import '../services/share_in_service.dart' show SharedFile;
 import '../services/uv/uv_art_engine.dart';
-import '../services/uv/uv_export_service.dart';
 import '../services/uv/uv_image_import.dart';
+import '../services/uv/uv_job.dart';
 import '../services/uv/uv_layout.dart';
 import '../services/uv/uv_previews.dart';
 import '../services/uv/uv_printer_controller.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/device_list_tile.dart' show SectionHeader;
 import '../widgets/uv/mm_field.dart';
 import '../widgets/uv/uv_bed_view.dart';
 import '../widgets/uv/uv_item_controls.dart';
-import '../widgets/uv/uv_printer_status_builder.dart';
+import 'uv_pattern_screen.dart';
 import 'uv_printer_screen.dart';
 
 /// Lay images out on a UV printer's bed, give them a relief, and print them
 /// or save the files that do.
 ///
-/// The same screen for every printer: the bed and the tallest relief come
-/// from its profile, and printing is offered when the app can drive it.
+/// The same screen for every printer: what it offers comes from the
+/// [UvPrinterController]. It is for when [uvPrintersProvider] has one.
 class UvStudioScreen extends ConsumerStatefulWidget {
   /// An image or PDF to start with.
   final SharedFile? file;
@@ -42,14 +45,18 @@ class UvStudioScreen extends ConsumerStatefulWidget {
 }
 
 class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
-  final _layout = UvLayoutModel(builtInUvPrinters.first);
+  late UvPrinterController _printer = ref.read(uvPrintersProvider).first;
+  late final _layout = UvLayoutModel(_printer.profile);
   late final _previews = UvPreviews(_layout);
 
   /// The save button, where an iPad points its share sheet.
   final _saveKey = GlobalKey();
 
-  static const _resolutions = [300, 720];
-  int _dpi = _resolutions.first;
+  // How to print it, as far as the printer leaves that open.
+  late int _dpi = _printer.profile.resolutions.first;
+  late UvLayers? _layers = _printer.profile.layers.firstOrNull;
+  final Set<UvOption> _options = {};
+  double? _surfaceMm;
 
   /// What the app is in the middle of, for the person waiting on it.
   String? _busy;
@@ -62,20 +69,8 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_start());
-  }
-
-  Future<void> _start() async {
-    final choice = await ref.read(uvPrinterChoiceProvider.future);
-    if (!mounted) return;
-    final profiles = _profiles(choice);
-    final printer = profiles.firstWhere(
-      (p) => p.id == choice.printerId,
-      orElse: () => profiles.first,
-    );
-    _layout.setPrinter(printer, printer.bed(choice.bedId));
     if (widget.file case final file?) {
-      await _import(() async => file.bytes, name: file.name);
+      unawaited(_addArtwork(() async => file.bytes, name: file.name));
     }
   }
 
@@ -85,9 +80,6 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     _layout.dispose();
     super.dispose();
   }
-
-  List<UvPrinterProfile> _profiles(UvPrinterChoice choice) =>
-      uvPrinterProfiles(ref.read(uvPrintersProvider), choice.other);
 
   /// Do [work] with [doing] on screen, and [fallback] if it goes wrong.
   Future<void> _while(
@@ -118,9 +110,6 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
   /// Ask where a picture should come from. Null when nothing was chosen.
   Future<Future<Uint8List?> Function()?> _askSource(String title) {
     final photos = ref.read(photoSourceProvider);
-    // As many pixels as an artwork keeps, at the shape a camera takes.
-    Future<Uint8List?> photo({required bool camera}) =>
-        photos.pick(camera: camera, maxSide: 5700);
     return showModalBottomSheet<Future<Uint8List?> Function()>(
       context: context,
       builder: (context) => SafeArea(
@@ -137,13 +126,13 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
               (
                 Icons.photo_library_outlined,
                 'Choose a photo',
-                () => photo(camera: false),
+                () => photos.pick(camera: false, maxSide: null),
               ),
               if (photos.canUseCamera)
                 (
                   Icons.photo_camera_outlined,
                   'Take a photo',
-                  () => photo(camera: true),
+                  () => photos.pick(camera: true, maxSide: null),
                 ),
               (Icons.folder_open_outlined, 'Open a file', photos.pickFile),
             ])
@@ -158,79 +147,92 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     );
   }
 
-  Future<void> _addArtwork() async {
-    final pick = await _askSource('Add artwork');
-    if (pick != null && mounted) await _import(pick);
-  }
-
-  Future<void> _import(Future<Uint8List?> Function() pick, {String? name}) =>
-      _while(
-        'Opening the image…',
-        fallback: 'Could not open that image.',
-        () async {
-          final bytes = await pick();
-          if (bytes == null) return;
-          final pixels = await decodeUvImage(
-            bytes,
-            pdf: ref.read(osPrintServiceProvider),
-          );
-          final art = await ref.read(uvArtEngineProvider).load(pixels);
-          if (!mounted) return art.dispose();
-          _layout.add(
-            art,
-            name: name ?? 'Artwork ${++_imported}',
-            pixelWidth: pixels.width,
-            pixelHeight: pixels.height,
-          );
-        },
-      );
-
-  Future<void> _importHeightMap(UvLayoutItem item) async {
-    final pick = await _askSource('Choose a height map: white is tallest');
+  /// Read what [pick] gives, [load] it into the engine and [use] it.
+  Future<void> _open(
+    Future<Uint8List?> Function()? pick, {
+    required int maxPixels,
+    required Future<UvArtwork> Function(UvPixels pixels) load,
+    required void Function(UvArtwork art, UvPixels pixels) use,
+  }) async {
     if (pick == null || !mounted) return;
     await _while(
-      'Opening the height map…',
-      fallback: 'Could not open that height map.',
+      'Opening the image…',
+      fallback: 'Could not open that image.',
       () async {
         final bytes = await pick();
         if (bytes == null) return;
         final pixels = await decodeUvImage(
           bytes,
           pdf: ref.read(osPrintServiceProvider),
-          maxPixels: uvHeightMapMaxPixels,
+          maxPixels: maxPixels,
         );
-        final art = await item.art.withHeightMap(pixels);
+        final art = await load(pixels);
         if (!mounted) return art.dispose();
-        _layout.useHeightMap(item.id, art);
+        use(art, pixels);
       },
     );
   }
 
-  void _setPrinter(UvPrinterProfile printer, UvBed bed) {
-    if (!_layout.setPrinter(printer, bed)) return;
+  Future<void> _addArtwork(
+    Future<Uint8List?> Function()? pick, {
+    String? name,
+  }) => _open(
+    pick,
+    maxPixels: uvArtworkMaxPixels,
+    load: ref.read(uvArtEngineProvider).load,
+    use: (art, pixels) => _layout.add(
+      art,
+      name: name ?? 'Artwork ${++_imported}',
+      pixelWidth: pixels.width,
+      pixelHeight: pixels.height,
+    ),
+  );
+
+  Future<void> _addHeightMap(UvLayoutItem item) async => _open(
+    await _askSource('Choose a height map: white is tallest'),
+    maxPixels: uvHeightMapMaxPixels,
+    load: (map) => item.art.withHeightMap(
+      width: map.width,
+      height: map.height,
+      rgba: map.rgba,
+    ),
+    use: (art, _) => _layout.useHeightMap(item.id, art),
+  );
+
+  void _setBed(UvPrinterController printer, UvBed bed) {
+    final profile = printer.profile;
+    if (!identical(printer, _printer)) {
+      setState(() {
+        _printer = printer;
+        _dpi = profile.resolutions.first;
+        _layers = profile.layers.firstOrNull;
+        _options.clear();
+        _surfaceMm = null;
+      });
+    }
+    if (!_layout.setPrinter(profile, bed)) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Relief lowered to ${formatMm(printer.maxReliefMm)} mm, the most '
+          'Relief lowered to ${formatMm(profile.maxReliefMm)} mm, the most '
           'this printer can build.',
         ),
       ),
     );
   }
 
-  void _choosePrinter(UvPrinterProfile printer, UvBed bed) {
-    _setPrinter(printer, bed);
-    unawaited(ref.read(uvPrinterChoiceProvider.notifier).choose(printer, bed));
-  }
+  /// [option] can be used: nothing has to be calibrated for it first.
+  bool _usable(UvOption option) => _printer.calibrationFor(option) == null;
 
-  void _describePrinter(UvCustomPrinter other) {
-    final printer = other.profile;
-    _setPrinter(printer, printer.beds.first);
-    unawaited(ref.read(uvPrinterChoiceProvider.notifier).setOther(other));
-  }
-
-  Future<UvPrintJob> _render() =>
-      renderUvJob(ref.read(uvArtEngineProvider), _layout, dpi: _dpi);
+  Future<UvPrintJob> _render({required bool keep}) async => renderUvJob(
+    ref.read(uvArtEngineProvider),
+    _layout,
+    dpi: _dpi,
+    folder: await ref.read(uvFolderProvider)(uvJobName(_layout), keep: keep),
+    layers: _layers,
+    options: _options.where(_usable).toSet(),
+    surfaceMm: _surfaceMm,
+  );
 
   static const _renderFailed =
       'Could not make the print files. A lower resolution takes less memory.';
@@ -239,24 +241,24 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     'Making the print files…',
     fallback: _renderFailed,
     () async {
-      final job = await _render();
-      final files = await ref.read(uvExportServiceProvider).save(job);
-      if (!mounted) return;
       final shares = ref.read(hasShareSheetProvider);
+      final job = await _render(keep: !shares);
+      final files = [job.colours, ?job.heights];
+      if (!mounted) return;
       if (shares) {
-        await ref.read(filesShareProvider)(
-          files,
-          origin: shareOriginOf(_saveKey.currentContext ?? context),
-        );
+        await ref.read(fileShareProvider)([
+          for (final file in files)
+            ExportedFile(file: file, displayName: file.uri.pathSegments.last),
+        ], origin: shareOriginOf(_saveKey.currentContext ?? context));
         if (!mounted) return;
       }
       setState(
         () => _saved = [
-          if (!shares) 'Saved ${files.map((f) => f.file.path).join(' and ')}.',
+          if (!shares) 'Saved ${files.map((f) => f.path).join(' and ')}.',
           'The artwork is ${formatMm(job.widthMm)} × '
               '${formatMm(job.heightMm)} mm, ${formatMm(job.xMm)} mm from the '
               'left of the bed and ${formatMm(job.yMm)} mm from the top.',
-          if (job.heightMapPng != null)
+          if (job.heights != null)
             "In the printer's own software, use the height map with a full "
                 'height of ${formatMm(job.reliefMm)} mm.',
         ].join('\n'),
@@ -264,13 +266,36 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     },
   );
 
-  Future<void> _print(UvPrinterController printer) async {
+  /// What could spoil this print without stopping it.
+  Future<List<String>> _doubts() async {
+    final log = await ref.read(uvCareLogProvider.future);
+    return [
+      for (final item in _layout.items) ...[
+        if (item.overhangs(_layout.bed))
+          '${item.name} hangs off the bed, and that part will not print.',
+        if (item.isSoft)
+          '${item.name} has too few pixels for its size, and will look soft.',
+      ],
+      ..._printer.status.warnings(DateTime.now()),
+      for (final task in _printer.tasks)
+        if (log.isDue(_printer, task) &&
+            !UvOption.values.any((o) => _printer.calibrationFor(o) == task))
+          'Due: ${task.title}.',
+    ];
+  }
+
+  Future<void> _print() async {
+    final printer = _printer;
+    final doubts = await _doubts();
+    if (!mounted) return;
     final agreed = await confirmAction(
       context,
       title: 'Print on ${printer.name}?',
-      message:
-          'It starts at once. Check that what you are printing on lies where '
-          'the layout has it, and that nothing else is on the bed.',
+      message: [
+        'It starts at once. Check that what you are printing on lies where '
+            'the layout has it, and that nothing else is on the bed.',
+        if (doubts.isNotEmpty) doubts.map((d) => '• $d').join('\n'),
+      ].join('\n\n'),
       confirmLabel: 'Print',
     );
     if (!agreed || !mounted) return;
@@ -278,21 +303,17 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
       'Getting the print ready…',
       fallback: 'Could not print this.',
       () async {
-        final job = await _render();
+        final job = await _render(keep: false);
         // Left while it was being made: that is a no.
         if (!mounted) return;
-        await printer.print(job);
-        if (mounted) _openControls(printer);
+        await printer.run(UvPrint(job));
+        if (mounted) _show(UvPrinterScreen(printer: printer));
       },
     );
   }
 
-  void _openControls(UvPrinterController printer) => unawaited(
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => UvPrinterScreen(printer: printer),
-      ),
-    ),
+  void _show(Widget screen) => unawaited(
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen)),
   );
 
   Future<void> _leave() async {
@@ -306,81 +327,49 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final choice =
-        ref.watch(uvPrinterChoiceProvider).valueOrNull ??
-        const UvPrinterChoice();
-    final printers = ref.watch(uvPrintersProvider);
-    return ListenableBuilder(
-      listenable: Listenable.merge([_layout, _previews]),
-      builder: (context, _) {
-        final driver = printers
-            .where((p) => p.profile.id == _layout.printer.id)
-            .firstOrNull;
-        return PopScope(
-          canPop: _layout.items.isEmpty,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) unawaited(_leave());
-          },
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('UV print studio'),
-              actions: [
-                if (driver != null)
-                  IconButton(
-                    icon: const Icon(Icons.tune),
-                    tooltip: 'Printer controls',
-                    onPressed: () => _openControls(driver),
-                  ),
-              ],
-            ),
-            body: SafeArea(
-              child: LayoutBuilder(
-                builder: (context, size) {
-                  final bed = Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: UvBedView(layout: _layout, previews: _previews),
-                  );
-                  final controls = _controls(context, choice, driver);
-                  return size.maxWidth > size.maxHeight
-                      ? Row(
-                          children: [
-                            Expanded(child: bed),
-                            Expanded(child: controls),
-                          ],
-                        )
-                      : Column(
-                          children: [
-                            Expanded(flex: 4, child: bed),
-                            Expanded(flex: 5, child: controls),
-                          ],
-                        );
-                },
-              ),
-            ),
-          ),
-        );
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([_layout, _previews]),
+    builder: (context, _) => PopScope(
+      canPop: _layout.items.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_leave());
       },
-    );
-  }
+      child: Scaffold(
+        appBar: AppBar(title: const Text('UV print studio')),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final bed = Padding(
+                padding: const EdgeInsets.all(12),
+                child: UvBedView(layout: _layout, previews: _previews),
+              );
+              final wide = size.maxWidth > size.maxHeight;
+              return Flex(
+                direction: wide ? Axis.horizontal : Axis.vertical,
+                children: [
+                  Expanded(flex: 4, child: bed),
+                  Expanded(flex: wide ? 4 : 5, child: _controls(context)),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
 
-  Widget _controls(
-    BuildContext context,
-    UvPrinterChoice choice,
-    UvPrinterController? driver,
-  ) {
+  Widget _controls(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final item = _layout.selected;
-    final busy = _busy;
     return Column(
       children: [
         // These stay put while the list scrolls: the view switch is for
         // watching the relief while its sliders are moved.
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: _toolbar(busy: busy != null),
+          child: _toolbar(),
         ),
-        if (busy != null) ...[
+        if (_busy case final busy?) ...[
           const LinearProgressIndicator(),
           Padding(
             padding: const EdgeInsets.all(8),
@@ -410,19 +399,28 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
                   layout: _layout,
                   item: item,
                   picture: _previews[item.id],
-                  onImportHeightMap: () => unawaited(_importHeightMap(item)),
+                  onImportHeightMap: () => unawaited(_addHeightMap(item)),
                 ),
-              ] else if (_layout.items.isNotEmpty)
-                const Text('Tap an artwork to size it or give it relief.')
-              else
-                const Text(
-                  'Add an image to place it on the bed, size it and give it '
-                  'relief.',
+              ] else
+                Text(
+                  _layout.items.isEmpty
+                      ? 'Add an image to place it on the bed, size it and '
+                            'give it relief.'
+                      : 'Tap an artwork to size it or give it relief.',
                 ),
               const Divider(height: 32),
-              ..._printerControls(context, choice),
-              const Divider(height: 32),
-              ..._output(context, driver),
+              // What the printer says decides what is offered from here on.
+              StreamBuilder(
+                stream: _printer.statusChanges,
+                builder: (context, _) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ..._printerControls(context),
+                    const Divider(height: 32),
+                    ..._output(context),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -430,7 +428,7 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     );
   }
 
-  Widget _toolbar({required bool busy}) => Align(
+  Widget _toolbar() => Align(
     alignment: AlignmentDirectional.centerStart,
     child: Wrap(
       spacing: 12,
@@ -438,7 +436,10 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         FilledButton.tonalIcon(
-          onPressed: busy ? null : () => unawaited(_addArtwork()),
+          onPressed: _busy != null
+              ? null
+              : () async =>
+                    unawaited(_addArtwork(await _askSource('Add artwork'))),
           icon: const Icon(Icons.add_photo_alternate_outlined),
           label: const Text('Add artwork'),
         ),
@@ -457,143 +458,107 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
     ),
   );
 
-  List<Widget> _printerControls(BuildContext context, UvPrinterChoice choice) {
+  List<Widget> _printerControls(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final printer = _layout.printer;
-    final profiles = _profiles(choice);
-    final other = choice.other;
+    final printers = ref.watch(uvPrintersProvider);
+    final profile = _printer.profile;
+    final status = _printer.status;
     return [
-      Semantics(header: true, child: Text('Printer', style: text.titleSmall)),
-      DropdownButton<String>(
-        isExpanded: true,
-        value: printer.id,
-        items: [
-          for (final profile in profiles)
-            DropdownMenuItem(value: profile.id, child: Text(profile.name)),
-        ],
-        onChanged: (id) {
-          final chosen = profiles.firstWhere((p) => p.id == id);
-          _choosePrinter(chosen, chosen.beds.first);
-        },
+      const SectionHeader(label: 'Printer'),
+      if (printers.length > 1)
+        DropdownButton<UvPrinterController>(
+          isExpanded: true,
+          value: printers.contains(_printer) ? _printer : null,
+          items: [
+            for (final printer in printers)
+              DropdownMenuItem(value: printer, child: Text(printer.name)),
+          ],
+          onChanged: (printer) => _setBed(printer!, printer.profile.beds.first),
+        ),
+      if (profile.beds.length > 1)
+        _chips(
+          profile.beds,
+          selected: _layout.bed,
+          label: (bed) => bed.name,
+          onSelected: (bed) => _setBed(_printer, bed),
+        ),
+      Text(
+        'The bed is ${formatMm(_layout.bed.widthMm)} × '
+        '${formatMm(_layout.bed.heightMm)} mm, and relief goes up to '
+        '${formatMm(profile.maxReliefMm)} mm.',
+        style: text.bodySmall,
       ),
-      if (printer.beds.length > 1)
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final bed in printer.beds)
-              ChoiceChip(
-                label: Text(bed.name),
-                selected: bed.id == _layout.bed.id,
-                onSelected: (_) => _choosePrinter(printer, bed),
-              ),
-          ],
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text('${_printer.name}: ${status.phase.label}'),
+        subtitle: Text(
+          ['Controls and care.', ...status.warnings(DateTime.now())].join(' '),
         ),
-      if (printer.id == otherUvPrinterId) ...[
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (label, value, min, max, change) in [
-              (
-                'Bed width',
-                other.widthMm,
-                UvCustomPrinter.minBedMm,
-                UvCustomPrinter.maxBedMm,
-                (double mm) => other.copyWith(widthMm: mm),
-              ),
-              (
-                'Bed height',
-                other.heightMm,
-                UvCustomPrinter.minBedMm,
-                UvCustomPrinter.maxBedMm,
-                (double mm) => other.copyWith(heightMm: mm),
-              ),
-              (
-                'Tallest relief',
-                other.maxReliefMm,
-                UvCustomPrinter.minRelief,
-                UvCustomPrinter.maxRelief,
-                (double mm) => other.copyWith(maxReliefMm: mm),
-              ),
-            ])
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: MmField(
-                    key: ValueKey(label),
-                    label: label,
-                    value: value,
-                    min: min,
-                    max: max,
-                    onChanged: (mm) => _describePrinter(change(mm)),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ] else
-        Text(
-          'The bed is ${formatMm(_layout.bed.widthMm)} × '
-          '${formatMm(_layout.bed.heightMm)} mm, and relief goes up to '
-          '${formatMm(printer.maxReliefMm)} mm.',
-          style: text.bodySmall,
-        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _show(UvPrinterScreen(printer: _printer)),
+      ),
     ];
   }
 
-  List<Widget> _output(BuildContext context, UvPrinterController? driver) {
+  List<Widget> _output(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final profile = _printer.profile;
     final ready = _busy == null && _layout.items.isNotEmpty;
+    final asksHeight = profile.asksHeightUpToMm;
+    final blocker =
+        _printer.printBlocker(_layout.bed) ??
+        (asksHeight != null && _surfaceMm == null
+            ? 'Say how tall the thing you print on is.'
+            : null);
     return [
-      Semantics(header: true, child: Text('Print', style: text.titleSmall)),
+      const SectionHeader(label: 'Print'),
       const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final dpi in _resolutions)
-            ChoiceChip(
-              label: Text('$dpi dpi'),
-              selected: dpi == _dpi,
-              onSelected: (_) => setState(() => _dpi = dpi),
-            ),
+      if (profile.resolutions.length > 1)
+        _chips(
+          profile.resolutions,
+          selected: _dpi,
+          label: (dpi) => '$dpi dpi',
+          onSelected: (dpi) => setState(() => _dpi = dpi),
+        ),
+      if (_printer.canPrint) ...[
+        if (_layers case final layers?) ...[
+          _chips(
+            profile.layers,
+            selected: layers,
+            label: (layers) => layers.label,
+            onSelected: (layers) => setState(() => _layers = layers),
+          ),
+          Text(layers.detail, style: text.bodySmall),
         ],
-      ),
-      const SizedBox(height: 8),
-      if (driver != null && driver.canPrint)
-        UvPrinterStatusBuilder(
-          printer: driver,
-          builder: (context, status) {
-            final blocker = status.printBlocker;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FilledButton.icon(
-                  onPressed: ready && blocker == null
-                      ? () => unawaited(_print(driver))
-                      : null,
-                  icon: const Icon(Icons.print_outlined),
-                  label: Text('Print on ${driver.name}'),
-                ),
-                if (blocker != null) Text(blocker, style: text.bodySmall),
-              ],
-            );
-          },
-        )
-      else
+        for (final option in profile.options) _optionSwitch(option),
+        if (asksHeight != null)
+          MmField(
+            label: 'Height of what you print on',
+            value: _surfaceMm,
+            min: 0,
+            max: asksHeight,
+            onChanged: (mm) => setState(() => _surfaceMm = mm),
+          ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: ready && blocker == null
+              ? () => unawaited(_print())
+              : null,
+          icon: const Icon(Icons.print_outlined),
+          label: Text('Print on ${_printer.name}'),
+        ),
+        if (blocker != null) Text(blocker, style: text.bodySmall),
+      ] else
         Text(
-          'This app cannot drive this printer yet. Save the files and print '
-          "them from the printer's own software.",
+          "Save the files and print them from the printer's own software.",
           style: text.bodySmall,
         ),
       const SizedBox(height: 8),
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: OutlinedButton.icon(
-          key: _saveKey,
-          onPressed: ready ? () => unawaited(_save()) : null,
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save print files'),
-        ),
+      OutlinedButton.icon(
+        key: _saveKey,
+        onPressed: ready ? () => unawaited(_save()) : null,
+        icon: const Icon(Icons.save_alt),
+        label: const Text('Save print files'),
       ),
       if (_saved case final saved?)
         Padding(
@@ -602,4 +567,45 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
         ),
     ];
   }
+
+  /// A switch for [option], or the way to what has to be done before it can
+  /// be used.
+  Widget _optionSwitch(UvOption option) {
+    final calibration = _printer.calibrationFor(option);
+    if (calibration != null) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(option.label),
+        subtitle: Text('First: ${calibration.title}'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () =>
+            _show(UvPatternScreen(printer: _printer, task: calibration)),
+      );
+    }
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(option.label),
+      subtitle: Text(option.detail),
+      value: _options.contains(option),
+      onChanged: (on) =>
+          setState(() => on ? _options.add(option) : _options.remove(option)),
+    );
+  }
+
+  Widget _chips<T>(
+    List<T> all, {
+    required T selected,
+    required String Function(T) label,
+    required void Function(T) onSelected,
+  }) => Wrap(
+    spacing: 8,
+    children: [
+      for (final each in all)
+        ChoiceChip(
+          label: Text(label(each)),
+          selected: each == selected,
+          onSelected: (_) => onSelected(each),
+        ),
+    ],
+  );
 }

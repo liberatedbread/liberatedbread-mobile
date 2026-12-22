@@ -3,7 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/decimal_input.dart';
-import '../../services/uv/uv_export_service.dart' show formatMm;
+import '../../core/value_format.dart';
 
 /// A length in millimetres, typed.
 ///
@@ -12,7 +12,9 @@ import '../../services/uv/uv_export_service.dart' show formatMm;
 /// in it, it follows [value].
 class MmField extends StatefulWidget {
   final String label;
-  final double value;
+
+  /// Null while there is none yet, which shows as an empty field.
+  final double? value;
   final double min;
   final double max;
   final ValueChanged<double> onChanged;
@@ -22,8 +24,8 @@ class MmField extends StatefulWidget {
     required this.label,
     required this.value,
     required this.onChanged,
-    this.min = double.negativeInfinity,
-    this.max = double.infinity,
+    required this.min,
+    required this.max,
   });
 
   @override
@@ -31,9 +33,14 @@ class MmField extends StatefulWidget {
 }
 
 class _MmFieldState extends State<MmField> {
-  late final _text = TextEditingController(text: formatMm(widget.value));
+  late final _text = TextEditingController(text: _shown);
   final _focus = FocusNode();
   String? _error;
+
+  String get _shown => switch (widget.value) {
+    final value? => formatMm(value),
+    null => '',
+  };
 
   @override
   void initState() {
@@ -47,28 +54,22 @@ class _MmFieldState extends State<MmField> {
   void didUpdateWidget(MmField old) {
     super.didUpdateWidget(old);
     if (widget.value != old.value && !_focus.hasFocus) {
-      _text.text = formatMm(widget.value);
+      _text.text = _shown;
       _error = null;
     }
   }
 
   void _commit() {
-    if (!mounted || _text.text == formatMm(widget.value)) return;
+    if (!mounted || _text.text == _shown) return;
     final typed = double.tryParse(normalizeDecimalInput(_text.text));
-    final ok =
-        typed != null &&
-        typed.isFinite &&
-        typed >= widget.min &&
-        typed <= widget.max;
-    setState(() => _error = ok ? null : _range);
+    final ok = typed != null && typed >= widget.min && typed <= widget.max;
+    setState(
+      () => _error = ok
+          ? null
+          : '${formatMm(widget.min)} to ${formatMm(widget.max)}',
+    );
     if (ok) widget.onChanged(typed);
   }
-
-  String get _range => widget.min.isFinite && widget.max.isFinite
-      ? '${formatMm(widget.min)} to ${formatMm(widget.max)}'
-      : widget.min.isFinite
-      ? 'At least ${formatMm(widget.min)}'
-      : 'A number';
 
   @override
   void dispose() {

@@ -194,9 +194,8 @@ String allowedEntryLabel(String? label, Object value) =>
 
 /// A short, glanceable span: `"12s"`, `"4m"`, `"2h"`.
 ///
-/// Deliberately coarser than a clock and blunter than [relativeTime] in
-/// saved_devices_screen.dart, whose smallest step is "Just now" — useless for a
-/// scan list, where the interesting question is whether a device went quiet
+/// Deliberately coarser than a clock and blunter than [relativeTime], whose
+/// smallest step is "Just now" — useless for a scan list, where the interesting question is whether a device went quiet
 /// twenty seconds ago or twenty minutes ago. Sub-second spans round up to
 /// `"0s"` rather than being written out in milliseconds; nothing here is
 /// measuring anything that fast.
@@ -205,4 +204,28 @@ String shortAge(Duration age) {
   if (age.inHours < 1) return '${age.inMinutes}m';
   if (age.inDays < 1) return '${age.inHours}h';
   return '${age.inDays}d';
+}
+
+/// "Just now", "3h ago", or a date once it stops being a useful relative time.
+String relativeTime(DateTime when) {
+  final diff = DateTime.now().difference(when);
+  if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+  if (diff.inDays < 1) return '${diff.inHours}h ago';
+  if (diff.inDays < 7) return '${diff.inDays}d ago';
+  return '${when.year}-${when.month.toString().padLeft(2, '0')}-'
+      '${when.day.toString().padLeft(2, '0')}';
+}
+
+/// [mm] to a hundredth, without zeros that say nothing: 3, 2.5, 0.25.
+String formatMm(double mm) =>
+    '${(mm * 100).round() / 100}'.replaceFirst(RegExp(r'\.0$'), '');
+
+/// [time] to the nearest thing worth saying: "under a minute", "1 h 5 min".
+String sayDuration(Duration time) {
+  if (time.inSeconds < 60) return 'under a minute';
+  final minutes = (time.inSeconds / 60).round();
+  if (minutes < 60) return '$minutes min';
+  final rest = minutes % 60;
+  return rest == 0 ? '${minutes ~/ 60} h' : '${minutes ~/ 60} h $rest min';
 }

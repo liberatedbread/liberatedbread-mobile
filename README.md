@@ -92,9 +92,6 @@ rendering the HTTP/SOAP requests that drive Wi-Fi/LAN devices.
   family) or a USB programming cable (the UV-5R family, not yet confirmed on a
   real radio), with a backup read before every write, and CHIRP export for
   everything else
-- UV print studio: lay images out on a UV printer's bed, give them a relief,
-  and save the artwork and height map as print-ready files. The printer
-  controls are built and work in mock mode; no make has a driver yet
 - Mock mode for development without BLE hardware
 - Material Design 3 with light/dark themes
 
