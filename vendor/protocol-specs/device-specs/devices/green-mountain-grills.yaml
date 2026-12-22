@@ -1,0 +1,1011 @@
+# Green Mountain Grills Wi-Fi pellet grills — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only, no code transcribed):
+#   - brandenco/green-mountain-grill (Apache-2.0, 51d9b44, 2022-07-04): Go
+#     client; status byte map, power/fire/warn enumerations, a status test vector.
+#   - jwhitby91/gmg_home_assistant (a7e4d04, 2026-08-01): the original Home
+#     Assistant integration; discovery, command set, setpoint ranges.
+#   - y3klab/gmg-local (MIT, 47ef96c, 2026-10-28): Python client; the 52-byte
+#     frame, firmware text at bytes 41-51, low-pellet bit and fire-state
+#     progress observed on two grills.
+#   - Aenima4six2/gmg (f32d94b, 2026-02-21): JavaScript client, grill emulator
+#     and the 2017 status capture notes (doc/decode.txt).
+#   - FeatherKing/grillsrv (a2149be, 2017-02-17): Go client; the point-to-point
+#     Wi-Fi join frame and the Server Mode observation.
+#   - facultymatt/gmg-js (150c419, 2020-12-09), alexkrebiehl/gmg-mqtt-bridge
+#     (2351690, 2026-11-22), moskovskiy82/ha-gmg-grill (MIT, 2a5a5ff,
+#     2026-03-28), tabre/libgmg (MIT, eec04ab, 2026-08-08),
+#     HallyAus/Green-Mountain-Grills (MIT, afcd047, 2026-11-10): cross-checks.
+#   - Home Assistant community thread 149007 (2019-2026): firmware and Server
+#     Mode reports, the Prime 2.0 update path.
+# Every example frame below is built here from invented values. The serial
+# GMG12345678 is a placeholder, not a real grill.
+
+device:
+  name: "Green Mountain Grills Wi-Fi pellet grills (Daniel Boone, Jim Bowie, Ledge, Peak, Trek / Davy Crockett)"
+  manufacturer: "Green Mountain Grills (Reno, Nevada)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The command set and status
+      byte map agree across at least eight independent open-source clients,
+      several of whose authors ran them against their own grills (Daniel Boone
+      Prime, Jim Bowie, Trek Prime 2.0 among them), so the wire facts are
+      `reported`. Fields only one source has seen, and fields where sources
+      disagree, are marked in protocol_details.gmg_udp.status_frame.
+  protocol: "wifi"
+  type: "pellet-grill"
+  category: "appliance"
+  transport: "udp"
+  aliases:
+    - "GMG"
+    - "GMG Daniel Boone"
+    - "GMG Jim Bowie"
+    - "GMG Davy Crockett"
+    - "GMG Trek"
+    - "GMG Ledge"
+    - "GMG Peak"
+    - "Daniel Boone Prime"
+    - "Jim Bowie Prime"
+    - "Ledge Prime 2.0"
+    - "Peak Prime 2.0"
+    - "Trek Prime 2.0"
+  companion_apps:
+    - name: "Green Mountain Grills (legacy Wi-Fi app)"
+      role: "historical"
+      platform: "android"
+      notes: >
+        The original app. It has a LAN mode that speaks the same UDP protocol
+        this spec documents, and it is the app that switches the grill
+        between point-to-point, Wi-Fi and Server Mode. One 2025 owner report
+        says it installs only on older Android releases.
+    - name: "GMG Prime"
+      role: "primary"
+      platform: "android"
+      notes: >
+        The current app for Prime-generation controllers. It sets a grill up
+        in local mode over Bluetooth and carries firmware updates. The
+        community thread reports a Trek Prime 2.0 answering the LAN protocol
+        after it was put in Wi-Fi mode and updated.
+  notes: >
+    Green Mountain Grills (GMG) make wood-pellet grills and smokers with a
+    Wi-Fi controller: the Daniel Boone and Jim Bowie (renamed Ledge and Peak
+    in the Prime 2.0 generation) and the portable Davy Crockett / Trek. The
+    company is active and its cloud is up. Local control does not depend on
+    it: the controller answers a small ASCII protocol on UDP 8080 on the LAN,
+    and that protocol has been re-implemented by many hobby clients since
+    2016.
+
+    TRANSPORT: plain UDP datagrams to the grill's port 8080, no encryption,
+    no authentication, no session. A command is a short ASCII string that
+    starts with 'U' and ends with '!'. The grill answers to the sender's
+    source port. Discovery is the same request broadcast to
+    255.255.255.255:8080. The Wi-Fi module behaves like a serial-to-Wi-Fi
+    bridge: its own HTTP page on port 80 lists a "Serial 0" socket on local
+    port 8080 and a remote domain for Server Mode (one owner's report).
+
+    FLOW: broadcast discover (UL!) and read GMG<serial> back with the
+    grill's address; poll get_status (UR001!) every 5-10 s and decode the
+    binary frame in payload_formats.StatusFrame; send setpoint and power
+    commands as ASCII; read the next status poll to learn what happened.
+    Write replies are reported as a bare "OK", not a state readout.
+
+    SERVER MODE turns the LAN protocol off. With Server Mode on, the grill
+    routes everything through the vendor cloud and stops answering UDP 8080
+    (FeatherKing/grillsrv, every later client). It can only be switched off
+    from the vendor app; no LAN command is known to do it.
+
+    LIVE FIRE. Power-on lights an electric igniter in a firepot that an
+    auger feeds with wood pellets. Power-off does not put the fire out
+    instantly: the controller stops the auger and runs its fan through a
+    timed cool-down until the firepot is clear (power state 2, fire state 4).
+    There is no command that skips the cool-down, and a client must not try
+    to shorten it, for example by cutting mains power. See
+    device.safety_advisory and commands.power_off.
+
+  safety_advisory:
+    severity: "warning"
+    summary: >-
+      This turns on a live wood-pellet fire. Anyone on the network can light
+      the grill, with no password, and nobody has to be standing at it.
+    detail: >-
+      Power-on starts the igniter and the pellet auger, and a set-point
+      change makes the grill burn hotter or cooler, with no one at the grill
+      to see what is near it, whether the lid and hopper are as they should
+      be, or whether grease has built up. The protocol has no authentication,
+      so every device on the same network can do the same. Only light the
+      grill remotely when someone is close enough to respond, and keep it on
+      a network you trust. Power-off starts the grill's own fan cool-down,
+      which burns off the remaining pellets in the firepot over several
+      minutes. Let it finish: do not unplug the grill or cut its power to
+      hurry it, because a firepot left full of smouldering pellets is how
+      pellet grills burn back into the auger or flare on the next start. The
+      grill keeps getting hotter for a minute or so after the fire is cut.
+      Client limits in this spec (150-500 F for the grill, 32-257 F for a
+      probe target) are the range the open-source clients enforce; the
+      controller itself is not known to reject out-of-range values. This spec
+      is not affiliated with Green Mountain Grills, and the grill's own
+      manual governs its use.
+    acknowledge_required: true
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/brandenco/green-mountain-grill"
+    license: "Apache-2.0"
+    notes: >
+      GMG publishes nothing about the LAN protocol. It was recovered around
+      2016-2017 from packet captures of the vendor app (FeatherKing/grillsrv,
+      Aenima4six2/gmg) and has since been re-implemented in Go, JavaScript,
+      Python, Kotlin and Zig. The byte map below is the consensus of those
+      clients plus four full 52-byte captures published by y3klab/gmg-local.
+
+  identification:
+    default_port: 8080
+    lan_protocols: ["gmg-udp"]
+    notes: >
+      No MAC prefix is documented for the Wi-Fi module. The positive
+      identification is a reply to the UL! probe on UDP 8080 whose text
+      starts with "GMG". The grill shows up in router DHCP lists without a
+      useful name (one client author saw "unnamed device").
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 8080
+          broadcast_address: "255.255.255.255"
+          # ASCII "UL!".
+          probe_hex: "554c21"
+          passive_ok: false
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:serial"
+            display:
+              source: "binary:serial"
+          response_match:
+            - source: "binary:serial"
+              match: "prefix"
+              value: "GMG"
+              description: "Every grill reply starts with the ASCII letters GMG."
+        notes: >
+          Send "UL!" (55 4c 21) from an ephemeral port with SO_BROADCAST set to
+          255.255.255.255:8080 and collect replies for 1-2 s. Each grill
+          answers unicast to the probe's source port with ASCII "GMG" plus its
+          serial (payload_formats.DiscoveryReply); the sender address is the
+          grill. A host with several interfaces sends once per interface and
+          de-duplicates by serial, as jwhitby91/gmg_home_assistant does.
+          Broadcast does not cross VLANs or routed subnets: send the same
+          probe unicast to a known address instead (y3klab/gmg-local's
+          `target`). The reply is ASCII, but the schema's response_format has
+          no plain-text value, so it is declared as `binary` with its one
+          field laid out in payload_formats.DiscoveryReply.
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+      notes: >
+        The GMG<serial> string is the stable key; the address comes from DHCP
+        and every client recommends a reservation.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: low
+    notes: >
+      None of the open-source clients provisions a grill: each assumes it
+      is already on Wi-Fi in Wi-Fi mode (not point-to-point, not Server
+      Mode). Getting there is the vendor app's job today. The one LAN
+      provisioning frame on record is from 2017 (the "UH" join below) and
+      nobody has reported it on a Prime-generation controller.
+    methods:
+      - type: "softap_udp"
+        name: "Vendor app: point-to-point, then Wi-Fi mode with Server Mode off"
+        role: "primary"
+        verified: false
+        description: >
+          The grill hosts its own Wi-Fi network (point-to-point mode). The
+          legacy GMG app joins it, hands over the home network credentials
+          ("Wi-Fi Mode"), and the grill moves to the home network. Server Mode
+          must then stay off for the LAN protocol to answer. Prime 2.0
+          controllers are set up by the GMG Prime app, over Bluetooth, in
+          local mode.
+        softap:
+          gateway_ip: "192.168.16.254"
+          port: 8080
+          ssid_notes: >
+            The grill's own network. One 2025 owner report says its passphrase
+            is the grill's serial number. FeatherKing/grillsrv treats the grill
+            as 192.168.16.254 on that network and detects it by the
+            192.168.16.x address it is handed. The SSID pattern is not
+            recorded in any source read for this spec.
+          credential_encryption:
+            algorithm: "none"
+            encoding: "raw"
+            notes: >
+              In the UH frame the SSID and passphrase are length-prefixed
+              plain text inside the datagram. Whether the vendor apps use the
+              same frame is not documented.
+        steps:
+          - action: "With the grill plugged in and switched off, join the grill's own Wi-Fi network from the phone."
+            actor: "user"
+            expect: "The phone is on the grill's network; the grill is at 192.168.16.254."
+          - action: "In the GMG app (legacy app for older controllers, GMG Prime for Prime 2.0), choose Wi-Fi mode and pick the home 2.4 GHz network."
+            actor: "user"
+            expect: "The grill leaves point-to-point mode and joins the home network. One owner had to retry and enable phone location services before the network list appeared."
+          - action: "In the app's Wi-Fi settings, make sure Server Mode is off."
+            actor: "user"
+            expect: "With Server Mode off the grill answers UL! and UR001! on UDP 8080 on the LAN."
+          - action: "Optionally update the grill firmware from the app before using LAN clients. One owner had to step through each release in order."
+            actor: "user"
+            expect: "If the controller hangs showing APP / UPD, unplug it and retry (owner report)."
+          - action: "Find the grill with commands.discover and confirm it answers commands.get_status."
+            actor: "client"
+            request:
+              protocol: "udp"
+              action: "UL! broadcast to 255.255.255.255:8080"
+            expect: "A GMG<serial> reply from the grill's LAN address, then a status frame starting 'UR'."
+            timeout_seconds: 5
+        troubleshooting:
+          - symptom: "The vendor app works but no LAN client finds the grill."
+            causes:
+              - "Server Mode is on. The grill then ignores UDP 8080 entirely; switch it off in the vendor app (a power cycle may be needed before the toggle takes, per one client's notes)."
+              - "The client is on another VLAN or subnet, so the broadcast never reaches the grill. Send the probe unicast to the grill's address."
+              - "A port scan shows only TCP ports (80, 8081). UDP 8080 does not show up in a TCP scan; probe it with UL!."
+          - symptom: "The grill answers some polls and not others."
+            causes:
+              - "Two clients are polling at once. The controller serves one conversation at a time and drops datagrams under load; poll no faster than every 5 s from one client."
+              - "Prime 2.0 controllers are reported to hang their Wi-Fi after long uptimes; power-cycle the grill (with it switched off)."
+      - type: "softap_udp"
+        name: "UH join frame on the grill's own network (2017 client)"
+        role: "alternative"
+        verified: false
+        description: >
+          FeatherKing/grillsrv moves a grill from point-to-point mode onto the
+          home network with one UDP datagram sent to 192.168.16.254:8080 while
+          joined to the grill's network. Recorded so the frame is not lost;
+          it is from a 2017 client and nothing later confirms it, and one
+          2026 client states that no LAN command joins the grill to Wi-Fi.
+        softap:
+          gateway_ip: "192.168.16.254"
+          port: 8080
+          credential_encryption:
+            algorithm: "none"
+            encoding: "raw"
+        steps:
+          - action: "Join the grill's own Wi-Fi network."
+            actor: "user"
+            expect: "The client has an address on 192.168.16.0/24."
+          - action: >
+              Send protocol_details.gmg_udp.provisioning.wifi_join to
+              192.168.16.254:8080: ASCII "UH", byte 0x00, one length byte and
+              the SSID, one length byte and the passphrase, then "!".
+            actor: "client"
+            request:
+              protocol: "udp"
+              action: "UH wifi join"
+              arguments:
+                - name: "ssid"
+                  type: "string"
+                  required: true
+                  description: "Home 2.4 GHz SSID, sent after a one-byte length."
+                - name: "password"
+                  type: "string"
+                  required: true
+                  description: "Home Wi-Fi passphrase, sent after a one-byte length."
+            expect: "The grill leaves its own network and joins the home network (reported by one 2017 client only)."
+            timeout_seconds: 60
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: >
+        Not established. No source read for this spec gives a controller
+        reset for the Wi-Fi settings; the vendor app's mode switch
+        (point-to-point, Wi-Fi, Server Mode) is the documented way to change
+        how the grill is reached.
+      description: >
+        The open-source clients never reset a grill. A Prime 2.0 controller
+        that hangs is power-cycled (unplugged with the grill switched off),
+        which is not a reset. The owner's manual for the specific model is the
+        authority on any reset; it is not transcribed here.
+    rejoin:
+      requires_factory_reset: false
+      notes: >
+        A new router means putting the grill back in point-to-point mode and
+        running Wi-Fi mode again from the vendor app. Whether that needs a
+        reset first, or can be done while the grill is still reachable on the
+        old network, is not reported.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Home Wi-Fi SSID and passphrase"
+        - "Server Mode cloud host and port (when Server Mode is used)"
+      issued_to_client: []
+      notes: >
+        The 2017 UH frame carries the passphrase in plain text; how the
+        current apps send it (Wi-Fi or Bluetooth) is not documented. After
+        setup the LAN protocol has no credential of any kind.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      recovery: >
+        UDP is connectionless and the grill answers any sender, but it handles
+        one conversation at a time: two clients polling together lose
+        replies. Stop the other poller (Home Assistant, the vendor app on the
+        LAN) or let one bridge serve the rest.
+    enter_pairing_mode:
+      required: false
+      notes: "No button or window gates the LAN protocol."
+    unpair:
+      supported: false
+      notes: "There is no client bond to drop."
+    notes: >
+      The network is the only gate. Every open-source client discovers,
+      reads and controls the grill with no key, login or token, and the
+      grill's serial is broadcast to anyone who sends UL!. The vendor's
+      Server Mode is not an authorisation step on the LAN: it switches the
+      LAN protocol off and moves control to the cloud account.
+
+  variants:
+    - model: "Daniel Boone (Choice / Prime / Prime+)"
+      notes: >
+        Two food probes (probe 2 on Prime-era controllers). Firmware text
+        seen: DB020002_1.2, DB02SUF0_2.3; the app shows versions like
+        "v7.0 DB API v6".
+    - model: "Jim Bowie (Choice / Prime / Prime+)"
+      notes: "Two food probes. Firmware text seen: JB02SUF0_2.3."
+    - model: "Ledge Prime 2.0"
+      notes: "Daniel Boone successor; reported to speak the same protocol in Wi-Fi mode."
+    - model: "Peak Prime 2.0"
+      notes: "Jim Bowie successor; reported to speak the same protocol in Wi-Fi mode."
+    - model: "Trek Prime 2.0"
+      notes: >
+        Portable; also has Bluetooth. One food probe on the Trek per a 2022
+        owner's question. A 2025 owner had it answering the LAN protocol after
+        a firmware update in Wi-Fi mode.
+    - model: "Davy Crockett"
+      notes: "Earlier portable model, one food probe."
+
+cloud:
+  required: false
+  vendor_service: "GMG cloud for Server Mode (remote access) and the GMG Prime app"
+  failure_mode: >
+    Losing the cloud loses only remote access. A grill in Wi-Fi mode with
+    Server Mode off answers the LAN protocol with no internet at all. A grill
+    left in Server Mode while the cloud is unreachable is not reachable from
+    the LAN either until Server Mode is switched off in the app.
+  notes: >
+    One owner's view of the module's HTTP page shows server.gmgserver.net as
+    the Server Mode remote domain. A separate cloud integration
+    (c0ryd/ha-gmg-cloud) logs in to the GMG account; it is out of scope here.
+    The cloud re-encodes some status fields: low pellet is warning code 2
+    there, but bit 0x80 on the LAN (y3klab/gmg-local).
+
+payload_formats:
+  DiscoveryReply:
+    description: >
+      The reply to UL!: ASCII, no terminator. "GMG" followed by the grill's
+      serial. Clients take the whole string as the grill's identity.
+    fields:
+      - {name: "serial", description: "The whole datagram as ASCII, starting 'GMG'. tabre/libgmg reads 11 bytes (GMG plus eight characters)."}
+    parse_rules:
+      - "Decode as ASCII and require the 'GMG' prefix; ignore anything else on the socket, including your own broadcast echoed back."
+      - "De-duplicate by the full string; the same grill can answer once per interface."
+    example: "GMG12345678"
+  FirmwareReply:
+    description: >
+      The reply to UN!: ASCII. Starts with 'UN', then two letters for the
+      model family (DB Daniel Boone, JB Jim Bowie), then a version tag.
+    fields:
+      - {name: "firmware", description: "Whole datagram as ASCII, e.g. UNDB020002_1.2 or UNJB02SUF0_2.3."}
+    parse_rules:
+      - "Return the string as sent. Whether the leading 'UN' is an echo of the command is not known; UL! is not echoed, so do not strip it by analogy."
+      - "Only DB and JB family prefixes have been seen; treat any other as unknown rather than guessing a model."
+    example: "UNJB02SUF0_2.3"
+  StatusFrame:
+    description: >
+      The reply to UR001!: binary, little-endian. 36 bytes on early
+      firmware (brandenco/green-mountain-grill, 2017 captures), 52 bytes on
+      current Prime-era firmware (four captures in y3klab/gmg-local). Bytes
+      0-35 mean the same in both. Temperatures are uint16 LE in degrees F.
+      Offsets are from the start of the datagram; see
+      protocol_details.gmg_udp.status_frame for confidence per field.
+    fields:
+      - {name: "header", description: "Bytes 0-1, ASCII 'UR' (55 52). Reject a frame without it."}
+      - {name: "grill_temperature", unit: "F", description: "Bytes 2-3, uint16 LE. Grill (pit) temperature."}
+      - {name: "probe1_temperature", unit: "F", description: "Bytes 4-5, uint16 LE. Food probe 1. An empty jack reads an open-circuit value, 557-609 on the grills seen; treat anything above about 557 as unplugged."}
+      - {name: "grill_setpoint", unit: "F", description: "Bytes 6-7, uint16 LE. The grill set point. Kept while the grill is off."}
+      - {name: "api_version", description: "Byte 8, uint8. 5 and 6 seen."}
+      - {name: "settings_block", description: "Bytes 9-15. Not parsed by any client. Inferred (gmg-js) to be stored settings: pizza mode and a climate code in byte 9, the grill temperature adjust in byte 10 biased by 20, probe adjusts in bytes 12-15 biased by 25. Static between reads."}
+      - {name: "probe2_temperature", unit: "F", description: "Bytes 16-17, uint16 LE. Food probe 2; open-circuit value when empty."}
+      - {name: "probe2_target", unit: "F", description: "Bytes 18-19, uint16 LE. 0 = no target."}
+      - {name: "profile_remaining", description: "Bytes 20-23. Remaining time of a programmed multi-step cook. ff ff ff ff in every capture; no capture with a profile running exists, so the encoding is unknown."}
+      - {name: "warn_state", description: "Bytes 24-27, uint32 LE. 0 = no warning. Byte 24 = 0x80 while the hopper's low-pellet sensor is tripped (seen on three grills); it clears itself on refill. The other warnings' encoding is disputed (protocol_details.gmg_udp.warnings)."}
+      - {name: "probe1_target", unit: "F", description: "Bytes 28-29, uint16 LE. 0 = no target."}
+      - {name: "power_state", description: "Byte 30.", values: {"0": "off", "1": "on", "2": "fan (shutdown cool-down)", "3": "cold smoke"}}
+      - {name: "grill_mode", description: "Byte 31. Named in the vendor's cloud data; read 0 in every capture."}
+      - {name: "fire_state", description: "Byte 32.", values: {"0": "default", "1": "off", "2": "startup", "3": "running", "4": "cool down", "5": "fail", "198": "cold smoke"}}
+      - {name: "fire_state_progress", unit: "%", description: "Byte 33. Progress through the current fire state in 25 % steps: 25-50-75-100 during startup (100 as it switches to running), 75-50-0 during cool-down (0 as the fan stops). Not a pellet level."}
+      - {name: "profile_end", description: "Byte 34. End-of-profile flag; read 0 in every capture."}
+      - {name: "undecoded_35", description: "Byte 35. 3 on SUF0_2.3 firmware and in brandenco's 36-byte vectors, 0 on DB020002_1.2. brandenco calls it grill type; unconfirmed."}
+      - {name: "undecoded_36_40", description: "Bytes 36-40, 52-byte frames only. Zero, except byte 40 = 3 on DB020002_1.2."}
+      - {name: "firmware_text", description: "Bytes 41-51, 52-byte frames only. The UN! reply in ASCII without the leading 'UN' and without the underscore (UNDB020002_1.2 -> DB0200021.2)."}
+    parse_rules:
+      - "Accept a datagram only if it is at least 34 bytes long and starts 'UR'. Grills send short and headless datagrams now and then; retry those like a timeout rather than parsing them (y3klab/gmg-local saw a frame missing its first 6 bytes decode as grill 2821 F)."
+      - "Read every temperature as low byte + 256 x high byte. Reading only the low byte, as jwhitby91's integration does, turns 350 F into 94 F and the empty-probe value 601 into 89, which is where that client's '89 = unplugged' rule comes from."
+      - "Do not assume 36 bytes. Read by offset and ignore bytes past 35 unless you want the firmware text."
+      - "A probe reading above about 557 F is an empty jack, not a temperature. The exact open-circuit value differs per grill and per jack (557, 601, 607, 608, 609 recorded)."
+      - "Targets of 0 mean none set. The grill set point keeps its last value while off."
+    example: "5552e100a000e100060000000000000059020000ffffffff00000000cb00010003640003"
+  WriteReply:
+    description: >
+      What the grill answers to UT, UF, Uf and UK commands. Reported as the
+      ASCII text "OK" (the Aenima4six2/gmg emulator answers OK, and
+      tabre/libgmg reads a 2-byte reply to UK). One newer client's notes say
+      a status frame comes back instead. Either way the reply is an
+      acknowledgement, not proof the grill did it: poll get_status.
+    fields:
+      - {name: "ack", description: "ASCII 'OK'."}
+    example: "OK"
+
+protocol_details:
+  gmg_udp:
+    transport: >
+      UDP to the grill's port 8080. Unicast for everything except the
+      discovery broadcast. Replies come back to the sender's source port.
+      One request, one reply; no length prefix, no checksum, no session.
+      Clients retry up to 5 times with a 1-2 s read timeout because the
+      grill sometimes does not answer the first datagram.
+    tcp_note: >
+      FeatherKing/grillsrv (2017) sent commands of six bytes or fewer over
+      TCP to the same address and port, and only longer frames (the UH join)
+      over UDP. Every later client uses UDP for everything, and a 2024 owner's
+      TCP scan of a v7.0 grill found only ports 80 and 8081 open. Treat TCP
+      8080 as a 2017-firmware observation.
+    command_syntax: >
+      ASCII. 'U', a command letter, an optional argument, '!'. Temperature
+      arguments are three decimal digits in degrees F, zero-padded
+      (UT225!, UF095!). brandenco, FeatherKing, tabre and HallyAus pad;
+      jwhitby91 sends the bare number, which only differs below 100 (a
+      probe target). Send three digits. Command letters are case-sensitive:
+      UF is probe 1 and Uf (lowercase f) is probe 2.
+    commands:
+      "UL!": "Identify / discover. Reply: GMG<serial>."
+      "UN!": "Firmware. Reply: UN<family><version>. Aenima4six2/gmg sends it once at connect as an 'init' and does not wait for a reply."
+      "UR001!": "Status. Reply: payload_formats.StatusFrame."
+      "UT<ddd>!": "Grill set point, degrees F."
+      "UF<ddd>!": "Food probe 1 target, degrees F."
+      "Uf<ddd>!": "Food probe 2 target, degrees F."
+      "UK001!": "Power on (ignite)."
+      "UK002!": "Power on in cold-smoke mode."
+      "UK004!": "Power off: starts the controller's fan cool-down. The only off command; no code that skips the cool-down is known."
+    ranges:
+      grill_setpoint_f: {min: 150, max: 500}
+      probe_target_f: {min: 32, max: 257}
+      notes: >
+        150-500 F is what jwhitby91, y3klab, moskovskiy82 and alexkrebiehl
+        enforce, and it is inside the published range of every model in this
+        family. Two newer clients (tabre/libgmg, HallyAus) clamp at 550 F for
+        Prime-generation grills, whose marketing gives 550 F as the top; no
+        client author reports exercising set points above 500 over the LAN,
+        so this spec stops at 500. 32-257 F for probe targets is the range in
+        every client that bounds it. Out-of-range values are rejected
+        client-side; the controller is not known to validate them.
+    client_interlocks:
+      verification: "reported"
+      rules:
+        - "Power on only when power_state is 0 (off). Not during the fan cool-down (power_state 2), when the firepot is still being cleared (alexkrebiehl/gmg-mqtt-bridge)."
+        - "Power off only when the grill is lit: power_state 1 or 3."
+        - "Change the grill set point only while power_state is 1 and the grill has reached about 145-150 F after lighting. Several clients follow the GMG manual's advice not to change the set point during start-up (jwhitby91, alexkrebiehl)."
+        - "Probe targets written while the grill is off are silently discarded: write 203, read back 0 (y3klab/gmg-local)."
+        - "Send each write once; confirm it from the next one or two status polls rather than re-sending. After a UK command wait at least one poll before the next state-changing command."
+        - "Never send a write as a side effect of discovery or polling, and ignore retained or replayed automation messages on start-up (alexkrebiehl ignores retained MQTT commands so a stale ON cannot light the grill)."
+    shutdown_cooldown:
+      verification: "reported"
+      description: >
+        UK004! starts a controller-run shutdown: the auger stops, the fan keeps
+        running, power_state goes to 2 (fan) and fire_state to 4 (cool down),
+        and fire_state_progress counts 75 -> 50 -> 0. When it reaches 0 the
+        fan stops and the grill reads power_state 0, fire_state 1. The grill's
+        temperature keeps rising for about a minute after the fire is cut
+        (about 18 F in one observed shutdown). The sources do not give the
+        cool-down's length. There is no LAN command that ends it early or
+        skips it, and a client must not imitate one by removing power.
+    cold_smoke:
+      verification: "reported"
+      description: >
+        UK002! lights the grill in cold-smoke mode: power_state 3, fire_state
+        198. brandenco's cold-smoke vector reads a grill set point of 30 F in
+        this mode. Set-point writes in cold-smoke mode are not described by
+        any source.
+    warnings:
+      verification: "reported"
+      confirmed: "Byte 24 = 0x80 (warn_state 128) while the low-pellet sensor is tripped; clears itself on refill. Seen on a 36-byte 2017 capture and on two 52-byte grills."
+      names: >
+        Eight warnings are named consistently across clients: fan overloaded,
+        auger overloaded, igniter overloaded, battery (or supply voltage) low,
+        fan disconnected, auger disconnected, igniter disconnected, low pellet.
+      conflicts:
+        - "Bit field, bit n for the n-th name above (FeatherKing/grillsrv's comment, alexkrebiehl): low pellet = bit 7 = 0x80. The only reading that agrees with the observation."
+        - "Enumerated 0-8 in a 32-bit value (brandenco/green-mountain-grill): low pellet = 8."
+        - "Multiples of 16 (moskovskiy82/ha-gmg-grill): fan overloaded 16 ... low pellet 128."
+        - "HallyAus documents 1 = low voltage first and both 8 and 128 for low pellet."
+      guidance: "Report 0x80 in byte 24 as low pellet, any other non-zero warn_state as 'warning (unidentified)' with the raw value. Do not name the other bits until someone trips one and captures it."
+    status_vectors:
+      notes: >
+        Built here from invented values, not captured. Each decodes at the
+        offsets in payload_formats.StatusFrame to the values listed.
+      running_36:
+        frame_hex: "5552e100a000e100060000000000000059020000ffffffff00000000cb00010003640003"
+        expected:
+          length: 36
+          grill_temperature: 225
+          probe1_temperature: 160
+          grill_setpoint: 225
+          api_version: 6
+          probe2_temperature: 601
+          probe2_connected: false
+          probe2_target: 0
+          warn_state: 0
+          probe1_target: 203
+          power_state: 1
+          fire_state: 3
+          fire_state_progress: 100
+      cooldown_low_pellet_52:
+        frame_hex: "55527c015902900105000000000000005f020000ffffffff80000000000002000432000000000000034442303230303032312e32"
+        expected:
+          length: 52
+          grill_temperature: 380
+          probe1_temperature: 601
+          probe1_connected: false
+          grill_setpoint: 400
+          api_version: 5
+          probe2_temperature: 607
+          probe2_connected: false
+          probe2_target: 0
+          warn_state: 128
+          low_pellet: true
+          probe1_target: 0
+          power_state: 2
+          fire_state: 4
+          fire_state_progress: 50
+          firmware_text: "DB0200021.2"
+          firmware_reply: "UNDB020002_1.2"
+      unplugged_above_f: 557
+    rejected_layout: >
+      HallyAus/Green-Mountain-Grills docs/PROTOCOL.md (2026) gives a
+      different 36-byte layout (probe 2 at 12, warn code at 20, power state at
+      26, fire state at 28). It contradicts brandenco's test vectors, the
+      2017 capture and all four 52-byte captures, which put those fields at
+      16, 24, 30 and 32. Not used.
+    provisioning:
+      wifi_join:
+        verification: "reported"
+        frame: "'U' 'H' 0x00 <ssid length, 1 byte> <ssid> <passphrase length, 1 byte> <passphrase> '!'"
+        destination: "192.168.16.254:8080 over UDP, from the grill's own network"
+        source: "FeatherKing/grillsrv (2017), sent and used by its author; not reported on any later controller."
+        example_hex: "554800074578616d706c650d636f727265637420686f72736521"
+        example_notes: "SSID 'Example' (7 bytes), passphrase 'correct horse' (13 bytes)."
+      server_mode:
+        verification: "hypothesis"
+        frame: "'U' 'G' <len><ssid> <len><passphrase> <len><server host> <len><server port> '!'"
+        notes: >
+          Appears only in commented-out code in FeatherKing/grillsrv, labelled
+          old. It would point the grill at a cloud server and turn the LAN
+          protocol off. Documented so it is recognised, not to be sent: a
+          wrong value strands the grill off the LAN until it is reconfigured
+          from the vendor app.
+      pizza_mode:
+        verification: "hypothesis"
+        notes: >
+          facultymatt/gmg-js carries a commented-out 'UC' settings write that
+          toggles pizza mode by rewriting the stored settings block (status
+          bytes 9-15) and warns that it changes other settings too. Its
+          author later disabled it. Not declared as a command.
+    newer_firmware:
+      notes: >
+        What changes across controller generations, and how a client checks.
+      checks:
+        - "Read UN! once at connect and keep the string; it names the family (DB, JB) and version. Status frames of 52 bytes carry the same text at bytes 41-51."
+        - "Accept 36- and 52-byte status frames alike; parse by offset."
+        - "Read api_version (byte 8). 5 and 6 are the values seen; log anything else."
+        - "If a grill that answered stops answering every retry while still on the network (ARP, ICMP, or its HTTP page on port 80 answers), assume Server Mode was switched on and tell the user to switch it off in the vendor app."
+        - "If the grill never answers on a known-good address, check Server Mode first, then subnet/VLAN broadcast, then whether another poller is holding its attention."
+      observations:
+        - "Firmware strings seen over UN!: DB020002_1.2 (Daniel Boone Prime), DB02SUF0_2.3 (Daniel Boone), JB02SUF0_2.3 (Jim Bowie). App-reported versions: v7.0 DB API v6, v7.0F DB API v6."
+        - "Trek Prime 2.0 answered the LAN protocol in Wi-Fi mode after a 2025 firmware update done through the GMG Prime app (community thread, post 67)."
+        - "A 2024 owner on v7.0F could not reach the grill and found only TCP 80 and 8081 open; the thread does not resolve it, and Server Mode is the usual cause."
+    http_status_page: >
+      Port 80 serves the Wi-Fi module's own configuration page, not a grill
+      API: it lists serial-bridge channels (Serial 0 on local port 8080 with
+      the Server Mode remote domain; Serial 1 on port 8081). Reported by one
+      owner (community thread post 58). Nothing in the LAN protocol needs it;
+      changing it is how a grill gets stranded.
+
+commands:
+  discover:
+    description: >
+      Identify. Broadcast to 255.255.255.255:8080 to find grills, or unicast
+      to one grill to read its serial. Reply: payload_formats.DiscoveryReply.
+    transport: "udp"
+    body: "UL!"
+    returns:
+      - {name: "serial", type: "string", description: "GMG followed by the serial."}
+    verification: "reported"
+  get_status:
+    description: "Read the full grill state. Reply: payload_formats.StatusFrame (36 or 52 bytes)."
+    transport: "udp"
+    body: "UR001!"
+    returns:
+      - {name: "grill_temperature", type: "uint16", unit: "F", description: "StatusFrame bytes 2-3."}
+      - {name: "probe1_temperature", type: "uint16", unit: "F", description: "StatusFrame bytes 4-5; above ~557 = unplugged."}
+      - {name: "grill_setpoint", type: "uint16", unit: "F", description: "StatusFrame bytes 6-7."}
+      - {name: "probe2_temperature", type: "uint16", unit: "F", description: "StatusFrame bytes 16-17; above ~557 = unplugged."}
+      - {name: "probe2_target", type: "uint16", unit: "F", description: "StatusFrame bytes 18-19."}
+      - {name: "warn_state", type: "uint32", description: "StatusFrame bytes 24-27."}
+      - {name: "probe1_target", type: "uint16", unit: "F", description: "StatusFrame bytes 28-29."}
+      - {name: "power_state", type: "uint8", description: "StatusFrame byte 30."}
+      - {name: "fire_state", type: "uint8", description: "StatusFrame byte 32."}
+      - {name: "fire_state_progress", type: "uint8", unit: "%", description: "StatusFrame byte 33."}
+    notes: "Poll every 5-10 s while the grill is lit or cooling down and every 60 s while it is off. One poller per grill."
+    verification: "reported"
+  get_firmware:
+    description: "Read the firmware string. Reply: payload_formats.FirmwareReply."
+    transport: "udp"
+    body: "UN!"
+    returns:
+      - {name: "firmware", type: "string", description: "e.g. UNJB02SUF0_2.3."}
+    verification: "reported"
+  set_grill_temperature:
+    description: >
+      Set the grill set point, in degrees F, as three ASCII digits. The grill
+      answers OK (payload_formats.WriteReply); the next get_status shows the
+      new grill_setpoint.
+    transport: "udp"
+    body: "UT{target}!"
+    parameters:
+      target:
+        type: "integer"
+        required: true
+        min: 150
+        max: 500
+        unit: "F"
+        description: "New grill set point in degrees F."
+        notes: "Rendered as exactly three decimal digits. Clamp to 150-500 before sending; the controller is not known to validate it."
+    returns:
+      - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
+    example_body: "UT225!"
+    example_notes: "Target 225 F."
+    advanced: true
+    advanced_reason: >
+      Makes the fire burn hotter or cooler with nobody necessarily at the
+      grill. A high set point near something flammable, or with grease built
+      up in the drip tray, can start a grease fire. Only send it while the
+      grill is lit (power state 1) and has come up to about 150 F, as the
+      clients and the GMG manual advise. To undo, send the previous set point
+      or power off and let the cool-down finish.
+    verification: "reported"
+  set_probe1_target:
+    description: >
+      Set the food probe 1 target, in degrees F, as three ASCII digits. The
+      grill uses it for its done alarm; it does not change the fire. Ignored
+      while the grill is off.
+    transport: "udp"
+    body: "UF{target}!"
+    parameters:
+      target:
+        type: "integer"
+        required: true
+        min: 32
+        max: 257
+        unit: "F"
+        description: "Probe 1 target in degrees F."
+        notes: "Rendered as exactly three decimal digits, zero-padded (95 F is UF095!). Clamp to 32-257."
+    returns:
+      - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
+    example_body: "UF203!"
+    example_notes: "Target 203 F."
+    advanced: true
+    advanced_reason: >
+      Changes when the grill says the food is done. A target set too low ends
+      the alert early and can leave meat (poultry especially) under a safe
+      internal temperature. It does not change the fire. Read the target back
+      from the next status poll and set it again if it is wrong.
+    verification: "reported"
+  set_probe2_target:
+    description: >
+      Set the food probe 2 target (lowercase f), in degrees F, as three ASCII
+      digits. Same behaviour as set_probe1_target. Models with one probe
+      (Davy Crockett, Trek) have no probe 2.
+    transport: "udp"
+    body: "Uf{target}!"
+    parameters:
+      target:
+        type: "integer"
+        required: true
+        min: 32
+        max: 257
+        unit: "F"
+        description: "Probe 2 target in degrees F."
+        notes: "Rendered as exactly three decimal digits, zero-padded. Clamp to 32-257."
+    returns:
+      - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
+    example_body: "Uf165!"
+    example_notes: "Target 165 F."
+    advanced: true
+    advanced_reason: >
+      Changes when the grill says the food is done. A target set too low ends
+      the alert early and can leave meat under a safe internal temperature.
+      It does not change the fire. Read it back and set it again if wrong.
+    verification: "reported"
+  power_on:
+    description: >
+      Power on: the controller starts the igniter, the auger and the fan and
+      climbs towards grill_setpoint (power_state 1, fire_state 2 then 3).
+      Send only when power_state reads 0; not during the cool-down.
+    transport: "udp"
+    body: "UK001!"
+    returns:
+      - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
+    advanced: true
+    advanced_reason: >
+      Lights a wood-pellet fire remotely. Nobody has to be at the grill, so
+      nobody checks the lid, the hopper, the firepot or what is around it. A
+      firepot left full of unburnt pellets from a failed start can flare on
+      ignition. Only light it with someone nearby. To undo, send power_off
+      and let the grill's own fan cool-down run to the end.
+    verification: "reported"
+  power_on_cold_smoke:
+    description: >
+      Power on in cold-smoke mode: a small fire for smoke with little heat
+      (power_state 3, fire_state 198). Send only when power_state reads 0.
+    transport: "udp"
+    body: "UK002!"
+    returns:
+      - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
+    advanced: true
+    advanced_reason: >
+      Lights a wood-pellet fire remotely, as power_on does, with the same
+      risks. The cold-smoke accessory and the grill's manual decide whether
+      cold smoking suits the setup. To undo, send power_off and let the
+      cool-down finish.
+    verification: "reported"
+  power_off:
+    description: >
+      Power off. The controller stops feeding pellets and runs its own fan
+      cool-down until the firepot is clear (power_state 2, fire_state 4,
+      progress 75 -> 50 -> 0), then reads power_state 0. This is the only off
+      command; it always takes the cool-down path.
+    transport: "udp"
+    body: "UK004!"
+    returns:
+      - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
+    notes: >
+      Do not follow it with anything that shortens the cool-down: no
+      power_on while power_state is 2, and never cut the grill's mains power
+      to stop the fan. A client that wants "off now" still has to wait for
+      power_state 0.
+    verification: "reported"
+
+features:
+  - type: firmware_update
+    dfu:
+      mechanisms: ["unknown"]
+      image:
+        signing: "unknown"
+        source: "unknown"
+        format: "unknown"
+      enter:
+        how: "unknown"
+        notes: >
+          Firmware is updated from the vendor apps (Update Grill in the legacy
+          app; More > Update in GMG Prime). How the image reaches the
+          controller (Wi-Fi, Bluetooth, through the cloud) is not documented
+          in any source read for this spec, and no LAN command for it is known.
+      dfu_mode:
+        notes: "Owner report: the controller display shows APP / UPD while updating."
+      recovery:
+        interrupted: "unknown"
+        notes: "One owner recovered a hung update by unplugging the grill and starting the update again."
+      verification: "reported"
+
+entities:
+  - platform: "climate"
+    name: "Grill"
+    unit: "F"
+    min_temp: 150
+    max_temp: 500
+    temp_step: 1
+    features: ["target_temperature"]
+    state_command: "get_status"
+    state_mapping:
+      current_temperature: "grill_temperature"
+      target_temperature: "grill_setpoint"
+      hvac_mode: "power_state"
+    commands:
+      set_temperature: "set_grill_temperature"
+      turn_on: "power_on"
+      turn_off: "power_off"
+    notes: >
+      power_state 1 = heating, 3 = cold smoke, 2 = fan cool-down (the grill
+      is shutting down, not idle), 0 = off. turn_on and set_temperature are
+      advanced (live fire); see client_interlocks for when each may be sent.
+      turn_off always runs the grill's own cool-down.
+  - platform: "number"
+    name: "Probe 1 Target"
+    unit: "F"
+    min: 32
+    max: 257
+    step: 1
+    state_command: "get_status"
+    state_mapping:
+      value: "probe1_target"
+    commands:
+      set_target: "set_probe1_target"
+    notes: "0 = no target. Writes are discarded while the grill is off."
+  - platform: "number"
+    name: "Probe 2 Target"
+    unit: "F"
+    min: 32
+    max: 257
+    step: 1
+    variants: ["Daniel Boone (Choice / Prime / Prime+)", "Jim Bowie (Choice / Prime / Prime+)", "Ledge Prime 2.0", "Peak Prime 2.0"]
+    state_command: "get_status"
+    state_mapping:
+      value: "probe2_target"
+    commands:
+      set_target: "set_probe2_target"
+    notes: "0 = no target. Writes are discarded while the grill is off."
+  - platform: "sensor"
+    name: "Grill Temperature"
+    device_class: "temperature"
+    unit: "F"
+    state_command: "get_status"
+    state_mapping:
+      value: "grill_temperature"
+  - platform: "sensor"
+    name: "Probe 1 Temperature"
+    device_class: "temperature"
+    unit: "F"
+    state_command: "get_status"
+    state_mapping:
+      value: "probe1_temperature"
+    notes: "Above about 557 F is an empty jack; show it as unavailable."
+  - platform: "sensor"
+    name: "Probe 2 Temperature"
+    device_class: "temperature"
+    unit: "F"
+    variants: ["Daniel Boone (Choice / Prime / Prime+)", "Jim Bowie (Choice / Prime / Prime+)", "Ledge Prime 2.0", "Peak Prime 2.0"]
+    state_command: "get_status"
+    state_mapping:
+      value: "probe2_temperature"
+    notes: "Above about 557 F is an empty jack; show it as unavailable."
+  - platform: "sensor"
+    name: "Fire State"
+    state_command: "get_status"
+    state_mapping:
+      value: "fire_state"
+      0: "default"
+      1: "off"
+      2: "startup"
+      3: "running"
+      4: "cool down"
+      5: "fail"
+      198: "cold smoke"
+  - platform: "sensor"
+    name: "Fire State Progress"
+    unit: "%"
+    state_command: "get_status"
+    state_mapping:
+      value: "fire_state_progress"
+    notes: "25 % steps through the current fire state; not a pellet level."
+  - platform: "binary_sensor"
+    name: "Low Pellets"
+    device_class: "problem"
+    state_command: "get_status"
+    state_mapping:
+      value: "warn_state"
+      on_value: 128
+    notes: "On when byte 24 is 0x80. Other warn_state values are reported raw; see protocol_details.gmg_udp.warnings."
+
+helpful_urls:
+  - title: "brandenco/green-mountain-grill (Go client, Apache-2.0)"
+    url: "https://github.com/brandenco/green-mountain-grill"
+    description: "Status byte map, power/fire/warn enumerations and status test vectors."
+  - title: "y3klab/gmg-local (Python client, MIT)"
+    url: "https://github.com/y3klab/gmg-local"
+    description: "52-byte frames, firmware text, low-pellet bit and fire-state progress, with four published captures."
+  - title: "jwhitby91/gmg_home_assistant"
+    url: "https://github.com/jwhitby91/gmg_home_assistant"
+    description: "The original Home Assistant integration: discovery, commands and set-point ranges."
+  - title: "Aenima4six2/gmg (web app, client and grill emulator)"
+    url: "https://github.com/Aenima4six2/gmg"
+    description: "JavaScript client, a .NET grill emulator for testing without hardware, and the 2017 capture notes."
+  - title: "FeatherKing/grillsrv (2017 Go client)"
+    url: "https://github.com/FeatherKing/grillsrv"
+    description: "The point-to-point Wi-Fi join frame and the first note that Server Mode turns the LAN protocol off."
+  - title: "alexkrebiehl/gmg-mqtt-bridge"
+    url: "https://github.com/alexkrebiehl/gmg-mqtt-bridge"
+    description: "Status-gated control rules: when power on, power off and set-point writes are sent."
+  - title: "Home Assistant community: Green Mountain Grill"
+    url: "https://community.home-assistant.io/t/green-mountain-grill/149007"
+    description: "Owner reports on firmware versions, Server Mode and the Prime 2.0 update path (2019-2026)."
+
+evidence:
+  documentation_review: >
+    Read on 2026-12-20: brandenco/green-mountain-grill at 51d9b44 (README,
+    commands, mapper and its tests, client, enums); jwhitby91/gmg_home_assistant
+    at a7e4d04 (library and climate entity); y3klab/gmg-local at 47ef96c
+    (README, protocol and constants); Aenima4six2/gmg at f32d94b (client,
+    emulator); FeatherKing/grillsrv at a2149be (library and server);
+    facultymatt/gmg-js at 150c419 (status decoder, constants, decode notes);
+    alexkrebiehl/gmg-mqtt-bridge at 2351690 (README, protocol, control
+    gating); moskovskiy82/ha-gmg-grill at 2a5a5ff (constants, API);
+    tabre/libgmg at eec04ab (messages); HallyAus/Green-Mountain-Grills at
+    afcd047 (PROTOCOL.md, MODELS.md, INSTALL.md); the Home Assistant community
+    thread 149007, posts 1-69. All facts are derived; no code is transcribed.
+    The status vectors in this spec were built here from invented values.
+  artifacts:
+    - type: community_repo
+      artifact: "brandenco/green-mountain-grill, commit 51d9b44 (Apache-2.0)"
+      url: "https://github.com/brandenco/green-mountain-grill"
+      obtained_via: "GitHub, 2026-12-20"
+      description: "36-byte status layout, enumerations, zero-padded three-digit command arguments, 36-byte test vectors for off and cold smoke."
+    - type: community_repo
+      artifact: "y3klab/gmg-local, commit 47ef96c (MIT)"
+      url: "https://github.com/y3klab/gmg-local"
+      obtained_via: "GitHub, 2026-12-20"
+      description: "52-byte frame, firmware text at 41-51, UN! reply format, low-pellet 0x80, fire-state progress, unplugged-probe values, probe writes ignored while off, temperature overshoot after shutdown."
+    - type: community_repo
+      artifact: "jwhitby91/gmg_home_assistant, commit a7e4d04"
+      url: "https://github.com/jwhitby91/gmg_home_assistant"
+      obtained_via: "GitHub, 2026-12-20"
+      description: "Broadcast discovery, the command set, 150-500 F and 32-257 F ranges, the 150 F set-point gate."
+    - type: community_repo
+      artifact: "FeatherKing/grillsrv, commit a2149be"
+      url: "https://github.com/FeatherKing/grillsrv"
+      obtained_via: "GitHub, 2026-12-20"
+      description: "UH Wi-Fi join, 192.168.16.254 point-to-point address, warn-state bit names, Server Mode disabling the LAN, TCP for short commands."
+    - type: community_repo
+      artifact: "Aenima4six2/gmg, commit f32d94b"
+      url: "https://github.com/Aenima4six2/gmg"
+      obtained_via: "GitHub, 2026-12-20"
+      description: "Client retry and discovery behaviour, emulator answering OK to writes, 2017 capture with byte 24 = 0x80 for low pellet."
+    - type: community_repo
+      artifact: "alexkrebiehl/gmg-mqtt-bridge, commit 2351690"
+      url: "https://github.com/alexkrebiehl/gmg-mqtt-bridge"
+      obtained_via: "GitHub, 2026-12-20"
+      description: "Control gating: power on only from off, never during cool-down; set point only while lit and at or above 145 F."
+    - type: community_thread
+      artifact: "Home Assistant community: 'Green Mountain Grill' (149007)"
+      url: "https://community.home-assistant.io/t/green-mountain-grill/149007"
+      description: "Firmware strings shown by the app, Server Mode, port-80 module page, Trek Prime 2.0 working after update."
+  open_questions: >
+    The meaning of every warn_state bit other than 0x80; the profile
+    remaining-time encoding; bytes 9-15, 31, 34 and 35-40; whether the wire
+    stays in Fahrenheit when the controller displays Celsius; whether the
+    controller rejects out-of-range set points itself; the length of the
+    shutdown cool-down per model; whether UH works on Prime-era controllers;
+    how the current apps provision Wi-Fi and push firmware; the SSID pattern
+    of the grill's own network; whether any controller still answers TCP 8080.
+
+remaining_unknowns:
+  - "warn_state: only byte 24 = 0x80 (low pellet) has been observed. Three incompatible encodings for the other seven warnings exist in clients."
+  - "Temperature unit on the wire when the grill is set to Celsius. Every client assumes Fahrenheit."
+  - "Whether the controller clamps or rejects set points outside 150-500 F (grill) or 32-257 F (probe). Prime-generation grills are marketed to 550 F; this spec stops at 500."
+  - "Length of the shutdown fan cool-down, per model."
+  - "Write reply: 'OK' (emulator, libgmg) versus a status frame (one client's notes)."
+  - "Profile (multi-step cook) remaining time at bytes 20-23: never seen with a profile running."
+  - "Bytes 9-15 (inferred stored settings), 31, 34, 35-40."
+  - "Wi-Fi provisioning on current controllers: the UH frame is from 2017; the Prime app uses Bluetooth; neither is documented byte-for-byte for Prime 2.0."
+  - "Factory reset of the Wi-Fi settings: not found in any source read."
+  - "Firmware update transport: through the vendor apps only, mechanism unknown."

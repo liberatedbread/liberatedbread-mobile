@@ -91,8 +91,12 @@ credentials. The reply is one JSON object:
 - **Pick channels by `type`, never by position.** Which channels exist, and in
   what order, depends on how the installer set up the sensor. Home Assistant
   templates that read `channels.3` broke on a three-phase install. Only the
-  `cts` array has a fixed shape, which is why the spec's entities bind CT
-  readings only.
+  `cts` array has a fixed shape.
+- **The spec declares no entities.** Every reading sits inside the `channels`
+  or `cts` array, and an entity's state path is a dotted JSON path that
+  cannot index into an array. A client that can select array entries should
+  read CTs by their `ct` field and channels by `type`, using the field table
+  above.
 - **The field spellings in the vendor docs don't match real replies.** The
   docs print channel voltage as `V_V` and CT reactive power as `q_Var`. Replies
   owners posted use `v_V` and `q_VAR`. Read the observed spelling first and

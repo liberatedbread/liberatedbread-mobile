@@ -84,8 +84,6 @@ device:
     monotonically increasing total.
   identification:
     local_name_prefix: "HYDRAO"
-    service_uuids:
-      - "0000180f-0000-1000-8000-00805f9b34fb"
   discovery:
     methods:
       - type: "ble_scan"
@@ -99,7 +97,11 @@ device:
             prefix HYDRAO, which this spec follows so sibling models are not
             missed. Whether 0x180f appears in the advertisement (rather than
             only in the GATT table) is not established, so do not require it
-            in a scan filter. The head is only discoverable while water is
+            in a scan filter. It is also deliberately absent from
+            device.identification.service_uuids: 0x180f is the SIG Battery
+            Service number, so matching on it would claim every battery-
+            reporting device and keep a client from decoding real battery
+            services as standard. The head is only discoverable while water is
             running.
         verification: "reported"
     identity:
@@ -233,9 +235,11 @@ services:
           shower, both uint16 LE in half-degree steps (raw / 2 = °C). Not in
           app 1.7.3's attribute table; read by UUID in the Home Assistant
           integration and ESPHome example, which were tested on an Aloe. The
-          Wireshark dissector reads the same two-field shape on handle 0x001a
-          but divides by 100 and its author marked that guess as uncertain;
-          this spec follows the hardware-tested /2 reading. The published
+          Wireshark dissector splits handle 0x001a into two uint16 fields and
+          divides each by 100, but its author only called the first field
+          "likely temperature", did not know what the second one is, and
+          wondered whether the byte order is reversed; its /100 is unverified.
+          This spec follows the hardware-tested /2 reading. The published
           ESPHome lambda for the average only checks for 2 bytes before
           reading bytes 2-3; require all 4. Whether it notifies is unknown.
         format:
@@ -557,7 +561,11 @@ protocol_details:
     adopted_basis: "adizanni/hydrao Home Assistant integration and its ESPHome example, author-tested on an Aloe"
     rejected: "raw / 100"
     rejected_basis: "kamaradclimber dissector, marked by its author as an uncertain early guess"
-    notes: "Both agree on two uint16 LE fields, current then average."
+    notes: >
+      Only the Home Assistant integration identifies the two uint16 LE fields
+      as current then shower-average temperature. The dissector's author
+      called the first field likely temperature, was unsure what the second
+      is and whether the bytes are little-endian, and its /100 is unverified.
   threshold_write:
     verification: "reported"
     write_type: "write_request"

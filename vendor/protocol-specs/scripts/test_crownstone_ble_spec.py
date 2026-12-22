@@ -224,9 +224,14 @@ def test_vector_messages_are_the_declared_commands(spec, vectors):
 
 def test_actuation_and_destructive_commands_are_advanced(spec):
     cmds = characteristic(spec, CONTROL_UUID)["commands"]
-    for name in ("switch_on", "switch_off", "set_switch", "toggle", "allow_dimming", "reset_errors", "factory_reset", "goto_dfu"):
+    for name in ("switch_on", "set_switch", "toggle", "allow_dimming", "lock_switch", "reset_errors", "factory_reset", "goto_dfu"):
         assert cmds[name].get("advanced") is True, name
         assert cmds[name].get("advanced_reason"), name
+    # Ordinary Off stays one tap, as on every other switchable spec here.
+    assert not cmds["switch_off"].get("advanced")
+    assert "advanced_reason" not in cmds["switch_off"]
+    # The lock blocks Off too and persists, so its reason must say how to undo it.
+    assert "lock 0" in cmds["lock_switch"]["advanced_reason"]
     for name in ("get_switch_state", "get_power_usage", "get_energy_used"):
         assert not cmds[name].get("advanced"), name
 
@@ -298,13 +303,36 @@ def test_setup_mode_service_data(vectors):
     assert counter == exp["counter"]
 
 
-def test_ibeacon_address_rule():
-    """First octet minus one, wrapping inside that octet; documentation MACs only."""
+def test_ibeacon_address_rule(spec):
+    """Last written octet (addr[0], the LSB) changed by one, wrapping inside
+    that octet: +1 in the pinned firmware, -1 per upstream prose."""
 
-    def ibeacon_address(mac: str) -> str:
+    def ibeacon_address(mac: str, delta: int) -> str:
         octets = mac.split(":")
-        octets[0] = f"{(int(octets[0], 16) - 1) % 256:02x}"
+        octets[-1] = f"{(int(octets[-1], 16) + delta) % 256:02x}"
         return ":".join(octets)
 
-    assert ibeacon_address("aa:bb:cc:dd:ee:ff") == "a9:bb:cc:dd:ee:ff"
-    assert ibeacon_address("00:00:5e:00:53:01") == "ff:00:5e:00:53:01"
+    # Pinned firmware: addr[0] += 1 on the little-endian Nordic address array.
+    assert ibeacon_address("aa:bb:cc:dd:ee:ff", +1) == "aa:bb:cc:dd:ee:00"
+    assert ibeacon_address("00:00:5e:00:53:01", +1) == "00:00:5e:00:53:02"
+    # Upstream prose: subtract one.
+    assert ibeacon_address("00:00:5e:00:53:00", -1) == "00:00:5e:00:53:ff"
+    rule = spec["protocol_details"]["advertisement"]["ibeacon_address"]
+    assert "LAST octet" in rule and "aa:bb:cc:dd:ee:00" in rule
+    assert "most significant" not in rule
+
+
+def test_set_switch_is_a_percentage_and_set_time_warns(spec):
+    cmds = characteristic(spec, CONTROL_UUID)["commands"]
+    value = cmds["set_switch"]["parameters"]["value"]
+    assert (value["min"], value["max"], value["unit"]) == (0, 100, "%")
+    # The special values keep their own commands.
+    assert bytes(cmds["toggle"]["value"])[-1] == 253
+    assert "behaviour-driven" in cmds["set_time"]["description"]
+
+
+def test_service_data_matcher_limitation_is_recorded(spec):
+    (method,) = [m for m in spec["device"]["discovery"]["methods"] if m["type"] == "ble_scan"]
+    assert "service data" in method["notes"] and "never match" in method["notes"]
+    evolution = (Path(__file__).resolve().parents[1] / "docs/contributing/spec-evolution.md").read_text()
+    assert "crownstone-ble" in evolution

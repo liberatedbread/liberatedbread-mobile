@@ -713,7 +713,8 @@ remaining_unknowns:
   - "A safe automatic model-number parser awaits a redacted fixture that excludes serials, per-device UUIDs, timestamps and other private identity material."
   - "Pairing association model, control-channel connection exclusivity and device-side pairing-list behavior are not established."
   - "BLE Proximity Pairing, heart rate and any BLE Heart Rate Service exposure remain open and are not inferred from Classic AAP."
-  - "Adaptive Audio Noise 0x2E direction, Dynamic End of Charge 0x3B semantics, case information and firmware behavior need separate evidence."
+  - "Adaptive Audio Noise 0x2E direction, Dynamic End of Charge 0x3B semantics and case information need separate evidence."
+  - "Firmware: one third-party A3122 case update run (Calvados, 8B34 to 9B47 over UARP relayed by the primary earbud) has been observed and is summarised in docs/devices/apple-airpods-pro-3-aap.md. It is a single observation, not generalised to other releases, case models or units, and no firmware command is declared."
   - "No hardware verification of pairing, reset, initialization, notifications or listening-mode writes has been performed by this project."
 
 helpful_urls:

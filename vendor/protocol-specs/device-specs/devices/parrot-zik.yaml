@@ -1,0 +1,1242 @@
+# Parrot Zik / Zik 2.0 / Zik 3 wireless headphones -- Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: three independent open-source clients, read at pinned commits --
+# lainwir3d/Zik_Manager f05c8077d70a2464b8ce81012b636497c37f30b1 (GPL-3.0, Qt,
+# Zik 1/2.0/3), kradhub/zik2ctl 1be3290fb866b16c4dc2abea10d50e3137bcbfff
+# (LGPL-3.0, BlueZ, Zik 2.0/3, with request-path tables extracted from the
+# Zik 1.10 and Zik 3 3.02 firmware images) and m0sia/pyParrotZik
+# 3f8786741afa17c30e23186c465fe870b2de9efe (GPLv2+, Python, Zik 1/2.0/3) --
+# plus an earlier static read of the vendor Android app (Parrot Zik 1.91,
+# versionCode 219004) recorded in research-notes/parrot-zik.md, and the
+# vendor's Zik 3 user guide. No headset was paired, connected or driven for
+# this spec; every protocol fact is `reported`.
+
+device:
+  name: "Parrot Zik / Zik 2.0 / Zik 3"
+  manufacturer: "Parrot SA"
+  manufacturer_status: "abandoned"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/lainwir3d/Zik_Manager"
+    license: "GPL-3.0 (Zik_Manager); LGPL-3.0 (zik2ctl); GPLv2+ (pyParrotZik)"
+    notes: >
+      Parrot never published the control protocol. It was worked out by the
+      community soon after the Zik 2.0 shipped, and three unrelated open
+      clients agree on every byte of the framing documented here. Parrot left
+      consumer audio (it is now a professional-drone company), the Zik line
+      is discontinued and the companion apps are unmaintained. Nothing here
+      needs Parrot's servers.
+  testing:
+    status: "untested"
+    notes: >
+      This project has not paired or driven a Zik. Framing and request paths
+      come from the three open clients cited in the header, which agree, and
+      the firmware path tables zik2ctl ships. The test vectors are synthetic
+      and check the transcription, not the hardware.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "earbuds"
+  type: "over-ear-headphones"
+  aliases: ["Parrot Zik 1", "Parrot Zik 2", "Parrot Zik 3", "Zik3", "Zik 2.0"]
+  companion_apps:
+    - name: "Parrot Zik"
+      package: "com.parrot.zik2"
+      role: "historical"
+      platform: "android"
+      notes: >
+        The Zik 2.0 / Zik 3 app, last build 1.91 (versionCode 219004). It
+        connects to the headset the phone already has an audio link with,
+        resolves the vendor RFCOMM service by SDP and opens it with Android's
+        insecure-socket constructor. Users report later builds dropped Zik 1.
+        Unmaintained.
+    - name: "Parrot Audio Suite"
+      package: "com.parrot.zik"
+      role: "historical"
+      platform: "android"
+      notes: "The original Zik's app. Not examined for this spec."
+  notes: >
+    Wireless over-ear headphones with active noise cancelling: the original
+    Zik (2012), Zik 2.0 (2014) and Zik 3 (2015). Audio is ordinary A2DP and
+    calls are HFP. Settings (noise control, the Concert Hall spatializer,
+    equalizer, head detection, auto power-off, text-to-speech, flight mode,
+    streaming delay on Zik 3) ride a separate vendor RFCOMM service.
+
+    TRANSPORT. Each generation publishes its own 128-bit SDP service UUID
+    (bluetooth_classic.profiles, one per variant). A client resolves the
+    channel by SDP and opens RFCOMM to it, normally on a headset that is
+    already bonded and playing to the same host.
+
+    FRAMES. Every message in both directions starts with a 3-byte header:
+    a big-endian uint16 that counts the WHOLE frame (header included), then a
+    type byte. 0x00 opens the session (the client's first write is the fixed
+    frame 00 03 00), 0x01 closes it, and 0x80 carries data. A request's data
+    is ASCII text in an HTTP-like shape, "GET /api/<path>/<verb>[?arg=...]",
+    with no terminator; even writes use the GET verb. A reply's data starts
+    with four more bytes (01 01 and a second length) and then an XML
+    document: <answer path="..."> for a reply, <notify path="..."/> for an
+    unsolicited change. See protocol_details.
+
+    COMMANDS. The fixed requests are declared pre-framed, ready to write.
+    Requests that take a value are templates whose first two bytes are the
+    frame length (auto packet_length, big-endian) followed by the ASCII text
+    with the value appended. Replies are XML, which the byte-offset `format`
+    vocabulary cannot address, so no entity reads state; the entities are
+    buttons for fixed settings. protocol_details.xml_replies names the
+    element and attributes each read answers with.
+
+    SCOPE. Zik 1, Zik 2.0 and Zik 3, local control only. The Zik Sport
+    (a later UUID ending ...1f65 appears commented out in one client) and the
+    sports API in the Zik 3 firmware tables are out of scope. Producer
+    presets and preset sharing went through Parrot's cloud via the app; the
+    on-device preset requests are listed but not specified.
+  identification:
+    mac_prefixes:
+      - prefix: "90:03:B7"
+        confidence: "medium"
+        notes: >
+          PARROT SA MA-L block (registries/ieee-oui.tsv). All three open
+          clients pick the headset out of the paired list by this prefix.
+          Covers every Parrot radio (car kits, drones, Flower Power), so it
+          ranks a device as Parrot, never as a Zik.
+      - prefix: "A0:14:3D"
+        confidence: "medium"
+        notes: >
+          PARROT SA MA-L block (registries/ieee-oui.tsv). Matched by
+          Zik_Manager and pyParrotZik. Same caveat: Parrot, not Zik.
+      - prefix: "88:82:B4"
+        confidence: "low"
+        notes: >
+          Matched by Zik_Manager only. Not found under Parrot in this repo's
+          IEEE registry snapshot, so the assignment is unconfirmed.
+    notes: >
+      The vendor RFCOMM service UUID is the identifying signal: one per
+      generation, nothing else publishes them. The inquiry name is the
+      user-settable friendly name (a factory default exists but is not
+      recorded here), so no name matcher is given. Zik_Manager's Android
+      path, which cannot read the vendor UUIDs from the platform's cached
+      list, falls back to the A2DP sink, HFP and AVRCP UUIDs plus a version
+      substring ("V1.", "V2.", "V3.") in the name it sees; that heuristic is
+      unreliable by its author's own note. Zik_Manager also matches a
+      4-octet prefix F0:18:E5:9F that is not an IEEE block size and is not
+      recorded as a matcher.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["0ef0f502-f0ee-46c9-986c-54ed027807fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: >
+          Zik 1. The UUID is the identifying fact; whether the headset puts it
+          in its extended inquiry response is not established, so a client
+          that sees no EIR UUIDs should run an SDP query on Parrot-prefixed
+          addresses instead. On an already bonded host, skip the inquiry and
+          query SDP on the bonded address.
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["8b6814d3-6ce7-4498-9700-9312c1711f63"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Zik 2.0. Same caveats as the Zik 1 entry."
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["8b6814d3-6ce7-4498-9700-9312c1711f64"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Zik 3. Same caveats as the Zik 1 entry."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        The BR/EDR address is the key; the name is the user's and changes
+        with set_friendly_name. /api/system/bt_address/get and
+        /api/system/pi/get (a Parrot product identifier) also exist; their
+        reply shapes are not recorded.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Pair the headset as ordinary Bluetooth headphones first, then open the
+      vendor service. No account, key or cloud step. Pairing is from the
+      vendor guide; the connect sequence is from the open clients. Nothing
+      here was replayed by this project.
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: >
+          Pair from the host's Bluetooth settings (PIN 0000 if asked, or NFC
+          on Zik 2.0/3), then resolve the generation's vendor UUID by SDP,
+          open RFCOMM, write the open-session frame and wait for its 3-byte
+          reply before the first request.
+        steps:
+          - action: "Turn the headset on and pair it from the host's Bluetooth settings; enter 0000 if the host asks for a PIN."
+            actor: "user"
+            expect: "The host lists the headset as paired and connected for audio."
+            notes: >
+              Zik 2.0 and Zik 3 can also pair by touching an NFC-enabled
+              phone to the left earcup. The vendor guide says only one phone
+              can be connected at a time.
+          - action: "Query SDP on the headset's address for 0ef0f502-f0ee-46c9-986c-54ed027807fb (Zik 1), 8b6814d3-6ce7-4498-9700-9312c1711f63 (Zik 2.0) or 8b6814d3-6ce7-4498-9700-9312c1711f64 (Zik 3) and keep the RFCOMM channel."
+            actor: "client"
+            expect: "Exactly one of the three is present; it names the generation."
+          - action: "Open RFCOMM to that channel and write 00 03 00 (open session)."
+            actor: "client"
+            request:
+              command: "open_session"
+            expect: "A 3-byte reply. Zik_Manager reads and discards it; zik2ctl accepts a type byte of 0x02 (acknowledge) or 0x80."
+          - action: "Send get_software_version and wait for its answer."
+            actor: "client"
+            request:
+              command: "get_software_version"
+            timeout_seconds: 4
+            expect: "An XML answer whose software element carries the firmware version; its major digit should match the generation the UUID named."
+        troubleshooting:
+          - symptom: "SDP finds none of the three UUIDs."
+            causes:
+              - "The headset is not on or not in range, or the host never paired it. Pair it for audio first."
+              - "It is another Parrot product on the same OUI (a car kit, a Zik Sport)."
+              - "Android's cached UUID list is known to omit vendor UUIDs (Zik_Manager's own note); do a fresh SDP query rather than trusting the cache."
+          - symptom: "The socket opens but requests time out."
+            causes:
+              - "The open-session frame was not sent first."
+              - "The vendor app on another phone holds the service. Close it or turn that phone's Bluetooth off."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: >
+        Not established. The device API has a factory-reset request; what it
+        clears (pairings, name, presets, settings) has not been documented
+        by anyone who sent it.
+      description: >
+        Basis: /api/system/factory_reset appears in the path tables zik2ctl
+        extracted from the Zik 1.10 and Zik 3 3.02 firmware images and in
+        pyParrotZik's resource map; no open client actually sends it. The
+        vendor guide's own troubleshooting step is to remove the battery
+        (Zik 2.0 and Zik 3 have a removable battery), which restarts the
+        headset; that is a reboot, not a return to defaults.
+      procedures:
+        - name: "Factory reset over the control link"
+          verified: false
+          basis: >
+            Request path from the firmware path tables in kradhub/zik2ctl
+            (doc/zik_api_list, doc/zik3_api_list) and pyParrotZik's resource
+            map. Never observed being sent.
+          power_state: "on"
+          steps:
+            - action: "Open a session as in setup, then send factory_reset."
+              actor: "client"
+              request:
+                command: "factory_reset"
+              expect: "Not established. Expect the link to drop and the headset to need pairing again."
+            - action: "Forget the headset in the host's Bluetooth settings and pair it again."
+              actor: "user"
+              expect: "The headset pairs as new."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        A new phone pairs like any headset. The vendor guide says one phone
+        at a time, so disconnect the old one first. Nothing in the control
+        protocol is tied to a host.
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Bluetooth Classic bonds"
+        - "Parrot account username string (Zik 2.0/3, /api/account/username; a label the app wrote, not a credential)"
+      issued_to_client: []
+      notes: >
+        No key, token or account is needed for local control. The username
+        the vendor app stores on the headset was used to tag presets; it
+        is not a secret, but it is the owner's and should not be logged.
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+      notes: "From the Zik 3 user guide: enter 0000 if the phone asks. Hosts that use Secure Simple Pairing may not ask."
+    exclusivity:
+      single_connection: true
+      recovery: >
+        The vendor guide says the Zik 3 cannot be connected to several
+        devices at once. Disconnect the other phone (or turn its Bluetooth
+        off) before connecting a new one.
+      notes: "Stated for the Zik 3; assumed the same for earlier generations."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: >
+        The vendor guide excerpt that was read describes pairing from the
+        phone's Bluetooth search (or NFC) but not a button gesture to make
+        the headset discoverable. Whether a paired headset stays
+        discoverable is not established.
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "Host side only, by forgetting the headset in the host's Bluetooth settings. No per-host erase on the headset is documented."
+    notes: >
+      An ordinary audio bond. The vendor Android app opens the control
+      socket insecure (no extra authentication on top of the bond), and the
+      open clients open it on an already bonded host. Whether an unbonded
+      host can open the vendor service is not established.
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        The vendor app is Android, and Zik_Manager has an Android build
+        (insecure RFCOMM by UUID). Zik_Manager notes Android's cached UUID
+        list can omit the vendor UUIDs, so it falls back to profile UUIDs and
+        the name.
+    - stack: "bluez"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        zik2ctl registers a BlueZ Profile1 for the Zik 2.0/3 UUIDs and
+        connects through it; pyParrotZik and Zik_Manager use plain RFCOMM
+        sockets after an SDP lookup.
+    - stack: "iobluetooth"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: >
+        Zik_Manager ships for macOS, and several macOS menu-bar clients
+        (picaso/parrot-zik-status, vincent-le-normand/Parrot-Status) exist;
+        pyParrotZik's macOS path finds the service by its SDP service name.
+    - stack: "windows"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "Zik_Manager has a Windows (WinRT) build that discovers the vendor UUIDs during device discovery."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: >
+        CoreBluetooth exposes no RFCOMM API and the whole control surface is
+        an RFCOMM stream. The vendor's iOS app presumably used Apple's
+        accessory framework (MFi/iAP2), which an independent client cannot
+        use; that is not established.
+      notes: >
+        iPhone and iPad only. macOS reaches the headset through IOBluetooth
+        (above).
+  variants:
+    - model: "Zik 1"
+      notes: >
+        Original Zik. Vendor UUID 0ef0f502-f0ee-46c9-986c-54ed027807fb.
+        Smallest API: ANC on/off (noise_cancellation), Concert Hall,
+        equalizer presets by number, head detection, auto connection, auto
+        power-off. Battery reports `level`, not `percent`. Last vendor
+        firmware 1.10. Its app is Parrot Audio Suite; no capability bitmask.
+    - model: "Zik 2.0"
+      notes: >
+        Vendor UUID 8b6814d3-6ce7-4498-9700-9312c1711f63. Adds the
+        noise_control modes (cancelling and street mode, two strengths
+        each), thumb equalizer, presets, text-to-speech and flight mode.
+        Last vendor firmware 2.05.
+    - model: "Zik 3"
+      notes: >
+        Vendor UUID 8b6814d3-6ce7-4498-9700-9312c1711f64. Adds automatic
+        noise control, the parametric equalizer, the Concert Hall surround
+        mode, USB audio and a Bluetooth streaming-delay setting. Last vendor
+        firmware 3.07.
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "vendor"
+      uuid: "0ef0f502-f0ee-46c9-986c-54ed027807fb"
+      role: "control"
+      secure: false
+      variants: ["Zik 1"]
+      verification: "reported"
+      notes: "Zik 1 control service. Channel by SDP; no client hard-codes one. pyParrotZik's macOS path finds it by the service name 'Parrot RFcomm service'."
+    - profile: "vendor"
+      uuid: "8b6814d3-6ce7-4498-9700-9312c1711f63"
+      role: "control"
+      secure: false
+      variants: ["Zik 2.0"]
+      verification: "reported"
+      notes: "Zik 2.0 control service. Channel by SDP."
+    - profile: "vendor"
+      uuid: "8b6814d3-6ce7-4498-9700-9312c1711f64"
+      role: "control"
+      secure: false
+      variants: ["Zik 3"]
+      verification: "reported"
+      notes: "Zik 3 control service. Channel by SDP."
+    - profile: "a2dp"
+      uuid: "0000110b-0000-1000-8000-00805f9b34fb"
+      role: "audio"
+      verification: "reported"
+      notes: "Audio sink. Zik_Manager's Android fallback looks for it."
+    - profile: "hfp"
+      uuid: "0000111e-0000-1000-8000-00805f9b34fb"
+      role: "telephony"
+      verification: "reported"
+      notes: "Hands-free. Zik_Manager's Android fallback looks for it."
+    - profile: "avrcp"
+      uuid: "0000110e-0000-1000-8000-00805f9b34fb"
+      role: "media_control"
+      verification: "reported"
+      notes: "AV remote control. Zik_Manager also checks for the target UUID 0000110c-0000-1000-8000-00805f9b34fb and for phonebook access (0000112e-0000-1000-8000-00805f9b34fb)."
+  serial:
+    profile_uuid: "8b6814d3-6ce7-4498-9700-9312c1711f63"
+    encoding: "binary"
+    correlation: "in_order"
+    max_in_flight: 1
+    response_timeout_ms: 4000
+    framing:
+      length_prefix: true
+      length_offset: 0
+      length_size: 2
+      length_endianness: "big"
+      length_adjust: 0
+      max_frame_bytes: 65535
+      checksum: "none"
+      resync: "reconnect"
+      notes: >
+        uint16 big-endian length of the whole frame (these two bytes
+        included), then a type byte: 0x00 open session, 0x01 close session,
+        0x02 acknowledge, 0x80 data. No checksum, no terminator. Data frames
+        from the host carry ASCII request text straight after the type byte.
+        Data frames from the headset carry 01 01, a second uint16 big-endian
+        length, then UTF-8 XML; the XML starts at frame offset 7. zik2ctl
+        reads the second length as the payload size again; the firmware
+        upload packets, which share the sub-header, set it to the frame
+        length minus 3. A client should split on the outer length and ignore
+        the inner one. Zik_Manager instead reads whatever arrived and keeps
+        appending until the XML parses, which works but is not framing; an
+        implementer should buffer to the outer length. No start byte to
+        resynchronise on: after a bad length, close and reopen the socket.
+    notes: >
+      The same framing on all three generations; profile_uuid names the
+      Zik 2.0 service only because the block takes one. Send one request and
+      wait for its <answer> (Zik_Manager times out after 4 s and moves on).
+      Unsolicited <notify path="..."/> documents can arrive at any time,
+      including between a request and its answer; the clients answer a
+      notify by sending GET on that path. Zik_Manager polls the battery
+      every 120 s.
+    unsolicited:
+      - name: "notify"
+        prefix: "?? ?? 80 01 01"
+        verification: "reported"
+        notes: >
+          Same frame as an answer. The XML root is <notify path="/api/.../get"/>
+          instead of <answer>, naming the resource that changed (noise
+          control after a button press on the earcup, the battery, head
+          detection). Fetch that path to read the new value.
+  verification: "reported"
+  notes: >
+    Classic only; no BLE control or advertising is reported. Zik_Manager
+    drives all three generations through the same socket code, choosing only
+    the UUID.
+
+initialization:
+  - command: "open_session"
+    expect_response: true
+    notes: >
+      The first write on a new socket, before any request: 00 03 00. Every
+      client sends it and reads a 3-byte reply. Zik_Manager then announces
+      itself with GET /api/appli_version/set?arg=1.4 on Zik 2.0/3 (the
+      vendor app sends its own version); whether the headset requires that
+      is not established.
+
+commands:
+  open_session:
+    description: "Open the control session: the first write on every new socket (all generations)."
+    transport: "rfcomm"
+    value: [0x00, 0x03, 0x00]
+    response:
+      prefix: "00 03"
+      length: 3
+      timeout_ms: 4000
+      notes: "A 3-byte reply. Its type byte is not recorded by any client; zik2ctl accepts 0x02 (acknowledge) or 0x80 there."
+      verification: "reported"
+    verification: "reported"
+  close_session:
+    description: "Close the control session before dropping the socket (zik2ctl sends it; the others just close)."
+    transport: "rfcomm"
+    value: [0x00, 0x03, 0x01]
+    response:
+      expected: "unknown"
+      notes: "zik2ctl waits for an acknowledge; what the headset sends is not recorded."
+    verification: "reported"
+  get_software_version:
+    description: "Read the firmware version (Zik 1, Zik 2.0 and Zik 3). The answer's software element carries version (Zik 1) or sip6 (Zik 2.0/3; also pic and tts). The major digit names the generation."
+    transport: "rfcomm"
+    value: [0x00, 0x20, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x6f, 0x66, 0x74, 0x77, 0x61, 0x72, 0x65, 0x2f, 0x76, 0x65, 0x72,
+      0x73, 0x69, 0x6f, 0x6e, 0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  get_battery:
+    description: "Read the battery (Zik 1, Zik 2.0 and Zik 3). Zik 2.0/3 answer a battery element with percent and state (in_use, charging, charged); Zik 1 answers a level attribute instead."
+    transport: "rfcomm"
+    value: [0x00, 0x1e, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x79, 0x73, 0x74, 0x65, 0x6d, 0x2f, 0x62, 0x61, 0x74, 0x74, 0x65,
+      0x72, 0x79, 0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  get_friendly_name:
+    description: "Read the Bluetooth name the headset advertises (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x26, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x62, 0x6c, 0x75, 0x65, 0x74, 0x6f, 0x6f, 0x74, 0x68, 0x2f, 0x66, 0x72,
+      0x69, 0x65, 0x6e, 0x64, 0x6c, 0x79, 0x6e, 0x61, 0x6d, 0x65, 0x2f, 0x67,
+      0x65, 0x74]
+    verification: "reported"
+  get_features:
+    description: "Read the capability bitmask (Zik 2.0 and Zik 3): a features element whose set1 attribute is a decimal bitmask, decoded in protocol_details.features_bitmask. Only one open client (Zik_Manager) sends it; absent on Zik 1."
+    transport: "rfcomm"
+    value: [0x00, 0x18, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x66, 0x65, 0x61, 0x74, 0x75, 0x72, 0x65, 0x73, 0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  get_noise_control:
+    description: "Read the noise-control mode (Zik 2.0 and Zik 3): a noise_control element with type (anc, aoc, off) and value (strength), plus auto_nc on Zik 3."
+    transport: "rfcomm"
+    value: [0x00, 0x23, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  noise_control_on:
+    description: "Turn noise control on (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x34, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x65, 0x6e, 0x61, 0x62,
+      0x6c, 0x65, 0x64, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d,
+      0x74, 0x72, 0x75, 0x65]
+    verification: "reported"
+  noise_control_off:
+    description: "Turn noise control off (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x35, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x65, 0x6e, 0x61, 0x62,
+      0x6c, 0x65, 0x64, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d,
+      0x66, 0x61, 0x6c, 0x73, 0x65]
+    verification: "reported"
+  noise_control_anc_max:
+    description: "Noise cancelling, strong (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x33, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x73, 0x65, 0x74, 0x3f,
+      0x61, 0x72, 0x67, 0x3d, 0x61, 0x6e, 0x63, 0x26, 0x76, 0x61, 0x6c, 0x75,
+      0x65, 0x3d, 0x32]
+    verification: "reported"
+  noise_control_anc:
+    description: "Noise cancelling, normal (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x33, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x73, 0x65, 0x74, 0x3f,
+      0x61, 0x72, 0x67, 0x3d, 0x61, 0x6e, 0x63, 0x26, 0x76, 0x61, 0x6c, 0x75,
+      0x65, 0x3d, 0x31]
+    verification: "reported"
+  noise_control_none:
+    description: "Neither cancelling nor street mode (Zik 2.0 and Zik 3). Zik_Manager sends value 0 with type off; zik2ctl sends whatever strength was last set. Whether the device reads the value for off is not established."
+    transport: "rfcomm"
+    value: [0x00, 0x33, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x73, 0x65, 0x74, 0x3f,
+      0x61, 0x72, 0x67, 0x3d, 0x6f, 0x66, 0x66, 0x26, 0x76, 0x61, 0x6c, 0x75,
+      0x65, 0x3d, 0x30]
+    verification: "reported"
+  noise_control_street:
+    description: "Street mode (ambient pass-through), normal (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x33, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x73, 0x65, 0x74, 0x3f,
+      0x61, 0x72, 0x67, 0x3d, 0x61, 0x6f, 0x63, 0x26, 0x76, 0x61, 0x6c, 0x75,
+      0x65, 0x3d, 0x31]
+    verification: "reported"
+  noise_control_street_max:
+    description: "Street mode (ambient pass-through), strong (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x33, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x6f, 0x6e, 0x74, 0x72, 0x6f, 0x6c, 0x2f, 0x73, 0x65, 0x74, 0x3f,
+      0x61, 0x72, 0x67, 0x3d, 0x61, 0x6f, 0x63, 0x26, 0x76, 0x61, 0x6c, 0x75,
+      0x65, 0x3d, 0x32]
+    verification: "reported"
+  get_anc_enabled:
+    description: "Read the plain noise-cancellation switch. The only ANC control on Zik 1; listed by the firmware path tables for Zik 2.0/3 too."
+    transport: "rfcomm"
+    value: [0x00, 0x30, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x61, 0x6e, 0x63, 0x65, 0x6c, 0x6c, 0x61, 0x74, 0x69, 0x6f, 0x6e,
+      0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  anc_on:
+    description: "Turn noise cancellation on (Zik 1's ANC switch; Zik 2.0/3 use noise_control_* instead)."
+    transport: "rfcomm"
+    value: [0x00, 0x39, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x61, 0x6e, 0x63, 0x65, 0x6c, 0x6c, 0x61, 0x74, 0x69, 0x6f, 0x6e,
+      0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f, 0x73, 0x65, 0x74,
+      0x3f, 0x61, 0x72, 0x67, 0x3d, 0x74, 0x72, 0x75, 0x65]
+    verification: "reported"
+  anc_off:
+    description: "Turn noise cancellation off (Zik 1's ANC switch)."
+    transport: "rfcomm"
+    value: [0x00, 0x3a, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x5f,
+      0x63, 0x61, 0x6e, 0x63, 0x65, 0x6c, 0x6c, 0x61, 0x74, 0x69, 0x6f, 0x6e,
+      0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f, 0x73, 0x65, 0x74,
+      0x3f, 0x61, 0x72, 0x67, 0x3d, 0x66, 0x61, 0x6c, 0x73, 0x65]
+    verification: "reported"
+  get_sound_effect:
+    description: "Read the Concert Hall spatializer (Zik 1, Zik 2.0 and Zik 3): a sound_effect element with enabled, room_size and angle, plus mode on Zik 3."
+    transport: "rfcomm"
+    value: [0x00, 0x22, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x6f, 0x75, 0x6e, 0x64, 0x5f,
+      0x65, 0x66, 0x66, 0x65, 0x63, 0x74, 0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  concert_hall_on:
+    description: "Turn the Concert Hall spatializer on (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x33, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x6f, 0x75, 0x6e, 0x64, 0x5f,
+      0x65, 0x66, 0x66, 0x65, 0x63, 0x74, 0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c,
+      0x65, 0x64, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, 0x74,
+      0x72, 0x75, 0x65]
+    verification: "reported"
+  concert_hall_off:
+    description: "Turn the Concert Hall spatializer off (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x34, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x6f, 0x75, 0x6e, 0x64, 0x5f,
+      0x65, 0x66, 0x66, 0x65, 0x63, 0x74, 0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c,
+      0x65, 0x64, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, 0x66,
+      0x61, 0x6c, 0x73, 0x65]
+    verification: "reported"
+  equalizer_on:
+    description: "Turn the equalizer on (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x30, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x65, 0x71, 0x75, 0x61, 0x6c, 0x69,
+      0x7a, 0x65, 0x72, 0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f,
+      0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, 0x74, 0x72, 0x75, 0x65]
+    verification: "reported"
+  equalizer_off:
+    description: "Turn the equalizer off (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x31, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x65, 0x71, 0x75, 0x61, 0x6c, 0x69,
+      0x7a, 0x65, 0x72, 0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f,
+      0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, 0x66, 0x61, 0x6c, 0x73,
+      0x65]
+    verification: "reported"
+  head_detection_on:
+    description: "Turn head detection on: pause when the headset is taken off (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x36, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x79, 0x73, 0x74, 0x65, 0x6d, 0x2f, 0x68, 0x65, 0x61, 0x64, 0x5f,
+      0x64, 0x65, 0x74, 0x65, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x2f, 0x65, 0x6e,
+      0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72,
+      0x67, 0x3d, 0x74, 0x72, 0x75, 0x65]
+    verification: "reported"
+  head_detection_off:
+    description: "Turn head detection off (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x37, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x79, 0x73, 0x74, 0x65, 0x6d, 0x2f, 0x68, 0x65, 0x61, 0x64, 0x5f,
+      0x64, 0x65, 0x74, 0x65, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x2f, 0x65, 0x6e,
+      0x61, 0x62, 0x6c, 0x65, 0x64, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72,
+      0x67, 0x3d, 0x66, 0x61, 0x6c, 0x73, 0x65]
+    verification: "reported"
+  flight_mode_on:
+    description: "Enter flight mode (Zik 2.0 and Zik 3). The path has no /system/ segment. What the mode switches off is not described by any open client; assume the Bluetooth link, and this socket with it, may drop."
+    transport: "rfcomm"
+    value: [0x00, 0x1e, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x66, 0x6c, 0x69, 0x67, 0x68, 0x74, 0x5f, 0x6d, 0x6f, 0x64, 0x65, 0x2f,
+      0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65]
+    verification: "reported"
+  flight_mode_off:
+    description: "Leave flight mode (Zik 2.0 and Zik 3). Only useful while a link is still up."
+    transport: "rfcomm"
+    value: [0x00, 0x1f, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x66, 0x6c, 0x69, 0x67, 0x68, 0x74, 0x5f, 0x6d, 0x6f, 0x64, 0x65, 0x2f,
+      0x64, 0x69, 0x73, 0x61, 0x62, 0x6c, 0x65]
+    verification: "reported"
+  tts_on:
+    description: "Turn the headset's text-to-speech announcements on (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x1f, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x6f, 0x66, 0x74, 0x77, 0x61, 0x72, 0x65, 0x2f, 0x74, 0x74, 0x73,
+      0x2f, 0x65, 0x6e, 0x61, 0x62, 0x6c, 0x65]
+    verification: "reported"
+  tts_off:
+    description: "Turn the text-to-speech announcements off (Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    value: [0x00, 0x20, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x6f, 0x66, 0x74, 0x77, 0x61, 0x72, 0x65, 0x2f, 0x74, 0x74, 0x73,
+      0x2f, 0x64, 0x69, 0x73, 0x61, 0x62, 0x6c, 0x65]
+    verification: "reported"
+  get_auto_power_off:
+    description: "Read the auto power-off timeout (Zik 1, Zik 2.0 and Zik 3): an auto_power_off element whose value is minutes, 0 for never."
+    transport: "rfcomm"
+    value: [0x00, 0x25, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x79, 0x73, 0x74, 0x65, 0x6d, 0x2f, 0x61, 0x75, 0x74, 0x6f, 0x5f,
+      0x70, 0x6f, 0x77, 0x65, 0x72, 0x5f, 0x6f, 0x66, 0x66, 0x2f, 0x67, 0x65,
+      0x74]
+    verification: "reported"
+  get_noise:
+    description: "Read the ambient-noise measurement (Zik 2.0 and Zik 3): a noise element with internal and external, and on some firmware reduction. The unit is not established; Zik_Manager shows the raw numbers."
+    transport: "rfcomm"
+    value: [0x00, 0x1b, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x6e, 0x6f, 0x69, 0x73, 0x65, 0x2f,
+      0x67, 0x65, 0x74]
+    verification: "reported"
+  get_source:
+    description: "Read the active audio source (Zik 2.0 and Zik 3): a source element with a type attribute (a2dp in Zik_Manager; the full value set is not established). Zik_Manager does not ask Zik 1, noting it cannot report a source."
+    transport: "rfcomm"
+    value: [0x00, 0x1c, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65,
+      0x2f, 0x67, 0x65, 0x74]
+    verification: "reported"
+  factory_reset:
+    description: "Return the headset to factory settings (Zik 1, Zik 2.0 and Zik 3; present in the path tables of firmware 1.10 and 3.02)."
+    transport: "rfcomm"
+    advanced: true
+    advanced_reason: >
+      Listed in the firmware path tables and pyParrotZik's resource map; no
+      open client actually sends it, so what it clears (bonds, name,
+      presets, settings) is not established. Expect to have to pair the
+      headset again from scratch. Recovery: pair it again as a new device;
+      if it stops answering, remove and refit the battery (Zik 2.0/3), which
+      is the vendor guide's documented reset.
+    value: [0x00, 0x20, 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69, 0x2f,
+      0x73, 0x79, 0x73, 0x74, 0x65, 0x6d, 0x2f, 0x66, 0x61, 0x63, 0x74, 0x6f,
+      0x72, 0x79, 0x5f, 0x72, 0x65, 0x73, 0x65, 0x74]
+    verification: "reported"
+  set_room_size:
+    description: "Set the Concert Hall room (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    template: ["{frame_length}", 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69,
+      0x2f, 0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x6f, 0x75, 0x6e, 0x64,
+      0x5f, 0x65, 0x66, 0x66, 0x65, 0x63, 0x74, 0x2f, 0x72, 0x6f, 0x6f, 0x6d,
+      0x5f, 0x73, 0x69, 0x7a, 0x65, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72,
+      0x67, 0x3d, "{arg}"]
+    parameters:
+      frame_length: {type: "uint16", endianness: "big", auto: "packet_length", description: "Whole frame length, these two bytes and the 0x80 type byte included."}
+      arg:
+        type: "string"
+        required: true
+        allowed: ["silent", "living", "jazz", "concert"]
+        labels: ["Silent room", "Living room", "Jazz club", "Concert hall"]
+    verification: "reported"
+  set_angle:
+    description: "Set the Concert Hall speaker angle in degrees (Zik 1, Zik 2.0 and Zik 3)."
+    transport: "rfcomm"
+    template: ["{frame_length}", 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69,
+      0x2f, 0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x6f, 0x75, 0x6e, 0x64,
+      0x5f, 0x65, 0x66, 0x66, 0x65, 0x63, 0x74, 0x2f, 0x61, 0x6e, 0x67, 0x6c,
+      0x65, 0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, "{arg}"]
+    parameters:
+      frame_length: {type: "uint16", endianness: "big", auto: "packet_length", description: "Whole frame length, these two bytes and the 0x80 type byte included."}
+      arg:
+        type: "string"
+        required: true
+        allowed: ["30", "60", "90", "120", "150", "180"]
+        labels: ["30 degrees", "60 degrees", "90 degrees", "120 degrees", "150 degrees", "180 degrees"]
+    verification: "reported"
+  set_auto_power_off:
+    description: "Set the auto power-off timeout in minutes, 0 for never (Zik 1, Zik 2.0 and Zik 3). The headset reports its own list at /api/system/auto_power_off/presets_list/get; the values here are the list Zik_Manager offers."
+    transport: "rfcomm"
+    template: ["{frame_length}", 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69,
+      0x2f, 0x73, 0x79, 0x73, 0x74, 0x65, 0x6d, 0x2f, 0x61, 0x75, 0x74, 0x6f,
+      0x5f, 0x70, 0x6f, 0x77, 0x65, 0x72, 0x5f, 0x6f, 0x66, 0x66, 0x2f, 0x73,
+      0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, "{arg}"]
+    parameters:
+      frame_length: {type: "uint16", endianness: "big", auto: "packet_length", description: "Whole frame length, these two bytes and the 0x80 type byte included."}
+      arg:
+        type: "string"
+        required: true
+        allowed: ["0", "5", "10", "15", "30", "45", "60"]
+        labels: ["Never", "5 minutes", "10 minutes", "15 minutes", "30 minutes", "45 minutes", "60 minutes"]
+    verification: "reported"
+  set_audio_delay:
+    description: "Set the Bluetooth streaming delay in milliseconds (Zik 3 only). Zik_Manager offers 40 to 280 in steps of 10; the headset's own limits are not established."
+    transport: "rfcomm"
+    template: ["{frame_length}", 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69,
+      0x2f, 0x61, 0x75, 0x64, 0x69, 0x6f, 0x2f, 0x64, 0x65, 0x6c, 0x61, 0x79,
+      0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, "{arg}"]
+    parameters:
+      frame_length: {type: "uint16", endianness: "big", auto: "packet_length", description: "Whole frame length, these two bytes and the 0x80 type byte included."}
+      arg:
+        type: "string"
+        required: true
+        min_length: 2
+        max_length: 3
+        description: "Decimal milliseconds as ASCII digits, 40-280 in steps of 10 per Zik_Manager."
+    verification: "reported"
+  set_friendly_name:
+    description: "Rename the headset (Zik 1, Zik 2.0 and Zik 3). Takes effect for new inquiries; already-paired hosts may keep the old name."
+    transport: "rfcomm"
+    template: ["{frame_length}", 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70, 0x69,
+      0x2f, 0x62, 0x6c, 0x75, 0x65, 0x74, 0x6f, 0x6f, 0x74, 0x68, 0x2f, 0x66,
+      0x72, 0x69, 0x65, 0x6e, 0x64, 0x6c, 0x79, 0x6e, 0x61, 0x6d, 0x65, 0x2f,
+      0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, "{arg}"]
+    parameters:
+      frame_length: {type: "uint16", endianness: "big", auto: "packet_length", description: "Whole frame length, these two bytes and the 0x80 type byte included."}
+      arg:
+        type: "string"
+        required: true
+        min_length: 1
+        description: "New name as text. Clients escape only '&' (see protocol_details.request_syntax). The device's maximum length is not established."
+    verification: "reported"
+  firmware_upload_start:
+    description: "Announce a firmware or language-pack upload of the given size (Zik 2.0 and Zik 3). After an answer without an error attribute the headset expects binary upload packets (protocol_details.firmware_upload) and stops answering ordinary requests."
+    transport: "rfcomm"
+    advanced: true
+    advanced_reason: >
+      Starts writing new firmware or language data into the headset. An
+      interrupted or wrong image may leave it unable to boot or play, and no
+      recovery is documented beyond the vendor's USB update, whose image
+      files are no longer hosted. Keep the headset charged and next to the
+      host, and do not start unless you have the whole image.
+    template: ["{frame_length}", 0x80, 0x47, 0x45, 0x54, 0x20, 0x2f, 0x61, 0x70,
+      0x69, 0x2f, 0x73, 0x6f, 0x66, 0x74, 0x77, 0x61, 0x72, 0x65, 0x2f, 0x64,
+      0x6f, 0x77, 0x6e, 0x6c, 0x6f, 0x61, 0x64, 0x5f, 0x73, 0x69, 0x7a, 0x65,
+      0x2f, 0x73, 0x65, 0x74, 0x3f, 0x61, 0x72, 0x67, 0x3d, "{arg}"]
+    parameters:
+      frame_length: {type: "uint16", endianness: "big", auto: "packet_length", description: "Whole frame length, these two bytes and the 0x80 type byte included."}
+      arg:
+        type: "string"
+        required: true
+        min_length: 1
+        description: "Total image size in bytes, as decimal ASCII digits."
+    verification: "reported"
+
+entities:
+  # Replies are XML documents, which the byte-offset `format` vocabulary cannot
+  # address, so nothing here reads state back; each entity is a one-shot
+  # button bound to a fixed, pre-framed request. Read the current value with
+  # the matching get_* command and protocol_details.xml_replies.
+  - platform: "button"
+    name: "Noise Cancelling Strong"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_anc_max"}
+    icon: "mdi:headphones"
+  - platform: "button"
+    name: "Noise Cancelling"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_anc"}
+    icon: "mdi:headphones"
+  - platform: "button"
+    name: "Noise Control Neutral"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_none"}
+    icon: "mdi:headphones"
+  - platform: "button"
+    name: "Street Mode"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_street"}
+    icon: "mdi:ear-hearing"
+  - platform: "button"
+    name: "Street Mode Strong"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_street_max"}
+    icon: "mdi:ear-hearing"
+  - platform: "button"
+    name: "Noise Control On"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_on"}
+  - platform: "button"
+    name: "Noise Control Off"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "noise_control_off"}
+  - platform: "button"
+    name: "Noise Cancelling On"
+    variants: ["Zik 1"]
+    commands: {press: "anc_on"}
+    icon: "mdi:headphones"
+  - platform: "button"
+    name: "Noise Cancelling Off"
+    variants: ["Zik 1"]
+    commands: {press: "anc_off"}
+    icon: "mdi:headphones-off"
+  - platform: "button"
+    name: "Concert Hall On"
+    commands: {press: "concert_hall_on"}
+  - platform: "button"
+    name: "Concert Hall Off"
+    commands: {press: "concert_hall_off"}
+  - platform: "select"
+    name: "Concert Hall Room"
+    commands: {select_option: "set_room_size"}
+    notes: "Write-only here: the current room is the room_size attribute of get_sound_effect's answer."
+  - platform: "select"
+    name: "Concert Hall Angle"
+    commands: {select_option: "set_angle"}
+    notes: "Write-only here: the current angle is the angle attribute of get_sound_effect's answer."
+  - platform: "button"
+    name: "Equalizer On"
+    commands: {press: "equalizer_on"}
+  - platform: "button"
+    name: "Equalizer Off"
+    commands: {press: "equalizer_off"}
+  - platform: "button"
+    name: "Head Detection On"
+    commands: {press: "head_detection_on"}
+  - platform: "button"
+    name: "Head Detection Off"
+    commands: {press: "head_detection_off"}
+  - platform: "select"
+    name: "Auto Power Off"
+    commands: {select_option: "set_auto_power_off"}
+    notes: "Write-only here: the current timeout is the value attribute of get_auto_power_off's answer, in minutes."
+  - platform: "button"
+    name: "Text To Speech On"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "tts_on"}
+  - platform: "button"
+    name: "Text To Speech Off"
+    variants: ["Zik 2.0", "Zik 3"]
+    commands: {press: "tts_off"}
+
+features:
+  - type: "firmware_update"
+    variants: ["Zik 2.0", "Zik 3"]
+    dfu:
+      mechanisms: ["vendor_serial", "custom"]
+      transport: ["rfcomm", "usb"]
+      image:
+        signing: "unknown"
+        source: "user_supplied"
+        format: >
+          Parrot PLF container (the same container Parrot's drones use). Not
+          examined here. Parrot's support page still lists the last images
+          (Zik 1.10, Zik 2 2.05, Zik 3 3.07) but the files no longer resolve.
+      enter:
+        how: "command"
+        command: "firmware_upload_start"
+        notes: "An <answer> without an error attribute starts the transfer."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        Two routes. Over the control link (vendor_serial): the packet layout
+        and status bytes are in protocol_details.firmware_upload, from
+        Zik_Manager, which used it to load text-to-speech language packs onto
+        a Zik 3 (its file path is the author's own build tree, so it was a
+        development feature); the vendor app updated firmware the same way.
+        Over USB (custom): the Zik 3 user guide documents updating from a
+        computer over the micro-USB cable with a file from Parrot's support
+        site; those steps were not read for this spec. Nobody has documented
+        the outcome of an interrupted transfer. Zik 1 had a firmware image
+        too (1.10) but no route is recorded here.
+
+protocol_details:
+  request_syntax:
+    verification: "reported"
+    shape: "GET <path>/<verb>[?arg=<value>[&<name>=<value>...]]"
+    verbs: ["get", "set", "enable", "disable", "force", "activate", "save", "remove", "download", "clear_all", "start", "stop", "calibrate", "factory_reset", "cancel_producer"]
+    encoding: "ASCII/UTF-8 text straight after the 3-byte header; no terminator, no headers, no body."
+    verb_on_the_wire: >
+      Always the literal GET, writes included (Zik_Manager, zik2ctl and the
+      vendor app). pyParrotZik writes "SET" for set requests; nothing says
+      the headset accepts that, so send GET.
+    argument_name: >
+      The value goes in arg=. Only noise_control/set and phone_mode/set
+      take a second named argument (value=); presets take named fields.
+      The research note's earlier "?value=true" for enabled/set was wrong:
+      every client sends ?arg=true.
+    booleans: "true / false, lower-case."
+    escaping: "Zik_Manager escapes '&' inside free text as '\\&'. No other escaping is recorded; avoid '&' and non-ASCII in names."
+  requests:
+    # command name -> request text. scripts/test_parrot_zik_spec.py frames each
+    # line and checks it against the command's bytes.
+    get_software_version: "GET /api/software/version/get"
+    get_battery: "GET /api/system/battery/get"
+    get_friendly_name: "GET /api/bluetooth/friendlyname/get"
+    get_features: "GET /api/features/get"
+    get_noise_control: "GET /api/audio/noise_control/get"
+    noise_control_on: "GET /api/audio/noise_control/enabled/set?arg=true"
+    noise_control_off: "GET /api/audio/noise_control/enabled/set?arg=false"
+    noise_control_anc_max: "GET /api/audio/noise_control/set?arg=anc&value=2"
+    noise_control_anc: "GET /api/audio/noise_control/set?arg=anc&value=1"
+    noise_control_none: "GET /api/audio/noise_control/set?arg=off&value=0"
+    noise_control_street: "GET /api/audio/noise_control/set?arg=aoc&value=1"
+    noise_control_street_max: "GET /api/audio/noise_control/set?arg=aoc&value=2"
+    get_anc_enabled: "GET /api/audio/noise_cancellation/enabled/get"
+    anc_on: "GET /api/audio/noise_cancellation/enabled/set?arg=true"
+    anc_off: "GET /api/audio/noise_cancellation/enabled/set?arg=false"
+    get_sound_effect: "GET /api/audio/sound_effect/get"
+    concert_hall_on: "GET /api/audio/sound_effect/enabled/set?arg=true"
+    concert_hall_off: "GET /api/audio/sound_effect/enabled/set?arg=false"
+    equalizer_on: "GET /api/audio/equalizer/enabled/set?arg=true"
+    equalizer_off: "GET /api/audio/equalizer/enabled/set?arg=false"
+    head_detection_on: "GET /api/system/head_detection/enabled/set?arg=true"
+    head_detection_off: "GET /api/system/head_detection/enabled/set?arg=false"
+    flight_mode_on: "GET /api/flight_mode/enable"
+    flight_mode_off: "GET /api/flight_mode/disable"
+    tts_on: "GET /api/software/tts/enable"
+    tts_off: "GET /api/software/tts/disable"
+    get_auto_power_off: "GET /api/system/auto_power_off/get"
+    get_noise: "GET /api/audio/noise/get"
+    get_source: "GET /api/audio/source/get"
+    factory_reset: "GET /api/system/factory_reset"
+    set_room_size: "GET /api/audio/sound_effect/room_size/set?arg={arg}"
+    set_angle: "GET /api/audio/sound_effect/angle/set?arg={arg}"
+    set_auto_power_off: "GET /api/system/auto_power_off/set?arg={arg}"
+    set_audio_delay: "GET /api/audio/delay/set?arg={arg}"
+    set_friendly_name: "GET /api/bluetooth/friendlyname/set?arg={arg}"
+  reply_format:
+    verification: "reported"
+    layout:
+      - {offset: 0, length: 2, name: "frame_length", type: "uint16", endianness: "big", unit: "B", notes: "Whole frame, header included."}
+      - {offset: 2, length: 1, name: "type", values: {0x80: "data"}}
+      - {offset: 3, length: 2, name: "sub_header", notes: "01 01 on every reply clients have seen."}
+      - {offset: 5, length: 2, name: "inner_length", type: "uint16", endianness: "big", unit: "B", notes: "Reported as the payload size again (frame_length - 3 in the firmware-upload packets). Ignore it and split on frame_length."}
+      - {offset: 7, name: "xml", notes: "UTF-8 XML to the end of the frame. Usually starts with an XML declaration."}
+    answer: >
+      <answer path="<the request path>"> wrapping one element per resource,
+      nested by path segment (system/battery, audio/noise_control, ...).
+      An error attribute on <answer> (error="true") means the request was
+      refused; the clients only test for its presence.
+    notify: >
+      <notify path="<path>/get"/> on its own, unsolicited. Answer it with a
+      GET on that path. pyParrotZik collects notifies that arrive while it
+      waits for an answer and fetches them afterwards.
+    example_answer_hex_note: "See test_vectors.battery_answer; the XML in it is synthetic, shaped after what the clients parse."
+  xml_replies:
+    verification: "reported"
+    # element: attributes a client reads (from Zik_Manager's and zik2ctl's parsers).
+    battery: {attributes: {percent: "0-100 (Zik 2.0/3)", level: "Zik 1's battery figure; its scale is not established", state: "in_use, charging or charged"}}
+    software: {attributes: {version: "Zik 1 firmware", sip6: "Zik 2.0/3 main firmware", pic: "Zik 2.0/3 secondary microcontroller firmware", tts: "text-to-speech language code such as en-GB or fr-FR, or none"}}
+    bluetooth: {attributes: {friendlyname: "the advertised name"}}
+    features: {attributes: {set1: "decimal capability bitmask, see features_bitmask"}}
+    noise_control: {attributes: {enabled: "true/false", type: "anc, aoc (street mode) or off", value: "strength: 1 or 2 (0 with off in Zik_Manager)", auto_nc: "true/false, Zik 3"}}
+    noise_cancellation: {attributes: {enabled: "true/false"}}
+    sound_effect: {attributes: {enabled: "true/false", room_size: "silent, living, jazz or concert", angle: "30-180 in steps of 30", mode: "Zik 3; surround when the surround variant is active"}}
+    equalizer: {attributes: {enabled: "true/false", preset_id: "Zik 1 preset number, in the answer to /api/audio/equalizer/preset_id/get"}}
+    thumb_equalizer: {attributes: {r: "radius 0-100", theta: "angle 0-359 degrees"}}
+    head_detection: {attributes: {enabled: "true/false"}}
+    auto_connection: {attributes: {enabled: "true/false"}}
+    auto_power_off: {attributes: {value: "minutes, 0 = never"}}
+    tts: {attributes: {enabled: "true/false"}}
+    flight_mode: {attributes: {enabled: "true/false"}}
+    source: {attributes: {type: "active input; a2dp is the one value recorded"}}
+    noise: {attributes: {internal: "raw, unit not established", external: "raw, unit not established", reduction: "integer, meaning not established"}}
+    delay: {attributes: {value: "Bluetooth streaming delay in ms (Zik 3)"}}
+    metadata: {attributes: {artist: "", album: "", title: "", genre: "", playing: "true/false"}}
+    color: {attributes: {value: "1 black, 2 blue, 3 brown, 4 orange, 5 white, 6 yellow, 7 green, 8 red, 9 ivory, 10 camel (Zik_Manager's table)"}}
+    texture: {attributes: {value: "1 leather, 2 crocodile, 3 overstitched (Zik_Manager's table)"}}
+    preset: {attributes: {counter: "preset store counter", bypass: "true/false", id: "current or newly saved preset id"}}
+    smart_audio_tune: {attributes: {enabled: "true/false"}}
+    account: {attributes: {username: "the label the vendor app stored"}}
+  features_bitmask:
+    verification: "reported"
+    source: "Zik_Manager's capability enum, matched against the set1 attribute of /api/features/get. Zik_Manager also assumes defaults per generation when the headset does not answer."
+    bits:
+      0x00001: "anc"
+      0x00002: "concert_hall"
+      0x00004: "line_in"
+      0x00008: "basic_settings"
+      0x00010: "thumb_equalizer"
+      0x00020: "telephony"
+      0x00040: "tts"
+      0x00080: "street_mode"
+      0x00100: "flight_mode"
+      0x00200: "preset"
+      0x00400: "preset_multi_device"
+      0x00800: "auto_nc"
+      0x01000: "nc_during_call"
+      0x02000: "usb_audio"
+      0x04000: "usb_audio_5_1"
+      0x08000: "concert_hall_surround"
+      0x10000: "bluetooth_delay"
+      0x20000: "bluetooth_multipoint"
+      0x80000: "battery_notification"
+    generation_defaults:
+      zik_1: ["anc", "concert_hall", "line_in", "basic_settings", "telephony"]
+      zik_2_0: ["anc", "concert_hall", "line_in", "basic_settings", "telephony", "thumb_equalizer", "preset", "tts", "street_mode", "flight_mode"]
+      zik_3: ["anc", "concert_hall", "line_in", "basic_settings", "telephony", "thumb_equalizer", "preset", "tts", "street_mode", "flight_mode", "preset_multi_device", "auto_nc", "usb_audio", "usb_audio_5_1", "concert_hall_surround", "nc_during_call", "bluetooth_delay"]
+  more_requests:
+    verification: "reported"
+    notes: >
+      Paths present in the firmware path tables (zik2ctl doc/zik_api_list
+      for Zik 1.10, doc/zik3_api_list for Zik 3 3.02) or used by a client,
+      not declared as commands because their arguments or replies are not
+      established. Thumb equalizer set takes seven comma-separated numbers:
+      five band gains then r and theta; the gains come from a 101 x 360
+      lookup table the vendor app ships, which is not reproduced here.
+      Parametric equalizer set (Zik 3) takes fifteen: five frequencies,
+      five Q values, five gains.
+    paths:
+      - "/api/audio/thumb_equalizer/value/get | set?arg=g1,g2,g3,g4,g5,r,theta"
+      - "/api/audio/param_equalizer/value/get | set?arg=f1..f5,q1..q5,g1..g5 (Zik 3)"
+      - "/api/audio/equalizer/preset_id/get | set?arg=<n> (Zik 1); presets_list/get; preset_value/get|set"
+      - "/api/audio/noise_control/auto_nc/set?arg=true|false (Zik 3)"
+      - "/api/audio/noise_control/phone_mode/get | set?arg=<type>&value=<n>"
+      - "/api/system/anc_phone_mode/enabled/get | set"
+      - "/api/system/auto_connection/enabled/get | set"
+      - "/api/system/auto_power_off/presets_list/get"
+      - "/api/system/battery/forecast/get"
+      - "/api/system/color/get, /api/system/texture/get, /api/system/device_type/get, /api/system/pi/get, /api/system/bt_address/get"
+      - "/api/system/calibrate (unknown effect; treat like factory_reset)"
+      - "/api/audio/track/metadata/get | force?artist=&album=&song=&genre="
+      - "/api/audio/smart_audio_tune/get | set; /api/audio/specific_mode/enabled/get | set"
+      - "/api/audio/preset/{counter,current,bypass}/get; activate?id=&enable=; save?name=...; remove?id=; clear_all; download?name=...&equa=...; synchro/start|stop; cancel_producer"
+      - "/api/audio/volume/get, /api/audio/delay/get (Zik 3)"
+      - "/api/account/username/get | set; /api/appli_version/set?arg=<app version>"
+      - "/api/software/version_checking/get, /api/software/download_check_state/get, /api/software/tts/get, /api/flight_mode/get"
+      - "/api/sports/... (Zik 3 tables; out of scope)"
+      - "/testEmbed/exec?arg=<cmd> (a factory test hook Zik_Manager can send; out of scope)"
+    preset_download_is_local: >
+      Despite its name, /api/audio/preset/download sends a preset (name,
+      track tags, optional room and angle, fifteen equalizer numbers) TO the
+      headset; Zik_Manager builds it locally. The research note's claim that
+      it was a cloud call is wrong for the request itself. The producer
+      presets the vendor app offered did come from Parrot's servers.
+  firmware_upload:
+    verification: "reported"
+    advanced: true
+    sequence:
+      - "Send GET /api/software/download_size/set?arg=<total image bytes> and wait for its <answer>; an error attribute means refused."
+      - "Send the image in 990-byte chunks, one packet each, numbered from 0 by file offset / 990. Zik_Manager spaces packets 6 ms apart."
+      - "While uploading the headset answers in binary, not XML: status byte at frame offset 7, packet id (uint16 big-endian) at offsets 8-9."
+      - "On a NAK, seek back to that packet id and resend from there."
+      - "End: wait for 0x35 (post-processing OK) or 0x33 (post-processing failed); one of the two must arrive. Normal XML traffic resumes only then."
+    packet:
+      - {offset: 0, length: 2, name: "frame_length", type: "uint16", endianness: "big", unit: "B", notes: "chunk length + 12"}
+      - {offset: 2, length: 1, name: "type", notes: "0x80"}
+      - {offset: 3, length: 2, name: "sub_header", notes: "01 01"}
+      - {offset: 5, length: 2, name: "inner_length", type: "uint16", endianness: "big", unit: "B", notes: "chunk length + 9"}
+      - {offset: 7, length: 1, name: "reserved", notes: "0x00"}
+      - {offset: 8, length: 2, name: "packet_id", type: "uint16", endianness: "big", notes: "file offset / 990"}
+      - {offset: 10, name: "chunk", notes: "up to 990 image bytes"}
+      - {offset: "-2", length: 1, name: "or_check", notes: "bitwise OR of every byte from offset 3 through the chunk"}
+      - {offset: "-1", length: 1, name: "xor_check", notes: "bitwise XOR of the same span"}
+    status_codes:
+      0x11: "ACK (Zik_Manager sees it mostly on the last packet)"
+      0x22: "NAK: resend from this packet id"
+      0x33: "post-processing failed"
+      0x35: "post-processing OK"
+      0x3a: "also handled by the vendor app; meaning not established"
+    advanced_reason: >
+      Writes new firmware or language data into the headset. An interrupted
+      or wrong image may leave it unable to boot or to play; no recovery has
+      been documented beyond the vendor's USB update route, whose image files
+      are no longer hosted. Keep the headset charged and close to the host,
+      and keep a copy of the image you are replacing if you can get one.
+  test_vectors:
+    provenance: "Synthetic. Request frames are recomputed by the test from the request text; the answer XML and the upload chunk are invented."
+    open_session_hex: "00 03 00"
+    battery_request_hex: "00 1e 80 47 45 54 20 2f 61 70 69 2f 73 79 73 74 65 6d 2f 62 61 74 74 65 72 79 2f 67 65 74"
+    battery_answer:
+      xml: '<?xml version="1.0" encoding="UTF-8" ?><answer path="/api/system/battery/get"><system><battery state="in_use" percent="80"/></system></answer>'
+      frame_length: 149
+      inner_length: 146
+      expected: {path: "/api/system/battery/get", state: "in_use", percent: 80}
+    notify:
+      xml: '<notify path="/api/audio/noise_control/get"/>'
+      expected_follow_up: "GET /api/audio/noise_control/get"
+    set_angle_150_hex: "00 30 80 47 45 54 20 2f 61 70 69 2f 61 75 64 69 6f 2f 73 6f 75 6e 64 5f 65 66 66 65 63 74 2f 61 6e 67 6c 65 2f 73 65 74 3f 61 72 67 3d 31 35 30"
+    upload_packet:
+      chunk_hex: "a5 5a 0f"
+      packet_id: 5
+      frame_hex: "00 0f 80 01 01 00 0c 00 00 05 a5 5a 0f ff f9"
+
+evidence:
+  public_implementations: >
+    lainwir3d/Zik_Manager at f05c8077d70a2464b8ce81012b636497c37f30b1: the
+    three UUIDs, OUI list, session open, request framing, XML parsing per
+    element, capability bitmask, firmware/language upload. kradhub/zik2ctl at
+    1be3290fb866b16c4dc2abea10d50e3137bcbfff: header layout and message ids
+    (open 0x00, close 0x01, ack 0x02, request 0x80), reply sub-header, BlueZ
+    profile UUIDs for Zik 2.0/3, and path tables extracted from Zik 1.10 and
+    Zik 3 3.02 firmware. m0sia/pyParrotZik at
+    3f8786741afa17c30e23186c465fe870b2de9efe: UUID-ordered SDP search, the
+    00 03 00 open, 7-byte reply header, notify handling and the per-generation
+    resource lists.
+  app_static_analysis: >
+    The vendor Android app (com.parrot.zik2 1.91, versionCode 219004,
+    SHA-256 567bffc99603cef2362c7e25772c73b7d20eac983cdf8eba2997604dee9dc729)
+    was read earlier (research-notes/parrot-zik.md): insecure RFCOMM socket,
+    the Zik 2.0/3 UUIDs, the 3-byte header and GET-for-everything. It adds
+    nothing here that the open clients do not show.
+  negative_findings: >
+    The Zik 1 UUID is 0ef0f502-f0ee-46c9-986c-54ed027807fb, not the
+    ...1f62 the research note guessed from the Zik 2.0/3 pattern. Flight mode
+    is /api/flight_mode/..., not /api/system/flight_mode/.... Set requests
+    carry ?arg=, not ?value=. /api/audio/preset/download is a local write.
+  open_questions: >
+    The open-session reply's type byte; whether the inner reply length ever
+    differs from frame_length - 3; whether an unbonded host can open the
+    vendor service; what factory_reset and calibrate clear; what flight mode
+    switches off; the Zik 1 battery scale; whether the headset accepts
+    pipelined requests.
+  artifacts:
+    - type: "public_implementation"
+      artifact: "lainwir3d/Zik_Manager at f05c8077d70a2464b8ce81012b636497c37f30b1"
+      url: "https://github.com/lainwir3d/Zik_Manager"
+      description: "Qt client for all three generations; the most complete open implementation."
+    - type: "public_implementation"
+      artifact: "kradhub/zik2ctl at 1be3290fb866b16c4dc2abea10d50e3137bcbfff"
+      url: "https://github.com/kradhub/zik2ctl"
+      description: "BlueZ command-line client for Zik 2.0/3 with firmware-derived request-path tables."
+    - type: "public_implementation"
+      artifact: "m0sia/pyParrotZik at 3f8786741afa17c30e23186c465fe870b2de9efe"
+      url: "https://github.com/m0sia/pyParrotZik"
+      description: "Python tray applet; independent confirmation of the UUIDs, open frame and reply header."
+    - type: "static_analysis"
+      artifact: "com.parrot.zik2 1.91 (versionCode 219004)"
+      sha256: "567bffc99603cef2362c7e25772c73b7d20eac983cdf8eba2997604dee9dc729"
+      obtained_via: "third-party APK mirror, 2026-08"
+      description: "Vendor app; confirms the socket type and framing. No vendor code or names are reproduced."
+    - type: "vendor_documentation"
+      artifact: "Parrot Zik 3 user guide"
+      url: "https://web.archive.org/web/20190718172805/https://www.parrot.com/files/s3fs-public/firmware/zik-3-app_manual_uk.pdf"
+      description: "Pairing (PIN 0000, NFC), one connection at a time, battery-removal reset, USB firmware update."
+
+remaining_unknowns:
+  - "The type byte of the open-session reply."
+  - "Whether the reply's inner length is always frame_length - 3."
+  - "Whether a host that has not bonded can open the vendor service (the vendor app's socket is insecure, but it always runs on a bonded phone)."
+  - "What /api/system/factory_reset and /api/system/calibrate clear or change."
+  - "What flight mode switches off, and how the headset leaves it if the link drops."
+  - "The scale of Zik 1's battery level attribute."
+  - "The unit of the internal/external noise readings."
+  - "Whether a Zik 2.0/3 accepts a second request before the first is answered."
+  - "Zik 1's factory-default name and the exact pairing gesture on each generation."
+
+helpful_urls:
+  - title: "Parrot Zik 3 user guide (English, archived PDF)"
+    url: "https://web.archive.org/web/20190718172805/https://www.parrot.com/files/s3fs-public/firmware/zik-3-app_manual_uk.pdf"
+    kind: "manual"
+    description: >
+      Parrot's own Zik 3 guide, archived from parrot.com in 2019 (the
+      original link now returns 404). Covers pairing with PIN 0000 or NFC,
+      the touch controls and the firmware update over USB. Zik 3 only.
+  - title: "Parrot Zik support documentation"
+    url: "https://www.parrot.com/en/support/documentation/zik"
+    kind: "vendor_support"
+    description: "Parrot's still-live page for the Zik line. Its user-guide and firmware links for Zik 1, 2 and 3 no longer resolve."
+  - title: "lainwir3d/Zik_Manager"
+    url: "https://github.com/lainwir3d/Zik_Manager"
+    kind: "implementation"
+    description: "GPL-3.0 Qt manager for Zik 1, 2.0 and 3 (Windows, macOS, Linux, Android)."
+  - title: "kradhub/zik2ctl"
+    url: "https://github.com/kradhub/zik2ctl"
+    kind: "implementation"
+    description: "LGPL-3.0 BlueZ command-line tool for Zik 2.0 and 3, with request-path lists extracted from firmware."
+  - title: "m0sia/pyParrotZik"
+    url: "https://github.com/m0sia/pyParrotZik"
+    kind: "implementation"
+    description: "Python Parrot Zik tray applet and API for Zik 1, 2.0 and 3."

@@ -268,15 +268,19 @@ bluetooth_classic:
     response_timeout_ms: 10000
     unsolicited:
       - name: "identify_sensor_hello"
-        prefix: "ff ff fd 00 01 00"
+        prefix: "ff ff fd 00"
         length: 20
         format:
+          - {offset: 4, length: 1, name: "identify_minor", type: "uint8", notes: "Identify minor; accept 0 or 1. Not part of the prefix, which stops at Identify major 0 so a minor-0 sensor still matches."}
+          - {offset: 5, length: 1, name: "identify_command", type: "uint8", values: {0: "sensor Identify command 0"}, notes: "Must be 0 for this message; 1 and 2 are the client's own ACK and request."}
           - {offset: 6, length: 1, name: "atcap_major", type: "uint8", values: {0: "supported ATCAP major"}}
           - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", notes: "Accept only values below 0x17 (23); the stock client emits 0x16 (22)."}
           - {offset: 16, length: 1, name: "reserved_unchecked", type: "uint8", notes: "Zero in app-built Identify frames, but the recovered receive path does not check this byte."}
         notes: >
           Sensor command 0 during Identify. It is also identify_request's
-          response. Validate Identify major 0, Identify minor at most 1, data[0]
+          response. The prefix is only the header and Identify major 0
+          (offsets 0-3), because offset 4 is the Identify minor (0 or 1) and
+          offset 5 the command; check both through the format fields. Validate Identify major 0, Identify minor at most 1, data[0]
           zero, and data[1] below 23 before identify_ack.
         verification: "reported"
       - name: "vibration_samples_30"
@@ -376,12 +380,14 @@ commands:
     transport: "rfcomm"
     value: [0xff, 0xff, 0xfd, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xfe]
     response:
-      prefix: "ff ff fd 00 01 00"
+      prefix: "ff ff fd 00"
       length: 20
       format:
+        - {offset: 4, length: 1, name: "identify_minor", type: "uint8", notes: "Accept 0 or 1; kept out of the prefix so both match."}
+        - {offset: 5, length: 1, name: "identify_command", type: "uint8", values: {0: "sensor Identify command 0"}}
         - {offset: 6, length: 1, name: "atcap_major", type: "uint8", values: {0: "supported ATCAP major"}}
         - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", notes: "Must be below 0x17; 0x16 is the stock ATCAP 0.22 minor."}
-      notes: "Also declared as unsolicited identify_sensor_hello because direction/session state matters. Apply the initialization compatibility gate, not prefix matching alone."
+      notes: "Also declared as unsolicited identify_sensor_hello because direction/session state matters. The prefix covers only header and Identify major 0, since the Identify minor (offset 4) may be 0 or 1. Apply the initialization compatibility gate, not prefix matching alone."
       verification: "reported"
     notes: "Fixed Identify grammar, not an N-length ATCAP frame and not escaped. This is not a locator/identify-beep command."
     verification: "reported"
@@ -506,14 +512,11 @@ commands:
       prefix: "ff ff ff 00 16 13"
       notes: "Opcode 13 has an empty payload (decoded frame length 11)."
       verification: "reported"
-    advanced: true
-    advanced_reason: >
-      Ends the current live stream for this and any attached consumer. It does
-      not erase stored shots or firmware, but this bounded spec has no start
-      command; use the owner's chosen client to restart live mode.
     notes: >
       Safe lifecycle stop only: no payload, no record range, and no delete or
-      firmware semantics. It is not bound to a generic entity. A dedicated
+      firmware semantics. It ends the live stream for every attached consumer;
+      this bounded spec has no start command, so restarting live mode needs
+      the owner's chosen client. It is not bound to a generic entity. A dedicated
       handler may issue it during attended shutdown and wait for opcode 13.
     verification: "reported"
 
@@ -535,7 +538,7 @@ protocol_details:
   identify:
     frame:
       length: 20
-      layout: ["0-2: ff ff fd", "3: Identify major 00", "4: Identify minor 01", "5: command 0/1/2", "6-15: ten data bytes", "16: zero in app-built frames, unchecked by the recovered receiver", "17-19: ff ff fe"]
+      layout: ["0-2: ff ff fd", "3: Identify major 00", "4: Identify minor (01 in app-built frames; a sensor may send 00 or 01)", "5: command 0/1/2", "6-15: ten data bytes", "16: zero in app-built frames, unchecked by the recovered receiver", "17-19: ff ff fe"]
       escaping: "none"
     session:
       - "Client sends command 2 with ten zero data bytes."

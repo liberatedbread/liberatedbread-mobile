@@ -281,6 +281,17 @@ entities:
 Naming [BTHome v2](https://bthome.io/) as a format lets the pvvx-firmware devices
 skip re-documenting a payload that is already an open standard.
 
+**Matching, too.** The same gap affects identification. A device that puts its
+vendor UUID only in a service-data AD has nowhere to say so:
+`device.identification.service_uuids` means the advertised service-UUID list,
+and a consumer that matches that list (the mobile app does) never sees a
+service-data UUID. `crownstone-ble` is the case in point. The firmware sends
+`0xc001` only as service data, 18 bytes with byte 0 = 6 (setup) or 7 (normal),
+so its only matcher is inert in the app. The ask is a service-data matcher in
+`identification` and in `ble_scan` methods: UUID, optional exact length, and
+optional allowed values for leading bytes (for Crownstone: `0xc001`, length 18,
+byte 0 in {6, 7}).
+
 **Compatibility.** Additive. Removes a standing workaround rather than adding a new
 convention on top of it.
 
@@ -900,6 +911,69 @@ rather than leaving to a footnote.
 **Effort.** Schema and docs: done. Consumer: an Android/Linux RFCOMM transport
 in the mobile app, which is the second half of this change.
 
+### P18 — An executable account-token flow { #p18 }
+
+**Status: landed.** `token_flow` is in `schema.json` on `setup_method`, the
+iRobot Roomba and eufyMake E1 specs carry one, and `scripts/test_token_flow.py`
+drives both from the YAML. The rest of this section is written as it was
+proposed.
+
+**Problem.** A `cloud_account` method existed to do exactly one thing — hand a
+client the credential the device needs — and that was the one thing it could
+not be driven to do. `steps` described the login-then-fetch sequence in prose,
+`issues_credentials` named what the flow yielded, and `setup_step.request`
+carried a `service`/`action`/`arguments` shape that named arguments but had no
+URL template, no way to feed one call's reply into the next, no success or
+error conditions, and no account of a client-side crypto step. So the consumer
+that P12 taught to *execute* a Hue pairing could only render a Roomba or
+eufyMake account login as a wizard script for a human to follow by hand. Two
+real flows forced the issue: iRobot's (discover regional endpoints → a Gigya
+identity assertion → exchange it at the iRobot API for a `robots` map keyed by
+BLID, each carrying the local password) and eufyMake's (seal the password with
+an ephemeral ECDH exchange against a fixed app-embedded key → list the
+account's printers, each carrying its MQTT `secret_key` and P2P id → fetch each
+printer's P2P `dsk_key`).
+
+**Evidence.** `irobot-roomba.yaml` and `eufymake-e1.yaml`, whose
+`cloud_account` methods both needed the same four things prose cannot make
+executable: an ordered call list where a capture from one reply addresses the
+next; a host chosen by region or carried from a login reply; a named crypto
+seal for the password; and a result that is sometimes a map keyed by device id
+and sometimes a list of device objects. The eufyMake flow also surfaced a
+factual correction — the per-device `secret_key` is the MQTT key (AES-CBC under
+a fixed IV), while the `dsk_key` is the ThroughTek P2P login key — that the
+previous prose-only spec had conflated.
+
+**Proposal.** A `token_flow` block on `cloud_account` (and its stages): `inputs`
+(person-supplied, `secret: true` for values never stored), optional
+`handshakes` (today one shape, `ecdh_seal`), an ordered `requests` list, and a
+`result` map from the credential-bearing reply to per-device credentials. A
+request carries `method`/`path`/`host`/`encoding`/`headers`/`body`/`captures`/
+`success`/`outcomes`. The `source:` vocabulary extends P12's — `input:`,
+`capture:`, `literal:`, `handshake:` alongside `credential:` — so a reader who
+knows how a `commands` parameter resolves already knows how a flow field does.
+`outcomes` carry a fixed `meaning` enum (`bad_credentials`, `captcha_required`,
+`second_factor_required`, `redo_handshake`, `reauthenticate`, …) so a client
+reacts without parsing prose, and `optional: true` marks a retry-only field
+(the echoed captcha id, the emailed code) that is exempt from the forward-only
+capture rule. `issues_credentials` gained one optional key, `request`, naming
+which flow request carries each value — the flow analogue of its existing
+`command`.
+
+**Compatibility.** Additive. `setup_method` is open, so no existing spec
+changed; a consumer that predates the key still renders the method from `steps`
+and `cloud`, which is the old behaviour. The one real risk — that a method
+newly carrying `issues_credentials` would perturb a test that keys on it — was
+checked: the Roomba button method stays the first match, so
+`test_roomba_spec.py` is unmoved.
+
+**Effort.** Small schema; the consumer work is the real half (a flow runner
+beside the `commands` HTTP renderer — region/host selection, the ECDH seal,
+captures, the map/list result) and is the mobile app's iRobot and eufyMake
+sign-in. Deferred: a `query`-parameter vocabulary (the iRobot discovery call
+smuggles `country_code` through a `{placeholder}` in the path for now), and a
+second handshake shape if a vendor needs one beyond `ecdh_seal`.
+
 ## Strategic / optional
 
 ### P7 — A normalized capability vocabulary { #p7 }
@@ -1007,6 +1081,7 @@ this page classifiable.
 | [P15](#p15) | A second address for the same invocation | Medium | Very low | **Landed** |
 | [P16](#p16) | Scope a surface to the discovery method that proves it | Medium | Very low | With consumer — the IPP printer spec needs it today |
 | [P17](#p17) | A home for Bluetooth Classic | High | Low | **Landed** |
+| [P18](#p18) | An executable account-token flow | High | Low | **Landed (schema)** — mobile consumer in flight |
 | [P7](#p7) | Normalized capability vocabulary | High | Medium | Needs a design pass |
 | [P8](#p8) | Rename `command_class` → `adapter_class` | Low | Low | Governance |
 | [P9](#p9) | SemVer the schema | Medium | Low | Governance — enables the rest |

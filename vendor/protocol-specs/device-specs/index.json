@@ -1555,6 +1555,122 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "AURALiC Lightning DS Network Streamers",
+    "path": "device-specs/devices/auralic-lightning-streamer.yaml",
+    "protocol": "wifi",
+    "category": "speaker",
+    "manufacturer": "AURALiC",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "AURALiC ARIES",
+      "AURALiC ARIES LE",
+      "AURALiC ARIES MINI",
+      "AURALiC ARIES FEMTO",
+      "AURALiC ARIES G1 / G1.1 / G2 / G2.1 / G2.2",
+      "AURALiC ALTAIR G1 / G1.1 / G2 / G2.1",
+      "AURALiC VEGA G1 / G2 / G2.1 / G2.2",
+      "AURALiC POLARIS",
+      "AURALiC ARIES S1 / VEGA S1",
+      "Lightning DS streamer"
+    ],
+    "companion_apps": [
+      {
+        "name": "Lightning DS",
+        "role": "primary",
+        "platform": "ios",
+        "notes": "The vendor's own controller and the platform's namesake. It is an OpenHome control point plus the vendor extension services below. AURALiC China said in November 2026 that no application updates are offered, so its future on new iOS releases is unknown.\n"
+      },
+      {
+        "name": "Lightning DS (community rebuild for Android)",
+        "role": "alternative",
+        "platform": "android",
+        "url": "https://github.com/NonSpecific44/LightningDS-Modern-Android",
+        "notes": "Community project, not affiliated with AURALiC. Speaks the same OpenHome/UPnP surface and the vendor extension services.\n"
+      },
+      {
+        "name": "Any OpenHome control point (Linn Kazoo, BubbleUPnP, Lumin, mconnect)",
+        "role": "alternative",
+        "platform": "cross_platform",
+        "notes": "Owner reports have long used these instead of the vendor app. BubbleUPnP drives the units in both their OpenHome and plain UPnP modes. Some OpenHome-only controllers never listed an AURALiC unit, so \"OpenHome\" does not mean every OpenHome app finds it.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "StereoNET — AURALiC Ceases Trading Effective Immediately (2025-09-25)",
+        "url": "https://stereonet.com/news/auralic-ceases-trading-effective-immediately",
+        "kind": "other",
+        "description": "Press report of the shutdown and its background."
+      },
+      {
+        "title": "Headphonesty — Audiophiles are hacking music streamers after the company's collapse (Dec 2026)",
+        "url": "https://www.headphonesty.com/2026/12/audiophiles-hacking-streamers-hifi-gear-company-collapse/",
+        "kind": "other",
+        "description": "Source for AURALiC China's 2026-11-24 confirmation that internet firmware updates ended, and the 2026-11-25 service terms."
+      },
+      {
+        "title": "SoundStage! Simplifi — After AURALiC (2026-02-01)",
+        "url": "https://www.soundstagesimplifi.com/index.php/feature-articles/301-after-auralic",
+        "kind": "other"
+      },
+      {
+        "title": "Roon Community — Auralic out of business",
+        "url": "https://community.roonlabs.com/t/auralic-out-of-business/307251",
+        "kind": "forum",
+        "description": "Roon staff on what keeps working for Roon Ready AURALiC endpoints."
+      },
+      {
+        "title": "Roon Community — Can Roon wake up Auralic G1",
+        "url": "https://community.roonlabs.com/t/can-roon-wake-up-auralic-g1/51539",
+        "kind": "forum"
+      },
+      {
+        "title": "Audiophile Style — Official Auralic forum thread",
+        "url": "https://audiophilestyle.com/forums/topic/71366-official-auralic-forum-thread/page/10/",
+        "kind": "forum"
+      },
+      {
+        "title": "Pinkfish Media — Keeping my Auralic streamer: what actions to take",
+        "url": "https://pinkfishmedia.net/forum/threads/keeping-my-auralic-streamer-what-actions-to-take.308900/",
+        "kind": "forum",
+        "description": "Owner reports that activation/registration servers no longer respond."
+      },
+      {
+        "title": "AppleMusic-OpenHome CHANGELOG — observed VEGA G2 / G2.2 renderer behaviour",
+        "url": "https://github.com/dxdxdxlm123/AppleMusic-OpenHome/blob/main/CHANGELOG.md",
+        "kind": "implementation"
+      },
+      {
+        "title": "LightningDS-Modern-Android — community rebuild of the Lightning DS controller",
+        "url": "https://github.com/NonSpecific44/LightningDS-Modern-Android",
+        "kind": "implementation"
+      },
+      {
+        "title": "openhomedevice — Python OpenHome client (Home Assistant's backend)",
+        "url": "https://github.com/bazwilliams/openhomedevice",
+        "kind": "implementation"
+      },
+      {
+        "title": "Home Assistant OpenHome integration",
+        "url": "https://www.home-assistant.io/integrations/openhome/",
+        "kind": "implementation"
+      },
+      {
+        "title": "OpenHome Av:Developer — service definitions",
+        "url": "http://wiki.openhome.org/wiki/Av:Developer",
+        "kind": "standard"
+      },
+      {
+        "title": "AURALiC ARIES G2 user manual",
+        "url": "https://www.manualslib.com/manual/1353630/Auralic-Aries-G2.html",
+        "kind": "manual",
+        "description": "Owner's manual for the ARIES G2 (aggregator copy). It covers the front-panel Home Menu network setup and the Lightning web control interface. It refuses non-browser clients.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Aurora LED Shoes",
     "path": "device-specs/devices/aurora-led-shoes.yaml",
     "protocol": "ble",
@@ -3488,6 +3604,57 @@
         "url": "https://www.manualslib.com/manual/973928/Bose-Soundtouch-10.html",
         "kind": "manual",
         "description": "Vendor manual for the exemplar speaker. Bose has wound the SoundTouch platform down, so keep a copy.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "BowFlex SelectTech 560 Smart Dumbbells",
+    "path": "device-specs/devices/bowflex-selecttech-560.yaml",
+    "protocol": "ble",
+    "category": "fitness",
+    "manufacturer": "BowFlex (formerly Nautilus, Inc.)",
+    "manufacturer_status": "abandoned",
+    "aliases": [
+      "Bowflex SelectTech 560 Dumbbells with 3DT",
+      "Bowflex SelectTech Bluetooth 560",
+      "Bowflex 3DT sensor"
+    ],
+    "companion_apps": [
+      {
+        "name": "Bowflex SelectTech (earlier: Bowflex 3DT)",
+        "package": "com.veuxlabs.titan.android",
+        "role": "historical",
+        "platform": "android",
+        "notes": "Built for Nautilus by Veux Labs. Removed from Google Play (the store page returns 404, re-checked 2026-12-13). An iOS edition existed; its bundle identifier was not established. The owner's manual calls it the Bowflex 3DT app and the 2019 Quick Start guide calls it the Bowflex SelectTech app.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "SelectTech 560 Assembly / Owner's Manual, Bluetooth edition (PDF)",
+        "url": "https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.560.AM.OM.WARR.EN.pdf",
+        "kind": "manual",
+        "description": "Vendor-hosted manual for the 16-step 560 with the Sensor Assembly: batteries, button functions, calibration and timeouts. An Internet Archive copy is at https://web.archive.org/web/20231201061115/https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.560.AM.OM.WARR.EN.pdf\n"
+      },
+      {
+        "title": "SelectTech 560 with 3DT Quick Start guide (PDF, 2019)",
+        "url": "https://download.bowflex.com/supportdocs/OM/Bowflex/BFX.560.QuickStart.EN.FRC.ES.pdf",
+        "kind": "manual",
+        "description": "Vendor-hosted quick start for the Bluetooth 560: powering the sensor, pairing through the app, and the button chart."
+      },
+      {
+        "title": "BowFlex SelectTech 560 product page (discontinued)",
+        "url": "https://www.bowflex.com/product/560/100581.html",
+        "kind": "other",
+        "description": "Vendor product page marking the Bluetooth 560 discontinued."
+      },
+      {
+        "title": "Bloomberg Law: BowFlex wins approval of $37 million sale to Johnson Health Tech",
+        "url": "https://news.bloomberglaw.com/bankruptcy-law/bowflex-wins-approval-of-37-million-sale-to-johnson-health-tech",
+        "kind": "other",
+        "description": "News report on the 2024 Chapter 11 sale of BowFlex's assets."
       }
     ],
     "schema_version": "2020-12"
@@ -5876,6 +6043,72 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)",
+    "path": "device-specs/devices/eufymake-e1.yaml",
+    "protocol": "wifi",
+    "category": "printer",
+    "manufacturer": "Anker (eufyMake / AnkerMake)",
+    "manufacturer_status": "active",
+    "aliases": [
+      "eufyMake E1",
+      "AnkerMake M5",
+      "AnkerMake M5C"
+    ],
+    "companion_apps": [
+      {
+        "name": "eufyMake",
+        "package": "com.oceanwing.FDMPrint",
+        "role": "primary",
+        "platform": "android",
+        "url": "https://play.google.com/store/apps/details?id=com.oceanwing.FDMPrint",
+        "notes": "Flutter app. Carries passport login, ECDH key_exchange, query_fdm_list, get_dsk_keys and the P2P client."
+      },
+      {
+        "name": "Anker Make Studio (eufyStudio)",
+        "role": "alternative",
+        "platform": "cross_platform",
+        "url": "https://www.eufymake.com",
+        "notes": "Desktop CEF/C++ slicer; same cloud endpoints, a dsk_key field, an offline-login cache and the ThroughTek P2P/LAN-search SDK."
+      }
+    ],
+    "protocol_handler": "eufymake_p2p_mqtt",
+    "openness": "hostile",
+    "testing_status": "untested",
+    "testing_detail": "capture-verified",
+    "helpful_urls": [
+      {
+        "title": "eufyMake E1 — product page",
+        "url": "https://www.eufymake.com",
+        "description": "Vendor product site for the eufyMake E1 UV printer line."
+      },
+      {
+        "title": "eufyMake support",
+        "url": "https://support.eufymake.com",
+        "kind": "vendor_support",
+        "description": "Vendor support portal (eufyMake). AnkerMake: support.ankermake.com.\n"
+      },
+      {
+        "title": "eufyMake UV Printer E1 user guide (V8260, PDF)",
+        "url": "https://device.report/m/da4939a0d75317b6ed3f20b08aba01c291473c6b8ffa39b377cbba10029d176d",
+        "kind": "manual",
+        "description": "Aggregator-hosted copy of the official model-specific E1/V8260 guide covering safety, setup, printing workflows and maintenance."
+      },
+      {
+        "title": "eufy-ink cloud-MQTT protocol and client (pinned)",
+        "url": "https://github.com/masto/eufy-ink/tree/8c299880bff356b1e817e5fa7bc0f908ab8a025e",
+        "kind": "implementation",
+        "description": "Independent broker authentication, concrete topics, AES-256-CBC framing and 1027 status-query implementation."
+      },
+      {
+        "title": "E1 Monitor read-only cloud telemetry (pinned)",
+        "url": "https://github.com/deadmeat75/eufymake-e1/tree/2e124c6b5759826bfc0325e298d9834757aa356c",
+        "kind": "implementation",
+        "description": "Independent verified-TLS client, frame parser, telemetry mappings, freshness rules and synthetic protocol tests."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Eurotronic Comet Blue Bluetooth Radiator Thermostat (and Sygonix / Xavax / Silvercrest rebadges)",
     "path": "device-specs/devices/eurotronic-comet-blue.yaml",
     "protocol": "ble",
@@ -6785,6 +7018,100 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Frontier Silicon / Frontier Smart FSAPI Internet Radios",
+    "path": "device-specs/devices/frontier-silicon-fsapi.yaml",
+    "protocol": "wifi",
+    "category": "speaker",
+    "manufacturer": "Frontier Smart Technologies (formerly Frontier Silicon); sold under many retail brands",
+    "manufacturer_status": "active",
+    "aliases": [
+      "UNDOK radio",
+      "OKTIV radio",
+      "NetRemote radio",
+      "Frontier Silicon Venice 6 / Venice X radio",
+      "Hama IR50 / IR100 / IR110 / DIR3100 / DIR3110 / DIR355BT",
+      "TechniSat DIGITRADIO 10 IR / 350 IR / 580 / 850, VIOLA 2 C IR",
+      "Roberts Stream 83i / 93i / 94i, Revival iStream",
+      "Revo SuperConnect",
+      "Medion MD86955 / MD86988 / MD87180 / MD87528",
+      "SilverCrest SIRD 14 C2 / SMRS18A1 / SMRS30A1 / SMRS35A1",
+      "Teufel Radio 3sixty (2019)",
+      "Auna Connect 150 / KR200 / Connect CD",
+      "Pinell Supersound",
+      "Sangean WFR-28C",
+      "Dual IR 3a",
+      "Ruark R5",
+      "Como Audio"
+    ],
+    "companion_apps": [
+      {
+        "name": "UNDOK",
+        "role": "primary",
+        "platform": "cross_platform",
+        "notes": "Frontier's own controller for the platform, used across brands. It speaks FSAPI on the LAN, and it is also the setup route on radios whose manuals point to it. Home Assistant's documentation treats \"UNDOK or OKTIV can see it\" as the support test for its integration.\n"
+      },
+      {
+        "name": "OKTIV",
+        "role": "alternative",
+        "platform": "cross_platform",
+        "notes": "Frontier's later controller app for the same platform; same local API."
+      },
+      {
+        "name": "Brand apps (Hama Smart Radio, TechniSat CONNECT, Medion Lifestream and others)",
+        "role": "variant",
+        "platform": "cross_platform",
+        "notes": "Rebranded controllers some retailers shipped. Several are delisted. None is needed: the radio's API does not care which client calls it.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "flammy/fsapi — FSAPI.md community write-up",
+        "url": "https://github.com/flammy/fsapi/blob/master/FSAPI.md",
+        "kind": "protocol_writeup",
+        "description": "Operations, status codes, session handling and per-node request/response examples."
+      },
+      {
+        "title": "wlcrs/python-afsapi (afsapi on PyPI)",
+        "url": "https://github.com/wlcrs/python-afsapi",
+        "kind": "implementation",
+        "description": "Async Python client used by Home Assistant; node paths with value tags, enums, session retry and pacing."
+      },
+      {
+        "title": "zhelev/python-afsapi",
+        "url": "https://github.com/zhelev/python-afsapi",
+        "kind": "implementation",
+        "description": "Original afsapi library the maintained fork grew from."
+      },
+      {
+        "title": "MatrixEditor/fsapi-tools",
+        "url": "https://github.com/MatrixEditor/fsapi-tools",
+        "kind": "implementation",
+        "description": "Full node-path catalogue, CLI client (get/set/list/get-notifies) and firmware tools."
+      },
+      {
+        "title": "Home Assistant — Frontier Silicon integration",
+        "url": "https://www.home-assistant.io/integrations/frontier_silicon",
+        "kind": "implementation",
+        "description": "Supported brands, default PIN, port 2244 note, and the single-session limitation."
+      },
+      {
+        "title": "openHAB — FS Internet Radio binding",
+        "url": "https://www.openhab.org/addons/bindings/fsinternetradio/",
+        "kind": "implementation",
+        "description": "Tested model list and per-model sys.mode numbering table."
+      },
+      {
+        "title": "Roberts Stream 94i owner's manual (PDF, retailer-hosted)",
+        "url": "https://data.vandenborre.be/manual/ROBER/ROBERTS%20RADIO_M_NL_STREAM94IPLUSOAK.pdf",
+        "kind": "manual",
+        "description": "English manual for the Roberts Stream 94i, the radio Home Assistant's integration was developed against: NetRemote PIN Setup, Keep network connected, network wizard and factory reset. Other brands' Frontier radios use the same menu tree.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "BLE Fitness Machine Service (FTMS)",
     "path": "device-specs/devices/ftms-fitness-machine-service.yaml",
     "protocol": "ble",
@@ -7543,6 +7870,82 @@
         "url": "https://hvacdirect.com/hvac/pdf/Gree-Wi-Fi-Installation-Guide.pdf",
         "kind": "manual",
         "description": "Module installation guide for the retrofit kits this spec's family includes.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Green Mountain Grills Wi-Fi pellet grills (Daniel Boone, Jim Bowie, Ledge, Peak, Trek / Davy Crockett)",
+    "path": "device-specs/devices/green-mountain-grills.yaml",
+    "protocol": "wifi",
+    "category": "appliance",
+    "manufacturer": "Green Mountain Grills (Reno, Nevada)",
+    "manufacturer_status": "active",
+    "aliases": [
+      "GMG",
+      "GMG Daniel Boone",
+      "GMG Jim Bowie",
+      "GMG Davy Crockett",
+      "GMG Trek",
+      "GMG Ledge",
+      "GMG Peak",
+      "Daniel Boone Prime",
+      "Jim Bowie Prime",
+      "Ledge Prime 2.0",
+      "Peak Prime 2.0",
+      "Trek Prime 2.0"
+    ],
+    "companion_apps": [
+      {
+        "name": "Green Mountain Grills (legacy Wi-Fi app)",
+        "role": "historical",
+        "platform": "android",
+        "notes": "The original app. It has a LAN mode that speaks the same UDP protocol this spec documents, and it is the app that switches the grill between point-to-point, Wi-Fi and Server Mode. One 2025 owner report says it installs only on older Android releases.\n"
+      },
+      {
+        "name": "GMG Prime",
+        "role": "primary",
+        "platform": "android",
+        "notes": "The current app for Prime-generation controllers. It sets a grill up in local mode over Bluetooth and carries firmware updates. The community thread reports a Trek Prime 2.0 answering the LAN protocol after it was put in Wi-Fi mode and updated.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "brandenco/green-mountain-grill (Go client, Apache-2.0)",
+        "url": "https://github.com/brandenco/green-mountain-grill",
+        "description": "Status byte map, power/fire/warn enumerations and status test vectors."
+      },
+      {
+        "title": "y3klab/gmg-local (Python client, MIT)",
+        "url": "https://github.com/y3klab/gmg-local",
+        "description": "52-byte frames, firmware text, low-pellet bit and fire-state progress, with four published captures."
+      },
+      {
+        "title": "jwhitby91/gmg_home_assistant",
+        "url": "https://github.com/jwhitby91/gmg_home_assistant",
+        "description": "The original Home Assistant integration: discovery, commands and set-point ranges."
+      },
+      {
+        "title": "Aenima4six2/gmg (web app, client and grill emulator)",
+        "url": "https://github.com/Aenima4six2/gmg",
+        "description": "JavaScript client, a .NET grill emulator for testing without hardware, and the 2017 capture notes."
+      },
+      {
+        "title": "FeatherKing/grillsrv (2017 Go client)",
+        "url": "https://github.com/FeatherKing/grillsrv",
+        "description": "The point-to-point Wi-Fi join frame and the first note that Server Mode turns the LAN protocol off."
+      },
+      {
+        "title": "alexkrebiehl/gmg-mqtt-bridge",
+        "url": "https://github.com/alexkrebiehl/gmg-mqtt-bridge",
+        "description": "Status-gated control rules: when power on, power off and set-point writes are sent."
+      },
+      {
+        "title": "Home Assistant community: Green Mountain Grill",
+        "url": "https://community.home-assistant.io/t/green-mountain-grill/149007",
+        "description": "Owner reports on firmware versions, Server Mode and the Prime 2.0 update path (2019-2026)."
       }
     ],
     "schema_version": "2020-12"
@@ -9363,6 +9766,70 @@
         "url": "https://web.archive.org/web/20170308134043/http://manualzz.com:80/doc/6467956/itag-user-manual",
         "kind": "manual",
         "description": "Manual for the generic iTag tracker platform. Archived because the live host refuses automated requests; these are unbranded ODM devices with no vendor site to point at.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Jawbone Jambox / Big Jambox / Mini Jambox (Bluetooth Classic speakers)",
+    "path": "device-specs/devices/jawbone-jambox.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "speaker",
+    "manufacturer": "Jawbone (AliphCom)",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "JAMBOX",
+      "BIG JAMBOX",
+      "MINI JAMBOX",
+      "Jawbone Jambox"
+    ],
+    "companion_apps": [
+      {
+        "name": "Jawbone (companion app for Jambox and Jawbone headsets)",
+        "package": "com.jawbone.companion",
+        "role": "primary",
+        "platform": "android",
+        "notes": "Version 2.5.13 (versionCode 34) was read statically; APK SHA-256 7dda1109ff4af871e21a3c64e325857e0eafedf353ff637d62e6cb552eed20d5. It launched alongside the Mini Jambox in 2013 and also covers the older Jambox and Big Jambox. It asks for a Jawbone account sign-in on first use and that backend is gone; whether the device screens work without it was not established. An iOS version existed; how it reached the speaker (presumably an MFi accessory session) was not examined.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Jawbone JAMBOX user guide (manuals.plus copy)",
+        "url": "https://manuals.plus/m/6e85ca3267f396f8d6f00e007fe4588fb22f3cc0eaa5239de3a81403d3405464",
+        "kind": "manual",
+        "description": "Third-party copy of the original Jambox user guide (pairing switch, LED meanings, Talk button). Answers HTTP 403 to scripted clients when checked 2026-12-13 (browser-blocked, not dead). Not the Big or Mini.\n"
+      },
+      {
+        "title": "Unofficial Jambox support page: Jawbone Updater and final firmware",
+        "url": "https://robert.hawdon.net/jambox/",
+        "kind": "other",
+        "description": "Archived Jawbone Updater 2.2.5 / 1.6.2, the last .dfu / .jbz images for Jambox, Big Jambox and Mini Jambox with md5 sums, and the offline update procedure."
+      },
+      {
+        "title": "Upgrading Jawbone Mini Jambox (ruibm.com, 2018)",
+        "url": "https://ruibm.com/2018/07/07/upgrading-jawbone-mini-jambox/",
+        "kind": "forum",
+        "description": "Owner write-up: the Mac updater bricks a Mini Jambox; held-button USB recovery entry and a Windows reflash bring it back."
+      },
+      {
+        "title": "iFixit Answers: alternative pairing mode for Big Jambox",
+        "url": "https://www.ifixit.com/Answers/View/538264/Alternative+pairing+mode+for+big+jambox",
+        "kind": "forum",
+        "description": "J-button press sequence for a Big Jambox whose pairing button has failed."
+      },
+      {
+        "title": "iFixit Answers: how to soft/hard reset a Mini Jambox",
+        "url": "https://www.ifixit.com/Answers/View/618493/How+to+soft-hard+reset+mini+jambox",
+        "kind": "forum",
+        "description": "Owner reset candidates (held Talk button while plugging in USB power), with mixed results reported."
+      },
+      {
+        "title": "Engadget Mini Jambox review (2013)",
+        "url": "https://www.engadget.com/2013-09-24-jawbone-mini-jambox-review.html",
+        "kind": "other",
+        "description": "Launch review of the Mini Jambox and the companion app that arrived with it."
       }
     ],
     "schema_version": "2020-12"
@@ -11323,6 +11790,75 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Netgear Meural Canvas I & II",
+    "path": "device-specs/devices/meural-canvas.yaml",
+    "protocol": "wifi",
+    "category": "display",
+    "manufacturer": "Netgear (Meural)",
+    "manufacturer_status": "abandoned",
+    "category_hierarchy": [
+      "display",
+      "screen"
+    ],
+    "aliases": [
+      "Meural Canvas",
+      "Meural Canvas II",
+      "MC227",
+      "MC315",
+      "MC321",
+      "MC327"
+    ],
+    "companion_apps": [
+      {
+        "name": "Meural",
+        "package": "com.meural.wifiart",
+        "notes": "Vendor app for first-time onboarding, the art store and firmware updates. Not required for the local control surface this spec covers; recorded only so a reader recognises it.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "testing_detail": "capture-verified",
+    "helpful_urls": [
+      {
+        "title": "Can I control the Canvas without a mobile app or gesture control, and if so how? (remote controller)",
+        "url": "https://kb.netgear.com/000060746/Can-I-control-the-Canvas-without-a-mobile-app-or-gesture-control-and-if-so-how",
+        "kind": "vendor_support",
+        "description": "Netgear's own documentation of the unauthenticated browser \"remote controller\" at http://<canvas-ip>/remote, including the SoftAP example address 10.42.0.1/remote. The vendor portal may block automated fetches while remaining usable in a browser.\n"
+      },
+      {
+        "title": "How do I reset my Meural Canvas back to factory default settings?",
+        "url": "https://kb.netgear.com/000061371/How-do-I-reset-my-Meural-Canvas-back-to-factory-default-settings",
+        "kind": "vendor_support",
+        "description": "Factory-reset procedure and reset-button location for MC227, MC315, MC321 and MC327: hold the recessed button while reconnecting power for about 20 seconds until the Meural logo appears.\n"
+      },
+      {
+        "title": "How do I set up my Meural Canvas? (QR onboarding)",
+        "url": "https://kb.netgear.com/000062234/How-do-I-set-up-my-Meural-Canvas",
+        "kind": "manual",
+        "description": "Vendor onboarding walkthrough for a new or reset Canvas (app, account and on-screen QR code), the alternative to the account-free SoftAP route.\n"
+      },
+      {
+        "title": "GuySie/ha-meural (Home Assistant integration)",
+        "url": "https://github.com/GuySie/ha-meural",
+        "kind": "implementation",
+        "description": "MIT Home Assistant integration using the local /remote API (plus cloud); source of the endpoint list and the postcard `photo` field."
+      },
+      {
+        "title": "GuySie/local-meural (local-only Home Assistant integration)",
+        "url": "https://github.com/GuySie/local-meural",
+        "kind": "implementation",
+        "description": "MIT cloud-free companion integration: serial identity, DHCP hostname discovery hint and the full local control/sensor surface with no NETGEAR account."
+      },
+      {
+        "title": "dsackr/ha-digital-frames — local Meural transport",
+        "url": "https://github.com/dsackr/ha-digital-frames/blob/main/custom_components/digital_frames/meural.py",
+        "kind": "implementation",
+        "description": "Independent MIT reimplementation of the local endpoints; corroborates the postcard form, status==pass check and system field names."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Midea Air Conditioner / Dehumidifier (LAN)",
     "path": "device-specs/devices/midea-ac-lan.yaml",
     "protocol": "wifi",
@@ -12669,6 +13205,72 @@
         "url": "https://www.manualslib.com/manual/1065534/Parrot-Bebop-2-Drone.html",
         "kind": "manual",
         "description": "Source for the ten-second power-button factory reset in this spec.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Parrot Zik / Zik 2.0 / Zik 3",
+    "path": "device-specs/devices/parrot-zik.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "earbuds",
+    "manufacturer": "Parrot SA",
+    "manufacturer_status": "abandoned",
+    "aliases": [
+      "Parrot Zik 1",
+      "Parrot Zik 2",
+      "Parrot Zik 3",
+      "Zik3",
+      "Zik 2.0"
+    ],
+    "companion_apps": [
+      {
+        "name": "Parrot Zik",
+        "package": "com.parrot.zik2",
+        "role": "historical",
+        "platform": "android",
+        "notes": "The Zik 2.0 / Zik 3 app, last build 1.91 (versionCode 219004). It connects to the headset the phone already has an audio link with, resolves the vendor RFCOMM service by SDP and opens it with Android's insecure-socket constructor. Users report later builds dropped Zik 1. Unmaintained.\n"
+      },
+      {
+        "name": "Parrot Audio Suite",
+        "package": "com.parrot.zik",
+        "role": "historical",
+        "platform": "android",
+        "notes": "The original Zik's app. Not examined for this spec."
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Parrot Zik 3 user guide (English, archived PDF)",
+        "url": "https://web.archive.org/web/20190718172805/https://www.parrot.com/files/s3fs-public/firmware/zik-3-app_manual_uk.pdf",
+        "kind": "manual",
+        "description": "Parrot's own Zik 3 guide, archived from parrot.com in 2019 (the original link now returns 404). Covers pairing with PIN 0000 or NFC, the touch controls and the firmware update over USB. Zik 3 only.\n"
+      },
+      {
+        "title": "Parrot Zik support documentation",
+        "url": "https://www.parrot.com/en/support/documentation/zik",
+        "kind": "vendor_support",
+        "description": "Parrot's still-live page for the Zik line. Its user-guide and firmware links for Zik 1, 2 and 3 no longer resolve."
+      },
+      {
+        "title": "lainwir3d/Zik_Manager",
+        "url": "https://github.com/lainwir3d/Zik_Manager",
+        "kind": "implementation",
+        "description": "GPL-3.0 Qt manager for Zik 1, 2.0 and 3 (Windows, macOS, Linux, Android)."
+      },
+      {
+        "title": "kradhub/zik2ctl",
+        "url": "https://github.com/kradhub/zik2ctl",
+        "kind": "implementation",
+        "description": "LGPL-3.0 BlueZ command-line tool for Zik 2.0 and 3, with request-path lists extracted from firmware."
+      },
+      {
+        "title": "m0sia/pyParrotZik",
+        "url": "https://github.com/m0sia/pyParrotZik",
+        "kind": "implementation",
+        "description": "Python Parrot Zik tray applet and API for Zik 1, 2.0 and 3."
       }
     ],
     "schema_version": "2020-12"
@@ -14092,6 +14694,95 @@
         "url": "https://www.manualslib.com/manual/1244665/Samsung-Qled-Tv-Q7f.html",
         "kind": "manual",
         "description": "Another Tizen-era set. On-set documentation lives in the embedded e-Manual under Settings, Support, Open e-Manual.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Samsung Wireless Audio Multiroom (Shape M-series, Radiant360 R-series, WAM soundbars)",
+    "path": "device-specs/devices/samsung-wam-multiroom.yaml",
+    "protocol": "wifi",
+    "category": "speaker",
+    "manufacturer": "Samsung",
+    "manufacturer_status": "unsupported",
+    "aliases": [
+      "Samsung Shape M3 / M5 / M7 (SPK-WAM350 / WAM550 / WAM750)",
+      "Samsung Wireless Audio 360 / Radiant360 R1 (WAM1500), R1 Lite (WAM1400), R3 (WAM3500), R5 (WAM5500), R6 (WAM6500), R7 (WAM7500)",
+      "Samsung Multiroom Link Mate (SPK-WAM270)",
+      "Samsung Shape hub (WAM250)",
+      "Samsung multiroom soundbars (HW-H750, HW-J/K/MS series)"
+    ],
+    "companion_apps": [
+      {
+        "name": "Wireless Audio - Multiroom",
+        "package": "com.samsung.roomspeaker3",
+        "role": "primary",
+        "platform": "android",
+        "notes": "The vendor app for setup, grouping and streaming. It has not been developed in years. Owners report it breaking on newer Android releases. Since a 2019 update it is reported to encrypt its own requests (see protocol_details.uic_api.encryption). The plain requests in this spec are still accepted.\n"
+      },
+      {
+        "name": "Wireless Audio : Multiroom (iOS)",
+        "role": "primary",
+        "platform": "ios"
+      },
+      {
+        "name": "Home Assistant samsungwam custom integration (pywam)",
+        "role": "alternative",
+        "platform": "other",
+        "url": "https://github.com/Strixx76/samsungwam",
+        "notes": "Community integration, not affiliated with Samsung. Discovers units by SSDP and drives them over the port-55001 API described here: volume, mute, source, transport, TuneIn presets, URL playback and grouping.\n"
+      }
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "bacl/WAM_API_DOC — Samsung Wireless Audio Multiroom API documentation",
+        "url": "https://github.com/bacl/WAM_API_DOC",
+        "kind": "other",
+        "description": "2017 community command list for the port-55001 API, from an R1."
+      },
+      {
+        "title": "Strixx76/pywam",
+        "url": "https://github.com/Strixx76/pywam",
+        "kind": "other",
+        "description": "MIT Python client. The event-stream framing, model table and volume scaling come from here."
+      },
+      {
+        "title": "Strixx76/samsungwam — Home Assistant integration",
+        "url": "https://github.com/Strixx76/samsungwam",
+        "kind": "other",
+        "description": "local_push Home Assistant integration built on pywam, maintained through 2026."
+      },
+      {
+        "title": "krygal/samsung_multiroom",
+        "url": "https://github.com/krygal/samsung_multiroom",
+        "kind": "other",
+        "description": "Independent MIT Python client, including the SSDP /smp_3_ discovery filter."
+      },
+      {
+        "title": "Samsung Wireless Audio Multiroom research (community site)",
+        "url": "https://sites.google.com/view/samsungwirelessaudiomultiroom/",
+        "kind": "other",
+        "description": "Ports, SSDP types, the encryption report and model notes."
+      },
+      {
+        "title": "Samsung Community — All speakers started power cycling (July 2023)",
+        "url": "https://eu.community.samsung.com/t5/audio-video/all-speakers-started-power-cycling-on-friday-the-7th/td-p/7766958",
+        "kind": "forum",
+        "description": "Owner and moderator thread on the 2023 content-provider boot loop."
+      },
+      {
+        "title": "SamMobile — Samsung wireless speakers back online without boot-looping (2023-07-18)",
+        "url": "https://www.sammobile.com/news/samsung-wireless-speakers-back-online-without-boot-looping/",
+        "kind": "other",
+        "description": "The fix and Samsung's power-cycle plus volume-button reset guidance."
+      },
+      {
+        "title": "Samsung WAM1500 (R1) user manual",
+        "url": "https://www.manualowl.com/m/Samsung/WAM1500/Manual/478137",
+        "kind": "manual",
+        "description": "Owner's manual for the R1 (WAM1500) on an aggregator. It refuses automated fetches (403), so check it in a browser.\n"
       }
     ],
     "schema_version": "2020-12"

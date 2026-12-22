@@ -140,6 +140,11 @@ client ACK 1 OK:   ff ff fd 00 01 01 00 00 00 00 00 00 00 00 00 00 00 ff ff fe
 sensor command 0:  ff ff fd 00 01 00 00 16 00 00 00 00 00 00 00 00 00 ff ff fe
 ```
 
+A receiver should match the sensor's Identify on `ff ff fd 00` only (header and
+Identify major `0`). Then it checks the Identify minor at offset 4 (`0` or `1`)
+and the command at offset 5 (`0`). The `01` in these examples is the minor that
+app-built frames use, not a fixed byte.
+
 ## ATCAP framing and escaping
 
 Normal decoded ATCAP frames are:
@@ -232,9 +237,9 @@ All four requests have empty payloads:
 | Request | Response / payload length | Decoded payload |
 |---|---|---|
 | `80` | `00`, 35 bytes | model 16 bytes, firmware-version bytes 3, region 16 bytes |
-| `81` | `01`, 20 bytes | private UDID 16 bytes, `storageSize:u32be` |
+| `81` | `01`, 20 bytes | private UDID 16 bytes, `storage_size:u32be` |
 | `82` | `02`, 19 bytes | status layout below |
-| `83` | `03`, 3 bytes | `status:u8`, `totalCount:u16be` records |
+| `83` | `03`, 3 bytes | `status:u8`, `total_count:u16be` records |
 
 Model, region, firmware, and UDID fields remain fixed-width bytes; text encoding
 and padding were not established. A real UDID must never be committed or logged

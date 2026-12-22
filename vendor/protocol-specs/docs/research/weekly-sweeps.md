@@ -685,3 +685,82 @@ UUID appears only as service data, no per-command access levels, and no
   integration changes after 2026-12-15, with a paid tier; *unverified*. The
   repo already has the SmartThings Hub v2 spec.
 - **Eargo / Lexie**: still no coverage confirming the apps or cloud went off.
+
+## 2026-12-13
+
+### Added this week
+
+Three *Graduate these research notes* picks and the AURALiC candidate from
+last week. All four are `testing: untested`; wire facts from open clients,
+public service definitions and vendor manuals are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Parrot Zik / Zik 2.0 / Zik 3](../devices/parrot-zik.md) | research note | Parrot left consumer audio. A per-model vendor RFCOMM service found by SDP; each frame has a 3-byte header (big-endian whole-frame length, type byte), then a plain-text `GET /api/...?arg=` request; replies are XML. 44 commands; factory reset and firmware-upload start are `advanced`. Three independent open clients agree on the framing. Corrects the note's Zik 1 UUID, the flight-mode path and the `?arg=` parameter. iOS cannot open RFCOMM. `scripts/test_parrot_zik_spec.py`. |
+| [BowFlex SelectTech 560](../devices/bowflex-selecttech-560.md) | research note | BowFlex went through Chapter 11 in 2024 and the app is delisted. `identify_only`: the vendor service and its 13 characteristics, named by role, with sensor behaviour from the vendor manuals. No open client, capture or FCC filing was found, so formats and the challenge exchange stay unknown. The challenge characteristic's version-1 UUID dates from a year after the rest, so early sensors may lack it (inference). The weight selector is mechanical, so there is nothing to actuate. Only the 16-step units with the sensor assembly are covered; the current 560 manual describes a non-Bluetooth model. `scripts/test_bowflex_selecttech_560_spec.py`. |
+| [Jawbone Jambox / Big Jambox / Mini Jambox](../devices/jawbone-jambox.md) | research note | Jawbone was liquidated in 2017. `identify_only`: audio is ordinary A2DP/AVRCP/HFP; the companion app's control channel over SPP has a 6-byte header whose size byte counts 16-bit words. Command and result tables are recorded by role, but tag byte order, reply layout and payloads are unknown, so no command is sendable. The USB firmware path through the archived updater is a feature, with its warning that the Mac updater bricks a Mini. Corrects the note's tag start value (0xfeed). `scripts/test_jawbone_jambox_spec.py`. |
+| [AURALiC Lightning DS streamers](../devices/auralic-lightning-streamer.md) | 2026-12-06 candidate | AURALiC ceased trading in September 2025 ([StereoNET](https://stereonet.com/news/auralic-ceases-trading-effective-immediately)); on 2026-11-24 its China arm confirmed internet firmware updates are gone (single press source). SSDP discovery, OpenHome Product and Playlist (reported) and further services to probe, UPnP AV transport and rendering control, and bounded notes on the vendor app's extensions. Practical facts from an open bridge: the UPnP port changes every few minutes, so re-resolve by UDN; Roon cannot wake the units. Roon Ready keeps working. `scripts/test_auralic_lightning_streamer_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no XML/text response format for state, no envelope for a
+binary header around a text body (the `body` field's own description cites the
+Zik), no `variants` on commands, and no way to tell an unsolicited frame by its
+XML root (Zik); no "unknown" for characteristic `properties` and no matcher
+confidence in `identification` (BowFlex); no word-counted length in
+`serial.framing` and no `unknown` correlation (Jambox); no SSDP SERVER field,
+no entity state over SOAP with dynamic control URLs, and no audio domain in
+`category_hierarchy` (AURALiC).
+
+### New candidates
+
+None worth a row this week. The searches turned up no new cloud shutdowns,
+bankruptcies or withdrawn apps dated since 2026-12-06.
+
+### Status changes to items already listed
+
+- **Samsung SmartThings**: free API access for Home Assistant ends on
+  2026-12-15, replaced by a paid subscription; the SmartThings app itself
+  continues. The repo has the SmartThings Hub v2 spec for the local side.
+- **Roku smart home**: a 2026-11-11 report says cameras and doorbells have no
+  migration path once support ends; Roku has not given an end date.
+- **Google Nest app**: still set to end on 2027-01-25.
+- **Olisto**: still set to shut down on 2027-01-15.
+
+## 2026-12-20
+
+### Added this week
+
+Four *Graduate these research notes* picks, added to the still-open
+2026-12-13 PR. All four are `testing: untested`; wire facts from open clients
+and vendor knowledge-base articles are `reported`.
+
+| Spec | Source | Notes |
+|---|---|---|
+| [Netgear Meural Canvas I & II](../devices/meural-canvas.md) | research note | Netgear ended the line in 2024. An unauthenticated HTTP remote-control surface on port 80 under `/remote/`, with a `{"status","response"}` JSON envelope: identify and system reads, sleep and wake, backlight, navigation keys, orientation, gallery and item changes, and the postcard image upload (multipart part `photo`; `image/jpg` is rejected). Account-free setup through the frame's own access point is community-reported; the SD card is the confirmed cloud-free content path. The clock-set and Wi-Fi provisioning endpoints are `advanced`, the clock endpoint because a public teardown reports it as a command-execution path. Five independent open clients agree. `scripts/test_meural_canvas_spec.py`. |
+| [Samsung Wireless Audio Multiroom (WAM)](../devices/samsung-wam-multiroom.md) | research note | Discontinued 2014–2017. Unauthenticated HTTP on 55001: GETs to `/UIC` or `/CPM` carrying URL-encoded XML, with XML replies. 25 fixed commands (volume, mute, source, playback, now-playing, grouping name and ungroup); multi-speaker grouping is a template. Corrects the note: a held-open connection receives every reply and unsolicited events (not poll-only); the group command is `SetMultispkGroup`; no power-off command is known. Records the July 2023 boot loop caused by failing streaming-provider APIs. `scripts/test_samsung_wam_multiroom_spec.py`. |
+| [Green Mountain Grills Wi-Fi pellet grills](../devices/green-mountain-grills.md) | research note | Unauthenticated ASCII commands over UDP 8080: discovery, firmware query, status with byte maps for the 36- and 52-byte frames, grill and probe set points, power on, cold smoke and off. Power-on and set points are `advanced` under a warning `safety_advisory`; set points are clamped to 150–500 °F; power-off keeps the grill's fan cool-down, and the spec forbids interrupting it. Server Mode turns the LAN protocol off. Checked against 11 open clients; one conflicting byte layout is recorded as rejected. `scripts/test_green_mountain_grills_spec.py`. |
+| [Frontier Silicon FSAPI internet radios](../devices/frontier-silicon-fsapi.md) | research note | Millions of radios under dozens of brands. SSDP discovery, the `/device` base-URL lookup (port 80 or 2244), PIN 1234 and the single-session limit (a new session evicts the old holder with HTTP 404), GET/SET/LIST_GET_NEXT and notifications, the `fsapiResponse` XML, and a node table with enums for power, mode, volume, mute, playback, presets and device info. Mode numbers differ between models. `scripts/test_frontier_silicon_fsapi_spec.py`. |
+
+Schema gaps that came up, each in its spec's `protocol_details` or
+`remaining_unknowns`: no JSON `options_source` and no `media_player` platform,
+and no DHCP-hostname discovery type (Meural); no field for an HTTP query value
+that is a percent-encoded document, no variable-length argument list, and no
+push channel on a held-open HTTP connection (Samsung WAM); no plain-ASCII
+`response_format`, no zero-padded text parameter, and no place for a
+must-not-interrupt shutdown or state-gated commands (Green Mountain); no
+option labels from a child element, no optional query parameter, no
+base-path resolution, and no dynamic number maximum (FSAPI).
+
+### New candidates
+
+| Device | Why now | Local path |
+|---|---|---|
+| Older Samsung Wi-Fi air conditioners (non-SmartThings "Smart Appliance" models) | Samsung's Smart Appliance service reportedly ended on 2026-12-01, and owners report older units dropping off Wi-Fi afterwards. *Unverified*: from one GitHub issue quoting Samsung's notice. | The community `samsungrac` integration controls these units locally; a spec would document that local protocol. |
+
+### Status changes to items already listed
+
+- **Samsung SmartThings**: the free Home Assistant API path ended on
+  2026-12-15; Home Assistant 2026.12 ships the paid-plan setup, and some
+  countries have no paid option.
+- **Google Nest app**: still set to end on 2027-01-25.
+- **Olisto**: still set to shut down on 2027-01-15.

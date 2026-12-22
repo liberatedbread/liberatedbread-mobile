@@ -792,6 +792,121 @@ someone has to hold a button — so a client rendering these as a wizard knows
 where to stop and prompt. `expect` is the success signal: an LED pattern, a
 response value, a state transition.
 
+#### `token_flow` — making a `cloud_account` flow executable
+
+A `cloud_account` method's prose `steps` tell a human how to read a credential
+out of the vendor cloud. `token_flow` is the same route written so a client can
+*run* it: the ordered HTTP calls that turn an account sign-in into the
+per-device credentials, each call feeding values it captured to the next. It is
+to `cloud_account` what `commands` is to control — the point where the prose
+becomes something a generic client executes without per-device code. Keep the
+`steps` beside it as the readable account of the same flow; declare what the
+flow yields in `issues_credentials` as always.
+
+```yaml
+- type: "cloud_account"
+  name: "Read the device keys out of the account"
+  role: "alternative"
+  cloud: { provider: "...", local_alternative: "..." }
+  issues_credentials:
+    secret_key:
+      request: "list_devices"      # which flow request carries it
+      reply_path: "data[].secret_key"
+      notes: "..."
+  token_flow:
+    inputs:                        # what a person supplies, in prompt order
+      - { name: "email",    kind: "email" }
+      - { name: "password", kind: "password", secret: true }   # never stored
+      - { name: "region",   kind: "region", choices: ["US", "EU"] }
+    handshakes:                    # optional named crypto, referenced by a body field
+      password_seal:
+        type: "ecdh_seal"          # ephemeral ECDH against a fixed server key, then AES
+        curve: "P-256"
+        peer_key: { source: "literal:04c5...c076", encoding: "uncompressed-point-hex" }
+        derivation: "shared-secret X (32 bytes) is the AES key; IV = its first 16 bytes"
+        cipher: "AES-256-CBC/PKCS7"
+        output_encoding: "base64"
+        verification: "confirmed"
+    requests:
+      - id: "login"
+        method: "POST"
+        path: "/v2/passport/login"
+        host:                      # how the base host is picked for a bare path
+          source: "region_table"   # literal | capture | region_table
+          table:
+            default: "https://make-app-eu.example.com"
+            groups:
+              - { host: "https://make-app.example.com", regions: ["US", "CA"] }
+        encoding: "json"           # json | form
+        body:
+          - { field: "email",    source: "input:email" }
+          - { field: "password", source: "handshake:password_seal", seal_input: "input:password" }
+          - { field: "client_secret_info.public_key", source: "handshake:password_seal.public_key" }
+          - { field: "verify_code", source: "input:mfa_code", optional: true }   # retry-only
+        captures:                  # read out of this reply for later requests
+          - { name: "auth_token", reply_path: "data.auth_token" }
+          - { name: "api_host",   reply_path: "data.domain" }
+        success: { reply_path: "code", equals: 0 }      # 200 can still be a business error
+        outcomes:                  # the non-success replies a client must recognise
+          - { reply_path: "code", in: [26006, 26108], meaning: "bad_credentials" }
+          - { reply_path: "code", equals: 26050, meaning: "second_factor_required",
+              remedy: "a code is emailed; resubmit with the verify_code input" }
+          - { http_status: 401, meaning: "reauthenticate" }
+      - id: "list_devices"
+        method: "POST"
+        path: "/v1/app/query_fdm_list"
+        host: { source: "capture", capture: "api_host" }
+        headers:
+          - { name: "X-Auth-Token", source: "capture:auth_token" }
+        success: { reply_path: "code", equals: 0 }
+    result:                        # how the credential-bearing reply maps to devices
+      container: "list"            # map (keyed by id) | list | single
+      from: "list_devices"
+      key_path: "data"
+      id_field: "station_sn"       # for a list: each element's stable id
+      per_device: ["secret_key"]   # the issues_credentials names stored per device
+```
+
+The pieces:
+
+- **`inputs`** are the person-supplied values, in the order to prompt for them.
+  A `secret: true` input (the password, a one-time code) is used to build a
+  request and never stored — the guarantee is that it is absent from
+  `issues_credentials`. `kind: region` selects a host; `kind: verification_code`
+  is a second factor collected mid-flow and submitted on a retry.
+- **`source:`** extends the `commands` vocabulary. A request field, header or
+  host draws from `input:<name>`, `capture:<name>` (a value an earlier reply
+  produced), `literal:<text>` (a constant — a fixed `app_id`, an empty `{}`),
+  `credential:<name>` (a value a prior method stored), or `handshake:<name>`
+  (the sealed output of a handshake, paired with `seal_input`) and
+  `handshake:<name>.public_key` (that handshake's ephemeral public key). A
+  `capture:` must be produced *before* the request that uses it;
+  `scripts/test_token_flow.py` enforces that, and runs both real flows against
+  canned replies.
+- **`path`** may carry `{name}` placeholders filled from inputs and captures,
+  and may be absolute (`https://accounts.{datacenter}/accounts.login`) or a bare
+  path with a `host` selector.
+- **`success`** states how a client knows a call worked where a `200` can still
+  carry a business error (`reply_path: code, equals: 0`), and **`outcomes`** name
+  the failures to recognise — from a fixed `meaning` vocabulary
+  (`bad_credentials`, `captcha_required`, `second_factor_required`,
+  `redo_handshake`, `reauthenticate`, …) so a client can react without parsing
+  prose.
+- **`optional: true`** marks a body field sent only sometimes: a retry value
+  (a captcha id echoed back, the emailed code). Its `source` may name its own
+  request's capture, so it is exempt from the forward-only rule.
+- **`result`** maps the credential-bearing reply to a set of devices — a `map`
+  keyed by device id (iRobot's `robots`), a `list` of objects (the example's
+  `data[]`), or a `single` device — reusing the idea of a cloud discovery
+  method's `response_mapping`. A credential read from a *different* request than
+  `result.from` (a separate per-device key fetch) names that request in its
+  `issues_credentials.request`.
+
+Two specs carry one: `irobot-roomba.yaml` (a Gigya assertion chained into the
+iRobot API) and `eufymake-e1.yaml` (an ECDH-sealed password, then a device list
+and a per-device key fetch). `token_flow` is additive — a consumer with no flow
+renderer still has `steps`.
+
 ### The blocks that make a spec implementable
 
 These are optional, but a `setup` block that omits them usually is not

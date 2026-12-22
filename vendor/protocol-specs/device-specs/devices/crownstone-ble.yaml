@@ -129,8 +129,10 @@ device:
       vendor-chosen value outside the SIG member-UUID range, so require the
       payload shape too: 18 bytes, byte 0 = 6 (setup mode) or 7 (normal mode),
       byte 1 a device type 0..7. A second, non-connectable iBeacon advertisement
-      (Apple company id 0x004c) is sent from an address whose FIRST octet is one
-      less than the connectable address; it carries the owner's sphere iBeacon
+      (Apple company id 0x004c) is sent from an address whose LAST octet (as the
+      address is written, aa:bb:..:ff) differs by one from the connectable
+      address; see protocol_details.advertisement.ibeacon_address. It carries
+      the owner's sphere iBeacon
       UUID and identifies the sphere, not the product. Crownstone's own SIG
       company id (910, 0x038e) is not used in the stones' advertisements. The
       local name is a short, configurable string (the firmware default varies
@@ -147,6 +149,15 @@ device:
           (factory fresh or reset, plaintext state); 7 means set up (state
           ECB-encrypted with the sphere's service-data key). Never send a write
           as a side effect of the scan.
+
+          LIMITATION: 0xc001 is listed under service_uuids because the schema
+          has no service-data matcher, but the firmware sends it only as
+          service data, never in the advertised service-UUID list. A client
+          that compares this list against advertised service UUIDs alone (the
+          mobile app does) will never match a Crownstone on it; it has to read
+          the service-data AD itself. A service-data matcher (UUID, length 18,
+          first byte in {6, 7}) is proposed in
+          docs/contributing/spec-evolution.md under P6.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -353,8 +364,6 @@ services:
             description: "Switch value 0: off. Levels admin, member, basic."
             value: [0x05, 0x14, 0x00, 0x01, 0x00, 0x00]
             verification: "reported"
-            advanced: true
-            advanced_reason: "Cuts power to a mains load. Anything that must stay powered (a freezer, a network device) goes off; switch_on restores it."
           set_switch:
             description: "Switch to a percentage (0 off, 100 full, in between dimmed if dimming is allowed) or a special value. Levels admin, member, basic."
             template: [0x05, 0x14, 0x00, 0x01, 0x00, "{value}"]
@@ -362,9 +371,9 @@ services:
               value:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 100
                 unit: "%"
-                description: "0..100 = percent; 101..252 reserved, do not send; 253 toggle (off if on, else smart-on); 254 follow behaviour rules; 255 smart-on (on at the level behaviour rules choose)."
+                description: "0 = off, 100 = full, in between dimmed. The firmware also takes special values on the same byte (253 toggle, 254 follow behaviour rules, 255 smart-on; 101..252 reserved, do not send); they are not percentages and are outside this parameter: 253 is the toggle command, and 254 and 255 have no declared command yet."
             verification: "reported"
             advanced: true
             advanced_reason: "Switches or dims a mains load. Dimming a non-dimmable or inductive load can damage it and the dimmer; use 0 or 100 unless the load is a dimmable lamp."
@@ -395,7 +404,7 @@ services:
             value: [0x05, 0x02, 0x00, 0x06, 0x00, 0x8b, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
           set_time:
-            description: "Set the clock (command 30) to a Unix time in seconds; behaviours and the advertised partial timestamp depend on it. Levels admin, member."
+            description: "Set the clock (command 30) to a Unix time in seconds; behaviours and the advertised partial timestamp depend on it. A wrong clock shifts every behaviour-driven (scheduled) switch of the mains load to the wrong time of day. Levels admin, member."
             template: [0x05, 0x1e, 0x00, 0x04, 0x00, "{unix_time}"]
             parameters:
               unix_time:
@@ -417,7 +426,7 @@ services:
             advanced: true
             advanced_reason: "Enabling dimming on a unit feeding a non-dimmable or inductive load lets later switch values damage the load or dimmer. Send 0 to forbid dimming again."
           lock_switch:
-            description: "Lock (1) or unlock (0) the switch state, command 41; a locked unit ignores switch commands. Admin only."
+            description: "Lock (1) or unlock (0) the switch state, command 41; a locked unit ignores every switch command, Off included, until an admin unlocks it. The lock is stored and survives a reboot. Refused while dimming is allowed. Admin only."
             template: [0x05, 0x29, 0x00, 0x01, 0x00, "{lock}"]
             parameters:
               lock:
@@ -426,6 +435,8 @@ services:
                 max: 1
                 description: "1 locks the current state, 0 unlocks."
             verification: "reported"
+            advanced: true
+            advanced_reason: "Locks the relay in its current state, persistently: no member or basic user, behaviour or tap-to-toggle can switch it, not even off, until an admin sends lock 0 (allowing dimming also clears the lock). Make sure the admin key is at hand before locking a unit that feeds a load you may need to cut."
           reset_errors:
             description: "Clear the error bits set in the mask (command 32), e.g. after an over-current or over-temperature trip. Admin only."
             template: [0x05, 0x20, 0x00, 0x04, 0x00, "{mask}"]
@@ -574,7 +585,7 @@ protocol_details:
       note: "Upstream prose calls the relay 'bit 0' in its own diagram numbering; the firmware bitfield and the vendor Python library put it in the most significant bit (0x80)."
     flags_bitmask: {0: "dimmer ready", 1: "dimming allowed", 2: "error present", 3: "switch locked", 4: "time set", 5: "switchcraft enabled", 6: "tap-to-toggle enabled", 7: "behaviour overridden"}
     error_bitmask: {0: "over-current", 1: "dimmer over-current", 2: "chip over-temperature", 3: "dimmer over-temperature", 4: "dimmer failed on", 5: "dimmer failed off"}
-    ibeacon_address: "Connectable address with its first (most significant) octet decremented by one, wrapping within that octet"
+    ibeacon_address: "Connectable address with its LAST octet as written (aa:bb:cc:dd:ee:ff -> ff; the least significant byte, addr[0] in the Nordic little-endian address array) changed by one, wrapping within that octet: the pinned firmware adds 1 (aa:bb:cc:dd:ee:ff -> aa:bb:cc:dd:ee:00), while the upstream protocol prose says subtract 1 from the first byte. Unverified on hardware; accept either neighbour."
   session:
     session_data_plaintext: "protocol u8 | session_nonce[5] | validation_key[4] (10 bytes, 24f0000f/24f1000f)"
     session_data_legacy_block: "u32le 0xcafebabe | protocol u8 | session_nonce[5] | validation_key[4] | 00 00; AES-128-ECB with the basic key (normal mode) or the setup session key (setup mode)"

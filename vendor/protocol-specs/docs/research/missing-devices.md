@@ -28,7 +28,14 @@ about 270 unvalidated write-ups in `research-notes/`, 69 target stubs in
     notes*: QardioArm, Insteon Hub, Boosted Boards, Joule, Hestan Cue,
     [Neato Botvac](../devices/neato-botvac-d-series.md) (serial console via a bridge),
     [HYDRAO shower heads](../devices/hydrao-smart-shower.md),
-    [Neurio W1-HEM](../devices/neurio-w1-hem.md), and the
+    [Neurio W1-HEM](../devices/neurio-w1-hem.md),
+    [Parrot Zik](../devices/parrot-zik.md),
+    [BowFlex SelectTech 560](../devices/bowflex-selecttech-560.md) (identify-only),
+    [Jawbone Jambox](../devices/jawbone-jambox.md) (identify-only),
+    [Meural Canvas](../devices/meural-canvas.md),
+    [Samsung WAM speakers](../devices/samsung-wam-multiroom.md),
+    [Green Mountain Grills](../devices/green-mountain-grills.md),
+    [Frontier Silicon radios](../devices/frontier-silicon-fsapi.md), and the
     original [Nura Nuraphone](../devices/nura-nuraphone.md) Classic SPP profile.
     Newly documented outside those earlier lists: Blackmagic Bluetooth cinema
     cameras, Combustion Probe V1/V2+, Hunter NODE-BT (two-station core),

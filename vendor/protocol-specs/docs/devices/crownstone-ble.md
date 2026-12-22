@@ -22,8 +22,10 @@ shut down, and that the Android app left Google Play in 2024. The
 hardware never needed the cloud to switch anything. The problem is the keys.
 
 !!! warning "Mains voltage"
-    Crownstones switch real loads. Every actuation command in the spec is
-    flagged `advanced`. Built-in modules sit behind a wall plate on mains
+    Crownstones switch real loads. The commands that switch a load on, dim
+    it, toggle it, lock the switch or clear a safety trip are flagged
+    `advanced`; plain Off stays one tap. Locking is persistent and blocks
+    every switch command, Off included, until an admin unlocks it. Built-in modules sit behind a wall plate on mains
     wiring: only a qualified person should open that up. Power-cycle a
     built-in at the breaker, never at the module.
 
@@ -71,12 +73,17 @@ Each unit sends two advertisements:
   Byte 0 is **6 in setup mode** or **7 in normal mode**. Byte 1 is the device
   type. `0xc002` and `0xc003` belong to older firmware.
 - **Non-connectable iBeacon** (Apple company id `0x004c`) carrying the sphere's
-  iBeacon UUID. Its address is the connectable address with the first octet
-  reduced by one. For example, `aa:bb:cc:dd:ee:ff` sends its iBeacon from
-  `a9:bb:cc:dd:ee:ff`.
+  iBeacon UUID. Its address is the connectable address with the last octet
+  (as written) changed by one, wrapping within that octet. The pinned
+  firmware adds one, so `aa:bb:cc:dd:ee:ff` sends its iBeacon from
+  `aa:bb:cc:dd:ee:00`. The upstream protocol prose says subtract one instead.
+  Neither is verified on hardware, so accept either neighbour.
 
 `0xc001` sits in the service-data field, not in the advertised service-UUID list. It is
-also not a SIG-assigned member UUID, so match on the payload shape as well.
+also not a SIG-assigned member UUID, so match on the payload shape as well. The
+spec lists it under `service_uuids` only because the schema has no service-data
+matcher yet. A scanner that compares advertised service UUIDs alone, as the
+mobile app does, will never match on it.
 
 ### Advertised state
 
