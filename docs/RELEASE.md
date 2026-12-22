@@ -614,10 +614,10 @@ lost upload key. Back the upload key up off every build machine anyway.
   Declaring is the choice that cannot be wrong: the user-initiated and
   ephemeral-processing exemptions might cover it, but the RepeaterBook request
   is not anonymous (it carries the user's token), so the app cannot vouch for
-  what that directory keeps. The RepeaterBook token and the iRobot sign-in are
-  the user's own credentials sent to the service that issued them, disclosed
-  where they are entered, the same way the App Store runbook treats them. The
-  banner check is anonymous.
+  what that directory keeps. The RepeaterBook token and the iRobot, eufyMake
+  and Casambi sign-ins are the user's own credentials sent to the service that
+  issued them, disclosed where they are entered, the same way the App Store
+  runbook treats them. The banner check is anonymous.
   **Also declare** *App info and performance ▸ Diagnostics*:
   - collected: **yes**; shared: **no**;
   - processed ephemerally: **no** (reports are stored for triage);
@@ -677,13 +677,19 @@ anyone opens a store build.
 The privacy page should say what the code does:
 
 - no accounts, analytics or tracking;
-- device control stays on the local network;
+- device control stays on Bluetooth and the local network, except for a
+  eufyMake E1 (below);
 - the only connections beyond the user's own devices are:
   - the anonymous banner check;
   - spec-pack downloads the user starts;
   - their own Home Assistant server;
   - a one-time sign-in to iRobot's cloud, only if the user picks that route
     for a robot vacuum, to read the robot's local password;
+  - a one-time sign-in to eufyMake's cloud, only if the user picks that route
+    for a eufyMake printer, to read each printer's keys;
+  - eufyMake's MQTT broker, after that sign-in and only while a eufyMake E1 is
+    on screen: the user's account id and email, the printer's status and the
+    tasks the user starts;
   - a one-time sign-in to Casambi's cloud, only if the user picks that route
     for a Casambi light, to read the key of its lighting network;
   - a repeater search the user starts on the Radio tab: the US state(s) in
