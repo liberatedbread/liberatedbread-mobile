@@ -182,6 +182,17 @@ class RoombaCredentialStore {
     );
   }
 
+  /// Keep every robot an iRobot account handed over, each under its own BLID.
+  ///
+  /// A robot already here keeps what the account knows nothing about — its
+  /// last address, and how it is reached — because [save] writes only the
+  /// fields that are present.
+  Future<void> saveAll(Iterable<RoombaCredentials> robots) async {
+    for (final robot in robots) {
+      await save(robot);
+    }
+  }
+
   /// Drive this robot through a Home Assistant entity, or clear it back.
   ///
   /// The sibling of [setRest980BaseUrl], and a setter for the same reason: the

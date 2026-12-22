@@ -1,0 +1,321 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
+import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
+
+const _account = 'someone@example.com';
+const _accountPassword = 'hunter2-the-account-one';
+const _sealed = 'U0VBTEVE'; // base64('SEALED') — any opaque blob will do here.
+const _clientPub = '04deadbeef';
+
+/// A stand-in for the Rust ECDH seal, so the test needs no native library. It
+/// also lets the test prove the *plaintext* password never leaves: whatever it
+/// is, what goes on the wire is [_sealed], which is not it.
+Future<EufySealedPassword> _fakeSeal(String password) async =>
+    const EufySealedPassword(
+      sealedBase64: _sealed,
+      clientPublicKeyHex: _clientPub,
+    );
+
+/// The follow-on host the sign-in reply points at. HTTPS, so [_httpsBase] keeps
+/// the token; a test overrides it with http:// to prove the refusal.
+const _apiHost = 'https://make-app.ankermake.com';
+
+/// Stand in for the three calls the route makes, recording every request.
+MockClient _eufy({
+  List<http.Request>? seen,
+  Map<String, Object?>? loginOverride,
+  int loginStatus = 200,
+  Object? listData,
+  Object? dskData,
+  String domain = _apiHost,
+}) {
+  return MockClient((request) async {
+    seen?.add(request);
+    final path = request.url.path;
+
+    if (path.endsWith('/v2/passport/login')) {
+      return http.Response(
+        jsonEncode(
+          loginOverride ??
+              {
+                'code': 0,
+                'data': {
+                  'auth_token': 'auth-tok-123',
+                  'user_id': 42,
+                  'domain': domain,
+                },
+              },
+        ),
+        loginStatus,
+      );
+    }
+    if (path.endsWith('/v1/app/query_fdm_list')) {
+      return http.Response(
+        jsonEncode({
+          'code': 0,
+          'data':
+              listData ??
+              [
+                {
+                  'station_sn': 'ST-001',
+                  'station_name': 'Garage E1',
+                  'station_model': 'E1',
+                  'sku_number': 'A5400',
+                  'secret_key': 'aabbccddeeff00112233445566778899',
+                  'p2p_did': 'P2P-XYZ',
+                },
+              ],
+        }),
+        200,
+      );
+    }
+    if (path.endsWith('/v1/app/equipment/get_dsk_keys')) {
+      return http.Response(
+        jsonEncode({
+          'code': 0,
+          'data': {
+            'dsk_keys':
+                dskData ??
+                [
+                  {'station_sn': 'ST-001', 'dsk_key': 'DSK-ABC'},
+                ],
+          },
+        }),
+        200,
+      );
+    }
+    return http.Response('unexpected ${request.url}', 404);
+  });
+}
+
+void main() {
+  group('EufyCloudService.fetchAccount', () {
+    test('returns the account and its printers with keys merged', () async {
+      final service = EufyCloudService(client: _eufy(), seal: _fakeSeal);
+
+      final account = await service.fetchAccount(
+        email: _account,
+        password: _accountPassword,
+        region: 'US',
+      );
+
+      expect(account.userId, '42');
+      expect(account.email, _account);
+      expect(account.devices, hasLength(1));
+      final printer = account.devices.single;
+      expect(printer.stationSn, 'ST-001');
+      expect(printer.name, 'Garage E1');
+      expect(printer.model, 'E1');
+      expect(printer.sku, 'A5400');
+      expect(printer.secretKey, 'aabbccddeeff00112233445566778899');
+      expect(printer.p2pDid, 'P2P-XYZ');
+      expect(printer.dskKey, 'DSK-ABC', reason: 'merged from the DSK call');
+    });
+
+    test('walks login, printer list, then DSK keys, in that order', () async {
+      final seen = <http.Request>[];
+      final service = EufyCloudService(
+        client: _eufy(seen: seen),
+        seal: _fakeSeal,
+      );
+
+      await service.fetchAccount(
+        email: _account,
+        password: _accountPassword,
+        region: 'US',
+      );
+
+      expect(seen.map((r) => r.url.path).toList(), [
+        '/v2/passport/login',
+        '/v1/app/query_fdm_list',
+        '/v1/app/equipment/get_dsk_keys',
+      ]);
+      // The sign-in mints the token; it must not already carry one.
+      expect(seen.first.headers['X-Auth-Token'], isNull);
+      // Every follow-on call carries it.
+      expect(seen[1].headers['X-Auth-Token'], 'auth-tok-123');
+      expect(seen[2].headers['X-Auth-Token'], 'auth-tok-123');
+    });
+
+    test(
+      'sends the sealed password and client key, never the plaintext',
+      () async {
+        final seen = <http.Request>[];
+        final service = EufyCloudService(
+          client: _eufy(seen: seen),
+          seal: _fakeSeal,
+        );
+
+        await service.fetchAccount(
+          email: _account,
+          password: _accountPassword,
+          region: 'DE',
+        );
+
+        final login = jsonDecode(seen.first.body) as Map<String, dynamic>;
+        expect(login['email'], _account);
+        expect(login['password'], _sealed);
+        expect(login['ab'], 'DE');
+        expect((login['client_secret_info'] as Map)['public_key'], _clientPub);
+        // The one that matters: the real password is in no request body.
+        for (final request in seen) {
+          expect(
+            request.body.contains(_accountPassword),
+            isFalse,
+            reason: 'the account password must never go on the wire in clear',
+          );
+        }
+      },
+    );
+
+    test('a US-group region uses the US host, others the EU host', () {
+      expect(
+        EufyCloudService.hostForRegion('US'),
+        'https://make-app.ankermake.com',
+      );
+      expect(
+        EufyCloudService.hostForRegion('ca'),
+        'https://make-app.ankermake.com',
+      );
+      expect(
+        EufyCloudService.hostForRegion('DE'),
+        'https://make-app-eu.ankermake.com',
+      );
+      expect(
+        EufyCloudService.hostForRegion('GB'),
+        'https://make-app-eu.ankermake.com',
+      );
+    });
+
+    test('maps a wrong-password code to a readable message', () async {
+      final service = EufyCloudService(
+        client: _eufy(
+          loginOverride: {'code': 26006, 'message': 'account not exist'},
+        ),
+        seal: _fakeSeal,
+      );
+      await expectLater(
+        service.fetchAccount(email: _account, password: 'nope', region: 'US'),
+        throwsA(
+          isA<EufyCloudException>().having(
+            (e) => e.message,
+            'message',
+            contains('did not recognise'),
+          ),
+        ),
+      );
+    });
+
+    test('explains a two-factor account instead of hanging', () async {
+      final service = EufyCloudService(
+        client: _eufy(
+          loginOverride: {
+            'code': 0,
+            'data': {
+              'fa_info': {'step': 2},
+            },
+          },
+        ),
+        seal: _fakeSeal,
+      );
+      await expectLater(
+        service.fetchAccount(
+          email: _account,
+          password: _accountPassword,
+          region: 'US',
+        ),
+        throwsA(
+          isA<EufyCloudException>().having(
+            (e) => e.message,
+            'message',
+            contains('two-factor'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'refuses a non-HTTPS follow-on host, carrying no token to it',
+      () async {
+        final seen = <http.Request>[];
+        final service = EufyCloudService(
+          client: _eufy(seen: seen, domain: 'http://make-app.ankermake.com'),
+          seal: _fakeSeal,
+        );
+        await expectLater(
+          service.fetchAccount(
+            email: _account,
+            password: _accountPassword,
+            region: 'US',
+          ),
+          throwsA(isA<EufyCloudException>()),
+        );
+        // Only the sign-in went out; nothing was sent to the insecure host.
+        expect(seen.map((r) => r.url.path).toList(), ['/v2/passport/login']);
+      },
+    );
+
+    test('a printer with no local key is skipped', () async {
+      final service = EufyCloudService(
+        client: _eufy(
+          listData: [
+            {'station_sn': 'ST-NOKEY', 'station_name': 'No key'},
+            {
+              'station_sn': 'ST-001',
+              'secret_key': 'aabbccddeeff00112233445566778899',
+            },
+          ],
+        ),
+        seal: _fakeSeal,
+      );
+      final account = await service.fetchAccount(
+        email: _account,
+        password: _accountPassword,
+        region: 'US',
+      );
+      expect(account.devices.map((d) => d.stationSn), ['ST-001']);
+    });
+
+    test('an account with no keyed printers is a clear failure', () async {
+      final service = EufyCloudService(
+        client: _eufy(listData: const <Object?>[]),
+        seal: _fakeSeal,
+      );
+      await expectLater(
+        service.fetchAccount(
+          email: _account,
+          password: _accountPassword,
+          region: 'US',
+        ),
+        throwsA(
+          isA<EufyCloudException>().having(
+            (e) => e.message,
+            'message',
+            contains('no eufyMake printers'),
+          ),
+        ),
+      );
+    });
+
+    test('a printer whose DSK is missing keeps its other keys', () async {
+      final service = EufyCloudService(
+        client: _eufy(dskData: const <Object?>[]),
+        seal: _fakeSeal,
+      );
+      final account = await service.fetchAccount(
+        email: _account,
+        password: _accountPassword,
+        region: 'US',
+      );
+      final printer = account.devices.single;
+      expect(printer.secretKey, isNotEmpty);
+      expect(printer.dskKey, isNull);
+    });
+  });
+}

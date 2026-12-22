@@ -1,0 +1,177 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/providers/eufy_provider.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
+import 'package:liberated_bread_mobile/screens/eufy_account_screen.dart';
+import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
+import 'package:liberated_bread_mobile/services/eufy_credential_store.dart';
+import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
+
+import '../fakes/in_memory_settings_store.dart';
+
+Future<EufySealedPassword> _fakeSeal(String password) async =>
+    const EufySealedPassword(
+      sealedBase64: 'U0VBTEVE',
+      clientPublicKeyHex: '04deadbeef',
+    );
+
+/// The sign-in reply, plus one printer and its DSK — or a failure when
+/// [loginOverride] is given.
+MockClient _eufy({Map<String, Object?>? loginOverride}) =>
+    MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/v2/passport/login')) {
+        return http.Response(
+          jsonEncode(
+            loginOverride ??
+                {
+                  'code': 0,
+                  'data': {
+                    'auth_token': 'auth-tok',
+                    'user_id': 42,
+                    'domain': 'https://make-app.ankermake.com',
+                  },
+                },
+          ),
+          200,
+        );
+      }
+      if (path.endsWith('/v1/app/query_fdm_list')) {
+        return http.Response(
+          jsonEncode({
+            'code': 0,
+            'data': [
+              {
+                'station_sn': 'ST-001',
+                'station_name': 'Garage E1',
+                'station_model': 'E1',
+                'secret_key': 'aabbccddeeff00112233445566778899',
+                'p2p_did': 'P2P-XYZ',
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (path.endsWith('/v1/app/equipment/get_dsk_keys')) {
+        return http.Response(
+          jsonEncode({
+            'code': 0,
+            'data': {
+              'dsk_keys': [
+                {'station_sn': 'ST-001', 'dsk_key': 'DSK-ABC'},
+              ],
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response('unexpected ${request.url}', 404);
+    });
+
+void main() {
+  late InMemorySettingsStore settings;
+
+  setUp(() => settings = InMemorySettingsStore());
+
+  tearDown(() {
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
+    view.resetPhysicalSize();
+  });
+
+  Widget wrap({Map<String, Object?>? loginOverride}) => ProviderScope(
+    overrides: [
+      settingsStoreProvider.overrideWithValue(settings),
+      eufyCloudServiceProvider.overrideWithValue(
+        EufyCloudService(
+          client: _eufy(loginOverride: loginOverride),
+          seal: _fakeSeal,
+        ),
+      ),
+    ],
+    child: const MaterialApp(home: EufyAccountScreen()),
+  );
+
+  // The result list can be tall; give it room so the submit button and the
+  // revealed fields are on-screen to tap and read.
+  void tall(WidgetTester tester) {
+    tester.view.physicalSize = const Size(500, 2000);
+    tester.view.devicePixelRatio = 1.0;
+  }
+
+  /// Let the genuine async sign-in (three HTTP round trips) run, then rebuild —
+  /// the progress bar means pumpAndSettle never settles.
+  Future<void> pumpBusy(WidgetTester tester, {int rounds = 4}) async {
+    for (var i = 0; i < rounds; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+  }
+
+  Future<void> signIn(WidgetTester tester) async {
+    await tester.enterText(
+      find.widgetWithText(TextField, 'eufyMake account email'),
+      'someone@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'eufyMake account password'),
+      'hunter2',
+    );
+    await tester.tap(find.text('Sign in and get my printers'));
+    await pumpBusy(tester);
+  }
+
+  testWidgets('shows the eufyMake sign-in form', (tester) async {
+    tall(tester);
+    await tester.pumpWidget(wrap());
+    expect(find.text('eufyMake sign-in'), findsOneWidget);
+    expect(
+      find.widgetWithText(TextField, 'eufyMake account email'),
+      findsOneWidget,
+    );
+    expect(find.text('Sign in and get my printers'), findsOneWidget);
+  });
+
+  testWidgets('signs in, saves the printer, and reveals its keys', (
+    tester,
+  ) async {
+    tall(tester);
+    await tester.pumpWidget(wrap());
+    await signIn(tester);
+
+    expect(find.text('Saved 1 printer to this device'), findsOneWidget);
+    expect(find.text('Garage E1'), findsOneWidget);
+    expect(find.text('MQTT key'), findsOneWidget);
+    expect(find.text('aabbccddeeff00112233445566778899'), findsOneWidget);
+    expect(find.text('P2P login key'), findsOneWidget);
+
+    // And they are actually on the keychain-backed store.
+    final saved = await EufyCredentialStore(settings).credentials('ST-001');
+    expect(saved, isNotNull);
+    expect(saved!.secretKey, 'aabbccddeeff00112233445566778899');
+    expect(saved.dskKey, 'DSK-ABC');
+  });
+
+  testWidgets('a rejected sign-in shows the error, saves nothing', (
+    tester,
+  ) async {
+    tall(tester);
+    await tester.pumpWidget(
+      wrap(loginOverride: {'code': 26006, 'message': 'no such account'}),
+    );
+    await signIn(tester);
+
+    expect(find.textContaining('did not recognise'), findsOneWidget);
+    expect(settings.values.keys.where((k) => k.startsWith('eufy.')), isEmpty);
+  });
+}

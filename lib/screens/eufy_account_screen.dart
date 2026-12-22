@@ -1,0 +1,188 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/error_text.dart';
+import '../providers/eufy_provider.dart';
+import '../services/eufy_cloud_service.dart';
+import '../widgets/cloud_sign_in_form.dart';
+import '../widgets/copyable_field.dart';
+
+/// Sign in to eufyMake and keep every printer's local keys.
+///
+/// The same shape as the iRobot sign-in next door — it even shares the form —
+/// because the problem is the same: the keys that let the app drive an E1
+/// locally (its MQTT payload key and its P2P login key) are only handed out by
+/// the cloud, once, to a signed-in account. After this, they are on the device
+/// and the account is not needed again.
+class EufyAccountScreen extends ConsumerStatefulWidget {
+  const EufyAccountScreen({super.key});
+
+  @override
+  ConsumerState<EufyAccountScreen> createState() => _EufyAccountScreenState();
+}
+
+class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
+  bool _busy = false;
+  String? _error;
+
+  /// The printers just saved, or null before a sign-in has worked.
+  EufyAccount? _saved;
+
+  Future<bool> _signIn(CloudSignIn signIn) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    var accepted = false;
+    try {
+      final store = ref.read(eufyCredentialStoreProvider);
+      final account = await ref
+          .read(eufyCloudServiceProvider)
+          .fetchAccount(
+            email: signIn.email,
+            password: signIn.password,
+            region: signIn.region,
+          );
+      accepted = true;
+      await store.save(account);
+      if (mounted) setState(() => _saved = account);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = friendlyErrorText(
+            e,
+            context: 'eufymake account',
+            fallback: accepted
+                ? 'eufyMake sent your printers, but their keys could not be '
+                      'saved on this device.'
+                : 'Could not read your printers from eufyMake.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    return accepted;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Watched for its lifetime: the provider is autoDispose, and this keeps the
+    // sign-in's http client open exactly as long as this screen is.
+    ref.watch(eufyCloudServiceProvider);
+    final saved = _saved;
+    final error = _error;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('eufyMake sign-in')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (error != null) ...[
+              Card(
+                color: scheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    error,
+                    style: TextStyle(color: scheme.onErrorContainer),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (saved == null)
+              CloudSignInForm(
+                busy: _busy,
+                onSubmit: _signIn,
+                intro:
+                    'Sign in with the account you use in the eufyMake or '
+                    'AnkerMake app. This reads each printer\'s local keys and '
+                    'saves them on this device, so the app can drive the '
+                    'printer without the cloud. Your account password is used '
+                    'for that one request and is never saved.',
+                emailLabel: 'eufyMake account email',
+                emailEmptyError: 'Enter your eufyMake account email',
+                passwordLabel: 'eufyMake account password',
+                passwordHelper: 'Not stored. Sent to eufyMake once.',
+                passwordEmptyError: 'Enter your eufyMake account password',
+                regionTitle: 'Account region',
+                regionFieldLabel: 'Region code',
+                regionHelper:
+                    'Two letters. This picks which eufyMake server to use; '
+                    'only worth changing if your account was opened in '
+                    'another country and no printers turn up.',
+                submitLabel: 'Sign in and get my printers',
+              )
+            else
+              ..._results(context, saved),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _results(BuildContext context, EufyAccount account) {
+    final theme = Theme.of(context);
+    final printers = account.devices;
+    return [
+      Row(
+        children: [
+          Icon(Icons.check_circle, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              printers.length == 1
+                  ? 'Saved 1 printer to this device'
+                  : 'Saved ${printers.length} printers to this device',
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'These keys drive the printer over your own network. The account '
+        'sign-in that fetched them is not needed again — you can export them '
+        'from Settings to move to another client.',
+      ),
+      const SizedBox(height: 16),
+      for (final printer in printers)
+        Card(
+          color: theme.colorScheme.surfaceContainerHighest,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  printer.name ?? 'Unnamed printer',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 12),
+                CopyableField(
+                  label: 'Station serial',
+                  value: printer.stationSn,
+                ),
+                CopyableField(label: 'MQTT key', value: printer.secretKey),
+                if (printer.dskKey case final dsk?)
+                  CopyableField(label: 'P2P login key', value: dsk),
+                if (printer.p2pDid case final did?)
+                  CopyableField(label: 'P2P id', value: did),
+                if (printer.model case final model?)
+                  CopyableField(label: 'Model', value: model),
+              ],
+            ),
+          ),
+        ),
+      const SizedBox(height: 16),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Done'),
+      ),
+    ];
+  }
+}

@@ -223,14 +223,14 @@ void main() {
   Future<RoombaCredentials?> stored() =>
       RoombaCredentialStore(settings).credentials(_blid);
 
-  testWidgets('offers all three routes, button first', (tester) async {
+  testWidgets('offers all three password routes', (tester) async {
     await tester.pumpWidget(wrap());
 
     expect(find.text('Hold the HOME button'), findsOneWidget);
-    expect(find.text('Sign in to iRobot once'), findsOneWidget);
+    expect(find.text('Sign in with iRobot'), findsOneWidget);
     expect(find.text('I already have the BLID and password'), findsOneWidget);
     // The account route's ordering trap, stated where the choice is made.
-    expect(find.textContaining('before that'), findsOneWidget);
+    expect(find.textContaining('before you block'), findsOneWidget);
   });
 
   testWidgets('the button route saves the password and reveals it', (
@@ -268,7 +268,7 @@ void main() {
   testWidgets('the account route saves the same credentials', (tester) async {
     await tester.pumpWidget(wrap(cloudClient: _irobotAccount()));
 
-    await tester.tap(find.text('Sign in to iRobot once'));
+    await tester.tap(find.text('Sign in with iRobot'));
     await tester.pumpAndSettle();
 
     // The promise made at the point the password is typed.
@@ -282,7 +282,7 @@ void main() {
       find.widgetWithText(TextField, 'iRobot account password'),
       'account-secret',
     );
-    await tester.tap(find.text('Sign in and read my robots'));
+    await tester.tap(find.text('Sign in and get my robots'));
     await pumpBusy(tester);
 
     expect(find.text('Screenshot this'), findsOneWidget);
@@ -302,6 +302,12 @@ void main() {
   testWidgets('the account route sends the region the user can edit', (
     tester,
   ) async {
+    // Opening the region disclosure makes the form taller than the default
+    // test viewport; a tall surface keeps the submit button on screen so its
+    // tap lands rather than falling off the bottom of the list.
+    tester.view.physicalSize = const Size(500, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     final countries = <String>[];
     await tester.pumpWidget(
       wrap(
@@ -314,13 +320,19 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Sign in to iRobot once'));
+    await tester.tap(find.text('Sign in with iRobot'));
+    await tester.pumpAndSettle();
+
+    // The region lives in a collapsed "Account region" disclosure — it is
+    // prefilled for the common case and only worth opening when an account was
+    // made in another country. Open it to read and correct it.
+    await tester.tap(find.text('Account region'));
     await tester.pumpAndSettle();
 
     // Prefilled from the device locale, which the test binding reports as US —
     // so the field is populated rather than demanding input for the common
     // case.
-    final region = find.widgetWithText(TextField, 'Account region');
+    final region = find.widgetWithText(TextField, 'Country code');
     expect(tester.widget<TextField>(region).controller!.text, 'US');
 
     await tester.enterText(region, 'de');
@@ -332,7 +344,7 @@ void main() {
       find.widgetWithText(TextField, 'iRobot account password'),
       'account-secret',
     );
-    await tester.tap(find.text('Sign in and read my robots'));
+    await tester.tap(find.text('Sign in and get my robots'));
     await pumpBusy(tester);
 
     // Upper-cased on the way out: the API wants DE, the user typed de.
@@ -370,7 +382,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Sign in to iRobot once'));
+    await tester.tap(find.text('Sign in with iRobot'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'iRobot account email'),
@@ -380,7 +392,7 @@ void main() {
       find.widgetWithText(TextField, 'iRobot account password'),
       'account-secret',
     );
-    await tester.tap(find.text('Sign in and read my robots'));
+    await tester.tap(find.text('Sign in and get my robots'));
     await pumpBusy(tester);
 
     // Nothing adopted, and nothing stored under EITHER blid.

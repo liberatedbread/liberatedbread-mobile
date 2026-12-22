@@ -7,6 +7,7 @@
 
 import 'api/device_api.dart';
 import 'api/enphase_api.dart';
+import 'api/eufy_api.dart';
 import 'api/health_api.dart';
 import 'api/ht_w01_api.dart';
 import 'api/ipl_api.dart';
@@ -428,6 +429,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EntityWriteDto dco_decode_entity_write_dto(dynamic raw);
+
+  @protected
+  EufySealedPassword dco_decode_eufy_sealed_password(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -1873,6 +1877,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EntityWriteDto sse_decode_entity_write_dto(SseDeserializer deserializer);
+
+  @protected
+  EufySealedPassword sse_decode_eufy_sealed_password(
+    SseDeserializer deserializer,
+  );
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -3732,6 +3741,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_entity_write_dto(
     EntityWriteDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_eufy_sealed_password(
+    EufySealedPassword self,
     SseSerializer serializer,
   );
 
