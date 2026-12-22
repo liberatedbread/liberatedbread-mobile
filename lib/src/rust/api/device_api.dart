@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Resolve a `device_reported` panel's REAL width/height from its BLE
@@ -269,6 +269,35 @@ Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
 /// Read one datagram back from a JSON-datagram device.
 Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload}) =>
     RustLib.instance.api.crateApiDeviceApiPlainLanDecodeReply(payload: payload);
+
+/// Read the status frame a `plain_tcp_hex` state request was answered with.
+/// `request` is the payload that was sent, which is what says how to read it.
+Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
+  required List<int> request,
+  required List<int> payload,
+}) => RustLib.instance.api.crateApiDeviceApiPlainLanDecodeBinaryReply(
+  request: request,
+  payload: payload,
+);
+
+/// The complete payload of a `plain_tcp_tagged` request, once `answer` (all
+/// that has come back so far) holds what `ask` asked for. `None` until then.
+Future<Uint8List?> plainLanAddress({
+  required List<int> payload,
+  required PlainLanAskDto ask,
+  required List<int> answer,
+}) => RustLib.instance.api.crateApiDeviceApiPlainLanAddress(
+  payload: payload,
+  ask: ask,
+  answer: answer,
+);
+
+/// Read what a `plain_tcp_tagged` device sent back.
+Future<PlainLanReplyDto> plainLanDecodeTaggedReply({
+  required List<int> payload,
+}) => RustLib.instance.api.crateApiDeviceApiPlainLanDecodeTaggedReply(
+  payload: payload,
+);
 
 /// Render one LimitlessLED command to its complete timed sequence: zone
 /// addressing, repeats and pacing included. `values` may carry `zone` (1-4)
@@ -1139,8 +1168,16 @@ Future<ImageWritePlanDto> encodeImageAnimation({
 
 /// [`PanelProbeDto`] for this spec. `None` when its handler has no such query
 /// (including Daniao, whose DeviceInfo goes through [`device_info_resolution`]).
-Future<PanelProbeDto?> panelProbe({required String specYaml}) =>
-    RustLib.instance.api.crateApiDeviceApiPanelProbe(specYaml: specYaml);
+///
+/// `local_seconds_of_day` is the phone's own time of day: an iPixel panel's
+/// one size query is also the command that sets its clock.
+Future<PanelProbeDto?> panelProbe({
+  required String specYaml,
+  required int localSecondsOfDay,
+}) => RustLib.instance.api.crateApiDeviceApiPanelProbe(
+  specYaml: specYaml,
+  localSecondsOfDay: localSecondsOfDay,
+);
 
 /// A panel's size, out of the notifications that followed [`panel_probe`].
 /// `None` when they state no usable one.
@@ -1150,6 +1187,27 @@ Future<PanelResolutionDto?> panelResolutionFromReply({
 }) => RustLib.instance.api.crateApiDeviceApiPanelResolutionFromReply(
   specYaml: specYaml,
   notifications: notifications,
+);
+
+/// A command that is a conversation rather than a write, as the plan that
+/// holds it: writes on more than one characteristic, with the device's
+/// answers in between. `None` for every command that is only a write, which
+/// [`encode_command_writes`] encodes; that one refuses what this returns a
+/// plan for, so a caller asks here first.
+Future<ImageWritePlanDto?> encodeCommandExchange({
+  required String specYaml,
+  String? serviceUuid,
+  required String charUuid,
+  required String commandName,
+  required Map<String, double> params,
+  required int maxPayloadPerWrite,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeCommandExchange(
+  specYaml: specYaml,
+  serviceUuid: serviceUuid,
+  charUuid: charUuid,
+  commandName: commandName,
+  params: params,
+  maxPayloadPerWrite: maxPayloadPerWrite,
 );
 
 /// The bytes that ask a Brother QL printer for its 32-byte status reply
@@ -3175,6 +3233,10 @@ class ImageWritePlanDto {
   /// Minimum gap between consecutive BLE writes; zero writes back to back.
   final int interWriteDelayMs;
 
+  /// A payload the device takes a window at a time, sent between two of
+  /// [`Self::writes`].
+  final WindowedStreamDto? stream;
+
   const ImageWritePlanDto({
     required this.serviceUuid,
     required this.writes,
@@ -3182,6 +3244,7 @@ class ImageWritePlanDto {
     required this.replyWaits,
     this.completionPoll,
     this.interWriteDelayMs = 0,
+    this.stream,
   });
 
   @override
@@ -3191,7 +3254,8 @@ class ImageWritePlanDto {
       nextFrameIndex.hashCode ^
       replyWaits.hashCode ^
       completionPoll.hashCode ^
-      interWriteDelayMs.hashCode;
+      interWriteDelayMs.hashCode ^
+      stream.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3203,7 +3267,8 @@ class ImageWritePlanDto {
           nextFrameIndex == other.nextFrameIndex &&
           replyWaits == other.replyWaits &&
           completionPoll == other.completionPoll &&
-          interWriteDelayMs == other.interWriteDelayMs;
+          interWriteDelayMs == other.interWriteDelayMs &&
+          stream == other.stream;
 }
 
 /// A rendered Kasa request: the JSON to send, before the cipher and framing.
@@ -3726,6 +3791,10 @@ class NetworkActionDto {
   /// Display unit of the value parameter, when the spec declares one.
   final String? unit;
 
+  /// Values sent with every press, under whatever the user supplies. Without
+  /// them the command is missing a parameter and the renderer refuses it.
+  final List<NetworkFixedParamDto> fixedParams;
+
   const NetworkActionDto({
     required this.role,
     required this.commandName,
@@ -3737,6 +3806,7 @@ class NetworkActionDto {
     this.min,
     this.max,
     this.unit,
+    this.fixedParams = const [],
   });
 
   @override
@@ -3750,7 +3820,8 @@ class NetworkActionDto {
       instanceParams.hashCode ^
       min.hashCode ^
       max.hashCode ^
-      unit.hashCode;
+      unit.hashCode ^
+      fixedParams.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3766,7 +3837,8 @@ class NetworkActionDto {
           instanceParams == other.instanceParams &&
           min == other.min &&
           max == other.max &&
-          unit == other.unit;
+          unit == other.unit &&
+          fixedParams == other.fixedParams;
 }
 
 /// Spec-declared capabilities of a network device's control path, so the
@@ -4225,6 +4297,25 @@ class NetworkEntitySurfaceDto {
           entities == other.entities &&
           hiddenNames == other.hiddenNames &&
           stateProbes == other.stateProbes;
+}
+
+/// A value the spec itself decides for one parameter of a control's command.
+class NetworkFixedParamDto {
+  final String param;
+  final String value;
+
+  const NetworkFixedParamDto({required this.param, required this.value});
+
+  @override
+  int get hashCode => param.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NetworkFixedParamDto &&
+          runtimeType == other.runtimeType &&
+          param == other.param &&
+          value == other.value;
 }
 
 /// One child behind a hub, as enumerated from a state reply.
@@ -4774,6 +4865,42 @@ class ParameterDto {
           userSettable == other.userSettable;
 }
 
+/// A question whose answer completes a `plain_tcp_tagged` payload.
+class PlainLanAskDto {
+  final Uint8List payload;
+  final String key;
+  final int tokens;
+  final int token;
+  final String blank;
+
+  const PlainLanAskDto({
+    required this.payload,
+    required this.key,
+    required this.tokens,
+    required this.token,
+    required this.blank,
+  });
+
+  @override
+  int get hashCode =>
+      payload.hashCode ^
+      key.hashCode ^
+      tokens.hashCode ^
+      token.hashCode ^
+      blank.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlainLanAskDto &&
+          runtimeType == other.runtimeType &&
+          payload == other.payload &&
+          key == other.key &&
+          tokens == other.tokens &&
+          token == other.token &&
+          blank == other.blank;
+}
+
 /// What one datagram back from a JSON-datagram device means.
 class PlainLanReplyDto {
   /// False for bytes that are not a JSON object: keep waiting.
@@ -4808,22 +4935,41 @@ class PlainLanReplyDto {
 /// A rendered request for a device that needs no framing: the bytes to send,
 /// complete, and how.
 class PlainLanRequestDto {
-  /// `plain_udp_json` (one datagram, a JSON reply expected) or
-  /// `plain_tcp_text` (one line down a socket, terminator included).
+  /// `plain_udp_json` (one datagram, a JSON reply expected),
+  /// `plain_tcp_text` (one line down a socket, terminator included),
+  /// `plain_tcp_hex` (one frame of bytes down a socket, complete) or
+  /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]).
   final String transport;
   final Uint8List payload;
 
   /// The port the spec says this protocol listens on.
   final int port;
 
+  /// Bytes to wait for after a `plain_tcp_hex` state request, or zero when
+  /// no answer is expected. Read them with
+  /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` one,
+  /// anything but zero means "until it stops talking".
+  final int replyLength;
+
+  /// What to ask first, on the same socket: [`plain_lan_address`] turns the
+  /// answer into the payload to send.
+  final PlainLanAskDto? ask;
+
   const PlainLanRequestDto({
     required this.transport,
     required this.payload,
     required this.port,
+    this.replyLength = 0,
+    this.ask,
   });
 
   @override
-  int get hashCode => transport.hashCode ^ payload.hashCode ^ port.hashCode;
+  int get hashCode =>
+      transport.hashCode ^
+      payload.hashCode ^
+      port.hashCode ^
+      replyLength.hashCode ^
+      ask.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4832,7 +4978,9 @@ class PlainLanRequestDto {
           runtimeType == other.runtimeType &&
           transport == other.transport &&
           payload == other.payload &&
-          port == other.port;
+          port == other.port &&
+          replyLength == other.replyLength &&
+          ask == other.ask;
 }
 
 /// The framed writes that set a looping playlist of stored effects — the
@@ -6592,6 +6740,71 @@ enum WemoJoinStatus {
 
   /// Anything else the device might answer.
   unknown,
+}
+
+/// Before write `before_write`, send `window_query` and read the device's
+/// receive window (a big-endian u32 at `window_offset` of the reply starting
+/// with `window_reply_prefix`); then send `bytes` in writes of at most
+/// `chunk`. Whenever a window is full and bytes remain, wait for a reply
+/// starting with `resume_prefix` and go on from the big-endian u32 offset at
+/// `resume_offset` in it. Replies come on `notify_characteristic_uuid`.
+class WindowedStreamDto {
+  final int beforeWrite;
+  final String characteristicUuid;
+  final Uint8List bytes;
+  final int chunk;
+  final ImageWriteDto windowQuery;
+  final Uint8List windowReplyPrefix;
+  final int windowOffset;
+  final Uint8List resumePrefix;
+  final int resumeOffset;
+  final String notifyCharacteristicUuid;
+  final int timeoutMs;
+
+  const WindowedStreamDto({
+    required this.beforeWrite,
+    required this.characteristicUuid,
+    required this.bytes,
+    required this.chunk,
+    required this.windowQuery,
+    required this.windowReplyPrefix,
+    required this.windowOffset,
+    required this.resumePrefix,
+    required this.resumeOffset,
+    required this.notifyCharacteristicUuid,
+    required this.timeoutMs,
+  });
+
+  @override
+  int get hashCode =>
+      beforeWrite.hashCode ^
+      characteristicUuid.hashCode ^
+      bytes.hashCode ^
+      chunk.hashCode ^
+      windowQuery.hashCode ^
+      windowReplyPrefix.hashCode ^
+      windowOffset.hashCode ^
+      resumePrefix.hashCode ^
+      resumeOffset.hashCode ^
+      notifyCharacteristicUuid.hashCode ^
+      timeoutMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WindowedStreamDto &&
+          runtimeType == other.runtimeType &&
+          beforeWrite == other.beforeWrite &&
+          characteristicUuid == other.characteristicUuid &&
+          bytes == other.bytes &&
+          chunk == other.chunk &&
+          windowQuery == other.windowQuery &&
+          windowReplyPrefix == other.windowReplyPrefix &&
+          windowOffset == other.windowOffset &&
+          resumePrefix == other.resumePrefix &&
+          resumeOffset == other.resumeOffset &&
+          notifyCharacteristicUuid == other.notifyCharacteristicUuid &&
+          timeoutMs == other.timeoutMs;
 }
 
 /// What one line off a Yeelight socket means for the request in flight.

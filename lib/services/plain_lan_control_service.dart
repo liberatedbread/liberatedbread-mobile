@@ -9,8 +9,9 @@ import 'real_network_scan_service.dart' show isLocalNetworkDenied;
 import 'spec_codec.dart';
 
 /// The transport half of a device that needs no framing: one JSON datagram
-/// and the datagram that answers it (a WiZ bulb), or one text line down a TCP
-/// socket (a TiVo).
+/// and the datagram that answers it (a WiZ bulb), one text line down a TCP
+/// socket (a TiVo), one complete frame of bytes down it (Magic Home), or one
+/// bracketed message addressed to a name the device gives first (a Haiku fan).
 ///
 /// What goes on the wire, and whether a spec's command may go out unwrapped
 /// at all, is `rust/src/protocol/plain_lan.rs`'s decision; this owns the
@@ -21,6 +22,19 @@ class PlainLanControlClient {
 
   /// `crate::protocol::plain_lan::TCP_TEXT`.
   static const tcpTextTransport = 'plain_tcp_text';
+
+  /// `crate::protocol::plain_lan::TCP_HEX`.
+  static const tcpHexTransport = 'plain_tcp_hex';
+
+  /// `crate::protocol::plain_lan::TCP_TAGGED`.
+  static const tcpTaggedTransport = 'plain_tcp_tagged';
+
+  /// How long a device that answers in a burst has to be quiet for the burst
+  /// to be over. Nothing marks its end.
+  static const burstGap = Duration(milliseconds: 400);
+
+  /// The most of a burst that is read. Every setting a fan has is a few KiB.
+  static const maxBurst = 64 * 1024;
 
   /// How long a datagram's answer may take. These devices answer in tens of
   /// milliseconds on a quiet link; two seconds covers a bulb mid-fade.
@@ -53,8 +67,8 @@ class PlainLanControlClient {
        _connect = connect ?? Socket.connect;
 
   /// Send [request] to [host] and return the reply's flattened fields: the
-  /// device's answer for a datagram, empty for a text line (which has none
-  /// to wait for).
+  /// device's answer for a datagram or a byte-frame state request, empty for
+  /// a line or a frame that has none to wait for.
   ///
   /// Throws [PlainLanControlException] for a device that cannot be reached,
   /// that never answers a datagram, or that answers with a refusal.
@@ -66,8 +80,23 @@ class PlainLanControlClient {
       case udpJsonTransport:
         return _sendDatagram(host, request);
       case tcpTextTransport:
-        await _sendLine(host, request);
+        await _overTcp(host, request, _linger);
         return const <String, String>{};
+      case tcpHexTransport:
+        return _overTcp(
+          host,
+          request,
+          request.replyLength == 0
+              ? _linger
+              : (socket) => _readFrame(host, socket, request),
+        );
+      case tcpTaggedTransport:
+        return _overTcp(
+          host,
+          request,
+          (socket) => _addressAndSend(host, socket, request),
+          first: request.ask?.payload,
+        );
       default:
         throw PlainLanControlException(
           'This app does not know how to send "${request.transport}".',
@@ -146,13 +175,21 @@ class PlainLanControlClient {
     }
   }
 
-  Future<void> _sendLine(String host, PlainLanRequestDto request) async {
+  /// Write [request] down a fresh socket, or [first] where something has to be
+  /// said before it, then let [after] decide how long the socket is needed and
+  /// what came back on it.
+  Future<Map<String, String>> _overTcp(
+    String host,
+    PlainLanRequestDto request,
+    Future<Map<String, String>> Function(Socket socket) after, {
+    Uint8List? first,
+  }) async {
     try {
       final socket = await _connect(host, request.port, timeout: tcpTimeout);
       try {
-        socket.add(request.payload);
+        socket.add(first ?? request.payload);
         await socket.flush().timeout(tcpTimeout);
-        await Future<void>.delayed(tcpLinger);
+        return await after(socket);
       } finally {
         socket.destroy();
       }
@@ -160,10 +197,96 @@ class PlainLanControlClient {
       throw _socketError(e, host, port: request.port);
     } on TimeoutException {
       throw PlainLanControlException(
-        'The device at $host:${request.port} did not take the command within '
+        'The device at $host:${request.port} did not answer within '
         '${tcpTimeout.inSeconds} seconds.',
       );
     }
+  }
+
+  static Future<Map<String, String>> _linger(Socket socket) async {
+    await Future<void>.delayed(tcpLinger);
+    return const <String, String>{};
+  }
+
+  /// Collect one status frame and have the codec read it. TCP may deliver it
+  /// in pieces, so the declared length is what ends the wait.
+  Future<Map<String, String>> _readFrame(
+    String host,
+    Socket socket,
+    PlainLanRequestDto request,
+  ) async {
+    final received = BytesBuilder(copy: false);
+    await for (final chunk in socket.timeout(tcpTimeout)) {
+      received.add(chunk);
+      if (received.length >= request.replyLength) break;
+    }
+    final reply = await _codec.plainLanDecodeBinaryReply(
+      request: request.payload,
+      payload: received.takeBytes(),
+    );
+    if (!reply.isReply) {
+      throw PlainLanControlException(
+        'The device at $host answered with a status this app cannot read.',
+      );
+    }
+    return reply.fields;
+  }
+
+  /// Finish a bracketed exchange: read the answer to the question already
+  /// sent, address the message with it, send that, and collect the settings
+  /// that come back.
+  Future<Map<String, String>> _addressAndSend(
+    String host,
+    Socket socket,
+    PlainLanRequestDto request,
+  ) async {
+    final incoming = StreamIterator(socket.timeout(tcpTimeout));
+    final received = BytesBuilder();
+    final ask = request.ask;
+    if (ask != null) {
+      Uint8List? message;
+      while (message == null) {
+        if (!await incoming.moveNext()) {
+          throw PlainLanControlException(
+            'The device at $host closed the connection without saying what it '
+            'is called.',
+          );
+        }
+        received.add(incoming.current);
+        if (received.length > maxBurst) {
+          throw PlainLanControlException(
+            'The device at $host did not say what it is called.',
+          );
+        }
+        message = await _codec.plainLanAddress(
+          payload: request.payload,
+          ask: ask,
+          answer: received.toBytes(),
+        );
+      }
+      received.clear();
+      socket.add(message);
+      await socket.flush().timeout(tcpTimeout);
+    }
+    // A setting that was changed is confirmed, or refused, in the same burst;
+    // the wait is only longer where an answer is what was asked for.
+    var patience = request.replyLength == 0 ? burstGap : tcpTimeout;
+    while (received.length < maxBurst &&
+        await incoming.moveNext().timeout(patience, onTimeout: () => false)) {
+      received.add(incoming.current);
+      patience = burstGap;
+    }
+    if (request.replyLength != 0 && received.isEmpty) {
+      throw TimeoutException('no answer');
+    }
+    final reply = await _codec.plainLanDecodeTaggedReply(
+      payload: received.takeBytes(),
+    );
+    final refusal = reply.errorMessage;
+    if (refusal != null && reply.fields.isEmpty) {
+      throw PlainLanControlException('The device refused that: $refusal.');
+    }
+    return reply.fields;
   }
 
   static PlainLanControlException _socketError(

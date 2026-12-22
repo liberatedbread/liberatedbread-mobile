@@ -104,9 +104,9 @@ impl DeviceProtocol for GenericProtocol {
             self.command_bytes(char_uuid, command_name, params)?;
         // The same predicate the entity/locator gates ask, so nothing they
         // offer can reach this refusal.
-        if types::requires_ordered_writes(characteristic) {
+        if types::requires_ordered_writes(characteristic, command) {
             return Err(ProtocolError::UnsupportedCommandEncoding(
-                "BLE-MIDI commands require ordered writes".to_string(),
+                "a command that takes several ordered writes".to_string(),
             ));
         }
         super::image_upload::frame_sent_command(
@@ -126,15 +126,24 @@ impl DeviceProtocol for GenericProtocol {
         let (characteristic, command, bytes) =
             self.command_bytes(char_uuid, command_name, params)?;
         let serial = named_serial(params);
-        if types::framing_scheme_name(characteristic).as_deref() == Some(super::orba_midi::SCHEME) {
+        let scheme = types::framing_scheme_name(characteristic);
+        if scheme
+            .as_deref()
+            .is_some_and(types::exchange_framing_scheme)
+        {
+            return Err(ProtocolError::UnsupportedCommandEncoding(
+                "a command the device must answer part way through".to_string(),
+            ));
+        }
+        if scheme.as_deref() == Some(super::orba_midi::SCHEME) {
             return super::orba_midi::encode_command(characteristic, &bytes, serial.unwrap_or(0));
         }
-        Ok(vec![super::image_upload::frame_sent_command(
-            characteristic,
-            command,
-            bytes,
-            serial,
-        )?])
+        let framed =
+            super::image_upload::frame_sent_command(characteristic, command, bytes, serial)?;
+        Ok(match types::plain_chunk_limit(characteristic) {
+            Some(limit) => framed.chunks(limit).map(<[u8]>::to_vec).collect(),
+            None => vec![framed],
+        })
     }
 
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {

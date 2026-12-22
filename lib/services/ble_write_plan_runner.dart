@@ -1,6 +1,8 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 
@@ -69,6 +71,10 @@ class ImagePlanStoppedException implements Exception {
 /// applies to rows, retries, and completion polls; zero preserves back-to-back
 /// writes for protocols that need no pacing.
 ///
+/// A plan with a stream hands the device a payload one receive window at a
+/// time (see [_sendStream]); how it is cut into writes depends on the window
+/// the device reports.
+///
 /// [stop], when given, is checked before every write: a stopped plan throws
 /// [ImagePlanStoppedException] rather than sending the rest, because a plan
 /// abandoned by its caller and left running would go on to overwrite whatever
@@ -105,7 +111,8 @@ Future<void> runImageWritePlan(
     lastWrite = clock.now();
   }
 
-  if (plan.replyWaits.isEmpty && poll == null) {
+  final stream = plan.stream;
+  if (plan.replyWaits.isEmpty && poll == null && stream == null) {
     for (final write in plan.writes) {
       await send(write);
     }
@@ -116,6 +123,7 @@ Future<void> runImageWritePlan(
   final listened = {
     for (final w in plan.replyWaits) w.characteristicUuid,
     if (poll != null) poll.characteristicUuid,
+    if (stream != null) stream.notifyCharacteristicUuid,
   };
   final subscriptions = [
     for (final char in listened)
@@ -148,6 +156,9 @@ Future<void> runImageWritePlan(
           }.values.toList(),
           replyTimeout: pollReplyTimeout,
         );
+      }
+      if (stream != null && stream.beforeWrite == i) {
+        await _sendStream(send, stream, replies);
       }
       final write = plan.writes[i];
       await send(write);
@@ -182,6 +193,103 @@ Future<void> _takeReply(_ReplyBuffer replies, ReplyWaitDto wait) async {
   if (mustCarry != null && !_carries(reply, wait.mustCarryOffset, mustCarry)) {
     throw DeviceRefusedException(reply);
   }
+}
+
+/// How often a stream may be told to resume without getting any further
+/// before it is given up: a device asking for the same bytes forever would
+/// otherwise be sent them forever.
+const _maxResumesWithoutProgress = 5;
+
+/// Send [stream]'s payload, a window at a time. The device says how much it
+/// takes before it must answer, and each answer says where to go on from: that
+/// offset is the device's, and is honoured even when it is behind what was
+/// sent, because the bytes in between did not arrive.
+Future<void> _sendStream(
+  Future<void> Function(ImageWriteDto) send,
+  WindowedStreamDto stream,
+  _ReplyBuffer replies,
+) async {
+  final timeout = Duration(milliseconds: stream.timeoutMs);
+  await send(stream.windowQuery);
+  final window = _uint32At(
+    await replies.take(
+      stream.windowReplyPrefix,
+      minLength: stream.windowOffset + 4,
+      timeout: timeout,
+    ),
+    stream.windowOffset,
+  );
+  // A window too small to hold anything would never let the payload finish.
+  if (window < 1) throw const DeviceRefusedException([]);
+
+  final total = stream.bytes.length;
+  var offset = 0;
+  var furthest = 0;
+  var stalls = 0;
+  while (true) {
+    final end = math.min(offset + window, total);
+    for (var at = offset; at < end; at += stream.chunk) {
+      await send(
+        ImageWriteDto(
+          characteristicUuid: stream.characteristicUuid,
+          bytes: Uint8List.sublistView(
+            stream.bytes,
+            at,
+            math.min(at + stream.chunk, end),
+          ),
+        ),
+      );
+    }
+    if (end >= total) return;
+    final reply = await replies.take(
+      stream.resumePrefix,
+      minLength: stream.resumeOffset + 4,
+      timeout: timeout,
+    );
+    offset = _uint32At(reply, stream.resumeOffset);
+    if (offset > end) throw DeviceRefusedException(reply);
+    if (offset > furthest) {
+      furthest = offset;
+      stalls = 0;
+    } else if (++stalls >= _maxResumesWithoutProgress) {
+      throw TimeoutException('the device stopped taking data', timeout);
+    }
+  }
+}
+
+/// The big-endian u32 at [offset], which the caller has checked is there.
+int _uint32At(List<int> bytes, int offset) =>
+    ByteData.sublistView(Uint8List.fromList(bytes)).getUint32(offset);
+
+/// Run [commandName] as the conversation it is, for a command that is one
+/// (see [SpecCodec.encodeCommandExchange]). False, with nothing sent, for
+/// every command that is only a write.
+Future<bool> runCommandExchange(
+  BleService ble,
+  SpecCodec codec, {
+  required String deviceId,
+  required String? specYaml,
+  required String serviceUuid,
+  required String charUuid,
+  required String commandName,
+  required Map<String, double> params,
+  void Function()? onEncoded,
+}) async {
+  if (specYaml == null) return false;
+  // Sized for the smallest link: a setting is a few dozen bytes, and asking
+  // the MTU would put a round trip in front of every ordinary command too.
+  final plan = await codec.encodeCommandExchange(
+    specYaml: specYaml,
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    commandName: commandName,
+    params: params,
+    maxPayloadPerWrite: writePayloadForMtu(0),
+  );
+  if (plan == null) return false;
+  onEncoded?.call();
+  await runImageWritePlan(ble, deviceId, plan);
+  return true;
 }
 
 Future<void> _pollUntilDone(

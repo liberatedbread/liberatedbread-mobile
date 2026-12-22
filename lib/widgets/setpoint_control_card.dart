@@ -86,10 +86,8 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   bool get _writable => _action(_setpointRole) != null;
 
   /// Every action the entity resolved, in the shape [UnclaimedActions] reads.
-  List<({String role, bool takesValue})> get _resolvedActions => [
-    for (final action in widget.entity.actions)
-      (role: action.role, takesValue: action.userParams.isNotEmpty),
-  ];
+  List<UnclaimedAction> get _resolvedActions =>
+      widget.entity.actions.map(UnclaimedAction.ble).toList(growable: false);
 
   /// Whether anything is left over for [UnclaimedActions]. The spacing above
   /// it is gated on this, so an entity whose only action is its setpoint lays
@@ -118,14 +116,14 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   /// action it does not draw a control for — so a role the card was never
   /// taught cannot acquire error handling that drifts from the slider's.
   ///
-  /// [encode] runs inside the guarded section because a spec that cannot
-  /// build the bytes fails the send just as surely as a refused write, and
-  /// the user is owed the same message either way.
+  /// [send] encodes as well as writes, inside the guarded section, because a
+  /// spec that cannot build the bytes fails the send just as surely as a
+  /// refused write, and the user is owed the same message either way.
   Future<void> _write({
     required String role,
     required String attempt,
     required String fallback,
-    required Future<EntityWriteDto> Function() encode,
+    required Future<void> Function(ProviderContainer container) send,
     double? applied,
   }) async {
     setState(() {
@@ -134,18 +132,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     });
     final container = ProviderScope.containerOf(context, listen: false);
     try {
-      final write = await encode();
-      // Through the shared writer, so the readings in this service re-read.
-      await writeServiceCommand(
-        container,
-        deviceId: widget.deviceId,
-        serviceUuid: write.serviceUuid,
-        charUuid: write.characteristicUuid,
-        bytes: write.bytes.toList(),
-        // And this card's own reading, which listens under its state
-        // service: without it the headline kept its pre-write value.
-        stateServiceUuid: widget.stateServiceUuid,
-      );
+      await send(container);
       if (!mounted) return;
       setState(() {
         _sendingRole = null;
@@ -188,22 +175,35 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     attempt: 'set ${widget.entity.name}',
     fallback: 'The device did not accept that value.',
     applied: value,
-    encode: () => ref
-        .read(specCodecProvider)
-        .encodeEntityValue(
-          specYaml: widget.specYaml,
-          entityName: widget.entity.name,
-          // The entity's identity, not just its name: a walking pad's FTMS
-          // "Target Speed" card used to encode against the WiLink entity of
-          // the same name, refusing 8 km/h and writing the wrong dialect.
-          entityIndex: widget.entity.entityIndex,
-          value: value,
-        ),
+    send: (container) async {
+      final write = await container
+          .read(specCodecProvider)
+          .encodeEntityValue(
+            specYaml: widget.specYaml,
+            entityName: widget.entity.name,
+            // The entity's identity, not just its name: a walking pad's FTMS
+            // "Target Speed" card used to encode against the WiLink entity of
+            // the same name, refusing 8 km/h and writing the wrong dialect.
+            entityIndex: widget.entity.entityIndex,
+            value: value,
+          );
+      // Through the shared writer, so the readings in this service re-read.
+      await writeServiceCommand(
+        container,
+        deviceId: widget.deviceId,
+        serviceUuid: write.serviceUuid,
+        charUuid: write.characteristicUuid,
+        bytes: write.bytes.toList(),
+        // And this card's own reading, which listens under its state
+        // service: without it the headline kept its pre-write value.
+        stateServiceUuid: widget.stateServiceUuid,
+      );
+    },
   );
 
   /// Send an action this card draws no control for, exactly as a spec-driven
   /// command goes out anywhere else in the app.
-  Future<void> _sendRole(String role) async {
+  Future<void> _sendRole(String role, {double? value}) async {
     final action = _action(role);
     final commandName = action?.commandName;
     // Only a setpoint action can be a bare value write with no command behind
@@ -215,20 +215,17 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
       role: role,
       attempt: 'send $commandName',
       fallback: 'The device did not accept that command.',
-      encode: () async => EntityWriteDto(
+      send: (container) => sendServiceCommand(
+        container,
+        deviceId: widget.deviceId,
+        specYaml: widget.specYaml,
         serviceUuid: action.serviceUuid,
-        characteristicUuid: action.characteristicUuid,
-        bytes: await ref
-            .read(specCodecProvider)
-            .encodeCommand(
-              specYaml: widget.specYaml,
-              // Scoped to the write's service: a twin UUID under another
-              // service must not lend this send its command table.
-              serviceUuid: action.serviceUuid,
-              charUuid: action.characteristicUuid,
-              commandName: commandName,
-              params: action.withFixed(),
-            ),
+        charUuid: action.characteristicUuid,
+        commandName: commandName,
+        params: action.withFixed(
+          value == null ? const {} : {action.userParams.single: value},
+        ),
+        stateServiceUuid: widget.stateServiceUuid,
       ),
     );
   }
@@ -352,6 +349,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
             actions: _resolvedActions,
             claimed: _claimedRoles,
             onSend: _sendRole,
+            onSendValue: (role, value) => _sendRole(role, value: value),
             // The only thing this card blocks on is its own write, and
             // `sendingRole` already disables the row for that.
             sendingRole: _sendingRole,

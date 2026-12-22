@@ -585,10 +585,15 @@ impl SpecCommand {
     /// first Wemo spec paired every `source` with `default: 0`, and the
     /// failure mode of honouring that default was a cleared cook timer (or a
     /// stopped cooker) whenever a read-back silently failed.
+    ///
+    /// Nor is a parameter the encoder computes (`auto: checksum`): nobody can
+    /// supply it, and counting it as a blank refused Magic Home its colour.
     pub fn user_params(&self) -> Vec<&str> {
         self.parameters
             .iter()
-            .filter(|(_, p)| p.default.is_none() && p.source.is_none())
+            .filter(|(_, p)| {
+                p.default.is_none() && p.source.is_none() && !p.extensions.contains_key("auto")
+            })
             .map(|(name, _)| name.as_str())
             .collect()
     }
@@ -670,6 +675,11 @@ pub struct SpecCommandParameter {
 }
 
 impl SpecCommandParameter {
+    /// One of the parameter's further keys (`auto`, `endianness`), as text.
+    pub fn extension_str(&self, key: &str) -> Option<&str> {
+        self.extensions.get(key)?.as_str()
+    }
+
     /// The parameter's code table as (raw, label) pairs in declaration order.
     pub fn value_table(&self) -> Vec<(String, String)> {
         value_table(self.values.as_ref())

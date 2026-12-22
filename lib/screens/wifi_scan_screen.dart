@@ -33,6 +33,7 @@ import '../widgets/app_settings_menu.dart';
 import '../widgets/adopt_device_card.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/localthings_suggestion_card.dart';
+import 'add_network_device_screen.dart';
 import 'adopt_device_screen.dart';
 import 'network_controls_launcher.dart';
 
@@ -251,7 +252,15 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
       // second entry point with its own icon read as a second feature.
       appBar: AppBar(
         title: const Text('Wi-Fi devices'),
-        actions: const [AppSettingsMenuButton()],
+        actions: [
+          IconButton(
+            key: const ValueKey('add-by-address'),
+            icon: const Icon(Icons.add_link),
+            tooltip: 'Add by address',
+            onPressed: _addByAddress,
+          ),
+          const AppSettingsMenuButton(),
+        ],
       ),
       body: SafeArea(
         child: ListView(
@@ -711,6 +720,11 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
     return trimmed.isEmpty ? type : trimmed;
   }
 
+  /// The way in for a device a scan cannot find or cannot name.
+  void _addByAddress([String? host]) => Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => AddNetworkDeviceScreen(host: host)),
+  );
+
   void _showDetails(NetworkDevice device, String? vendor) {
     showModalBottomSheet<void>(
       context: context,
@@ -800,6 +814,17 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
                   const SizedBox(height: 16),
                   _localThingsNote(sheetContext),
                 ],
+                // This sheet is where a device with no controls lands, and
+                // the user may know what it is when its answers do not say.
+                const SizedBox(height: 16),
+                TextButton.icon(
+                  icon: const Icon(Icons.help_outline),
+                  label: const Text('I know what this is'),
+                  onPressed: () {
+                    Navigator.of(sheetContext).pop();
+                    _addByAddress(device.host);
+                  },
+                ),
               ],
             ),
           ),

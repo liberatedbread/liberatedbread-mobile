@@ -391,6 +391,30 @@ pub struct ImageWritePlanDto {
     /// Minimum gap between consecutive BLE writes; zero writes back to back.
     #[frb(default = "0")]
     pub inter_write_delay_ms: u32,
+    /// A payload the device takes a window at a time, sent between two of
+    /// [`Self::writes`].
+    pub stream: Option<WindowedStreamDto>,
+}
+
+/// Before write `before_write`, send `window_query` and read the device's
+/// receive window (a big-endian u32 at `window_offset` of the reply starting
+/// with `window_reply_prefix`); then send `bytes` in writes of at most
+/// `chunk`. Whenever a window is full and bytes remain, wait for a reply
+/// starting with `resume_prefix` and go on from the big-endian u32 offset at
+/// `resume_offset` in it. Replies come on `notify_characteristic_uuid`.
+#[derive(Debug, Clone)]
+pub struct WindowedStreamDto {
+    pub before_write: u32,
+    pub characteristic_uuid: String,
+    pub bytes: Vec<u8>,
+    pub chunk: u32,
+    pub window_query: ImageWriteDto,
+    pub window_reply_prefix: Vec<u8>,
+    pub window_offset: u32,
+    pub resume_prefix: Vec<u8>,
+    pub resume_offset: u32,
+    pub notify_characteristic_uuid: String,
+    pub timeout_ms: u32,
 }
 
 /// After write `after_write`, wait up to `timeout_ms` for a notification on
@@ -1112,8 +1136,8 @@ fn image_upload_dto(spec: &DeviceSpec) -> Option<ImageUploadDto> {
         max_height: feature.max_height,
         resolution_device_reported: feature.resolution_source.as_deref() == Some("device_reported"),
         animation: feature.animation.unwrap_or(false),
-        animated_upload: spec.protocol_handler.as_deref()
-            == Some(crate::protocol::popled::HANDLER_NAME),
+        animated_upload: crate::protocol::image_upload_handler_of(spec)
+            .is_some_and(|h| h.animate.is_some()),
         max_frames: feature.max_frames,
         min_frame_interval_ms: feature.min_frame_interval_ms,
         default_frame_interval_ms: feature.default_frame_interval_ms,
@@ -1636,7 +1660,7 @@ impl From<(&Characteristic, &str, &Command)> for CommandDto {
             // encodable — the command browser sends every write it takes.
             locate: cmd
                 .locate_kind()
-                .filter(|_| !crate::codec::types::requires_ordered_writes(characteristic))
+                .filter(|_| !crate::codec::types::requires_ordered_writes(characteristic, cmd))
                 .map(|kind| kind.as_str().to_string()),
             advanced: cmd.advanced,
             advanced_reason: cmd.advanced_reason.clone(),
@@ -2023,7 +2047,15 @@ pub struct NetworkReadBackDto {
     pub field: String,
 }
 
+/// A value the spec itself decides for one parameter of a control's command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkFixedParamDto {
+    pub param: String,
+    pub value: String,
+}
+
 /// One resolved control action on a network entity.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct NetworkActionDto {
     /// `turn_on` | `turn_off` | `press` | `set_value` | `select_option` | …
@@ -2055,6 +2087,10 @@ pub struct NetworkActionDto {
     pub max: Option<f64>,
     /// Display unit of the value parameter, when the spec declares one.
     pub unit: Option<String>,
+    /// Values sent with every press, under whatever the user supplies. Without
+    /// them the command is missing a parameter and the renderer refuses it.
+    #[frb(default = "const []")]
+    pub fixed_params: Vec<NetworkFixedParamDto>,
 }
 
 /// A command parameter filled from a client-held value rather than the UI:
@@ -2226,6 +2262,14 @@ impl NetworkActionDto {
             min: action.min,
             max: action.max,
             unit: action.unit.clone(),
+            fixed_params: action
+                .fixed_values
+                .iter()
+                .map(|(param, value)| NetworkFixedParamDto {
+                    param: param.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
         }
     }
 
@@ -2252,6 +2296,7 @@ impl NetworkActionDto {
             min: control.min,
             max: control.max,
             unit: (control.role == "set_color_temperature").then(|| "K".to_string()),
+            fixed_params: Vec::new(),
         }
     }
 }
@@ -2343,6 +2388,7 @@ fn roomba_network_entities(spec: &DeviceSpec) -> Vec<NetworkEntityDto> {
                     min: None,
                     max: None,
                     unit: None,
+                    fixed_params: Vec::new(),
                 })
                 .collect(),
             setpoint_min: None,
@@ -2990,14 +3036,36 @@ pub fn yeelight_decode_reply(request_json: String, line: String) -> YeelightRepl
 
 /// A rendered request for a device that needs no framing: the bytes to send,
 /// complete, and how.
+#[frb]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainLanRequestDto {
-    /// `plain_udp_json` (one datagram, a JSON reply expected) or
-    /// `plain_tcp_text` (one line down a socket, terminator included).
+    /// `plain_udp_json` (one datagram, a JSON reply expected),
+    /// `plain_tcp_text` (one line down a socket, terminator included),
+    /// `plain_tcp_hex` (one frame of bytes down a socket, complete) or
+    /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]).
     pub transport: String,
     pub payload: Vec<u8>,
     /// The port the spec says this protocol listens on.
     pub port: u16,
+    /// Bytes to wait for after a `plain_tcp_hex` state request, or zero when
+    /// no answer is expected. Read them with
+    /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` one,
+    /// anything but zero means "until it stops talking".
+    #[frb(default = "0")]
+    pub reply_length: u32,
+    /// What to ask first, on the same socket: [`plain_lan_address`] turns the
+    /// answer into the payload to send.
+    pub ask: Option<PlainLanAskDto>,
+}
+
+/// A question whose answer completes a `plain_tcp_tagged` payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanAskDto {
+    pub payload: Vec<u8>,
+    pub key: String,
+    pub tokens: u32,
+    pub token: u32,
+    pub blank: String,
 }
 
 impl From<crate::protocol::plain_lan::PlainRequest> for PlainLanRequestDto {
@@ -3006,6 +3074,14 @@ impl From<crate::protocol::plain_lan::PlainRequest> for PlainLanRequestDto {
             transport: request.kind.transport().to_string(),
             payload: request.payload,
             port: request.port,
+            reply_length: request.reply_length as u32,
+            ask: request.ask.map(|ask| PlainLanAskDto {
+                payload: ask.payload,
+                key: ask.key,
+                tokens: ask.tokens as u32,
+                token: ask.token as u32,
+                blank: ask.blank,
+            }),
         }
     }
 }
@@ -3047,14 +3123,49 @@ pub struct PlainLanReplyDto {
     pub fields: HashMap<String, String>,
 }
 
+impl From<crate::protocol::plain_lan::PlainReply> for PlainLanReplyDto {
+    fn from(reply: crate::protocol::plain_lan::PlainReply) -> Self {
+        Self {
+            is_reply: reply.is_reply,
+            error_message: reply.error_message,
+            fields: reply.fields.into_iter().collect(),
+        }
+    }
+}
+
 /// Read one datagram back from a JSON-datagram device.
 pub fn plain_lan_decode_reply(payload: Vec<u8>) -> PlainLanReplyDto {
-    let reply = crate::protocol::plain_lan::decode_reply(&payload);
-    PlainLanReplyDto {
-        is_reply: reply.is_reply,
-        error_message: reply.error_message,
-        fields: reply.fields.into_iter().collect(),
-    }
+    crate::protocol::plain_lan::decode_reply(&payload).into()
+}
+
+/// Read the status frame a `plain_tcp_hex` state request was answered with.
+/// `request` is the payload that was sent, which is what says how to read it.
+pub fn plain_lan_decode_binary_reply(request: Vec<u8>, payload: Vec<u8>) -> PlainLanReplyDto {
+    crate::protocol::plain_lan::decode_binary_reply(&request, &payload).into()
+}
+
+/// The complete payload of a `plain_tcp_tagged` request, once `answer` (all
+/// that has come back so far) holds what `ask` asked for. `None` until then.
+pub fn plain_lan_address(
+    payload: Vec<u8>,
+    ask: PlainLanAskDto,
+    answer: Vec<u8>,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let ask = crate::protocol::plain_tagged::Ask {
+        payload: ask.payload,
+        key: ask.key,
+        tokens: ask.tokens as usize,
+        token: ask.token as usize,
+        blank: ask.blank,
+    };
+    Ok(crate::protocol::plain_tagged::address(
+        &payload, &ask, &answer,
+    )?)
+}
+
+/// Read what a `plain_tcp_tagged` device sent back.
+pub fn plain_lan_decode_tagged_reply(payload: Vec<u8>) -> PlainLanReplyDto {
+    crate::protocol::plain_tagged::decode_reply(&payload).into()
 }
 
 /// One datagram of a legacy LimitlessLED send, and the wait after it.
@@ -6058,14 +6169,15 @@ pub fn encode_image_animation(
     max_payload_per_write: u32,
 ) -> anyhow::Result<ImageWritePlanDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    if spec.protocol_handler.as_deref() != Some(crate::protocol::popled::HANDLER_NAME) {
+    let Some(animate) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.animate)
+    else {
         return Err(crate::error::ProtocolError::ImageUploadUnsupported {
             reason: "this device does not hold uploaded animations".to_string(),
         }
         .into());
-    }
+    };
     let slices: Vec<&[u8]> = frames.iter().map(Vec::as_slice).collect();
-    let frame = crate::protocol::popled::encode_animation(
+    let frame = animate(
         &spec,
         &slices,
         width,
@@ -6090,21 +6202,30 @@ pub struct PanelProbeDto {
 
 /// [`PanelProbeDto`] for this spec. `None` when its handler has no such query
 /// (including Daniao, whose DeviceInfo goes through [`device_info_resolution`]).
-pub fn panel_probe(spec_yaml: String) -> anyhow::Result<Option<PanelProbeDto>> {
+///
+/// `local_seconds_of_day` is the phone's own time of day: an iPixel panel's
+/// one size query is also the command that sets its clock.
+pub fn panel_probe(
+    spec_yaml: String,
+    local_seconds_of_day: u32,
+) -> anyhow::Result<Option<PanelProbeDto>> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    if spec.protocol_handler.as_deref() != Some(crate::protocol::popled::HANDLER_NAME) {
+    let Some(panel) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.panel) else {
         return Ok(None);
-    }
-    let probe = crate::protocol::popled::panel_probe(&spec)?;
-    let service_uuid = crate::protocol::service_for_characteristic(&spec, &probe.write.uuid)
-        .ok_or_else(|| crate::error::ProtocolError::ImageUploadUnsupported {
-            reason: "the panel query targets no declared service".to_string(),
+    };
+    let query = (panel.query)(&spec, local_seconds_of_day)?;
+    let write = query.write.characteristic_uuid;
+    let service_uuid =
+        crate::protocol::service_for_characteristic(&spec, &write).ok_or_else(|| {
+            crate::error::ProtocolError::ImageUploadUnsupported {
+                reason: "the panel query targets no declared service".to_string(),
+            }
         })?;
     Ok(Some(PanelProbeDto {
         service_uuid,
-        write_characteristic_uuid: probe.write.uuid.clone(),
-        notify_characteristic_uuid: probe.notify.uuid.clone(),
-        bytes: probe.bytes,
+        write_characteristic_uuid: write,
+        notify_characteristic_uuid: query.notify_characteristic_uuid,
+        bytes: query.write.bytes,
     }))
 }
 
@@ -6115,11 +6236,57 @@ pub fn panel_resolution_from_reply(
     notifications: Vec<Vec<u8>>,
 ) -> anyhow::Result<Option<PanelResolutionDto>> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    if spec.protocol_handler.as_deref() != Some(crate::protocol::popled::HANDLER_NAME) {
-        return Ok(None);
-    }
-    Ok(crate::protocol::popled::decode_panel_size(&notifications)
+    Ok(crate::protocol::image_upload_handler_of(&spec)
+        .and_then(|h| h.panel)
+        .and_then(|panel| (panel.decode)(&notifications))
         .map(|(width, height)| PanelResolutionDto { width, height }))
+}
+
+/// A command that is a conversation rather than a write, as the plan that
+/// holds it: writes on more than one characteristic, with the device's
+/// answers in between. `None` for every command that is only a write, which
+/// [`encode_command_writes`] encodes; that one refuses what this returns a
+/// plan for, so a caller asks here first.
+pub fn encode_command_exchange(
+    spec_yaml: String,
+    service_uuid: Option<String>,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    max_payload_per_write: u32,
+) -> anyhow::Result<Option<ImageWritePlanDto>> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let Some(exchange) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.exchange)
+    else {
+        return Ok(None);
+    };
+    let found = match service_uuid.as_deref() {
+        Some(scope) => spec.find_writable_characteristic_in(scope, &char_uuid),
+        None => spec.find_writable_characteristic(&char_uuid),
+    };
+    let Some(characteristic) = found.map(|(_, c)| c).filter(|c| {
+        crate::codec::types::framing_scheme_name(c)
+            .as_deref()
+            .is_some_and(crate::codec::types::exchange_framing_scheme)
+    }) else {
+        return Ok(None);
+    };
+    let command = characteristic
+        .commands
+        .as_ref()
+        .and_then(|commands| commands.get(&command_name))
+        .ok_or_else(|| crate::error::ProtocolError::CommandNotFound {
+            uuid: char_uuid.clone(),
+            command: command_name.clone(),
+        })?;
+    let fields = crate::codec::types::encode_command(command, &params)?;
+    let plan = exchange(
+        &spec,
+        &command_name,
+        &fields,
+        max_payload_per_write as usize,
+    )?;
+    Ok(Some(image_plan_dto(&spec, plan, 0)?))
 }
 
 fn image_plan_dto(
@@ -6177,6 +6344,22 @@ fn image_plan_dto(
             done_bytes: p.done_bytes,
             interval_ms: p.interval_ms,
             timeout_ms: p.timeout_ms,
+        }),
+        stream: frame.stream.map(|s| WindowedStreamDto {
+            before_write: s.before_write as u32,
+            characteristic_uuid: s.characteristic_uuid,
+            bytes: s.bytes,
+            chunk: s.chunk as u32,
+            window_query: ImageWriteDto {
+                characteristic_uuid: s.window_query.characteristic_uuid,
+                bytes: s.window_query.bytes,
+            },
+            window_reply_prefix: s.window_reply_prefix,
+            window_offset: s.window_offset as u32,
+            resume_prefix: s.resume_prefix,
+            resume_offset: s.resume_offset as u32,
+            notify_characteristic_uuid: s.notify_characteristic_uuid,
+            timeout_ms: s.timeout_ms,
         }),
     })
 }
@@ -11340,17 +11523,19 @@ entities:
 
     #[test]
     fn a_multi_write_characteristic_offers_no_single_write_controls() {
-        // Every caller of an entity action, a group op or a locator sends ONE
-        // write through `encode_command`/`encode_entity_value`, and both
-        // refuse the Orba's framing. Offered, each was a button that could
-        // only fail. The typed-command browser sends through
-        // `encode_command_writes`, so the commands stay there.
+        // An entity's press goes out through `encode_command_writes`, however
+        // many writes that is. A setpoint (`encode_entity_value`) and a
+        // locator are still ONE write, which refuses the Orba's framing:
+        // offered, each was a control that could only fail.
         let dto = load_device_spec(ORBA_ENTITY_YAML.to_string()).unwrap();
-        assert!(
-            dto.entities.iter().all(|e| e.actions.is_empty()),
-            "{:?}",
-            dto.entities
-        );
+        let roles = |name: &str| {
+            let entity = dto.entities.iter().find(|e| e.name == name);
+            entity
+                .map(|e| e.actions.iter().map(|a| a.role.as_str()).collect())
+                .unwrap_or_else(Vec::new)
+        };
+        assert_eq!(roles("Transport"), ["turn_on", "turn_off"]);
+        assert!(roles("Tempo").is_empty());
         assert!(
             encode_entity_value(ORBA_ENTITY_YAML.to_string(), "Tempo".into(), None, 120.0)
                 .unwrap_err()

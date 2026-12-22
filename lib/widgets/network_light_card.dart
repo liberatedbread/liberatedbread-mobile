@@ -650,9 +650,9 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     final turnOff = _turnOff;
     final hasToggle = turnOn != null && turnOff != null;
     final shownOn = _shownOn;
-    final resolved = <({String role, bool takesValue})>[
+    final resolved = [
       for (final action in widget.entity.actions)
-        (role: action.role, takesValue: action.userParams.isNotEmpty),
+        UnclaimedAction.network(action, options: widget.entity.options),
     ];
     // Asked here rather than left to the widget so the gap above it appears
     // only when there is something to separate: a light that draws every role
@@ -930,6 +930,9 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                   setState(() => _assumedOn = null);
                   return _send(role, const {});
                 },
+                // The one value goes under the spec's own parameter name.
+                onSendValue: (role, value) =>
+                    _send(role, {_action(role)!.userParams.single: value}),
                 sendingRole: _sendingRole,
                 enabled: !_sending,
               ),

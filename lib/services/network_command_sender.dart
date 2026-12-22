@@ -297,12 +297,14 @@ class NetworkCommandSender {
   /// `tcp-json`; the resolver replaces that with the handler's own name.
   static const yeelightTransport = kYeelightTransport;
 
-  /// Whether [transport] is one of the two handler-less shapes — a JSON
-  /// datagram or a terminated text line — that [PlainLanControlClient] sends
-  /// exactly as the spec's `body` wrote them.
+  /// Whether [transport] is one of the handler-less shapes — a JSON datagram,
+  /// a terminated text line or a frame of bytes — that [PlainLanControlClient]
+  /// sends exactly as the spec's `body` wrote them.
   static bool isPlainLanTransport(String? transport) =>
       transport == PlainLanControlClient.udpJsonTransport ||
-      transport == PlainLanControlClient.tcpTextTransport;
+      transport == PlainLanControlClient.tcpTextTransport ||
+      transport == PlainLanControlClient.tcpHexTransport ||
+      transport == PlainLanControlClient.tcpTaggedTransport;
 
   /// The legacy LimitlessLED transport: write-only 3-byte UDP datagrams. The
   /// spec says `udp`; the resolver replaces that the same way.
@@ -510,6 +512,9 @@ class NetworkCommandSender {
     // `source:` strings the renderers already understand.
     final values = <String, String>{
       ...await _storedCredentials(),
+      // What the spec's binding decides (a white emitter left dark behind a
+      // colour), under whatever the caller set.
+      for (final fixed in action.fixedParams) fixed.param: fixed.value,
       ...rawValues,
     };
     switch (action.transport) {
@@ -521,6 +526,8 @@ class NetworkCommandSender {
         await _sendYeelight(action, values);
       case PlainLanControlClient.udpJsonTransport:
       case PlainLanControlClient.tcpTextTransport:
+      case PlainLanControlClient.tcpHexTransport:
+      case PlainLanControlClient.tcpTaggedTransport:
         await _sendPlainLan(action, values);
       case limitlessledTransport:
         await _sendLimitlessled(action, values);

@@ -2,7 +2,74 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/material.dart';
 
+import '../core/unit_display.dart';
 import '../core/value_format.dart';
+import '../services/spec_codec.dart';
+
+/// One resolved action as [UnclaimedActions] needs to know it: its role, and
+/// the shape of the value it takes, if any.
+class UnclaimedAction {
+  final String role;
+  final bool takesValue;
+
+  /// Declared bounds of the one value the action takes, null where the spec
+  /// states none or the action takes several.
+  final double? min;
+  final double? max;
+  final String? unit;
+
+  /// The choices the spec lists for the value, where it lists any.
+  final List<({double value, String label})> choices;
+
+  const UnclaimedAction({
+    required this.role,
+    required this.takesValue,
+    this.min,
+    this.max,
+    this.unit,
+    this.choices = const [],
+  });
+
+  /// A Bluetooth action. Its bounds are the encoder's raw numbers, so no unit
+  /// is printed beside them.
+  factory UnclaimedAction.ble(EntityActionDto action) {
+    final single = action.userParams.length == 1;
+    return UnclaimedAction(
+      role: action.role,
+      takesValue: action.userParams.isNotEmpty,
+      min: single ? action.min?.toDouble() : null,
+      max: single ? action.max?.toDouble() : null,
+    );
+  }
+
+  /// A network action. [options] is the entity's own list, which belongs to
+  /// whichever of its actions is a picker.
+  factory UnclaimedAction.network(
+    NetworkActionDto action, {
+    List<NetworkOptionDto> options = const [],
+  }) {
+    final single = action.userParams.length == 1;
+    return UnclaimedAction(
+      role: action.role,
+      takesValue: action.userParams.isNotEmpty,
+      min: single ? action.min : null,
+      max: single ? action.max : null,
+      unit: displayUnit(action.unit),
+      choices: [
+        if (single && _pickerRoles.contains(action.role))
+          for (final option in options)
+            if (double.tryParse(option.raw) case final value?)
+              (value: value, label: option.label),
+      ],
+    );
+  }
+
+  static const _pickerRoles = {'set_effect', 'set_hvac_mode', 'set_fan_mode'};
+
+  /// Whether the spec says enough about the value to draw a control for it.
+  bool get isDrawable =>
+      choices.isNotEmpty || (min != null && max != null && min! < max!);
+}
 
 /// The actions a curated card resolved but did not draw.
 ///
@@ -36,14 +103,14 @@ import '../core/value_format.dart';
 /// what the spec said the role does. `toggle`, `press`, `open_cover` and every
 /// fixed role a future table gains work here without another line of code.
 ///
-/// A VALUED action needs a control shaped to its value — a slider wants
-/// bounds, a picker wants the option table — and guessing that shape is how a
-/// dead control gets drawn. Those are NAMED instead, in the same muted line the
-/// panels already use for what they cannot show. Being told "Set fan mode is
-/// not shown yet" is worse than a working picker and much better than silence.
+/// A VALUED action gets the control its spec describes: a picker where the
+/// value's choices are listed, a slider where it has bounds. One with neither
+/// is NAMED instead, in the same muted line the panels already use for what
+/// they cannot show, because guessing a shape is how a dead control gets
+/// drawn.
 class UnclaimedActions extends StatelessWidget {
-  /// Every action the entity resolved, as (role, has a value to supply).
-  final List<({String role, bool takesValue})> actions;
+  /// Every action the entity resolved.
+  final List<UnclaimedAction> actions;
 
   /// Roles the calling card already drew. Case-sensitive role names, the
   /// same vocabulary `PLATFORM_ROLES` emits.
@@ -52,6 +119,9 @@ class UnclaimedActions extends StatelessWidget {
   /// Send a fixed action. Called with the role, because that is what both
   /// stacks' senders key on.
   final Future<void> Function(String role) onSend;
+
+  /// Send a valued action with the value the user picked.
+  final Future<void> Function(String role, double value) onSendValue;
 
   /// The role currently in flight, so its button shows the wait and the
   /// others disable — the same convention the curated cards use.
@@ -66,6 +136,7 @@ class UnclaimedActions extends StatelessWidget {
     required this.actions,
     required this.claimed,
     required this.onSend,
+    required this.onSendValue,
     this.sendingRole,
     this.enabled = true,
   });
@@ -83,7 +154,10 @@ class UnclaimedActions extends StatelessWidget {
     if (unclaimed.isEmpty) return const SizedBox.shrink();
 
     final fixed = unclaimed.where((a) => !a.takesValue).toList();
-    final valued = unclaimed.where((a) => a.takesValue).toList();
+    final drawn = unclaimed.where((a) => a.takesValue && a.isDrawable);
+    final valued = unclaimed
+        .where((a) => a.takesValue && !a.isDrawable)
+        .toList();
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
 
@@ -114,9 +188,19 @@ class UnclaimedActions extends StatelessWidget {
                 ),
             ],
           ),
+        for (final action in drawn)
+          _ValuedAction(
+            key: ValueKey('unclaimed-value:${action.role}'),
+            action: action,
+            onSend: enabled && sendingRole == null
+                ? (value) => onSendValue(action.role, value)
+                : null,
+          ),
         if (valued.isNotEmpty)
           Padding(
-            padding: EdgeInsets.only(top: fixed.isEmpty ? 0 : 10),
+            padding: EdgeInsets.only(
+              top: fixed.isEmpty && drawn.isEmpty ? 0 : 10,
+            ),
             child: Text(
               valued.length == 1
                   ? '${labelFor(valued.single.role)} is in this device’s spec '
@@ -127,6 +211,87 @@ class UnclaimedActions extends StatelessWidget {
               style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// The control for one valued action: the listed choices as a menu, or a
+/// slider over the declared range.
+///
+/// Nothing is selected until the user picks: no reading says where the device
+/// stands on a role its card did not know, so a position here would be made
+/// up.
+class _ValuedAction extends StatefulWidget {
+  final UnclaimedAction action;
+
+  /// Null while the row is inert.
+  final Future<void> Function(double value)? onSend;
+
+  const _ValuedAction({super.key, required this.action, required this.onSend});
+
+  @override
+  State<_ValuedAction> createState() => _ValuedActionState();
+}
+
+class _ValuedActionState extends State<_ValuedAction> {
+  double? _picked;
+
+  void _pick(double value) {
+    setState(() => _picked = value);
+    widget.onSend?.call(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final action = widget.action;
+    final label = UnclaimedActions.labelFor(action.role);
+    final enabled = widget.onSend != null;
+    final text = Theme.of(context).textTheme;
+    if (action.choices.isNotEmpty) {
+      return Row(
+        children: [
+          Expanded(child: Text(label, style: text.bodyMedium)),
+          DropdownButton<double>(
+            hint: const Text('Choose'),
+            value: action.choices.any((c) => c.value == _picked)
+                ? _picked
+                : null,
+            items: [
+              for (final choice in action.choices)
+                DropdownMenuItem(
+                  value: choice.value,
+                  child: Text(humanizeName(choice.label)),
+                ),
+            ],
+            onChanged: enabled
+                ? (value) => value == null ? null : _pick(value)
+                : null,
+          ),
+        ],
+      );
+    }
+    final (min, max) = (action.min!, action.max!);
+    final unit = action.unit;
+    String shown(double value) =>
+        unit == null ? '${value.round()}' : '${value.round()} $unit';
+    return Row(
+      children: [
+        Text(label, style: text.bodyMedium),
+        Expanded(
+          child: Slider(
+            min: min,
+            max: max,
+            value: (_picked ?? min).clamp(min, max),
+            semanticFormatterCallback: (v) =>
+                _picked == null ? '$label, not set' : '$label ${shown(v)}',
+            onChanged: enabled
+                ? (v) => setState(() => _picked = v.roundToDouble())
+                : null,
+            onChangeEnd: enabled ? (v) => _pick(v.roundToDouble()) : null,
+          ),
+        ),
+        Text(_picked == null ? '—' : shown(_picked!), style: text.bodySmall),
       ],
     );
   }

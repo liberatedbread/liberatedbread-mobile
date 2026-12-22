@@ -13,6 +13,7 @@ import '../providers/ha_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
 import '../services/ble_service.dart';
+import '../services/ble_write_plan_runner.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 
@@ -95,6 +96,7 @@ Future<void> writeServiceCommandPackets(
   required String charUuid,
   required List<List<int>> packets,
   void Function()? onPacketWritten,
+  String? stateServiceUuid,
 }) async {
   final ble = container.read(bleServiceProvider);
   var landed = 0;
@@ -120,15 +122,80 @@ Future<void> writeServiceCommandPackets(
     }
   } finally {
     if (landed > 0) {
-      container
-          .read(
-            serviceWritesProvider(
-              serviceWriteKey(deviceId, serviceUuid),
-            ).notifier,
-          )
-          .wrote();
+      final keys = {
+        serviceWriteKey(deviceId, serviceUuid),
+        if (stateServiceUuid != null)
+          serviceWriteKey(deviceId, stateServiceUuid),
+      };
+      for (final key in keys) {
+        container.read(serviceWritesProvider(key).notifier).wrote();
+      }
     }
   }
+}
+
+/// Encode one of the spec's commands and send it: what every entity card does
+/// with a press.
+///
+/// Through [SpecCodec.encodeCommandWrites], because a command may take more
+/// than one write: a SugarFur coat's 21-byte power frame has to be cut to its
+/// 20-byte chunks, and an Orba's SysEx always is. The codec is asked scoped to
+/// [serviceUuid]: a characteristic UUID can repeat under another service with
+/// its own command table, and an unscoped encode answers from whichever twin
+/// comes first.
+///
+/// [onEncoded] runs once the bytes are ready and before any reach the radio,
+/// for a caller that must tell a refused command from a failed write.
+Future<void> sendServiceCommand(
+  ProviderContainer container, {
+  required String deviceId,
+  required String? specYaml,
+  required String serviceUuid,
+  required String charUuid,
+  required String commandName,
+  required Map<String, double> params,
+  String? stateServiceUuid,
+  void Function()? onEncoded,
+}) async {
+  final codec = container.read(specCodecProvider);
+  final exchanged = await runCommandExchange(
+    container.read(bleServiceProvider),
+    codec,
+    deviceId: deviceId,
+    specYaml: specYaml,
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    commandName: commandName,
+    params: params,
+    onEncoded: onEncoded,
+  );
+  if (exchanged) return;
+  final packets = await codec.encodeCommandWrites(
+    specYaml: specYaml,
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    commandName: commandName,
+    params: params,
+  );
+  onEncoded?.call();
+  if (packets.length == 1) {
+    return writeServiceCommand(
+      container,
+      deviceId: deviceId,
+      serviceUuid: serviceUuid,
+      charUuid: charUuid,
+      bytes: packets.single.toList(),
+      stateServiceUuid: stateServiceUuid,
+    );
+  }
+  await writeServiceCommandPackets(
+    container,
+    deviceId: deviceId,
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    packets: packets,
+    stateServiceUuid: stateServiceUuid,
+  );
 }
 
 /// Reads a spec-described characteristic and renders its decoded, named fields

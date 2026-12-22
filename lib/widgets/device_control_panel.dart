@@ -10,6 +10,7 @@ import '../core/hex.dart';
 import '../core/log.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/health_measurement_plan.dart';
+import '../providers/casambi_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/network_control_provider.dart';
@@ -18,6 +19,7 @@ import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
 import '../services/spec_codec.dart';
 import 'binary_sensor_card.dart';
+import 'casambi_network_panel.dart';
 import 'entity_sensor_card.dart';
 import 'entity_cards/ble_entity_action_card.dart';
 import 'health/health_measurement_panel.dart';
@@ -237,8 +239,7 @@ class DeviceControlPanel extends ConsumerWidget {
           // At least one action must target a characteristic this device
           // actually has; a switch or setpoint may instead ride on readable
           // state alone (ember's temperature control has no sendable command,
-          // and its target temperature cannot be encoded yet — both are still
-          // worth showing as live readings).
+          // and is still worth showing as a live reading).
           final actionsDiscovered = entity.actions.any(
             (a) => services.any(
               (s) => s.characteristics.any(
@@ -465,6 +466,10 @@ class DeviceControlPanel extends ConsumerWidget {
     // service B would keep service A's element state (including notify
     // subscriptions bound in initState) after the shift.
     final header = this.header;
+    final isCasambi = isCasambiHandler(match?.spec.protocolHandler);
+    final target = isCasambi
+        ? ref.watch(casambiTargetProvider(deviceId))
+        : null;
     final leading = <Widget>[
       if (header != null)
         KeyedSubtree(key: const ValueKey('connected-header'), child: header),
@@ -561,9 +566,18 @@ class DeviceControlPanel extends ConsumerWidget {
           // entity made it drive whichever generation the spec listed first.
           entities: match.spec.entities.where(forThisDevice).toList(),
         ),
+      if (isCasambi)
+        CasambiNetworkPanel(
+          key: const ValueKey('casambi-network-panel'),
+          deviceId: deviceId,
+          manufacturerData: manufacturerData,
+        ),
       if (listedControls.isNotEmpty)
         _ControlsSection(
-          key: const ValueKey('controls-section'),
+          // Per target on a Casambi network: a card remembers what it last
+          // sent, and what was sent to the kitchen says nothing about the
+          // hall.
+          key: ValueKey(('controls-section', target)),
           deviceId: deviceId,
           controls: listedControls,
           specYaml: match!.yaml,

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+
 import '../core/log.dart';
 import 'ble_service.dart';
 import 'spec_codec.dart';
@@ -25,7 +27,11 @@ Future<({int width, int height})?> queryPanelSize(
 }) async {
   final PanelProbeDto? probe;
   try {
-    probe = await codec.panelProbe(specYaml: specYaml);
+    final now = clock.now();
+    probe = await codec.panelProbe(
+      specYaml: specYaml,
+      localSecondsOfDay: now.hour * 3600 + now.minute * 60 + now.second,
+    );
   } on Object catch (e) {
     Log.ble.debug('no panel query for $deviceId: $e');
     return null;

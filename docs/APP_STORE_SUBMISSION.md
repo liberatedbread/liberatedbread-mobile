@@ -304,6 +304,13 @@ self-classification report — a once-a-year email (template at the bottom) to
 >    annual self-classification email template below to describe the new
 >    scheme.
 >
+> **Open question: the Wyze local light API** (`rust/src/protocol/wyze_mesh.rs`).
+> The cipher is standard AES-128-CBC from the same crate as the rest; only the
+> bytes that fill up the last block are Wyze's own (always 0x05). Padding is
+> not encryption, so the answers above were left as they are, but whoever
+> files the questionnaire should agree with that before the build that ships
+> it.
+>
 > The crypto the app links is listed with its reasons in `rust/Cargo.toml`
 > (and `crypto` in `pubspec.yaml`); review a new entry there against this note.
 
@@ -355,6 +362,13 @@ self-classification report — a once-a-year email (template at the bottom) to
     account: the account id and email log in to the broker, and what crosses is
     the printer's status and the tasks the user starts. Disclosed on the same
     form.
+  - a one-time sign-in to Casambi's cloud, only if the user picks that route
+    for a Casambi light instead of typing the network's key in by hand
+    (`lib/services/casambi_cloud_service.dart`) — the network's ID and
+    password go to the vendor to read the network's key and the names of its
+    lights, which is what makes control over Bluetooth possible afterwards;
+    the password is used once and not stored. Disclosed on the form that asks
+    for it.
   - a repeater search the user starts on the Radio tab ("Suggest channels near
     me"): the US state(s) in range, worked out on the phone from one position,
     go to each directory the user has turned on — myGMRS (`api.mygmrs.com`,
@@ -391,7 +405,7 @@ self-classification report — a once-a-year email (template at the bottom) to
   or is linked to an account, the "Linked" answer changes with it.
 
   If App Review asks how the narrow answer squares with a sign-in form, the
-  answer is the iRobot and eufyMake bullets: the credentials are sent to the
+  answer is the iRobot, eufyMake and Casambi bullets: the credentials are sent to the
   vendor, not to us, and no identifier leaves the device for this app's
   benefit.
 
@@ -531,8 +545,9 @@ Deploy `banner.json` v2 to `https://liberatedbread.com/app/banner.json`.
 > you install one, your own Home Assistant server if you configure it, and — if
 > you pick the account route for a robot vacuum instead of entering its details
 > by hand — a one-time sign-in to the vendor's cloud to read your robot's local
-> password. When you ask for radio channels near you, only the US state(s)
-> within your search radius go to the repeater directories you have turned on (myGMRS, and
+> password. The same goes for the key of a Casambi lighting network. When you
+> ask for radio channels near you, only the US state(s) within your search
+> radius go to the repeater directories you have turned on (myGMRS, and
 > RepeaterBook with your own access token); your position stays on your phone.
 > And if a device does something its profile doesn't describe, the app offers
 > to send us a diagnostics report so we can fix the profile, with a note if

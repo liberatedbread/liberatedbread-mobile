@@ -7,7 +7,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
-import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart';
 import 'confirm_dialog.dart';
@@ -98,7 +97,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
   /// Send an unclaimed role through the controls' own path, so it shares the
   /// codec, the busy state and the error handling rather than growing a
   /// second sender that drifts from this one.
-  Future<void> _sendRole(String role) async {
+  Future<void> _sendRole(String role, {double? value}) async {
     final action = _action(role);
     if (action == null) return;
     if (!await _confirmOnLock(UnclaimedActions.labelFor(role))) return;
@@ -107,7 +106,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     // an earlier tap would keep reporting "On (sent)" for a switch that this
     // send may have just turned off.
     setState(() => _assumed = null);
-    await _send(action);
+    await _send(action, value: value);
   }
 
   /// [_send] for the on/off pair, with a lock's unlock confirmed first. A
@@ -148,7 +147,11 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     await _send(press);
   }
 
-  Future<void> _send(EntityActionDto action, {bool? assume}) async {
+  Future<void> _send(
+    EntityActionDto action, {
+    bool? assume,
+    double? value,
+  }) async {
     // Only a setpoint action can be a direct write with no command behind it;
     // a switch role always names one. Guarding rather than asserting keeps a
     // malformed remote spec from crashing the panel.
@@ -160,25 +163,16 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
       _failed = false;
     });
     try {
-      final codec = ref.read(specCodecProvider);
-      final container = ProviderScope.containerOf(context, listen: false);
-      final bytes = await codec.encodeCommand(
+      await sendServiceCommand(
+        ProviderScope.containerOf(context, listen: false),
+        deviceId: widget.deviceId,
         specYaml: widget.specYaml,
-        // Scoped to the service the write goes to: a characteristic UUID
-        // can repeat under another service with its own command table, and
-        // an unscoped encode answers from whichever twin comes first.
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
-        params: action.withFixed(),
-      );
-      // Through the shared writer, so the readings in this service re-read.
-      await writeServiceCommand(
-        container,
-        deviceId: widget.deviceId,
-        serviceUuid: action.serviceUuid,
-        charUuid: action.characteristicUuid,
-        bytes: bytes.toList(),
+        params: action.withFixed(
+          value == null ? const {} : {action.userParams.single: value},
+        ),
         stateServiceUuid: widget.stateServiceUuid,
       );
       if (!mounted) return;
@@ -274,8 +268,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     // Every role the resolver produced, so one this card does not draw still
     // reaches the screen instead of falling between the two role lists.
     final resolved = [
-      for (final action in widget.entity.actions)
-        (role: action.role, takesValue: action.userParams.isNotEmpty),
+      for (final action in widget.entity.actions) UnclaimedAction.ble(action),
     ];
     final hasUnclaimed = resolved.any((a) => !_claimedRoles.contains(a.role));
 
@@ -400,6 +393,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
                 actions: resolved,
                 claimed: _claimedRoles,
                 onSend: _sendRole,
+                onSendValue: (role, value) => _sendRole(role, value: value),
                 sendingRole: _sendingRole,
               ),
             ),

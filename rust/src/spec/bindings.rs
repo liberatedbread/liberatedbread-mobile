@@ -19,7 +19,9 @@ use super::types::{
     name_has_prefix, Characteristic, CharacteristicProperty, Command, DeviceSpec, Entity, Service,
     SpecCommand, TemplateElement, ValueType,
 };
-use crate::codec::types::{unsupported_single_write_kind, unsupported_single_write_transform};
+use crate::codec::types::{
+    requires_ordered_writes, unsupported_single_write_transform, unsupported_write_kind,
+};
 use crate::protocol::{
     http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp, rabbit_air, soap,
     websocket, yeelight,
@@ -405,7 +407,7 @@ pub fn resolve_entity_actions<'a>(
         return Vec::new();
     };
 
-    roles
+    let mut actions: Vec<_> = roles
         .iter()
         .filter_map(|role| {
             // A valued role with no parameter vocabulary (select_option,
@@ -419,7 +421,17 @@ pub fn resolve_entity_actions<'a>(
                 resolve_role(spec, entity, role)
             }
         })
-        .collect()
+        .collect();
+    merge_shared_power(
+        &mut actions,
+        |action| &mut action.role,
+        |a, b| {
+            std::ptr::eq(a.characteristic, b.characteristic)
+                && a.command_name == b.command_name
+                && a.fixed_values == b.fixed_values
+        },
+    );
+    actions
 }
 
 /// Resolve a binding-only valued role ([`bound_role`] shape) through the
@@ -430,17 +442,127 @@ fn resolve_bound_value_role<'a>(
     entity: &'a Entity,
     role: &RoleSpec,
 ) -> Option<ResolvedAction<'a>> {
-    for alias in role.aliases {
-        let Some(bound) = entity.command_for_role(alias) else {
+    resolve_bound_value(spec, entity, role.role, role.aliases)?
+}
+
+/// Resolve the first of `aliases` the entity binds to a declared command, in
+/// the plain form (`select_option: set_mode`) or the mapping form that fixes
+/// some of the command's parameters and leaves one for the user
+/// (`{command: assign_step_preset, values: {step: 0}}`).
+///
+/// The outer `None` is "nothing bound"; the inner one is "bound, and this
+/// command cannot serve": a caller with fallbacks must not try them then, since
+/// they could send a different command than the author bound.
+fn resolve_bound_value<'a>(
+    spec: &'a DeviceSpec,
+    entity: &'a Entity,
+    role: &'static str,
+    aliases: &[&str],
+) -> Option<Option<ResolvedAction<'a>>> {
+    aliases.iter().find_map(|alias| {
+        let (bound, fixed) = match entity.command_for_role(alias) {
+            Some(bound) => (bound, Vec::new()),
+            None => entity.command_with_values_for_role(alias)?,
+        };
+        let (service, characteristic, name, command) = find_command(spec, entity, |n| n == bound)?;
+        let action = qualify_valued(role, service, characteristic, name, command, &fixed)
+            .or_else(|| qualify_defaulted(role, service, characteristic, name, command, &fixed))
+            .or_else(|| {
+                (role == SET_VALUE_ROLE
+                    && fixed.is_empty()
+                    && writes_whole_field(characteristic, command))
+                .then(|| direct_write(service, characteristic))?
+            });
+        Some(action)
+    })
+}
+
+/// [`qualify_valued`] for a BOUND command that has a default for everything it
+/// takes: an Acaia scale's `set_unit` (`unit`, default grams), an Even G1's
+/// `set_brightness` (`level`, default 42, beside an `auto` the binding fixes).
+///
+/// A default answers what to send when nobody says. Here the entity says: it
+/// binds the command as the way its value is set, so the one parameter left
+/// is that value. Two left is ambiguous, as it is there.
+fn qualify_defaulted<'a>(
+    role: &'static str,
+    service: &'a Service,
+    characteristic: &'a Characteristic,
+    name: &'a str,
+    command: &'a Command,
+    fixed: &[(String, f64)],
+) -> Option<ResolvedAction<'a>> {
+    if command.advanced
+        || unsupported_write_kind(characteristic, command).is_some()
+        || (role == SET_VALUE_ROLE && requires_ordered_writes(characteristic, command))
+        || !is_writable(characteristic)
+    {
+        return None;
+    }
+    let template = command.template.as_ref()?;
+    if !all_referenced(template, fixed) {
+        return None;
+    }
+    let params = &command.parameters.as_ref()?.params;
+    let mut left: Vec<&str> = Vec::new();
+    for element in template {
+        let TemplateElement::Param(param) = element else {
             continue;
         };
-        if let Some((service, characteristic, name, command)) =
-            find_command(spec, entity, |n| n == bound)
-        {
-            return qualify_valued(role.role, service, characteristic, name, command);
+        let declared = params.get(param.as_str())?;
+        let filled = declared.auto.is_some() || declared.source.is_some();
+        if !filled && !fixed.iter().any(|(n, _)| n == param) && !left.contains(&param.as_str()) {
+            left.push(param);
         }
     }
-    None
+    let [value_param] = left[..] else {
+        return None;
+    };
+    let declared = params.get(value_param)?;
+    declared.default?;
+    Some(ResolvedAction {
+        role,
+        service,
+        characteristic,
+        command_name: Some(name),
+        user_params: vec![value_param],
+        min: declared.min,
+        max: declared.max,
+        fixed_values: fixed.to_vec(),
+    })
+}
+
+/// Whether a command writes the characteristic's one field a byte at a time:
+/// an Ember mug's `[{temp_low}, {temp_high}]` on a characteristic whose
+/// `format` is a single uint16.
+///
+/// Which byte is which is prose in the command, and stated in the format: the
+/// value is written the way it is read.
+fn writes_whole_field(characteristic: &Characteristic, command: &Command) -> bool {
+    let (Some([field]), Some(template), Some(params)) = (
+        characteristic.format.as_deref(),
+        command.template.as_deref(),
+        command.parameters.as_ref(),
+    ) else {
+        return false;
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    let bytes = template.iter().all(|element| {
+        let TemplateElement::Param(name) = element else {
+            return false;
+        };
+        let blank = params
+            .params
+            .get(name.as_str())
+            .is_some_and(|p| p.value_type == ValueType::Uint8 && p.is_user_settable());
+        let first = !seen.contains(&name.as_str());
+        seen.push(name);
+        blank && first
+    });
+    !command.advanced
+        && bytes
+        && template.len() > 1
+        && field.field_type.fixed_byte_size() == Some(template.len())
 }
 
 /// Command names a setpoint entity's `commands:` map may bind, and the
@@ -462,10 +584,9 @@ const SET_VALUE_FALLBACKS: &[&str] = &[
 ///    one of the conventional names resolves) whose template references
 ///    exactly one parameter the spec does not default. That parameter carries
 ///    the setpoint; everything else is protocol filler the encoder fills in.
-///    A command needing *two* un-defaulted parameters does not qualify —
-///    Ember splits its centi-°C target across `temp_low`/`temp_high` and
-///    which byte is which is stated only in prose, so guessing would write a
-///    wildly wrong temperature.
+///    A command needing *two* un-defaulted parameters does not qualify,
+///    unless they are the bytes of the characteristic's one field — see
+///    [`writes_whole_field`].
 ///
 /// 2. **A direct write.** No command qualifies, but the entity explicitly
 ///    declares a `command_characteristic` that is writable and carries a
@@ -478,15 +599,8 @@ fn resolve_set_value<'a>(spec: &'a DeviceSpec, entity: &'a Entity) -> Option<Res
     // An explicit binding that names a real command settles it, exactly as in
     // `resolve_role`: falling past it could send a different command than the
     // author bound.
-    for alias in SET_VALUE_ALIASES {
-        let Some(bound) = entity.command_for_role(alias) else {
-            continue;
-        };
-        if let Some((service, characteristic, name, command)) =
-            find_command(spec, entity, |n| n == bound)
-        {
-            return qualify_valued(SET_VALUE_ROLE, service, characteristic, name, command);
-        }
+    if let Some(bound) = resolve_bound_value(spec, entity, SET_VALUE_ROLE, SET_VALUE_ALIASES) {
+        return bound;
     }
 
     for fallback in SET_VALUE_FALLBACKS {
@@ -494,7 +608,7 @@ fn resolve_set_value<'a>(spec: &'a DeviceSpec, entity: &'a Entity) -> Option<Res
             find_command(spec, entity, |n| n == *fallback)
         {
             if let Some(action) =
-                qualify_valued(SET_VALUE_ROLE, service, characteristic, name, command)
+                qualify_valued(SET_VALUE_ROLE, service, characteristic, name, command, &[])
             {
                 return Some(action);
             }
@@ -513,6 +627,7 @@ fn qualify_valued<'a>(
     characteristic: &'a Characteristic,
     name: &'a str,
     command: &'a Command,
+    fixed: &[(String, f64)],
 ) -> Option<ResolvedAction<'a>> {
     // An `advanced` command is one its spec says to confirm before each send
     // (`advanced_reason`). An entity control sends on a tap with no such
@@ -525,21 +640,29 @@ fn qualify_valued<'a>(
     // here missed `unsupported_parameter_kind`, so the BIO-key lock's Unlock
     // (a `bytes` credential parameter the f64 FFI cannot carry) resolved into
     // a card whose every press the encoder refused, while the command browser
-    // marked the same command unencodable. The SINGLE-write form, because the
-    // value goes out through `encode_entity_value`, one write.
-    if unsupported_single_write_kind(characteristic, command).is_some()
+    // marked the same command unencodable. A setpoint goes out through
+    // `encode_entity_value`, which is one write; a pick goes out as however
+    // many the command takes.
+    if unsupported_write_kind(characteristic, command).is_some()
+        || (role == SET_VALUE_ROLE && requires_ordered_writes(characteristic, command))
         || !is_writable(characteristic)
     {
         return None;
     }
     // A fixed byte sequence cannot carry a value the user picked.
     let template = command.template.as_ref()?;
+    if !all_referenced(template, fixed) {
+        return None;
+    }
 
     let mut value_param: Option<&str> = None;
     for element in template {
         let TemplateElement::Param(param_name) = element else {
             continue;
         };
+        if fixed.iter().any(|(name, _)| name == param_name) {
+            continue;
+        }
         let declared = command
             .parameters
             .as_ref()
@@ -572,7 +695,18 @@ fn qualify_valued<'a>(
         user_params: vec![value_param],
         min: declared.and_then(|p| p.min),
         max: declared.and_then(|p| p.max),
-        fixed_values: Vec::new(),
+        fixed_values: fixed.to_vec(),
+    })
+}
+
+/// Whether the template uses every parameter a binding fixes. A value for one
+/// it does not would be dropped by the encoder, and the press would send
+/// something other than what the binding says.
+fn all_referenced(template: &[TemplateElement], fixed: &[(String, f64)]) -> bool {
+    fixed.iter().all(|(name, _)| {
+        template
+            .iter()
+            .any(|e| matches!(e, TemplateElement::Param(p) if p == name))
     })
 }
 
@@ -584,6 +718,14 @@ fn resolve_direct_write<'a>(
     let uuid = entity.command_characteristic.as_deref()?;
     let (service, characteristic) =
         spec.find_characteristic_where(uuid, |c| c.format.as_ref().is_some_and(|f| f.len() == 1))?;
+    direct_write(service, characteristic)
+}
+
+/// The value as the whole of a one-field characteristic.
+fn direct_write<'a>(
+    service: &'a Service,
+    characteristic: &'a Characteristic,
+) -> Option<ResolvedAction<'a>> {
     // Same gate as the command path: a raw value written to a characteristic
     // that encrypts or frames its payloads lands as the wrong bytes, and one
     // whose framing needs several ordered writes cannot take a single one.
@@ -853,6 +995,10 @@ pub fn resolve_state_poll<'a>(
     if command.value.is_none() && command.payload_bytes().is_none() {
         return None;
     }
+    // The poll loop sends one write per request.
+    if requires_ordered_writes(characteristic, command) {
+        return None;
+    }
     // `qualify` refuses an `advanced` command too.
     qualify(&POLL, service, characteristic, name, command, &[])
 }
@@ -933,13 +1079,8 @@ fn qualify<'a>(
     // way out, a template naming a `bytes`/`string` parameter the f64 FFI
     // cannot carry, or a characteristic that takes no writes at all. One
     // predicate with the encoder and `CommandDto`, so the card and the
-    // command browser cannot disagree about the same command. Its
-    // single-write form: every card and group op sends one write, so a
-    // command only `encode_command_writes` can carry (the Orba's BLE-MIDI
-    // framing) stays in the command browser and resolves no control.
-    if unsupported_single_write_kind(characteristic, command).is_some()
-        || !is_writable(characteristic)
-    {
+    // command browser cannot disagree about the same command.
+    if unsupported_write_kind(characteristic, command).is_some() || !is_writable(characteristic) {
         return None;
     }
 
@@ -963,15 +1104,7 @@ fn qualify<'a>(
 
     let template = command.template.as_ref()?;
 
-    // A bound value must name a parameter the template uses: one it does not
-    // would be dropped by the encoder, and the press would send something
-    // other than what the binding says.
-    let referenced = |name: &str| {
-        template
-            .iter()
-            .any(|e| matches!(e, TemplateElement::Param(p) if p == name))
-    };
-    if fixed.iter().any(|(name, _)| !referenced(name)) {
+    if !all_referenced(template, fixed) {
         return None;
     }
 
@@ -1092,6 +1225,9 @@ pub struct NetworkAction<'a> {
     /// caller must DO: send this action without reading these back and the
     /// write silently overwrites settings the user never touched.
     pub read_back: Vec<(&'a str, &'a str)>,
+    /// Values sent with every press: the mapping form `{command, values}` of
+    /// an entity's binding, and the white emitters a colour leaves dark.
+    pub fixed_values: Vec<(String, String)>,
     pub min: Option<f64>,
     pub max: Option<f64>,
     /// Display unit of the primary value, in the same decoded scale as the
@@ -1165,7 +1301,7 @@ fn yeelight_segment_action<'a>(
         return None;
     }
     let (name, command) = spec.commands.get_key_value(yeelight::SEGMENT_COMMAND)?;
-    qualify_network(spec, SET_SEGMENTS, name, command, true)
+    qualify_network(spec, SET_SEGMENTS, name, command, true, Vec::new())
 }
 
 /// The choices one entity's picker offers, as (raw, label) pairs.
@@ -1241,7 +1377,7 @@ fn resolve_network_roles<'a>(
     roles: &[&RoleSpec],
     entity: &'a Entity,
 ) -> Vec<NetworkAction<'a>> {
-    roles
+    let mut actions: Vec<_> = roles
         .iter()
         .filter_map(|role| {
             // The BLE resolver's rule, spelled the same way: the first alias
@@ -1252,13 +1388,93 @@ fn resolve_network_roles<'a>(
             // binding that fails to qualify still resolves nothing — falling
             // through to another alias could send a command the author did
             // not bind.
-            let (bound, command) = role.aliases.iter().find_map(|alias| {
-                let bound = entity.command_for_role(alias)?;
-                Some((bound, spec.commands.get(bound)?))
-            })?;
-            qualify_network(spec, role.role, bound, command, role.takes_value)
+            let (bound, command, fixed) = role
+                .aliases
+                .iter()
+                .find_map(|alias| {
+                    let (bound, fixed) = match entity.command_for_role(alias) {
+                        Some(bound) => (bound, Vec::new()),
+                        None => entity.command_with_values_for_role(alias)?,
+                    };
+                    Some((bound, spec.commands.get(bound)?, fixed))
+                })
+                .or_else(|| unbound_light_command(spec, entity, role))?;
+            // Whole numbers without a trailing `.0`: these go out as text.
+            let fixed = fixed.into_iter().map(|(name, v)| (name, v.to_string()));
+            let fixed = fixed.collect();
+            qualify_network(spec, role.role, bound, command, role.takes_value, fixed)
         })
-        .collect()
+        .collect();
+    merge_shared_power(
+        &mut actions,
+        |action| &mut action.role,
+        |a, b| std::ptr::eq(a.command, b.command) && a.fixed_values == b.fixed_values,
+    );
+    actions
+}
+
+/// Turn an On and an Off that are the same command into the one toggle they
+/// are.
+///
+/// An SP108E and an SP105E have a single power key and their specs bind both
+/// roles to it. Resolved as written, "On" sent to a strip that is already on
+/// turns it off.
+fn merge_shared_power<A>(
+    actions: &mut Vec<A>,
+    role: impl Fn(&mut A) -> &mut &'static str,
+    same: impl Fn(&A, &A) -> bool,
+) {
+    let mut find = |wanted: &str| actions.iter_mut().position(|a| *role(a) == wanted);
+    let (on, off, toggle) = (find(TURN_ON.role), find(TURN_OFF.role), find(TOGGLE.role));
+    let (Some(on), Some(off)) = (on, off) else {
+        return;
+    };
+    if !same(&actions[on], &actions[off]) {
+        return;
+    }
+    if toggle.is_none() {
+        *role(&mut actions[on]) = TOGGLE.role;
+        actions.remove(off);
+    } else {
+        actions.retain_mut(|a| ![TURN_ON.role, TURN_OFF.role].contains(&*role(a)));
+    }
+}
+
+/// A command by name, with the values its binding fixes.
+type BoundCommand<'a> = (&'a str, &'a SpecCommand, Vec<(String, f64)>);
+
+/// The command for a role a light's `features` promise and its bindings leave
+/// out: Magic Home declares `features: ["rgb"]` and a `set_color` command, and
+/// binds only power.
+///
+/// Three things have to agree before a network command is taken by name: the
+/// entity claims the feature, the command has the role's own name, and it is
+/// the spec's only light, so there is no second one the command might belong
+/// to. The rest of this path stays binding-only.
+fn unbound_light_command<'a>(
+    spec: &'a DeviceSpec,
+    entity: &Entity,
+    role: &RoleSpec,
+) -> Option<BoundCommand<'a>> {
+    let features: &[&str] = match role.role {
+        "set_color" => &["rgb", "rgbw", "rgbww", "color"],
+        "set_brightness" => &["brightness"],
+        _ => return None,
+    };
+    let is_light = |e: &Entity| e.platform.as_deref() == Some("light");
+    if !is_light(entity)
+        || entity.commands.is_empty()
+        || role
+            .aliases
+            .iter()
+            .any(|a| entity.commands.contains_key(*a))
+        || !features.iter().any(|f| entity.has_feature(f))
+        || spec.entities.iter().filter(|e| is_light(e)).count() != 1
+    {
+        return None;
+    }
+    let (name, command) = spec.commands.get_key_value(role.role)?;
+    Some((name, command, Vec::new()))
 }
 
 /// Which transport a command rides.
@@ -1316,6 +1532,7 @@ fn qualify_network<'a>(
     command_name: &'a str,
     command: &'a SpecCommand,
     takes_value: bool,
+    mut fixed_values: Vec<(String, String)>,
 ) -> Option<NetworkAction<'a>> {
     // An `advanced` command is one its spec says to confirm before each send.
     // An entity control sends on a tap (a slider on release) with no such
@@ -1457,16 +1674,54 @@ fn qualify_network<'a>(
         _ => transport = plain_lan::kind_of(spec, command)?.transport(),
     }
 
-    let user_params = command.user_params();
-    match (takes_value, user_params.len()) {
-        (false, 0) => {}
-        (true, 1) => {}
-        _ => return None,
+    // The encoder computes an `auto` parameter on one transport only.
+    if transport != plain_lan::TCP_HEX
+        && command
+            .parameters
+            .values()
+            .any(|p| p.extensions.contains_key("auto"))
+    {
+        return None;
+    }
+    // A value bound to a parameter the command does not have would be dropped,
+    // and the press would send something other than what the binding says.
+    if fixed_values
+        .iter()
+        .any(|(name, _)| !command.parameters.contains_key(name))
+    {
+        return None;
+    }
+    let mut user_params = command.user_params();
+    user_params.retain(|name| !fixed_values.iter().any(|(fixed, _)| fixed == name));
+    if role == SET_COLOR.role && carries_rgb(&user_params) {
+        // One picker fills all three. A white emitter beside them is dark
+        // when a colour is asked for; anything else is a second blank.
+        let (white, rest): (Vec<&str>, Vec<&str>) = user_params
+            .into_iter()
+            .partition(|p| WHITE_PARAMS.contains(p));
+        fixed_values.extend(white.iter().map(|p| (p.to_string(), "0".to_string())));
+        user_params = rest;
+        if user_params
+            .iter()
+            .any(|p| !SET_COLOR.user_params.contains(p))
+        {
+            return None;
+        }
+    } else {
+        match (takes_value, user_params.len()) {
+            (false, 0) => {}
+            (true, 1) => {}
+            _ => return None,
+        }
     }
 
-    let bounds = user_params
-        .first()
-        .and_then(|name| command.parameters.get(*name));
+    // A colour's bounds are its brightness's: the channels are always bytes.
+    let bounded = if carries_rgb(&user_params) {
+        user_params.iter().find(|p| **p == "brightness")
+    } else {
+        user_params.first()
+    };
+    let bounds = bounded.and_then(|name| command.parameters.get(*name));
     Some(NetworkAction {
         role,
         command_name,
@@ -1476,8 +1731,24 @@ fn qualify_network<'a>(
         max: bounds.and_then(|p| p.max),
         unit: bounds.and_then(|p| p.unit.clone()),
         user_params,
-        read_back: command.read_back_params(),
+        // A bracketed message is addressed on its own socket, by its sender.
+        read_back: if transport == plain_lan::TCP_TAGGED {
+            Vec::new()
+        } else {
+            command.read_back_params()
+        },
+        fixed_values,
     })
+}
+
+/// Names the catalogue gives the white emitters of an RGBW fixture.
+const WHITE_PARAMS: &[&str] = &["white", "warm_white", "cool_white", "cold_white"];
+
+fn carries_rgb(params: &[&str]) -> bool {
+    SET_COLOR
+        .required_user_params
+        .iter()
+        .all(|channel| params.contains(channel))
 }
 
 /// Whether an entity belongs on the network control surface at all.
@@ -1654,7 +1925,9 @@ fn state_transport_readable(spec: &DeviceSpec, command: &SpecCommand) -> bool {
     let handler = spec.protocol_handler.as_deref();
     match declared_transport(spec, command) {
         Some(t) if t == kasa::TRANSPORT => {
-            handler == Some(kasa::HANDLER_NAME) || handler == Some(yeelight::HANDLER_NAME)
+            handler == Some(kasa::HANDLER_NAME)
+                || handler == Some(yeelight::HANDLER_NAME)
+                || plain_lan::reads_binary_state(spec, command)
         }
         Some(t) if t == rabbit_air::TRANSPORT => {
             handler == Some(rabbit_air::HANDLER_NAME)
@@ -1708,12 +1981,7 @@ fn speaks_mqtt(spec: &DeviceSpec) -> bool {
 /// The assumed-state carve-out of [`on_network_surface`], separated so the
 /// P13 group path can ask the same question the screen's admission does.
 ///
-/// Three platforms, each admitted on its own case rather than on a general
-/// rule, because the general rule is wrong: an entity whose only resolving
-/// action TAKES A VALUE — a `number`'s setpoint, a `select`'s option — is a
-/// control that cannot say what it is currently set to, which is the same
-/// objection `set_cover_position` is held to two doors down. Discrete
-/// motions are what admit here.
+/// Five platforms, each admitted on its own case:
 ///
 /// - `switch`: P13's case. A TV's Power switch on a set that honestly
 ///   reports no power state (Roku over ECP). Its discrete sends work; the
@@ -1726,17 +1994,29 @@ fn speaks_mqtt(spec: &DeviceSpec) -> bool {
 ///   describes nowhere — so once an unresolvable name stopped counting as a
 ///   binding, a closed list would have deleted three working controls to
 ///   punish one unreadable reading.
+/// - `number` and `select`: a TiVo's channel, a Viera's apps, a Nabaztag's
+///   ears. What is sent is the value the user picked, whole, so it means the
+///   same whatever the device was set to; the card says the current value is
+///   unknown. A `select` needs something to pick from as well: webOS's App
+///   has no list the app can fetch, and an empty menu is a dead control. A
+///   `climate` stays out: a heater nobody can read is not one to set blind.
 ///
 /// The narrowings that keep it honest are in
 /// [`assumed_state_actions_resolve`], not here: admission is by what
 /// RESOLVES, never by what is written, and the two state-REQUIRING roles
 /// (`toggle`, `set_cover_position`) do not admit on their own.
 fn is_assumed_state_control(spec: &DeviceSpec, entity: &Entity) -> bool {
-    let platform = entity.platform.as_deref();
-    if !matches!(platform, Some("switch") | Some("cover") | Some("light")) {
-        return false;
+    match entity.platform.as_deref() {
+        Some(platform @ ("switch" | "cover" | "light" | "number")) => {
+            assumed_state_actions_resolve(spec, platform, entity)
+        }
+        Some("select") => {
+            let actions =
+                resolve_network_roles(spec, platform_roles(Some("select")).unwrap_or(&[]), entity);
+            !actions.is_empty() && !entity_options(entity, &actions).is_empty()
+        }
+        _ => false,
     }
-    assumed_state_actions_resolve(spec, platform.expect("matched above"), entity)
 }
 
 /// Whether any qualifying action beyond the state-requiring ones (`toggle`,
@@ -2898,11 +3178,14 @@ entities:
     }
 
     /// Ember's shape: the target is split across two un-defaulted byte
-    /// parameters and only prose says which is which, so it must not resolve.
+    /// parameters, and the characteristic's format says they are one
+    /// little-endian uint16. With no such format the order is a guess, and it
+    /// must not resolve.
     #[test]
-    fn command_needing_two_undefaulted_params_does_not_resolve() {
-        let spec = spec_with(
-            r#"
+    fn a_value_split_into_bytes_resolves_only_when_the_format_joins_them() {
+        let with = |format: &str| {
+            spec_with(
+                r#"
   - name: Target Temperature
     platform: number
     unit: C
@@ -2915,7 +3198,8 @@ entities:
     commands:
       set_value: set_target_temp
 "#,
-            r#"
+                &format!(
+                    r#"
   - uuid: "fc543622-236c-4c94-8fa9-944a3e5353fa"
     name: Ember
     characteristics:
@@ -2925,22 +3209,83 @@ entities:
         commands:
           set_target_temp:
             description: Set target temperature
-            template: ["{temp_low}", "{temp_high}"]
+            template: ["{{temp_low}}", "{{temp_high}}"]
             parameters:
-              temp_low: {type: uint8, min: 0, max: 255}
-              temp_high: {type: uint8, min: 0, max: 255}
-        format:
-          - offset: 0
-            length: 2
-            name: target_temp_raw
-            type: uint16
-            scale: 0.01
-"#,
-        );
-        assert!(
-            actions_for(&spec).is_empty(),
-            "a two-byte split stated only in prose must not be guessed at"
-        );
+              temp_low: {{type: uint8, min: 0, max: 255}}
+              temp_high: {{type: uint8, min: 0, max: 255}}
+{format}"#
+                ),
+            )
+        };
+        let field = |name: &str, offset: u8, kind: &str| {
+            let length = if kind == "uint16" { 2 } else { 1 };
+            format!(
+                "          - {{offset: {offset}, length: {length}, name: {name}, type: {kind}, \
+                 scale: 0.01}}\n"
+            )
+        };
+
+        let whole = with(&format!(
+            "        format:\n{}",
+            field("target_temp_raw", 0, "uint16")
+        ));
+        let actions = actions_for(&whole);
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].command_name, None, "written as the field");
+        let transform = setpoint_transform(&whole, &whole.entities[0], &actions[0]);
+        assert_eq!(transform.encode(56.5), Some(5650.0), "scaled once");
+
+        for unstated in [
+            String::new(),
+            format!("        format:\n{}", field("low", 0, "uint8")),
+            format!(
+                "        format:\n{}{}",
+                field("low", 0, "uint8"),
+                field("high", 1, "uint8")
+            ),
+        ] {
+            assert!(actions_for(&with(&unstated)).is_empty(), "{unstated}");
+        }
+    }
+
+    /// A default says what to send when nobody says; a binding is somebody
+    /// saying. Two of them is still a guess.
+    #[test]
+    fn a_bound_command_takes_the_value_its_one_default_stands_in_for() {
+        let with = |binding: &str, auto: &str| {
+            spec_with(
+                &format!(
+                    "\n  - {{name: Level, platform: number, command_characteristic: \"fff1\", \
+                     commands: {{set_value: {binding}}}}}\n"
+                ),
+                &format!(
+                    r#"
+  - uuid: "fff0"
+    name: S
+    characteristics:
+      - uuid: "fff1"
+        name: C
+        properties: [write]
+        commands:
+          put:
+            description: Set the level
+            template: [1, "{{level}}", "{{auto}}"]
+            parameters:
+              level: {{type: uint8, min: 0, max: 42, default: 42}}
+              auto: {{type: uint8, {auto}}}
+"#
+                ),
+            )
+        };
+        let fixed = with("{command: put, values: {auto: 0}}", "default: 1");
+        let actions = actions_for(&fixed);
+        assert_eq!(actions[0].user_params, ["level"]);
+        assert_eq!(actions[0].fixed_values, [("auto".to_string(), 0.0)]);
+        assert_eq!((actions[0].min, actions[0].max), (Some(0), Some(42)));
+
+        assert!(actions_for(&with("put", "default: 1")).is_empty());
+        // The encoder fills a checksum itself, so it is not a second one.
+        assert_eq!(actions_for(&with("put", "auto: checksum")).len(), 1);
     }
 
     /// With no parameter-level semantics, the entity's own `state_mapping`
@@ -3171,12 +3516,13 @@ entities:
         assert!(actions_for(&spec_with(direct, &services("protocol_id: 1"))).is_empty());
     }
 
-    /// The Orba's BLE-MIDI framing is executed — but only as SEVERAL ordered
-    /// writes. Every consumer of a resolved action sends exactly one, and the
-    /// single-write encoders refuse the scheme, so a switch, a setpoint or a
-    /// direct write on such a characteristic is a control that can only fail.
+    /// The Orba's BLE-MIDI framing is executed, but only as SEVERAL ordered
+    /// writes. A press goes out through `encode_command_writes`, so a switch
+    /// resolves; a setpoint goes out through the single-write encoder, which
+    /// refuses the scheme, and a direct write has no command to frame. Those
+    /// two would be controls that can only fail.
     #[test]
-    fn a_multi_write_framing_scheme_disqualifies_entity_actions() {
+    fn a_multi_write_framing_scheme_disqualifies_setpoints() {
         let services = r#"
   - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
     name: MIDI
@@ -3205,14 +3551,16 @@ entities:
             name: level
             type: uint8
 "#;
-        for entity in [
-            r#"
+        let transport = r#"
   - name: Transport
     platform: switch
     commands:
       turn_on: transport_play
       turn_off: transport_pause
-"#,
+"#;
+        let spec = spec_with(transport, services);
+        assert_eq!(roles(&actions_for(&spec)), vec!["turn_on", "turn_off"]);
+        for entity in [
             r#"
   - name: Tempo
     platform: number
@@ -3228,24 +3576,84 @@ entities:
             let spec = spec_with(entity, services);
             assert!(
                 roles(&actions_for(&spec)).is_empty(),
-                "an action on a multi-write characteristic must not resolve: {entity}"
+                "a setpoint on a multi-write characteristic must not resolve: {entity}"
             );
         }
 
         // A scheme that frames a packet into ONE write is no obstacle: the
         // gate is about the write count, not about framing as such.
         let single = services.replace("orba_sysex_ble_midi", "daniao_fragment");
-        let spec = spec_with(
-            r#"
-  - name: Transport
-    platform: switch
-    commands:
-      turn_on: transport_play
-      turn_off: transport_pause
-"#,
-            &single,
-        );
+        let spec = spec_with(transport, &single);
         assert_eq!(roles(&actions_for(&spec)), vec!["turn_on", "turn_off"]);
+    }
+
+    /// The mapping form on a valued role: the binding fixes some parameters
+    /// and the one left over is the user's.
+    #[test]
+    fn a_valued_role_takes_the_values_its_binding_fixes() {
+        let services = r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Mood
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Command
+        properties: [write]
+        commands:
+          set_mood:
+            description: Mood
+            template: [0x23, "{mode}", "{kind}", "{value}"]
+            parameters:
+              mode: {type: uint8}
+              kind: {type: uint8}
+              value: {type: uint8, min: 0, max: 100}
+"#;
+        let entity = |values: &str| {
+            format!(
+                r#"
+  - name: Fullness
+    platform: number
+    commands:
+      set_value: {{command: set_mood, values: {values}}}
+"#
+            )
+        };
+        let spec = spec_with(&entity("{mode: 1, kind: 3}"), services);
+        let actions = actions_for(&spec);
+        assert_eq!(roles(&actions), vec!["set_value"]);
+        assert_eq!(actions[0].user_params, vec!["value"]);
+        assert_eq!(actions[0].max, Some(100));
+        assert_eq!(
+            actions[0].fixed_values,
+            vec![("mode".to_string(), 1.0), ("kind".to_string(), 3.0)]
+        );
+
+        // Two blanks left, or a value for a parameter the command has not got.
+        for unusable in ["{mode: 1}", "{mode: 1, kind: 3, colour: 4}"] {
+            let spec = spec_with(&entity(unusable), services);
+            assert!(actions_for(&spec).is_empty(), "{unusable}");
+        }
+    }
+
+    /// One power key bound to both On and Off is a toggle, not a switch.
+    #[test]
+    fn a_power_pair_that_is_one_command_resolves_a_toggle() {
+        let services = r#"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Strip
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Command
+        properties: [write]
+        commands:
+          power_key: {description: Power, value: [0x38, 0xAA, 0x83]}
+"#;
+        let entity = r#"
+  - name: Strip
+    platform: light
+    commands: {turn_on: power_key, turn_off: power_key}
+"#;
+        let spec = spec_with(entity, services);
+        assert_eq!(roles(&actions_for(&spec)), vec!["toggle"]);
     }
 
     /// Sensors and unknown platforms resolve nothing — their rendering is

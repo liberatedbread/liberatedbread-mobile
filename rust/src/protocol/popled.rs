@@ -45,7 +45,7 @@
 //! loss, and a multi-frame GIF animates with no connection held.
 
 use super::image_upload::{declared_max_chunk_size, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE};
-use super::{EncodedFrame, EncodedWrite, ReplyWait};
+use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
 use crate::error::ProtocolError;
 use crate::spec::types::{Characteristic, CharacteristicProperty, Command, DeviceSpec};
 
@@ -93,7 +93,7 @@ const BODY_ANSWER: [u8; 2] = [0x81, 0x83];
 /// A write's acknowledgement: `81 82 <status>`, 0 being success.
 pub const BODY_ACK: [u8; 2] = [0x81, 0x82];
 
-/// The query [`panel_probe`] sends: the device-information and panel records.
+/// The query [`panel_query`] sends: the device-information and panel records.
 pub const PANEL_QUERY_BODY: [u8; 6] = [0xC1, 0x03, TLV_DEVICE_INFO, 0x00, TLV_PANEL, 0x00];
 
 /// Every known wire form, by the spec's command name. YAML, so the
@@ -443,25 +443,20 @@ pub fn encode_animation(
     upload_plan(spec, &gif, 0, max_payload_per_write)
 }
 
-/// Where and what to ask a panel for its size.
-pub struct PanelProbe<'a> {
-    pub write: &'a Characteristic,
-    pub notify: &'a Characteristic,
-    pub bytes: Vec<u8>,
-}
-
 /// The query that makes a panel state its size, for [`decode_panel_size`].
-pub fn panel_probe(spec: &DeviceSpec) -> Result<PanelProbe<'_>, ProtocolError> {
+pub fn panel_query(spec: &DeviceSpec, _seconds_of_day: u32) -> Result<PanelQuery, ProtocolError> {
     let (write, notify) = resolve_channels(spec)?;
-    Ok(PanelProbe {
-        write,
-        notify,
-        bytes: frame(1, &PANEL_QUERY_BODY),
+    Ok(PanelQuery {
+        write: EncodedWrite {
+            characteristic_uuid: write.uuid.clone(),
+            bytes: frame(1, &PANEL_QUERY_BODY),
+        },
+        notify_characteristic_uuid: notify.uuid.clone(),
     })
 }
 
 /// Read a panel's width and height out of the notifications that followed
-/// [`panel_probe`]. Reassembled by the frame's own length, since a reply can
+/// [`panel_query`]. Reassembled by the frame's own length, since a reply can
 /// outlast a notification; `None` when no complete frame states a usable size.
 pub fn decode_panel_size(notifications: &[Vec<u8>]) -> Option<(u32, u32)> {
     frames_in(&notifications.concat())
@@ -915,13 +910,19 @@ entities:
     #[test]
     fn the_probe_asks_for_the_panel_record() {
         let spec = spec();
-        let probe = panel_probe(&spec).unwrap();
-        assert_eq!(probe.write.uuid, "0000fff2-0000-1000-8000-00805f9b34fb");
-        assert_eq!(probe.notify.uuid, "0000fff1-0000-1000-8000-00805f9b34fb");
+        let probe = panel_query(&spec, 0).unwrap();
         assert_eq!(
-            probe.bytes[8..probe.bytes.len() - 2],
+            probe.write.characteristic_uuid,
+            "0000fff2-0000-1000-8000-00805f9b34fb"
+        );
+        assert_eq!(
+            probe.notify_characteristic_uuid,
+            "0000fff1-0000-1000-8000-00805f9b34fb"
+        );
+        assert_eq!(
+            probe.write.bytes[8..probe.write.bytes.len() - 2],
             hex("c1 03 0a 00 1b 00")[..]
         );
-        assert!(sum_is_right(&probe.bytes));
+        assert!(sum_is_right(&probe.write.bytes));
     }
 }

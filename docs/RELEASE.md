@@ -684,6 +684,8 @@ The privacy page should say what the code does:
   - their own Home Assistant server;
   - a one-time sign-in to iRobot's cloud, only if the user picks that route
     for a robot vacuum, to read the robot's local password;
+  - a one-time sign-in to Casambi's cloud, only if the user picks that route
+    for a Casambi light, to read the key of its lighting network;
   - a repeater search the user starts on the Radio tab: the US state(s) in
     range, never coordinates, to myGMRS (`api.mygmrs.com`, anonymous) and,
     once the user pastes their own access token, to RepeaterBook
