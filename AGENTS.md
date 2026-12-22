@@ -50,12 +50,15 @@ Don't move either "back" to match the rule above.
 Android, iOS and Linux are what the app is built around and what CI covers in
 depth. **macOS and Windows are side-by-side desktops**: committed, built and
 launch-smoked in CI (`macos-desktop`, `windows-desktop`), never released.
+`macos-desktop` only runs by hand (Actions → CI → Run workflow) because macOS
+runners are scarce, and `windows-desktop` runs on PRs only when
+`scripts/ci-changes.sh` says the change can reach it.
 Don't trade anything on the three main targets for them. Windows has **no
 BLE** — the pinned BSD `flutter_blue_plus` has no Windows backend, so
 `bleServiceProvider` hands out `UnsupportedBleService` there — but keeps
 Wi-Fi/LAN, USB serial and mock mode. Neither can be built from Linux; a change
 to `macos/`, `windows/` or `rust_builder/{macos,windows}` is only proven by
-those two CI jobs.
+those two CI jobs, so dispatch the workflow by hand for a `macos/` change.
 
 ## Build, test, lint
 

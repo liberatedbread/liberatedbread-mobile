@@ -205,7 +205,8 @@ needs that operating system, and one directory is a leftover:
   Bluetooth through CoreBluetooth — the same plugin as iOS — plus the
   Wi-Fi/LAN transport and USB serial cables. It has a committed `Podfile`,
   entitlements audited by `test/platform/macos_entitlements_test.dart`, and a
-  `macos-desktop` CI job that builds it, inspects the bundle and launches it.
+  `macos-desktop` CI job that builds it, inspects the bundle and launches it
+  (run by hand from the Actions tab; it is off by default).
   One gap: a debug build is ad-hoc signed and so has no keychain — the Home
   Assistant token and hub credentials are not saved unless you sign it with a
   development team.

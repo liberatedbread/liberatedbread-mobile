@@ -1061,7 +1061,21 @@ cd rust && cargo clippy --target x86_64-pc-windows-gnu --lib -- -D warnings
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and
-every pull request. Eleven jobs:
+every pull request. Eleven jobs, with some that don't run on every pull
+request:
+
+- **Docs-only pull requests** (`**.md`, `docs/**`) run no CI. The push to
+  `main` after the merge still runs everything.
+- **`ios-build` and `windows-desktop` are path-gated on pull requests.**
+  `scripts/ci-changes.sh`, run inside `analyze`, decides which of the two a PR
+  can affect. Each runs when its platform tree, the Rust crate, `rust_builder/`,
+  the plugin set (`pubspec.*`, `packages/`), `integration_test/`, its own
+  scripts or `ci.yml` changes. On `main` and on a manual dispatch they always
+  run, so a Dart-only change that breaks iOS shows up on its merge commit.
+- **`ios-build` is advisory** (`continue-on-error`). Hosted macOS runners have
+  repeatedly gone 15 minutes without picking the job up and then cancelled it,
+  so a red iOS job no longer fails the run. Look at its result anyway.
+- **`macos-desktop` runs only by hand** (Actions → CI → Run workflow).
 
 | Job | Runner | What it does |
 |-----|--------|--------------|
@@ -1072,10 +1086,10 @@ every pull request. Eleven jobs:
 | `rust-coverage` | ubuntu-latest | `scripts/ci-rust-coverage.sh` — the same suite under `cargo-llvm-cov`, uploaded under the `rust` flag. Gates nothing and is gated by nothing, so a coverage tool never holds up the native matrix |
 | `android-build` | ubuntu-latest | debug **and** release APK, each checked with `scripts/verify_apk.sh`; uploads the debug APK artifact |
 | `android-integration` | ubuntu-latest (API 34 `aosp_atd` emulator) | warms the Gradle/cargokit caches with an `--target-platform android-x64` APK build (the emulator's ABI), frees runner disk, then runs `integration_test/ci_all_test.dart` on the emulator via `scripts/ci-emulator-tests.sh` — twice if the first attempt hits its per-attempt timeout (see below) |
-| `ios-build` | macos-latest | starts a simulator booting in the background, builds the **test entrypoint** for the simulator (`--target=integration_test/ci_all_test.dart`) so the build inside `flutter test`'s 12-minute loading window is incremental rather than a near-repeat, verifies the pods and the bundle, then runs that entrypoint on the simulator via `scripts/ci-ios-tests.sh` |
+| `ios-build` | macos-latest | *advisory; path-gated on PRs.* Starts a simulator booting in the background, builds the **test entrypoint** for the simulator (`--target=integration_test/ci_all_test.dart`) so the build inside `flutter test`'s 12-minute loading window is incremental rather than a near-repeat, verifies the pods and the bundle, then runs that entrypoint on the simulator via `scripts/ci-ios-tests.sh` |
 | `linux-desktop` | ubuntu-latest | installs the GTK toolchain, builds release + debug (`--target-platform=linux-x64`), runs `scripts/verify_linux_bundle.sh` against both bundles, then runs `scripts/ci-linux-tests.sh` headlessly under Xvfb in mock mode |
-| `macos-desktop` | macos-latest | one debug build in mock mode, `scripts/verify_desktop_bundle.sh macos` on the `.app` (engine, assets, the Bluetooth plugin, and the Rust core's FFI symbols inside its framework), then `integration_test/native_core_test.dart` and `app_launch_test.dart` with `-d macos`. A smoke for a side-by-side target, not the flow suites |
-| `windows-desktop` | windows-latest | the same shape under Git Bash: one debug build, `scripts/verify_desktop_bundle.sh windows` on the runner directory (the `.exe`, the engine, assets and `liberated_bread_core.dll` with its FFI exports), then the same two suites with `-d windows` |
+| `macos-desktop` | macos-latest | *manual dispatch only.* One debug build in mock mode, `scripts/verify_desktop_bundle.sh macos` on the `.app` (engine, assets, the Bluetooth plugin, and the Rust core's FFI symbols inside its framework), then `integration_test/native_core_test.dart` and `app_launch_test.dart` with `-d macos`. A smoke for a side-by-side target, not the flow suites |
+| `windows-desktop` | windows-latest | *path-gated on PRs.* The same shape under Git Bash: one debug build, `scripts/verify_desktop_bundle.sh windows` on the runner directory (the `.exe`, the engine, assets and `liberated_bread_core.dll` with its FFI exports), then the same two suites with `-d windows` |
 
 `analyze` and `rust` are the gate: the six native jobs wait on those two, so a
 change that does not compile or does not lint never reaches a platform build.
