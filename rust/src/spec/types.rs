@@ -558,6 +558,16 @@ pub struct SpecCommand {
     /// against somebody's hardware.
     #[serde(default)]
     pub example_body: Option<String>,
+    /// The spec says to confirm this command before each send — it starts
+    /// mains charging, cuts an output, rewrites a setting. Typed, as the BLE
+    /// [`Command::advanced`] is, because the entity resolver must refuse it:
+    /// an entity control sends on a tap with no confirmation step, and in the
+    /// extensions bag the flag was read by nothing.
+    #[serde(default)]
+    pub advanced: bool,
+    /// The text shown at the opt-in point when [`Self::advanced`] is set.
+    #[serde(default)]
+    pub advanced_reason: Option<String>,
     #[serde(flatten)]
     pub extensions: HashMap<String, serde_yaml::Value>,
 }
@@ -1577,6 +1587,13 @@ pub struct UdpBroadcastProbe {
     /// on 48899) is such a probe.
     #[serde(default)]
     pub response_match: Option<Vec<UdpResponseMatch>>,
+    /// This spec is the CATCH-ALL for whatever answers the probe: it claims
+    /// such a device only when no spec whose `response_match` held did — the
+    /// `mdns.platform_fallback` rule, for a LAN protocol token. The generic
+    /// Tuya spec is the case: every Tuya beacon is one, and a product spec
+    /// narrowing the beacon to its `productKey` is the better answer.
+    #[serde(default)]
+    pub platform_fallback: Option<bool>,
 }
 
 impl UdpBroadcastProbe {
@@ -1586,6 +1603,59 @@ impl UdpBroadcastProbe {
         self.response_match
             .as_ref()
             .is_some_and(|conditions| !conditions.is_empty())
+    }
+
+    /// The `response_match` conditions a scan can check against a reply's
+    /// parsed fields, as alternative AND-groups of (field, kind, value).
+    ///
+    /// Checkable means the condition reads a field this probe's own
+    /// `identity_mapping` lifts: those are the fields a listener files on the
+    /// device it reports, so their absence is an answer. A condition on any
+    /// other part of the reply (a BiSecur `xml:protocol`, a Slingbox
+    /// `binary:message_id`) is not something a reported device carries, and
+    /// it stays the unexecuted prose it was rather than failing every reply.
+    ///
+    /// A lifted field is filed under its mapped `key` by the catalogue probe
+    /// path and under the source's own name by a hand-written listener (the
+    /// Tuya beacon's `productKey`), so where the two spellings differ both
+    /// groups are returned; either holding is enough. Empty when nothing is
+    /// checkable.
+    pub fn checkable_response_match(&self) -> Vec<Vec<(String, String, String)>> {
+        let Some(conditions) = self.response_match.as_ref() else {
+            return Vec::new();
+        };
+        let lifted: Vec<&UdpIdentityField> = self
+            .identity_mapping
+            .iter()
+            .flat_map(|m| m.stable_keys.iter().chain(m.display.iter()))
+            .collect();
+        let mut by_key = Vec::new();
+        let mut by_source = Vec::new();
+        for condition in conditions {
+            let Some(field) = lifted
+                .iter()
+                .find(|f| f.source == condition.source && !f.name().is_empty())
+            else {
+                continue;
+            };
+            let raw = UdpIdentityField {
+                source: field.source.clone(),
+                key: None,
+            }
+            .name();
+            for (group, key) in [(&mut by_key, field.name()), (&mut by_source, raw)] {
+                group.push((key, condition.kind.clone(), condition.value.clone()));
+            }
+        }
+        let mut groups = Vec::new();
+        if !by_key.is_empty() {
+            let differs = by_key != by_source;
+            groups.push(by_key);
+            if differs {
+                groups.push(by_source);
+            }
+        }
+        groups
     }
 }
 

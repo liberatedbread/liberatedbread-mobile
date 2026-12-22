@@ -67,8 +67,12 @@ fn is_settings_result(fields: &[FormatField]) -> bool {
             })
 }
 
+/// A realtime frame is one 2-byte reading per probe the unit has (the spec:
+/// `num_probes = data_length / 2`), so it carries FEWER probes than the
+/// layout's six on a smaller unit — those are omitted — but never half of
+/// one: an odd-length or empty frame is malformed and fails.
 fn decode_realtime(bytes: &[u8], fields: &[FormatField]) -> Result<DecodedValues, ProtocolError> {
-    types::decode_present_fields(bytes, fields).map(|decoded| {
+    types::decode_leading_fields(bytes, fields).map(|decoded| {
         let mut values = DecodedValues::new();
         for (name, value) in decoded.iter() {
             let value = match value {

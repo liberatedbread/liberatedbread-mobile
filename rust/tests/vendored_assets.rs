@@ -531,6 +531,28 @@ fn vendored_specs_resolve_expected_setpoints() {
     assert!(encode_entity_value(yaml, "Target Temperature".into(), None, 55.0).is_err());
 }
 
+/// A network entity bound to an `advanced` top-level command resolves no
+/// control, exactly as a BLE one does: the spec says to confirm each send, and
+/// an entity slider sends on release with no such step. OpenEVSE's
+/// `set_current` sets the override active and changes a mains current limit.
+#[test]
+fn an_advanced_network_command_resolves_no_entity_control() {
+    use liberated_bread_core::api::device_api::network_entities_for_device;
+    let yaml = fs::read_to_string(spec_path("openevse.yaml")).expect("readable");
+    let surface = network_entities_for_device(yaml, vec![]).expect("a surface");
+    let limit = surface
+        .entities
+        .iter()
+        .find(|e| e.name == "Charge Current Limit");
+    let roles: Vec<&str> = limit
+        .map(|e| e.actions.iter().map(|a| a.role.as_str()).collect())
+        .unwrap_or_default();
+    assert!(
+        !roles.contains(&"set_value"),
+        "set_current is advanced; it must not become a one-touch slider: {roles:?}"
+    );
+}
+
 /// The number-semantics vocabulary the subtree refresh brought in must reach
 /// the decode path, or Gerbing's thermometer reads 85 degrees cold and
 /// Ember's liquid state stays an opaque integer.
@@ -636,22 +658,31 @@ fn ibbq_short_notifications_decode_the_probes_that_are_present() {
     assert_eq!(decoded[1].int_value, Some(20));
 }
 
+/// A frame carries fewer probes, never part of one: the spec's frame length
+/// is two bytes per probe, so `EB 00 14` (probe 1 and half of probe 2) is
+/// malformed rather than "probe 1 = 23.5", and an empty frame names nothing.
 #[test]
-fn ibbq_notification_can_end_mid_probe() {
+fn ibbq_notification_carries_fewer_probes_never_half_of_one() {
     use liberated_bread_core::api::device_api::decode_value;
 
     let yaml = fs::read_to_string(spec_path("ibbq-meat-thermo.yaml")).unwrap();
-    let decoded = decode_value(
-        Some(yaml),
-        None,
-        "0000fff4-0000-1000-8000-00805f9b34fb".into(),
-        vec![0xEB, 0x00, 0x14],
-    )
-    .expect("a notification split inside probe 2 keeps complete probe 1");
+    let decode = |bytes: Vec<u8>| {
+        decode_value(
+            Some(yaml.clone()),
+            None,
+            "0000fff4-0000-1000-8000-00805f9b34fb".into(),
+            bytes,
+        )
+    };
 
-    assert_eq!(decoded.len(), 1);
-    assert_eq!(decoded[0].name, "probe_1_temp");
-    assert_eq!(decoded[0].int_value, Some(235));
+    let one = decode(vec![0xEB, 0x00]).expect("a one-probe frame decodes");
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].name, "probe_1_temp");
+    assert_eq!(one[0].int_value, Some(235));
+
+    assert!(decode(vec![0xEB, 0x00, 0x14]).is_err(), "odd length");
+    assert!(decode(vec![0xEB]).is_err(), "half a probe");
+    assert!(decode(vec![]).is_err(), "no probe");
 }
 
 #[test]
@@ -4822,6 +4853,36 @@ fn every_declared_udp_probe_parses() {
     );
 }
 
+/// `_readableIdentityDialects` in real_network_scan_service.dart, read from
+/// the source: the dialects the Dart catalogue-probe transport can lift a
+/// stable key in, and so the only ones it sends a probe for. Constants named
+/// in the set (`_popledDialect`) are resolved through their declarations.
+fn dart_readable_identity_dialects() -> BTreeSet<String> {
+    let dart = fs::read_to_string(repo_root().join("lib/services/real_network_scan_service.dart"))
+        .expect("readable");
+    let body = dart
+        .split("const _readableIdentityDialects = {")
+        .nth(1)
+        .and_then(|rest| rest.split("};").next())
+        .expect("Dart declares _readableIdentityDialects");
+    body.split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            if let Some(quoted) = entry.strip_prefix('\'').and_then(|e| e.strip_suffix('\'')) {
+                return quoted.to_string();
+            }
+            let declaration = format!("const {entry} = '");
+            let value = dart
+                .split(&declaration)
+                .nth(1)
+                .and_then(|rest| rest.split('\'').next())
+                .unwrap_or_else(|| panic!("{entry} is not a string constant"));
+            value.to_string()
+        })
+        .collect()
+}
+
 /// The probes the catalogue hands the scanner are the ones the app already
 /// sends, byte for byte.
 ///
@@ -4979,6 +5040,12 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     // Pinned here rather than in Dart because this is
     // where the data is: a spec that adds a probe should show up as a change
     // to this list, which is the whole point of reading them as data.
+    let readable_dialects = dart_readable_identity_dialects();
+    assert_eq!(
+        readable_dialects,
+        BTreeSet::from(["payload", "csv", "json", "xml", "field", "popled"].map(String::from)),
+        "_readableIdentityDialects changed: re-check the list below"
+    );
     let mut would_send: Vec<String> = probes
         .iter()
         .filter(|p| !p.probe.is_empty())
@@ -4986,9 +5053,13 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
         // does not send for it: tplink-tapo-klap declares its packet as a test
         // vector and says its framed reply needs a codec of its own.
         .filter(|p| !p.stable_keys.is_empty())
-        // Nor for keys it cannot read: `_readableIdentityDialects` in
-        // real_network_scan_service.dart has no `binary`.
-        .filter(|p| p.stable_keys.iter().any(|k| k.dialect != "binary"))
+        // Nor for keys it cannot read: an ALLOWLIST, as Dart's is, so a
+        // dialect the Dart reader does not know is not sent for here either.
+        .filter(|p| {
+            p.stable_keys
+                .iter()
+                .any(|k| readable_dialects.contains(k.dialect.as_str()))
+        })
         .filter(|p| {
             !matches!(
                 p.spec_key.as_str(),
@@ -5282,6 +5353,95 @@ fn a_standard_service_uuid_is_not_reported_as_identity_after_connect() {
     for (key, _, _, uuids) in itag.iter().chain(ftms.iter()) {
         assert!(uuids.is_empty(), "{key} listed {uuids:?}");
     }
+}
+
+/// GAP, GATT, Device Information and Battery (0x1800, 0x1801, 0x180A,
+/// 0x180F) are on nearly every peripheral's table once connected, so a spec
+/// listing one in `identification.service_uuids` (HYDRAO lists 0x180F) must
+/// not be admitted by it: a device named "Foo" with a battery service is not
+/// a shower head. The spec's own name still admits it, and the UUID is still
+/// reported beside it.
+#[test]
+fn infrastructure_service_uuids_admit_no_match() {
+    let (catalogue, keys) = vendored_catalogue();
+    let hits = |name: &str, uuids: &[&str]| -> Vec<(String, Vec<String>)> {
+        catalogue
+            .match_device(name.into(), uuids.iter().map(|u| u.to_string()).collect())
+            .into_iter()
+            .map(|m| (keys[m.index as usize].clone(), m.matched_service_uuids))
+            .collect()
+    };
+
+    let foo = hits("Foo", &["180f"]);
+    assert!(foo.is_empty(), "0x180F alone names nothing: {foo:?}");
+    let foo = hits("Foo", &["1800", "1801", "180a", "180f"]);
+    assert!(
+        foo.is_empty(),
+        "infrastructure alone names nothing: {foo:?}"
+    );
+
+    let shower = hits("HYDRAO_SHOWER", &["180f"]);
+    assert!(
+        shower
+            .iter()
+            .any(|(key, _)| key == "hydrao-smart-shower.yaml"),
+        "{shower:?}"
+    );
+
+    // Reported on the scan path, where a matched SIG UUID is listed.
+    use liberated_bread_core::api::device_api::{
+        load_device_spec, match_scanned_device, ScannedDeviceDto, SpecIdentityDto,
+    };
+    let hydrao = SpecIdentityDto::from(
+        &load_device_spec(
+            fs::read_to_string(spec_path("hydrao-smart-shower.yaml")).expect("readable"),
+        )
+        .expect("loads"),
+    );
+    let device = |name: &str| ScannedDeviceDto {
+        name: name.into(),
+        service_uuids: vec!["0000180f-0000-1000-8000-00805f9b34fb".into()],
+        company_ids: vec![],
+        manufacturer_data: vec![],
+        mac_address: None,
+    };
+    assert!(match_scanned_device(vec![hydrao.clone()], device("Foo")).is_empty());
+    let matched = match_scanned_device(vec![hydrao], device("HYDRAO_SHOWER"));
+    assert_eq!(matched.len(), 1);
+    assert!(
+        matched[0]
+            .matched_service_uuids
+            .iter()
+            .any(|u| u.contains("180f")),
+        "{:?}",
+        matched[0].matched_service_uuids
+    );
+}
+
+/// One list of infrastructure services, held in Rust and mirrored by Dart's
+/// GATT fingerprint: the two halves of the matcher must agree on which
+/// services prove nothing.
+#[test]
+fn dart_infrastructure_services_mirror_the_rust_list() {
+    use liberated_bread_core::protocol::profiles::INFRASTRUCTURE_SERVICE_UUIDS;
+    let dart =
+        fs::read_to_string(repo_root().join("lib/providers/device_spec_match_provider.dart"))
+            .expect("readable");
+    let line = dart
+        .lines()
+        .find(|l| l.contains("_infrastructureServices = {"))
+        .expect("Dart declares _infrastructureServices");
+    let body = &line[line.find('{').unwrap() + 1..line.rfind('}').unwrap()];
+    let dart_set: BTreeSet<String> = body
+        .split(',')
+        .map(|s| s.trim().trim_matches('\'').to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let rust_set: BTreeSet<String> = INFRASTRUCTURE_SERVICE_UUIDS
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(dart_set, rust_set);
 }
 
 /// kingsmith-walkingpad declares "Target Speed" twice: WiLink (max 6.0,

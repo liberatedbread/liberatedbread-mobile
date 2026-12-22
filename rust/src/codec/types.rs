@@ -391,8 +391,8 @@ fn decode_unmasked_field(bytes: &[u8], field: &FormatField) -> Result<DecodedVal
 /// Decode all format fields from a characteristic value.
 ///
 /// A field that is absent or truncated fails the whole record. Protocols whose
-/// framing explicitly permits split notifications use [`decode_present_fields`]
-/// instead.
+/// record legitimately carries fewer fields than declared use
+/// [`decode_leading_fields`] instead.
 pub fn decode_all_fields(
     bytes: &[u8],
     fields: &[FormatField],
@@ -404,12 +404,16 @@ pub fn decode_all_fields(
     Ok(result)
 }
 
-/// Decode the complete fields carried by a split-tolerant notification.
+/// Decode a record that may carry FEWER fields than its format declares —
+/// an iBBQ realtime notification holds one 2-byte reading per probe the unit
+/// has, so a two-probe unit sends four bytes against a six-probe layout.
 ///
-/// A short field is omitted without discarding the fields that decoded. The
-/// first short-field error is preserved when nothing decoded, so a wholly
-/// invalid notification still fails. Malformed present fields always fail.
-pub fn decode_present_fields(
+/// A record carrying fewer fields ends on a field boundary: a field wholly
+/// past the end is omitted, but one the record ends INSIDE is a truncated or
+/// malformed record, and fails it (`EB 00 14` is not "probe 1, and the rest
+/// absent"). A record carrying no field at all fails too. Malformed present
+/// fields always fail.
+pub fn decode_leading_fields(
     bytes: &[u8],
     fields: &[FormatField],
 ) -> Result<DecodedValues, ProtocolError> {
@@ -419,6 +423,9 @@ pub fn decode_present_fields(
         match decode_field(bytes, field) {
             Ok(value) => result.insert(field.name.clone(), value),
             Err(error @ ProtocolError::BufferTooShort { .. }) => {
+                if bytes.len() > field.offset {
+                    return Err(error);
+                }
                 first_missing.get_or_insert(error);
             }
             Err(error) => return Err(error),
@@ -1564,7 +1571,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_present_fields_keeps_complete_fields_and_omits_short_ones() {
+    fn decode_leading_fields_omits_the_fields_a_shorter_record_lacks() {
         let field = |offset, name: &str| FormatField {
             offset,
             length: 2,
@@ -1579,17 +1586,23 @@ mod tests {
             field(6, "probe_4_temp"),
         ];
 
-        let decoded = decode_present_fields(&[0xEB, 0x00, 0xF6, 0xFF], &fields).unwrap();
+        let decoded = decode_leading_fields(&[0xEB, 0x00, 0xF6, 0xFF], &fields).unwrap();
 
         assert_eq!(decoded["probe_1_temp"], DecodedValue::Int(235));
         assert_eq!(decoded["probe_2_temp"], DecodedValue::Int(-10));
         assert!(!decoded.contains_key("probe_3_temp"));
         assert!(!decoded.contains_key("probe_4_temp"));
         assert_eq!(decoded.len(), 2);
+
+        // A record that ends inside a field is truncated, not shorter.
+        assert!(matches!(
+            decode_leading_fields(&[0xEB, 0x00, 0xF6], &fields),
+            Err(ProtocolError::BufferTooShort { needed: 4, got: 3 })
+        ));
     }
 
     #[test]
-    fn decode_present_fields_with_no_complete_fields_reports_the_short_read() {
+    fn decode_leading_fields_with_no_complete_fields_reports_the_short_read() {
         let fields = vec![FormatField {
             offset: 0,
             length: 2,
@@ -1599,7 +1612,7 @@ mod tests {
         }];
 
         assert!(matches!(
-            decode_present_fields(&[0xEB], &fields),
+            decode_leading_fields(&[0xEB], &fields),
             Err(ProtocolError::BufferTooShort { needed: 2, got: 1 })
         ));
     }

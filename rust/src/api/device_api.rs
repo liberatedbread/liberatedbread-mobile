@@ -1291,6 +1291,7 @@ impl From<&DeviceSpec> for DeviceSpecDto {
         let own_stem = ident
             .and_then(|i| i.mdns_service_type.as_deref())
             .map(normalize_service_type);
+        let lan_protocols = answered_protocol_tokens(spec);
         let governed = |named: Option<String>| -> Vec<String> {
             match named
                 .map(|t| normalize_service_type(&t))
@@ -1347,7 +1348,7 @@ impl From<&DeviceSpec> for DeviceSpecDto {
             // Both places the schema puts one; see
             // [`Device::ssdp_search_targets`].
             ssdp_search_targets: spec.device.ssdp_search_targets(),
-            lan_protocols: answered_protocol_tokens(spec),
+            lan_protocols: lan_protocols.clone(),
             default_port: ident.and_then(|i| i.default_port),
             name_matchers: spec
                 .device
@@ -1393,12 +1394,14 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                         })
                         .collect(),
                 })
+                .chain(lan_protocol_groups(spec, &lan_protocols))
                 .collect(),
             platform_fallback_types: spec
                 .device
                 .mdns_fallback_types()
                 .into_iter()
                 .flat_map(governed)
+                .chain(lan_protocol_fallbacks(spec, &lan_protocols))
                 .collect(),
             services: spec.services.iter().map(ServiceDto::from).collect(),
             local_access_status: local_access_text(spec, "status"),
@@ -2863,6 +2866,67 @@ pub(crate) fn answered_protocol_tokens(spec: &DeviceSpec) -> Vec<String> {
         return declared;
     }
     spec.protocol_handler.iter().cloned().collect()
+}
+
+/// A spec's `udp_broadcast.response_match` conditions, as TXT groups that
+/// govern its LAN protocol tokens.
+///
+/// The token says only which protocol answered, and several specs can share
+/// one: every Tuya beacon carries `tuya-udp`, which the generic Tuya spec and
+/// BlissLights both declare. What says WHICH product answered is the reply's
+/// own fields, which the listener files on the device exactly where mDNS TXT
+/// records go — so the narrowing is a TXT group, keyed on the token rather
+/// than a service type, and [`match_network_axes`] judges it with the very
+/// rule it applies to an mDNS type. Tokens are never `_`-prefixed service
+/// stems, so the two kinds of group cannot govern each other's keys.
+///
+/// Only when EVERY probe narrows: the token tags whatever answered any of
+/// them, so a probe with nothing checkable leaves the token unconditional,
+/// the same rule [`answered_protocol_tokens`] applies to the handler name.
+fn lan_protocol_groups(spec: &DeviceSpec, tokens: &[String]) -> Vec<TxtMatchGroupDto> {
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let per_probe: Vec<_> = spec
+        .device
+        .udp_broadcast_probes()
+        .iter()
+        .map(|probe| probe.checkable_response_match())
+        .collect();
+    if per_probe.is_empty() || per_probe.iter().any(Vec::is_empty) {
+        return Vec::new();
+    }
+    per_probe
+        .into_iter()
+        .flatten()
+        .map(|conditions| TxtMatchGroupDto {
+            service_types: tokens.to_vec(),
+            conditions: conditions
+                .into_iter()
+                .map(|(key, kind, value)| TxtMatchDto {
+                    key,
+                    kind,
+                    value: Some(value),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The LAN protocol tokens this spec is the catch-all for: all of them, when
+/// any of its probes says `platform_fallback: true`. Filed with the mDNS
+/// catch-all types, and judged by the same stand-aside rule.
+fn lan_protocol_fallbacks(spec: &DeviceSpec, tokens: &[String]) -> Vec<String> {
+    let fallback = spec
+        .device
+        .udp_broadcast_probes()
+        .iter()
+        .any(|probe| probe.platform_fallback == Some(true));
+    if fallback {
+        tokens.to_vec()
+    } else {
+        Vec::new()
+    }
 }
 
 /// A rendered Yeelight request: the JSON to send, before its CRLF.
@@ -4583,6 +4647,13 @@ struct MatchAxes {
     /// services the Bluetooth SIG defined for everyone, which say what a device
     /// can do and never who made it. Reported, never promoting.
     shared_service_uuids: Vec<String>,
+    /// GAP, GATT, Device Information and Battery: SIG services nearly every
+    /// peripheral exposes once connected, whatever it is
+    /// ([`crate::protocol::profiles::INFRASTRUCTURE_SERVICE_UUIDS`]). Reported
+    /// beside the shared ones and, unlike them, never admitting: a spec that
+    /// lists 0x180F (HYDRAO does) otherwise claimed every connected device
+    /// with a battery service.
+    infrastructure_service_uuids: Vec<String>,
     /// Strong tier, network side: mDNS service types and SSDP search targets
     /// that identify a vendor. Only ones [`is_shared_service_type`] rejects
     /// land here.
@@ -4653,6 +4724,8 @@ impl MatchAxes {
         !self.by_name_prefix
             && self.service_uuids.is_empty()
             && self.shared_service_uuids.is_empty()
+            // `infrastructure_service_uuids` is deliberately absent: GAP,
+            // GATT, Device Information and Battery are on every table.
             && self.service_types.is_empty()
             // A shared type counts only where the spec earned it. See
             // [`Self::narrowed_shared`].
@@ -4684,6 +4757,7 @@ impl MatchAxes {
     fn all_service_uuids(&self) -> Vec<String> {
         let mut all = self.service_uuids.clone();
         all.extend(self.shared_service_uuids.iter().cloned());
+        all.extend(self.infrastructure_service_uuids.iter().cloned());
         all
     }
 
@@ -5086,6 +5160,7 @@ fn match_axes(
     // promotion rule.
     let mut service_uuids: Vec<String> = Vec::new();
     let mut shared_service_uuids: Vec<String> = Vec::new();
+    let mut infrastructure_service_uuids: Vec<String> = Vec::new();
     for spec_uuid in &identity.service_uuids {
         // Both sides normalised: a spec writes the 128-bit SIG-base form
         // ("0000fff0-0000-1000-8000-00805f9b34fb"), the scan path forwards
@@ -5104,7 +5179,9 @@ fn match_axes(
             continue;
         }
         let lowered = spec_uuid.to_ascii_lowercase();
-        if is_sig_assigned_service(spec_uuid) {
+        if crate::protocol::profiles::is_infrastructure_service(spec_uuid) {
+            infrastructure_service_uuids.push(lowered);
+        } else if is_sig_assigned_service(spec_uuid) {
             shared_service_uuids.push(lowered);
         } else {
             service_uuids.push(lowered);
@@ -5154,6 +5231,7 @@ fn match_axes(
         by_name_prefix,
         service_uuids,
         shared_service_uuids,
+        infrastructure_service_uuids,
         manufacturer_prefixes,
         company_ids,
         shared_company_ids,
@@ -5337,12 +5415,21 @@ fn match_network_axes(
     // never-shared identifier — only a Kasa plug replies to the
     // tplink-smarthome probe — so it rides the same Strong tier a vendor
     // service type does, rather than needing its own axis.
+    //
+    // Unless the token is shared and the reply says whose it is: a spec that
+    // narrows its token by `response_match` (see [`lan_protocol_groups`])
+    // claims only a reply whose fields satisfy it, and a spec that is the
+    // token's catch-all stands aside for any spec that did — the mDNS rule
+    // above, applied to a token.
     for protocol in &identity.lan_protocols {
-        if device
+        let answered = device
             .answered_lan_protocols
             .iter()
-            .any(|p| p.eq_ignore_ascii_case(protocol))
-        {
+            .any(|p| p.eq_ignore_ascii_case(protocol));
+        let narrowed_ok = txt_conditions_hold(&identity.txt_match_groups, &device.txt, protocol);
+        let fallback_ok = !identity.platform_fallback_types.contains(protocol)
+            || !narrowed_types.contains(&protocol.to_ascii_lowercase());
+        if answered && narrowed_ok && fallback_ok {
             service_types.push(protocol.clone());
         }
     }
@@ -5660,10 +5747,13 @@ pub(crate) fn match_network_over(
     // catch-all role suppress a claim it had earned elsewhere, or let a
     // narrowing on one type displace catch-alls on a type it says nothing
     // about.
+    //
+    // LAN protocol tokens ride the same list, lowercased: a spec narrowing a
+    // shared token by its reply's fields displaces that token's catch-all.
     let narrowed_types: Vec<String> = identities
         .iter()
         .flat_map(|identity| {
-            identity
+            let types = identity
                 .mdns_service_types
                 .iter()
                 .map(|declared| normalize_service_type(declared))
@@ -5672,7 +5762,21 @@ pub(crate) fn match_network_over(
                         && device_types.contains(wanted)
                         && is_narrowed(&identity.txt_match_groups, wanted)
                         && txt_conditions_hold(&identity.txt_match_groups, &device.txt, wanted)
+                });
+            let tokens = identity
+                .lan_protocols
+                .iter()
+                .filter(|token| {
+                    !identity.platform_fallback_types.contains(token)
+                        && device
+                            .answered_lan_protocols
+                            .iter()
+                            .any(|p| p.eq_ignore_ascii_case(token))
+                        && is_narrowed(&identity.txt_match_groups, token)
+                        && txt_conditions_hold(&identity.txt_match_groups, &device.txt, token)
                 })
+                .map(|token| token.to_ascii_lowercase());
+            types.chain(tokens).collect::<Vec<_>>()
         })
         .collect();
     rank_matches(identities, |_, identity| {

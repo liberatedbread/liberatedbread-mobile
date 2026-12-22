@@ -29,6 +29,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   worktree, asks Apple to validate the IPA before the tag is pushed, prefers a
   registered iPhone, and helps with the API key, profile name and App Store
   version number.
+- **Find device no longer offers SwitchBot's `find_device` as a one-tap
+  button.** The catalogue marks it advanced: on a Bot it presses and holds the
+  arm. A command the spec marks advanced is never a find action now.
+- Linux: readings a device splits across several notifications (Gocycle)
+  decode again when more than one card shows that characteristic. Each card
+  was handed its own copy of every packet, so the packets were reassembled
+  once per card and never made a whole frame.
+- A characteristic UUID repeated under two services no longer has one
+  service's packets disturb the other's reassembly, and a spec that fails to
+  parse for a connection's notifications is tried again on the next packet.
+- Release tooling: the "only generated bindings differ" hint also recognises
+  staged changes and `rust/src/frb_generated.rs`; the store screenshot run
+  clears the simulator's 9:41 status bar even when it fails; and the iOS
+  device pick ignores expired development profiles.
+- A Wi-Fi control bound to a command its spec marks advanced is no longer
+  drawn as a one-tap control, matching Bluetooth.
+- Any Tuya device on the network is no longer named a BlissLights Sky Lite
+  Evolve; a spec that narrows a shared LAN beacon by its product key now
+  claims only beacons that carry it, and the generic Tuya entry steps aside
+  for it.
+- A Bluetooth device is no longer matched to a spec on the GAP, GATT, Device
+  Information or Battery service alone (any device with a battery service
+  came back as a HYDRAO shower head after connecting).
+- Gocycle: a stray frame header no longer holds back the dash data behind it.
+- iBBQ thermometers: a notification that ends partway through a probe's
+  reading is rejected instead of shown as a temperature.
 
 ## [0.0.3] - 2026-12-18
 

@@ -110,6 +110,50 @@ void main() {
     },
   );
 
+  test('one packet per service is pushed once when a characteristic UUID '
+      'repeats under two services', () async {
+    // The spec's one framed service again under a second UUID: two
+    // reassembly buffers in Rust, one per (service, characteristic). Packets
+    // for the two interleave, and a second widget then asks for the first
+    // service's packet again — the same list, so the same push.
+    const twin = '331a36f5-0000-45ea-9d95-6142f0c4b307';
+    final lines = yaml.split('\n');
+    final start = lines.indexOf('  - uuid: "$service"');
+    final end = lines.indexOf('features:');
+    final twinYaml = [
+      ...lines.sublist(0, end),
+      ...lines
+          .sublist(start, end)
+          .map((l) => l == '  - uuid: "$service"' ? '  - uuid: "$twin"' : l),
+      ...lines.sublist(end),
+    ].join('\n');
+    final codec = RealSpecCodec(streamDecoding: true);
+    Future<List<DecodedValueDto>> decode(String svc, List<int> bytes) =>
+        codec.decodeValue(
+          specYaml: twinYaml,
+          serviceUuid: svc,
+          charUuid: uuid,
+          bytes: bytes,
+        );
+    for (final packets in [
+      [frame.sublist(0, 4), frame.sublist(4)],
+      [frame.sublist(0, 4), frame.sublist(4)],
+    ]) {
+      for (final (index, packet) in packets.indexed) {
+        final first = await decode(service, packet);
+        expect(await decode(twin, [...packet]), first);
+        // The second widget on the first service, after the twin's packet.
+        final second = await decode(service.toUpperCase(), packet);
+        if (index == 0) {
+          expect([first, second], everyElement(isEmpty));
+        } else {
+          expect(first.single.decodedNumber, 36);
+          expect(second.single.decodedNumber, 36);
+        }
+      }
+    }
+  });
+
   test('equal but distinct packets are separate pushes', () async {
     // Identity, not equality: a device that repeats a fragment really did
     // send it twice, and the stream must see both.
@@ -169,5 +213,27 @@ void main() {
       ),
       throwsA(isNot(isA<StateError>())),
     );
+  });
+
+  test('a stream spec that fails to parse is not held', () async {
+    // A rejected parse kept would be served to every later packet for the
+    // life of the connection, and its spec text with it.
+    final codec = RealSpecCodec(streamDecoding: true);
+    for (final bytes in [
+      [0x40],
+      [0x41],
+    ]) {
+      await expectLater(
+        codec.decodeValue(
+          specYaml: 'device: [not, a, mapping',
+          charUuid: uuid,
+          bytes: bytes,
+        ),
+        throwsA(anything),
+      );
+      expect(codec.streamParseCount, 0);
+    }
+    await codec.decodeValue(specYaml: yaml, charUuid: uuid, bytes: frame);
+    expect(codec.streamParseCount, 1);
   });
 }

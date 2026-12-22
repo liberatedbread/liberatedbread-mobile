@@ -1208,10 +1208,12 @@ require_clean() {
   if [[ -n "$dirty" ]]; then
     err "$1 has changes, so no commit describes what would ship:"
     printf '%s\n' "$dirty" | sed 's/^/  /' >&2
-    if ! grep -qv '^ M lib/src/rust/' <<<"$dirty"; then
+    # Modified, staged or not, on either side of the bridge.
+    if ! grep -Eqv '^(.M|M.) (lib/src/rust/|rust/src/frb_generated\.rs$)' <<<"$dirty"; then
       err "Only generated FRB bindings differ: a test or device run regenerated them"
       err "under a different rustc. If the diff is the header comment alone, put them"
-      err "back and re-run: git -C \"$PWD\" checkout -- lib/src/rust"
+      err "back and re-run:"
+      err "  git -C \"$PWD\" checkout HEAD -- lib/src/rust rust/src/frb_generated.rs"
     fi
     die "Anything source-controlled that must change is a new commit through CI and a new run."
   fi

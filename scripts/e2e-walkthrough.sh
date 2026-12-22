@@ -96,6 +96,19 @@ xcrun simctl boot "$UDID" 2>/dev/null || true
 open -a Simulator
 xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
 
+# Everything a run leaves to undo, undone however it ends: the screenshot
+# server, the run stamp, and in store mode the pinned status bar — left pinned
+# after a failed walkthrough, the simulator would keep showing 9:41 to every
+# later run and manual session.
+SHOT_PID=""
+RUN_STAMP=""
+cleanup() {
+  if [[ -n "$SHOT_PID" ]]; then kill "$SHOT_PID" 2>/dev/null || true; fi
+  if [[ -n "$RUN_STAMP" ]]; then rm -f "$RUN_STAMP"; fi
+  if [[ "$STORE" == "true" ]]; then xcrun simctl status_bar "$UDID" clear || true; fi
+}
+trap cleanup EXIT
+
 if [[ "$STORE" == "true" ]]; then
   log "Store mode: status bar pinned to 9:41, full battery and signal."
   xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged \
@@ -111,7 +124,6 @@ log "Screenshots -> $OUT_DIR"
 E2E_SHOT_DIR="$OUT_DIR" E2E_UDID="$UDID" E2E_SHOT_PORT="$PORT" \
   python3 "$SCRIPT_DIR/e2e_shot_server.py" &
 SHOT_PID=$!
-trap 'kill "$SHOT_PID" 2>/dev/null || true' EXIT
 
 # Wait for the server to actually answer instead of sleeping and hoping. The
 # walkthrough tolerates a missing shot server by design (it skips the images
@@ -147,7 +159,6 @@ log "Screenshot server ready (pid $SHOT_PID)."
 # captured nothing (server died after the readiness probe, every capture
 # skipped) look successful.
 RUN_STAMP="$(mktemp)"
-trap 'kill "$SHOT_PID" 2>/dev/null || true; rm -f "$RUN_STAMP"' EXIT
 
 cd "$PROJECT_DIR"
 STORE_DEFINES=()
@@ -172,7 +183,6 @@ if (( SHOT_COUNT == 0 )); then
 fi
 
 if [[ "$STORE" == "true" ]]; then
-  xcrun simctl status_bar "$UDID" clear || true
   mkdir -p "$OUT_DIR/store"
   while IFS= read -r shot; do
     sips -s format jpeg -s formatOptions 95 "$shot" \
