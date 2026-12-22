@@ -190,6 +190,11 @@ const Map<String, String> _notPerformed = {
       'reply layouts undocumented and says the cloud device list is needed '
       'to name the P2P UID. A datagram cannot be built or identified from '
       'this spec yet; whether a Furbo listens on 32761 is also unverified.',
+  '32108/binary':
+      'eufymake-e1.yaml. The spec did not recover the ThroughTek LAN-search '
+      'probe or reply bytes, and says 32108 is the usual port for that stack '
+      'rather than one it observed. A reply would carry only a P2P id, so '
+      'the cloud device list is still needed to name the printer.',
   '9999/tlv':
       'synology-diskstation.yaml. NOT writeable from the spec as it stands: it '
       'says `response_format: tlv` and names `tlv:mac`, `tlv:serial`, '
@@ -239,6 +244,11 @@ const Map<String, String> _notPerformed = {
       'of any datagram, which the spec says in prose. The runner does not '
       'send it, and so does not bind :20911, which the Home Assistant '
       'integration holds on a host running both.',
+  '8080/binary':
+      'green-mountain-grills.yaml. Same `binary:` dialect: the probe is the '
+      'ASCII "UL!" and the reply is ASCII "GMG" plus the serial, laid out in '
+      'payload_formats rather than in the mapping. The simplest of the three '
+      'to add once something reads `binary:` fields.',
   '10008/unspecified':
       'aqara-hub.yaml. A multicast "whois"/"iam" exchange: send plaintext JSON '
       'to the group 230.0.0.1:10008 carrying this host\'s IP and a listen '
