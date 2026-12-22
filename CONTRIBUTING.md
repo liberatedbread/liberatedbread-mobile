@@ -188,13 +188,16 @@ pull`, and what makes editing it here a mistake:
   change is invisible upstream, and the next refresh reverts or conflicts with
   it. CI fails the pull request that does it.
 - To change a spec, open a pull request against the specs repository, then
-  refresh here with `./scripts/update-specs.sh`.
+  refresh here with `./scripts/update-specs.sh`. It refuses, before merging
+  anything, until upstream CI has rebuilt the spec index (about 15 minutes after
+  a spec merges).
 - While iterating on both at once, pull from the branch you are still writing:
   `./scripts/update-specs.sh my-branch --from ../liberatedbread-protocol-specs`.
 - `./scripts/update-specs.sh --check` runs the verification alone — no network,
   no pull. It is what the CI step runs.
 
-The script wraps stock `git subtree` (`pull --squash`); it adds the preflight
+The script wraps stock `git subtree` (a `pull --squash`, run as its fetch and
+its merge so the index can be checked in between); it adds the preflight
 checks, the assertion that every bundled path arrived, and the error triage.
 Doing the `git subtree` commands by hand is fine — you just lose the checks.
 

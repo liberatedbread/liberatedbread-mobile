@@ -4651,7 +4651,7 @@ struct MatchAxes {
     /// peripheral exposes once connected, whatever it is
     /// ([`crate::protocol::profiles::INFRASTRUCTURE_SERVICE_UUIDS`]). Reported
     /// beside the shared ones and, unlike them, never admitting: a spec that
-    /// lists 0x180F (HYDRAO does) otherwise claimed every connected device
+    /// lists 0x180F (HYDRAO once did) otherwise claimed every connected device
     /// with a battery service.
     infrastructure_service_uuids: Vec<String>,
     /// Strong tier, network side: mDNS service types and SSDP search targets

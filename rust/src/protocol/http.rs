@@ -302,10 +302,9 @@ fn render_auth_scheme(
 /// `#`), and a leading pair of slashes — backslashes counted, since a lenient
 /// URL parser reads `/\host` as `//host`. Checked on the RENDERED text so a
 /// placeholder cannot assemble one either, though substituted values are
-/// percent-encoded and cannot contribute the `:` or `/` themselves. No
-/// catalogue spec is written either way, so this costs nothing legitimate —
-/// `every_vendored_http_path_is_device_relative` in `tests/vendored_assets.rs`
-/// pins that.
+/// percent-encoded and cannot contribute the `:` or `/` themselves.
+/// `a_catalogue_path_off_the_device_is_never_rendered` in
+/// `tests/vendored_assets.rs` holds the whole catalogue to it.
 fn on_the_device(path: String, label: &str) -> Result<String, ProtocolError> {
     let bytes = path.as_bytes();
     let authority = bytes.len() >= 2 && matches!(bytes[..2], [b'/' | b'\\', b'/' | b'\\']);
@@ -785,9 +784,9 @@ pub fn endpoint_request(spec: &DeviceSpec, name: &str) -> Option<(String, String
 /// placeholder is reported missing instead of filled with whichever command
 /// happened to come first. A byte-stream spec legitimately reuses a name —
 /// the Brother QL's `flags` is a different bit field in each ESC command — and
-/// that is harmless right up until one of those names lands in a path, which
-/// `a_path_placeholder_means_one_thing_within_a_spec` pins against the
-/// catalogue.
+/// that is harmless right up until one of those names lands in a path. Then it
+/// is refused, which `an_ambiguous_path_placeholder_is_refused_rather_than_guessed`
+/// holds the catalogue to.
 pub fn spec_wide_default(spec: &DeviceSpec, param: &str) -> Option<String> {
     // A name sourced by any command is not a spec-wide constant. In
     // particular, a missing credential must not fall through to a default
@@ -1457,9 +1456,7 @@ commands:
     /// resolution honours whatever the reference carries: a path that names
     /// its own scheme or authority takes the request — declared headers, a
     /// stored credential among them — to THAT host. Shaped as a spec-pack
-    /// copy of Vizio's key command with its path swapped. No catalogue spec
-    /// writes a path this way (`every_vendored_http_path_is_device_relative`),
-    /// so refusing it costs nothing legitimate.
+    /// copy of Vizio's key command with its path swapped.
     #[test]
     fn a_path_that_names_another_host_is_refused() {
         const POINTED_AWAY: &str = r#"

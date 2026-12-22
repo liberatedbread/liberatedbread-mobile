@@ -13,9 +13,15 @@
 //!
 //! Uses the app's own parser, so the numbers are what the app will do rather
 //! than what a separate YAML reader thinks.
+//!
+//! It ends with what the catalogue declares and the app leaves alone, which is
+//! the place to look after a spec refresh for what the new specs could use.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+#[path = "spec_coverage/gaps.rs"]
+mod gaps;
 
 use liberated_bread_core::spec::parser::parse_device_spec;
 use liberated_bread_core::spec::types::DeviceSpec;
@@ -74,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // BTreeMap so the report is stable between runs — directory order is not.
     let mut specs = BTreeMap::new();
     let mut unparseable = Vec::new();
+    let mut missing: BTreeMap<&str, Vec<String>> = BTreeMap::new();
 
     for entry in std::fs::read_dir(&dir)? {
         let path = entry?.path();
@@ -85,8 +92,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_string();
-        match parse_device_spec(&std::fs::read_to_string(&path)?) {
+        let yaml = std::fs::read_to_string(&path)?;
+        match parse_device_spec(&yaml) {
             Ok(spec) => {
+                for gap in gaps::coverage_gaps(&spec, &serde_yaml::from_str(&yaml)?) {
+                    let line = format!("- `{name}`: {}", gap.detail);
+                    missing.entry(gap.area).or_default().push(line);
+                }
                 specs.insert(name, spec);
             }
             Err(e) => unparseable.push((name, e.to_string())),
@@ -137,6 +149,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for (name, err) in &unparseable {
             println!("- `{name}`: {err}");
         }
+    }
+
+    println!("\n## Declared, and not used by the app yet\n");
+    println!("The app leaves each of these alone, so none is a bug: it is what the");
+    println!("catalogue describes that nobody has wired up here.");
+    for (area, lines) in &mut missing {
+        lines.sort();
+        println!("\n### {area}\n\n{}", lines.join("\n"));
     }
 
     Ok(())
