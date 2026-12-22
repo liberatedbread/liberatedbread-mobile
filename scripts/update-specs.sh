@@ -18,7 +18,9 @@
 # asserts that everything pubspec.yaml promises to bundle actually arrived.
 # The git plumbing is stock git-subtree throughout — this wrapper adds the
 # preflight, the assertions and the error triage, and nothing else. Anything
-# it does can be done by hand with `git subtree`.
+# it does can be done by hand with `git subtree`. (It runs the pull as the two
+# commands a pull is, `git fetch` then `git subtree merge`, so that it can look
+# at what arrived before merging it.)
 #
 # Usage:
 #   ./scripts/update-specs.sh                     # main, from the canonical remote
@@ -27,7 +29,8 @@
 #   ./scripts/update-specs.sh --from /path/to/checkout
 #   ./scripts/update-specs.sh --check             # verify only: no network, no pull
 #   ./scripts/update-specs.sh --rebuild-index     # build the spec index from the
-#                                                 # vendored specs, here, now
+#                                                 # vendored specs, here, now —
+#                                                 # and so accept a stale one
 #   ./scripts/update-specs.sh --no-rebuild-index  # never build it, whatever the source
 #
 # `--from` takes any git remote: a URL, or a path to a local checkout. Pulling
@@ -53,6 +56,11 @@
 # subtree. `--rebuild-index` forces it for any source (useful right after a
 # spec merges, before upstream CI has published the rebuilt index);
 # `--no-rebuild-index` suppresses it.
+#
+# When it is not going to rebuild, it refuses a stale index BEFORE merging. The
+# gap between a spec merging upstream and CI publishing the index is about a
+# quarter of an hour, and a refresh inside it used to be merged, reported as
+# broken, and followed by a second refresh carrying nothing but the index.
 #
 # The rebuild is deliberately left UNCOMMITTED. It is local-iteration state,
 # not a change to this repo: committing it would make the next `git subtree
@@ -238,19 +246,90 @@ index_is_generated_output() {
   return "$rc"
 }
 
-# The `path` values the index lists, one per line, sorted.
+# The `path` values the index lists, one per line, sorted. Takes the tree to
+# look in: the vendored one, or an upstream commit not merged yet.
 indexed_spec_paths() {
-  grep -o '"path"[[:space:]]*:[[:space:]]*"[^"]*"' "$INDEX_PATH" \
+  grep -o '"path"[[:space:]]*:[[:space:]]*"[^"]*"' "$1/$INDEX_REL" \
     | sed 's/^.*:[[:space:]]*"//; s/"$//' \
     | sort
 }
 
-# The spec files actually vendored, in the same repo-relative form the index
+# The spec files actually in that tree, in the same repo-relative form the index
 # uses. Same recursive view of device-specs/ that upstream's generator takes.
-vendored_spec_paths() {
-  find "$PREFIX/device-specs" \( -name '*.yaml' -o -name '*.yml' \) -print \
-    | sed "s|^$PREFIX/||" \
-    | sort
+spec_paths_on_disk() {
+  (cd "$1" && find device-specs \( -name '*.yaml' -o -name '*.yml' \) -print) | sort
+}
+
+# Compare the two lists. Silent and 0 when they agree; otherwise prints one line
+# per spec only one side has, and returns 1.
+index_name_gaps() {
+  local indexed on_disk
+  indexed="$(indexed_spec_paths "$1")"
+  on_disk="$(spec_paths_on_disk "$1")"
+  [ "$indexed" != "$on_disk" ] || return 0
+  comm -13 <(printf '%s\n' "$indexed") <(printf '%s\n' "$on_disk") \
+    | sed '/^$/d; s/^/in the tree but unindexed (never loads): /'
+  comm -23 <(printf '%s\n' "$indexed") <(printf '%s\n' "$on_disk") \
+    | sed '/^$/d; s/^/indexed but not in the tree (loader skips): /'
+  return 1
+}
+
+# Refuse an upstream commit whose index is not the one its own specs generate,
+# BEFORE merging it. The checks below ask the same question of the vendored
+# tree, but by then the squash and merge commits exist and the only way forward
+# is a second refresh.
+#
+# Two questions, cheap one first. Names need no interpreter and catch an added
+# or removed spec. An EDITED spec changes no name, so that one takes upstream's
+# generator, run from the commit itself over a throwaway copy.
+check_incoming_index() {
+  local commit="$1" tree gaps py err
+  tree="$(mktemp -d)" || return 1
+  # Only these two directories: the generator needs nothing else, and archiving
+  # the glyphs would run a Git LFS download through their smudge filter.
+  if ! git archive "$commit" device-specs scripts | tar -xf - -C "$tree" ||
+     [ ! -f "$tree/$INDEX_REL" ]; then
+    echo "::error::${commit:0:9} has no readable $INDEX_REL; not merging it." >&2
+    rm -rf "$tree"
+    return 1
+  fi
+
+  if gaps="$(index_name_gaps "$tree")"; then
+    if ! py="$(python_for_specs)"; then
+      warn "only checked that the incoming index names every spec: telling whether an"
+      warn "edited spec was re-indexed needs a python3 with pyyaml and jsonschema"
+      warn "(python3 -m pip install -r $PREFIX/requirements.txt)."
+      rm -rf "$tree"
+      return 0
+    fi
+    err="$tree/generate.err"
+    cp "$tree/$INDEX_REL" "$tree/published.json"
+    if ! "$py" "$tree/scripts/generate_index.py" >/dev/null 2>"$err"; then
+      echo "::error::not merging ${commit:0:9}: its own generate_index.py fails over its specs:" >&2
+      sed 's/^/::error::  /' "$err" >&2
+      echo "::error::Nothing was merged; this tree is as it was." >&2
+      rm -rf "$tree"
+      return 1
+    fi
+    if cmp -s "$tree/published.json" "$tree/$INDEX_REL"; then
+      rm -rf "$tree"
+      return 0
+    fi
+    gaps="every spec is listed, but some entries predate edits to their specs"
+  fi
+  rm -rf "$tree"
+
+  echo "::error::not merging ${commit:0:9}: its $INDEX_REL has not been rebuilt for its specs:" >&2
+  printf '%s\n' "$gaps" | sed 's/^/::error::  /' >&2
+  echo "::error::Nothing was merged; this tree is as it was." >&2
+  if [ "$local_source" -eq 0 ] && [ "$REF" = "main" ]; then
+    echo "::error::Upstream CI commits the rebuilt index to main some 15 minutes after a" >&2
+    echo "::error::spec merges. Run this again once that commit is there." >&2
+  else
+    echo "::error::Upstream only rebuilds it on main, so '$REF' will not get one." >&2
+  fi
+  echo "::error::To take these specs now, with an index built here: add --rebuild-index" >&2
+  return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -414,26 +493,20 @@ check_subtree_pristine() {
 }
 
 # The index is the list the app's loader reads, so a spec it does not name is a
-# spec the app does not have. Upstream publishes the rebuilt index from CI a
-# beat after the spec merges, so a refresh can legitimately land on a main whose
-# index is one commit behind — and the app would ship without the device.
+# spec the app does not have. A refresh refuses such a commit before merging it
+# (check_incoming_index); this is the same question about the tree already here,
+# for `--check` and for a subtree pulled by hand.
 # Cheap, exact, and no interpreter required: compare the two path lists.
 check_index_covers_specs() {
-  local indexed on_disk missing extra
+  local gaps
   if [ ! -f "$INDEX_PATH" ]; then
     echo "::error::$INDEX_PATH is missing; the app's catalogue loader has nothing to read." >&2
     return 1
   fi
 
-  indexed="$(indexed_spec_paths)"
-  on_disk="$(vendored_spec_paths)"
-  [ "$indexed" != "$on_disk" ] || return 0
-
-  missing="$(comm -13 <(printf '%s\n' "$indexed") <(printf '%s\n' "$on_disk"))"
-  extra="$(comm -23 <(printf '%s\n' "$indexed") <(printf '%s\n' "$on_disk"))"
+  gaps="$(index_name_gaps "$PREFIX")" && return 0
   echo "::error::$INDEX_REL disagrees with the specs vendored beside it:" >&2
-  [ -z "$missing" ] || printf '%s\n' "$missing" | sed 's/^/::error::  vendored but unindexed (never loads): /' >&2
-  [ -z "$extra" ] || printf '%s\n' "$extra" | sed 's/^/::error::  indexed but not vendored (loader skips): /' >&2
+  printf '%s\n' "$gaps" | sed 's/^/::error::  /' >&2
   echo "::error::Usually this means the index upstream published predates these specs —" >&2
   echo "::error::a branch, or a main commit whose index CI has not committed yet. Either" >&2
   echo "::error::refresh again once it has, or build it here: ./scripts/update-specs.sh --rebuild-index" >&2
@@ -586,14 +659,15 @@ if [ ! -x "$(git --exec-path)/git-subtree" ] && ! command -v git-subtree >/dev/n
 fi
 
 # A locally rebuilt index is this script's own doing, and the pull is about to
-# overwrite it with upstream's anyway. Dropping it here is what keeps the
-# rebuild from ever becoming a merge: the tree that meets `git subtree pull` is
-# the tree upstream last gave us. Only when it verifies as generator output —
-# anything else is someone's edit, and the clean-tree check below should say so.
+# overwrite it with upstream's anyway. Dropping it is what keeps the rebuild
+# from ever becoming a merge: the tree that meets the merge is the tree upstream
+# last gave us. Only when it verifies as generator output — anything else is
+# someone's edit, and the clean-tree check below should say so. Decided here,
+# done just before the merge: a run that stops in between keeps the rebuild.
+drop_local_index=0
 if [ -n "$(git status --porcelain -- "$INDEX_PATH")" ]; then
   if index_is_generated_output; then
-    git checkout -- "$INDEX_PATH" \
-      && log "discarded the locally rebuilt index; the pull brings upstream's."
+    drop_local_index=1
   else
     warn "$INDEX_PATH is modified and is not what the vendored specs generate."
     warn "If it is a stale local rebuild: git checkout -- $INDEX_PATH"
@@ -618,7 +692,11 @@ fi
 # check stays: an unstaged YAML dropped into device-specs/ is bundled by
 # Flutter at build time exactly like a vendored one, and the pull would leave
 # it sitting there looking vendored.
-dirty_tracked="$(git status --porcelain --untracked-files=no)"
+if [ "$drop_local_index" -eq 1 ]; then
+  dirty_tracked="$(git status --porcelain --untracked-files=no -- . ":(exclude)$INDEX_PATH")"
+else
+  dirty_tracked="$(git status --porcelain --untracked-files=no)"
+fi
 if [ -n "$dirty_tracked" ]; then
   echo "::error::tracked files have uncommitted changes; commit or stash before refreshing the subtree." >&2
   printf '%s\n' "$dirty_tracked" >&2
@@ -673,23 +751,59 @@ fi
 BEFORE="$(git rev-parse HEAD)"
 log "pulling $PREFIX from $REMOTE @ $REF"
 
-# Stock `git subtree pull --squash`. Everything above is preflight and
-# everything below is triage; the pull itself is the command you would type.
+# `git subtree pull --squash` is a fetch and then a merge. They are run apart so
+# the index can be checked in between, and the merge takes the very commit that
+# was checked: a pull would fetch the ref again and could get a newer one.
 # Output is tee'd rather than swallowed so it still scrolls past live — the
 # copy is only read to tell the failure modes apart.
 pull_log="$(mktemp)"
 trap 'rm -f "$pull_log"' EXIT
-if ! git subtree pull --prefix="$PREFIX" "$REMOTE" "$REF" --squash \
+INCOMING=""
+if git fetch --no-tags "$REMOTE" "$REF" 2>&1 | tee "$pull_log"; then
+  INCOMING="$(git rev-parse --verify --quiet 'FETCH_HEAD^{commit}')"
+fi
+if [ -z "$INCOMING" ]; then
+  echo "::error::could not fetch '$REF' from $REMOTE; the tree is unchanged." >&2
+  echo "::error::Check that it exists there." >&2
+  # The one that actually bites: git refuses to fetch a branch out of a
+  # shallow clone, and says so in terms of "shallow roots" rather than in
+  # terms of the thing you asked for.
+  if [ "$local_source" -eq 1 ]; then
+    echo "::error::A shallow local checkout cannot be fetched from — push" >&2
+    echo "::error::the branch and pull from the remote instead." >&2
+  fi
+  exit 1
+fi
+
+# Whether this run will build the index itself, which is the one reason to take
+# a commit whose own index is stale. A local checkout is the case that needs it
+# by default: its index is whatever upstream CI last published on main, so on
+# any branch — or on any tree with an uncommitted spec — it predates the spec
+# being iterated on, and the app would load a catalogue without it. Forced with
+# --rebuild-index for the same situation on a remote ref, which is the window
+# between a spec merging and CI committing the index.
+will_rebuild=0
+if [ "$rebuild_index" = "1" ] || { [ "$rebuild_index" = "auto" ] && [ "$local_source" -eq 1 ]; }; then
+  will_rebuild=1
+fi
+[ "$will_rebuild" -eq 1 ] || check_incoming_index "$INCOMING" || exit 1
+
+if [ "$drop_local_index" -eq 1 ]; then
+  git checkout --quiet -- "$INDEX_PATH" || exit 1
+  log "discarded the locally rebuilt index; the pull brings upstream's."
+fi
+
+if ! git subtree merge --prefix="$PREFIX" --squash \
      -m "Update vendored protocol-specs
 
-Refreshed from $REF via scripts/update-specs.sh." 2>&1 | tee "$pull_log"; then
-  # Three very different failures reach here and the advice differs for each,
-  # so ask git which one it was rather than guessing. An unresolved merge
-  # leaves MERGE_HEAD behind; a fetch that never got that far leaves the tree
-  # untouched, and telling someone to resolve conflicts they do not have sends
-  # them looking for a merge that is not there.
+Refreshed from $REF via scripts/update-specs.sh." "$INCOMING" 2>&1 | tee "$pull_log"; then
+  # Very different failures reach here and the advice differs for each, so ask
+  # git which one it was rather than guessing. An unresolved merge leaves
+  # MERGE_HEAD behind; one that never started leaves the tree untouched, and
+  # telling someone to resolve conflicts they do not have sends them looking
+  # for a merge that is not there.
   if [ -e "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
-    echo "::error::subtree pull hit conflicts. Resolve them, 'git add' them," >&2
+    echo "::error::the subtree merge hit conflicts. Resolve them, 'git add' them," >&2
     echo "::error::and commit — the merge is in progress." >&2
   elif grep -q 'could not rev-parse split hash' "$pull_log"; then
     # Upstream force-pushed or garbage-collected the commit we recorded, so
@@ -701,16 +815,7 @@ Refreshed from $REF via scripts/update-specs.sh." 2>&1 | tee "$pull_log"; then
     echo "::error::  git rm -r --quiet $PREFIX && git commit -m 'Re-baseline vendored specs'" >&2
     echo "::error::  git subtree add --prefix=$PREFIX $REMOTE $REF --squash" >&2
   else
-    echo "::error::subtree pull failed before merging; the tree is unchanged." >&2
-    echo "::error::Check that '$REF' exists on $REMOTE." >&2
-    case "$REMOTE" in
-      *://*|git@*) ;;
-      # The one that actually bites: git refuses to fetch a branch out of a
-      # shallow clone, and says so in terms of "shallow roots" rather than in
-      # terms of the thing you asked for.
-      *) echo "::error::A shallow local checkout cannot be fetched from — push" >&2
-         echo "::error::the branch and pull from the remote instead." >&2 ;;
-    esac
+    echo "::error::the subtree merge failed before it started; the tree is unchanged." >&2
   fi
   exit 1
 fi
@@ -730,13 +835,8 @@ if [ -n "$AFTER_SPLIT" ]; then
   fi
 fi
 
-# Build the index the specs we just vendored actually deserve. A local checkout
-# is the case that needs it by default: its index is whatever upstream CI last
-# published on main, so on any branch — or on any tree with an uncommitted spec
-# — it predates the spec being iterated on, and the app would load a catalogue
-# without it. Forced with --rebuild-index for the same situation on a remote
-# ref, which is the window between a spec merging and CI committing the index.
-if [ "$rebuild_index" = "1" ] || { [ "$rebuild_index" = "auto" ] && [ "$local_source" -eq 1 ]; }; then
+# Build the index the specs we just vendored actually deserve; see will_rebuild.
+if [ "$will_rebuild" -eq 1 ]; then
   rebuild_vendored_index || exit 1
 fi
 
@@ -756,11 +856,11 @@ regen_spec_index || exit 1
 
 # Rewrite the iOS Bonjour allow-list from the catalogue. Unlike the index this
 # output is COMMITTED — it ships in the iOS bundle. The subtree pull above has
-# already written its squash and merge commits, so a changed plist is left
-# MODIFIED in the working tree for the caller to commit (the trailer below
-# says so): test/platform/ios_bonjour_catalogue_test.dart fails the unit job
-# until it is. Doing it here is what makes a new Wi-Fi spec discoverable on
-# iOS without anyone remembering to edit a plist. See
+# already written its squash and merge commits, so a changed plist gets a
+# commit of its own below: test/platform/ios_bonjour_catalogue_test.dart fails
+# the unit job without it, and leaving it for the caller to notice once put a
+# red refresh on main. Doing it here is what makes a new Wi-Fi spec
+# discoverable on iOS without anyone remembering to edit a plist. See
 # scripts/regen-bonjour-services.sh.
 # shellcheck source=regen-bonjour-services.sh
 source "$SCRIPT_DIR/regen-bonjour-services.sh" || exit 1
@@ -775,11 +875,18 @@ source "$SCRIPT_DIR/regen-bonjour-services.sh" || exit 1
 # not re-derive the plist.
 regen_bonjour_services || exit 1
 
+# Whether or not this pull moved anything: a run stopped by the checks above
+# leaves the regeneration to the next one. The script refuses to start with
+# tracked changes in the tree, so a plist that differs now is the line above's.
+if ! git diff --quiet -- ios/Runner/Info.plist; then
+  git commit --quiet -m "Follow the refreshed specs in the iOS Bonjour list
+
+Regenerated by scripts/update-specs.sh." -- ios/Runner/Info.plist || exit 1
+  log "committed the iOS Bonjour list, which follows the catalogue."
+fi
+
 if [ "$changed" -eq 1 ]; then
-  log "Now run ./scripts/test.sh — the catalogue feeds the matcher, the iOS"
-  log "Bonjour list and the registries, and each has a test that reads it."
-  if ! git diff --quiet -- ios/Runner/Info.plist; then
-    warn "ios/Runner/Info.plist changed (the Bonjour list follows the catalogue)"
-    warn "and is NOT in the subtree commit: commit it alongside."
-  fi
+  log "Now run ./scripts/test.sh. A new spec should need no edit here: a failure"
+  log "means the app would mishandle one. ./scripts/spec_coverage.sh lists what"
+  log "the specs describe that the app does not use yet."
 fi

@@ -41,7 +41,9 @@ The 2025 reboot line (Roomba 105/205/Combo 405 etc., "V4 protocol")
 actively refuses local MQTT connections on 8883 — connection refused, not
 timeout (HA community, 2026-04, Roomba 105 firmware p25-105). Cloud
 credentials still retrievable but local broker is gone. Stick to ≤2024
-models for local control.
+models for local control. For V4's separate cloud custom-authorizer protocol,
+see `device-specs/devices/irobot-roomba-v4.yaml` and
+`research-notes/irobot-roomba-v4-cloud.md`.
 
 ## APK
 - iRobot app `com.irobot.home` — not fetched (protocol fully documented by

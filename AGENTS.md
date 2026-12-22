@@ -115,9 +115,12 @@ optional here — they're a feature.
   the app bundles the YAML, not the artwork. If a local `git lfs` install
   starts failing the pull's checkout, `git lfs install --local --skip-smudge`.
   Upstream's `device-specs/index.json` — the list the app's loader reads — is
-  built by upstream CI *after* a spec merges, so a branch's index never names
-  the spec you are writing. The script rebuilds it from the vendored specs for
-  you in that case (`--rebuild-index` forces it for any source), leaving it
+  built by upstream CI *after* a spec merges, some 15 minutes later. The script
+  refuses a commit whose index has not caught up, before merging anything; wait
+  for upstream's "rebuild device-specs/index.json" commit and run it again. A
+  local checkout's index never names the spec you are writing, so there the
+  script rebuilds it from the vendored specs instead (`--rebuild-index` forces
+  that for any source), leaving it
   uncommitted on purpose: it is local state, and committing it would put the
   next subtree pull back into conflict on a generated file. Needs a python3
   with `pyyaml` + `jsonschema`; nothing else here does.
@@ -149,6 +152,13 @@ optional here — they're a feature.
   not a list in Dart: adding a device is a spec refresh, never a Dart edit.
   `rust/tests/vendored_assets.rs` fails if `device_spec_provider.dart` names a
   spec file directly (the example bulb is the one permitted fallback literal).
+- **A spec refresh must not need a test edit.** A check that sweeps the whole
+  catalogue fails only when the app would do something *wrong* with a spec: not
+  load it, claim another device, send a request off the device. A spec
+  describing something the app does not support yet is not a failure and gets no
+  hand-kept exception list; add it to the report instead
+  (`rust/examples/spec_coverage/gaps.rs`, printed by
+  `./scripts/spec_coverage.sh`).
 - Follow existing style: `dart format` / `cargo fmt`, lines ~80 cols, and keep
   `clippy -- -D warnings` clean.
 

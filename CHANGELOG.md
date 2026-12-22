@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A characteristic UUID repeated under two services no longer has one
   service's packets disturb the other's reassembly, and a spec that fails to
   parse for a connection's notifications is tried again on the next packet.
+- `scripts/update-specs.sh` refuses a refresh whose spec index upstream has not
+  rebuilt yet, before it merges anything. It used to merge first and complain
+  after, and said nothing when a spec had only been edited.
 - Release tooling: the "only generated bindings differ" hint also recognises
   staged changes and `rust/src/frb_generated.rs`; the store screenshot run
   clears the simulator's 9:41 status bar even when it fails; and the iOS

@@ -43,6 +43,9 @@ CASE_SIGNIFICANT = {
 CASE_SIGNIFICANT[
     ("device-specs/devices/irobot-roomba.yaml", "C7FB240E-DF34-42D7-AE4E-A8C17079A294")
 ] = "iRobot app_id: opaque client identifier compared byte-for-byte, not parsed"
+CASE_SIGNIFICANT[
+    ("device-specs/devices/irobot-roomba-v4.yaml", "C7FB240E-DF34-42D7-AE4E-A8C17079A294")
+] = "iRobot app_id: opaque client identifier compared byte-for-byte, not parsed"
 
 
 def _checked_files() -> list[Path]:

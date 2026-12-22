@@ -286,8 +286,12 @@ if command -v python3 &>/dev/null; then
   python3 ./scripts/play_publish_selftest.py
   log "asc_api selftest"
   python3 ./scripts/asc_api_selftest.py
+  # The spec refresh, against a throwaway upstream: a stale index is refused
+  # before anything is merged.
+  log "update-specs selftest"
+  ./scripts/update-specs-selftest.sh
 else
-  warn "SKIPPING the python3 selftests (net_virtual_device, verify_aab, play_publish, asc_api): no python3. CI still runs them."
+  warn "SKIPPING the python3 selftests (net_virtual_device, verify_aab, play_publish, asc_api, update-specs): no python3. CI still runs them."
 fi
 
 # The emulator job's retry loop, against stub binaries: an attempt that ignores

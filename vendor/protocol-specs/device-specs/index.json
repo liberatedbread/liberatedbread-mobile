@@ -8930,6 +8930,59 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "iHealth Wireless Scale HS3 (live weight)",
+    "path": "device-specs/devices/ihealth-hs3.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "scale",
+    "manufacturer": "iHealth Labs / Andon Health",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "health",
+      "body_composition"
+    ],
+    "aliases": [
+      "iHealth HS3",
+      "iHealth Wireless Scale",
+      "HS3"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "iHealth Wireless Scale HS3 owner's manual (official PDF)",
+        "url": "https://support.ihealthlabs.com/hc/article_attachments/46169033254541",
+        "kind": "manual",
+        "description": "Official ten-page HS3 manual covering model-specific setup, physical unit selection, pairing and 200-result offline memory."
+      },
+      {
+        "title": "iHealth scale manuals",
+        "url": "https://support.ihealthlabs.com/hc/en-us/articles/8161778274317-Scale-Manuals",
+        "kind": "vendor_support",
+        "description": "Vendor support index naming the Wireless Scale HS3 user-manual attachment."
+      },
+      {
+        "title": "openScale supported scales",
+        "url": "https://github.com/oliexdev/openScale/wiki/Supported-scales-in-openScale",
+        "kind": "implementation",
+        "description": "Current support matrix identifying HS3 as Classic SPP with live weight only."
+      },
+      {
+        "title": "openScale current HS3 implementation (pinned)",
+        "url": "https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/IHealthHS3Handler.kt",
+        "kind": "implementation",
+        "description": "Current case-insensitive name matching, stateful stream reassembly, hexadecimal weight decoding and duplicate policy."
+      },
+      {
+        "title": "openScale legacy HS3 implementation (pinned)",
+        "url": "https://github.com/oliexdev/openScale/blob/8e55baf73286090c81f389b074200242c79cb3a5/android_app/app/src/main/java/com/health/openscale/core/bluetooth/BluetoothIhealthHS3.java",
+        "kind": "implementation",
+        "description": "Independent legacy driver corroborating secure SPP setup and the same 11-byte live-weight format."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "IKEA TRÅDFRI Gateway (E1526)",
     "path": "device-specs/devices/ikea-tradfri-gateway.yaml",
     "protocol": "lan",
@@ -9679,6 +9732,52 @@
         "url": "https://ftp.pwg.org/pub/pwg/candidates/cs-ippeve11-20200515-5100.14.pdf",
         "kind": "standard",
         "description": "The normative specification. For a driverless printer there is no vendor manual worth linking — the standard IS the documentation, and every conforming printer implements it.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "iRobot Roomba V4 (105/205/Combo 405 cloud protocol)",
+    "path": "device-specs/devices/irobot-roomba-v4.yaml",
+    "protocol": "wifi",
+    "category": "robot",
+    "manufacturer": "iRobot (Picea Robotics since 2026-01)",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Roomba 105",
+      "Roomba 205",
+      "Roomba Combo 405",
+      "V4 protocol",
+      "Roomba Combo Essential"
+    ],
+    "protocol_handler": "roomba_v4_cloud_mqtt",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "testing_detail": "capture-verified",
+    "helpful_urls": [
+      {
+        "title": "roomba-v4 public protocol and controller",
+        "url": "https://github.com/lvigilantecorreo-commits/roomba-v4",
+        "kind": "implementation",
+        "description": "Public V4 discovery/login, custom authorizer, mission commands, shadow reads and refresh loop."
+      },
+      {
+        "title": "roombapy-prime (pinned)",
+        "url": "https://github.com/johnnyh1975/roombapy-prime/tree/c867d89f92e812d5e3644d33c7cdd32276987848",
+        "kind": "implementation",
+        "description": "MIT client with exact three-header authentication, response-shape handling, topic builders and mission-command tests."
+      },
+      {
+        "title": "irobot-explore",
+        "url": "https://github.com/samm-git/irobot-explore",
+        "kind": "protocol_writeup",
+        "description": "Token claims, 256-byte backend signature, MQTT topics, maps and signed aPKG research."
+      },
+      {
+        "title": "dorita980 — legacy local-MQTT reference",
+        "url": "https://github.com/koalazak/dorita980",
+        "kind": "implementation",
+        "description": "Reference for pre-V4 local BLID/password MQTT; it does not implement the V4 custom-authorizer path."
       }
     ],
     "schema_version": "2020-12"
@@ -12888,11 +12987,11 @@
     "schema_version": "2020-12"
   },
   {
-    "name": "openScale-documented BLE Body Scales (Beurer/Sanitas, Medisana BS444, Trisa)",
+    "name": "openScale-documented BLE Body Scales (Beurer/Sanitas, Medisana BS430/BS440/BS444, Trisa)",
     "path": "device-specs/devices/openscale-body-scales.yaml",
     "protocol": "ble",
     "category": "scale",
-    "manufacturer": "Beurer / Sanitas / SilverCrest, Medisana, Trisa (openScale documents 85 scales)",
+    "manufacturer": "Beurer / Sanitas / SilverCrest, Medisana, Trisa (openScale documents 128 scales)",
     "manufacturer_status": "active",
     "category_hierarchy": [
       "measurement",
@@ -12905,12 +13004,25 @@
       {
         "title": "openScale — supported scales",
         "url": "https://github.com/oliexdev/openScale/wiki/Supported-scales-in-openScale",
-        "description": "GPLv3 — catalogue of 85 scales and links to each family's BLE protocol page."
+        "description": "GPLv3 — catalogue of 128 scales and links to each family's BLE protocol page."
       },
       {
         "title": "openScale — Medisana BS444 protocol",
         "url": "https://github.com/oliexdev/openScale/wiki/Medisana-BS444",
-        "description": "The 0x78b2 service, indicate characteristics and the 02 7b 7b f6 0d trigger."
+        "kind": "protocol_writeup",
+        "description": "The 0x78b2 service, indicate characteristics and the two public 19-byte weight/feature record examples."
+      },
+      {
+        "title": "openScale — current Medisana BS44x implementation (pinned)",
+        "url": "https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/MedisanaBs44xHandler.kt",
+        "kind": "implementation",
+        "description": "Current model-to-epoch mapping, dynamic time synchronization, 0x0fff composition masks and weight-then-feature session handling."
+      },
+      {
+        "title": "ble-scale-sync — Medisana BS44x implementation (pinned)",
+        "url": "https://github.com/KristianP26/ble-scale-sync/blob/ae0da1ef2aae70164fbf04bb7fb8a94d2b8ba6f5/src/scales/medisana-bs44x.ts",
+        "kind": "implementation",
+        "description": "Independent parser and session handling, including ordinary ATT Write Request rather than Reliable Write and per-reading state isolation."
       },
       {
         "title": "openScale — Trisa Body Analyze protocol",
@@ -15813,6 +15925,66 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Sphero Specdrums (BLE-MIDI + bounded R2 GATT)",
+    "path": "device-specs/devices/sphero-specdrums.yaml",
+    "protocol": "ble",
+    "category": "other",
+    "manufacturer": "Sphero",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Specdrums",
+      "Sphero Specdrums rings",
+      "SD01WR"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Sphero Specdrums MIX and Edu app support",
+        "url": "https://help.sphero.com/sphero-support/specdrums-edu-and-mix-apps",
+        "kind": "vendor_support",
+        "description": "Official app-removal dates and the vendor's warning that its downloadable Android MIX APK is unmaintained."
+      },
+      {
+        "title": "Sphero Specdrums EDU 12 Pack FAQ",
+        "url": "https://help.sphero.com/sphero-support/specdrums-edu-12-pack-faq",
+        "kind": "vendor_support",
+        "description": "Official wake-by-charger, unplug-before-use, charging and firmware-update-before-MIDI instructions."
+      },
+      {
+        "title": "Sphero Specdrums FAQ",
+        "url": "https://help.sphero.com/sphero-support/specdrums-faq",
+        "kind": "vendor_support",
+        "description": "Official host-dependent simultaneous-ring limit, approximately 12-color distinction, water-exposure and battery guidance."
+      },
+      {
+        "title": "Sphero discontinued products — Specdrums",
+        "url": "https://help.sphero.com/sphero-support/discontinued-sphero-products?hsLang=en#specdrums",
+        "kind": "vendor_support",
+        "description": "Official product lifecycle status and support links."
+      },
+      {
+        "title": "Independent Specdrums review with standard Bluetooth MIDI use",
+        "url": "https://musictech.com/reviews/controllers/sphero-specdrums/",
+        "kind": "other",
+        "description": "2019 hands-on evidence of Specdrums used with computer MIDI software; historical evidence rather than current firmware validation."
+      },
+      {
+        "title": "BLE-MIDI 1.0 specification mirror",
+        "url": "https://www.hangar42.nl/wp-content/uploads/2017/10/BLE-MIDI-spec.pdf",
+        "kind": "protocol_writeup",
+        "description": "Published MIDI Manufacturers Association transport, packet, timestamp and running-status rules used by the conditional MIDI profile."
+      },
+      {
+        "title": "Independent Sphero R2D2 protocol reverse engineering",
+        "url": "https://dev.to/astagi/reverse-engineering-sphero-r2d2-with-javascript-16ip",
+        "kind": "protocol_writeup",
+        "description": "Independent R2 GATT roles and the two public untargeted API-v2 vectors used to check the generic envelope."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Spider Farmer GGS Grow Light Controller",
     "path": "device-specs/devices/spider-farmer-ggs.yaml",
     "protocol": "ble",
@@ -16021,6 +16193,47 @@
         "url": "https://techinfo.subaru.com/stis/doc/ownerManual/MSA5B1801B_STIS.pdf",
         "kind": "manual",
         "description": "From Subaru's own technical information site — the generation this spec's OBD-II and CAN notes were taken against.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "SugarFur Light DJ / Zengge LEDnetWF clothing controllers",
+    "path": "device-specs/devices/sugarfur-lightdj.yaml",
+    "protocol": "ble",
+    "category": "light",
+    "manufacturer": "SugarFur LLC (Zengge LEDnetWF controller)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "light",
+      "led"
+    ],
+    "aliases": [
+      "SugarFur Light DJ",
+      "SugarFur LED clothing",
+      "LEDnetWF",
+      "Zengge LEDnetWF"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "SugarFur Light DJ on Google Play",
+        "url": "https://play.google.com/store/apps/details?id=com.sugarfur.lightdj",
+        "kind": "vendor_support",
+        "description": "Vendor app identity for the statically analyzed local BLE controller."
+      },
+      {
+        "title": "SugarFur on the Apple App Store",
+        "url": "https://apps.apple.com/app/id6793190478",
+        "kind": "vendor_support",
+        "description": "iOS listing; protocol parity with the reviewed Android app is unverified."
+      },
+      {
+        "title": "LEDnetWF public reference implementation (pinned)",
+        "url": "https://github.com/8none1/lednetwf_ble/tree/367bf5f1f1f09adc8d01365437129636c2c60d47",
+        "kind": "implementation",
+        "description": "MIT reference for shared Zengge GATT and command layouts; SugarFur-specific HSV, scene and remote differences remain separate."
       }
     ],
     "schema_version": "2020-12"
