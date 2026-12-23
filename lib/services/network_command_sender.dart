@@ -12,6 +12,7 @@ import '../core/log.dart';
 import '../models/network_device.dart';
 import 'ecp2_control_service.dart';
 import 'http_control_service.dart';
+import 'json_fields.dart';
 import 'kasa_control_service.dart';
 import 'limitlessled_control_service.dart';
 import 'plain_lan_control_service.dart';
@@ -1016,6 +1017,44 @@ class NetworkCommandSender {
   /// difference between "no ECP2 here" (latched) and "the TV is away for a
   /// moment" (retried) when a later open fails.
   bool _ecp2Proven = false;
+
+  /// Ask the device for one state command's reading: the name→value pairs the
+  /// codec decodes and, where the transport has one, the text they came from,
+  /// which is what an instanced entity's children are listed out of.
+  ///
+  /// For a caller with no screen polling for it, which today is a group run
+  /// asking a device what it is before sending it anything. Null for a
+  /// [transport] this cannot ask over.
+  Future<({Map<String, String> fields, String? raw})?> readState(
+    String command, {
+    required String? transport,
+  }) async {
+    if (capabilities?.protocolHandler == philipsAirTransport) {
+      final fields = await _philipsAir.readStatus(host, philipsAirPort);
+      return (fields: fields, raw: null);
+    }
+    switch (transport) {
+      case 'http':
+        final request = await _codec.renderNetworkHttpStateRequest(
+          specYaml: specYaml,
+          stateCommand: command,
+          // A read needs the credential as much as a write does.
+          values: await currentCredentials(),
+        );
+        final body = await sendHttpRequest(request);
+        return (fields: httpStateFields(body), raw: body);
+      case kasaTransport
+          when capabilities?.protocolHandler != yeelightTransport:
+        final request = await _codec.renderNetworkKasaStateRequest(
+          specYaml: specYaml,
+          stateCommand: command,
+        );
+        final reply = await _kasa.send(host, _kasaHostPort, request);
+        return (fields: kasaStateFields(reply), raw: reply);
+      default:
+        return null;
+    }
+  }
 
   /// The Kasa send: render the JSON command and write it to the plug over
   /// the socket. Like the HTTP send there is no read-back and no

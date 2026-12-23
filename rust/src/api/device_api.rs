@@ -2434,6 +2434,10 @@ pub struct NetworkEntitySurfaceDto {
     /// ([`network_entities_for_state_keys`]) can decide a probe variant.
     /// Empty for a spec with no probes, and for a handler-owned surface.
     pub state_probes: Vec<NetworkStateProbeDto>,
+    /// The probe variants the state replies matched: which model this is, for
+    /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
+    /// on a surface no reply has settled.
+    pub probe_variants: Vec<String>,
 }
 
 /// One command a variant `state_probe` reads, with the transport its poll
@@ -2458,7 +2462,20 @@ pub fn network_entities_for_device(
     spec_yaml: String,
     ssdp_targets: Vec<String>,
 ) -> anyhow::Result<NetworkEntitySurfaceDto> {
-    network_surface_for(&spec_yaml, &ssdp_targets, None)
+    network_surface_for(&spec_yaml, &ssdp_targets, &[], None)
+}
+
+/// [`network_entities_for_device`] for a device whose model an earlier reply
+/// settled: `variants` is the `probe_variants` that surface carried. It keeps
+/// a device nobody has open, one in a group, from being offered every
+/// model's controls. Names the spec no longer declares are ignored, and with
+/// none left the surface is the optimistic one.
+pub fn network_entities_for_variants(
+    spec_yaml: String,
+    ssdp_targets: Vec<String>,
+    variants: Vec<String>,
+) -> anyhow::Result<NetworkEntitySurfaceDto> {
+    network_surface_for(&spec_yaml, &ssdp_targets, &variants, None)
 }
 
 /// [`network_entities_for_device`] with the device's state replies in hand:
@@ -2475,12 +2492,13 @@ pub fn network_entities_for_state_keys(
     ssdp_targets: Vec<String>,
     state_keys: HashMap<String, HashMap<String, String>>,
 ) -> anyhow::Result<NetworkEntitySurfaceDto> {
-    network_surface_for(&spec_yaml, &ssdp_targets, Some(&state_keys))
+    network_surface_for(&spec_yaml, &ssdp_targets, &[], Some(&state_keys))
 }
 
 fn network_surface_for(
     spec_yaml: &str,
     ssdp_targets: &[String],
+    known_variants: &[String],
     state_keys: Option<&HashMap<String, HashMap<String, String>>>,
 ) -> anyhow::Result<NetworkEntitySurfaceDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(spec_yaml)?;
@@ -2493,6 +2511,7 @@ fn network_surface_for(
             entities: Vec::new(),
             hidden_names: spec.entities.iter().map(|e| e.name.clone()).collect(),
             state_probes: Vec::new(),
+            probe_variants: Vec::new(),
         });
     }
     // LIFX is driven by a dedicated binary-UDP handler, not the generic
@@ -2510,11 +2529,11 @@ fn network_surface_for(
     }
     let present = match state_keys {
         Some(keys) => bindings::entities_for_state_keys(&spec, ssdp_targets, keys),
-        None => bindings::entities_for_targets(&spec, ssdp_targets),
+        None => bindings::entities_for_targets(&spec, ssdp_targets, known_variants),
     };
     let surfaced = match state_keys {
         Some(keys) => bindings::network_entities_for_state_keys(&spec, ssdp_targets, keys),
-        None => bindings::network_entities_for_targets(&spec, ssdp_targets),
+        None => bindings::network_entities_for_targets(&spec, ssdp_targets, known_variants),
     };
     let entities: Vec<NetworkEntityDto> = surfaced
         .into_iter()
@@ -2615,10 +2634,14 @@ fn network_surface_for(
             transport: bindings::transport_of_command(&spec, command).map(str::to_string),
         })
         .collect();
+    let probe_variants = state_keys
+        .map(|keys| bindings::probe_matched_variant_names(&spec, keys))
+        .unwrap_or_default();
     Ok(NetworkEntitySurfaceDto {
         entities,
         hidden_names,
         state_probes,
+        probe_variants,
     })
 }
 
@@ -2638,6 +2661,7 @@ fn handler_surface(spec: &DeviceSpec, entities: Vec<NetworkEntityDto>) -> Networ
         entities,
         hidden_names,
         state_probes: Vec::new(),
+        probe_variants: Vec::new(),
     }
 }
 

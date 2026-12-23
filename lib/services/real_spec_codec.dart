@@ -567,9 +567,11 @@ class RealSpecCodec implements SpecCodec {
   Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
     required String specYaml,
     required List<String> ssdpTargets,
-  }) => rust.networkEntitiesForDevice(
+    List<String> knownVariants = const [],
+  }) => rust.networkEntitiesForVariants(
     specYaml: specYaml,
     ssdpTargets: ssdpTargets,
+    variants: knownVariants,
   );
 
   @override

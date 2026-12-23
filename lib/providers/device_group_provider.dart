@@ -644,6 +644,7 @@ final groupMembersProvider = FutureProvider.autoDispose
                       deviceName: parts.deviceName,
                       manufacturer: parts.manufacturer,
                       ssdpTargets: device.ssdpTargets,
+                      knownVariants: device.variants,
                     ),
                   ).future,
                 )
@@ -700,6 +701,7 @@ final groupMembersProvider = FutureProvider.autoDispose
             specYaml: controls?.specYaml,
             capabilities: controls?.capabilities,
             entities: controls?.entities ?? const [],
+            stateProbes: controls?.stateProbes ?? const [],
           ),
         );
       }
@@ -720,6 +722,9 @@ final networkGroupRunnerProvider = Provider<NetworkGroupRunner>((ref) {
         () => ref
             .read(deviceCredentialStoreProvider)
             .credentials(device.credentialIdentity),
+    recordVariants: (record, variants) => ref
+        .read(savedNetworkDevicesProvider.notifier)
+        .recordVariants(record.id, variants),
   );
 });
 

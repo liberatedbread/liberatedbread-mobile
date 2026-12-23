@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/network_device.dart';
@@ -29,6 +30,17 @@ class SavedNetworkDevicesNotifier
   Future<void> remove(String id) async {
     state = await _store.remove(id);
   }
+
+  /// Keep which models the device saved as [id] proved to be by its replies.
+  /// Null, or an id nothing is saved under, keeps nothing.
+  Future<void> recordVariants(String? id, List<String> variants) async {
+    final saved = state.where((d) => d.id == id).firstOrNull;
+    if (saved == null || listEquals(saved.variants, variants)) return;
+    state = await _store.replace(saved.withVariants(variants));
+  }
+
+  /// The id [device] is saved under, or null when it is not.
+  String? savedIdOf(NetworkDevice device) => _existingFor(device)?.id;
 
   /// Record a sighting the user acted on — opening the control screen is
   /// the network counterpart of a BLE connect. Refreshes the address cache
@@ -94,6 +106,10 @@ class SavedNetworkDevicesNotifier
       txt: _mergeTxt(existing?.txt, device.txt),
       category: category ?? existing?.category,
       specKey: specKey ?? existing?.specKey,
+      // Names out of one spec, which mean nothing in another.
+      variants: specKey == null || specKey == existing?.specKey
+          ? existing?.variants ?? const []
+          : const [],
       // The identity the sender and screen key THIS sighting's credentials
       // and pins under, recorded so Remove can clear exactly what was
       // written. Strongest form wins on merge: a `mac:` identity is never

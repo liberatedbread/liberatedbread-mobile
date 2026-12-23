@@ -329,17 +329,21 @@ final networkCommandSenderFactoryProvider =
 /// Value-equal so the family caches per device: `specKey` names the matched
 /// spec the way stored spec choices already do (`deviceName|manufacturer`),
 /// and `ssdpTargets` is what the device answered to — the input that narrows
-/// a family spec to the model actually found.
+/// a family spec to the model actually found. `knownVariants` narrows the
+/// families no discovery answer can: what a saved device's own replies proved
+/// it to be ([SavedNetworkDevice.variants]).
 @immutable
 class NetworkControlRequest {
   final String deviceName;
   final String manufacturer;
   final List<String> ssdpTargets;
+  final List<String> knownVariants;
 
   const NetworkControlRequest({
     required this.deviceName,
     required this.manufacturer,
     required this.ssdpTargets,
+    this.knownVariants = const [],
   });
 
   @override
@@ -347,11 +351,16 @@ class NetworkControlRequest {
       other is NetworkControlRequest &&
       other.deviceName == deviceName &&
       other.manufacturer == manufacturer &&
-      listEquals(other.ssdpTargets, ssdpTargets);
+      listEquals(other.ssdpTargets, ssdpTargets) &&
+      listEquals(other.knownVariants, knownVariants);
 
   @override
-  int get hashCode =>
-      Object.hash(deviceName, manufacturer, Object.hashAll(ssdpTargets));
+  int get hashCode => Object.hash(
+    deviceName,
+    manufacturer,
+    Object.hashAll(ssdpTargets),
+    Object.hashAll(knownVariants),
+  );
 }
 
 /// The matched spec's YAML plus the controls it declares for this device, or
@@ -489,6 +498,7 @@ final networkControlsProvider = FutureProvider.autoDispose
         final surface = await codec.networkEntitiesForDevice(
           specYaml: spec.yaml,
           ssdpTargets: request.ssdpTargets,
+          knownVariants: request.knownVariants,
         );
         // A raster label printer (Brother QL) resolves no entities — its surface is
         // a raster byte stream, not commands — so admit it on its raster-print

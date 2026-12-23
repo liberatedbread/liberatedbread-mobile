@@ -602,6 +602,7 @@ class _NetworkSavedTile extends ConsumerWidget {
                 deviceName: parts.deviceName,
                 manufacturer: parts.manufacturer,
                 ssdpTargets: device.ssdpTargets,
+                knownVariants: device.variants,
               ),
             ),
           )

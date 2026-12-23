@@ -22,6 +22,7 @@ import '../models/svc_report.dart';
 import '../providers/ha_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
+import '../providers/saved_network_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../services/http_control_service.dart';
@@ -488,6 +489,16 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         _refinedEntities = surface.entities;
         _refinedHiddenNames = surface.hiddenNames;
       });
+      // Kept for when nobody has this screen open, which is when a group acts
+      // on the device. Not from a round a probe missed: what it would have
+      // said is not known.
+      if (!unanswered && surface.probeVariants.isNotEmpty) {
+        final saved = ref.read(savedNetworkDevicesProvider.notifier);
+        await saved.recordVariants(
+          saved.savedIdOf(widget.device),
+          surface.probeVariants,
+        );
+      }
     } catch (e) {
       Log.spec.warning(
         'surface refinement failed for ${widget.device.host}',

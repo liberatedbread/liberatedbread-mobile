@@ -127,6 +127,21 @@ Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
   ssdpTargets: ssdpTargets,
 );
 
+/// [`network_entities_for_device`] for a device whose model an earlier reply
+/// settled: `variants` is the `probe_variants` that surface carried. It keeps
+/// a device nobody has open, one in a group, from being offered every
+/// model's controls. Names the spec no longer declares are ignored, and with
+/// none left the surface is the optimistic one.
+Future<NetworkEntitySurfaceDto> networkEntitiesForVariants({
+  required String specYaml,
+  required List<String> ssdpTargets,
+  required List<String> variants,
+}) => RustLib.instance.api.crateApiDeviceApiNetworkEntitiesForVariants(
+  specYaml: specYaml,
+  ssdpTargets: ssdpTargets,
+  variants: variants,
+);
+
 /// [`network_entities_for_device`] with the device's state replies in hand:
 /// probe-identified variants (`identification.state_probe`) resolve strictly
 /// against the flattened reply keys instead of optimistically, so the surface
@@ -4279,15 +4294,24 @@ class NetworkEntitySurfaceDto {
   /// Empty for a spec with no probes, and for a handler-owned surface.
   final List<NetworkStateProbeDto> stateProbes;
 
+  /// The probe variants the state replies matched: which model this is, for
+  /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
+  /// on a surface no reply has settled.
+  final List<String> probeVariants;
+
   const NetworkEntitySurfaceDto({
     required this.entities,
     required this.hiddenNames,
     required this.stateProbes,
+    required this.probeVariants,
   });
 
   @override
   int get hashCode =>
-      entities.hashCode ^ hiddenNames.hashCode ^ stateProbes.hashCode;
+      entities.hashCode ^
+      hiddenNames.hashCode ^
+      stateProbes.hashCode ^
+      probeVariants.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4296,7 +4320,8 @@ class NetworkEntitySurfaceDto {
           runtimeType == other.runtimeType &&
           entities == other.entities &&
           hiddenNames == other.hiddenNames &&
-          stateProbes == other.stateProbes;
+          stateProbes == other.stateProbes &&
+          probeVariants == other.probeVariants;
 }
 
 /// A value the spec itself decides for one parameter of a control's command.

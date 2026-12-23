@@ -2059,8 +2059,9 @@ pub fn network_entities(spec: &DeviceSpec) -> Vec<&Entity> {
 pub fn network_entities_for_targets<'a>(
     spec: &'a DeviceSpec,
     ssdp_targets: &[String],
+    known_variants: &[String],
 ) -> Vec<&'a Entity> {
-    entities_for_targets(spec, ssdp_targets)
+    entities_for_targets(spec, ssdp_targets, known_variants)
         .into_iter()
         .filter(|e| on_network_surface(spec, e))
         .collect()
@@ -2072,13 +2073,25 @@ pub fn network_entities_for_targets<'a>(
 /// entity scoped to a model the device is not simply does not exist here,
 /// while one that is present but resolves nothing is *hidden* and worth
 /// counting on screen.
-pub fn entities_for_targets<'a>(spec: &'a DeviceSpec, ssdp_targets: &[String]) -> Vec<&'a Entity> {
+///
+/// `known_variants` is what [`probe_matched_variant_names`] answered for this
+/// device on some earlier poll, or empty when none has.
+pub fn entities_for_targets<'a>(
+    spec: &'a DeviceSpec,
+    ssdp_targets: &[String],
+    known_variants: &[String],
+) -> Vec<&'a Entity> {
     // Before the first state poll a probe-identified variant is UNDECIDED,
     // so every probe variant counts as matched — probe-scoped entities draw
     // optimistically (the Kasa spec's own consumer contract) and settle when
-    // the reply arrives through [`entities_for_state_keys`].
+    // the reply arrives through [`entities_for_state_keys`]. A name the spec
+    // no longer declares decides nothing.
+    let mut probed = probe_variant_names(spec);
+    if probed.iter().any(|name| known_variants.contains(name)) {
+        probed.retain(|name| known_variants.contains(name));
+    }
     let mut matched = matched_variant_names(spec, ssdp_targets);
-    matched.extend(probe_variant_names(spec));
+    matched.extend(probed);
     entities_for_variants(spec, &matched)
 }
 
@@ -2170,7 +2183,7 @@ pub fn probe_commands(spec: &DeviceSpec) -> Vec<&str> {
 /// command has no reply yet matches nothing: absence of evidence keeps the
 /// variant undecided, and the caller falls back to the optimistic pre-poll
 /// surface until evidence arrives.
-fn probe_matched_variant_names(
+pub fn probe_matched_variant_names(
     spec: &DeviceSpec,
     state_keys: &HashMap<String, HashMap<String, String>>,
 ) -> Vec<String> {

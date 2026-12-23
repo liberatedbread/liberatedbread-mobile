@@ -40,6 +40,7 @@ import 'package:liberated_bread_mobile/services/ha_api_client.dart';
 import 'package:liberated_bread_mobile/services/ha_roomba_client.dart';
 import 'package:liberated_bread_mobile/services/roomba_control_service.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
+import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
@@ -3164,6 +3165,73 @@ void main() {
       'get_light_settings': '/elgato/lights/settings',
       'get_accessory_info': '/elgato/accessory-info',
     };
+
+    // A group acts on this device with nobody watching it, so what the
+    // screen learned has to be there for it.
+    for (final (what, accessoryInfo, kept) in [
+      ('is kept', 200, ['Strip']),
+      ('is not kept while a probe is missing', 500, <String>[]),
+    ]) {
+      testWidgets('the model its replies proved $what', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final store = SavedNetworkDeviceStore(prefs);
+        await store.save(
+          SavedNetworkDevice(
+            id: SavedNetworkDevice.stableIdFor(elgatoDevice),
+            name: elgatoDevice.name,
+            lastSeen: DateTime(2026),
+            host: elgatoDevice.host,
+          ),
+        );
+        codec = FakeSpecCodec(
+          networkEntities: (_) => [light('Light Strip')],
+          networkStateProbes: probes,
+          networkProbeVariants: ['Strip'],
+          networkHttpRequest: (name, _) =>
+              HttpRequestDto(method: 'GET', path: paths[name]!, body: ''),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              specCodecProvider.overrideWithValue(codec),
+              httpControlClientProvider.overrideWithValue(
+                HttpControlClient(
+                  httpClient: MockClient(
+                    (request) async => http.Response(
+                      '{"lights":[{"on":1}]}',
+                      request.url.path == paths['get_accessory_info']
+                          ? accessoryInfo
+                          : 200,
+                    ),
+                  ),
+                ),
+              ),
+              ecp2ControlServiceProvider.overrideWithValue(noEcp2()),
+            ],
+            child: MaterialApp(
+              home: NetworkDeviceScreen(
+                device: elgatoDevice,
+                controls: NetworkControls(
+                  specYaml: 'yaml',
+                  entities: [light('Light Strip')],
+                  stateProbes: probes,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        // Long enough for a probe that never answers to be settled without.
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(seconds: 4));
+          await tester.pumpAndSettle();
+        }
+        expect(codec.networkEntitiesForStateKeysCalls, hasLength(1));
+        expect(store.load().single.variants, kept);
+      });
+    }
 
     testWidgets('the first poll reads the probes, and the strip stays on '
         'screen', (tester) async {

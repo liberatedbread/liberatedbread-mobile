@@ -17,7 +17,8 @@ use std::path::PathBuf;
 
 use liberated_bread_core::api::device_api::{
     kasa_decode_datagram, kasa_decode_frame, kasa_encode_frame, kasa_encrypt_datagram,
-    network_entities_for_device, render_network_kasa_command, render_network_kasa_state_request,
+    network_entities_for_device, network_entities_for_state_keys, network_entities_for_variants,
+    render_network_kasa_command, render_network_kasa_state_request, NetworkEntitySurfaceDto,
 };
 
 fn spec_yaml() -> String {
@@ -291,7 +292,6 @@ fn a_sysinfo_reply_decodes_to_the_switch_state() {
 /// device actually is.
 #[test]
 fn the_state_probe_settles_the_surface_on_the_reply_shape() {
-    use liberated_bread_core::api::device_api::network_entities_for_state_keys;
     use std::collections::HashMap;
 
     let names = |surface: &liberated_bread_core::api::device_api::NetworkEntitySurfaceDto| {
@@ -374,4 +374,44 @@ fn the_state_probe_settles_the_surface_on_the_reply_shape() {
     )
     .unwrap();
     assert_eq!(names(&power_strip), vec!["Outlets"]);
+}
+
+#[test]
+fn what_a_reply_settled_can_be_kept_and_handed_back() {
+    // A group acts on a device nobody has open, so the model its last reply
+    // proved has to outlive the screen that read it. Without this a plug in
+    // a group offered brightness and was sent the bulb's commands.
+    let names = |surface: &NetworkEntitySurfaceDto| {
+        surface
+            .entities
+            .iter()
+            .map(|e| e.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let reply = HashMap::from([(
+        "get_sysinfo".to_string(),
+        HashMap::from([
+            ("relay_state".to_string(), "1".to_string()),
+            ("feature".to_string(), "TIM:ENE".to_string()),
+        ]),
+    )]);
+    let settled = network_entities_for_state_keys(spec_yaml(), vec![], reply).unwrap();
+    assert_eq!(settled.probe_variants, ["Smart Plug", "Metering Plug"]);
+
+    let kept = settled.probe_variants.clone();
+    let again = network_entities_for_variants(spec_yaml(), vec![], kept).unwrap();
+    assert_eq!(names(&again), names(&settled));
+    assert_eq!(
+        again.state_probes.len(),
+        settled.state_probes.len(),
+        "still asked: what was kept can go out of date"
+    );
+
+    // A model this copy of the spec no longer has says nothing, so nothing is
+    // settled; and a surface no reply has settled has no model to keep.
+    let optimistic = network_entities_for_device(spec_yaml(), vec![]).unwrap();
+    assert!(optimistic.probe_variants.is_empty());
+    let renamed = vec!["Plug, as it was called".to_string()];
+    let unknown = network_entities_for_variants(spec_yaml(), vec![], renamed).unwrap();
+    assert_eq!(names(&unknown), names(&optimistic));
 }

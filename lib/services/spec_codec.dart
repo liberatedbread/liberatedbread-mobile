@@ -385,10 +385,13 @@ abstract class SpecCodec {
   ///
   /// [ssdpTargets] is what the device itself answered to; it narrows a family
   /// spec's variant-scoped entities to the model actually found, so a Wemo
-  /// plug never grows the slow cooker's controls.
+  /// plug never grows the slow cooker's controls. [knownVariants] narrows the
+  /// ones no discovery answer can: the models an earlier surface's
+  /// `probeVariants` said this device is.
   Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
     required String specYaml,
     required List<String> ssdpTargets,
+    List<String> knownVariants = const [],
   });
 
   /// [networkEntitiesForDevice] with the device's state replies in hand:
