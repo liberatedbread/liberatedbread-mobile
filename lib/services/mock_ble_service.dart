@@ -5,9 +5,9 @@ import 'dart:math';
 import 'package:flutter/services.dart' show rootBundle;
 import '../core/constants.dart';
 import '../core/hex.dart';
+import '../core/stop_signal.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/iot_device.dart';
-import '../src/rust/api/device_api.dart' as device_api;
 import '../src/rust/api/mock_api.dart' as rust;
 import '../src/rust/frb_generated.dart' show RustLib;
 import 'ble_service.dart';
@@ -25,6 +25,10 @@ class _MockDeviceDef {
 
   /// Asset path of the spec this device advertises.
   final String specAsset;
+
+  /// Which of the spec's `device.variants` this is, where the spec covers a
+  /// family: the device then has that model's services and not its siblings'.
+  final String? model;
 
   /// GATT tree used when the spec cannot be parsed — i.e. when the native
   /// library isn't loaded, as in plain unit tests.
@@ -44,6 +48,7 @@ class _MockDeviceDef {
     required this.name,
     required this.rssi,
     required this.specAsset,
+    this.model,
     this.fallbackServices = const [],
     this.serviceUuids = const [],
     this.companyIds = const [],
@@ -85,14 +90,31 @@ const _batteryService = BleDiscoveredService(
   ],
 );
 
+/// One characteristic of one device, however a caller spells its UUIDs.
+typedef _CharacteristicKey = (String deviceId, String service, String uuid);
+
+/// A characteristic that is sending notifications, and to whom.
+class _Feed {
+  final Timer timer;
+  final Set<StreamController<List<int>>> listeners = {};
+  _Feed(this.timer);
+}
+
 /// Mock BLE service — transport simulation for demo mode.
 ///
+/// It behaves as RealBleService does towards whoever uses it: a device that is
+/// not connected answers nothing, one that does not have what it is asked for
+/// says so, and everyone subscribed to a characteristic is given the same
+/// notification. test/helpers/ble_service_contract.dart holds both to that, so
+/// a screen that works in the demo is one that works on a device.
+///
 /// Transport plumbing (scan/connect/notify) is pure Dart. Byte-level logic
-/// (characteristic defaults, write-through state) delegates to the Rust
-/// `mock_api` via flutter_rust_bridge when the native library is loaded.
+/// (a device's services, its readings, what was written to it) is the Rust
+/// `mock_api`, via flutter_rust_bridge, when the native library is loaded.
 /// If [RustLib] isn't initialized — e.g. when the Rust library isn't bundled
 /// into the APK or when a unit test skips `RustLib.init()` — a small Dart
-/// fallback table is used instead so mock mode still works.
+/// table stands in for it, and only then: an error from the library is one,
+/// and is not covered up with made-up values.
 ///
 /// Enabled at runtime via `--dart-define=LIBERATED_BREAD_MOCK=true`.
 class MockBleService implements BleService, BleConnectCanceller {
@@ -100,14 +122,24 @@ class MockBleService implements BleService, BleConnectCanceller {
   /// an asset bundle; defaults to `rootBundle`.
   final Future<String> Function(String asset) _loadAsset;
 
+  /// What every pretend delay is multiplied by: 1 for the pace of a real
+  /// device, and less for a test with no use for the wait.
+  final double _pace;
+
   /// Parsed-once spec text, keyed by asset path.
   final Map<String, String> _specCache = {};
 
-  /// Derived-once GATT tree, keyed by asset path. Deriving means an FFI parse,
-  /// and `discoverServices` is called on every connect.
+  /// Derived-once GATT tree, keyed by device. Deriving means an FFI parse,
+  /// and every read looks its characteristic up here.
   final Map<String, List<BleDiscoveredService>> _servicesCache = {};
 
   final _random = Random(42);
+
+  /// The scans in progress, for [stopScan] to end.
+  final Set<StopSignal> _scans = {};
+
+  /// The connections being made, for [cancelConnect] to call off.
+  final Map<String, Set<StopSignal>> _connecting = {};
 
   /// Connection claims per device, mirroring RealBleService: overlapping
   /// owners (device screen + group run) share one link, and only the last
@@ -117,18 +149,27 @@ class MockBleService implements BleService, BleConnectCanceller {
   final Map<String, StreamController<BleConnectionState>> _connectionStreams =
       {};
 
-  /// Live notify controllers from [subscribeCharacteristic], tracked so
-  /// [dispose] can close them instead of leaving their timers polling.
-  final Set<StreamController<List<int>>> _notifyControllers = {};
+  /// Every subscription somebody still holds, for [dispose] to end.
+  final Set<StreamController<List<int>>> _subscriptions = {};
+
+  /// The characteristics sending notifications over a connection that is up.
+  final Map<_CharacteristicKey, _Feed> _feeds = {};
+
+  /// What [recentNotifications] gives, for the connections that are up.
+  final Map<_CharacteristicKey, List<List<int>>> _recent = {};
+  static const int _recentCap = 16;
 
   /// [loadSpec] is a legacy convenience for tests that only care about the
   /// bulb: it supplies that one spec's text regardless of asset path.
   MockBleService({
     Future<String> Function()? loadSpec,
     Future<String> Function(String asset)? loadAsset,
+    this._pace = 1,
   }) : _loadAsset =
            loadAsset ??
            (loadSpec == null ? rootBundle.loadString : ((_) => loadSpec()));
+
+  Future<void> _pause(Duration real) => Future<void>.delayed(real * _pace);
 
   Future<String> _specForAsset(String asset) async =>
       _specCache[asset] ??= await _loadAsset(asset);
@@ -137,6 +178,13 @@ class MockBleService implements BleService, BleConnectCanceller {
     (d) => d.id == deviceId,
     orElse: () => throw StateError('Unknown mock device: $deviceId'),
   );
+
+  bool _isConnected(String deviceId) => (_connected[deviceId] ?? 0) > 0;
+
+  /// Nothing answers over a connection that is not there.
+  void _requireLink(String deviceId) {
+    if (!_isConnected(deviceId)) throw const BleLinkDroppedException();
+  }
 
   /// True once `RustLib.init()` has successfully loaded the native library.
   /// Exposed as a static so tests and the provider can check initialization.
@@ -185,6 +233,7 @@ class MockBleService implements BleService, BleConnectCanceller {
       rssi: -58,
       specAsset:
           'vendor/protocol-specs/device-specs/devices/airthings-wave-family.yaml',
+      model: 'Wave Plus',
       companyIds: [820],
     ),
     // Nameless, silent, and identifiable only by its address. Present because
@@ -237,20 +286,40 @@ class MockBleService implements BleService, BleConnectCanceller {
   /// looking that way.
   static const _mockAdvertiseInterval = Duration(seconds: 3);
 
-  // [intensity] is accepted and ignored: the pretend radio has no duty cycle
-  // to trade against, so demo mode behaves identically either way.
   /// Whether the simulator has been reset for this service instance.
   ///
-  /// See the note in [scan]: reset once, not once per scan.
+  /// See the note in [_advertise]: reset once, not once per scan.
   bool _mockStateReset = false;
 
+  // [intensity] is accepted and ignored: the pretend radio has no duty cycle
+  // to trade against, so demo mode behaves identically either way.
   @override
   Stream<IoTDevice> scan({
     Duration? timeout = const Duration(
       seconds: AppConstants.defaultScanDuration,
     ),
     ScanIntensity intensity = ScanIntensity.active,
-  }) async* {
+  }) {
+    final stop = StopSignal();
+    final found = StreamController<IoTDevice>(onCancel: stop.stop);
+    found.onListen = () async {
+      _scans.add(stop);
+      try {
+        await _advertise(found, stop, timeout);
+      } finally {
+        _scans.remove(stop);
+        unawaited(found.close());
+      }
+    };
+    return found.stream;
+  }
+
+  /// Put every device on air, into [found], until [stop] or for [timeout].
+  Future<void> _advertise(
+    Sink<IoTDevice> found,
+    StopSignal stop,
+    Duration? timeout,
+  ) async {
     // R-018: mock state is reset when demo mode STARTS, not on every scan.
     //
     // A scan used to wipe everything the user had written — a bulb they had
@@ -262,11 +331,7 @@ class MockBleService implements BleService, BleConnectCanceller {
     // clean, because the flag lives with this instance.
     if (rustAvailable && !_mockStateReset) {
       _mockStateReset = true;
-      try {
-        await rust.mockReset();
-      } catch (_) {
-        /* keep going with Dart fallback */
-      }
+      await rust.mockReset();
     }
     IoTDevice advertise(_MockDeviceDef device) => IoTDevice(
       id: device.id,
@@ -279,29 +344,32 @@ class MockBleService implements BleService, BleConnectCanceller {
     );
 
     for (final device in _mockDevices) {
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      yield advertise(device);
+      if (await stop.sleep(const Duration(milliseconds: 400) * _pace)) return;
+      found.add(advertise(device));
     }
     if (timeout != null) {
       // Duration division, not `inSeconds ~/ 3`, which truncates to zero for
       // sub-3-second timeouts.
-      await Future<void>.delayed(timeout ~/ 3);
+      await stop.sleep(timeout ~/ 3 * _pace);
       return;
     }
-    // Continuous: keep advertising until the consumer cancels, exactly as the
-    // real service does. Without this, demo mode would show every device
-    // ageing into the stale state a minute after launch.
+    // Continuous: keep advertising until the consumer cancels or stops it,
+    // exactly as the real service does. Without this, demo mode would show
+    // every device ageing into the stale state a minute after launch.
     final live = _mockDevices.where((d) => d.id != _goesQuietId).toList();
-    while (true) {
-      await Future<void>.delayed(_mockAdvertiseInterval);
+    while (!await stop.sleep(_mockAdvertiseInterval * _pace)) {
       for (final device in live) {
-        yield advertise(device);
+        found.add(advertise(device));
       }
     }
   }
 
   @override
-  Future<void> stopScan() async {}
+  Future<void> stopScan() async {
+    for (final scan in _scans.toList()) {
+      scan.stop();
+    }
+  }
 
   // The pretend radio is always on: demo mode has no quick-settings toggle to
   // recover from, so a single closing `true` satisfies the replay contract.
@@ -310,16 +378,30 @@ class MockBleService implements BleService, BleConnectCanceller {
 
   @override
   Future<void> connect(String deviceId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    _connected[deviceId] = (_connected[deviceId] ?? 0) + 1;
-    _connectionStream(deviceId).add(BleConnectionState.connected);
+    final calledOff = StopSignal();
+    final attempts = _connecting[deviceId] ??= {};
+    attempts.add(calledOff);
+    try {
+      if (await calledOff.sleep(const Duration(milliseconds: 500) * _pace)) {
+        throw BleConnectCancelledException(deviceId);
+      }
+    } finally {
+      attempts.remove(calledOff);
+    }
+    _defFor(deviceId); // Throws for a device that is not there to answer.
+    final claims = _connected[deviceId] ?? 0;
+    _connected[deviceId] = claims + 1;
+    if (claims == 0) {
+      _connectionStream(deviceId).add(BleConnectionState.connected);
+    }
   }
 
-  // Nothing to cancel: the pretend connect is a fixed delay with no platform
-  // attempt or mutex behind it. It still lands, and its caller releases the
-  // claim it takes, as with the real service.
   @override
-  Future<void> cancelConnect(String deviceId) async {}
+  Future<void> cancelConnect(String deviceId) async {
+    final attempts = _connecting[deviceId];
+    if (_isConnected(deviceId) || attempts == null) return;
+    if (attempts.length == 1) attempts.single.stop();
+  }
 
   @override
   Future<void> disconnect(String deviceId) async {
@@ -328,14 +410,32 @@ class MockBleService implements BleService, BleConnectCanceller {
       _connected[deviceId] = claims - 1;
       return;
     }
-    _connected.remove(deviceId);
+    if (_connected.remove(deviceId) == null) return;
+    // What was sent over this connection ends with it. Whoever subscribed
+    // simply hears nothing more, as on a real one.
+    _feeds.removeWhere((key, feed) {
+      final (id, _, _) = key;
+      if (id == deviceId) feed.timer.cancel();
+      return id == deviceId;
+    });
+    _recent.removeWhere((key, _) => key.$1 == deviceId);
     _connectionStream(deviceId).add(BleConnectionState.disconnected);
   }
 
+  /// How the connection stands, to whoever asks, and then every change to it.
   @override
-  Stream<BleConnectionState> connectionState(String deviceId) {
-    return _connectionStream(deviceId).stream;
-  }
+  Stream<BleConnectionState> connectionState(String deviceId) =>
+      Stream.multi((states) {
+        states.add(
+          _isConnected(deviceId)
+              ? BleConnectionState.connected
+              : BleConnectionState.disconnected,
+        );
+        final changes = _connectionStream(
+          deviceId,
+        ).stream.listen(states.add, onDone: states.close);
+        states.onCancel = changes.cancel;
+      }, isBroadcast: true);
 
   StreamController<BleConnectionState> _connectionStream(String deviceId) {
     return _connectionStreams.putIfAbsent(
@@ -344,15 +444,21 @@ class MockBleService implements BleService, BleConnectCanceller {
     );
   }
 
-  /// Release resources held by this mock service. Closes every per-device
-  /// connection-state controller and active notify stream so their timers
-  /// stop, and drops connection state so nothing keeps "notifying" a
+  /// Release resources held by this mock service. Ends every scan, stops
+  /// every timer, closes every per-device connection-state controller and
+  /// subscription, and drops connection state so nothing keeps "notifying" a
   /// discarded service. Safe to call more than once.
   Future<void> dispose() async {
+    await stopScan();
     _connected.clear();
-    final notifyControllers = _notifyControllers.toList();
-    _notifyControllers.clear();
-    for (final controller in notifyControllers) {
+    for (final feed in _feeds.values) {
+      feed.timer.cancel();
+    }
+    _feeds.clear();
+    _recent.clear();
+    final subscriptions = _subscriptions.toList();
+    _subscriptions.clear();
+    for (final controller in subscriptions) {
       // Not awaited: a single-subscription controller's close() future only
       // completes once a listener has received the done event, so awaiting a
       // never-listened subscription would hang dispose.
@@ -367,43 +473,55 @@ class MockBleService implements BleService, BleConnectCanceller {
 
   @override
   Future<List<BleDiscoveredService>> discoverServices(String deviceId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    final device = _defFor(deviceId);
+    await _pause(const Duration(milliseconds: 200));
+    _requireLink(deviceId);
+    return _servicesOf(_defFor(deviceId));
+  }
 
-    final cached = _servicesCache[device.specAsset];
-    if (cached != null) return cached;
+  Future<List<BleDiscoveredService>> _servicesOf(_MockDeviceDef device) async {
+    if (!rustAvailable) return device.fallbackServices;
+    return _servicesCache[device.id] ??= [
+      for (final service in await rust.mockServices(
+        specYaml: await _specForAsset(device.specAsset),
+        model: device.model,
+      ))
+        BleDiscoveredService(
+          uuid: service.uuid,
+          characteristics: [
+            for (final char in service.characteristics)
+              BleDiscoveredCharacteristic(
+                uuid: char.uuid,
+                canRead: char.canRead,
+                canWrite: char.canWrite,
+                // A spec says a characteristic is writable without saying
+                // which write mode, and the model requires a writable
+                // characteristic to declare at least one. Write-without-
+                // response is the common BLE control case.
+                canWriteWithoutResponse: char.canWrite,
+                canNotify: char.canNotify,
+              ),
+          ],
+        ),
+    ];
+  }
 
-    if (rustAvailable) {
-      try {
-        final spec = await device_api.loadDeviceSpec(
-          yaml: await _specForAsset(device.specAsset),
-        );
-        final services = [
-          for (final service in spec.services)
-            BleDiscoveredService(
-              uuid: service.uuid,
-              characteristics: [
-                for (final char in service.characteristics)
-                  BleDiscoveredCharacteristic(
-                    uuid: char.uuid,
-                    canRead: char.canRead,
-                    canWrite: char.canWrite,
-                    // A spec says a characteristic is writable without saying
-                    // which write mode, and the model requires a writable
-                    // characteristic to declare at least one. Write-without-
-                    // response is the common BLE control case.
-                    canWriteWithoutResponse: char.canWrite,
-                    canNotify: char.canNotify,
-                  ),
-              ],
-            ),
-        ];
-        return _servicesCache[device.specAsset] = services;
-      } catch (_) {
-        /* fall through to the static tree */
+  /// The characteristic a caller means, over a connection that is up. Its own
+  /// UUID is then spelled as the spec spells it.
+  Future<BleDiscoveredCharacteristic> _find(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+  ) async {
+    _requireLink(deviceId);
+    final inService = normalizeUuid(serviceUuid);
+    final wanted = normalizeUuid(charUuid);
+    for (final service in await _servicesOf(_defFor(deviceId))) {
+      if (normalizeUuid(service.uuid) != inService) continue;
+      for (final char in service.characteristics) {
+        if (normalizeUuid(char.uuid) == wanted) return char;
       }
     }
-    return device.fallbackServices;
+    throw StateError('Characteristic $charUuid not found');
   }
 
   @override
@@ -412,30 +530,28 @@ class MockBleService implements BleService, BleConnectCanceller {
     String serviceUuid,
     String charUuid,
   ) async {
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    if (rustAvailable) {
-      try {
-        final spec = await _specForAsset(_defFor(deviceId).specAsset);
-        final bytes = await rust.mockReadCharacteristic(
-          deviceId: deviceId,
-          charUuid: charUuid,
-          specYaml: spec,
-        );
-        return bytes.toList();
-      } catch (_) {
-        /* fall through to Dart fallback */
-      }
+    await _pause(const Duration(milliseconds: 50));
+    final char = await _find(deviceId, serviceUuid, charUuid);
+    if (!char.canRead) {
+      throw StateError('Characteristic $charUuid cannot be read');
     }
-    return _dartFallbackRead(deviceId, charUuid);
+    return _valueOf(deviceId, char.uuid);
   }
 
-  List<int> _dartFallbackRead(String deviceId, String charUuid) {
-    final key = normalizeUuid(charUuid);
-    final deviceWrites = _writtenValues[deviceId];
-    if (deviceWrites != null && deviceWrites.containsKey(key)) {
-      return deviceWrites[key]!;
+  /// What a characteristic the device has would read as now.
+  Future<List<int>> _valueOf(String deviceId, String charUuid) async {
+    if (!rustAvailable) {
+      final key = normalizeUuid(charUuid);
+      return List.of(
+        _writtenValues[deviceId]?[key] ?? _defaults[key] ?? const [0],
+      );
     }
-    return _defaults[key] ?? [0];
+    final bytes = await rust.mockReadCharacteristic(
+      deviceId: deviceId,
+      charUuid: charUuid,
+      specYaml: await _specForAsset(_defFor(deviceId).specAsset),
+    );
+    return bytes.toList();
   }
 
   @override
@@ -445,45 +561,35 @@ class MockBleService implements BleService, BleConnectCanceller {
     String charUuid,
     List<int> value,
   ) async {
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    if (rustAvailable) {
-      try {
-        await rust.mockWriteCharacteristic(
-          deviceId: deviceId,
-          charUuid: charUuid,
-          value: value,
-        );
-        return;
-      } catch (_) {
-        /* fall through to Dart fallback */
-      }
+    await _pause(const Duration(milliseconds: 50));
+    final char = await _find(deviceId, serviceUuid, charUuid);
+    if (!char.canWrite) {
+      throw StateError('Characteristic $charUuid cannot be written');
     }
-    final key = normalizeUuid(charUuid);
+    if (rustAvailable) {
+      await rust.mockWriteCharacteristic(
+        deviceId: deviceId,
+        charUuid: char.uuid,
+        value: value,
+      );
+      return;
+    }
+    final key = normalizeUuid(char.uuid);
     final writes = _writtenValues.putIfAbsent(deviceId, () => {});
-    writes[key] = value;
+    writes[key] = List.of(value);
     // The bulb's status follows its commands, as in the Rust simulator: a
     // status poll that ignored them showed a demo user's Off as not sent.
     if (key == _bulbCommandKey) {
-      // Only the offsets the stored status has are set, as in the Rust
-      // simulator's BulbCommands::overlay: padding a status written short
-      // made this fallback read back bytes demo mode never shows, and
-      // indexing it unguarded threw a RangeError out of this write.
       final status = List<int>.of(
         writes[_bulbStatusKey] ?? _defaults[_bulbStatusKey]!,
       );
-      void set(int i, int v) {
-        if (i < status.length) status[i] = v;
-      }
-
       switch (value) {
         case [0x01, final power]:
-          set(0, power);
+          status[0] = power;
         case [0x02, final brightness]:
-          set(1, brightness);
+          status[1] = brightness;
         case [0x03, final r, final g, final b]:
-          set(2, r);
-          set(3, g);
-          set(4, b);
+          status.setRange(2, 5, [r, g, b]);
       }
       writes[_bulbStatusKey] = status;
     }
@@ -503,8 +609,9 @@ class MockBleService implements BleService, BleConnectCanceller {
   Future<int> mtu(String deviceId) async {
     // Demo mode pretends to be a modern link (the fbp Android default request
     // is 512) so bulk features like image upload exercise their chunking at a
-    // realistic size instead of the 23-byte floor.
-    return 512;
+    // realistic size instead of the 23-byte floor, which is all there is
+    // until a connection has negotiated more.
+    return _isConnected(deviceId) ? 512 : 23;
   }
 
   /// Reads served so far, per device. Drives the simulated wander from a
@@ -519,8 +626,8 @@ class MockBleService implements BleService, BleConnectCanceller {
 
   @override
   Future<int> readRssi(String deviceId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    if ((_connected[deviceId] ?? 0) == 0) {
+    await _pause(const Duration(milliseconds: 80));
+    if (!_isConnected(deviceId)) {
       throw StateError('Not connected to $deviceId');
     }
     // A slow approach/retreat cycle (16 reads per period, ±9 dBm) plus
@@ -542,36 +649,74 @@ class MockBleService implements BleService, BleConnectCanceller {
     String serviceUuid,
     String charUuid,
   ) {
-    late StreamController<List<int>> controller;
-    Timer? timer;
-    controller = StreamController<List<int>>(
-      onListen: () {
-        timer = Timer.periodic(const Duration(seconds: 2), (t) {
-          if (controller.isClosed || (_connected[deviceId] ?? 0) == 0) {
-            t.cancel();
-            _notifyControllers.remove(controller);
-            if (!controller.isClosed) controller.close();
-            return;
+    final key = _keyOf(deviceId, serviceUuid, charUuid);
+    final ready = Completer<void>();
+    final told = StreamController<List<int>>();
+    var cancelled = false;
+    told.onListen = () async {
+      try {
+        final char = await _find(deviceId, serviceUuid, charUuid);
+        if (!char.canNotify) {
+          throw StateError('Characteristic $charUuid does not notify');
+        }
+        if (!cancelled) _feedOf(key, char.uuid).listeners.add(told);
+      } catch (error) {
+        told.addError(error);
+        unawaited(told.close());
+      }
+      if (!ready.isCompleted) ready.complete();
+    };
+    told.onCancel = () {
+      cancelled = true;
+      _subscriptions.remove(told);
+      final feed = _feeds[key];
+      if (feed != null && feed.listeners.remove(told)) {
+        // The last one out stops the device sending.
+        if (feed.listeners.isEmpty) _feeds.remove(key)?.timer.cancel();
+      }
+      if (!ready.isCompleted) ready.complete();
+    };
+    _subscriptions.add(told);
+    return BleReadyNotificationStream(told.stream, ready.future);
+  }
+
+  _CharacteristicKey _keyOf(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+  ) => (deviceId, normalizeUuid(serviceUuid), normalizeUuid(charUuid));
+
+  /// Have [charUuid] send its value every so often, to everyone subscribed to
+  /// it: one value for all of them, as one notification is.
+  _Feed _feedOf(_CharacteristicKey key, String charUuid) =>
+      _feeds[key] ??= _Feed(
+        Timer.periodic(const Duration(seconds: 2) * _pace, (_) async {
+          try {
+            final value = await _valueOf(key.$1, charUuid);
+            _tell(key, (listener) => listener.add(value), value);
+          } catch (error) {
+            _tell(key, (listener) => listener.addError(error));
           }
-          readCharacteristic(deviceId, serviceUuid, charUuid).then(
-            (value) {
-              if (!controller.isClosed) controller.add(value);
-            },
-            // Without an onError, a failed read would surface as an
-            // unhandled async error instead of on the notify stream.
-            onError: (Object e) {
-              if (!controller.isClosed) controller.addError(e);
-            },
-          );
-        });
-      },
-      onCancel: () async {
-        timer?.cancel();
-        _notifyControllers.remove(controller);
-      },
-    );
-    _notifyControllers.add(controller);
-    return controller.stream;
+        }),
+      );
+
+  /// Give the subscribers of [key] what [give] gives, if it is still sending
+  /// by now, and remember the [value] if there is one.
+  void _tell(
+    _CharacteristicKey key,
+    void Function(StreamController<List<int>> listener) give, [
+    List<int>? value,
+  ]) {
+    final feed = _feeds[key];
+    if (feed == null) return;
+    if (value != null) {
+      final recent = _recent[key] ??= [];
+      recent.add(List.of(value));
+      if (recent.length > _recentCap) recent.removeAt(0);
+    }
+    for (final listener in feed.listeners.toList()) {
+      if (!listener.isClosed) give(listener);
+    }
   }
 
   @override
@@ -579,5 +724,5 @@ class MockBleService implements BleService, BleConnectCanceller {
     String deviceId,
     String serviceUuid,
     String charUuid,
-  ) => const [];
+  ) => _recent[_keyOf(deviceId, serviceUuid, charUuid)] ?? const [];
 }

@@ -4,15 +4,18 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/mock_ble_service.dart';
+
+/// How long a scan here pretends to listen on after its last device.
+const _window = Duration(milliseconds: 30);
 
 void main() {
   late MockBleService service;
 
   setUp(() {
-    service = MockBleService();
+    service = MockBleService(pace: 0.01);
   });
+  tearDown(() => service.dispose());
 
   group('permissions', () {
     test('requestPermissions always returns true', () async {
@@ -22,12 +25,12 @@ void main() {
 
   group('scan', () {
     test('emits exactly 4 mock devices', () async {
-      final devices = await service.scan().toList();
+      final devices = await service.scan(timeout: _window).toList();
       expect(devices.length, 4);
     });
 
     test('emits devices with expected names', () async {
-      final devices = await service.scan().toList();
+      final devices = await service.scan(timeout: _window).toList();
       final names = devices.map((d) => d.name).toList();
       expect(names, contains('ACME_Living_Room'));
       expect(names, contains('ACME_Bedroom'));
@@ -37,7 +40,7 @@ void main() {
     });
 
     test('emitted devices are connectable', () async {
-      final devices = await service.scan().toList();
+      final devices = await service.scan(timeout: _window).toList();
       expect(devices.every((d) => d.isConnectable), isTrue);
     });
 
@@ -45,7 +48,7 @@ void main() {
     // otherwise the ranked device list can only ever be seen against real
     // hardware.
     test('mock advertisements cover every identification signal', () async {
-      final devices = await service.scan().toList();
+      final devices = await service.scan(timeout: _window).toList();
       final byId = {for (final d in devices) d.id: d};
 
       expect(
@@ -77,29 +80,6 @@ void main() {
         'C4:7C:8D:61:22:04',
         reason: 'one device must be identifiable only by its OUI',
       );
-    });
-  });
-
-  group('connect / disconnect', () {
-    test('connect emits connected state', () async {
-      final states = <BleConnectionState>[];
-      service.connectionState('AA:BB:CC:DD:EE:01').listen(states.add);
-
-      await service.connect('AA:BB:CC:DD:EE:01');
-      await Future<void>.delayed(Duration.zero);
-
-      expect(states, contains(BleConnectionState.connected));
-    });
-
-    test('disconnect emits disconnected state', () async {
-      final states = <BleConnectionState>[];
-      service.connectionState('AA:BB:CC:DD:EE:01').listen(states.add);
-
-      await service.connect('AA:BB:CC:DD:EE:01');
-      await service.disconnect('AA:BB:CC:DD:EE:01');
-      await Future<void>.delayed(Duration.zero);
-
-      expect(states.last, BleConnectionState.disconnected);
     });
   });
 
@@ -138,12 +118,11 @@ void main() {
     // the "no further emissions" half becomes a real statement about the
     // timer rather than about how long the test was willing to wait.
     //
-    // The service is constructed in setUp, outside this zone, but it creates
-    // no timers until something asks it to — the connect delay and the notify
-    // period are both created inside the callback, so the fake clock owns
-    // them.
+    // The service is made at its real pace, inside the fake zone, so the fake
+    // clock owns every timer it starts.
     test('stops an active notify subscription from emitting', () {
       fakeAsync((async) {
+        final service = MockBleService();
         var connected = false;
         unawaited(
           service.connect('AA:BB:CC:DD:EE:01').then((_) => connected = true),
@@ -189,54 +168,58 @@ void main() {
     });
   });
 
-  group('discoverServices', () {
-    test('returns services for known device', () async {
-      final services = await service.discoverServices('AA:BB:CC:DD:EE:01');
-      expect(services.length, 2);
-    });
+  // What the bulb does where the Rust core is not there to simulate it: in a
+  // plain unit test, or an app that shipped without its library. What every
+  // service does, connected or not, is in ble_service_contract_test.dart.
+  group('without the Rust core', () {
+    const device = 'AA:BB:CC:DD:EE:01';
+    const control = '0000fff0-0000-1000-8000-00805f9b34fb';
+    const command = '0000fff1-0000-1000-8000-00805f9b34fb';
+    const status = '0000fff2-0000-1000-8000-00805f9b34fb';
 
-    test('throws for unknown device', () async {
-      expect(() => service.discoverServices('unknown'), throwsStateError);
-    });
+    setUp(() => expect(MockBleService.rustAvailable, isFalse));
 
-    test('services contain expected UUIDs', () async {
-      final services = await service.discoverServices('AA:BB:CC:DD:EE:01');
-      final uuids = services.map((s) => s.uuid).toSet();
-      expect(uuids, contains('0000fff0-0000-1000-8000-00805f9b34fb'));
-      expect(uuids, contains('0000180f-0000-1000-8000-00805f9b34fb'));
-    });
-  });
+    Future<List<int>> statusOf(String id) =>
+        service.readCharacteristic(id, control, status);
 
-  group('readCharacteristic', () {
-    test('returns default battery value', () async {
-      final value = await service.readCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000180f-0000-1000-8000-00805f9b34fb',
-        '00002a19-0000-1000-8000-00805f9b34fb',
+    test('the bulb has its usual values', () async {
+      await service.connect(device);
+      expect(
+        await service.readCharacteristic(
+          device,
+          '0000180f-0000-1000-8000-00805f9b34fb',
+          '00002a19-0000-1000-8000-00805f9b34fb',
+        ),
+        [85],
       );
-      expect(value, [85]); // 85% battery
+      expect(await statusOf(device), [1, 80, 255, 180, 50]);
     });
 
-    test('returns default status value', () async {
-      final value = await service.readCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000fff0-0000-1000-8000-00805f9b34fb',
-        '0000fff2-0000-1000-8000-00805f9b34fb',
-      );
-      expect(value, [1, 80, 255, 180, 50]);
+    test('its status follows its commands', () async {
+      // Demo mode's Off used to be undone by the next status poll, which
+      // kept serving the on/80/amber defaults.
+      await service.connect(device);
+      Future<void> send(List<int> value) =>
+          service.writeCharacteristic(device, control, command, value);
+
+      await send([0, 0]);
+      expect(await statusOf(device), [
+        1,
+        80,
+        255,
+        180,
+        50,
+      ], reason: 'an unknown opcode changes nothing');
+
+      await send([1, 0]);
+      expect(await statusOf(device), [0, 80, 255, 180, 50]);
+
+      await send([2, 30]);
+      await send([3, 1, 2, 3]);
+      await send([1, 1]);
+      expect(await statusOf(device), [1, 30, 1, 2, 3]);
     });
 
-    test('returns [0] for unknown characteristic', () async {
-      final value = await service.readCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000fff0-0000-1000-8000-00805f9b34fb',
-        '00009999-0000-1000-8000-00805f9b34fb',
-      );
-      expect(value, [0]);
-    });
-  });
-
-  group('writeCharacteristic then readCharacteristic', () {
     test(
       'a later scan does not undo what demo mode was told (R-018)',
       () async {
@@ -245,146 +228,23 @@ void main() {
         // simulator. A demo user turned a light on, went back, and found it
         // off, which reads as the app failing to send rather than as the
         // simulator being reset underneath them.
-        const device = 'AA:BB:CC:DD:EE:01';
-        const service_ = '0000fff0-0000-1000-8000-00805f9b34fb';
-        const characteristic = '0000fff1-0000-1000-8000-00805f9b34fb';
-        await service.scan().toList();
-        await service.writeCharacteristic(device, service_, characteristic, [
-          0x01,
-          0x50,
-        ]);
+        await service.scan(timeout: _window).toList();
+        await service.connect(device);
+        await service.writeCharacteristic(device, control, command, [1, 0]);
 
-        await service.scan().toList();
+        await service.scan(timeout: _window).toList();
 
-        expect(
-          await service.readCharacteristic(device, service_, characteristic),
-          [0x01, 0x50],
-        );
+        expect((await statusOf(device)).first, 0);
       },
     );
 
-    test('returns written value', () async {
-      await service.writeCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000fff0-0000-1000-8000-00805f9b34fb',
-        '0000fff1-0000-1000-8000-00805f9b34fb',
-        [0x01, 0x50],
-      );
-
-      final value = await service.readCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000fff0-0000-1000-8000-00805f9b34fb',
-        '0000fff1-0000-1000-8000-00805f9b34fb',
-      );
-      expect(value, [0x01, 0x50]);
-    });
-
-    test('the bulb status follows its commands', () async {
-      // Demo mode's Off used to be undone by the next status poll, which
-      // kept serving the on/80/amber defaults.
-      const device = 'AA:BB:CC:DD:EE:01';
-      const service_ = '0000fff0-0000-1000-8000-00805f9b34fb';
-      const command = '0000fff1-0000-1000-8000-00805f9b34fb';
-      const status = '0000fff2-0000-1000-8000-00805f9b34fb';
-
-      await service.writeCharacteristic(device, service_, command, [0, 0]);
-      expect(
-        await service.readCharacteristic(device, service_, status),
-        [1, 80, 255, 180, 50],
-        reason: 'an unknown opcode changes nothing',
-      );
-
-      await service.writeCharacteristic(device, service_, command, [1, 0]);
-      expect(await service.readCharacteristic(device, service_, status), [
-        0,
-        80,
-        255,
-        180,
-        50,
-      ]);
-
-      await service.writeCharacteristic(device, service_, command, [2, 30]);
-      await service.writeCharacteristic(device, service_, command, [
-        3,
-        1,
-        2,
-        3,
-      ]);
-      await service.writeCharacteristic(device, service_, command, [1, 1]);
-      expect(await service.readCharacteristic(device, service_, status), [
-        1,
-        30,
-        1,
-        2,
-        3,
-      ]);
-    });
-
-    test('a short bulb status stays short, as in the simulator', () async {
-      // The fallback padded a short status from the defaults, so plain unit
-      // tests read back bytes the Rust simulator (BulbCommands::overlay)
-      // never shows demo mode.
-      expect(MockBleService.rustAvailable, isFalse);
-      const device = 'AA:BB:CC:DD:EE:01';
-      const service_ = '0000fff0-0000-1000-8000-00805f9b34fb';
-      const command = '0000fff1-0000-1000-8000-00805f9b34fb';
-      const status = '0000fff2-0000-1000-8000-00805f9b34fb';
-
-      await service.writeCharacteristic(device, service_, status, [0]);
-      await service.writeCharacteristic(device, service_, command, [2, 30]);
-      expect(await service.readCharacteristic(device, service_, status), [0]);
-
-      await service.writeCharacteristic(device, service_, status, [0, 0]);
-      await service.writeCharacteristic(device, service_, command, [
-        3,
-        1,
-        2,
-        3,
-      ]);
-      expect(await service.readCharacteristic(device, service_, status), [
-        0,
-        0,
-      ]);
-      await service.writeCharacteristic(device, service_, command, [2, 9]);
-      expect(await service.readCharacteristic(device, service_, status), [
-        0,
-        9,
-      ]);
-    });
-
-    test('writes are isolated per device', () async {
-      await service.writeCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000fff0-0000-1000-8000-00805f9b34fb',
-        '0000fff1-0000-1000-8000-00805f9b34fb',
-        [0x01],
-      );
-
-      // Different device should not see the write
-      final value = await service.readCharacteristic(
-        'AA:BB:CC:DD:EE:02',
-        '0000fff0-0000-1000-8000-00805f9b34fb',
-        '0000fff1-0000-1000-8000-00805f9b34fb',
-      );
-      expect(value, [0]); // default, not [0x01]
-    });
-  });
-
-  group('subscribeCharacteristic', () {
-    test('emits values when connected', () async {
-      await service.connect('AA:BB:CC:DD:EE:01');
-
-      final stream = service.subscribeCharacteristic(
-        'AA:BB:CC:DD:EE:01',
-        '0000180f-0000-1000-8000-00805f9b34fb',
-        '00002a19-0000-1000-8000-00805f9b34fb',
-      );
-
-      // Take first emission (timer fires at 2s intervals)
-      final first = await stream.first.timeout(const Duration(seconds: 5));
-      expect(first, [85]); // default battery
-
-      await service.disconnect('AA:BB:CC:DD:EE:01');
+    test('one bulb is not told what another was', () async {
+      const other = 'AA:BB:CC:DD:EE:02';
+      await service.connect(device);
+      await service.connect(other);
+      await service.writeCharacteristic(device, control, command, [1, 0]);
+      expect((await statusOf(device)).first, 0);
+      expect((await statusOf(other)).first, 1);
     });
   });
 }

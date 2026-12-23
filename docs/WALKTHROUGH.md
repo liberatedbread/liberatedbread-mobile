@@ -39,7 +39,7 @@ Future<void> main() async {
 
 `RustLib.init()` is wrapped in a try/catch so the app still runs when the
 native library isn't bundled (e.g. test builds that skip cargokit);
-`MockBleService` has a Dart fallback table that matches Rust's mock output.
+`MockBleService` has a small Dart table that stands in for the demo's bulbs.
 
 ### `lib/app.dart`
 
@@ -130,16 +130,23 @@ exercises every rung of the scan-time confidence ladder without hardware:
 - an unnamed device on a Xiaomi OUI (-78) — identifiable only by its address
   block, so it must be offered as a possibility rather than a claim
 
-The first two have:
+Each has the services its vendored spec gives it, and a member of a family has
+only its own model's: the Airthings is a Wave Plus, without the readings of the
+other Waves. For the first two that is:
 - Control Service (0x0000fff0) with Command (write) and Status (read+notify)
 - Battery Service (0x0000180f) with Battery Level (read+notify)
 
-The other two derive their GATT tree from their vendored spec.
+The transport is Dart: connection delays, RSSI jitter, and a notification every
+two seconds. What a device has, reads as and was last told is Rust's `mock_api`,
+via flutter_rust_bridge, whose readings drift around their usual values. Where
+the native library isn't loaded, a small Dart table stands in for the two
+bulbs.
 
-The mock service simulates connection delays and RSSI jitter. Byte-level
-logic (defaults, write-through state) delegates to Rust's `mock_api` via
-flutter_rust_bridge when the native library is loaded; a small Dart fallback
-table produces the same bytes when it isn't.
+Towards the app it behaves as `RealBleService` does. A device that is not
+connected answers nothing, a characteristic the device lacks is an error rather
+than a made-up value, and everyone subscribed to a characteristic is given the
+same notification. `test/helpers/ble_service_contract.dart` holds both services
+to that with the same tests, so whatever one of them promises belongs there.
 
 ### Device Manager — `lib/services/device_manager.dart`
 

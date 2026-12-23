@@ -6,6 +6,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'device_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `warn_spec_failure_once`
@@ -13,12 +14,29 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// Reset all mock device state. Call when starting a new mock session.
 Future<void> mockReset() => RustLib.instance.api.crateApiMockApiMockReset();
 
+/// The GATT services of a mock device: those its spec declares, less the ones
+/// it gives to other models of the family.
+///
+/// `model` is one of the spec's `device.variants`, and it is an error if the
+/// spec lists no such model: that is a mistake in the demo's own list of
+/// devices, and leaving out every model's services would hide it. Without a
+/// model, every service.
+Future<List<ServiceDto>> mockServices({
+  required String specYaml,
+  String? model,
+}) => RustLib.instance.api.crateApiMockApiMockServices(
+  specYaml: specYaml,
+  model: model,
+);
+
 /// Simulate reading a characteristic value for a mock device.
 ///
 /// Uses the device spec to determine the format and generate appropriate
-/// bytes. Spec parse failures are logged once per `(char_uuid, message)`
-/// pair to stderr — repeated reads against a broken YAML won't spam — and
-/// the read falls back to a fixed-length zero buffer.
+/// bytes; the standard Device Information strings, which no spec gives a
+/// format, say what the spec says of the device. Spec parse failures are
+/// logged once per `(char_uuid, message)` pair to stderr — repeated reads
+/// against a broken YAML won't spam — and the read falls back to a
+/// fixed-length zero buffer.
 Future<Uint8List> mockReadCharacteristic({
   required String deviceId,
   required String charUuid,

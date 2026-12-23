@@ -553,6 +553,10 @@ Two callouts worth knowing about:
   `test/services/real_spec_codec_test.dart` exercise the real FRB path, so
   they need the host Rust library (next section) and self-skip when it isn't
   built.
+- `test/services/ble_service_contract_test.dart` runs one set of tests
+  (`test/helpers/ble_service_contract.dart`) against both the real Bluetooth
+  service and the simulated one, so the two cannot drift apart. A new promise
+  of `BleService` is tested there.
 - `test/core/brand_test.dart` fails when `lib/core/theme.dart` and
   `tool/branding/brand.json` drift apart (see [BRANDING.md](BRANDING.md)).
 

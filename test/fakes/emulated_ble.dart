@@ -59,6 +59,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show FlutterError;
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'package:flutter_blue_plus_platform_interface/flutter_blue_plus_platform_interface.dart';
 
@@ -132,6 +133,15 @@ class EmulatedGattError {
     'GATT_INSUFFICIENT_ENCRYPTION',
   );
 }
+
+/// What both phone plugins answer when a characteristic is asked for what its
+/// properties do not offer, before anything goes on air.
+PlatformException _unsupported(String call, String property) =>
+    PlatformException(
+      code: call,
+      message:
+          'The $property property is not supported by this BLE characteristic',
+    );
 
 /// A characteristic in an emulated peripheral's GATT table.
 class EmulatedCharacteristic {
@@ -1404,6 +1414,7 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     );
     if (peripheral == null || char == null) return false;
     platformCalls.add('read:${Guid(char.uuid).str128}');
+    if (!char.canRead) throw _unsupported('readCharacteristic', 'READ');
 
     final failure = peripheral._pairingBarrier ?? char.readError;
     if (char.silentRead) return true;
@@ -1441,6 +1452,13 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     );
     if (peripheral == null || char == null) return false;
     platformCalls.add('write:${Guid(char.uuid).str128}');
+    switch (request.writeType) {
+      case EmulatedWriteType.withResponse when !char.canWriteWithResponse:
+        throw _unsupported('writeCharacteristic', 'WRITE');
+      case EmulatedWriteType.withoutResponse when !char.canWriteWithoutResponse:
+        throw _unsupported('writeCharacteristic', 'WRITE_NO_RESPONSE');
+      default:
+    }
 
     final failure = peripheral._pairingBarrier ?? char.writeError;
     if (failure == null) {
@@ -1483,6 +1501,9 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     );
     if (peripheral == null || char == null) return false;
     platformCalls.add('setNotify:${Guid(char.uuid).str128}=${request.enable}');
+    if (!char.canNotify && !char.canIndicate) {
+      throw _unsupported('setNotifyValue', 'NOTIFY');
+    }
 
     // Subscribing writes the CCCD, so an unpaired link is refused here too —
     // reported as a failed descriptor write, which is how the platform reports

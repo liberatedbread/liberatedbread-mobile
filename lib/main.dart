@@ -38,8 +38,8 @@ Future<void> main() async {
   // Initialize the Rust core. The native library is built and bundled per
   // platform by the rust_builder (cargokit) plugin. If it still can't be loaded
   // (e.g. a host unit-test run without the host library on the library path),
-  // the app keeps working — MockBleService falls back to a Dart implementation
-  // that matches the Rust mock output.
+  // the app keeps working — MockBleService has a Dart table that stands in for
+  // the demo's bulbs.
   try {
     await RustLib.init();
     Log.app.info('RustLib.init succeeded; native core is available');

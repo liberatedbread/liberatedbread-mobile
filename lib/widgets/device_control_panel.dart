@@ -203,11 +203,10 @@ class DeviceControlPanel extends ConsumerWidget {
     // One display name renders once. A family spec declares the same logical
     // reading once per variant-specific binding — Airthings' "Radon 24h
     // Average" exists against the Gen 1 radon characteristic AND each model's
-    // combined packet, with disjoint variants — and real hardware carries
+    // combined packet, with disjoint variants — and most hardware carries
     // exactly one of those characteristics, so the bindings dedupe themselves.
-    // The mock does not: it exposes every service in the YAML at once, and
-    // anything else that carries two variants' services would likewise show
-    // one reading three times. First spec-order binding that resolved wins.
+    // Anything that carries two variants' services would show one reading
+    // several times. First spec-order binding that resolved wins.
     final healthPlan = match == null
         ? null
         : healthMeasurementPlan(match.spec, services);

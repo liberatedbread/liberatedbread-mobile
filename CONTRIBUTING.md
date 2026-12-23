@@ -66,7 +66,8 @@ answer.
 
 **Mock mode** is a shipped product feature — demo mode — not a test double. The
 integration suites run in it because it needs no radio, but it means
-`real_ble_service.dart` never executes.
+`real_ble_service.dart` never executes. What the two services promise alike is
+tested on both by `test/helpers/ble_service_contract.dart`.
 
 **Emulated peripherals** plug in one layer lower, at flutter_blue_plus's
 federated platform seam, so the shipping service and the real plugin both run

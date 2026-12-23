@@ -69,7 +69,8 @@ void main() {
       }
       await rust.mockReset();
       expect(MockBleService.rustAvailable, isTrue);
-      final svc = MockBleService(loadSpec: () async => _bulbYaml);
+      final svc = MockBleService(loadSpec: () async => _bulbYaml, pace: 0.01);
+      await svc.connect('AA:BB:CC:DD:EE:01');
       final bytes = await svc.readCharacteristic(
         'AA:BB:CC:DD:EE:01',
         '0000180f-0000-1000-8000-00805f9b34fb',
@@ -91,7 +92,11 @@ void main() {
         // spec makes each of them advertise that spec's services. The point is
         // that the tree comes out of the YAML at all: nothing here is declared in
         // Dart.
-        final svc = MockBleService(loadAsset: (_) async => _bulbYaml);
+        final svc = MockBleService(
+          loadAsset: (_) async => _bulbYaml,
+          pace: 0.01,
+        );
+        await svc.connect('AA:BB:CC:DD:EE:01');
         final services = await svc.discoverServices('AA:BB:CC:DD:EE:01');
 
         expect(services, hasLength(1));
@@ -114,7 +119,8 @@ void main() {
         // The Airthings mock exists to prove demo mode is not bulb-shaped: its
         // temperature is int16 with `scale: 0.01`, so the simulator must produce
         // the raw count for ~22 °C rather than the unscaled default.
-        final svc = MockBleService();
+        final svc = MockBleService(pace: 0.01);
+        await svc.connect('AA:BB:CC:DD:EE:03');
         final bytes = await svc.readCharacteristic(
           'AA:BB:CC:DD:EE:03',
           '0000181a-0000-1000-8000-00805f9b34fb',
@@ -123,5 +129,30 @@ void main() {
         expect(bytes, [2200 & 0xFF, 2200 >> 8]);
       },
     );
+
+    test('an error in the core is one, not a made-up value', () async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      // It used to be covered up with the Dart table that stands in where
+      // there is no core, so a device whose spec did not load read as a bulb
+      // at 85% battery.
+      const device = 'AA:BB:CC:DD:EE:01';
+      final svc = MockBleService(
+        loadAsset: (_) async => 'not a spec',
+        pace: 0.01,
+      );
+      await svc.connect(device);
+      await expectLater(svc.discoverServices(device), throwsA(anything));
+      await expectLater(
+        svc.readCharacteristic(
+          device,
+          '0000180f-0000-1000-8000-00805f9b34fb',
+          '00002a19-0000-1000-8000-00805f9b34fb',
+        ),
+        throwsA(anything),
+      );
+    });
   });
 }
