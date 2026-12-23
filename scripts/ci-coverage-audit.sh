@@ -52,11 +52,8 @@ reports=("$@")
 # matter who imports them. Each needs a reason, and each is verified below to
 # still have nothing.
 ALLOWED_ABSENT=(
-  # A bare `abstract class` of method signatures. The production implementation
-  # (SecureSettingsStore) lives elsewhere and is covered there.
-  'lib/services/settings_store.dart'
-  # The same: the image editor's non-BLE link, an `abstract class` of two
-  # signatures. PopledUdpImageLink implements it and is covered, and
+  # A bare `abstract class` of two method signatures: the image editor's
+  # non-BLE link. PopledUdpImageLink implements it and is covered, and
   # led_image_widget_link_test.dart drives the editor through a fake of it.
   'lib/services/led_image_link.dart'
   # One `const` map literal each: the MDI-name translation tables, split per
