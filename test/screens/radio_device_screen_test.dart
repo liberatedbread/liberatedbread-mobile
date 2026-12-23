@@ -1934,6 +1934,35 @@ void main() {
       },
     );
 
+    testWidgets('a radio that has its own limits back already is left as it '
+        'is', (tester) async {
+      for (final (original, settings, wide) in [
+        (stockBandLimits, kept([record(stockBandLimits)]), false),
+        // Open further than this app goes, and suggestions stay so too.
+        (opened, kept([], earlier: {uv5rProfile.id: opened}), true),
+      ]) {
+        final programmer = FakeRadioProgrammer()..bandLimits = original;
+        final harness = await _pump(
+          tester,
+          target: cable,
+          programmer: programmer,
+          settings: settings,
+        );
+        await putBack(tester);
+
+        expect(programmer.writtenLimits, isEmpty);
+        expect(
+          find.textContaining(
+            'already ${original.label}. Nothing was written.',
+          ),
+          findsOneWidget,
+        );
+        final unlocks = await harness.container.read(txUnlockProvider.future);
+        expect(unlocks[uv5rProfile.id], wide);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('a cancelled put-back touches nothing', (tester) async {
       final harness = await _pump(
         tester,
