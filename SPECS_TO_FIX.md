@@ -128,7 +128,7 @@ not on hardware.
   even-g1-glasses, fisher-price-lumalou, humsienk-bms, ibbq-meat-thermo,
   ipixel-color-led-panel, led-helmet-display and sugarfur-lightdj. The schema
   has the words already: `key: power`, which seven TV specs carry, and
-  `device_class: outlet`. Of 123 on/off switches, 111 have neither. Ask: one
+  `device_class: outlet`. Of 123 on/off switches, 113 have neither. Ask: one
   or the other on each switch that turns the device, or one of its outlets,
   on and off, and a word in `key`'s description that `power` is not only for
   remotes. The app could then leave the rest alone (`_controlActions` and
