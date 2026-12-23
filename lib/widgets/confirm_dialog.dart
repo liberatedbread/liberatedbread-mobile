@@ -17,6 +17,8 @@ Future<bool> confirmAction(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      // Without it, a question longer than the screen just loses its end.
+      scrollable: true,
       title: Text(title),
       content: Text(message),
       actions: [
