@@ -246,6 +246,14 @@ void main() {
       osError: OSError('Connection reset by peer', 104),
     );
     final presses = <String, Future<void> Function()>{
+      'HTTP, a reset': () => _presses(reset)['HTTP']!(),
+      'HTTP, hung up mid-answer': () => HttpControlClient(
+        httpClient: MockClient(
+          (_) async => throw http.ClientException(
+            'Connection closed before full header was received',
+          ),
+        ),
+      ).send(_host, 80, _get),
       'SOAP, a reset': () => _presses(reset)['SOAP']!(),
       'Kasa, a reset': () => _presses(reset)['Kasa']!(),
       'Hue, a reset': () => _presses(reset)['Hue']!(),

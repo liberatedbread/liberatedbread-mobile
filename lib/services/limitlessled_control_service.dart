@@ -94,7 +94,7 @@ class LimitlessledControlException implements UserFacingException {
   String toString() => 'LimitlessledControlException: $message';
 }
 
-/// The frames never left the phone: iOS's Local Network gate is closed.
+/// The frames may not have left the phone: see [LocalNetworkDenial].
 class LimitlessledLocalNetworkDeniedException
     extends LimitlessledControlException
     implements LocalNetworkDenial {

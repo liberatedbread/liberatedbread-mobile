@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/src/rust/api/device_api.dart'
-    show lifxReplySequence;
+    show buildLifxZonesRequest, lifxReplySequence;
 
 import '../helpers/host_rust_lib.dart';
 import 'package:liberated_bread_mobile/services/lifx_control_service.dart';
@@ -112,10 +112,12 @@ void main() {
   });
 
   group('a command', () {
-    /// A light that hears every datagram and acknowledges from the
-    /// [answersFrom]th on.
+    /// A light that hears every datagram and answers from the [answersFrom]th
+    /// on, with a frame of type [answer].
     Future<(RawDatagramSocket, List<int>)> light({
       required int answersFrom,
+      int answer = 45,
+      bool echoesSequence = true,
     }) async {
       final socket = await RawDatagramSocket.bind(
         InternetAddress.loopbackIPv4,
@@ -129,7 +131,10 @@ void main() {
         heard.add(datagram.data[23]);
         if (heard.length < answersFrom) return;
         socket.send(
-          Uint8List(36)..[23] = datagram.data[23],
+          Uint8List(36)
+            ..[23] = echoesSequence ? datagram.data[23] : 0
+            ..[32] = answer & 0xFF
+            ..[33] = answer >> 8,
           datagram.address,
           datagram.port,
         );
@@ -162,6 +167,43 @@ void main() {
       expect(heard, [9, 9, 9]);
     });
 
+    // Some firmware zeroes the sequence in what it sends back. The light would
+    // be called unreachable having just switched.
+    test('is done when the acknowledgement leaves out the sequence', () async {
+      final (socket, heard) = await light(
+        answersFrom: 1,
+        echoesSequence: false,
+      );
+      final client = LifxControlClient(port: socket.port);
+
+      await client.command('127.0.0.1', Uint8List(36)..[23] = 9, sequence: 9);
+
+      expect(heard, [9]);
+    });
+
+    test('is not done by a light that says it cannot', () async {
+      for (final echoesSequence in [true, false]) {
+        final (socket, heard) = await light(
+          answersFrom: 1,
+          answer: 223,
+          echoesSequence: echoesSequence,
+        );
+        final client = LifxControlClient(port: socket.port);
+
+        await expectLater(
+          client.command('127.0.0.1', Uint8List(36)..[23] = 9, sequence: 9),
+          throwsA(
+            isA<LifxTransportException>().having(
+              (e) => e,
+              'it answered',
+              isNot(isA<DeviceUnreachable>()),
+            ),
+          ),
+        );
+        expect(heard, [9], reason: 'asking again would not change its mind');
+      }
+    });
+
     test('nothing answers has failed, and says so', () async {
       final (socket, heard) = await light(answersFrom: 100);
       final client = LifxControlClient(port: socket.port);
@@ -181,6 +223,43 @@ void main() {
       );
       expect(heard.length, greaterThan(2));
     });
+  });
+
+  test('a stray datagram is no answer to a command', () async {
+    final socket = await RawDatagramSocket.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    addTearDown(socket.close);
+    socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      final datagram = socket.receive();
+      if (datagram == null) return;
+      for (final stray in [
+        // Somebody else's acknowledgement, a state nobody asked for, a type
+        // that is only half an acknowledgement's, and things cut short.
+        Uint8List(36)
+          ..[23] = 200
+          ..[32] = 45,
+        Uint8List(88)..[32] = 107,
+        Uint8List(36)
+          ..[32] = 45
+          ..[33] = 1,
+        Uint8List(33),
+        Uint8List(20),
+      ]) {
+        socket.send(stray, datagram.address, datagram.port);
+      }
+    });
+    await expectLater(
+      LifxControlClient(port: socket.port).command(
+        '127.0.0.1',
+        Uint8List(36)..[23] = 9,
+        sequence: 9,
+        timeout: const Duration(milliseconds: 40),
+      ),
+      throwsA(isA<LifxUnreachableException>()),
+    );
   });
 
   test('nextSequence cycles 1..255 and never yields 0', () {
@@ -306,6 +385,21 @@ void main() {
         }
       },
     );
+
+    test('Rust writes the message type where the client reads it', () async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final frame = await buildLifxZonesRequest(
+        targetMac: '',
+        start: 0,
+        end: 7,
+        sequence: 1,
+      );
+      // GetColorZones, which takes both bytes.
+      expect(frame[32] | frame[33] << 8, 502);
+    });
 
     test('a datagram too short to be a LIFX frame yields nothing', () async {
       if (!rustReady) {

@@ -261,7 +261,7 @@ class KasaControlException implements Exception {
   String toString() => 'KasaControlException: $message';
 }
 
-/// The command never left the phone: iOS's Local Network gate is closed.
+/// The command may not have left the phone: iOS's Local Network gate.
 /// Written for the user ([LocalNetworkDenial]), unlike its parent, so the
 /// screen shows it as is and can offer Settings.
 class KasaLocalNetworkDeniedException extends KasaControlException

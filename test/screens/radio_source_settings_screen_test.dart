@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -32,7 +33,7 @@ const _authUnknown =
 /// device under MDM, a simulator with no entitlement, a Linux desktop with no
 /// keyring running. What it does answer is right.
 class _RefusingSettingsStore extends InMemorySettingsStore {
-  final bool reads;
+  bool reads;
   final bool writes;
 
   _RefusingSettingsStore({this.reads = false, this.writes = true}) : super();
@@ -375,6 +376,30 @@ void main() {
       expect(find.textContaining('That token works'), findsOneWidget);
       expect(find.text('Saved'), findsOneWidget);
       expect(find.textContaining('could not be read'), findsNothing);
+    });
+
+    testWidgets('a keychain that can be read again is, on coming back', (
+      tester,
+    ) async {
+      // It said so for the rest of the run: nothing asked a second time.
+      final keychain = _RefusingSettingsStore.holding({
+        RepeaterBookTokenNotifier.key: 'rbuapp_saved',
+      })..reads = true;
+      await _pump(tester, secureStore: keychain);
+      expect(find.textContaining('could not be read'), findsOneWidget);
+
+      keychain.reads = false;
+      final screen = tester.element(find.byType(RadioSourceSettingsScreen));
+      unawaited(
+        Navigator.of(screen).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const RadioSourceSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be read'), findsNothing);
+      expect(find.text('Saved'), findsOneWidget);
     });
 
     testWidgets('a keychain that refuses to remove the token says so', (

@@ -167,6 +167,9 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
               "This device's keychain could not be read, so the app cannot "
                   'tell whether it is paired with this bridge. Tap Refresh to '
                   'try again.',
+            HubHungUpException() =>
+              'The bridge hung up before it had answered. Tap Refresh to try '
+                  'again.',
             _ =>
               'Could not reach the bridge. It may have a new address — '
                   'try scanning again.',
@@ -346,7 +349,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         _error = friendlyErrorText(
           e,
           context: 'hub control',
-          fallback: 'The bridge did not accept that. Try again.',
+          fallback: e is PlatformException
+              ? "This device's keychain could not be used. The app needs it "
+                    'to make sure it is talking to your bridge. Try again.'
+              : 'The bridge did not accept that. Try again.',
         );
       });
     } finally {

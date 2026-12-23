@@ -10,6 +10,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/local_network.dart';
+import 'package:liberated_bread_mobile/providers/app_settings_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_control_service.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_control_transport.dart';
@@ -146,18 +148,29 @@ Future<void> _pumpPanel(
   required _FakeTransport transport,
   required FakeSpecCodec codec,
   List<NetworkEntityDto> entities = const [_entity],
+  Future<bool> Function()? openSettings,
+  ValueNotifier<bool>? shown,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [specCodecProvider.overrideWithValue(codec)],
+      overrides: [
+        specCodecProvider.overrideWithValue(codec),
+        if (openSettings != null)
+          appSettingsOpenerProvider.overrideWithValue(openSettings),
+      ],
       child: MaterialApp(
         home: Scaffold(
-          body: SingleChildScrollView(
-            child: RabbitAirControlsPanel(
-              specYaml: 'y',
-              entities: entities,
-              transport: transport,
-            ),
+          body: ValueListenableBuilder(
+            valueListenable: shown ?? ValueNotifier(true),
+            builder: (context, shown, _) => !shown
+                ? const SizedBox()
+                : SingleChildScrollView(
+                    child: RabbitAirControlsPanel(
+                      specYaml: 'y',
+                      entities: entities,
+                      transport: transport,
+                    ),
+                  ),
           ),
         ),
       ),
@@ -167,6 +180,8 @@ Future<void> _pumpPanel(
 }
 
 void main() {
+  final changeKey = find.text('Enter a different user key');
+
   testWidgets('the Set dialog outlives its own pop animation', (tester) async {
     // _editNumber disposed its TextEditingController the moment showDialog
     // returned, while the dialog's TextField was still in the tree for the
@@ -327,6 +342,90 @@ void main() {
 
     expect(find.textContaining('The purifier took that'), findsOneWidget);
     expect(find.textContaining('Could not reach'), findsNothing);
+    expect(changeKey, findsNothing, reason: 'it read the command with this');
+  });
+
+  testWidgets('a purifier that answers no has the right key', (tester) async {
+    final transport = _FakeTransport()..commandReply = '{"id":7,"error":true}';
+    await _pumpPanel(tester, transport: transport, codec: _codec());
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('did not accept that'), findsOneWidget);
+    expect(changeKey, findsNothing);
+  });
+
+  group('a phone that may not use the network', () {
+    testWidgets('is shown the way to Settings when a press fails', (
+      tester,
+    ) async {
+      var opened = 0;
+      final transport = _FakeTransport()
+        ..sendError = const RabbitAirLocalNetworkDeniedException();
+      await _pumpPanel(
+        tester,
+        transport: transport,
+        codec: _codec(),
+        openSettings: () async => ++opened > 0,
+      );
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+
+      expect(find.text(localNetworkDeniedMessage), findsOneWidget);
+      expect(changeKey, findsNothing, reason: 'nothing left the phone');
+      await tester.tap(find.text('Open Settings'));
+      expect(opened, 1);
+    });
+
+    testWidgets('and when a press cannot be read back', (tester) async {
+      final transport = _FakeTransport();
+      await _pumpPanel(tester, transport: transport, codec: _codec());
+
+      transport.pollError = const RabbitAirLocalNetworkDeniedException();
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+
+      expect(find.text(localNetworkDeniedMessage), findsOneWidget);
+      expect(find.text('Open Settings'), findsOneWidget);
+      expect(changeKey, findsNothing);
+    });
+
+    testWidgets('and when the panel cannot load', (tester) async {
+      final transport = _FakeTransport()
+        ..pollError = const RabbitAirLocalNetworkDeniedException();
+      await _pumpPanel(tester, transport: transport, codec: _codec());
+
+      expect(find.text(localNetworkDeniedMessage), findsOneWidget);
+      expect(find.text('Open Settings'), findsOneWidget);
+      expect(changeKey, findsNothing);
+    });
+  });
+
+  // It is on screen for eight seconds, and leaving takes one.
+  testWidgets('the key is not asked for once the panel has gone', (
+    tester,
+  ) async {
+    final shown = ValueNotifier(true);
+    addTearDown(shown.dispose);
+    final transport = _FakeTransport()
+      ..sendError = const RabbitAirUnreachableException.silent('no answer');
+    await _pumpPanel(
+      tester,
+      transport: transport,
+      codec: _codec(),
+      shown: shown,
+    );
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    shown.value = false;
+    await tester.pumpAndSettle();
+
+    await tester.tap(changeKey);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TextField), findsNothing);
   });
 
   testWidgets('a failed re-poll is not reported as a refused command', (

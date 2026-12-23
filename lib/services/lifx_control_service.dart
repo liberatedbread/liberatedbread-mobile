@@ -141,6 +141,9 @@ class LifxControlClient {
   /// Send [packet], a set that asks to be acknowledged under [sequence], and
   /// return once it has been.
   ///
+  /// Throws a [LifxTransportException] when the light answers that it has no
+  /// such command, as one bulb has none for zones.
+  ///
   /// Throws [LifxUnreachableException] when none of the sends is answered: the
   /// light is off, gone, or at another address, and saying nothing about it is
   /// how an unplugged light came to be shown switching. A set names the value
@@ -154,10 +157,15 @@ class LifxControlClient {
     Duration timeout = const Duration(milliseconds: 500),
     int retries = 3,
   }) async {
-    final answer = await request(
+    final answer = await _exchange(
       host,
       packet,
-      sequence: sequence,
+      // Some firmware leaves the sequence out of what it sends back. Here that
+      // can be about nothing else: every exchange has a socket to itself.
+      isAnswer: (data) =>
+          _sequenceOf(data) == sequence ||
+          _sequenceOf(data) == 0 &&
+              const {_acknowledgement, _unhandled}.contains(_typeOf(data)),
       timeout: timeout,
       retries: retries,
     );
@@ -166,7 +174,31 @@ class LifxControlClient {
         'the light at $host acknowledged none of ${retries + 1} sends',
       );
     }
+    if (_typeOf(answer) == _unhandled) {
+      throw LifxTransportException('the light at $host has no such command');
+    }
   }
+
+  /// LIFX's `Acknowledgement` and `StateUnhandled` messages.
+  static const _acknowledgement = 45;
+  static const _unhandled = 223;
+
+  /// The sequence [data]'s header carries, or null when it is too short to be
+  /// a LIFX message.
+  ///
+  /// R-160: the 23 is the LIFX header's sequence byte, whose layout lives in
+  /// `lifx::parse_header`. It is read here rather than asked for, deliberately:
+  /// correlation has to work on a build whose native library failed to load —
+  /// main() carries on without it by design — and a transport that silently
+  /// stops matching replies in that case is worse than a restated offset. What
+  /// the offset must not do is DRIFT, so `lifx_control_service_test.dart`
+  /// decodes a crafted frame through Rust and requires the two to agree; a
+  /// layout change fails there. [_typeOf]'s are held to it the same way.
+  static int? _sequenceOf(Uint8List data) => data.length > 23 ? data[23] : null;
+
+  /// The message type in [data]'s header, or null when it is cut short of it.
+  static int? _typeOf(Uint8List data) =>
+      data.length > 33 ? data[32] | data[33] << 8 : null;
 
   /// Send [packet] to [host]:56700 and wait for the reply whose header sequence
   /// byte (offset 23) equals [sequence]. Retries the send on timeout; returns
@@ -178,6 +210,20 @@ class LifxControlClient {
     required int sequence,
     Duration timeout = _defaultTimeout,
     int retries = _defaultRetries,
+  }) => _exchange(
+    host,
+    packet,
+    isAnswer: (data) => _sequenceOf(data) == sequence,
+    timeout: timeout,
+    retries: retries,
+  );
+
+  Future<Uint8List?> _exchange(
+    String host,
+    Uint8List packet, {
+    required bool Function(Uint8List data) isAnswer,
+    required Duration timeout,
+    required int retries,
   }) async {
     final socket = await _bind();
     // RawDatagramSocket is single-subscription, so listen once for the whole
@@ -189,21 +235,10 @@ class LifxControlClient {
         if (event != RawSocketEvent.read) return;
         final datagram = socket.receive();
         if (datagram == null || completer.isCompleted) return;
-        // Correlate by source host and sequence: a datagram from this device
-        // whose header echoes the sequence we asked with is our answer.
+        // Correlate by source host and by what the message says of itself.
         if (datagram.address.address != host) return;
         final data = datagram.data;
-        // R-160: the 23 is the LIFX header's sequence byte, whose layout lives
-        // in `lifx::parse_header`. It is read here rather than asked for,
-        // deliberately: correlation has to work on a build whose native library
-        // failed to load — main() carries on without it by design — and a
-        // transport that silently stops matching replies in that case is worse
-        // than a restated offset. What the offset must not do is DRIFT, so
-        // `lifx_control_service_test.dart` decodes a crafted frame through Rust
-        // and requires the two to agree; a layout change fails there.
-        if (data.length > 23 && data[23] == sequence) {
-          completer.complete(Uint8List.fromList(data));
-        }
+        if (isAnswer(data)) completer.complete(Uint8List.fromList(data));
       },
       // A refused send ends the exchange as a transport failure at once.
       // Unhandled, it was an uncaught zone error, every retry sent into the
@@ -318,7 +353,7 @@ class LifxUnreachableException extends LifxTransportException
   String toString() => 'LifxUnreachableException: $detail';
 }
 
-/// The packet never left the phone: iOS's Local Network gate is closed.
+/// The packet may not have left the phone: see [LocalNetworkDenial].
 class LifxLocalNetworkDeniedException extends LifxTransportException
     implements LocalNetworkDenial {
   const LifxLocalNetworkDeniedException() : super(localNetworkDeniedMessage);

@@ -36,7 +36,7 @@ class PhilipsAirUnreachableException extends PhilipsAirException
   String toString() => 'PhilipsAirUnreachableException: $detail';
 }
 
-/// The datagram never left the phone: iOS's Local Network gate is closed.
+/// The datagram may not have left the phone: see [LocalNetworkDenial].
 class PhilipsAirLocalNetworkDeniedException extends PhilipsAirException
     implements LocalNetworkDenial {
   const PhilipsAirLocalNetworkDeniedException()

@@ -334,10 +334,10 @@ class HttpControlClient {
       // it was written for — and a raw platform exception went to the UI.
       throw _tlsFailure(host, '$e');
     } on http.ClientException catch (e) {
-      // First, the one cause that is the phone's own doing: package:http
+      // First, the one cause that can be the phone's own doing: package:http
       // wraps a failed connect in a ClientException that still carries the
-      // socket's errno, and errno 65 on iOS is the Local Network gate — not
-      // a device that is off, and not something a rescan fixes.
+      // socket's errno, and errno 65 on iOS can be the Local Network gate,
+      // which is not something a rescan fixes.
       if (localNetworkDeniedText(e, host: host) != null) {
         throw const ControlLocalNetworkDeniedException();
       }
@@ -349,7 +349,7 @@ class HttpControlClient {
       throw _tlsFailure(host, switch (e) {
         final SocketException socket => connectionFailureDetail(socket),
         _ => e.message,
-      });
+      }, hungUp: isConnectionDropped(e));
     }
     final body = decodeDeviceBody(response);
     if (response.statusCode == 403 ||
@@ -438,18 +438,21 @@ class HttpControlClient {
   /// about the certificate at all. Telling a user to remove and re-add a
   /// device is useless advice for either, and alarming advice for the second.
   ///
-  /// [cause] is the failure in the client's words, for the log.
-  UserFacingException _tlsFailure(String host, String cause) => switch (_trust
-      ?.refusalReason(host)) {
-    TlsRefusal.certificateChanged => const ControlCertificateChangedException(),
-    TlsRefusal.unverifiableChain =>
-      const ControlCertificateUntrustedException(),
-    TlsRefusal.pinUnreadable =>
-      const ControlCertificatePinUnreadableException(),
-    // Not this policy's doing: connection refused, no route, DNS, or a
-    // handshake the platform failed for its own reasons.
-    null => ControlUnreachableException('$host: $cause'),
-  };
+  /// [cause] is the failure in the client's words, for the log. [hungUp] is
+  /// whether it says the device was there, and dropped the connection.
+  Exception _tlsFailure(String host, String cause, {bool hungUp = false}) =>
+      switch (_trust?.refusalReason(host)) {
+        TlsRefusal.certificateChanged =>
+          const ControlCertificateChangedException(),
+        TlsRefusal.unverifiableChain =>
+          const ControlCertificateUntrustedException(),
+        TlsRefusal.pinUnreadable =>
+          const ControlCertificatePinUnreadableException(),
+        null when hungUp => HttpControlException('$host hung up: $cause'),
+        // Not this policy's doing: connection refused, no route, DNS, or a
+        // handshake the platform failed for its own reasons.
+        null => ControlUnreachableException('$host: $cause'),
+      };
 }
 
 /// A device's response body as text, UTF-8 first.
@@ -504,8 +507,8 @@ class ControlUnreachableException implements DeviceUnreachable {
   String toString() => 'ControlUnreachableException: ${detail ?? message}';
 }
 
-/// The request never left the phone: iOS's Local Network gate is closed, or
-/// its first-use prompt has not been answered.
+/// The request may not have left the phone: iOS's Local Network gate is closed,
+/// or its first-use prompt has not been answered.
 ///
 /// A [ControlUnreachableException] — every caller that treats "unreachable"
 /// specially (a poll that backs off, a card that greys out) is right to
@@ -598,7 +601,8 @@ class ControlForeignTargetException implements UserFacingException {
   String toString() => 'ControlForeignTargetException: refused $target';
 }
 
-/// The transport failed: unreachable host, unexpected status, bad method.
+/// The transport failed: a device that hung up, an unexpected status, a bad
+/// method.
 class HttpControlException implements Exception {
   final String message;
   const HttpControlException(this.message);

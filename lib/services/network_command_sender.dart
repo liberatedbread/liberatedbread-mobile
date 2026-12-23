@@ -1182,9 +1182,7 @@ class NetworkCommandSender {
       userKey: key,
     );
     if (rabbitAirRefused(reply)) {
-      throw const RabbitAirControlException(
-        'the purifier answered the command with an error',
-      );
+      throw const RabbitAirRefusedException();
     }
   }
 

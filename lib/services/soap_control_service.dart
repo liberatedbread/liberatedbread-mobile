@@ -421,7 +421,7 @@ class SoapUnreachableException extends SoapTransportException
   String toString() => 'SoapUnreachableException: $detail';
 }
 
-/// The request never left the phone: iOS's Local Network gate is closed.
+/// The request may not have left the phone: see [LocalNetworkDenial].
 class SoapLocalNetworkDeniedException extends SoapTransportException
     implements LocalNetworkDenial {
   const SoapLocalNetworkDeniedException() : super(localNetworkDeniedMessage);

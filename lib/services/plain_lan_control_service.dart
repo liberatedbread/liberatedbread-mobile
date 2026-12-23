@@ -315,7 +315,7 @@ class PlainLanControlException implements UserFacingException {
   String toString() => 'PlainLanControlException: $message';
 }
 
-/// The request never left the phone: iOS's Local Network gate is closed.
+/// The request may not have left the phone: see [LocalNetworkDenial].
 class PlainLanLocalNetworkDeniedException extends PlainLanControlException
     implements LocalNetworkDenial {
   const PlainLanLocalNetworkDeniedException()

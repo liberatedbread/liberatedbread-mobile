@@ -99,7 +99,7 @@ class MqttSubscriptionRefusedException extends MqttConnectionException {
       );
 }
 
-/// The socket never opened because iOS's Local Network gate is closed.
+/// The socket never opened, perhaps because of iOS: see [LocalNetworkDenial].
 class MqttLocalNetworkDeniedException extends MqttConnectionException
     implements LocalNetworkDenial {
   const MqttLocalNetworkDeniedException() : super(localNetworkDeniedMessage);

@@ -123,8 +123,8 @@ class YeelightControlException implements UserFacingException {
   String toString() => 'YeelightControlException: $message';
 }
 
-/// The request never left the phone: iOS's Local Network gate is closed, which
-/// has nothing to do with the lamp's own LAN Control switch.
+/// The request may not have left the phone ([LocalNetworkDenial]), which has
+/// nothing to do with the lamp's own LAN Control switch.
 class YeelightLocalNetworkDeniedException extends YeelightControlException
     implements LocalNetworkDenial {
   const YeelightLocalNetworkDeniedException()

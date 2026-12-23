@@ -254,7 +254,7 @@ class PopledUdpException implements UserFacingException {
   String toString() => 'PopledUdpException: $message';
 }
 
-/// The frame never left the phone: iOS's Local Network gate is closed.
+/// The frame may not have left the phone: see [LocalNetworkDenial].
 class PopledUdpLocalNetworkDeniedException extends PopledUdpException
     implements LocalNetworkDenial {
   const PopledUdpLocalNetworkDeniedException()

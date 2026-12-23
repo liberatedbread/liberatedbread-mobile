@@ -34,6 +34,13 @@ class _RadioSourceSettingsScreenState
   void initState() {
     super.initState();
     _token = TextEditingController();
+    // A failed read is kept for as long as an answer would be, and a keychain
+    // that was locked the last time may not be now.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(repeaterBookTokenProvider).hasError) {
+        ref.invalidate(repeaterBookTokenProvider);
+      }
+    });
   }
 
   @override

@@ -245,7 +245,7 @@ class HubHttpClient {
       // A reset after the certificate was presented is an https bridge
       // failing, not a missing listener: never grounds for plain http.
       if (handshakeSeen) {
-        throw HubTransportException(
+        throw HubHungUpException(
           'bridge dropped the https exchange: ${connectionFailureDetail(e)}',
         );
       }
@@ -271,7 +271,7 @@ class HubHttpClient {
   }
 
   /// A connect failure as the transport exception callers already handle:
-  /// the Local Network gate when that is what stopped it (errno 65 on an
+  /// the Local Network gate when that can have stopped it (errno 65 on an
   /// Apple platform — never a refused connect, so never a reason to try
   /// plain http), "bridge unreachable" otherwise.
   static HubTransportException _unreachable(
@@ -284,7 +284,7 @@ class HubHttpClient {
     }
     final detail = connectionFailureDetail(e);
     return isConnectionDropped(e)
-        ? HubTransportException('bridge dropped the $scheme exchange: $detail')
+        ? HubHungUpException('bridge dropped the $scheme exchange: $detail')
         : HubUnreachableException('bridge unreachable over $scheme: $detail');
   }
 
@@ -341,9 +341,10 @@ class HubHttpClient {
       // before full header", a bad response line — which means a server DID
       // answer. Converting it to a SocketException once made it read as "no
       // 443 listener" and downgraded a new bridge to cleartext for good.
-      throw HubTransportException(
-        '${request.method} to $host failed: ${e.message}',
-      );
+      final failed = '${request.method} to $host failed: ${e.message}';
+      throw isConnectionDropped(e)
+          ? HubHungUpException(failed)
+          : HubTransportException(failed);
     }
 
     if (response.statusCode != 200) {
@@ -475,8 +476,13 @@ class HubUnreachableException extends HubTransportException
   String toString() => 'HubUnreachableException: $detail';
 }
 
-/// The request never reached the bridge because iOS's Local Network gate is
-/// closed. A [HubTransportException] so the pairing loop's dropped-poll
+/// The bridge was there and dropped the exchange ([isConnectionDropped]).
+class HubHungUpException extends HubTransportException {
+  HubHungUpException(super.message);
+}
+
+/// The request never reached the bridge, perhaps because iOS's Local Network
+/// gate is closed. A [HubTransportException] so the pairing loop's dropped-poll
 /// tolerance still applies (the first-use prompt is often still up during
 /// pairing), and a [LocalNetworkDenial] so the message reaches the screen
 /// as written and the screen can offer Settings.

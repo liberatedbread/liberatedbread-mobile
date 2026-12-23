@@ -11,6 +11,7 @@ import '../core/error_text.dart';
 import '../core/decimal_input.dart';
 import '../core/local_network.dart';
 import '../models/ble_discovered_service.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
@@ -20,6 +21,7 @@ import '../services/rabbit_air_control_service.dart';
 import '../services/rabbit_air_control_transport.dart';
 import '../services/rabbit_air_key_store.dart';
 import '../services/spec_codec.dart';
+import 'device_failure.dart';
 
 /// The Rabbit Air control surface — power, mode, fan speed, sensors and the
 /// two extra switches — rendered the same over either transport.
@@ -186,9 +188,7 @@ class RabbitAirControlsPanelState
         deviceTs: transport.deviceTs(),
       );
       if (rabbitAirRefused(await transport.send(request, userKey: key))) {
-        throw const RabbitAirControlException(
-          'the purifier answered the command with an error',
-        );
+        throw const RabbitAirRefusedException();
       }
       // The re-poll has its own catch, because by here the purifier HAS
       // taken the command. Sharing the catch below reported a failed
@@ -207,6 +207,9 @@ class RabbitAirControlsPanelState
                 'The purifier took that, but the app could not read back '
                 'what it did — the values here may be out of date.',
           ),
+          // It has just read a command under this key.
+          offerKey: false,
+          offerSettings: e is LocalNetworkDenial,
         );
       }
     } catch (e) {
@@ -216,6 +219,10 @@ class RabbitAirControlsPanelState
           context: 'device control',
           fallback: 'The purifier did not accept that. Try again.',
         ),
+        // A saved but wrong key answers every press with silence, so one that
+        // was answered had the right one.
+        offerKey: e is! RabbitAirRefusedException,
+        offerSettings: e is LocalNetworkDenial,
       );
     } finally {
       if (mounted) setState(() => _sending.remove(entity.name));
@@ -224,8 +231,17 @@ class RabbitAirControlsPanelState
 
   /// Say that a press failed where it can be seen from any control: the top
   /// of this panel can be a screen above the one that was pressed.
-  void _sayFailed(String text, {bool offerKey = true}) {
+  ///
+  /// There is room for one way out, and Settings comes first: what may never
+  /// have left the phone says nothing about the key.
+  void _sayFailed(
+    String text, {
+    bool offerKey = false,
+    bool offerSettings = false,
+  }) {
     if (!mounted) return;
+    // Read now: the panel can be gone before this is pressed.
+    final openSettings = ref.read(appSettingsOpenerProvider);
     ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(
@@ -234,11 +250,17 @@ class RabbitAirControlsPanelState
           duration: const Duration(seconds: 8),
           // With an action a snack bar otherwise stays until dismissed.
           persist: false,
-          // A saved but wrong key answers every press with silence.
-          action: offerKey
+          action: offerSettings
+              ? SnackBarAction(
+                  label: 'Open Settings',
+                  onPressed: () => unawaited(openSettings()),
+                )
+              : offerKey
               ? SnackBarAction(
                   label: _changeKeyLabel,
-                  onPressed: () => unawaited(_promptRabbitAirKey()),
+                  onPressed: () {
+                    if (mounted) unawaited(_promptRabbitAirKey());
+                  },
                 )
               : null,
         ),
@@ -272,28 +294,25 @@ class RabbitAirControlsPanelState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_error != null)
+        if (_error case final error?)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: Text(
-              _error!,
-              style: text.bodyMedium?.copyWith(color: scheme.error),
-            ),
-          ),
-        // A saved but wrong key (copied from another purifier, mistyped)
-        // used to be a dead end: the entry card shows only while no key is
-        // stored, so every retry reused the bad one and the only way out
-        // was forgetting the whole device.
-        if (_error != null && _key != null && !_loading)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => unawaited(_promptRabbitAirKey()),
-                icon: const Icon(Icons.key_outlined),
-                label: const Text(_changeKeyLabel),
-              ),
+            child: DeviceFailure(
+              error,
+              actions: [
+                // A saved but wrong key (copied from another purifier,
+                // mistyped) used to be a dead end: the entry card shows only
+                // while no key is stored, so every retry reused the bad one
+                // and the only way out was forgetting the whole device.
+                if (_key != null &&
+                    !_loading &&
+                    !isLocalNetworkDeniedText(error))
+                  TextButton.icon(
+                    onPressed: () => unawaited(_promptRabbitAirKey()),
+                    icon: const Icon(Icons.key_outlined),
+                    label: const Text(_changeKeyLabel),
+                  ),
+              ],
             ),
           ),
         if (_loading) ...[
@@ -670,7 +689,7 @@ class RabbitAirControlsPanelState
         !value.isFinite ||
         (min != null && value < min) ||
         (max != null && value > max)) {
-      _sayFailed('That is not a value the device accepts.', offerKey: false);
+      _sayFailed('That is not a value the device accepts.');
       return;
     }
     await _send(entity, action, value: value.toStringAsFixed(0));

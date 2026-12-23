@@ -9,7 +9,7 @@ import '../core/local_network.dart';
 import '../providers/app_settings_provider.dart';
 
 /// What went wrong on a LAN device's screen, with the way to Settings when the
-/// cause is iOS's Local Network switch, and then whatever else the screen
+/// cause can be iOS's Local Network switch, and then whatever else the screen
 /// offers for it.
 class DeviceFailure extends ConsumerWidget {
   final String message;
@@ -32,7 +32,7 @@ class DeviceFailure extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         // iOS answers a denied Local Network permission with "no route to
-        // host"; the services say what it really was, and this is the way to
+        // host"; the services say what that can mean, and this is the way to
         // the switch.
         if (isLocalNetworkDeniedText(message))
           TextButton.icon(

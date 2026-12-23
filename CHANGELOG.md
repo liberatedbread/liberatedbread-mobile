@@ -79,12 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A Wi-Fi device that refuses, or is not there, says so.** An unplugged plug
   "did not accept that", an unplugged LIFX light showed itself switching on, and
   a Kasa device's refusals were counted as done. The message now says which it
-  was, names iOS's Local Network switch where that is the cause, and stays in
-  sight however far down the screen you are.
+  was, names iOS's Local Network switch where that can be the cause, and stays
+  in sight however far down the screen you are.
 - **Groups send a Kasa device only what its model can do.** They offered
   brightness on a plug, and sent a power strip a plug's command. A strip is now
   switched outlet by outlet.
-- **A Bluetooth device opens as what the list called it.** Nearly a third of the
+- **A Bluetooth device opens as what the list called it.** About a third of the
   types the list could tell without hearing a name opened with no controls, and
   a QuietCool attic fan opened as a grow light. A Braun Silk-expert is no longer
   listed as an Oral-B toothbrush.
@@ -92,8 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checksums and, for a few devices, key material became sensors of their own.
   Those already in Home Assistant stay there until you delete them.
 - A phone or computer whose keychain cannot be opened no longer loses the
-  repeater sources screen, or blames the bridge when a Hue pairing cannot be
-  saved.
+  repeater sources screen, or blames the Hue bridge for it.
 - **App Store Connect no longer objects to a missing location purpose string**
   (ITMS-90683, on 0.0.4). A library the app uses for "Suggest channels near me"
   could also ask for your location in the background. The app never did, and

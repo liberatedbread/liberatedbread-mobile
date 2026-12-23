@@ -673,6 +673,18 @@ void main() {
     expect(client.configFetches, 2);
   });
 
+  testWidgets('a bridge that hangs up is there, and is not called gone', (
+    tester,
+  ) async {
+    client.configError = HubHungUpException('reset by peer');
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('hung up'), findsOneWidget);
+    expect(find.textContaining('Could not reach'), findsNothing);
+    expect(find.textContaining('new address'), findsNothing);
+  });
+
   testWidgets('forgetting the bridge clears the pairing after confirmation', (
     tester,
   ) async {
@@ -709,6 +721,24 @@ void main() {
       await tester.tap(find.byTooltip('Refresh'));
       await tester.pumpAndSettle();
       expect(find.textContaining("device's keychain"), findsNothing);
+    });
+
+    // Sending reads the certificate the bridge was paired under.
+    testWidgets('during a press is not called a refusal by the bridge', (
+      tester,
+    ) async {
+      await store.saveCredentials(
+        _bridgeId,
+        const HubCredentials(username: 'testuser'),
+      );
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      client.sendError = PlatformException(code: 'keychain');
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining("device's keychain"), findsOneWidget);
+      expect(find.textContaining('did not accept'), findsNothing);
     });
 
     testWidgets('to store a pairing says so, and pairing again works', (

@@ -344,6 +344,13 @@ class RabbitAirControlException implements Exception {
   String toString() => 'RabbitAirControlException: $message';
 }
 
+/// The purifier answered a command with an error ([rabbitAirRefused]). It could
+/// read it, so the user key is the right one.
+class RabbitAirRefusedException extends RabbitAirControlException {
+  const RabbitAirRefusedException()
+    : super('the purifier answered the command with an error');
+}
+
 /// Nothing answered at the purifier's address. What a person is told is in
 /// [message]; [detail] is what the socket saw, for the log.
 class RabbitAirUnreachableException extends RabbitAirControlException
@@ -368,7 +375,7 @@ class RabbitAirUnreachableException extends RabbitAirControlException
   String toString() => 'RabbitAirUnreachableException: $detail';
 }
 
-/// The request never left the phone: iOS's Local Network gate is closed.
+/// The request may not have left the phone: see [LocalNetworkDenial].
 class RabbitAirLocalNetworkDeniedException extends RabbitAirControlException
     implements LocalNetworkDenial {
   const RabbitAirLocalNetworkDeniedException()

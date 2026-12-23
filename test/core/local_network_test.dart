@@ -34,6 +34,57 @@ SocketException _errno(int code, {String? address}) => SocketException(
 );
 
 void main() {
+  group('isConnectionDropped', () {
+    test('is one that was made, and broken off', () {
+      // EPIPE, then ECONNRESET on Darwin, Linux and Windows.
+      for (final code in [32, 54, 104, 10054]) {
+        expect(isConnectionDropped(_errno(code)), isTrue, reason: '$code');
+        expect(
+          isConnectionDropped(WrappedSocketFailure(_errno(code))),
+          isTrue,
+          reason: '$code, through package:http',
+        );
+      }
+    });
+
+    test('is not one that never was', () {
+      // Refused on Darwin and Linux, then no route on Linux and Darwin.
+      for (final code in [61, 111, 113, 65]) {
+        expect(isConnectionDropped(_errno(code)), isFalse, reason: '$code');
+      }
+      expect(isConnectionDropped(const SocketException('no errno')), isFalse);
+      expect(
+        isConnectionDropped(http.ClientException('Connection refused')),
+        isFalse,
+      );
+    });
+
+    // dart:io's HTTP client has words for it and no errno, and they are its
+    // own to change.
+    test('is what a real server that hangs up looks like', () async {
+      const half = 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf an ans';
+      for (final answer in ['', half]) {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        server.listen((socket) {
+          // Once it has been asked, or the client may still be asking.
+          socket.listen((_) async {
+            socket.write(answer);
+            await socket.flush();
+            socket.destroy();
+          }, onError: (Object _) {});
+        });
+        final client = http.Client();
+        addTearDown(client.close);
+        final error = await client
+            .get(Uri.parse('http://127.0.0.1:${server.port}/'))
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        expect(error, isNotNull);
+        expect(isConnectionDropped(error!), isTrue, reason: '$error');
+      }
+    });
+  });
+
   group('localNetworkDeniedText', () {
     test('errno 65 on an Apple platform is the gate', () {
       expect(
@@ -42,6 +93,18 @@ void main() {
       );
       expect(localNetworkDeniedMessage, contains('Local Network'));
       expect(localNetworkDeniedMessage, contains('Settings'));
+    });
+
+    // Regression: "Liberated Bread is not allowed to reach devices on your
+    // network", for a bulb switched off at the wall. Darwin gives errno 65 for
+    // that as well, once it has asked who has the address and had no answer.
+    test('and is also what a device that is off gives, so it says so', () {
+      expect(
+        localNetworkDeniedMessage,
+        startsWith('The device is not reachable. It may be off'),
+      );
+      expect(deviceUnreachableMessage, startsWith('The device is not reach'));
+      expect(localNetworkDeniedMessage, isNot(contains('is not allowed')));
     });
 
     test('errno 65 anywhere else is not (ENOPKG on Linux)', () {

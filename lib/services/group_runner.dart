@@ -1102,13 +1102,12 @@ class NetworkGroupRunner {
         if (reply == null) continue;
         fields[probe.command] = reply.fields;
         if (reply.raw case final raw?) replies[probe.command] = raw;
-      } on DeviceUnreachable {
-        rethrow;
-      } on LocalNetworkDenial {
-        rethrow;
       } catch (e, st) {
-        // One reading some models do not have (a mains light has no battery)
-        // must not cost the rest.
+        // Nobody there to ask the rest of. Once something has answered it is
+        // one question gone missing, and that must not cost the others.
+        if (e is DeviceUnreachable && fields.isEmpty) rethrow;
+        // Nor must a reading some models do not have: a mains light has no
+        // battery.
         Log.net.debug('"${probe.command}" from ${member.memberId}: $e');
         missed ??= (e, st);
       }

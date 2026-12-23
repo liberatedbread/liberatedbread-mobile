@@ -80,8 +80,8 @@ class RoombaConnectionException implements UserFacingException {
   String toString() => message;
 }
 
-/// The phone's Local Network permission is off (iOS), so nothing on the LAN
-/// can be reached — not a robot problem, and not worth retrying.
+/// The phone's Local Network permission may be off (iOS), so that nothing on the
+/// LAN can be reached — not a robot problem, and not worth retrying.
 class RoombaLocalNetworkDeniedException extends RoombaConnectionException
     implements LocalNetworkDenial {
   const RoombaLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
