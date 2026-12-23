@@ -5,6 +5,7 @@
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../core/error_text.dart';
 import '../core/geo.dart';
 import '../core/log.dart';
 import '../models/radio_channel.dart';
@@ -239,9 +240,10 @@ class ChannelSuggestionService {
           sourceId: source.id,
           displayName: source.displayName,
           kind: SourceFailureKind.network,
-          message:
-              'Could not reach ${source.displayName}. Anything cached is '
-              'still shown.',
+          message: error is UserFacingException
+              ? error.message
+              : 'Could not reach ${source.displayName}. Anything cached is '
+                    'still shown.',
         ),
       );
     }

@@ -179,6 +179,9 @@ class CasambiCloudService {
     final http.Response response;
     try {
       response = await request().timeout(timeout);
+    } on UserFacingException {
+      // It has its own words for why.
+      rethrow;
     } catch (e) {
       Log.net.debug('Casambi request failed: ${e.runtimeType}');
       throw const CasambiAccountException(
