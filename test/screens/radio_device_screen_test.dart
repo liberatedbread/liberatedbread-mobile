@@ -2430,13 +2430,15 @@ void main() {
 
       Future<_Harness> restore(
         WidgetTester tester,
-        FakeRadioProgrammer programmer,
-      ) async {
+        FakeRadioProgrammer programmer, {
+        InMemorySettingsStore? settings,
+      }) async {
         await tester.pumpWidget(const SizedBox());
         final harness = await _pump(
           tester,
           target: cable,
           programmer: programmer,
+          settings: settings,
           backups: FakeCodeplugBackupStore(existing: [copy]),
         );
         await tester.tap(find.text('Restore a backup'));
@@ -2488,6 +2490,32 @@ void main() {
               'Its transmit limits are ${held.label}, not the copy\'s',
             ),
             findsOneWidget,
+          );
+        }
+      });
+
+      // Somebody who widened it here may restore the copy from before to be
+      // rid of that, and has to be told what does it.
+      testWidgets('and says how to undo it where this app widened it', (
+        tester,
+      ) async {
+        for (final (held, settings, said) in [
+          (widened, kept([record(stockBandLimits)]), findsOneWidget),
+          // Opened up some other way, and with nothing kept to put back.
+          (opened, kept([record(stockBandLimits)]), findsNothing),
+          (widened, kept([]), findsNothing),
+        ]) {
+          final programmer = FakeRadioProgrammer()..bandLimits = held;
+          programmer.limitsIn[copy.image] = stockBandLimits;
+          await restore(tester, programmer, settings: settings);
+
+          expect(programmer.bandLimits, held);
+          expect(
+            find.textContaining(
+              'it still transmits everywhere it did. If this app widened it, '
+              '"Put back its original transmit limits" undoes that.',
+            ),
+            said,
           );
         }
       });

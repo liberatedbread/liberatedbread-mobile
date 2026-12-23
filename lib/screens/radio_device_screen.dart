@@ -839,6 +839,10 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     // The dialog can outlive the screen; a session started after that has
     // no State to report into.
     if (!confirmed || !mounted) return;
+    final kept = OriginalBandLimitsNotifier.lookup(
+      ref.read(originalBandLimitsProvider).valueOrNull ?? const {},
+      profile,
+    );
 
     await _session(
       profile,
@@ -867,6 +871,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
                 profile,
                 copy: codeplug,
                 current: current,
+                kept: kept,
               );
         if (settled == null) {
           return 'Nothing was written. What is on the radio was saved as a '
@@ -966,11 +971,15 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
   /// limits may be the owner's, cut down by an earlier version and now back
   /// where they were, or in use on the radio the copy came from. Either way
   /// they would be taken for this app's to undo.
+  ///
+  /// [kept] is what [_putBack] offers: where it would take this radio, the
+  /// owner may have wanted that of the restore, and is told where it is.
   Future<_RestoredLimits?> _settleLimits(
     BandLimitProgrammer driver,
     RadioProfile profile, {
     required RadioCodeplug copy,
     required RadioCodeplug current,
+    required List<KeptBandLimits> kept,
   }) async {
     Future<RadioBandLimits?> limitsIn(RadioCodeplug codeplug) async {
       try {
@@ -994,8 +1003,13 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         asked: false,
         said: held == null || held == saved
             ? null
-            : 'Its transmit limits are ${held.label}, not the copy\'s, so it '
-                  'still transmits everywhere it did.',
+            : [
+                'Its transmit limits are ${held.label}, not the copy\'s, so '
+                    'it still transmits everywhere it did.',
+                if (kept.any((each) => each.leftAt(held)))
+                  'If this app widened it, "Put back its original transmit '
+                      'limits" undoes that.',
+              ].join(' '),
       );
     }
     if (!mounted) return null;
