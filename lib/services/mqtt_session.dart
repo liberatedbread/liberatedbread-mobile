@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import '../core/error_text.dart';
 import '../core/local_network.dart';
 import '../core/log.dart';
+import '../core/network_overrides.dart';
 import 'spec_codec.dart';
 import 'tls_trust.dart';
 
@@ -183,7 +184,7 @@ Future<MqttSocket> openMqttTlsSocket(
   }
   // Ownership transfers to the adapter, which the session closes.
   // ignore: close_sinks
-  final socket = await SecureSocket.connect(
+  final socket = await connectSecureSocket(
     host,
     port,
     timeout: timeout,

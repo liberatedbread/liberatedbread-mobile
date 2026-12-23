@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 
 import '../core/camera_stream_url.dart';
+import '../core/network_overrides.dart';
 
 /// One camera stream being played by the platform's own video player.
 ///
@@ -62,11 +63,12 @@ bool cameraPlaysInApp(CameraStreamKind kind) {
 }
 
 class _VideoPlayerSession implements CameraVideoSession {
+  final Uri _url;
   final VideoPlayerController _controller;
 
-  _VideoPlayerSession(Uri url, CameraStreamKind kind)
+  _VideoPlayerSession(this._url, CameraStreamKind kind)
     : _controller = VideoPlayerController.networkUrl(
-        url,
+        _url,
         formatHint: kind == CameraStreamKind.hls ? VideoFormat.hls : null,
         // A camera is watched, not listened to alongside the user's music.
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
@@ -74,6 +76,8 @@ class _VideoPlayerSession implements CameraVideoSession {
 
   @override
   Future<void> start() async {
+    // The player is the platform's own, so nothing in Dart could stop it.
+    NetworkOverrides.global?.refuse(_url.host);
     await _controller.initialize();
     await _controller.setVolume(0);
     await _controller.play();

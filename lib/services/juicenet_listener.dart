@@ -10,6 +10,7 @@ import '../core/error_text.dart';
 import '../core/log.dart';
 import '../src/rust/api/readonly_api.dart';
 import '../src/rust/protocol/juicenet.dart';
+import 'datagram_bind.dart';
 
 /// The listener could not start, in words for the person holding the phone.
 class JuiceNetException implements UserFacingException {
@@ -102,7 +103,7 @@ class JuiceNetListener {
     Future<RawDatagramSocket> Function(int port)? bind,
   }) : _bind =
            bind ??
-           ((port) => RawDatagramSocket.bind(InternetAddress.anyIPv4, port));
+           ((port) => bindDatagramSocket(InternetAddress.anyIPv4, port));
 
   Stream<JuiceNetHeard> get heard => _heard.stream;
 

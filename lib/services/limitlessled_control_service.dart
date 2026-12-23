@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../core/error_text.dart';
 import '../core/local_network.dart';
+import 'datagram_bind.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a legacy LimitlessLED / Mi-Light bridge: play a timed
@@ -25,8 +26,7 @@ class LimitlessledControlClient {
   final Future<RawDatagramSocket> Function() _bind;
 
   LimitlessledControlClient({Future<RawDatagramSocket> Function()? bind})
-    : _bind =
-          bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
+    : _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0));
 
   /// Throws [LimitlessledControlException] for a send the phone itself could
   /// not make.

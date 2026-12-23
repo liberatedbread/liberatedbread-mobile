@@ -8,6 +8,7 @@ import '../core/error_text.dart';
 import '../core/local_network.dart';
 import '../core/log.dart';
 import '../core/stop_signal.dart';
+import 'datagram_bind.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a LOY SPACE / popled.cn LED panel over Wi-Fi: its
@@ -53,8 +54,7 @@ class PopledUdpClient {
     this.ackTimeout = const Duration(seconds: 2),
     this.attempts = 3,
     Future<RawDatagramSocket> Function()? bind,
-  }) : _bind =
-           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
+  }) : _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0));
 
   /// The sequence number the next frame carries. Starts at 1 and rises by one
   /// per frame, wrapping with the wire's 16 bits, as the spec's `sequence`

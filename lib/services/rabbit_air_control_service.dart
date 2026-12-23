@@ -7,6 +7,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../core/local_network.dart';
+import 'datagram_bind.dart';
 import 'json_fields.dart';
 import 'spec_codec.dart';
 
@@ -221,7 +222,7 @@ Stream<Uint8List> _socketReplies(
   controller = StreamController<Uint8List>(
     onListen: () async {
       try {
-        socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+        socket = await bindDatagramSocket(InternetAddress.anyIPv4, 0);
       } on SocketException catch (e, st) {
         controller.addError(e, st);
         await controller.close();

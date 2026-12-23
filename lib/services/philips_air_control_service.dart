@@ -10,7 +10,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
 import '../core/error_text.dart';
 import '../core/local_network.dart';
 import '../core/log.dart';
+import '../core/network_overrides.dart';
 import '../src/rust/api/philips_air_api.dart';
+import 'datagram_bind.dart';
 import 'json_fields.dart';
 
 /// A Philips purifier could not be read or did not take a write, in words
@@ -80,9 +82,8 @@ class PhilipsAirControlClient {
     })?
     lookup,
   }) : _random = random ?? Random.secure(),
-       _bind =
-           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0)),
-       _lookup = lookup ?? InternetAddress.lookup;
+       _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0)),
+       _lookup = lookup ?? lookUpHost;
 
   /// Read the status: sync, one GET of `/sys/dev/status`, decrypt, and
   /// flatten to the dotted names the spec's entities read

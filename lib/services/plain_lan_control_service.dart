@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../core/error_text.dart';
 import '../core/local_network.dart';
+import 'datagram_bind.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a device that needs no framing: one JSON datagram
@@ -62,8 +63,7 @@ class PlainLanControlClient {
     Future<RawDatagramSocket> Function()? bind,
     Future<Socket> Function(String host, int port, {Duration? timeout})?
     connect,
-  }) : _bind =
-           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0)),
+  }) : _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0)),
        _connect = connect ?? Socket.connect;
 
   /// Send [request] to [host] and return the reply's flattened fields: the

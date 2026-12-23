@@ -50,8 +50,12 @@ import 'package:integration_test/integration_test.dart';
 import 'package:liberated_bread_mobile/app.dart';
 import 'package:liberated_bread_mobile/core/constants.dart';
 import 'package:liberated_bread_mobile/main.dart' as app;
+import 'package:liberated_bread_mobile/providers/ble_provider.dart'
+    show isMockMode;
 import 'package:liberated_bread_mobile/screens/scan_screen.dart';
 import 'package:liberated_bread_mobile/screens/terms_screen.dart';
+
+import '../test/helpers/demo_mode.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -59,13 +63,15 @@ void main() {
   testWidgets('the shipped entrypoint boots to the scan screen', (
     tester,
   ) async {
-    // The launch scan touches the real BLE stack. On Linux that means the
-    // SYSTEM D-Bus: with no bus socket at all (a bare dev container — CI
-    // runners have one), the Linux BLE plugin leaks its connect failure from
-    // an internal subscription as an uncatchable async error, which is the
-    // platform being absent rather than the entrypoint failing. Skip early
-    // instead of failing on a host that cannot run the shipped Linux app.
-    if (Platform.isLinux &&
+    // Outside demo mode the launch scan touches the real BLE stack. On Linux
+    // that means the SYSTEM D-Bus: with no bus socket at all (a bare dev
+    // container — CI runners have one), the Linux BLE plugin leaks its connect
+    // failure from an internal subscription as an uncatchable async error,
+    // which is the platform being absent rather than the entrypoint failing.
+    // Skip early instead of failing on a host that cannot run the shipped
+    // Linux app.
+    if (!isMockMode &&
+        Platform.isLinux &&
         !File('/var/run/dbus/system_bus_socket').existsSync() &&
         !File('/run/dbus/system_bus_socket').existsSync()) {
       markTestSkipped(
@@ -74,6 +80,11 @@ void main() {
       );
       return;
     }
+
+    // In demo mode main() gives the app its own preferences, folders and
+    // network, for as long as the process lasts. ci_all_test.dart runs other
+    // suites in this one.
+    demoModeForThisTest();
 
     // No ProviderScope, no overrides, no pumpWidget. main() calls runApp
     // itself, and building the widget tree its own way is the entire point —

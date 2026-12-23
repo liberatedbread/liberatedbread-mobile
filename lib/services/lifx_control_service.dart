@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../core/local_network.dart';
+import 'datagram_bind.dart';
 
 /// The transport half of LIFX control: move datagram bytes over UDP.
 ///
@@ -40,8 +41,7 @@ class LifxControlClient {
   LifxControlClient({
     this.port = defaultPort,
     Future<RawDatagramSocket> Function()? bind,
-  }) : _open =
-           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
+  }) : _open = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0));
 
   int _sequence = 0;
 
