@@ -137,6 +137,7 @@ void main() {
     SpecCodec? withCodec,
     TlsTrust? trust,
     KasaExchange? kasaExchange,
+    RabbitAirExchange? rabbitAirExchange,
   }) => NetworkCommandSender(
     mqttConnect: mqttConnect,
     wsConnect: wsConnect,
@@ -160,7 +161,7 @@ void main() {
       ),
     ),
     kasa: KasaControlClient(codec, exchange: kasaExchange),
-    rabbitAir: RabbitAirControlClient(codec),
+    rabbitAir: RabbitAirControlClient(codec, exchange: rabbitAirExchange),
     ecp2:
         ecp2 ??
         Ecp2ControlService(
@@ -795,6 +796,57 @@ void main() {
         '{"smartlife.iot.smartbulb.lightingservice":'
         '{"transition_light_state":{"brightness":40,"err_code":0}}}',
       );
+    });
+  });
+
+  // The purifier answers every command too. Its refusal was not read either.
+  group('a Rabbit Air command', () {
+    const key = '0123456789abcdef0123456789abcdef';
+
+    /// Send one to a purifier that answers it with [answer].
+    Future<void> send(String answer) =>
+        sender(
+          rabbitAirExchange: (host, port, datagram, timeout) async {
+            final request =
+                jsonDecode(
+                      await codec.rabbitAirDecryptDatagram(
+                        userKey: key,
+                        datagram: datagram,
+                      ),
+                    )
+                    as Map;
+            // Asked first, by every session.
+            final said = request['cmd'] == 'time_sync'
+                ? '"data":{"ts":1760000000}'
+                : answer;
+            return [
+              Uint8List.fromList(
+                await codec.rabbitAirEncryptDatagram(
+                  userKey: key,
+                  plaintext: '{"id":${request['id']},$said}',
+                ),
+              ),
+            ];
+          },
+        ).sendAction(
+          action(
+            'turn_on',
+            'set_power',
+            transport: NetworkCommandSender.rabbitAirTransport,
+          ),
+          const {},
+          rabbitAirKey: key,
+        );
+
+    test('the purifier refuses fails', () async {
+      await expectLater(
+        send('"error":true'),
+        throwsA(isA<RabbitAirControlException>()),
+      );
+    });
+
+    test('the purifier takes does not', () async {
+      await send('"error":false,"data":{"power":true}');
     });
   });
 
