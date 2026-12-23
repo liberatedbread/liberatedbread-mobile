@@ -41,12 +41,17 @@ Future<void> main() async {
 native library isn't bundled (e.g. test builds that skip cargokit);
 `MockBleService` has a small Dart table that stands in for the demo's bulbs.
 
+A demo moves into a world of its own next, before anything is read: see
+[Demo Mode](#demo-mode--libdemo).
+
 ### `lib/app.dart`
 
 `LiberatedBreadApp` is a `StatelessWidget` that returns a `MaterialApp` with:
 - Material Design 3 theming (Liberated Bread orange/blush, light + dark —
   see [BRANDING.md](BRANDING.md))
 - Home screen: `HomeShell()`
+- A corner ribbon on every screen of a demo or a sideloaded build
+  (`BuildRibbon`)
 
 ### Navigation Flow
 
@@ -147,6 +152,36 @@ connected answers nothing, a characteristic the device lacks is an error rather
 than a made-up value, and everyone subscribed to a characteristic is given the
 same notification. `test/helpers/ble_service_contract.dart` holds both services
 to that with the same tests, so whatever one of them promises belongs there.
+
+### Demo Mode — `lib/demo/`
+
+A demo (`LIBERATED_BREAD_MOCK=true`) is the app as it is, with simulated devices
+at the other end. Beside the four Bluetooth ones above there are five on Wi-Fi,
+a programming cable with a radio on it, and two UV printers.
+
+`startDemo()` runs before `main()` reads anything, because a phone may hold the
+ordinary app too, and to the phone they are the same app. A demo keeps its
+preferences under a prefix of their own (`demo.`), its files in folders of their
+own, and its secrets in memory.
+
+`DemoNetwork` is the network it is on. The Wi-Fi code runs unchanged, down to
+the socket, and `demo_devices.dart` has what answers at each address, in the
+device's own protocol. Every other address is refused with "Not available in
+demo mode." and noted in `DemoNetwork.refused`.
+`integration_test/demo_walkthrough_test.dart` opens every tab, device and menu
+entry, and fails if anything was.
+
+dart:io lets TCP and HTTP be replaced for a whole app, but not UDP, TLS, name
+lookups, or a plugin that fetches for itself. Those are opened through
+`lib/core/network_overrides.dart`, and
+`test/platform/network_overrides_test.dart` fails on code that opens one anywhere
+else.
+
+What belongs to the phone rather than the app is left as it is: opening a link,
+sharing or picking a file, printing through the system, giving a position.
+
+To simulate another Wi-Fi device, give it an address in `demo_devices.dart`, and
+have `MockNetworkScanService` find it there.
 
 ### Device Manager — `lib/services/device_manager.dart`
 
@@ -346,8 +381,7 @@ The Nearby tab. Shows a list of discovered BLE devices.
 1. User taps FAB → `_startScan()` calls `bleService.scan()`
 2. Devices stream in, added to `DeviceManager`, UI rebuilds
 3. Each device row shows name, RSSI, "Nearby" badge
-4. When in mock mode, an "MOCK" chip appears in the AppBar
-5. Tap a device → navigate to `DeviceScreen`
+4. Tap a device → navigate to `DeviceScreen`
 
 **Naming the unknown**: most of what a scan returns is in no catalogue.
 `NumberRegistry` (`lib/services/number_registry.dart`) reads the vendored IEEE
@@ -1042,7 +1076,8 @@ Device discovered with service UUIDs: ["180f", "180a", "fff0"]
 ### What's Working
 - Complete Rust protocol system (spec parsing, codec, profiles)
 - Flutter BLE scanning, connection, service discovery, read/write/notify
-- Mock mode with four simulated devices, driven by the Rust simulator
+- Demo mode: simulated Bluetooth and Wi-Fi devices, a radio and UV printers,
+  with nothing it does leaving the machine
 - Standard BLE profile decoding (Battery, Device Info)
 - FRB bridge wired end-to-end: `RustLib.init()` at startup,
   `MockBleService` delegates to `rust/src/api/mock_api.rs`

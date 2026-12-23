@@ -44,7 +44,6 @@
 // codec underneath them and change what they are testing.
 import 'dart:io' show File, Platform;
 
-import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:liberated_bread_mobile/app.dart';
@@ -53,9 +52,8 @@ import 'package:liberated_bread_mobile/main.dart' as app;
 import 'package:liberated_bread_mobile/providers/ble_provider.dart'
     show isMockMode;
 import 'package:liberated_bread_mobile/screens/scan_screen.dart';
-import 'package:liberated_bread_mobile/screens/terms_screen.dart';
 
-import '../test/helpers/demo_mode.dart';
+import '../test/helpers/app_boot.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -81,65 +79,9 @@ void main() {
       return;
     }
 
-    // In demo mode main() gives the app its own preferences, folders and
-    // network, for as long as the process lasts. ci_all_test.dart runs other
-    // suites in this one.
-    demoModeForThisTest();
-
-    // No ProviderScope, no overrides, no pumpWidget. main() calls runApp
-    // itself, and building the widget tree its own way is the entire point —
-    // anything constructed here would be testing this file instead of the app.
-    await app.main();
-
-    // Bounded pumps, never pumpAndSettle: the scan screen starts scanning
-    // the moment it appears, so the radar is already sweeping on the first
-    // frame and the app legitimately never settles — pumpAndSettle here is
-    // ten minutes to a guaranteed timeout (the exact trap documented at
-    // length in mock_flow_test.dart). Pump until the scan screen exists,
-    // which is all the assertions below need rendered.
-    const step = Duration(milliseconds: 100);
-
-    // On a fresh install the first-launch disclaimer gate is shown before the
-    // app proper. Accept it so the boot proceeds; where terms were already
-    // accepted the gate never appears and this is a no-op.
-    for (
-      var waited = Duration.zero;
-      waited < const Duration(seconds: 20) &&
-          find.byType(TermsScreen).evaluate().isEmpty &&
-          find.byType(ScanScreen).evaluate().isEmpty;
-      waited += step
-    ) {
-      await tester.pump(step);
-    }
-    if (find.byType(TermsScreen).evaluate().isNotEmpty) {
-      final accept = find.text('I understand and agree');
-      // Scrolled to, not just made visible: the gate is a ListView, and on a
-      // short phone the button below its cache extent is not built at all —
-      // ensureVisible on a finder with no element is "Bad state: No element".
-      // Unseen for as long as the terms happened to be accepted already on
-      // the simulator; the keychain suite's fresh-install case now runs
-      // first and clears them.
-      await tester.scrollUntilVisible(
-        accept,
-        200,
-        scrollable: find.descendant(
-          of: find.byType(TermsScreen),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      await tester.pump();
-      await tester.tap(accept);
-      await tester.pump();
-    }
-
-    for (
-      var waited = Duration.zero;
-      waited < const Duration(seconds: 20) &&
-          find.byType(ScanScreen).evaluate().isEmpty;
-      waited += step
-    ) {
-      await tester.pump(step);
-    }
+    // No ProviderScope, no overrides, no pumpWidget: building the widget tree
+    // its own way is the entire point.
+    await bootApp(tester, app.main);
 
     // Reaching a rendered ScanScreen means the whole chain held: RustLib.init
     // returned or was caught, SharedPreferences resolved and was injected

@@ -570,6 +570,10 @@ Integration tests under `integration_test/` need a connected device or emulator:
   depends on: `RustLib.init()`, resolving `SharedPreferences` *before* `runApp`,
   and the one un-overridden `ProviderScope`. A break in any of those is an app
   that dies on launch while the whole suite stays green.
+- `integration_test/demo_walkthrough_test.dart` — boots a demo the same way,
+  opens every tab, device and menu entry, and uses what can be used. It fails on
+  a device that does not do as it is told, and on anything the demo asked of the
+  world outside
 - `integration_test/error_flow_test.dart` — error state + retry
 - `integration_test/native_core_test.dart` — loads the **bundled** Rust core on
   the device and calls through it. The three bundle verifiers
@@ -585,8 +589,8 @@ Integration tests under `integration_test/` need a connected device or emulator:
   walkthrough, tagged `e2e` (see below)
 - `integration_test/ci_all_test.dart` — aggregate entrypoint importing the
   mock-safe suites above. **Group order is load-bearing and deliberately not
-  alphabetical**: `app_launch` and `native_core` bring up `RustLib`, which is
-  process-wide, and the aggregate is one process — so they run last. Put
+  alphabetical**: `app_launch` and the suites after it bring up `RustLib`, which
+  is process-wide, and the aggregate is one process — so they run last. Put
   `app_launch_test.dart` in its alphabetical position (first) and
   `mock_flow_test.dart` fails on the device jobs with `Found 0 widgets with
   text "Battery Service"`, because the real codec parses the bulb spec and the
@@ -856,8 +860,8 @@ cargo fmt --all                        # Fix formatting
 
 ## Mock Mode
 
-Mock mode simulates BLE devices without requiring hardware. This is useful
-for:
+Mock mode (to the person holding the phone, demo mode) runs the app against
+simulated devices, without requiring hardware. This is useful for:
 - Development on machines without BLE
 - Testing on the Android emulator (emulators don't have real BLE)
 - Demoing the app without physical IoT devices
@@ -865,7 +869,7 @@ for:
 
 ### What Mock Mode Provides
 
-Four simulated devices (the list lives in `lib/services/mock_ble_service.dart`;
+Four Bluetooth devices (the list lives in `lib/services/mock_ble_service.dart`;
 docs/WALKTHROUGH.md's MockBleService section explains what each exercises):
 - **ACME_Living_Room** (RSSI -45) — advertises its service UUID
 - **ACME_Bedroom** (RSSI -62) — recognisable by name alone
@@ -882,6 +886,21 @@ The two ACME devices have:
 
 The other two build their services from their vendored specs.
 
+Five devices on Wi-Fi (`lib/demo/demo_devices.dart`), each speaking its own
+protocol to the code that talks to a real one: a Wemo plug, a Roku TV, a LIFX
+light strip, a Kasa plug, and a Lutron bridge that the app recognises and does
+not control.
+
+A programming cable with a UV-5R on it, whose channels, transmit limits and
+backups can be read and written, and two UV printers, one with everything and
+one with little.
+
+A demo touches nothing else. It has preferences, files and secrets of its own,
+apart from those of an ordinary install on the same phone, and it makes no
+connection to the network: what is not simulated says "Not available in demo
+mode." WALKTHROUGH.md's [Demo Mode](WALKTHROUGH.md#demo-mode--libdemo) section
+says how.
+
 ### How to Use
 
 ```bash
@@ -896,13 +915,14 @@ flutter run --dart-define=LIBERATED_BREAD_MOCK=true
 
 ### What to Expect
 
-1. **Scan screen**: Four mock devices appear with slight RSSI jitter
-2. **Connect**: Simulated connection with brief delay
-3. **Service discovery**: Control Service and Battery Service on the ACME
+1. **Every screen**: a DEMO ribbon in the corner
+2. **Scan screen**: Four mock devices appear with slight RSSI jitter
+3. **Connect**: Simulated connection with brief delay
+4. **Service discovery**: Control Service and Battery Service on the ACME
    devices; the spec-derived services on the other two
-4. **Read**: Returns default values (brightness=80, battery=85, power=on)
-5. **Write**: Values are stored in memory; subsequent reads return written values
-6. **Notify**: Simulated notification stream
+5. **Read**: Returns default values (brightness=80, battery=85, power=on)
+6. **Write**: Values are stored in memory; subsequent reads return written values
+7. **Notify**: Simulated notification stream
 
 ---
 
