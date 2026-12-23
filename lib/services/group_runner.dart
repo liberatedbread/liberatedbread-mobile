@@ -986,16 +986,34 @@ class NetworkGroupRunner {
       }
 
       var sent = 0;
+      // Of the things one entity stands for, like the outlets of a strip.
+      var childrenTried = 0;
+      final childrenFailed = <(Object, StackTrace)>[];
       for (final send in plan.direct) {
         if (stop.stopped) break;
-        for (final child in await _children(send, specYaml, sender, replies)) {
+        final children = await _children(send, specYaml, sender, replies);
+        for (final child in children) {
           if (stop.stopped) break;
-          await sender.sendAction(send.action, {
-            ...send.values,
-            ...child,
-          }, description: description);
-          sent++;
+          if (children.length > 1) childrenTried++;
+          try {
+            await sender.sendAction(send.action, {
+              ...send.values,
+              ...child,
+            }, description: description);
+            sent++;
+          } catch (e, st) {
+            // One outlet's failure must not leave the rest of them on.
+            if (children.length == 1) rethrow;
+            Log.net.debug('one part of ${member.memberId} failed: $e');
+            childrenFailed.add((e, st));
+          }
         }
+      }
+      if (childrenFailed.firstOrNull case (
+        final error,
+        final trace,
+      ) when sent == 0) {
+        Error.throwWithStackTrace(error, trace);
       }
 
       var effectsMissing = 0;
@@ -1035,6 +1053,15 @@ class NetworkGroupRunner {
         }
       }
 
+      if (childrenFailed.firstOrNull case (final error, _)) {
+        return GroupRunEvent(
+          deviceId: member.memberId,
+          status: GroupDeviceStatus.failed,
+          detail:
+              '${childrenFailed.length} of its $childrenTried parts did not '
+              'do this. ${_failureText(error, op, member)}',
+        );
+      }
       // A strip whose rainbow could not be found got, at most, switched on:
       // "1 command sent" would read as the rainbow showing, and "Cancelled"
       // as the user's doing.
@@ -1063,17 +1090,23 @@ class NetworkGroupRunner {
       return GroupRunEvent(
         deviceId: member.memberId,
         status: GroupDeviceStatus.failed,
-        detail: friendlyErrorText(
-          e,
-          context: 'group ${op.name} on ${member.memberId}',
-          fallback: 'Could not reach this device.',
-          log: Log.net,
-        ),
+        detail: _failureText(e, op, member),
       );
     } finally {
       await sender.close();
     }
   }
+
+  static String _failureText(
+    Object error,
+    GroupOp op,
+    NetworkGroupMember member,
+  ) => friendlyErrorText(
+    error,
+    context: 'group ${op.name} on ${member.memberId}',
+    fallback: 'Could not reach this device.',
+    log: Log.net,
+  );
 
   /// The controls this member has, asked of the device where its spec needs
   /// it to be.

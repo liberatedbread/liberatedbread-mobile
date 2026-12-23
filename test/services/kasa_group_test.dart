@@ -5,6 +5,7 @@
 // lacks is refused, and a strip switches the outlets it is named. One spec
 // covers the plugs, the strips and the bulbs, so this is where a group has to
 // know which of them it is talking to.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -40,6 +41,10 @@ class _Kasa {
   int asked = 0;
   bool pluggedIn = true;
 
+  /// The outlets that refuse to switch, and those that never answer.
+  Set<String> refusing = {};
+  Set<String> silent = {};
+
   List<Map<String, Object?>> get outlets =>
       (sysinfo['children'] as List).cast<Map<String, Object?>>();
 
@@ -64,6 +69,16 @@ class _Kasa {
       'system': {'set_relay_state': {'state': final int state}},
     } when !sysinfo.containsKey('light_state')) {
       final named = (query['context'] as Map?)?['child_ids'] as List?;
+      if (named != null && named.any(silent.contains)) {
+        throw TimeoutException('no answer');
+      }
+      if (named != null && named.any(refusing.contains)) {
+        return _reply({
+          'system': {
+            'set_relay_state': {'err_code': -3, 'err_msg': 'invalid argument'},
+          },
+        });
+      }
       if (sysinfo.containsKey('children')) {
         for (final outlet in outlets) {
           if (named!.contains(outlet['id'])) outlet['state'] = state;
@@ -234,6 +249,54 @@ void main() {
         ['8006AA00'],
         ['8006AA01'],
       ],
+    );
+  });
+
+  // Regression: the outlets after the first to fail were left on, and nothing
+  // said so.
+  _Kasa strip() => _Kasa({
+    'err_code': 0,
+    'model': 'HS300(US)',
+    'children': [
+      for (var i = 0; i < 4; i++) {'id': '8006AA0$i', 'state': 1},
+    ],
+  });
+
+  for (final (label, fail, why) in [
+    (
+      'refuses',
+      (_Kasa device, String id) => device.refusing.add(id),
+      const KasaRefusedException('invalid argument, error -3').message,
+    ),
+    (
+      'never answers',
+      (_Kasa device, String id) => device.silent.add(id),
+      deviceUnreachableMessage,
+    ),
+  ]) {
+    test('the rest of a strip is switched when one outlet $label', () async {
+      if (!rust) return markTestSkipped('Rust lib not loaded');
+      final device = strip();
+      fail(device, '8006AA01');
+      final event = await run(await homeWith(device), GroupOp.turnOff);
+
+      expect([for (final o in device.outlets) o['state']], [0, 1, 0, 0]);
+      expect(event.status, GroupDeviceStatus.failed);
+      expect(event.detail, '1 of its 4 parts did not do this. $why');
+    });
+  }
+
+  test('a strip that refuses outright only says why', () async {
+    if (!rust) return markTestSkipped('Rust lib not loaded');
+    final device = strip();
+    device.refusing = {for (final o in device.outlets) '${o['id']}'};
+    final event = await run(await homeWith(device), GroupOp.turnOff);
+
+    expect(device.commands, hasLength(4));
+    expect(event.status, GroupDeviceStatus.failed);
+    expect(
+      event.detail,
+      const KasaRefusedException('invalid argument, error -3').message,
     );
   });
 
