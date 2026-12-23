@@ -65,6 +65,8 @@ REQUIRED_STRING_KEYS=(
   # image_picker: the app is killed on first use of the picker without these.
   "NSPhotoLibraryUsageDescription"
   "NSCameraUsageDescription"
+  # geolocator, for the Radio tab's repeater search.
+  "NSLocationWhenInUseUsageDescription"
 )
 
 # The FFI dispatcher entry points flutter_rust_bridge 2.9 exports from the
@@ -350,6 +352,23 @@ for key in "${REQUIRED_STRING_KEYS[@]}"; do
     log "  ok  $key = $value"
   fi
 done
+
+# App Store Connect scans the binary for the background-location request and
+# rejects the build when the plist has no purpose string for it (ITMS-90683,
+# 0.0.4). It says so by email after the upload; `altool --validate-app` passes.
+# The app never asks for background location, so the fix is to keep the call
+# out (the geolocator_apple macro in ios/Podfile), not to add the string.
+# Objective-C selectors are plain text in a Mach-O and survive stripping, so
+# this needs no nm and runs under --skip-symbols too. No `grep -q` in a
+# pipeline here: see the pipefail note at the symbol check.
+always_callers="$(LC_ALL=C grep -rlaF 'requestAlwaysAuthorization' "$APP" || true)"
+if [[ -z "$always_callers" ]]; then
+  log "  ok  nothing in the bundle requests background location"
+elif [[ -n "$(plist_get "NSLocationAlwaysAndWhenInUseUsageDescription" || true)" ]]; then
+  log "  ok  background location is requested, and Info.plist has a purpose string for it"
+else
+  fail "requestAlwaysAuthorization is in the bundle (${always_callers//$'\n'/, }) with no NSLocationAlwaysAndWhenInUseUsageDescription — App Store Connect rejects it after upload (ITMS-90683). Did BYPASS_PERMISSION_LOCATION_ALWAYS in ios/Podfile stop reaching geolocator_apple, or did another plugin add the call?"
+fi
 
 # NSAllowsLocalNetworking is an ACCURATE DECLARATION of what this app does,
 # not a switch that governs it. App Transport Security is enforced inside

@@ -85,6 +85,27 @@ void main() {
         reason: 'iOS BLE scanning needs no location permission',
       );
     });
+
+    test('background location is compiled out, not described', () {
+      // geolocator compiles in requestAlwaysAuthorization unless this macro is
+      // set, and App Store Connect then demands an "Always" purpose string
+      // (ITMS-90683). The app never asks for background location, so the
+      // string would be untrue. verify_ios_app.sh checks the built bundle;
+      // this catches the macro going missing without needing a Mac.
+      expect(
+        stripHashComments(
+          readRepoFile(
+            'ios/Podfile',
+            consequence: 'It is where geolocator_apple gets the macro.',
+          ),
+        ),
+        contains('BYPASS_PERMISSION_LOCATION_ALWAYS=1'),
+      );
+      expect(
+        plist.keys,
+        isNot(contains('NSLocationAlwaysAndWhenInUseUsageDescription')),
+      );
+    });
   });
 
   group('iOS Info.plist grants Bluetooth', () {

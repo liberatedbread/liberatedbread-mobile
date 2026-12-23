@@ -130,9 +130,11 @@ addresses and points you there.
 | Android emulator | API 34 `aosp_atd` x86-64 | Needs KVM on Linux; `./scripts/setup.sh` creates the AVD. `aosp_atd` is Google's CI image — no launcher or Play Services, which is what CI wants; `flutter run` starts the activity directly so it works locally too |
 
 What the built app runs on, as opposed to what builds it: Android 7.0
-(API 24), iOS 13, macOS 10.15. Those are the floors the pinned Flutter
-supports, and `test/platform/deployment_targets_test.dart` fails if the files
-declaring them ever disagree.
+(API 24), iOS 15, macOS 10.15. The Android and macOS floors are the ones the
+pinned Flutter supports; iOS is higher because App Store Connect refuses
+uploads that target anything below 15.0 from April 2027.
+`test/platform/deployment_targets_test.dart` fails if the files declaring them
+ever disagree.
 
 The exact versions live in `.github/workflows/ci.yml` and are read from there by
 `scripts/ci-versions.sh` — the table is a summary, that command is the answer.

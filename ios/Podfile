@@ -4,7 +4,7 @@
 # IPHONEOS_DEPLOYMENT_TARGET, so there is one place to change instead of two.
 # Keep the version here in step with that setting anyway — a stale number in a
 # commented line is what a reader copies when they do uncomment it.
-# platform :ios, '13.0'
+# platform :ios, '15.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -60,5 +60,23 @@ post_install do |installer|
     #
     #   config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= ['$(inherited)']
     #   config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] += ['PERMISSION_BLUETOOTH=1']
+
+    # The app asks for a position only while in use (the Radio tab's "Suggest
+    # channels near me"), but geolocator also compiles in a request for
+    # background location. App Store Connect rejects a build containing that
+    # call unless Info.plist has an NSLocationAlwaysAndWhenInUseUsageDescription
+    # (ITMS-90683), which would describe something this app never does. This
+    # macro, geolocator's own, leaves the call out instead.
+    #
+    # Appended, not `||=` as geolocator's README has it: that does nothing when
+    # the target already has definitions. scripts/verify_ios_app.sh checks the
+    # built bundle.
+    if target.name == 'geolocator_apple'
+      target.build_configurations.each do |config|
+        definitions = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || '$(inherited)'
+        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] =
+          Array(definitions) + ['BYPASS_PERMISSION_LOCATION_ALWAYS=1']
+      end
+    end
   end
 end
