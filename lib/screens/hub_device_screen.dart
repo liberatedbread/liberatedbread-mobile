@@ -522,8 +522,8 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         ],
       ),
       body: SafeArea(
-        child: ControlsWithFailure(
-          failure: hasControls ? failure : null,
+        child: ControlsWithNotice(
+          notice: hasControls ? failure : null,
           controls: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
             children: [

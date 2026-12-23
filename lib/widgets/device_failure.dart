@@ -46,21 +46,22 @@ class DeviceFailure extends ConsumerWidget {
   }
 }
 
-/// A scrolling list of [controls], with [failure] held below it.
+/// A scrolling list of [controls], with a [notice] of how using one went held
+/// below it.
 ///
 /// As the list's first line a failure was a screen away from a button pressed
 /// further down, and the press looked like one that did nothing. Below the
 /// list it is in sight wherever the list is scrolled to. Not above it: there
 /// it would move every button as it came and went, and put a neighbour under
 /// the finger about to press again.
-class ControlsWithFailure extends StatelessWidget {
+class ControlsWithNotice extends StatelessWidget {
   final Widget controls;
-  final Widget? failure;
+  final Widget? notice;
 
-  const ControlsWithFailure({
+  const ControlsWithNotice({
     super.key,
     required this.controls,
-    required this.failure,
+    required this.notice,
   });
 
   @override
@@ -70,7 +71,7 @@ class ControlsWithFailure extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: controls),
-        if (failure case final failure?)
+        if (notice case final notice?)
           Material(
             color: scheme.surfaceContainerHigh,
             child: ConstrainedBox(
@@ -80,7 +81,7 @@ class ControlsWithFailure extends StatelessWidget {
               ),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: failure,
+                child: notice,
               ),
             ),
           ),

@@ -1543,6 +1543,57 @@ void main() {
       },
     );
 
+    // Regression: all three were at the top of the list, and on a phone the
+    // transmit limits are a scroll below it. A radio was being written with
+    // nothing on the screen to say so.
+    testWidgets('on a phone, widening shows how it goes and how it went', (
+      tester,
+    ) async {
+      final programmer = _HeldReadProgrammer();
+      await _pump(tester, target: cable, programmer: programmer);
+      tester.view.physicalSize = const Size(400, 800);
+      await tester.pumpAndSettle();
+
+      Future<void> widen() async {
+        await tester.scrollUntilVisible(
+          find.text('Widen its transmit limits'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('Widen its transmit limits'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byType(CheckboxListTile));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(CheckboxListTile));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Enable'));
+        // Not settled: the bar that shows it is working never is.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      await widen();
+      expect(
+        find.byType(LinearProgressIndicator).hitTestable(),
+        findsOneWidget,
+        reason: 'the radio is being read, and must not be unplugged',
+      );
+
+      programmer.limitWriteError = const RadioProtocolException('Cut off.');
+      programmer.readHold.complete();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cut off.').hitTestable(), findsOneWidget);
+
+      programmer.limitWriteError = null;
+      await widen();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Widened to VHF 130–179 MHz').hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Cut off.'), findsNothing);
+    });
+
     testWidgets('a radio already that wide is left as it is', (tester) async {
       final programmer = FakeRadioProgrammer()..bandLimits = widened;
       final harness = await _pump(

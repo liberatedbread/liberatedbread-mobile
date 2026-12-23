@@ -26,6 +26,7 @@ import '../services/codeplug_backup_store.dart';
 import '../services/radio_programmer.dart';
 import '../src/rust/api/radio_api.dart' as rust;
 import '../widgets/confirm_dialog.dart';
+import '../widgets/device_failure.dart';
 import '../widgets/tx_unlock_dialog.dart';
 import '../widgets/unexpected_services_banner.dart';
 import 'channel_plan_screen.dart';
@@ -172,72 +173,88 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
               ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            _Header(target: _target, saved: saved),
-            if (profile != null)
-              UnexpectedServicesBanner(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                report: buildRadioSvcReport(
-                  profile: profile,
-                  link: _target.transport,
-                  responses: ref.watch(
-                    responseAnomaliesProvider.select(
-                      (all) =>
-                          all[radioAnomalyKey(_target, profile)] ??
-                          const <RadioDiagnostic>[],
+        body: SafeArea(
+          child: ControlsWithNotice(
+            notice: _status(),
+            controls: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                _Header(target: _target, saved: saved),
+                if (profile != null)
+                  UnexpectedServicesBanner(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    report: buildRadioSvcReport(
+                      profile: profile,
+                      link: _target.transport,
+                      responses: ref.watch(
+                        responseAnomaliesProvider.select(
+                          (all) =>
+                              all[radioAnomalyKey(_target, profile)] ??
+                              const <RadioDiagnostic>[],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-            if (_error case final String error)
-              ListTile(
-                leading: Icon(
-                  Icons.error_outline,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                title: Text(error),
-              ),
-            if (_outcome case final String outcome)
-              ListTile(
-                leading: const Icon(Icons.check_circle_outline),
-                title: Text(outcome),
-                trailing: _readPlanId == null
-                    ? null
-                    : TextButton(
-                        onPressed: _openReadPlan,
-                        child: const Text('Open plan'),
-                      ),
-              ),
-            if (_progress case final RadioProgressEvent event)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(event.message),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(value: event.progress),
-                  ],
-                ),
-              ),
-            const Divider(height: 24),
-            if (profile == null)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'This build cannot program a radio '
-                  '${_target.transport.overPhrase} yet. Channel '
-                  'plans can still be exported for CHIRP from the Radio tab.',
-                ),
-              )
-            else
-              ..._actions(profile),
-          ],
+                const Divider(height: 24),
+                if (profile == null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'This build cannot program a radio '
+                      '${_target.transport.overPhrase} yet. Channel '
+                      'plans can still be exported for CHIRP from the Radio '
+                      'tab.',
+                    ),
+                  )
+                else
+                  ..._actions(profile),
+              ],
+            ),
+          ),
         ),
       ),
     );
+  }
+
+  /// How the session under way is going, or how the last one went.
+  Widget? _status() {
+    if (_progress case final RadioProgressEvent event) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(event.message),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: event.progress),
+          ],
+        ),
+      );
+    }
+    if (_error case final String error) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          Icons.error_outline,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        title: Text(error),
+      );
+    }
+    if (_outcome case final String outcome) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.check_circle_outline),
+        title: Text(outcome),
+        trailing: _readPlanId == null
+            ? null
+            : TextButton(
+                onPressed: _openReadPlan,
+                child: const Text('Open plan'),
+              ),
+      );
+    }
+    return null;
   }
 
   List<Widget> _actions(RadioProfile profile) {

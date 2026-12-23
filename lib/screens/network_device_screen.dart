@@ -2366,9 +2366,9 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         ],
       ],
     );
-    return ControlsWithFailure(
+    return ControlsWithNotice(
       controls: list,
-      failure: hasControls ? failure : null,
+      notice: hasControls ? failure : null,
     );
   }
 
