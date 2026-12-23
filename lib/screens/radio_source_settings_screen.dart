@@ -81,7 +81,7 @@ class _RadioSourceSettingsScreenState
             ],
           ),
           const Divider(height: 32),
-          ..._repeaterBookWalkthrough(storedToken.value),
+          ..._repeaterBookWalkthrough(storedToken),
           const Divider(height: 32),
           _cacheSection(),
           _locationSection(),
@@ -146,8 +146,9 @@ class _RadioSourceSettingsScreenState
 
   /// The four steps: what it is, how to get one, paste and check, and the
   /// attribution their terms require.
-  List<Widget> _repeaterBookWalkthrough(String? storedToken) {
-    final hasToken = storedToken != null && storedToken.isNotEmpty;
+  List<Widget> _repeaterBookWalkthrough(AsyncValue<String?> storedToken) {
+    // Not `value`, which throws a failed read again, here in the build.
+    final hasToken = storedToken.valueOrNull?.isNotEmpty ?? false;
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -169,6 +170,20 @@ class _RadioSourceSettingsScreenState
           ],
         ),
       ),
+      if (storedToken case AsyncError(:final error))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Text(
+            friendlyErrorText(
+              error,
+              fallback:
+                  "This device's keychain could not be read, so a token saved "
+                  'here cannot be used. Pasting it again may help.',
+              context: 'repeaterbook token read',
+            ),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
       const Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
         child: Text(
@@ -414,7 +429,25 @@ class _RadioSourceSettingsScreenState
   }
 
   Future<void> _clearToken() async {
-    await ref.read(repeaterBookTokenProvider.notifier).clear();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(repeaterBookTokenProvider.notifier).clear();
+    } catch (error) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            friendlyErrorText(
+              error,
+              fallback:
+                  "Could not remove the token from this device's keychain. "
+                  'Try again.',
+              context: 'repeaterbook token removal',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _token.clear();

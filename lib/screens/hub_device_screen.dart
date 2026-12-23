@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -157,12 +158,19 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         _error = friendlyErrorText(
           e,
           context: 'hub control',
-          fallback: e is HubTlsException
-              ? 'The bridge failed its security check: it presented a '
-                    'different certificate than the one this app pinned. '
-                    '$tlsAdvice'
-              : 'Could not reach the bridge. It may have a new address — '
-                    'try scanning again.',
+          fallback: switch (e) {
+            HubTlsException() =>
+              'The bridge failed its security check: it presented a '
+                  'different certificate than the one this app pinned. '
+                  '$tlsAdvice',
+            PlatformException() =>
+              "This device's keychain could not be read, so the app cannot "
+                  'tell whether it is paired with this bridge. Tap Refresh to '
+                  'try again.',
+            _ =>
+              'Could not reach the bridge. It may have a new address — '
+                  'try scanning again.',
+          },
         );
       });
     }
@@ -360,16 +368,37 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       username: result.username,
       clientKey: result.clientKey,
     );
-    await ref
-        .read(hubCredentialStoreProvider)
-        .saveCredentials(bridgeId, credentials);
-    ref.invalidate(hubCredentialsProvider(bridgeId));
+    try {
+      await ref
+          .read(hubCredentialStoreProvider)
+          .saveCredentials(bridgeId, credentials);
+    } catch (e) {
+      _showStorageError(
+        e,
+        "The bridge paired, but this device's keychain refused to store the "
+        'pairing. Pair again.',
+      );
+      return;
+    }
     if (!mounted) return;
+    ref.invalidate(hubCredentialsProvider(bridgeId));
     setState(() {
       _credentials = credentials;
       _authNote = null;
+      _error = null;
     });
     await _loadSafely();
+  }
+
+  void _showStorageError(Object error, String fallback) {
+    if (!mounted) return;
+    setState(() {
+      _error = friendlyErrorText(
+        error,
+        context: 'hub pairing storage',
+        fallback: fallback,
+      );
+    });
   }
 
   Future<void> _forget() async {
@@ -397,12 +426,21 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(hubCredentialStoreProvider).forget(bridgeId);
-    ref.invalidate(hubCredentialsProvider(bridgeId));
+    try {
+      await ref.read(hubCredentialStoreProvider).forget(bridgeId);
+    } catch (e) {
+      _showStorageError(
+        e,
+        "This device's keychain refused to forget the bridge. Try again.",
+      );
+      return;
+    }
     if (!mounted) return;
+    ref.invalidate(hubCredentialsProvider(bridgeId));
     setState(() {
       _credentials = null;
       _authNote = null;
+      _error = null;
       _childrenByEntity.clear();
       _readings.clear();
     });
