@@ -4,10 +4,12 @@ import 'dart:async';
 import '../core/unit_display.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import '../core/local_network.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/ble_provider.dart';
 import '../providers/network_control_provider.dart';
@@ -183,7 +185,11 @@ class RabbitAirControlsPanelState
         requestId: transport.nextRequestId(),
         deviceTs: transport.deviceTs(),
       );
-      await transport.send(request, userKey: key);
+      if (rabbitAirRefused(await transport.send(request, userKey: key))) {
+        throw const RabbitAirControlException(
+          'the purifier answered the command with an error',
+        );
+      }
       // The re-poll has its own catch, because by here the purifier HAS
       // taken the command. Sharing the catch below reported a failed
       // re-read as "The purifier did not accept that. Try again." — wrong
@@ -193,30 +199,62 @@ class RabbitAirControlsPanelState
       try {
         if (_stateCommands.isNotEmpty) await _refreshState();
       } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _error = friendlyErrorText(
+        _sayFailed(
+          silenceExplainedErrorText(
             e,
             context: 'device control read-back',
             fallback:
                 'The purifier took that, but the app could not read back '
                 'what it did — the values here may be out of date.',
-          );
-        });
+          ),
+        );
       }
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = friendlyErrorText(
+      _sayFailed(
+        friendlyErrorText(
           e,
           context: 'device control',
           fallback: 'The purifier did not accept that. Try again.',
-        );
-      });
+        ),
+      );
     } finally {
       if (mounted) setState(() => _sending.remove(entity.name));
     }
   }
+
+  /// Say that a press failed where it can be seen from any control: the top
+  /// of this panel can be a screen above the one that was pressed.
+  void _sayFailed(String text, {bool offerKey = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 8),
+          // With an action a snack bar otherwise stays until dismissed.
+          persist: false,
+          // A saved but wrong key answers every press with silence.
+          action: offerKey
+              ? SnackBarAction(
+                  label: _changeKeyLabel,
+                  onPressed: () => unawaited(_promptRabbitAirKey()),
+                )
+              : null,
+        ),
+      );
+    // Said aloud as well: a snack bar is a live region only on Android.
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        text,
+        Directionality.of(context),
+        assertiveness: Assertiveness.assertive,
+      ),
+    );
+  }
+
+  static const _changeKeyLabel = 'Enter a different user key';
 
   NetworkActionDto? _actionFor(NetworkEntityDto entity, String role) {
     for (final action in entity.actions) {
@@ -254,7 +292,7 @@ class RabbitAirControlsPanelState
               child: TextButton.icon(
                 onPressed: () => unawaited(_promptRabbitAirKey()),
                 icon: const Icon(Icons.key_outlined),
-                label: const Text('Enter a different user key'),
+                label: const Text(_changeKeyLabel),
               ),
             ),
           ),
@@ -632,7 +670,7 @@ class RabbitAirControlsPanelState
         !value.isFinite ||
         (min != null && value < min) ||
         (max != null && value > max)) {
-      setState(() => _error = 'That is not a value the device accepts.');
+      _sayFailed('That is not a value the device accepts.', offerKey: false);
       return;
     }
     await _send(entity, action, value: value.toStringAsFixed(0));

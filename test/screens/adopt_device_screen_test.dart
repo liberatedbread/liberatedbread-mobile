@@ -8,6 +8,7 @@
 // in Settings, which no app can do for the user) and offers the families the
 // catalogue says are adoptable, highlighting one the OS reports in range.
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
@@ -27,12 +28,15 @@ import 'package:liberated_bread_mobile/src/rust/api/device_api.dart';
 
 import '../fakes/fake_lifx_control_client.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/wrapped_socket_failure.dart';
 
 /// A setup AP that answers `/setup.xml` with a WiFiSetup service and an AP
-/// list, but never answers GetMetaInfo — the reported failure shape.
-http.Client _apWithNoMetaInfo() => MockClient((request) async {
-  if (request.url.path == '/setup.xml') {
-    return http.Response('''
+/// list, but never answers GetMetaInfo — the reported failure shape. Nothing
+/// at all answers a [silentOn] action.
+http.Client _apWithNoMetaInfo({String? silentOn}) =>
+    MockClient((request) async {
+      if (request.url.path == '/setup.xml') {
+        return http.Response('''
 <?xml version="1.0"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0">
   <device>
@@ -50,12 +54,20 @@ http.Client _apWithNoMetaInfo() => MockClient((request) async {
   </device>
 </root>
 ''', 200);
-  }
-  final action = (request.headers['soapaction'] ?? '').toLowerCase();
-  if (action.contains('getmetainfo')) {
-    return http.Response('busy', 500);
-  }
-  return http.Response('''
+      }
+      final action = (request.headers['soapaction'] ?? '').toLowerCase();
+      if (silentOn != null && action.contains(silentOn.toLowerCase())) {
+        throw WrappedSocketFailure(
+          const SocketException(
+            'Connection failed',
+            osError: OSError('No route to host', 113),
+          ),
+        );
+      }
+      if (action.contains('getmetainfo')) {
+        return http.Response('busy', 500);
+      }
+      return http.Response('''
 <?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
 <s:Body><u:GetApListResponse xmlns:u="urn:Belkin:service:x:1">
@@ -63,7 +75,7 @@ http.Client _apWithNoMetaInfo() => MockClient((request) async {
 HomeNet|6|WPA2PSK/AES,
 </ApList>
 </u:GetApListResponse></s:Body></s:Envelope>''', 200);
-});
+    });
 
 AdoptableDevice _device(
   String name,
@@ -266,6 +278,33 @@ void main() {
       find.textContaining('needed to encrypt a Wi-Fi password'),
       findsOneWidget,
     );
+  });
+
+  // On the home network a silent device "may have a new address — try scanning
+  // again". On its own setup network it has the only address there is, and the
+  // way on is to type the network's name.
+  testWidgets('a device that goes quiet still gets the setup advice', (
+    tester,
+  ) async {
+    final service = AdoptService(
+      codec: FakeSpecCodec(),
+      soap: SoapControlClient(
+        httpClient: _apWithNoMetaInfo(silentOn: 'GetApList'),
+      ),
+      lifx: FakeLifxControlClient(),
+      wemoPorts: const [49153],
+      setupRetryGap: Duration.zero,
+    );
+    await tester.pumpWidget(_wrap(devices: [_wemo], service: service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Belkin Wemo Smart Devices'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('type your Wi-Fi name below instead'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('scanning again'), findsNothing);
   });
 
   testWidgets('the typed SSID and password fields refuse autocorrect', (

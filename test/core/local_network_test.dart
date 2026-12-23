@@ -25,26 +25,13 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../fakes/wrapped_socket_failure.dart';
 
 SocketException _errno(int code, {String? address}) => SocketException(
   'Connection failed',
   osError: OSError('No route to host', code),
   address: address == null ? null : InternetAddress(address),
 );
-
-/// What package:http's IOClient throws for a failed connect: a
-/// ClientException that is also the SocketException, errno intact.
-class _WrappedSocketFailure extends http.ClientException
-    implements SocketException {
-  final SocketException cause;
-  _WrappedSocketFailure(this.cause) : super(cause.message);
-  @override
-  InternetAddress? get address => cause.address;
-  @override
-  OSError? get osError => cause.osError;
-  @override
-  int? get port => cause.port;
-}
 
 void main() {
   group('localNetworkDeniedText', () {
@@ -86,14 +73,14 @@ void main() {
     test('sees through package:http\'s ClientException', () {
       expect(
         localNetworkDeniedText(
-          _WrappedSocketFailure(_errno(65)),
+          WrappedSocketFailure(_errno(65)),
           isApplePlatform: true,
         ),
         localNetworkDeniedMessage,
       );
       expect(
         localNetworkDeniedText(
-          _WrappedSocketFailure(_errno(61)),
+          WrappedSocketFailure(_errno(61)),
           isApplePlatform: true,
         ),
         null,
@@ -156,6 +143,32 @@ void main() {
       }
     });
 
+    test('a refused datagram names its own socket, not the device', () {
+      // dart:io puts the BOUND address on a failed UDP send. Read as the
+      // peer, 0.0.0.0 is no private address, and the gate was ruled out for
+      // every device spoken to over UDP.
+      for (final own in ['0.0.0.0', '::']) {
+        expect(
+          localNetworkDeniedText(
+            _errno(65, address: own),
+            host: '192.168.1.40',
+            isApplePlatform: true,
+          ),
+          localNetworkDeniedMessage,
+          reason: own,
+        );
+        expect(
+          localNetworkDeniedText(
+            _errno(65, address: own),
+            host: '8.8.8.8',
+            isApplePlatform: true,
+          ),
+          null,
+          reason: '$own, and the host is public',
+        );
+      }
+    });
+
     test('localNetworkDenialOf and the text check agree with it', () {
       final denial = localNetworkDenialOf(_errno(65), isApplePlatform: true);
       expect(denial, isA<LocalNetworkDenial>());
@@ -175,7 +188,7 @@ void main() {
     test('Home Assistant: direct and ClientException-wrapped', () async {
       for (final failure in <Object>[
         _errno(65),
-        _WrappedSocketFailure(_errno(65)),
+        WrappedSocketFailure(_errno(65)),
       ]) {
         final client = HttpHaApiClient(MockClient((_) async => throw failure));
         Object? caught;
@@ -243,7 +256,7 @@ void main() {
     test('generic HTTP control, where the failure arrives wrapped', () async {
       final client = HttpControlClient(
         httpClient: MockClient(
-          (_) async => throw _WrappedSocketFailure(_errno(65)),
+          (_) async => throw WrappedSocketFailure(_errno(65)),
         ),
       );
       const press = HttpRequestDto(
@@ -263,7 +276,7 @@ void main() {
       // A refused connect is still the ordinary unreachable wording.
       final refused = HttpControlClient(
         httpClient: MockClient(
-          (_) async => throw _WrappedSocketFailure(_errno(61)),
+          (_) async => throw WrappedSocketFailure(_errno(61)),
         ),
       );
       await expectLater(

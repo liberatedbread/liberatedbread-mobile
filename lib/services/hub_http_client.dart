@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -168,7 +169,7 @@ class HubHttpClient {
       if (remembered == 'https' || pinned) {
         // This bridge has spoken HTTPS before; a dead 443 now is an outage
         // or a downgrade attempt, and either way not a reason to go clear.
-        throw HubTransportException('bridge unreachable over https: $e');
+        throw _unreachable(host, e, 'https');
       }
       Log.hub.info(
         'no https listener on $host; trying plain http (BSB001 path)',
@@ -244,7 +245,9 @@ class HubHttpClient {
       // A reset after the certificate was presented is an https bridge
       // failing, not a missing listener: never grounds for plain http.
       if (handshakeSeen) {
-        throw HubTransportException('bridge dropped the https exchange: $e');
+        throw HubTransportException(
+          'bridge dropped the https exchange: ${connectionFailureDetail(e)}',
+        );
       }
       rethrow;
     } finally {
@@ -275,9 +278,15 @@ class HubHttpClient {
     String host,
     SocketException e,
     String scheme,
-  ) => localNetworkDeniedText(e, host: host) != null
-      ? HubLocalNetworkDeniedException()
-      : HubTransportException('bridge unreachable over $scheme: $e');
+  ) {
+    if (localNetworkDeniedText(e, host: host) != null) {
+      return HubLocalNetworkDeniedException();
+    }
+    final detail = connectionFailureDetail(e);
+    return isConnectionDropped(e)
+        ? HubTransportException('bridge dropped the $scheme exchange: $detail')
+        : HubUnreachableException('bridge unreachable over $scheme: $detail');
+  }
 
   /// Whether [e] is a refused TCP connect — nothing listening on the port —
   /// as opposed to any other socket failure. ECONNREFUSED is 61 on Darwin,
@@ -322,6 +331,11 @@ class HubHttpClient {
       // package:http's socket failures implement SocketException and keep
       // their osError, which is what tells a refused connect from the rest.
       rethrow;
+    } on TimeoutException {
+      throw HubUnreachableException(
+        '${request.method} to $host got no answer over $scheme within '
+        '${timeout.inSeconds}s',
+      );
     } on http.ClientException catch (e) {
       // Anything else package:http wraps is an HTTP-level failure — "closed
       // before full header", a bad response line — which means a server DID
@@ -449,6 +463,16 @@ class HubTransportException implements Exception {
   HubTransportException(this.message);
   @override
   String toString() => 'HubTransportException: $message';
+}
+
+/// Nothing answered at the bridge's address. What a person is told is in
+/// [message]; [detail] is what the socket said, for the log.
+class HubUnreachableException extends HubTransportException
+    implements DeviceUnreachable {
+  final String detail;
+  HubUnreachableException(this.detail) : super(deviceUnreachableMessage);
+  @override
+  String toString() => 'HubUnreachableException: $detail';
 }
 
 /// The request never reached the bridge because iOS's Local Network gate is

@@ -3,7 +3,6 @@
 import 'dart:async';
 import '../core/local_network.dart';
 import '../core/unit_display.dart';
-import '../providers/app_settings_provider.dart';
 import '../core/value_format.dart' show decimalsForStep, snapToStep;
 
 import 'package:flutter/material.dart';
@@ -45,6 +44,7 @@ import '../widgets/binary_sensor_card.dart' show binarySensorWording;
 import '../widgets/camera_view_card.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_credentials_card.dart';
+import '../widgets/device_failure.dart';
 import '../widgets/led_image_widget.dart';
 import '../widgets/entity_cards/sensor_level_chip.dart';
 import '../widgets/network_light_card.dart';
@@ -104,11 +104,10 @@ class NetworkDeviceScreen extends ConsumerStatefulWidget {
 
 class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   /// Every state change goes through here, so this is the one place that
-  /// sees [_error] appear — and says it aloud. The error line sits at the
-  /// top of a long list: a VoiceOver or TalkBack user whose focus is on the
-  /// switch they just flipped heard nothing when the device refused, and a
-  /// sighted one scrolled down did not see it either. Announcing at each of
-  /// the dozen places that set it would be a dozen places to forget.
+  /// sees [_error] appear — and says it aloud. A VoiceOver or TalkBack user
+  /// whose focus is on the switch they just flipped hears nothing of a line
+  /// that appears below the list. Announcing at each of the dozen places that
+  /// set it would be a dozen places to forget.
   @override
   void setState(VoidCallback fn) {
     final before = _error;
@@ -1959,7 +1958,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (!mounted) return true;
         setState(() {
           if (e is ControlRefusedException) _controlRefused = true;
-          _error = friendlyErrorText(
+          _error = silenceExplainedErrorText(
             e,
             context: 'device control read-back',
             fallback:
@@ -2061,7 +2060,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (!mounted) return;
         setState(() {
           if (e is ControlRefusedException) _controlRefused = true;
-          _error = friendlyErrorText(
+          _error = silenceExplainedErrorText(
             e,
             context: 'device control read-back',
             fallback:
@@ -2143,7 +2142,39 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   ) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    return ListView(
+    final error = _error;
+    final failure = error == null
+        ? null
+        : DeviceFailure(
+            error,
+            actions: [
+              _setupHelpButton(),
+              if (_certificateChanged)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: FilledButton.tonalIcon(
+                    onPressed: _resettingCertificate
+                        ? null
+                        : () => unawaited(_resetCertificate()),
+                    icon: _resettingCertificate
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.key_off_outlined),
+                    label: Text(
+                      _resettingCertificate
+                          ? 'Forgetting…'
+                          : 'Forget certificate & retry',
+                    ),
+                  ),
+                ),
+            ],
+          );
+    // With nothing to press yet the failure is the page, so it leads it.
+    final hasControls = _ready && !_loading;
+    final list = ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
       children: [
         // A spec that says nothing local is known to work says so here,
@@ -2161,48 +2192,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           host: widget.device.host,
           identity: widget.device.credentialIdentity,
         ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Text(
-              _error!,
-              style: text.bodyMedium?.copyWith(color: scheme.error),
-            ),
-          ),
-        // iOS answers a denied Local Network permission with "no route
-        // to host"; the services say what it really was, and this is
-        // the way to the switch.
-        if (isLocalNetworkDeniedText(_error))
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => unawaited(ref.read(appSettingsOpenerProvider)()),
-              icon: const Icon(Icons.settings, size: 18),
-              label: const Text('Open Settings'),
-            ),
-          ),
-        if (_error != null) _setupHelpButton(),
-        if (_certificateChanged)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: FilledButton.tonalIcon(
-              onPressed: _resettingCertificate
-                  ? null
-                  : () => unawaited(_resetCertificate()),
-              icon: _resettingCertificate
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.key_off_outlined),
-              label: Text(
-                _resettingCertificate
-                    ? 'Forgetting…'
-                    : 'Forget certificate & retry',
-              ),
-            ),
-          ),
+        if (failure != null && !hasControls) failure,
         if (_loading) ...[
           const SizedBox(height: 48),
           const Center(child: CircularProgressIndicator()),
@@ -2364,6 +2354,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
           _deviceInfo(description),
         ],
       ],
+    );
+    return ControlsWithFailure(
+      controls: list,
+      failure: hasControls ? failure : null,
     );
   }
 

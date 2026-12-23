@@ -324,7 +324,7 @@ class HttpControlClient {
       // [_bounded]'s own deadline already throws ControlTimeoutException,
       // which is not a TimeoutException and passes straight through here.
       throw const ControlTimeoutException();
-    } on HandshakeException {
+    } on HandshakeException catch (e) {
       // The shape a refused certificate ACTUALLY takes. `package:http`'s
       // IOClient wraps only SocketException and HttpException into a
       // ClientException; HandshakeException extends TlsException, which is
@@ -332,7 +332,7 @@ class HttpControlClient {
       // ControlCertificateChangedException unreachable — the one sentence
       // naming the only recovery there is, never shown, for the exact failure
       // it was written for — and a raw platform exception went to the UI.
-      throw _tlsFailure(host);
+      throw _tlsFailure(host, '$e');
     } on http.ClientException catch (e) {
       // First, the one cause that is the phone's own doing: package:http
       // wraps a failed connect in a ClientException that still carries the
@@ -346,7 +346,10 @@ class HttpControlClient {
       // handshake failure carries no reason. Asking the policy which it was is
       // the difference between "your Envoy is unreachable" and the one
       // sentence that names the only recovery there is.
-      throw _tlsFailure(host);
+      throw _tlsFailure(host, switch (e) {
+        final SocketException socket => connectionFailureDetail(socket),
+        _ => e.message,
+      });
     }
     final body = decodeDeviceBody(response);
     if (response.statusCode == 403 ||
@@ -434,9 +437,10 @@ class HttpControlClient {
   /// is no "before" to differ from; an unreadable pin store says nothing
   /// about the certificate at all. Telling a user to remove and re-add a
   /// device is useless advice for either, and alarming advice for the second.
-  UserFacingException _tlsFailure(String host) => switch (_trust?.refusalReason(
-    host,
-  )) {
+  ///
+  /// [cause] is the failure in the client's words, for the log.
+  UserFacingException _tlsFailure(String host, String cause) => switch (_trust
+      ?.refusalReason(host)) {
     TlsRefusal.certificateChanged => const ControlCertificateChangedException(),
     TlsRefusal.unverifiableChain =>
       const ControlCertificateUntrustedException(),
@@ -444,7 +448,7 @@ class HttpControlClient {
       const ControlCertificatePinUnreadableException(),
     // Not this policy's doing: connection refused, no route, DNS, or a
     // handshake the platform failed for its own reasons.
-    null => const ControlUnreachableException(),
+    null => ControlUnreachableException('$host: $cause'),
   };
 }
 
@@ -478,21 +482,26 @@ String decodeDeviceBody(http.Response response) {
 /// PowerOn only reaches one sitting in "Fast TV Start" standby. That is a
 /// device state, not an app fault — so it gets a written message rather than
 /// the generic "did not accept that" fallback, which blamed the button.
-class ControlTimeoutException implements UserFacingException {
+class ControlTimeoutException implements DeviceUnreachable {
   const ControlTimeoutException();
   @override
   String get message =>
       'The device did not answer in time. It may be '
       'asleep or off the network — wake it and try again.';
+  @override
+  String toString() => 'ControlTimeoutException: $message';
 }
 
 /// The device could not be connected to at all (refused, no route).
-class ControlUnreachableException implements UserFacingException {
-  const ControlUnreachableException();
+///
+/// [detail] is what the socket said, for the log.
+class ControlUnreachableException implements DeviceUnreachable {
+  final String? detail;
+  const ControlUnreachableException([this.detail]);
   @override
-  String get message =>
-      'The device is not reachable. It may be off or '
-      'have a new address — try scanning again.';
+  String get message => deviceUnreachableMessage;
+  @override
+  String toString() => 'ControlUnreachableException: ${detail ?? message}';
 }
 
 /// The request never left the phone: iOS's Local Network gate is closed, or
@@ -507,6 +516,8 @@ class ControlLocalNetworkDeniedException extends ControlUnreachableException
   const ControlLocalNetworkDeniedException();
   @override
   String get message => localNetworkDeniedMessage;
+  @override
+  String toString() => 'ControlLocalNetworkDeniedException: $message';
 }
 
 /// The device presented a different certificate than the one it was pinned to.

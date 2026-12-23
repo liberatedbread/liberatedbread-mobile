@@ -5,7 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../core/error_text.dart';
-import 'real_network_scan_service.dart' show isLocalNetworkDenied;
+import '../core/local_network.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a legacy LimitlessLED / Mi-Light bridge: play a timed
@@ -20,6 +20,13 @@ class LimitlessledControlClient {
   /// `crate::protocol::limitlessled::PORT`, for a device whose spec and
   /// discovery both gave none.
   static const defaultPort = 8899;
+
+  /// Where the socket comes from; tests may bind elsewhere.
+  final Future<RawDatagramSocket> Function() _bind;
+
+  LimitlessledControlClient({Future<RawDatagramSocket> Function()? bind})
+    : _bind =
+          bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
 
   /// Throws [LimitlessledControlException] for a send the phone itself could
   /// not make.
@@ -36,7 +43,7 @@ class LimitlessledControlClient {
     }
     final RawDatagramSocket socket;
     try {
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      socket = await _bind();
     } on SocketException catch (e) {
       throw LimitlessledControlException(
         'Could not open a socket to talk to the bridge (${e.message}).',
@@ -58,22 +65,16 @@ class LimitlessledControlClient {
         if (refusal != null) break;
       }
       final failed = refusal;
-      if (failed != null) throw _sendError(failed);
+      if (failed != null) throw _sendError(failed, host);
     } finally {
       await subscription.cancel();
       socket.close();
     }
   }
 
-  static LimitlessledControlException _sendError(Object error) {
-    if (isLocalNetworkDenied(
-      error,
-      isApplePlatform: Platform.isIOS || Platform.isMacOS,
-    )) {
-      return const LimitlessledControlException(
-        'The phone could not send to the bridge: Local Network access is off '
-        'for this app (Settings → Privacy & Security → Local Network).',
-      );
+  static LimitlessledControlException _sendError(Object error, String host) {
+    if (localNetworkDeniedText(error, host: host) != null) {
+      return const LimitlessledLocalNetworkDeniedException();
     }
     final detail = error is SocketException
         ? (error.osError?.message ?? error.message)
@@ -91,4 +92,12 @@ class LimitlessledControlException implements UserFacingException {
   const LimitlessledControlException(this.message);
   @override
   String toString() => 'LimitlessledControlException: $message';
+}
+
+/// The frames never left the phone: iOS's Local Network gate is closed.
+class LimitlessledLocalNetworkDeniedException
+    extends LimitlessledControlException
+    implements LocalNetworkDenial {
+  const LimitlessledLocalNetworkDeniedException()
+    : super(localNetworkDeniedMessage);
 }

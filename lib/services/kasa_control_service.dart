@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../core/error_text.dart';
 import '../core/local_network.dart';
 import 'json_fields.dart';
 import 'spec_codec.dart';
@@ -32,9 +33,9 @@ typedef KasaExchange =
 /// The cipher and the 4-byte length framing live in the Rust codec (one tested
 /// place, not re-implemented here), so this client only opens the socket,
 /// writes the bytes the codec framed, and hands the reply back to the codec to
-/// decode. Reply *parsing* is the caller's job via [kasaSysinfoFields], the
-/// same way the SOAP client returns name→value pairs and leaves meaning to the
-/// entity decoder.
+/// decode. Reply *parsing* is the caller's job via [kasaSysinfoFields] and
+/// [kasaRefusal], the same way the SOAP client returns name→value pairs and
+/// leaves meaning to the entity decoder.
 class KasaControlClient {
   final SpecCodec _codec;
   final KasaExchange _exchange;
@@ -60,8 +61,10 @@ class KasaControlClient {
   /// Send one rendered command and return the device's decoded JSON reply.
   ///
   /// Transport failures (unreachable host, timeout, truncated frame) throw
-  /// [KasaControlException]; the reply's own `err_code` is left to the caller,
-  /// which re-polls `get_sysinfo` and shows the true relay state either way.
+  /// [KasaControlException]. The reply's own `err_code` is left to the caller,
+  /// because what it means depends on what was asked: a command it refuses
+  /// failed ([kasaRefusal]), while a reading it refuses is one this model does
+  /// not have — a plug with no energy meter answers `get_emeter` that way.
   Future<String> send(String host, int port, KasaRequestDto request) async {
     final framed = await _codec.kasaEncodeFrame(json: request.json);
     final Uint8List reply;
@@ -71,9 +74,13 @@ class KasaControlClient {
       if (localNetworkDeniedText(e, host: host) != null) {
         throw const KasaLocalNetworkDeniedException();
       }
-      throw KasaControlException('could not reach $host:$port — ${e.message}');
+      final detail = connectionFailureDetail(e);
+      if (isConnectionDropped(e)) {
+        throw KasaControlException('$host:$port hung up — $detail');
+      }
+      throw KasaUnreachableException('could not reach $host:$port — $detail');
     } on TimeoutException {
-      throw KasaControlException(
+      throw KasaUnreachableException(
         '$host:$port did not answer within ${timeout.inSeconds}s',
       );
     }
@@ -211,6 +218,40 @@ Map<String, String> kasaStateFields(String replyJson) {
   return sysinfo.isNotEmpty ? sysinfo : jsonStateFields(replyJson);
 }
 
+/// Why a Kasa reply says its command was not carried out, or null when it does
+/// not say so.
+///
+/// The reply mirrors the request, and a non-zero `err_code` refuses at either
+/// level of it: a whole module this model does not have (a bulb's command sent
+/// to a plug: `{"err_code":-1,"err_msg":"module not support"}` where the
+/// module's answers would be), or one command in it
+/// (`{"system":{"set_relay_state":{"err_code":-3}}}`). Zero is success, and so
+/// is no code at all — firmware leaves it out of some answers — so only a
+/// stated refusal counts as one.
+String? kasaRefusal(String replyJson) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(replyJson);
+  } on FormatException {
+    return null;
+  }
+  if (decoded is! Map) return null;
+  for (final module in decoded.values.whereType<Map<dynamic, dynamic>>()) {
+    for (final answer in [
+      module,
+      ...module.values.whereType<Map<dynamic, dynamic>>(),
+    ]) {
+      final code = answer['err_code'];
+      if (code is! num || code == 0) continue;
+      final said = answer['err_msg'];
+      return said is String && said.isNotEmpty
+          ? '$said, error $code'
+          : 'error $code';
+    }
+  }
+  return null;
+}
+
 /// The Kasa transport failed: unreachable host, timeout, or an unreadable
 /// reply.
 class KasaControlException implements Exception {
@@ -226,4 +267,21 @@ class KasaControlException implements Exception {
 class KasaLocalNetworkDeniedException extends KasaControlException
     implements LocalNetworkDenial {
   const KasaLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
+}
+
+/// Nothing answered at the plug's address. What a person is told is in
+/// [message]; [detail] is what the socket said, for the log.
+class KasaUnreachableException extends KasaControlException
+    implements DeviceUnreachable {
+  final String detail;
+  const KasaUnreachableException(this.detail) : super(deviceUnreachableMessage);
+  @override
+  String toString() => 'KasaUnreachableException: $detail';
+}
+
+/// The device answered a command, and the answer was no ([kasaRefusal]).
+class KasaRefusedException extends KasaControlException
+    implements UserFacingException {
+  const KasaRefusedException(String why)
+    : super('The device refused that command ($why).');
 }

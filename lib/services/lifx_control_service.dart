@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'real_network_scan_service.dart' show isLocalNetworkDenied;
+import '../core/local_network.dart';
 
 /// The transport half of LIFX control: move datagram bytes over UDP.
 ///
@@ -33,7 +33,14 @@ class LifxControlClient {
   /// points it at a loopback responder on an ephemeral port.
   final int port;
 
-  LifxControlClient({this.port = defaultPort});
+  /// Where each exchange's socket comes from; tests may bind elsewhere.
+  final Future<RawDatagramSocket> Function() _open;
+
+  LifxControlClient({
+    this.port = defaultPort,
+    Future<RawDatagramSocket> Function()? bind,
+  }) : _open =
+           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0));
 
   int _sequence = 0;
 
@@ -54,7 +61,7 @@ class LifxControlClient {
   /// unclassified error. Both are funnelled here.
   Future<RawDatagramSocket> _bind() async {
     try {
-      return await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      return await _open();
     } on SocketException catch (e) {
       throw LifxTransportException(
         'could not open a socket to talk to the light (${e.message}).',
@@ -83,21 +90,15 @@ class LifxControlClient {
   /// the socket. Every listener here routes that error through this, so iOS
   /// Local Network denial reads as that — not as a silent "write-only"
   /// light, an empty setup network, or an uncaught zone error.
-  static LifxTransportException _sendError(Object error) {
-    if (isLocalNetworkDenied(
-      error,
-      isApplePlatform: Platform.isIOS || Platform.isMacOS,
-    )) {
-      return const LifxTransportException(
-        'the phone could not send to the light: Local Network access is off '
-        'for this app (Settings → Privacy & Security → Local Network).',
-      );
+  static LifxTransportException _sendError(Object error, String host) {
+    if (localNetworkDeniedText(error, host: host) != null) {
+      return const LifxLocalNetworkDeniedException();
     }
     final detail = error is SocketException
-        ? (error.osError?.message ?? error.message)
+        ? connectionFailureDetail(error)
         : '$error';
-    return LifxTransportException(
-      'the phone could not send to the light ($detail).',
+    return LifxUnreachableException(
+      'the phone could not send to the light at $host — $detail',
     );
   }
 
@@ -128,7 +129,7 @@ class LifxControlClient {
         );
       }
       final failed = sendError;
-      if (failed != null) throw _sendError(failed);
+      if (failed != null) throw _sendError(failed, host);
     } finally {
       await subscription.cancel();
       socket.close();
@@ -178,7 +179,9 @@ class LifxControlClient {
       // closed socket, and the light read as write-only after 3 s.
       onError: (Object e) {
         failed = true;
-        if (!completer.isCompleted) completer.completeError(_sendError(e));
+        if (!completer.isCompleted) {
+          completer.completeError(_sendError(e, host));
+        }
       },
     );
     try {
@@ -254,7 +257,7 @@ class LifxControlClient {
       if (!refused.isCompleted) {
         await Future.any([Future<void>.delayed(window), refused.future]);
       }
-      if (refused.isCompleted) throw _sendError(await refused.future);
+      if (refused.isCompleted) throw _sendError(await refused.future, host);
       return replies;
     } finally {
       await subscription.cancel();
@@ -272,4 +275,20 @@ class LifxTransportException implements Exception {
   const LifxTransportException(this.message);
   @override
   String toString() => 'LifxTransportException: $message';
+}
+
+/// Nothing answered at the light's address. What a person is told is in
+/// [message]; [detail] is what the socket said, for the log.
+class LifxUnreachableException extends LifxTransportException
+    implements DeviceUnreachable {
+  final String detail;
+  const LifxUnreachableException(this.detail) : super(deviceUnreachableMessage);
+  @override
+  String toString() => 'LifxUnreachableException: $detail';
+}
+
+/// The packet never left the phone: iOS's Local Network gate is closed.
+class LifxLocalNetworkDeniedException extends LifxTransportException
+    implements LocalNetworkDenial {
+  const LifxLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }

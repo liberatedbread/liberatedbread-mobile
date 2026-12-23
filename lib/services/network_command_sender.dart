@@ -1019,9 +1019,9 @@ class NetworkCommandSender {
 
   /// The Kasa send: render the JSON command and write it to the plug over
   /// the socket. Like the HTTP send there is no read-back and no
-  /// description to resolve; the caller re-polls `get_sysinfo` afterwards,
-  /// so the switch snaps to the plug's true state whether or not the write
-  /// took.
+  /// description to resolve. A command the device refuses throws, because
+  /// nothing else shows it: the re-poll afterwards reads back the state it
+  /// was already in, and a group run never re-polls.
   Future<void> _sendKasa(
     NetworkActionDto action,
     Map<String, String> values,
@@ -1031,7 +1031,8 @@ class NetworkCommandSender {
       commandName: action.commandName,
       values: values,
     );
-    await _kasa.send(host, _kasaHostPort, request);
+    final refusal = kasaRefusal(await _kasa.send(host, _kasaHostPort, request));
+    if (refusal != null) throw KasaRefusedException(refusal);
   }
 
   /// The Yeelight send: render the JSON and write its line. Unlike the Kasa
@@ -1111,9 +1112,7 @@ class NetworkCommandSender {
 
   /// The Rabbit Air send: sync the clock, render the envelope, encrypt it
   /// under the user key, and send it as one UDP datagram. Like the Kasa
-  /// send there is no read-back; the caller re-polls `get_state`
-  /// afterwards, so a control snaps to the purifier's true state whether or
-  /// not the write took.
+  /// send there is no read-back, and a reply that carries an error throws.
   Future<void> _sendRabbitAir(
     NetworkActionDto action,
     Map<String, String> values,
@@ -1137,7 +1136,17 @@ class NetworkCommandSender {
       requestId: _rabbitAir.nextRequestId(),
       deviceTs: _rabbitAir.deviceTs(host),
     );
-    await _rabbitAir.send(host, _rabbitAirHostPort, request, userKey: key);
+    final reply = await _rabbitAir.send(
+      host,
+      _rabbitAirHostPort,
+      request,
+      userKey: key,
+    );
+    if (rabbitAirRefused(reply)) {
+      throw const RabbitAirControlException(
+        'the purifier answered the command with an error',
+      );
+    }
   }
 
   /// The SOAP send: read back the settings this action carries but is not

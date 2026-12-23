@@ -163,7 +163,7 @@ class FakeSpecCodec implements SpecCodec {
   renderNetworkHttpCommandCalls = [];
 
   /// Returned by [listNetworkInstances]. Defaults to no children.
-  final List<NetworkInstanceDto> instances;
+  List<NetworkInstanceDto> instances;
 
   /// Returned by [readNetworkInstance], as a function of the instance id.
   List<NetworkRoleReadingDto> Function(String instanceId)? instanceReadings;

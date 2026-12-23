@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import 'spec_codec.dart';
 
 /// The transport half of Yeelight LAN control: one JSON line down a TCP socket
@@ -29,7 +30,15 @@ class YeelightControlClient {
 
   final SpecCodec _codec;
 
-  YeelightControlClient(this._codec);
+  /// How the socket is opened; tests may fail it.
+  final Future<Socket> Function(String host, int port, {Duration? timeout})
+  _connect;
+
+  YeelightControlClient(
+    this._codec, {
+    Future<Socket> Function(String host, int port, {Duration? timeout})?
+    connect,
+  }) : _connect = connect ?? Socket.connect;
 
   /// Send [request] and return the reply that answers it.
   ///
@@ -43,7 +52,7 @@ class YeelightControlClient {
     final line = await _codec.yeelightEncodeLine(json: request.json);
     final YeelightReplyDto reply;
     try {
-      final socket = await Socket.connect(host, port, timeout: timeout);
+      final socket = await _connect(host, port, timeout: timeout);
       try {
         socket.add(line);
         await socket.flush();
@@ -52,6 +61,9 @@ class YeelightControlClient {
         socket.destroy();
       }
     } on SocketException catch (e) {
+      if (localNetworkDeniedText(e, host: host) != null) {
+        throw const YeelightLocalNetworkDeniedException();
+      }
       throw YeelightControlException(
         'Could not reach the light at $host:$port (${e.message}). Yeelight '
         'lights can refuse this connection until LAN Control is turned on for '
@@ -109,4 +121,12 @@ class YeelightControlException implements UserFacingException {
   const YeelightControlException(this.message);
   @override
   String toString() => 'YeelightControlException: $message';
+}
+
+/// The request never left the phone: iOS's Local Network gate is closed, which
+/// has nothing to do with the lamp's own LAN Control switch.
+class YeelightLocalNetworkDeniedException extends YeelightControlException
+    implements LocalNetworkDenial {
+  const YeelightLocalNetworkDeniedException()
+    : super(localNetworkDeniedMessage);
 }

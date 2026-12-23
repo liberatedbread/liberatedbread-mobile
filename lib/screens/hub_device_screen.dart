@@ -10,13 +10,13 @@ import '../core/error_text.dart';
 import '../core/hue_bridge_id.dart';
 import '../core/local_network.dart';
 import '../models/network_device.dart';
-import '../providers/app_settings_provider.dart';
 import '../providers/hub_control_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/hub_credential_store.dart';
 import '../services/hub_http_client.dart';
 import '../services/spec_codec.dart';
+import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/hub_pairing_sheet.dart';
 import '../widgets/unexpected_services_banner.dart';
@@ -314,7 +314,7 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       } catch (e) {
         if (!mounted) return;
         setState(() {
-          _error = friendlyErrorText(
+          _error = silenceExplainedErrorText(
             e,
             context: 'hub control read-back',
             fallback:
@@ -449,6 +449,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final paired = _credentials != null;
+    final error = _error;
+    final failure = error == null ? null : DeviceFailure(error);
+    // With nothing to press yet the failure is the page, so it leads it.
+    final hasControls = paired && !_loading;
 
     return Scaffold(
       backgroundColor: scheme.surface,
@@ -480,64 +484,48 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            // Services the hub's spec does not describe: the "oh hey" banner
-            // offers to tell us.
-            WifiDeviceReportBanner(
-              specKey: widget.specKey,
-              device: widget.device,
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  _error!,
-                  style: text.bodyMedium?.copyWith(color: scheme.error),
-                ),
+        child: ControlsWithFailure(
+          failure: hasControls ? failure : null,
+          controls: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+            children: [
+              // Services the hub's spec does not describe: the "oh hey" banner
+              // offers to tell us.
+              WifiDeviceReportBanner(
+                specKey: widget.specKey,
+                device: widget.device,
               ),
-            // iOS blocked the request itself (Local Network off, or its
-            // prompt unanswered): the fix is a switch in Settings.
-            if (isLocalNetworkDeniedText(_error))
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () =>
-                      unawaited(ref.read(appSettingsOpenerProvider)()),
-                  icon: const Icon(Icons.settings, size: 18),
-                  label: const Text('Open Settings'),
-                ),
-              ),
-            if (_loading) ...[
-              const SizedBox(height: 48),
-              const Center(child: CircularProgressIndicator()),
-              const SizedBox(height: 16),
-              Center(
-                child: Text(
-                  'Asking the bridge...',
-                  style: text.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+              if (failure != null && !hasControls) failure,
+              if (_loading) ...[
+                const SizedBox(height: 48),
+                const Center(child: CircularProgressIndicator()),
+                const SizedBox(height: 16),
+                Center(
+                  child: Text(
+                    'Asking the bridge...',
+                    style: text.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
-            ] else if (!paired) ...[
-              _pairingCard(),
-            ] else ...[
-              for (final entity in _instancedEntities) ...[
-                for (final child
-                    in _childrenByEntity[entity.name] ??
-                        const <NetworkInstanceDto>[]) ...[
-                  _childCard(entity, child),
-                  const SizedBox(height: 12),
+              ] else if (!paired) ...[
+                _pairingCard(),
+              ] else ...[
+                for (final entity in _instancedEntities) ...[
+                  for (final child
+                      in _childrenByEntity[entity.name] ??
+                          const <NetworkInstanceDto>[]) ...[
+                    _childCard(entity, child),
+                    const SizedBox(height: 12),
+                  ],
+                  if ((_childrenByEntity[entity.name] ?? const []).isEmpty)
+                    _emptyCard(entity),
                 ],
-                if ((_childrenByEntity[entity.name] ?? const []).isEmpty)
-                  _emptyCard(entity),
+                const SizedBox(height: 16),
+                _bridgeInfo(),
               ],
-              const SizedBox(height: 16),
-              _bridgeInfo(),
             ],
-          ],
+          ),
         ),
       ),
     );

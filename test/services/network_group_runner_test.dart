@@ -6,6 +6,8 @@
 // says "on", and every no-send outcome is an honest per-member skip. The
 // planning rules themselves are pinned in group_actions_network_test.dart.
 
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -73,6 +75,7 @@ void main() {
     FakeSpecCodec codec,
     MockClient httpClient, {
     CredentialReader Function(NetworkDevice device)? credentialsFor,
+    KasaExchange? kasaExchange,
   }) => NetworkGroupRunner(
     codec: codec,
     credentialsFor: credentialsFor,
@@ -98,7 +101,7 @@ void main() {
               (request) async => fail('no SOAP exchange in this test'),
             ),
           ),
-          kasa: KasaControlClient(codec),
+          kasa: KasaControlClient(codec, exchange: kasaExchange),
           rabbitAir: RabbitAirControlClient(codec),
           ecp2: Ecp2ControlService(
             connector: (host, port) async =>
@@ -460,6 +463,51 @@ void main() {
     final last = await lastEventOf(events);
     expect(last.status, GroupDeviceStatus.skipped);
     expect(last.detail, 'Cancelled');
+  });
+
+  // A plug answers "I have no such module" to a bulb's command, and the run
+  // counted that as "1 command sent".
+  test('a Kasa command the device refused fails its row, by name', () async {
+    final codec = FakeSpecCodec();
+    final last = await lastEventOf(
+      runner(
+        codec,
+        MockClient((request) async => fail('no HTTP in this test')),
+        kasaExchange: (host, port, request, timeout) async =>
+            Uint8List.fromList(
+              await codec.kasaEncodeFrame(
+                json:
+                    '{"smartlife.iot.smartbulb.lightingservice":'
+                    '{"err_code":-1,"err_msg":"module not support"}}',
+              ),
+            ),
+      ).run(GroupOp.turnOff, [
+        _member([
+          const NetworkEntityDto(
+            name: 'Light',
+            platform: 'light',
+            stateCommand: '',
+            transport: 'tcp-json',
+            isInstanced: false,
+            options: [],
+            actions: [
+              NetworkActionDto(
+                role: 'turn_off',
+                commandName: 'light_off',
+                transport: 'tcp-json',
+                userParams: [],
+                readBack: [],
+                credentials: [],
+                instanceParams: [],
+              ),
+            ],
+          ),
+        ], category: 'light'),
+      ], stop: StopSignal()),
+    );
+    expect(last.status, GroupDeviceStatus.failed);
+    expect(last.detail, contains('refused'));
+    expect(last.detail, contains('module not support'));
   });
 
   test('a member that fails does not fail its neighbours', () async {

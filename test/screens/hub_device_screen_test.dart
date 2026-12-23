@@ -318,6 +318,31 @@ void main() {
     expect(find.byType(Switch), findsNWidgets(2));
   });
 
+  testWidgets('a refused write says so however far down the light is', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      _bridgeId,
+      const HubCredentials(username: 'testuser'),
+    );
+    codec.instances = [
+      for (var i = 1; i <= 30; i++) NetworkInstanceDto(id: '$i', label: 'L$i'),
+    ];
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('L30'), 300);
+    await tester.pumpAndSettle();
+    client.sendError = HubTransportException('HTTP 503');
+
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('did not accept that').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   // By the re-read the bridge has taken the write. Sharing one catch called
   // a failed re-read "did not accept that. Try again." — a retry writes
   // twice.

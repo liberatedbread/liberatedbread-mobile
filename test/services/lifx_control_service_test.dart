@@ -161,9 +161,9 @@ void main() {
     // Before the fix each of these was an uncaught zone error (which fails
     // the test) and read as a silent null / empty list / no-op.
     final refused = throwsA(
-      isA<LifxTransportException>().having(
-        (e) => e.message,
-        'message',
+      isA<LifxUnreachableException>().having(
+        (e) => '$e',
+        'the log line',
         contains('could not send to the light'),
       ),
     );

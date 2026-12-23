@@ -27,6 +27,9 @@ class _FakeTransport implements RabbitAirControlTransport {
   /// Thrown by [send] for a COMMAND request (one with a command name).
   Object? sendError;
 
+  /// What the purifier answers a COMMAND with.
+  String commandReply = '{"data":{}}';
+
   /// Thrown by [send] for a STATE request — the re-poll after a send, and
   /// the initial load.
   Object? pollError;
@@ -72,7 +75,7 @@ class _FakeTransport implements RabbitAirControlTransport {
       return stateReply;
     }
     if (sendError != null) throw sendError!;
-    return '{"data":{}}';
+    return commandReply;
   }
 }
 
@@ -142,6 +145,7 @@ Future<void> _pumpPanel(
   WidgetTester tester, {
   required _FakeTransport transport,
   required FakeSpecCodec codec,
+  List<NetworkEntityDto> entities = const [_entity],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -151,7 +155,7 @@ Future<void> _pumpPanel(
           body: SingleChildScrollView(
             child: RabbitAirControlsPanel(
               specYaml: 'y',
-              entities: const [_entity],
+              entities: entities,
               transport: transport,
             ),
           ),
@@ -257,6 +261,72 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('did not accept that'), findsOneWidget);
+  });
+
+  // The purifier answers every command, and carries `error` in the answer when
+  // it did not do it. The reply was thrown away, so the press looked taken.
+  testWidgets('a command answered with an error was not taken', (tester) async {
+    final transport = _FakeTransport()..commandReply = '{"id":7,"error":true}';
+    await _pumpPanel(tester, transport: transport, codec: _codec());
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('did not accept that'), findsOneWidget);
+  });
+
+  // The failure was drawn at the top of the panel only, off the screen from
+  // any control below the fold.
+  testWidgets('a failed press says so however far down the control is', (
+    tester,
+  ) async {
+    final transport = _FakeTransport()
+      ..sendError = const RabbitAirUnreachableException.silent('no answer');
+    await _pumpPanel(
+      tester,
+      transport: transport,
+      codec: _codec(),
+      entities: [
+        for (var i = 1; i <= 20; i++)
+          NetworkEntityDto(
+            isInstanced: _entity.isInstanced,
+            name: 'Switch $i',
+            platform: _entity.platform,
+            stateCommand: _entity.stateCommand,
+            valueField: _entity.valueField,
+            options: _entity.options,
+            actions: _entity.actions,
+          ),
+      ],
+    );
+    await tester.ensureVisible(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Could not reach the purifier').hitTestable(),
+      findsOneWidget,
+    );
+    // Silence can also be a wrong key, so the way to change it comes along.
+    await tester.tap(find.text('Enter a different user key').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('a purifier that took a command and went quiet still took it', (
+    tester,
+  ) async {
+    final transport = _FakeTransport();
+    await _pumpPanel(tester, transport: transport, codec: _codec());
+
+    transport.pollError = const RabbitAirUnreachableException.silent('no');
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('The purifier took that'), findsOneWidget);
+    expect(find.textContaining('Could not reach'), findsNothing);
   });
 
   testWidgets('a failed re-poll is not reported as a refused command', (

@@ -8,6 +8,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show OSError, SocketException;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/roomba_provider.dart';
@@ -45,6 +47,7 @@ import '../fakes/fake_ecp2_socket.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../fakes/wrapped_socket_failure.dart';
 
 /// The ECP2 override for tests that assert the PLAIN path: a service that
 /// never opens a session, so a refusal stays a refusal — without opening a
@@ -673,6 +676,7 @@ void main() {
       WidgetTester tester, {
       required List<http.Request> received,
       int statusCode = 200,
+      Object? failure,
       List<NetworkEntityDto> entities = remoteEntities,
       Ecp2ControlService? ecp2,
     }) async {
@@ -690,6 +694,7 @@ void main() {
       );
       final roku = MockClient((request) async {
         received.add(request);
+        if (failure != null) throw failure;
         return http.Response('', statusCode);
       });
       // The SOAP client MUST go unused: a Roku serves no setup.xml, and a
@@ -1024,6 +1029,42 @@ void main() {
       expect(downPos.dx, closeTo(okPos.dx, 1));
       expect(upPos.dy, lessThan(okPos.dy));
       expect(okPos.dy, lessThan(downPos.dy));
+    });
+
+    // The failure was the first line of the list, so a press further down the
+    // remote looked like a press that did nothing.
+    testWidgets('a failed press says so wherever the remote is scrolled to, '
+        'and moves nothing', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final received = <http.Request>[];
+      await pumpRemote(
+        tester,
+        received: received,
+        failure: WrappedSocketFailure(
+          const SocketException(
+            'Connection failed',
+            osError: OSError('No route to host', 113),
+          ),
+        ),
+        entities: [
+          for (var i = 1; i <= 24; i++) button('Input $i', 'mdi:hdmi-port'),
+        ],
+      );
+      final last = find.widgetWithText(FilledButton, 'Input 24');
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(last);
+
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+
+      expect(received, hasLength(1));
+      expect(find.text(deviceUnreachableMessage).hitTestable(), findsOneWidget);
+      // A button that slid down as the message appeared would put its
+      // neighbour under the finger about to press it again.
+      expect(tester.getTopLeft(last), before);
     });
 
     testWidgets('a keyed remote fits a phone', (tester) async {
