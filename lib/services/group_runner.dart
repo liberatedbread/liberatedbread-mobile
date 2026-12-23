@@ -403,24 +403,7 @@ class GroupRunner {
       );
     }
     for (final write in writes) {
-      final bytes = await _codec.encodeCommand(
-        specYaml: specYaml,
-        // The pair, not just the characteristic: UUIDs repeat across
-        // services with different command tables, and the codec scopes its
-        // lookup to the named service.
-        serviceUuid: write.serviceUuid,
-        charUuid: write.charUuid,
-        commandName: write.commandName,
-        params: write.params,
-      );
-      await _ble
-          .writeCharacteristic(
-            member.id,
-            write.serviceUuid,
-            write.charUuid,
-            bytes,
-          )
-          .timeout(ioTimeout);
+      await _sendWrite(member, specYaml, write);
     }
     return GroupRunEvent(
       deviceId: member.id,
@@ -429,6 +412,58 @@ class GroupRunner {
           ? '1 command sent'
           : '${writes.length} commands sent',
     );
+  }
+
+  /// Encode and send one resolved write, as however many packets the command
+  /// takes. The codec is asked for the pair, not just the characteristic:
+  /// UUIDs repeat across services with different command tables.
+  Future<void> _sendWrite(
+    GroupMember member,
+    String specYaml,
+    GroupWrite write,
+  ) async {
+    final exchanged = await runCommandExchange(
+      _ble,
+      _codec,
+      deviceId: member.id,
+      specYaml: specYaml,
+      serviceUuid: write.serviceUuid,
+      charUuid: write.charUuid,
+      commandName: write.commandName,
+      params: write.params,
+      writeTimeout: ioTimeout,
+    );
+    if (exchanged) return;
+    final packets = await _codec.encodeCommandWrites(
+      specYaml: specYaml,
+      serviceUuid: write.serviceUuid,
+      charUuid: write.charUuid,
+      commandName: write.commandName,
+      params: write.params,
+    );
+    final ble = _ble;
+    if (packets.length > 1 && ble is BlePacketWriter) {
+      // Whole, so that nothing else written to the device lands inside it.
+      await ble
+          .writeCharacteristicPackets(
+            member.id,
+            write.serviceUuid,
+            write.charUuid,
+            packets,
+          )
+          .timeout(ioTimeout * packets.length);
+      return;
+    }
+    for (final packet in packets) {
+      await ble
+          .writeCharacteristic(
+            member.id,
+            write.serviceUuid,
+            write.charUuid,
+            packet,
+          )
+          .timeout(ioTimeout);
+    }
   }
 
   /// Pride mode on one member: a picture if it can hold one, else a colour.
@@ -463,21 +498,7 @@ class GroupRunner {
       return skip("Can't show a picture or a colour");
     }
     for (final write in writes) {
-      final bytes = await _codec.encodeCommand(
-        specYaml: specYaml,
-        serviceUuid: write.serviceUuid,
-        charUuid: write.charUuid,
-        commandName: write.commandName,
-        params: write.params,
-      );
-      await _ble
-          .writeCharacteristic(
-            member.id,
-            write.serviceUuid,
-            write.charUuid,
-            bytes,
-          )
-          .timeout(ioTimeout);
+      await _sendWrite(member, specYaml, write);
     }
     return GroupRunEvent(
       deviceId: member.id,

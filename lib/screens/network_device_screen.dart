@@ -3068,7 +3068,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       child: UnclaimedActions(
         actions: [
           for (final action in entity.actions)
-            (role: action.role, takesValue: action.userParams.isNotEmpty),
+            UnclaimedAction.network(action, options: entity.options),
         ],
         claimed: claimed,
         // This screen's own send path, so an unclaimed action gets the same
@@ -3077,6 +3077,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         onSend: (role) async {
           final action = _actionFor(entity, role);
           if (action != null) await _send(entity, action);
+        },
+        onSendValue: (role, value) async {
+          final action = _actionFor(entity, role);
+          if (action == null) return;
+          await _send(
+            entity,
+            action,
+            values: {action.userParams.single: '${value.round()}'},
+          );
         },
         // `_sending` keys on the entity rather than the role, so there is no
         // per-role wait to show: the row goes inert while this entity is
@@ -3361,9 +3370,16 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final min = entity.setpointMin;
     final max = entity.setpointMax;
     final step = entity.setpointStep;
-    // A slider needs a bounded range to be honest; without one the edit
-    // dialog (which can validate what it is told after the fact) stays.
-    final hasRange = action != null && min != null && max != null && max > min;
+    // A slider needs a bounded range to be honest, and few enough steps that
+    // a thumb can land on one: a channel out of 9999 is typed. Without either
+    // the edit dialog (which can validate what it is told after the fact)
+    // stays.
+    final hasRange =
+        action != null &&
+        min != null &&
+        max != null &&
+        max > min &&
+        (max - min) / (step == null || step <= 0 ? 1 : step) <= 1000;
     final pending = _pendingSetpoints[entity.name];
     final shown = pending ?? reading?.number;
 

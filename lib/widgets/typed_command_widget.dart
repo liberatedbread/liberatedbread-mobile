@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -9,7 +10,9 @@ import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/value_format.dart';
+import '../providers/ble_provider.dart';
 import '../providers/spec_codec_provider.dart';
+import '../services/ble_write_plan_runner.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
@@ -376,20 +379,33 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       final types = {
         for (final p in widget.command.parameters) p.name: p.valueType,
       };
-      final writes = await codec.encodeCommandWrites(
+      final params = {
+        for (final e in _values.entries)
+          if (_isSendable(e.key))
+            e.key: types[e.key] == 'float32'
+                ? e.value
+                : e.value.roundToDouble(),
+      };
+      final exchanged = await runCommandExchange(
+        ref.read(bleServiceProvider),
+        codec,
+        deviceId: widget.deviceId,
         specYaml: widget.specYaml,
         serviceUuid: widget.serviceUuid,
         charUuid: widget.charUuid,
         commandName: widget.command.name,
-        params: {
-          for (final e in _values.entries)
-            if (_isSendable(e.key))
-              e.key: types[e.key] == 'float32'
-                  ? e.value
-                  : e.value.roundToDouble(),
-        },
+        params: params,
       );
-      if (writes.isEmpty) {
+      final writes = exchanged
+          ? const <Uint8List>[]
+          : await codec.encodeCommandWrites(
+              specYaml: widget.specYaml,
+              serviceUuid: widget.serviceUuid,
+              charUuid: widget.charUuid,
+              commandName: widget.command.name,
+              params: params,
+            );
+      if (writes.isEmpty && !exchanged) {
         throw StateError('The command produced no BLE writes.');
       }
       var completed = 0;
@@ -397,14 +413,16 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         // As one run, not a loop of single writes: a fragmented command
         // (an Orba's BLE-MIDI SysEx) only means something if no other write
         // to the device lands between its packets.
-        await writeServiceCommandPackets(
-          container,
-          deviceId: widget.deviceId,
-          serviceUuid: widget.serviceUuid,
-          charUuid: widget.charUuid,
-          packets: [for (final bytes in writes) bytes.toList()],
-          onPacketWritten: () => completed++,
-        );
+        if (!exchanged) {
+          await writeServiceCommandPackets(
+            container,
+            deviceId: widget.deviceId,
+            serviceUuid: widget.serviceUuid,
+            charUuid: widget.charUuid,
+            packets: [for (final bytes in writes) bytes.toList()],
+            onPacketWritten: () => completed++,
+          );
+        }
       } catch (e) {
         if (completed > 0) {
           throw _PartialWriteException(completed, writes.length, e);

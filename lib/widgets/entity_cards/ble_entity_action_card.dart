@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
-import '../../providers/spec_codec_provider.dart';
 import '../../services/spec_codec.dart';
 import '../confirm_dialog.dart';
 import '../decoded_value_widget.dart';
@@ -85,10 +84,8 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
   /// Every resolved action in the shape [UnclaimedActions] compares against.
   /// A role with no user parameter is a fixed command, which is drawable as a
   /// button without knowing anything else about the role.
-  List<({String role, bool takesValue})> get _resolvedActions => [
-    for (final action in widget.entity.actions)
-      (role: action.role, takesValue: action.userParams.isNotEmpty),
-  ];
+  List<UnclaimedAction> get _resolvedActions =>
+      widget.entity.actions.map(UnclaimedAction.ble).toList(growable: false);
 
   /// Whatever the platform's own builder below did not draw. Each of the four
   /// builders knows one role set, and the table resolves roles none of them
@@ -108,6 +105,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
         actions: actions,
         claimed: claimed,
         onSend: _sendRole,
+        onSendValue: (role, value) => _sendRole(role, value: value),
         sendingRole: _sendingRole,
       ),
     );
@@ -116,17 +114,20 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
   /// An unclaimed action goes out through the same codec write as a drawn
   /// one, so a role this card never learned about cannot acquire a second
   /// send path with its own encoding and its own error handling.
-  Future<void> _sendRole(String role) async {
+  Future<void> _sendRole(String role, {double? value}) async {
     final action = _action(role);
     if (action == null) return;
-    await _sendConfirmedOnLock(action);
+    await _sendConfirmedOnLock(action, value: value);
   }
 
   /// [_send] for a momentary action, asking first on a lock; see [isLock].
   /// Only a cover's `open_cover` is known to open, so only it gets the
   /// 'Unlock X?' wording; a press or an unclaimed role is named as what it
   /// is, so a 'Lock' button is not confirmed as an unlock.
-  Future<void> _sendConfirmedOnLock(EntityActionDto action) async {
+  Future<void> _sendConfirmedOnLock(
+    EntityActionDto action, {
+    double? value,
+  }) async {
     if (widget.isLock) {
       final role = action.role;
       final confirmed = role == 'open_cover'
@@ -139,7 +140,10 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
             );
       if (!confirmed || !mounted) return;
     }
-    await _send(action);
+    await _send(
+      action,
+      params: value == null ? const {} : {action.userParams.single: value},
+    );
   }
 
   Future<void> _send(
@@ -165,24 +169,14 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       if (assume != null) _assumed = assume;
     });
     try {
-      final codec = ref.read(specCodecProvider);
-      final container = ProviderScope.containerOf(context, listen: false);
-      final bytes = await codec.encodeCommand(
+      await sendServiceCommand(
+        ProviderScope.containerOf(context, listen: false),
+        deviceId: widget.deviceId,
         specYaml: widget.specYaml,
-        // Scoped to the write's service: a twin UUID under another service
-        // must not lend this send its command table.
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
         params: action.withFixed(params),
-      );
-      // Through the shared writer, so the readings in this service re-read.
-      await writeServiceCommand(
-        container,
-        deviceId: widget.deviceId,
-        serviceUuid: action.serviceUuid,
-        charUuid: action.characteristicUuid,
-        bytes: bytes.toList(),
         stateServiceUuid: widget.stateServiceUuid,
       );
       if (!mounted) return;

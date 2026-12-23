@@ -5,6 +5,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/casambi_api.dart';
 import 'api/device_api.dart';
 import 'api/enphase_api.dart';
 import 'api/eufy_api.dart';
@@ -346,6 +347,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageWriteDto dco_decode_box_autoadd_image_write_dto(dynamic raw);
 
   @protected
+  ImageWritePlanDto dco_decode_box_autoadd_image_write_plan_dto(dynamic raw);
+
+  @protected
   InMotionLayout dco_decode_box_autoadd_in_motion_layout(dynamic raw);
 
   @protected
@@ -383,6 +387,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PanelResolutionDto dco_decode_box_autoadd_panel_resolution_dto(dynamic raw);
+
+  @protected
+  PlainLanAskDto dco_decode_box_autoadd_plain_lan_ask_dto(dynamic raw);
 
   @protected
   PrintChoiceDto dco_decode_box_autoadd_print_choice_dto(dynamic raw);
@@ -461,6 +468,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  WindowedStreamDto dco_decode_box_autoadd_windowed_stream_dto(dynamic raw);
+
+  @protected
   BrotherPtStatusDto dco_decode_brother_pt_status_dto(dynamic raw);
 
   @protected
@@ -477,6 +487,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CameraStreamDto dco_decode_camera_stream_dto(dynamic raw);
+
+  @protected
+  CasambiAgreementDto dco_decode_casambi_agreement_dto(dynamic raw);
+
+  @protected
+  CasambiChannelsDto dco_decode_casambi_channels_dto(dynamic raw);
+
+  @protected
+  CasambiHelloDto dco_decode_casambi_hello_dto(dynamic raw);
+
+  @protected
+  CasambiPacketDto dco_decode_casambi_packet_dto(dynamic raw);
+
+  @protected
+  CasambiTargetKind dco_decode_casambi_target_kind(dynamic raw);
 
   @protected
   CatalogueEntryDto dco_decode_catalogue_entry_dto(dynamic raw);
@@ -785,6 +810,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NetworkEntityDto> dco_decode_list_network_entity_dto(dynamic raw);
 
   @protected
+  List<NetworkFixedParamDto> dco_decode_list_network_fixed_param_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<NetworkInstanceDto> dco_decode_list_network_instance_dto(dynamic raw);
 
   @protected
@@ -1009,6 +1039,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetworkEntitySurfaceDto dco_decode_network_entity_surface_dto(dynamic raw);
 
   @protected
+  NetworkFixedParamDto dco_decode_network_fixed_param_dto(dynamic raw);
+
+  @protected
   NetworkInstanceDto dco_decode_network_instance_dto(dynamic raw);
 
   @protected
@@ -1089,6 +1122,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ImageWriteDto? dco_decode_opt_box_autoadd_image_write_dto(dynamic raw);
 
   @protected
+  ImageWritePlanDto? dco_decode_opt_box_autoadd_image_write_plan_dto(
+    dynamic raw,
+  );
+
+  @protected
   InMotionLayout? dco_decode_opt_box_autoadd_in_motion_layout(dynamic raw);
 
   @protected
@@ -1129,6 +1167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PanelResolutionDto? dco_decode_opt_box_autoadd_panel_resolution_dto(
     dynamic raw,
   );
+
+  @protected
+  PlainLanAskDto? dco_decode_opt_box_autoadd_plain_lan_ask_dto(dynamic raw);
 
   @protected
   PrintChoiceDto? dco_decode_opt_box_autoadd_print_choice_dto(dynamic raw);
@@ -1204,6 +1245,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  WindowedStreamDto? dco_decode_opt_box_autoadd_windowed_stream_dto(
+    dynamic raw,
+  );
+
+  @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
@@ -1246,6 +1292,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PhilipsAirReplyDto dco_decode_philips_air_reply_dto(dynamic raw);
+
+  @protected
+  PlainLanAskDto dco_decode_plain_lan_ask_dto(dynamic raw);
 
   @protected
   PlainLanReplyDto dco_decode_plain_lan_reply_dto(dynamic raw);
@@ -1506,6 +1555,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WemoJoinStatus dco_decode_wemo_join_status(dynamic raw);
+
+  @protected
+  WindowedStreamDto dco_decode_windowed_stream_dto(dynamic raw);
 
   @protected
   XBeeFrameDto dco_decode_x_bee_frame_dto(dynamic raw);
@@ -1845,6 +1897,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ImageWritePlanDto sse_decode_box_autoadd_image_write_plan_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   InMotionLayout sse_decode_box_autoadd_in_motion_layout(
     SseDeserializer deserializer,
   );
@@ -1900,6 +1957,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PanelResolutionDto sse_decode_box_autoadd_panel_resolution_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanAskDto sse_decode_box_autoadd_plain_lan_ask_dto(
     SseDeserializer deserializer,
   );
 
@@ -2000,6 +2062,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  WindowedStreamDto sse_decode_box_autoadd_windowed_stream_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BrotherPtStatusDto sse_decode_brother_pt_status_dto(
     SseDeserializer deserializer,
   );
@@ -2024,6 +2091,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CameraStreamDto sse_decode_camera_stream_dto(SseDeserializer deserializer);
+
+  @protected
+  CasambiAgreementDto sse_decode_casambi_agreement_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CasambiChannelsDto sse_decode_casambi_channels_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CasambiHelloDto sse_decode_casambi_hello_dto(SseDeserializer deserializer);
+
+  @protected
+  CasambiPacketDto sse_decode_casambi_packet_dto(SseDeserializer deserializer);
+
+  @protected
+  CasambiTargetKind sse_decode_casambi_target_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   CatalogueEntryDto sse_decode_catalogue_entry_dto(
@@ -2422,6 +2510,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<NetworkFixedParamDto> sse_decode_list_network_fixed_param_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<NetworkInstanceDto> sse_decode_list_network_instance_dto(
     SseDeserializer deserializer,
   );
@@ -2718,6 +2811,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NetworkFixedParamDto sse_decode_network_fixed_param_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NetworkInstanceDto sse_decode_network_instance_dto(
     SseDeserializer deserializer,
   );
@@ -2830,6 +2928,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ImageWritePlanDto? sse_decode_opt_box_autoadd_image_write_plan_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   InMotionLayout? sse_decode_opt_box_autoadd_in_motion_layout(
     SseDeserializer deserializer,
   );
@@ -2882,6 +2985,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PanelResolutionDto? sse_decode_opt_box_autoadd_panel_resolution_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanAskDto? sse_decode_opt_box_autoadd_plain_lan_ask_dto(
     SseDeserializer deserializer,
   );
 
@@ -2975,6 +3083,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  WindowedStreamDto? sse_decode_opt_box_autoadd_windowed_stream_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
@@ -3023,6 +3136,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PhilipsAirReplyDto sse_decode_philips_air_reply_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PlainLanAskDto sse_decode_plain_lan_ask_dto(SseDeserializer deserializer);
 
   @protected
   PlainLanReplyDto sse_decode_plain_lan_reply_dto(SseDeserializer deserializer);
@@ -3345,6 +3461,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WemoJoinStatus sse_decode_wemo_join_status(SseDeserializer deserializer);
+
+  @protected
+  WindowedStreamDto sse_decode_windowed_stream_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   XBeeFrameDto sse_decode_x_bee_frame_dto(SseDeserializer deserializer);
@@ -3762,6 +3883,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_image_write_plan_dto(
+    ImageWritePlanDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_in_motion_layout(
     InMotionLayout self,
     SseSerializer serializer,
@@ -3830,6 +3957,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_panel_resolution_dto(
     PanelResolutionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plain_lan_ask_dto(
+    PlainLanAskDto self,
     SseSerializer serializer,
   );
 
@@ -3957,6 +4090,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_windowed_stream_dto(
+    WindowedStreamDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_brother_pt_status_dto(
     BrotherPtStatusDto self,
     SseSerializer serializer,
@@ -3986,6 +4125,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_camera_stream_dto(
     CameraStreamDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_casambi_agreement_dto(
+    CasambiAgreementDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_casambi_channels_dto(
+    CasambiChannelsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_casambi_hello_dto(
+    CasambiHelloDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_casambi_packet_dto(
+    CasambiPacketDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_casambi_target_kind(
+    CasambiTargetKind self,
     SseSerializer serializer,
   );
 
@@ -4527,6 +4696,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_network_fixed_param_dto(
+    List<NetworkFixedParamDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_network_instance_dto(
     List<NetworkInstanceDto> self,
     SseSerializer serializer,
@@ -4917,6 +5092,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_network_fixed_param_dto(
+    NetworkFixedParamDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_network_instance_dto(
     NetworkInstanceDto self,
     SseSerializer serializer,
@@ -5052,6 +5233,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_image_write_plan_dto(
+    ImageWritePlanDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_in_motion_layout(
     InMotionLayout? self,
     SseSerializer serializer,
@@ -5114,6 +5301,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_panel_resolution_dto(
     PanelResolutionDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_plain_lan_ask_dto(
+    PlainLanAskDto? self,
     SseSerializer serializer,
   );
 
@@ -5223,6 +5416,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_windowed_stream_dto(
+    WindowedStreamDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
@@ -5285,6 +5484,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_philips_air_reply_dto(
     PhilipsAirReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_ask_dto(
+    PlainLanAskDto self,
     SseSerializer serializer,
   );
 
@@ -5711,6 +5916,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_wemo_join_status(
     WemoJoinStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_windowed_stream_dto(
+    WindowedStreamDto self,
     SseSerializer serializer,
   );
 

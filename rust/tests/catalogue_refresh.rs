@@ -111,6 +111,7 @@ fn an_unfamiliar_spec_loads_and_every_gap_is_reported() {
             vec!["Mood: no transport here reads telepathy://".to_string()],
         ),
         (gaps::ROLES, vec!["Lamp (light): set_mood".to_string()]),
+        (gaps::CONTROLS, vec!["Lamp (light): cheer_up".to_string()]),
         (
             gaps::OFF_DEVICE,
             vec!["cheer_up: https://cloud.example.com/cheer".to_string()],

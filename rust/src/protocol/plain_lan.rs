@@ -14,7 +14,7 @@
 //! admitted `udp` and `tcp-json` only under a handler, for the good reason
 //! that the transport alone does not say how a vendor frames.
 //!
-//! This module does not relax that reason, it answers it for the two shapes
+//! This module does not relax that reason, it answers it for the four shapes
 //! where there is no framing to get wrong, and refuses everything else:
 //!
 //! - **A JSON document in one UDP datagram.** A datagram has no framing —
@@ -25,21 +25,28 @@
 //! - **A text line down a raw TCP socket, terminator included.** Admitted
 //!   only when the body literal itself ends in the CR or LF it is sent with,
 //!   so this module appends nothing and guesses no line ending.
+//! - **A whole frame of bytes down a raw TCP socket.** The body is spaced hex
+//!   pairs from end to end, start bytes, end bytes and checksum included
+//!   (Magic Home's `71 23 0F A3`, the SP108E's `38 {level} 00 00 2A 83`), so
+//!   again nothing is appended. Every `{name}` is one byte wide or states its
+//!   byte order. `transport` says `tcp` or `tcp-json` here: the catalogue
+//!   writes both, and a hex body is not JSON under either.
+//! - **A message in angle brackets down a raw TCP socket**, addressed to a
+//!   name the device is asked for on the same socket (Haiku fans). See
+//!   [`super::plain_tagged`].
 //!
-//! What stays refused, on purpose: a body written as spaced hex pairs
-//! (`38 00 00 00 D5 83` — the schema calls `body` a literal document and
-//! nowhere says such a string is bytes); a body that is prose about a frame
-//! (`command 0x32, addressing = …`); JSON down a TCP socket, whose
-//! terminator differs per vendor and is stated by none of the handler-less
-//! specs; and any command with a parameter the device has to be asked for
-//! first (`source: state:…`).
+//! What stays refused, on purpose: a body that is prose about a frame
+//! (`command 0x32, addressing = …`, `15 <target_temp?> 7e`); JSON down a TCP
+//! socket, whose terminator differs per vendor and is stated by none of the
+//! handler-less specs; and, bracketed messages aside, any command with a
+//! parameter the device has to be asked for first (`source: state:…`).
 //!
 //! Nothing here opens a socket.
 
 use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
-use crate::spec::types::{DeviceSpec, SpecCommand};
+use crate::spec::types::{scalar_to_string, DeviceSpec, SpecCommand, SpecCommandParameter};
 
 /// The transport a resolved JSON-datagram action carries, so the sender can
 /// route it: bare `udp` already means Rabbit Air's envelope to everything
@@ -49,15 +56,23 @@ pub const UDP_JSON: &str = "plain_udp_json";
 /// The transport a resolved text-line action carries.
 pub const TCP_TEXT: &str = "plain_tcp_text";
 
+/// The transport a resolved byte-frame action carries.
+pub const TCP_HEX: &str = "plain_tcp_hex";
+
+/// The transport a resolved bracketed-message action carries.
+pub const TCP_TAGGED: &str = "plain_tcp_tagged";
+
 /// The largest reply this will read as an answer. A WiZ `getPilot` reply is
 /// under 300 bytes and a datagram cannot exceed 64 KiB.
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 
-/// Which of the two unframed shapes a command is.
+/// Which of the unframed shapes a command is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlainKind {
     UdpJson,
     TcpText,
+    TcpHex,
+    TcpTagged,
 }
 
 impl PlainKind {
@@ -66,6 +81,8 @@ impl PlainKind {
         match self {
             Self::UdpJson => UDP_JSON,
             Self::TcpText => TCP_TEXT,
+            Self::TcpHex => TCP_HEX,
+            Self::TcpTagged => TCP_TAGGED,
         }
     }
 }
@@ -77,6 +94,14 @@ pub struct PlainRequest {
     pub payload: Vec<u8>,
     /// The port the spec says this protocol listens on.
     pub port: u16,
+    /// How many bytes the device answers with, when this is a state request
+    /// [`BINARY_REPLIES`] knows. Zero for everything else: a datagram's reply
+    /// is one datagram, and a command's is not waited for. For a bracketed
+    /// message it only says whether an answer is expected.
+    pub reply_length: usize,
+    /// What the device has to be asked, on the same socket, before `payload`
+    /// can go out.
+    pub ask: Option<super::plain_tagged::Ask>,
 }
 
 /// What a JSON datagram that came back means.
@@ -138,9 +163,13 @@ pub fn kind_of(spec: &DeviceSpec, command: &SpecCommand) -> Option<PlainKind> {
     if !spec_is_unwrapped(spec) {
         return None;
     }
-    // A parameter the device must be asked for first (SenseME's `target`,
-    // sourced from an earlier reply) or one a store must supply has no value
-    // this stateless renderer can give it.
+    if declared_transport(spec, command) == Some("tcp")
+        && super::plain_tagged::admits(spec, command)
+    {
+        return Some(PlainKind::TcpTagged);
+    }
+    // A parameter the device must be asked for first or one a store must
+    // supply has no value this stateless renderer can give it.
     if command.parameters.values().any(|p| p.source.is_some()) {
         return None;
     }
@@ -162,7 +191,8 @@ pub fn kind_of(spec: &DeviceSpec, command: &SpecCommand) -> Option<PlainKind> {
                 .is_object()
                 .then_some(PlainKind::UdpJson)
         }
-        "tcp" => is_terminated_text_line(body).then_some(PlainKind::TcpText),
+        "tcp" if is_terminated_text_line(body) => Some(PlainKind::TcpText),
+        "tcp" | "tcp-json" => hex_frame(command).is_some().then_some(PlainKind::TcpHex),
         _ => None,
     }
 }
@@ -179,7 +209,7 @@ fn is_terminated_text_line(body: &str) -> bool {
 }
 
 /// `38 00 00 00 D5 83`, with or without `{name}` blanks: a body some specs
-/// use to mean bytes. Not text, and not this module's to send.
+/// use to mean bytes. Not text, whatever terminator follows it.
 fn is_spaced_hex(line: &str) -> bool {
     let mut tokens = line.split_whitespace().peekable();
     tokens.peek().is_some()
@@ -187,6 +217,99 @@ fn is_spaced_hex(line: &str) -> bool {
             (t.len() == 2 && t.bytes().all(|b| b.is_ascii_hexdigit()))
                 || (t.starts_with('{') && t.ends_with('}'))
         })
+}
+
+/// One element of a hex-spelled frame.
+enum HexPart<'a> {
+    Byte(u8),
+    /// A value the user or the spec supplies, `width` bytes wide.
+    Value {
+        name: &'a str,
+        width: usize,
+        little_endian: bool,
+    },
+    /// The additive checksum of everything from byte `start` up to here.
+    Checksum {
+        start: usize,
+    },
+}
+
+/// A command's `body` read as a frame of bytes, or `None` when any token of
+/// it is not one: a pair of hex digits, or a `{name}` whose parameter is a
+/// whole number of known width. A width this cannot establish refuses the
+/// whole command, since a value one byte too narrow shifts every byte after
+/// it.
+fn hex_frame(command: &SpecCommand) -> Option<Vec<HexPart<'_>>> {
+    let body = command.body.as_deref()?;
+    // Hex with a line ending after it is half of each shape, and nothing says
+    // whether the ending belongs on the wire.
+    if body.contains(['\r', '\n']) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for token in body.split_whitespace() {
+        let part = if let Some(name) = super::placeholder_name(token) {
+            if token.len() != name.len() + 2 {
+                return None;
+            }
+            hex_parameter(name, command.parameters.get(name)?)?
+        } else if token.len() == 2 {
+            HexPart::Byte(u8::from_str_radix(token, 16).ok()?)
+        } else {
+            return None;
+        };
+        parts.push(part);
+    }
+    // One byte is not a frame, and a frame of blanks names no command.
+    (parts.len() > 1 && matches!(parts[0], HexPart::Byte(_))).then_some(parts)
+}
+
+fn hex_parameter<'a>(name: &'a str, parameter: &SpecCommandParameter) -> Option<HexPart<'a>> {
+    match parameter.extension_str("auto") {
+        Some("checksum") => {
+            // The encoder's own arithmetic on the BLE side: a one-byte sum
+            // from `checksum_start`, which the schema defaults to 1.
+            let one_byte = declared_width(parameter)? == 1;
+            let summed = matches!(parameter.extension_str("algorithm"), None | Some("sum"));
+            let start = parameter
+                .extensions
+                .get("checksum_start")
+                .map_or(Some(1), |v| v.as_u64())?;
+            return (one_byte && summed).then_some(HexPart::Checksum {
+                start: usize::try_from(start).ok()?,
+            });
+        }
+        Some(_) => return None,
+        None => {}
+    }
+    let width = declared_width(parameter)?;
+    let little_endian = match parameter.extension_str("endianness") {
+        Some("little") => true,
+        Some("big") => false,
+        None if width == 1 => false,
+        _ => return None,
+    };
+    Some(HexPart::Value {
+        name,
+        width,
+        little_endian,
+    })
+}
+
+/// Bytes a parameter occupies: what its type says, or one for a bare
+/// `integer` whose declared range fits in one.
+fn declared_width(parameter: &SpecCommandParameter) -> Option<usize> {
+    match parameter.value_type.as_deref()? {
+        "uint8" => Some(1),
+        "uint16" => Some(2),
+        "uint24" => Some(3),
+        "uint32" => Some(4),
+        "integer" => {
+            let fits = parameter.min? >= 0.0 && parameter.max? <= 255.0;
+            fits.then_some(1)
+        }
+        _ => None,
+    }
 }
 
 /// Render one of the spec's `commands` to the bytes that go out.
@@ -209,13 +332,30 @@ pub fn render_request(
         return Err(ProtocolError::EmptyCommand);
     };
     let payload = match kind {
-        PlainKind::UdpJson => render_json(body, command, command_name, values)?,
-        PlainKind::TcpText => render_text(body, command, command_name, values)?,
+        PlainKind::UdpJson => render_json(body, command, command_name, values)?.into_bytes(),
+        PlainKind::TcpText | PlainKind::TcpTagged => {
+            render_words(command, command_name, values)?.into_bytes()
+        }
+        PlainKind::TcpHex => render_hex(
+            &hex_frame(command).ok_or_else(refuse)?,
+            command,
+            command_name,
+            values,
+        )?,
+    };
+    let reply_length = match kind {
+        // How long a burst of settings is depends on the model.
+        PlainKind::TcpTagged => usize::from(command.extensions.contains_key("returns")),
+        _ => binary_reply_to(&payload).map_or(0, |reply| reply.length),
     };
     Ok(PlainRequest {
         kind,
-        payload: payload.into_bytes(),
+        payload,
         port,
+        reply_length,
+        ask: (kind == PlainKind::TcpTagged)
+            .then(|| super::plain_tagged::ask_for(spec, command))
+            .flatten(),
     })
 }
 
@@ -257,20 +397,29 @@ fn render_json(
     }
 }
 
-/// A text line takes numbers only. A string parameter is where a second
-/// command would be smuggled in (`1\rIRCODE STANDBY`), and none of the
-/// text-line specs this admits needs one.
-fn render_text(
-    template: &str,
+/// A text command takes a number, or a word its spec lists. A free string is
+/// where a second command would be smuggled in (`1\rIRCODE STANDBY`), and
+/// none of the specs this admits needs one.
+///
+/// A `source` blank is left as it is written: [`super::plain_tagged`] fills it.
+pub(super) fn render_words(
     command: &SpecCommand,
     command_name: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<String, ProtocolError> {
-    super::walk_placeholders(template, |name| {
+    super::walk_placeholders(command.body.as_deref().unwrap_or_default(), |name| {
         let Some(parameter) = command.parameters.get(name) else {
             return Ok(None);
         };
+        if parameter.source.is_some() {
+            return Ok(None);
+        }
         let value = super::resolve_parameter(command, command_name, name, values)?;
+        let listed = parameter.code_table().iter().any(|(raw, _)| *raw == value);
+        let own = parameter.default.as_ref().and_then(scalar_to_string);
+        if listed || own.as_deref() == Some(&value) {
+            return Ok(Some(value));
+        }
         match super::http::declared_type(parameter.value_type.as_deref()) {
             super::http::DeclaredType::Integer(_) => Ok(Some(
                 super::http::typed_json(Some(parameter), name, &value)?.to_string(),
@@ -278,10 +427,174 @@ fn render_text(
             _ => Err(ProtocolError::ParameterValueInvalid {
                 name: name.to_string(),
                 value,
-                reason: "only whole numbers can be written into a text command".to_string(),
+                reason: "only a whole number or a listed word can be written into a text command"
+                    .to_string(),
             }),
         }
     })
+}
+
+fn render_hex(
+    parts: &[HexPart<'_>],
+    command: &SpecCommand,
+    command_name: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<Vec<u8>, ProtocolError> {
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        match part {
+            HexPart::Byte(byte) => out.push(*byte),
+            HexPart::Checksum { start } => {
+                let covered = out.get(*start..).unwrap_or_default();
+                out.push(covered.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)));
+            }
+            HexPart::Value {
+                name,
+                width,
+                little_endian,
+            } => {
+                let raw = super::resolve_parameter(command, command_name, name, values)?;
+                let parameter = command.parameters.get(*name);
+                let number = super::http::typed_json(parameter, name, &raw)?
+                    .as_u64()
+                    .filter(|n| *n < 1u64 << (8 * width))
+                    .ok_or_else(|| ProtocolError::ParameterValueInvalid {
+                        name: name.to_string(),
+                        value: raw.clone(),
+                        reason: format!("does not fit in {width} byte(s)"),
+                    })?;
+                let big_endian = &number.to_be_bytes()[8 - width..];
+                if *little_endian {
+                    out.extend(big_endian.iter().rev());
+                } else {
+                    out.extend(big_endian);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A status frame this module can read, keyed by the bytes that ask for it.
+///
+/// No spec has a vocabulary for a binary reply over TCP, so an entity bound
+/// to one of these protocols declares no state and its card could only guess.
+/// The request identifies the protocol on its own: its bytes are the frame.
+struct BinaryReply {
+    request: &'static [u8],
+    length: usize,
+    /// The first byte of a real reply.
+    opening: u8,
+    /// Whether the last byte is the sum of the others.
+    summed: bool,
+    /// Where power sits, and the one value there that means on.
+    power: (usize, u8),
+    /// Single-byte readings: the `state_mapping` role and the offset.
+    fields: &'static [(&'static str, usize)],
+}
+
+const BINARY_REPLIES: &[BinaryReply] = &[
+    // Zengge / Magic Home: `81 <model> <23 on, 24 off> <pattern> <..>
+    // <speed> <r> <g> <b> <warm white> <..> <cool white> <..> <sum>`, as
+    // flux_led reads it. The original checksum-less boards answer 0x66 with
+    // another layout, which this leaves unread.
+    BinaryReply {
+        request: &[0x81, 0x8A, 0x8B, 0x96],
+        length: 14,
+        opening: 0x81,
+        summed: true,
+        power: (2, 0x23),
+        fields: &[("red", 6), ("green", 7), ("blue", 8)],
+    },
+    // SP108E: the 17-byte block its spec's `sync_state` spells out.
+    BinaryReply {
+        request: &[0x38, 0x00, 0x00, 0x00, 0x10, 0x83],
+        length: 17,
+        opening: 0x38,
+        summed: false,
+        power: (1, 0x01),
+        fields: &[("brightness", 4), ("red", 10), ("green", 11), ("blue", 12)],
+    },
+];
+
+fn binary_reply_to(request: &[u8]) -> Option<&'static BinaryReply> {
+    BINARY_REPLIES.iter().find(|r| r.request == request)
+}
+
+/// Read the frame that answered `request`. `is_reply` is false for bytes that
+/// are not that protocol's status frame.
+pub fn decode_binary_reply(request: &[u8], payload: &[u8]) -> PlainReply {
+    let Some(shape) = binary_reply_to(request) else {
+        return PlainReply::default();
+    };
+    let Some(frame) = payload.get(..shape.length) else {
+        return PlainReply::default();
+    };
+    let (body, last) = frame.split_at(frame.len() - 1);
+    let sum = body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    if frame[0] != shape.opening || (shape.summed && last[0] != sum) {
+        return PlainReply::default();
+    }
+    let (offset, on) = shape.power;
+    let mut fields: BTreeMap<String, String> = shape
+        .fields
+        .iter()
+        .map(|(name, offset)| (name.to_string(), frame[*offset].to_string()))
+        .collect();
+    fields.insert("is_on".into(), u8::from(frame[offset] == on).to_string());
+    PlainReply {
+        is_reply: true,
+        error_message: None,
+        fields,
+    }
+}
+
+/// Whether `command` asks for a status frame this module can read.
+pub fn reads_binary_state(spec: &DeviceSpec, command: &SpecCommand) -> bool {
+    kind_of(spec, command) == Some(PlainKind::TcpHex) && fixed_request(command).is_some()
+}
+
+/// The bytes of a command with no blanks, when they ask for a status frame
+/// in [`BINARY_REPLIES`].
+fn fixed_request(command: &SpecCommand) -> Option<&'static BinaryReply> {
+    let bytes: Option<Vec<u8>> = hex_frame(command)?
+        .iter()
+        .map(|part| match part {
+            HexPart::Byte(byte) => Some(*byte),
+            _ => None,
+        })
+        .collect();
+    binary_reply_to(&bytes?)
+}
+
+/// Bind a light to the status frame its own spec can ask for, when the entity
+/// declares no state of its own.
+pub fn bind_binary_state(spec: &mut DeviceSpec) {
+    let Some((name, shape)) = spec
+        .commands
+        .iter()
+        .filter(|(_, command)| kind_of(spec, command) == Some(PlainKind::TcpHex))
+        .find_map(|(name, command)| Some((name.clone(), fixed_request(command)?)))
+    else {
+        return;
+    };
+    for entity in &mut spec.entities {
+        if entity.platform.as_deref() != Some("light")
+            || entity.state_command.is_some()
+            || entity.state_topic.is_some()
+            || !entity.state_mapping.is_empty()
+        {
+            continue;
+        }
+        entity.state_command = Some(name.clone());
+        entity.state_mapping.insert("is_on".into(), "is_on".into());
+        entity.state_mapping.insert("on_value".into(), 1.into());
+        for (role, _) in shape.fields {
+            entity
+                .state_mapping
+                .insert((*role).to_string(), (*role).into());
+        }
+    }
 }
 
 /// Read one datagram that came back from a JSON-datagram device.
@@ -375,6 +688,72 @@ commands:
 
     const NOT_PAIRED: &str = "  pairing:\n    required: false";
     const PAIRED: &str = "  pairing:\n    required: true";
+
+    #[test]
+    fn a_hex_frame_is_bytes_only_when_every_token_is() {
+        let frame = |body: &str, parameters: &str| {
+            let spec = spec(
+                "tcp",
+                NOT_PAIRED,
+                "",
+                &format!("  send:\n    body: \"{body}\"\n    parameters: {parameters}"),
+            );
+            render_request(&spec, "send", &BTreeMap::new()).map(|r| r.payload)
+        };
+        assert_eq!(
+            frame("71 23 0F A3", "{}").unwrap(),
+            [0x71, 0x23, 0x0F, 0xA3]
+        );
+        assert_eq!(
+            frame(
+                "AA {v} 01",
+                "{v: {type: uint16, endianness: little, default: 258}}"
+            )
+            .unwrap(),
+            [0xAA, 0x02, 0x01, 0x01]
+        );
+        // The sum starts where the spec says, or at the schema's byte 1.
+        let sum = |start: &str| {
+            let sum = format!("{{c: {{type: uint8, auto: checksum{start}}}}}");
+            frame("10 01 02 {c}", &sum).unwrap()[3]
+        };
+        assert_eq!(sum(""), 0x03);
+        assert_eq!(sum(", checksum_start: 0"), 0x13);
+
+        for (body, parameters) in [
+            ("15 <target_temp?> 7e", "{}"),
+            ("command 0x32", "{}"),
+            ("7e", "{}"),
+            ("AA {undeclared} 01", "{}"),
+            // No byte order, no width, and arithmetic this does not do.
+            ("AA {v} 01", "{v: {type: uint16, default: 1}}"),
+            ("AA {v} 01", "{v: {type: integer, default: 1}}"),
+            (
+                "AA {v} 01",
+                "{v: {type: uint8, auto: checksum, algorithm: xor}}",
+            ),
+            ("AA {v} 01", "{v: {type: uint8, auto: sequence}}"),
+        ] {
+            assert!(frame(body, parameters).is_err(), "{body} {parameters}");
+        }
+        assert!(frame("AA {v}", "{v: {type: uint8, default: 256}}").is_err());
+    }
+
+    #[test]
+    fn a_damaged_status_frame_is_not_a_reply() {
+        let request = [0x81, 0x8A, 0x8B, 0x96];
+        let mut frame = vec![0x81, 0x33, 0x23, 0x61, 0, 0x10, 1, 2, 3, 0, 4, 0, 0xF0];
+        frame.push(frame.iter().fold(0u8, |s: u8, b| s.wrapping_add(*b)));
+        let good = decode_binary_reply(&request, &frame);
+        assert_eq!(good.fields["is_on"], "1");
+        for (at, value) in [(0, 0x66), (13, 0x00)] {
+            let mut bad = frame.clone();
+            bad[at] = value;
+            assert!(!decode_binary_reply(&request, &bad).is_reply);
+        }
+        assert!(!decode_binary_reply(&request, &frame[..13]).is_reply);
+        assert!(!decode_binary_reply(&[0x81], &frame).is_reply);
+    }
 
     const WIZ: &str = r#"
   turn_on:

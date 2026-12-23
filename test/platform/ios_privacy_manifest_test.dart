@@ -120,6 +120,8 @@ void main() {
         'lib/core/constants.dart',
         'lib/services/spec_pack_service.dart',
         'lib/services/irobot_cloud_service.dart',
+        'lib/services/eufy_cloud_service.dart',
+        'lib/services/uv/e1_link.dart',
         'lib/services/mygmrs_client.dart',
         'lib/services/repeaterbook_client.dart',
         'lib/widgets/unexpected_services_banner.dart',

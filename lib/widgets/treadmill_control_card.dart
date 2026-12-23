@@ -11,7 +11,6 @@ import '../core/error_text.dart';
 import '../core/value_format.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/device_spec_match_provider.dart';
-import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart';
 
@@ -486,23 +485,15 @@ class _TreadmillControlCardState extends ConsumerState<TreadmillControlCard> {
     // (a write-with-response timeout) may still have reached the pad.
     var attempted = false;
     try {
-      final codec = ref.read(specCodecProvider);
-      final container = ProviderScope.containerOf(context, listen: false);
-      final bytes = await codec.encodeCommand(
+      await sendServiceCommand(
+        ProviderScope.containerOf(context, listen: false),
+        deviceId: widget.deviceId,
         specYaml: widget.specYaml,
         serviceUuid: serviceUuid,
         charUuid: charUuid,
         commandName: commandName,
         params: params,
-      );
-      attempted = true;
-      // Through the shared writer, so the readings in this service re-read.
-      await writeServiceCommand(
-        container,
-        deviceId: widget.deviceId,
-        serviceUuid: serviceUuid,
-        charUuid: charUuid,
-        bytes: bytes.toList(),
+        onEncoded: () => attempted = true,
       );
       if (mounted) {
         setState(() {

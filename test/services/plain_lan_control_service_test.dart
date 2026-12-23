@@ -9,13 +9,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/error_text.dart';
 import 'package:liberated_bread_mobile/services/plain_lan_control_service.dart';
+import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/host_rust_lib.dart';
 
 /// A bulb that answers each datagram with [reply] (or nothing), and records
 /// what it heard.
@@ -163,6 +166,188 @@ void main() {
     // Nothing appended, nothing translated: the CR the spec wrote, alone.
     expect(await heard.future, ascii.encode('IRCODE UP\r'));
     expect(fields, isEmpty);
+  });
+
+  group('a frame of bytes', () {
+    const status = [0x81, 0x8A, 0x8B, 0x96];
+
+    /// A controller that answers whatever it hears with [pieces], one write
+    /// each, and records what it heard.
+    Future<({ServerSocket server, List<int> heard})> controller(
+      List<List<int>> pieces,
+    ) async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final heard = <int>[];
+      server.listen((socket) {
+        socket.listen((data) async {
+          heard.addAll(data);
+          for (final piece in pieces) {
+            socket.add(piece);
+            await socket.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }, onError: (Object _) {});
+      });
+      return (server: server, heard: heard);
+    }
+
+    PlainLanRequestDto request(int port, {int replyLength = 0}) =>
+        PlainLanRequestDto(
+          transport: PlainLanControlClient.tcpHexTransport,
+          payload: Uint8List.fromList(status),
+          port: port,
+          replyLength: replyLength,
+        );
+
+    test('a status reply is read whole, however it was cut up', () async {
+      final codec = FakeSpecCodec()..binaryReplyFields = {'is_on': '1'};
+      final it = await controller([
+        [1, 2],
+        [3, 4],
+      ]);
+      addTearDown(it.server.close);
+
+      final fields = await PlainLanControlClient(
+        codec,
+      ).send('127.0.0.1', request(it.server.port, replyLength: 4));
+
+      expect(it.heard, status);
+      expect(fields, {'is_on': '1'});
+      expect(codec.binaryReplies.single.request, status);
+      expect(codec.binaryReplies.single.payload, [1, 2, 3, 4]);
+    });
+
+    test('a status nobody can read is an error, not an empty state', () async {
+      final it = await controller([
+        [9, 9],
+      ]);
+      addTearDown(it.server.close);
+
+      await expectLater(
+        client.send('127.0.0.1', request(it.server.port, replyLength: 2)),
+        throwsA(
+          isA<PlainLanControlException>().having(
+            (e) => e.message,
+            'message',
+            contains('cannot read'),
+          ),
+        ),
+      );
+    });
+
+    test('a command waits for no reply', () async {
+      final it = await controller(const []);
+      addTearDown(it.server.close);
+
+      final fields = await client.send('127.0.0.1', request(it.server.port));
+      expect(it.heard, status);
+      expect(fields, isEmpty);
+    });
+  });
+
+  group('a bracketed message', () {
+    setUpAll(initHostRustLib);
+
+    const hello = '(Den;DEVICE;ID;20:F8:5E:AA:BB:CC;FAN,HAIKU,SENSEME)';
+
+    /// A fan that answers the question and then whatever is addressed to it,
+    /// each reply in two pieces. The MAC straddles them.
+    Future<({ServerSocket server, List<String> heard})> fan(
+      String reply, {
+      String greeting = hello,
+    }) async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final heard = <String>[];
+      server.listen((socket) {
+        socket.listen((bytes) async {
+          heard.add(ascii.decode(bytes));
+          final answer = heard.length == 1 ? greeting : reply;
+          final cut = answer.length ~/ 2;
+          for (final piece in [
+            answer.substring(0, cut),
+            answer.substring(cut),
+          ]) {
+            socket.add(ascii.encode(piece));
+            await socket.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }, onError: (Object _) {});
+      });
+      addTearDown(server.close);
+      return (server: server, heard: heard);
+    }
+
+    PlainLanRequestDto request(int port, String message, {int reply = 0}) =>
+        PlainLanRequestDto(
+          transport: PlainLanControlClient.tcpTaggedTransport,
+          payload: ascii.encode(message),
+          port: port,
+          replyLength: reply,
+          ask: PlainLanAskDto(
+            payload: ascii.encode('<ALL;DEVICE;ID;GET>'),
+            key: 'DEVICE;ID',
+            tokens: 5,
+            token: 3,
+            blank: '{target}',
+          ),
+        );
+
+    final client = PlainLanControlClient(RealSpecCodec());
+
+    test('is addressed to what the device calls itself', () async {
+      final it = await fan('(Den;FAN;PWR;ON)(Den;FAN;SPD;ACTUAL;3)');
+      final fields = await client.send(
+        '127.0.0.1',
+        request(it.server.port, '<{target};GETALL>', reply: 1),
+      );
+      expect(it.heard, ['<ALL;DEVICE;ID;GET>', '<20:F8:5E:AA:BB:CC;GETALL>']);
+      expect(fields['FAN;PWR'], 'ON');
+      expect(fields['FAN;SPD;ACTUAL'], '3');
+    });
+
+    test('a command nothing answers is still sent', () async {
+      final it = await fan('');
+      final fields = await client.send(
+        '127.0.0.1',
+        request(it.server.port, '<{target};FAN;PWR;ON>'),
+      );
+      expect(it.heard.last, '<20:F8:5E:AA:BB:CC;FAN;PWR;ON>');
+      expect(fields, isEmpty);
+    });
+
+    test('a device that never says its name is given up on', () async {
+      final it = await fan('', greeting: '(Den;FAN;PWR;ON)' * 5000);
+      await expectLater(
+        client.send(
+          '127.0.0.1',
+          request(it.server.port, '<{target};FAN;PWR;ON>'),
+        ),
+        throwsA(
+          isA<PlainLanControlException>().having(
+            (e) => e.message,
+            'message',
+            contains('did not say what it is called'),
+          ),
+        ),
+      );
+    });
+
+    test('a refusal is the device\'s own word', () async {
+      final it = await fan('(Den;ERROR;PARSE)');
+      await expectLater(
+        client.send(
+          '127.0.0.1',
+          request(it.server.port, '<{target};FAN;PWR;ON>'),
+        ),
+        throwsA(
+          isA<PlainLanControlException>().having(
+            (e) => e.message,
+            'message',
+            contains('PARSE'),
+          ),
+        ),
+      );
+    });
   });
 
   test('a box that is not listening is reported, not thrown raw', () async {

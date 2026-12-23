@@ -28,6 +28,22 @@
       account credentials to the vendor to read the robot's LOCAL password,
       which is what makes local control possible afterwards. Disclosed on the
       form that asks for them.
+    * a one-time sign-in to eufyMake's (Anker's) cloud IF the user chooses
+      the account route for a eufyMake printer
+      (lib/services/eufy_cloud_service.dart) — this posts their vendor
+      account credentials to the vendor to read each printer's keys.
+      Disclosed on the form that asks for them.
+    * eufyMake's MQTT broker, after that sign-in and only while a eufyMake
+      E1 is on screen (lib/services/uv/e1_link.dart). This is the one device
+      whose control is not local: the user's own account id and email log in
+      to the service that issued them, and what crosses is the printer's
+      status and the tasks the user starts. Disclosed on the same form.
+    * a one-time sign-in to Casambi's cloud IF the user chooses that route
+      for a Casambi light rather than typing the network's key in by hand
+      (lib/services/casambi_cloud_service.dart) — this posts the lighting
+      network's password to the vendor to read the network's key and the
+      names of its lights, which is what makes control over Bluetooth
+      possible afterwards. Disclosed on the form that asks for it.
     * a repeater search the user starts from the Radio tab ("Suggest channels
       near me"): the US state(s) in range, worked out ON the device from one
       position (lib/services/us_state_resolver.dart), go to each directory

@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -120,6 +121,46 @@ List<DecodedValueDto> _reading(String name, int raw) => [
 ];
 
 void main() {
+  test(
+    'a command that takes several writes sends them all, in order',
+    () async {
+      final ble = FakeBleService();
+      final container = ProviderContainer(
+        overrides: [
+          bleServiceProvider.overrideWithValue(ble),
+          specCodecProvider.overrideWithValue(
+            FakeSpecCodec(
+              encodedWrites: [
+                Uint8List.fromList([1, 2]),
+                Uint8List.fromList([3]),
+              ],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      var encoded = 0;
+      await sendServiceCommand(
+        container,
+        deviceId: 'd',
+        specYaml: 'y',
+        serviceUuid: 's',
+        charUuid: 'c',
+        commandName: 'set_text',
+        params: const {},
+        onEncoded: () {
+          encoded++;
+          expect(ble.writes, isEmpty);
+        },
+      );
+      expect(encoded, 1);
+      expect(ble.writes.map((w) => w.value), [
+        [1, 2],
+        [3],
+      ]);
+    },
+  );
+
   testWidgets('reads then shows decoded named fields', (tester) async {
     final ble = FakeBleService(
       readValues: const {

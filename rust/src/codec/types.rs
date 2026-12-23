@@ -503,9 +503,11 @@ pub fn unsupported_write_kind(
 /// Heaton family's static AES-128-ECB) and refused otherwise (pax's OFB, niu's
 /// per-device key). A `framing` scheme this build DOES execute (Daniao's DDP
 /// fragment header) is not a blocker — the generic encoder wraps the template's
-/// bytes in it (see `protocol::image_upload::frame_command`). Anything else — a
-/// scheme this build does not implement, or a framing block that names no
-/// scheme at all (coolledx's length prefix) — makes a raw write wrong.
+/// bytes in it (see `protocol::image_upload::frame_command`). Nor is a block
+/// that names no scheme but describes frames the commands already write out in
+/// full (see [`frames_are_written_out`]). Anything else — a scheme this build
+/// does not implement, or a prefix the commands leave to the encoder — makes a
+/// raw write wrong.
 ///
 /// Public on its own for the callers with no command to ask about — the
 /// entity binder's direct write of a value to a one-field characteristic,
@@ -518,13 +520,171 @@ pub fn unsupported_characteristic_transform(characteristic: &Characteristic) -> 
     }
     if characteristic.framing.is_some() {
         let scheme = framing_scheme_name(characteristic);
-        let implemented = scheme.as_deref().is_some_and(implemented_framing_scheme);
-        if !implemented {
+        let sendable = match scheme.as_deref() {
+            Some(name) => implemented_framing_scheme(name),
+            None => frames_are_written_out(characteristic),
+        };
+        if !sendable {
             let label = scheme.unwrap_or_else(|| "framing".to_string());
             return Some(format!("characteristic framing ({label})"));
         }
     }
     None
+}
+
+/// The `framing` block of a characteristic that names no `scheme`: a
+/// description of the frame, not the name of an algorithm to run.
+#[derive(Debug, serde::Deserialize)]
+// A key this build has never seen may well demand a transform, so a block
+// carrying one fails to read here and stays refused.
+#[serde(deny_unknown_fields)]
+struct DescribedFraming {
+    #[serde(default)]
+    length_prefix: bool,
+    checksum: Option<String>,
+    max_chunk_size: Option<usize>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    notes: Option<serde_yaml::Value>,
+}
+
+fn described_framing(characteristic: &Characteristic) -> Option<DescribedFraming> {
+    let raw = characteristic.framing.as_ref()?;
+    if raw.get("scheme").is_some() {
+        return None;
+    }
+    serde_yaml::from_value(raw.clone()).ok()
+}
+
+/// Whether a characteristic whose `framing` names no scheme has commands that
+/// already ARE the frames the block describes, so they go out as written.
+///
+/// `length_prefix: true` is written both ways in the catalogue. An iPixel panel
+/// spells its prefix into every command (`[05 00 07 01 {state}]`, five bytes
+/// long); a CoolLEDX sign leaves it to the encoder. The commands themselves say
+/// which: they are complete when EVERY one of them opens with its own length.
+/// A declared `checksum` is judged the same way. A block that only bounds the
+/// size of a write (`max_chunk_size`, `length_prefix: false`) asks for nothing.
+fn frames_are_written_out(characteristic: &Characteristic) -> bool {
+    let Some(framing) = described_framing(characteristic) else {
+        return false;
+    };
+    let all_commands = |carries: &dyn Fn(&Command) -> bool| {
+        let mut written = characteristic
+            .commands
+            .iter()
+            .flat_map(|commands| commands.values())
+            .filter(|c| unsupported_encoding_kind(c).is_none())
+            .peekable();
+        written.peek().is_some() && written.all(carries)
+    };
+    (!framing.length_prefix || all_commands(&carries_its_length))
+        && framing
+            .checksum
+            .as_deref()
+            .is_none_or(|kind| all_commands(&|c| carries_its_checksum(c, kind)))
+}
+
+/// Whether a command's first two bytes are its own total length, either order,
+/// or are filled with it by the encoder (`auto: packet_length`).
+fn carries_its_length(command: &Command) -> bool {
+    let Some(head) = command_head(command) else {
+        return false;
+    };
+    match head {
+        CommandHead::LengthField => true,
+        CommandHead::Bytes(a, b) => encoded_len(command).is_some_and(|len| {
+            len == usize::from(u16::from_le_bytes([a, b]))
+                || len == usize::from(u16::from_be_bytes([a, b]))
+        }),
+    }
+}
+
+enum CommandHead {
+    /// An `auto: packet_length` parameter opens the frame.
+    LengthField,
+    Bytes(u8, u8),
+}
+
+fn command_head(command: &Command) -> Option<CommandHead> {
+    if let Some(template) = &command.template {
+        return match template.as_slice() {
+            [TemplateElement::Param(name), ..] => (parameter(command, name)?.auto
+                == Some(AutoRole::PacketLength))
+            .then_some(CommandHead::LengthField),
+            [TemplateElement::Byte(a), TemplateElement::Byte(b), ..] => {
+                Some(CommandHead::Bytes(*a, *b))
+            }
+            _ => None,
+        };
+    }
+    match written_bytes(command)?.as_slice() {
+        [a, b, ..] => Some(CommandHead::Bytes(*a, *b)),
+        _ => None,
+    }
+}
+
+/// Whether a command states the checksum `kind` its characteristic's framing
+/// declares: as an `auto` parameter the encoder fills, or as the last byte of a
+/// fixed frame.
+fn carries_its_checksum(command: &Command, kind: &str) -> bool {
+    let role = match kind {
+        "xor" => AutoRole::XorChecksum,
+        "sum" => AutoRole::Checksum,
+        _ => return false,
+    };
+    if let Some(template) = &command.template {
+        return template.iter().any(|e| {
+            matches!(e, TemplateElement::Param(name)
+                if parameter(command, name).is_some_and(|p| p.auto == Some(role)))
+        });
+    }
+    let Some((last, body)) =
+        written_bytes(command).and_then(|b| b.split_last().map(|(l, b)| (*l, b.to_vec())))
+    else {
+        return false;
+    };
+    let computed = body.iter().fold(0u8, |acc, b| match role {
+        AutoRole::XorChecksum => acc ^ b,
+        _ => acc.wrapping_add(*b),
+    });
+    computed == last
+}
+
+fn parameter<'a>(command: &'a Command, name: &str) -> Option<&'a Parameter> {
+    command.parameters.as_ref()?.params.get(name)
+}
+
+/// A fixed command's bytes, whichever envelope states them.
+fn written_bytes(command: &Command) -> Option<Vec<u8>> {
+    command.value.clone().or_else(|| command.payload_bytes())
+}
+
+/// How many bytes `command` encodes to, when that does not depend on the
+/// values sent with it.
+fn encoded_len(command: &Command) -> Option<usize> {
+    let len = match &command.template {
+        Some(template) => template.iter().try_fold(0, |len, element| {
+            Some(
+                len + match element {
+                    TemplateElement::Byte(_) => 1,
+                    TemplateElement::Param(name) => parameter(command, name)
+                        .map_or(Some(1), |p| p.value_type.fixed_byte_size())?,
+                },
+            )
+        })?,
+        None => written_bytes(command)?.len(),
+    };
+    Some(command.fixed_length.map_or(len, |width| width.max(len)))
+}
+
+/// The most bytes one write to `characteristic` may carry, when its `framing`
+/// is only a description and states a bound. A longer frame continues in the
+/// next write with no header of its own.
+pub fn plain_chunk_limit(characteristic: &Characteristic) -> Option<usize> {
+    described_framing(characteristic)?
+        .max_chunk_size
+        .filter(|size| *size > 0)
 }
 
 /// Canonical names of fragment-framing schemes this build executes. Defined
@@ -542,6 +702,18 @@ pub const SEEBLUE_ENVELOPE_SCHEME: &str = "seeblue_envelope";
 /// `protocol::mattel_mpid::bind_commands` at parse time; the frame around the
 /// body is sealed per connection by the session layer.
 pub const MATTEL_MPID_SCHEME: &str = "mattel_mpid_body";
+/// A basic CoolLEDX sign's escaped, delimited frame. Stated by
+/// `protocol::coolledx::bind_commands` at parse time.
+pub const COOLLEDX_FRAME_SCHEME: &str = "coolledx_frame";
+/// A setting on a SPOTLED panel, which is a data transfer with its own
+/// acknowledgements. Stated by `protocol::spotled::bind_handler` at parse
+/// time; sent by `encode_command_exchange` and nothing else.
+pub const SPOTLED_RECORD_SCHEME: &str = "spotled_record";
+
+/// One operation on a Casambi network, before it is signed and addressed.
+/// Stated by `protocol::casambi::bind_handler` at parse time; the session
+/// layer seals it per connection.
+pub const CASAMBI_SCHEME: &str = "casambi_operation";
 
 /// Whether `name` is a framing scheme this build wraps packets in, rather than
 /// merely parses. A characteristic whose `framing.scheme` is implemented is
@@ -554,7 +726,17 @@ pub fn implemented_framing_scheme(name: &str) -> bool {
             | POPLED_FRAME_SCHEME
             | SEEBLUE_ENVELOPE_SCHEME
             | MATTEL_MPID_SCHEME
-    )
+            | CASAMBI_SCHEME
+            | COOLLEDX_FRAME_SCHEME
+    ) || exchange_framing_scheme(name)
+}
+
+/// Whether `name` is an implemented scheme whose one command is a
+/// conversation: writes on more than one characteristic with replies to wait
+/// for between them. No list of bytes for one characteristic is that command,
+/// so the write encoders refuse it and `encode_command_exchange` sends it.
+pub fn exchange_framing_scheme(name: &str) -> bool {
+    name == SPOTLED_RECORD_SCHEME
 }
 
 /// Whether `name` is an implemented scheme whose one packet goes out as
@@ -562,25 +744,27 @@ pub fn implemented_framing_scheme(name: &str) -> bool {
 /// write; the Orba's BLE-MIDI SysEx framing splits it into a start, a run of
 /// continuations and an end, and only `encode_command_writes` produces that.
 pub fn multi_write_framing_scheme(name: &str) -> bool {
-    name == ORBA_FRAGMENT_SCHEME
+    name == ORBA_FRAGMENT_SCHEME || exchange_framing_scheme(name)
 }
 
 /// Why a command on `characteristic` cannot be sent as ONE write, or `None`
 /// when it can.
 ///
 /// [`unsupported_write_kind`] answers "can this be sent at all", which is the
-/// typed-command surface's question — it sends through
-/// `encode_command_writes` and handles any write count. Every other sender
-/// writes once: an entity card, a group op, a locator, a direct setpoint
-/// write. For those an Orba-framed command is unsendable — the single-write
-/// encoders refuse its scheme — so the gates offering them controls ask this
-/// instead, and a control that could only fail is never drawn.
+/// question of every sender that goes through `encode_command_writes`: the
+/// typed command list, the entity cards, a group op. The rest write once — a
+/// locator, a repeated state poll, a setpoint through `encode_entity_value`.
+/// For those an Orba-framed command, or a frame longer than its channel takes
+/// at once, is unsendable, so the gates offering them ask this instead, and a
+/// control that could only fail is never drawn.
 pub fn unsupported_single_write_kind(
     characteristic: &Characteristic,
     command: &Command,
 ) -> Option<String> {
-    unsupported_write_kind(characteristic, command)
-        .or_else(|| unsupported_multi_write_framing(characteristic))
+    unsupported_write_kind(characteristic, command).or_else(|| {
+        requires_ordered_writes(characteristic, command)
+            .then(|| "a command that takes several ordered writes".to_string())
+    })
 }
 
 /// The characteristic half of [`unsupported_single_write_kind`], for the
@@ -588,7 +772,8 @@ pub fn unsupported_single_write_kind(
 ///
 /// Refuses what the command path can send but a bare value cannot be: an
 /// encrypted block is a whole `[length][opcode]` command that no format field
-/// describes, and a SEEBlue envelope needs the protocol id a command carries.
+/// describes, a SEEBlue envelope needs the protocol id a command carries, and a
+/// length or checksum the commands spell out is one a bare value lacks.
 pub fn unsupported_single_write_transform(characteristic: &Characteristic) -> Option<String> {
     if characteristic.encryption.is_some() {
         return Some("characteristic encryption".to_string());
@@ -598,14 +783,21 @@ pub fn unsupported_single_write_transform(characteristic: &Characteristic) -> Op
             "characteristic framing ({SEEBLUE_ENVELOPE_SCHEME}) needs a command's protocol_id"
         ));
     }
+    if described_framing(characteristic).is_some_and(|f| f.length_prefix || f.checksum.is_some()) {
+        return Some("characteristic framing (framing)".to_string());
+    }
     unsupported_characteristic_transform(characteristic)
         .or_else(|| unsupported_multi_write_framing(characteristic))
 }
 
-/// Whether every packet written to `characteristic` must go out as several
-/// ordered writes — see [`multi_write_framing_scheme`].
-pub fn requires_ordered_writes(characteristic: &Characteristic) -> bool {
+/// Whether `command` goes out on `characteristic` as several ordered writes:
+/// its scheme splits every packet ([`multi_write_framing_scheme`]), or the
+/// frame is longer than one write may be ([`plain_chunk_limit`]).
+pub fn requires_ordered_writes(characteristic: &Characteristic, command: &Command) -> bool {
     unsupported_multi_write_framing(characteristic).is_some()
+        || plain_chunk_limit(characteristic)
+            .zip(encoded_len(command))
+            .is_some_and(|(limit, len)| len > limit)
 }
 
 /// `characteristic`'s framing, when it is a scheme that needs ordered writes.

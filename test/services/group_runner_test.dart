@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/core/pride_flags.dart';
@@ -174,6 +175,23 @@ class _PerDeviceFakeBle extends FakeBleService {
     if (writeFails.contains(deviceId)) throw Exception('write refused');
     return super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
   }
+}
+
+/// A stack that holds other writes back for a run of packets, as the real
+/// service does, and records each run.
+class _PacketWriterBle extends FakeBleService implements BlePacketWriter {
+  _PacketWriterBle() : super(servicesToReturn: const [_controlService]);
+
+  final List<List<List<int>>> runs = [];
+
+  @override
+  Future<void> writeCharacteristicPackets(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    List<List<int>> packets, {
+    void Function()? onPacketWritten,
+  }) async => runs.add(packets);
 }
 
 /// Keeps RealBleService's claim books: a connect that resolves takes a
@@ -703,6 +721,69 @@ void main() {
 
     expect(events.last.status, GroupDeviceStatus.failed);
     expect(ble.events, ['connect:A', 'disconnect:A']);
+  });
+
+  test('a command in several packets goes to the stack as one run', () async {
+    final packets = [
+      Uint8List.fromList([0x80, 0xF0]),
+      Uint8List.fromList([0x80, 0xF7]),
+    ];
+    Future<void> turnOff(FakeBleService ble) async {
+      final events =
+          await GroupRunner(
+            ble: ble,
+            codec: FakeSpecCodec(encodedWrites: packets),
+          ).run(GroupOp.turnOff, [
+            _member('A', spec: _bulbSpec(), yaml: 'y'),
+          ], stop: StopSignal()).toList();
+      expect(events.last.status, GroupDeviceStatus.ok);
+    }
+
+    final whole = _PacketWriterBle();
+    await turnOff(whole);
+    expect(whole.runs, [packets]);
+    expect(whole.writes, isEmpty);
+
+    // A stack that cannot hold others back gets them one by one.
+    final single = FakeBleService(servicesToReturn: const [_controlService]);
+    await turnOff(single);
+    expect([for (final w in single.writes) w.value], packets);
+  });
+
+  test('a stalled conversation does not hold up the next member', () {
+    fakeAsync((async) {
+      final ble = FakeBleService(
+        servicesToReturn: const [_controlService],
+        writeGate: Completer<void>().future,
+      );
+      final codec = FakeSpecCodec()
+        ..exchangePlan = ImageWritePlanDto(
+          serviceUuid: _svc,
+          writes: [
+            ImageWriteDto(
+              characteristicUuid: _cmdChar,
+              bytes: Uint8List.fromList([1]),
+            ),
+          ],
+          nextFrameIndex: 0,
+          replyWaits: const [],
+        );
+      final events = <GroupRunEvent>[];
+      GroupRunner(ble: ble, codec: codec)
+          .run(GroupOp.turnOff, [
+            _member('A', spec: _bulbSpec(), yaml: 'y'),
+            _member('B', spec: _bulbSpec(), yaml: 'y'),
+          ], stop: StopSignal())
+          .listen(events.add);
+      async.elapse(GroupRunner.ioTimeout * 3);
+      expect(
+        [
+          for (final e in events)
+            if (e.status == GroupDeviceStatus.failed) e.deviceId,
+        ],
+        ['A', 'B'],
+      );
+    });
   });
 
   test('a stop signal skips every member not yet started', () async {

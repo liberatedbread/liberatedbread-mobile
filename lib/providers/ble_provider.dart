@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/ble_service.dart';
+import '../services/casambi_ble_service.dart';
 import '../services/direct_att/direct_att_router.dart';
 import '../services/mattel_mpid_ble_service.dart';
 import '../services/mock_ble_service.dart';
 import '../services/prefs_settings_store.dart';
 import '../services/real_ble_service.dart';
 import '../services/unsupported_ble_service.dart';
+import 'casambi_provider.dart';
 import 'direct_att_hint_provider.dart';
 
 /// Whether the app is running in mock mode (no real BLE hardware).
@@ -73,7 +75,14 @@ final bleServiceProvider = Provider<BleService>((ref) {
     // Under the Mattel MPID session layer: a Lumalou's commands are bodies
     // that must be sealed per connection, and every other device passes
     // straight through. See MattelMpidBleService.
-    return MattelMpidBleService(RealBleService());
+    //
+    // And under the Casambi one, which is the same idea for a lighting
+    // network: see CasambiBleService.
+    return CasambiBleService(
+      MattelMpidBleService(RealBleService()),
+      networkOf: (deviceId) => casambiNetworkOf(ref, deviceId),
+      targetOf: (deviceId) => ref.read(casambiTargetProvider(deviceId)),
+    );
   }
   final mock = MockBleService();
   // The mock keeps a broadcast StreamController per device for its

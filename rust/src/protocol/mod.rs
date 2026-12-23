@@ -7,10 +7,12 @@ pub mod bisecur;
 pub(crate) mod ble_stream;
 pub mod brother_pt;
 pub mod brother_ql;
+pub mod casambi;
 pub mod cat_printer;
 pub mod cat_printer_mxw01;
 pub mod cdbwsoft_ecb;
 pub mod coap;
+pub mod coolledx;
 pub mod daniao;
 pub mod daniao_store;
 pub mod daniao_upload;
@@ -28,6 +30,7 @@ pub mod ibbq;
 pub mod idotmatrix;
 pub mod image_upload;
 pub mod inmotion;
+pub mod ipixel;
 pub mod ipl;
 pub mod ipp;
 pub mod juicenet;
@@ -43,6 +46,7 @@ pub mod orba_midi;
 pub mod pax;
 pub mod philips_air;
 pub mod plain_lan;
+pub mod plain_tagged;
 pub mod popled;
 pub mod popled_udp;
 pub mod pppp;
@@ -57,12 +61,14 @@ pub mod sdp;
 pub mod seeblue;
 pub mod senseme;
 pub mod soap;
+pub mod spotled;
 pub mod static_ecb;
 pub mod stored_upload;
 pub mod traits;
 pub mod tuya;
 pub mod websocket;
 pub mod wemo_setup;
+pub mod wyze_mesh;
 pub mod yeelight;
 pub mod yummly;
 pub mod yummly_xw3;
@@ -290,6 +296,36 @@ pub struct EncodedFrame {
     /// the device is done — NIIMBOT's page must finish printing before
     /// PrintEnd, or the job is cut short. None for most handlers.
     pub completion_poll: Option<CompletionPoll>,
+    /// A payload the device takes one receive window at a time, sent between
+    /// two of [`Self::writes`]. None for most handlers.
+    pub stream: Option<WindowedStream>,
+}
+
+/// A long payload whose pace the DEVICE sets: it states how many bytes it can
+/// hold, takes that many, and then names the offset to go on from. How the
+/// bytes are cut into writes therefore depends on an answer only a connected
+/// panel has, so the plan carries the payload whole and the runner cuts it.
+///
+/// Before write [`Self::before_write`]: send [`Self::window_query`], read the
+/// window as a big-endian u32 at [`Self::window_offset`] of the reply that
+/// starts with [`Self::window_reply_prefix`], then send [`Self::bytes`] in
+/// writes of at most [`Self::chunk`]. Each time a full window has gone out and
+/// bytes remain, wait for a reply starting with [`Self::resume_prefix`] and go
+/// on from the big-endian u32 offset at [`Self::resume_offset`] in it. Every
+/// reply comes on [`Self::notify_characteristic_uuid`].
+#[derive(Debug, Clone)]
+pub struct WindowedStream {
+    pub before_write: usize,
+    pub characteristic_uuid: String,
+    pub bytes: Vec<u8>,
+    pub chunk: usize,
+    pub window_query: EncodedWrite,
+    pub window_reply_prefix: Vec<u8>,
+    pub window_offset: usize,
+    pub resume_prefix: Vec<u8>,
+    pub resume_offset: usize,
+    pub notify_characteristic_uuid: String,
+    pub timeout_ms: u32,
 }
 
 /// Wait, after write [`Self::after_write`] (an index into
@@ -342,6 +378,35 @@ pub struct CompletionPoll {
 pub type FrameEncoder =
     fn(&DeviceSpec, &[u8], u32, u32, u32, usize) -> Result<EncodedFrame, ProtocolError>;
 
+/// Encodes a looping animation the DEVICE then plays by itself:
+/// `(spec, frames, width, height, delay_ms, max_payload_per_write)`.
+pub type AnimationEncoder =
+    fn(&DeviceSpec, &[&[u8]], u32, u32, u32, usize) -> Result<EncodedFrame, ProtocolError>;
+
+/// Encodes a command that is a conversation rather than a write:
+/// `(spec, command_name, encoded_template, max_payload_per_write)`.
+pub type ExchangeEncoder =
+    fn(&DeviceSpec, &str, &[u8], usize) -> Result<EncodedFrame, ProtocolError>;
+
+/// Reads `(width, height)` out of the notifications a panel answered with.
+pub type PanelSizeDecoder = fn(&[Vec<u8>]) -> Option<(u32, u32)>;
+
+/// How a `device_reported` panel is asked for its size, and how its answer is
+/// read. `query` is given the phone's local time of day in seconds, which one
+/// panel's only size query also sets its clock from.
+#[derive(Clone, Copy)]
+pub struct PanelProbe {
+    pub query: fn(&DeviceSpec, u32) -> Result<PanelQuery, ProtocolError>,
+    pub decode: PanelSizeDecoder,
+}
+
+/// The write that makes a panel state its size, and where it answers.
+#[derive(Debug, Clone)]
+pub struct PanelQuery {
+    pub write: EncodedWrite,
+    pub notify_characteristic_uuid: String,
+}
+
 /// A named image-upload encoder — the registry entry a spec's
 /// `protocol_handler` resolves to. Each write names its own characteristic
 /// (from the spec), and the GATT service those characteristics belong to is
@@ -351,6 +416,26 @@ pub type FrameEncoder =
 pub struct ImageUploadHandler {
     pub name: &'static str,
     pub encode: FrameEncoder,
+    /// Set where the device holds whole animations.
+    pub animate: Option<AnimationEncoder>,
+    /// Set where the device states its own size on request.
+    pub panel: Option<PanelProbe>,
+    /// Set where a setting travels as a transfer of its own (see
+    /// `codec::types::exchange_framing_scheme`).
+    pub exchange: Option<ExchangeEncoder>,
+}
+
+impl ImageUploadHandler {
+    /// A handler that draws one still frame and nothing more.
+    const fn still(name: &'static str, encode: FrameEncoder) -> Self {
+        Self {
+            name,
+            encode,
+            animate: None,
+            panel: None,
+            exchange: None,
+        }
+    }
 }
 
 /// Every implemented image-upload handler. The single source of truth for
@@ -358,51 +443,59 @@ pub struct ImageUploadHandler {
 /// handler cannot be half-registered (advertised but not encodable, or
 /// encodable but hidden).
 const IMAGE_UPLOAD_HANDLERS: &[ImageUploadHandler] = &[
+    ImageUploadHandler::still(daniao::HANDLER_NAME, daniao::encode_doodle_frame),
+    ImageUploadHandler::still(idotmatrix::HANDLER_NAME, idotmatrix::encode_framed_upload),
+    ImageUploadHandler::still(
+        ledbadge_bitmap::HANDLER_NAME,
+        ledbadge_bitmap::encode_badge_bitmap,
+    ),
+    ImageUploadHandler::still(cat_printer::HANDLER_NAME, cat_printer::encode_print_job),
+    ImageUploadHandler::still(
+        cat_printer_mxw01::HANDLER_NAME,
+        cat_printer_mxw01::encode_print_job,
+    ),
+    ImageUploadHandler::still(fichero_d11::HANDLER_NAME, fichero_d11::encode_print_job),
+    ImageUploadHandler::still(niimbot::HANDLER_NAME, niimbot::encode_print_job),
+    ImageUploadHandler::still(
+        cdbwsoft_ecb::HANDLER_NAME,
+        cdbwsoft_ecb::encode_bitmap_transfer,
+    ),
     ImageUploadHandler {
-        name: daniao::HANDLER_NAME,
-        encode: daniao::encode_doodle_frame,
+        animate: Some(popled::encode_animation),
+        panel: Some(PanelProbe {
+            query: popled::panel_query,
+            decode: popled::decode_panel_size,
+        }),
+        ..ImageUploadHandler::still(popled::HANDLER_NAME, popled::encode_image)
     },
     ImageUploadHandler {
-        name: idotmatrix::HANDLER_NAME,
-        encode: idotmatrix::encode_framed_upload,
+        animate: Some(spotled::encode_animation),
+        panel: Some(PanelProbe {
+            query: spotled::panel_query,
+            decode: spotled::decode_panel_size,
+        }),
+        exchange: Some(spotled::encode_exchange),
+        ..ImageUploadHandler::still(spotled::HANDLER_NAME, spotled::encode_image)
     },
     ImageUploadHandler {
-        name: ledbadge_bitmap::HANDLER_NAME,
-        encode: ledbadge_bitmap::encode_badge_bitmap,
+        animate: Some(ipixel::encode_animation),
+        panel: Some(PanelProbe {
+            query: ipixel::panel_query,
+            decode: ipixel::decode_panel_size,
+        }),
+        ..ImageUploadHandler::still(ipixel::HANDLER_NAME, ipixel::encode_image)
     },
-    ImageUploadHandler {
-        name: cat_printer::HANDLER_NAME,
-        encode: cat_printer::encode_print_job,
-    },
-    ImageUploadHandler {
-        name: cat_printer_mxw01::HANDLER_NAME,
-        encode: cat_printer_mxw01::encode_print_job,
-    },
-    ImageUploadHandler {
-        name: fichero_d11::HANDLER_NAME,
-        encode: fichero_d11::encode_print_job,
-    },
-    ImageUploadHandler {
-        name: niimbot::HANDLER_NAME,
-        encode: niimbot::encode_print_job,
-    },
-    ImageUploadHandler {
-        name: cdbwsoft_ecb::HANDLER_NAME,
-        encode: cdbwsoft_ecb::encode_bitmap_transfer,
-    },
-    ImageUploadHandler {
-        name: popled::HANDLER_NAME,
-        encode: popled::encode_image,
-    },
-    ImageUploadHandler {
-        name: even_g1::HANDLER_NAME,
-        encode: even_g1::encode_image,
-    },
+    ImageUploadHandler::still(even_g1::HANDLER_NAME, even_g1::encode_image),
 ];
 
 /// Look up the implemented handler for a spec's `protocol_handler` name.
 pub fn image_upload_handler(name: &str) -> Option<&'static ImageUploadHandler> {
     IMAGE_UPLOAD_HANDLERS.iter().find(|h| h.name == name)
+}
+
+/// The implemented handler `spec` names, if it names one.
+pub fn image_upload_handler_of(spec: &DeviceSpec) -> Option<&'static ImageUploadHandler> {
+    image_upload_handler(spec.protocol_handler.as_deref()?)
 }
 
 /// The UUID of the service that declares `char_uuid` — the GATT service a

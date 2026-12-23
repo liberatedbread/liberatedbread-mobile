@@ -12,7 +12,6 @@ import '../core/log.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
 import '../providers/device_spec_match_provider.dart';
-import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart';
 import 'entity_value.dart';
@@ -237,11 +236,8 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   /// Every resolved action in the shape [UnclaimedActions] reads. A role that
   /// takes a user parameter gets named there rather than drawn, since a
   /// control invented without knowing the value's shape is a dead control.
-  List<({String role, bool takesValue})> get _resolvedActions => widget
-      .entity
-      .actions
-      .map((a) => (role: a.role, takesValue: a.userParams.isNotEmpty))
-      .toList(growable: false);
+  List<UnclaimedAction> get _resolvedActions =>
+      widget.entity.actions.map(UnclaimedAction.ble).toList(growable: false);
 
   /// Gates the spacer as well as the widget: a light whose every resolved
   /// role is claimed must keep the exact layout it had, and a leading
@@ -372,24 +368,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
       _errorText = null;
     });
     try {
-      final codec = ref.read(specCodecProvider);
-      final container = ProviderScope.containerOf(context, listen: false);
-      final bytes = await codec.encodeCommand(
+      await sendServiceCommand(
+        ProviderScope.containerOf(context, listen: false),
+        deviceId: widget.deviceId,
         specYaml: widget.specYaml,
-        // Scoped to the write's service: a twin UUID under another service
-        // must not lend this send its command table.
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
         params: action.withFixed({..._paramsFor(action), ...extra}),
-      );
-      // Through the shared writer, so the readings in this service re-read.
-      await writeServiceCommand(
-        container,
-        deviceId: widget.deviceId,
-        serviceUuid: action.serviceUuid,
-        charUuid: action.characteristicUuid,
-        bytes: bytes.toList(),
         stateServiceUuid: widget.stateServiceUuid,
       );
       if (!mounted) return;
@@ -762,6 +748,11 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
               actions: _resolvedActions,
               claimed: _drawnRoles,
               onSend: _sendRole,
+              onSendValue: (role, value) async {
+                final action = _action(role);
+                if (action == null) return;
+                await _send(action, extra: {action.userParams.single: value});
+              },
               sendingRole: _sendingRole,
               enabled: !_sending,
             ),

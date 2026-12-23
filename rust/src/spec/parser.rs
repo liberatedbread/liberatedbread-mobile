@@ -56,9 +56,16 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     prefer_template_over_value(&mut spec);
     crate::protocol::popled::bind_commands(&mut spec);
     crate::protocol::mattel_mpid::bind_commands(&mut spec);
+    crate::protocol::coolledx::bind_commands(&mut spec);
+    crate::protocol::plain_lan::bind_binary_state(&mut spec);
+    crate::protocol::plain_tagged::bind_models(&mut spec);
     crate::protocol::static_ecb::bind_padding(&mut spec);
     crate::protocol::even_g1::bind_handler(&mut spec);
+    crate::protocol::spotled::bind_handler(&mut spec);
+    crate::protocol::ipixel::bind_handler(&mut spec);
     crate::protocol::brother_pt::bind_handler(&mut spec);
+    crate::protocol::wyze_mesh::bind_handler(&mut spec);
+    crate::protocol::casambi::bind_handler(&mut spec);
     validate_spec(&spec)?;
     Ok(spec)
 }

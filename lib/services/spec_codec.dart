@@ -78,6 +78,7 @@ export '../src/rust/api/device_api.dart'
         SoapRequestDto,
         HttpRequestDto,
         KasaRequestDto,
+        PlainLanAskDto,
         PlainLanRequestDto,
         PlainLanReplyDto,
         YeelightRequestDto,
@@ -129,7 +130,8 @@ export '../src/rust/api/device_api.dart'
         CameraKeepaliveDto,
         BleHandshakeDto,
         BleHandshakeStepDto,
-        StateTopicFallbackDto;
+        StateTopicFallbackDto,
+        WindowedStreamDto;
 
 // `MacPrefixDto.confidence` is generated into the spec module rather than the
 // api one, because the enum is declared where the catalogue is parsed. Callers
@@ -331,7 +333,24 @@ abstract class SpecCodec {
 
   /// The query that makes a panel state its size, for a handler that has one
   /// (see [panelResolutionFromReply]); null otherwise.
-  Future<PanelProbeDto?> panelProbe({required String specYaml});
+  /// [localSecondsOfDay] is the phone's own time of day: one panel's only
+  /// size query is also the command that sets its clock.
+  Future<PanelProbeDto?> panelProbe({
+    required String specYaml,
+    required int localSecondsOfDay,
+  });
+
+  /// The plan for a command that is a conversation rather than a write, or
+  /// null for one [encodeCommandWrites] encodes. That one refuses what this
+  /// returns a plan for, so ask here first.
+  Future<ImageWritePlanDto?> encodeCommandExchange({
+    required String specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required int maxPayloadPerWrite,
+  });
 
   /// The size stated in the notifications that followed [panelProbe], or null.
   Future<PanelResolutionDto?> panelResolutionFromReply({
@@ -539,10 +558,10 @@ abstract class SpecCodec {
   });
 
   /// Render a command of a spec that needs no handler — one whose `body` IS
-  /// the wire: a JSON datagram (WiZ, Sengled) or a terminated text line
-  /// (TiVo). Refused for anything whose framing or encryption the spec leaves
-  /// unstated; an action's `transport` says `plain_udp_json` or
-  /// `plain_tcp_text` where this applies.
+  /// the wire: a JSON datagram (WiZ, Sengled), a terminated text line (TiVo),
+  /// a frame of bytes (Magic Home) or a bracketed message (Haiku). Refused for
+  /// anything whose framing or encryption the spec leaves unstated; an
+  /// action's `transport` opens with `plain_` where this applies.
   Future<PlainLanRequestDto> renderNetworkPlainCommand({
     required String specYaml,
     required String commandName,
@@ -559,6 +578,27 @@ abstract class SpecCodec {
   /// a reply at all, the device's own refusal, and the reply flattened to
   /// the dotted paths a `state_mapping` names.
   Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload});
+
+  /// What the status frame that answered a byte-frame state request says.
+  /// [request] is the payload that was sent, which is what identifies the
+  /// protocol and so how to read the answer.
+  Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
+    required List<int> request,
+    required List<int> payload,
+  });
+
+  /// The message to send, once [answer] (everything heard so far) holds what
+  /// [ask] asked the device for; null until it does.
+  Future<Uint8List?> plainLanAddress({
+    required List<int> payload,
+    required PlainLanAskDto ask,
+    required List<int> answer,
+  });
+
+  /// The settings in what a bracketed-message device sent back.
+  Future<PlainLanReplyDto> plainLanDecodeTaggedReply({
+    required List<int> payload,
+  });
 
   /// Render a legacy LimitlessLED command to the complete timed sequence one
   /// send puts on the wire. [values] may carry `zone` (1-4) beside the
