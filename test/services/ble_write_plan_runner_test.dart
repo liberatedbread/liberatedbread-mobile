@@ -13,6 +13,7 @@ import 'package:liberated_bread_mobile/services/ble_write_plan_runner.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ble_service.dart';
+import '../fakes/fake_spec_codec.dart';
 
 const _char = 'print-char';
 
@@ -68,7 +69,152 @@ ReplyWaitDto _wait(int after, int reply, {int timeoutMs = 500}) => ReplyWaitDto(
 ImageWriteDto _w(int cmd) =>
     ImageWriteDto(characteristicUuid: _char, bytes: _b([0x55, 0x55, cmd, 1]));
 
+/// A panel that takes [window] bytes on [_data] and then names an offset to go
+/// on from: the next of [resumes], or where it really is when none is left.
+class _WindowedPanel extends FakeBleService {
+  final int window;
+  final List<int> resumes;
+  _WindowedPanel(this.window, {List<int>? resumes})
+    : resumes = resumes ?? [],
+      super(notifyStream: _notify.stream);
+
+  static late StreamController<List<int>> _notify;
+  static _WindowedPanel create(int window, {List<int>? resumes}) {
+    _notify = StreamController<List<int>>.broadcast();
+    return _WindowedPanel(window, resumes: resumes);
+  }
+
+  final order = <String>[];
+  final data = <List<int>>[];
+  var _held = 0;
+  var _total = 0;
+
+  static List<int> _be(int v) => [
+    v >> 24,
+    v >> 16 & 255,
+    v >> 8 & 255,
+    v & 255,
+  ];
+
+  @override
+  Future<void> writeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    List<int> value,
+  ) async {
+    List<int>? reply;
+    if (charUuid == _data) {
+      data.add(value);
+      _held += value.length;
+      _total += value.length;
+      if (_held == window) {
+        _held = 0;
+        final at = resumes.isEmpty ? _total : resumes.removeAt(0);
+        _total = at;
+        reply = [0x0A, 0xFF, ..._be(at)];
+      }
+    } else {
+      order.add('${value.first}@${data.length}');
+      if (value.first == 0x14) reply = [0x09, 0x15, ..._be(window)];
+    }
+    if (reply != null) scheduleMicrotask(() => _notify.add(reply!));
+  }
+}
+
+const _data = 'data-char';
+
+ImageWritePlanDto _streamPlan(int length, {int chunk = 4}) => ImageWritePlanDto(
+  serviceUuid: 'srv',
+  writes: [
+    ImageWriteDto(characteristicUuid: _char, bytes: _b([0x01])),
+    ImageWriteDto(characteristicUuid: _char, bytes: _b([0x03])),
+  ],
+  nextFrameIndex: 0,
+  replyWaits: const [],
+  stream: WindowedStreamDto(
+    beforeWrite: 1,
+    characteristicUuid: _data,
+    bytes: _b([for (var i = 0; i < length; i++) i]),
+    chunk: chunk,
+    windowQuery: ImageWriteDto(characteristicUuid: _char, bytes: _b([0x14])),
+    windowReplyPrefix: _b([0x09, 0x15]),
+    windowOffset: 2,
+    resumePrefix: _b([0x0A, 0xFF]),
+    resumeOffset: 2,
+    notifyCharacteristicUuid: _char,
+    timeoutMs: 200,
+  ),
+);
+
 void main() {
+  group('a windowed stream', () {
+    Future<void> run(_WindowedPanel ble, ImageWritePlanDto plan) =>
+        runImageWritePlan(ble, 'dev', plan, subscribeSettle: Duration.zero);
+
+    test('fills each window exactly and waits before the next', () async {
+      final ble = _WindowedPanel.create(10);
+      await run(ble, _streamPlan(23));
+      // Cut at the window as well as at the chunk, and nothing asked after
+      // the last byte.
+      expect(ble.data.map((d) => d.length), [4, 4, 2, 4, 4, 2, 3]);
+      expect(ble.data.expand((d) => d), [for (var i = 0; i < 23; i++) i]);
+      // Start, then the query, then the payload, then the finish.
+      expect(ble.order, ['1@0', '20@0', '3@7']);
+    });
+
+    test('goes back to where the device says it got to', () async {
+      final ble = _WindowedPanel.create(8, resumes: [4]);
+      await run(ble, _streamPlan(14));
+      expect(ble.data.map((d) => d.first), [0, 4, 4, 8, 12]);
+    });
+
+    test('a device that never gets further is given up on', () async {
+      final ble = _WindowedPanel.create(
+        8,
+        resumes: List.filled(20, 0, growable: true),
+      );
+      await expectLater(
+        run(ble, _streamPlan(14)),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(ble.order, isNot(contains(startsWith('3@'))));
+    });
+
+    test('an offset past what was sent is not believed', () async {
+      final ble = _WindowedPanel.create(8, resumes: [99]);
+      await expectLater(
+        run(ble, _streamPlan(14)),
+        throwsA(isA<DeviceRefusedException>()),
+      );
+    });
+  });
+
+  test('a command that is only a write is left to the write path', () async {
+    final ble = FakeBleService();
+    Future<bool> send(FakeSpecCodec codec) => runCommandExchange(
+      ble,
+      codec,
+      deviceId: 'dev',
+      specYaml: 'y',
+      serviceUuid: 's',
+      charUuid: 'c',
+      commandName: 'set_brightness',
+      params: const {},
+    );
+    expect(await send(FakeSpecCodec()), isFalse);
+    expect(ble.writes, isEmpty);
+
+    final plan = ImageWritePlanDto(
+      serviceUuid: 'srv',
+      writes: [_w(0x01), _w(0x02)],
+      nextFrameIndex: 0,
+      replyWaits: const [],
+    );
+    expect(await send(FakeSpecCodec()..exchangePlan = plan), isTrue);
+    expect(ble.writes, hasLength(2));
+  });
+
   test(
     'a write-only plan writes back to back and subscribes to nothing',
     () async {

@@ -4,14 +4,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
-import '../core/constants.dart';
 import '../core/error_text.dart';
 import '../core/hex.dart';
 import '../core/log.dart';
 import '../models/ble_discovered_service.dart';
-import '../models/iot_device.dart';
 import '../src/rust/api/mpid_api.dart' as rust;
 import 'ble_service.dart';
+import 'ble_service_layer.dart';
 
 export '../src/rust/api/mpid_api.dart' show MpidChannelsDto, MpidSessionDto;
 
@@ -101,15 +100,7 @@ class MpidSessionException implements UserFacingException {
 /// is refused outright (the spec reports a wrong write bricks the unit).
 ///
 /// Every other service and device passes straight through to [inner].
-class MattelMpidBleService
-    implements
-        BleService,
-        BleAuthorizationWatcher,
-        BleConnectCanceller,
-        BlePacketWriter,
-        BleTimedReader,
-        BleSystemDevices {
-  final BleService inner;
+class MattelMpidBleService extends BleServiceLayer {
   final MpidCodec codec;
 
   /// Bound on each GATT step of the open.
@@ -132,7 +123,7 @@ class MattelMpidBleService
   final _mpidDevices = <String>{};
 
   MattelMpidBleService(
-    this.inner, {
+    super.inner, {
     this.codec = const RustMpidCodec(),
     this.ioTimeout = const Duration(seconds: 8),
     this.confirmTimeout = const Duration(seconds: 4),
@@ -160,8 +151,6 @@ class MattelMpidBleService
 
   /// Whether [deviceId] holds an open session right now. For tests and logs.
   bool hasSession(String deviceId) => _links[deviceId]?.isOpen ?? false;
-
-  // ── The MPID service ────────────────────────────────────────────────────
 
   @override
   Future<void> writeCharacteristic(
@@ -194,20 +183,13 @@ class MattelMpidBleService
       }
       return;
     }
-    final writer = inner;
-    if (writer is BlePacketWriter) {
-      return writer.writeCharacteristicPackets(
-        deviceId,
-        serviceUuid,
-        charUuid,
-        packets,
-        onPacketWritten: onPacketWritten,
-      );
-    }
-    for (final packet in packets) {
-      await inner.writeCharacteristic(deviceId, serviceUuid, charUuid, packet);
-      onPacketWritten?.call();
-    }
+    return super.writeCharacteristicPackets(
+      deviceId,
+      serviceUuid,
+      charUuid,
+      packets,
+      onPacketWritten: onPacketWritten,
+    );
   }
 
   void _refuseUnwritable(String deviceId, String serviceUuid, String charUuid) {
@@ -257,86 +239,6 @@ class MattelMpidBleService
     final services = await inner.discoverServices(deviceId);
     if (services.any((s) => _isMpid(s.uuid))) _mpidDevices.add(deviceId);
     return services;
-  }
-
-  // ── Everything else is the inner service's ──────────────────────────────
-
-  @override
-  Future<bool> requestPermissions() => inner.requestPermissions();
-
-  @override
-  Stream<IoTDevice> scan({
-    Duration? timeout = const Duration(
-      seconds: AppConstants.defaultScanDuration,
-    ),
-    ScanIntensity intensity = ScanIntensity.active,
-  }) => inner.scan(timeout: timeout, intensity: intensity);
-
-  @override
-  Future<void> stopScan() => inner.stopScan();
-
-  @override
-  Stream<bool> adapterReady() => inner.adapterReady();
-
-  @override
-  Future<void> connect(String deviceId) => inner.connect(deviceId);
-
-  @override
-  Future<void> disconnect(String deviceId) => inner.disconnect(deviceId);
-
-  @override
-  Stream<BleConnectionState> connectionState(String deviceId) =>
-      inner.connectionState(deviceId);
-
-  @override
-  Future<List<int>> readCharacteristic(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-  ) => inner.readCharacteristic(deviceId, serviceUuid, charUuid);
-
-  @override
-  Future<List<int>> readCharacteristicWithin(
-    String deviceId,
-    String serviceUuid,
-    String charUuid,
-    Duration timeout,
-  ) => inner.readCharacteristicWithin(deviceId, serviceUuid, charUuid, timeout);
-
-  @override
-  Future<List<IoTDevice>> systemDevices(List<String> serviceUuids) async {
-    final lister = inner;
-    return lister is BleSystemDevices
-        ? lister.systemDevices(serviceUuids)
-        : const [];
-  }
-
-  @override
-  Future<int> mtu(String deviceId) => inner.mtu(deviceId);
-
-  @override
-  Future<int> readRssi(String deviceId) => inner.readRssi(deviceId);
-
-  @override
-  Stream<bool> adapterUnauthorized() {
-    final watcher = inner;
-    return watcher is BleAuthorizationWatcher
-        ? watcher.adapterUnauthorized()
-        : const Stream.empty();
-  }
-
-  @override
-  Future<bool> isAuthorized() async {
-    final watcher = inner;
-    return watcher is BleAuthorizationWatcher ? watcher.isAuthorized() : true;
-  }
-
-  @override
-  Future<void> cancelConnect(String deviceId) async {
-    final canceller = inner;
-    if (canceller is BleConnectCanceller) {
-      await canceller.cancelConnect(deviceId);
-    }
   }
 }
 

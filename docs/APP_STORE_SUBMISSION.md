@@ -304,6 +304,11 @@ self-classification report — a once-a-year email (template at the bottom) to
 >    annual self-classification email template below to describe the new
 >    scheme.
 >
+> **Unusual padding is not a non-standard scheme.** The Wyze local light API
+> (`rust/src/protocol/wyze_mesh.rs`) is standard AES-128-CBC, and only the
+> bytes that fill up the last block are Wyze's own (always 0x05). The cipher
+> is what counts, so the answers above stand.
+>
 > The crypto the app links is listed with its reasons in `rust/Cargo.toml`
 > (and `crypto` in `pubspec.yaml`); review a new entry there against this note.
 
@@ -355,6 +360,13 @@ self-classification report — a once-a-year email (template at the bottom) to
     account: the account id and email log in to the broker, and what crosses is
     the printer's status and the tasks the user starts. Disclosed on the same
     form.
+  - a one-time sign-in to Casambi's cloud, only if the user picks that route
+    for a Casambi light instead of typing the network's key in by hand
+    (`lib/services/casambi_cloud_service.dart`) — the network's ID and
+    password go to the vendor to read the network's key and the names of its
+    lights, which is what makes control over Bluetooth possible afterwards;
+    the password is used once and not stored. Disclosed on the form that asks
+    for it.
   - a repeater search the user starts on the Radio tab ("Suggest channels near
     me"): the US state(s) in range, worked out on the phone from one position,
     go to each directory the user has turned on — myGMRS (`api.mygmrs.com`,
@@ -391,7 +403,7 @@ self-classification report — a once-a-year email (template at the bottom) to
   or is linked to an account, the "Linked" answer changes with it.
 
   If App Review asks how the narrow answer squares with a sign-in form, the
-  answer is the iRobot and eufyMake bullets: the credentials are sent to the
+  answer is the iRobot, eufyMake and Casambi bullets: the credentials are sent to the
   vendor, not to us, and no identifier leaves the device for this app's
   benefit.
 
@@ -516,31 +528,35 @@ Deploy `banner.json` v2 to `https://liberatedbread.com/app/banner.json`.
 **Description:**
 > Liberated Bread is a universal remote for the devices on your own network. It
 > talks to them directly — over Bluetooth Low Energy and your local Wi-Fi — with
-> no account required, no cloud relay, and nothing collected unless you choose
-> to send it.
+> no account required, no cloud relay of ours, and nothing collected unless you
+> choose to send it.
 >
 > It ships with a catalogue of device profiles and can discover and control a
 > wide range of gear on your LAN, including smart plugs and bulbs, media players
 > and TVs, air purifiers, robot vacuums, treadmills and walking pads, label
 > printers, cameras, and more — plus a bridge to your own Home Assistant server.
 >
-> Privacy by design: device control is direct and local, and nothing about it
-> is reported anywhere on its own. The app makes no account. The only
-> connections it opens beyond your own devices are ones you can see and choose:
-> an anonymous check for an in-app banner, downloading a device-profile pack if
-> you install one, your own Home Assistant server if you configure it, and — if
-> you pick the account route for a robot vacuum instead of entering its details
-> by hand — a one-time sign-in to the vendor's cloud to read your robot's local
-> password. When you ask for radio channels near you, only the US state(s)
-> within your search radius go to the repeater directories you have turned on (myGMRS, and
-> RepeaterBook with your own access token); your position stays on your phone.
-> And if a device does something its profile doesn't describe, the app offers
-> to send us a diagnostics report so we can fix the profile, with a note if
-> you want to add one. The same goes for a radio that answers in a way its
-> programming profile doesn't expect. It is only ever sent when you tap Send,
-> it shows you exactly what it contains first, and it carries no addresses
-> or identifiers, and no name you gave the device (a Bluetooth device's own
-> advertised name is included).
+> Privacy by design: when we can, we route commands locally, and nothing about
+> them is reported to us on its own. We prioritize compatibility, so in some
+> cases the app may use a device maker's cloud: one UV printer works that way
+> for now, and while it is on screen, its status and your commands go through
+> there, under your own account. The app makes no account. The only
+> connections it opens beyond your own devices are ones you can see and
+> choose: an anonymous check for an in-app banner, downloading a
+> device-profile pack if you install one, your own Home Assistant server if
+> you configure it, and — if you pick the account route for a robot vacuum, a
+> UV printer or a Bluetooth lighting network — a one-time sign-in to its
+> maker's cloud to read the password or key it needs. When you ask for radio
+> channels near you, only the US state(s) within your search radius go to the
+> repeater directories you have turned on (myGMRS, and RepeaterBook with your
+> own access token); your position stays on your phone. And if a device does
+> something its profile doesn't describe, the app offers to send us a
+> diagnostics report so we can fix the profile, with a note if you want to add
+> one. The same goes for a radio that answers in a way its programming profile
+> doesn't expect. It is only ever sent when you tap Send, it shows you exactly
+> what it contains first, and it carries no addresses or identifiers, and no
+> name you gave the device (a Bluetooth device's own advertised name is
+> included).
 >
 > This is independent, community-maintained software provided as-is. Please read the in-app terms and
 > the disclaimer at https://liberatedbread.com/disclaimer/ before use — some

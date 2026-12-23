@@ -256,8 +256,8 @@ pub fn encode_image(
                 timeout_ms: CRC_TIMEOUT_MS,
             },
         ],
-        completion_poll: None,
         writes,
+        ..Default::default()
     })
 }
 

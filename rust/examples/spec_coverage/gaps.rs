@@ -15,8 +15,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use liberated_bread_core::protocol::popled_udp;
-use liberated_bread_core::spec::bindings::{known_role_aliases, state_binding};
+use liberated_bread_core::protocol::{popled_udp, readonly::is_read_only};
+use liberated_bread_core::spec::bindings::{
+    known_role_aliases, resolve_entity_actions, resolve_network_actions, state_binding,
+};
 use liberated_bread_core::spec::types::DeviceSpec;
 
 /// The reply dialects the scan can lift a stable key from:
@@ -40,6 +42,7 @@ const HAND_WRITTEN_EXCHANGES: &[(u16, &str)] = &[
 
 pub const DISCOVERY: &str = "Discovery probes the scan does not perform";
 pub const STATE: &str = "Readings the app cannot fetch";
+pub const CONTROLS: &str = "Controls the generic cards do not draw";
 pub const ROLES: &str = "Controls bound to a role the app does not know";
 pub const OFF_DEVICE: &str = "HTTP commands that point off the device";
 pub const PLACEHOLDERS: &str = "Path placeholders with more than one meaning";
@@ -61,6 +64,7 @@ pub fn coverage_gaps(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<Gap> {
     };
     add(DISCOVERY, unperformed_probes(spec));
     add(STATE, unreadable_state(spec));
+    add(CONTROLS, undrawn_controls(spec));
     add(ROLES, unknown_roles(spec));
     add(OFF_DEVICE, off_device_commands(spec));
     add(PLACEHOLDERS, ambiguous_placeholders(spec, raw));
@@ -123,6 +127,61 @@ fn unreadable_state(spec: &DeviceSpec) -> Vec<String> {
             Some(format!("{}: {why}", entity.name))
         })
         .collect()
+}
+
+/// Entities a person could operate that the app's generic cards draw nothing
+/// for. A device with a hand-written screen can still have them there.
+fn undrawn_controls(spec: &DeviceSpec) -> Vec<String> {
+    // Everything on a read-only device is left alone on purpose.
+    if is_read_only(spec) {
+        return Vec::new();
+    }
+    spec.entities
+        .iter()
+        .filter_map(|entity| {
+            let platform = entity.platform.as_deref()?;
+            // Sensors have no roles, so nothing is missing from them.
+            if known_role_aliases(platform).is_empty()
+                || !resolve_entity_actions(spec, entity).is_empty()
+                || !resolve_network_actions(spec, entity).is_empty()
+            {
+                return None;
+            }
+            let bound: BTreeSet<&str> = entity.commands.values().filter_map(command_name).collect();
+            if bound.is_empty() {
+                return Some(format!(
+                    "{} ({platform}): the spec binds no command to it",
+                    entity.name
+                ));
+            }
+            // A command marked advanced is offered as a form that asks first,
+            // never as a card, so it is drawn as far as it is meant to be.
+            if bound.iter().all(|name| is_advanced(spec, name)) {
+                return None;
+            }
+            let bound: Vec<&str> = bound.into_iter().collect();
+            Some(format!(
+                "{} ({platform}): {}",
+                entity.name,
+                bound.join(", ")
+            ))
+        })
+        .collect()
+}
+
+/// The command a role is bound to, in either of the forms a spec writes it.
+fn command_name(binding: &serde_yaml::Value) -> Option<&str> {
+    binding
+        .as_str()
+        .or_else(|| binding.get("command").and_then(|c| c.as_str()))
+}
+
+fn is_advanced(spec: &DeviceSpec, name: &str) -> bool {
+    let gatt = spec.services.iter().flat_map(|s| &s.characteristics);
+    spec.commands.get(name).is_some_and(|c| c.advanced)
+        || gatt
+            .filter_map(|c| c.commands.as_ref()?.get(name))
+            .any(|c| c.advanced)
 }
 
 fn unknown_roles(spec: &DeviceSpec) -> Vec<String> {

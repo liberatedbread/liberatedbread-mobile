@@ -171,6 +171,7 @@ class SecretsExport {
     'Device sign-ins',
     'Hub devices',
     'Rabbit Air',
+    'Casambi',
     'Radio',
     'Other',
   ];
@@ -184,6 +185,7 @@ class SecretsExport {
     if (key.startsWith('credential.')) return 'Device sign-ins';
     if (key.startsWith('hub.')) return 'Hub devices';
     if (key.startsWith('rabbitair.')) return 'Rabbit Air';
+    if (key.startsWith('casambi.')) return 'Casambi';
     if (key.startsWith('radio.') || key == 'repeaterbook_app_token') {
       return 'Radio';
     }

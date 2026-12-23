@@ -38,6 +38,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/screens/scan_screen.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
+import 'package:liberated_bread_mobile/services/casambi_ble_service.dart';
 import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -188,14 +189,18 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(ScanScreen)),
       );
-      // Under the MPID session layer, which passes every other device
+      // Under the two session layers, which pass every other device
       // straight through.
       expect(
         container.read(bleServiceProvider),
-        isA<MattelMpidBleService>().having(
+        isA<CasambiBleService>().having(
           (b) => b.inner,
           'inner',
-          isA<RealBleService>(),
+          isA<MattelMpidBleService>().having(
+            (b) => b.inner,
+            'inner',
+            isA<RealBleService>(),
+          ),
         ),
       );
 

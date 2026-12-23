@@ -204,6 +204,7 @@ pub fn encode_print_job(
             },
         ],
         writes,
+        ..Default::default()
     })
 }
 

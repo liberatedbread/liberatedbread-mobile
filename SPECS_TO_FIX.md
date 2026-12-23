@@ -30,8 +30,67 @@ verified items and most of the later asks were delivered upstream, through
 
 - led-shop-sp108e and magic-home write command bodies as spaced hex
   ("38 00 00 00 aa 83") and the schema never says a spaced-hex `body` is
-  bytes, so the app refuses them rather than send the text. SP108E also
-  binds on and off to one toggle command.
+  bytes. The app now reads a `tcp` body whose every token is a hex byte or a
+  placeholder that way, on a device with no handler, no pairing and no
+  encryption. SP108E also binds on and off to one toggle command, which the
+  app draws as one toggle.
+
+## Found 2026-12-22, giving every controllable device a control
+
+None of this was checked against hardware. The app's readings are in the
+files named.
+
+- `rust/src/codec/types.rs`: a `framing:` block with `length_prefix: true` and
+  no `scheme` means two opposite things. On ipixel-color-led-panel,
+  idotmatrix and led-helmet-display the templates already hold the length; on
+  coolledx-led-sign they are bare payloads and the encoder must add the
+  length, the escapes and the delimiters. The app tells them apart by checking
+  each template against its own declared length. A named `scheme` on coolledx
+  would end the inference.
+- magic-home-zengge-wifi: `set_color` is a top-level command the light entity
+  does not bind, the 14-byte status reply is described only in prose, and
+  there is no usable discovery (a placeholder mDNS type, and a 48899 probe
+  that every Hi-Flying module answers). A `udp_broadcast` probe with a
+  `response_match` on the model field would let a scan name it. Until then the
+  app asks for the address. The reply layout is a table in
+  `rust/src/protocol/plain_lan.rs`; the same goes for led-shop-sp108e.
+- spotled-led-panel (`rust/src/protocol/spotled.rs`) names no handler, and
+  does not say what the length in `sending_data_start` and
+  `sending_data_finish` counts. Its two listed clients python-spotled and
+  esp32-spotled both send the whole payload, 15-byte header included, and
+  count a resume offset from the header; the app does the same. Its two
+  control entities bind no commands: the app sends the type-14 and type-15
+  records.
+- ipixel-color-led-panel (`rust/src/protocol/ipixel.rs`) declares no
+  `image_upload` feature although `send_png` and `send_gif` describe one, and
+  says the acknowledgement is not fully documented. pypixelcolor accepts any
+  5-byte notification opening with 0x05 and reads byte 4: 0 or 1 is "window
+  received", 3 is "finished". It also maps device types up to 147
+  (142 = 160x32, 143 = 192x32, 144 = 256x32, 145 = 320x32, 146 = 384x32,
+  147 = 448x32), where the spec stops at 142 and gives it as 128x32.
+- coolledx-led-sign describes text and pictures as commands but not how a
+  bitmap is packed, so the app offers power, brightness and speed only.
+- wyze-mesh-light-lan (`rust/src/protocol/wyze_mesh.rs`) describes the local
+  API under `protocol_details.local_mesh_api` but declares no commands,
+  entities or handler name, so the app builds all three from that block. It
+  limits the API to two models "on firmware somebody has checked" without
+  listing the versions, so the app can only ask the user to confirm.
+- big-ass-fans-senseme (`rust/src/protocol/plain_tagged.rs`) tells its models
+  apart by a `model_prefix` that only `get_device_id` answers. The app turns
+  each into a `state_probe` on that command; the spec could state one itself.
+- casambi-classic-ble and casambi-evolution-ble (`rust/src/protocol/casambi.rs`)
+  bind no commands to their light entities, name no handler and declare no
+  matcher, although `protocol_details.advertisements` holds everything a
+  masked `manufacturer_data` matcher needs. Also:
+  - Classic's startup payload `00 01 0b` reads as if it might include the
+    sequence number. casambi-classic-ble sends sequence 1 and then those three
+    bytes; the app does the same.
+  - Evolution's client capability byte is 0x0d here and 0x01 in casambi-bt;
+    the app sends 0x0d.
+  - the cloud document's JSON field paths (`keyStore.keys`, `visitorKey`,
+    `grid.cells`, `units`, `scenes`) are not stated; the app reads them the way
+    the two clients do. Nor is it said which HTTP status a wrong password
+    gets.
 
 ## Found 2026-11-16, reviewing the PAX status request
 

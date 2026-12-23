@@ -512,8 +512,28 @@ class RealSpecCodec implements SpecCodec {
   );
 
   @override
-  Future<PanelProbeDto?> panelProbe({required String specYaml}) =>
-      rust.panelProbe(specYaml: specYaml);
+  Future<PanelProbeDto?> panelProbe({
+    required String specYaml,
+    required int localSecondsOfDay,
+  }) =>
+      rust.panelProbe(specYaml: specYaml, localSecondsOfDay: localSecondsOfDay);
+
+  @override
+  Future<ImageWritePlanDto?> encodeCommandExchange({
+    required String specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required int maxPayloadPerWrite,
+  }) => rust.encodeCommandExchange(
+    specYaml: specYaml,
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    commandName: commandName,
+    params: params,
+    maxPayloadPerWrite: maxPayloadPerWrite,
+  );
 
   @override
   Future<PanelResolutionDto?> panelResolutionFromReply({
@@ -746,6 +766,24 @@ class RealSpecCodec implements SpecCodec {
   @override
   Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload}) =>
       rust.plainLanDecodeReply(payload: payload);
+
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
+    required List<int> request,
+    required List<int> payload,
+  }) => rust.plainLanDecodeBinaryReply(request: request, payload: payload);
+
+  @override
+  Future<Uint8List?> plainLanAddress({
+    required List<int> payload,
+    required PlainLanAskDto ask,
+    required List<int> answer,
+  }) => rust.plainLanAddress(payload: payload, ask: ask, answer: answer);
+
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeTaggedReply({
+    required List<int> payload,
+  }) => rust.plainLanDecodeTaggedReply(payload: payload);
 
   @override
   Future<List<LimitlessledFrameDto>> renderNetworkLimitlessledCommand({

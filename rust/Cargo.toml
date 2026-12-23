@@ -110,6 +110,9 @@ num-bigint = "0.5"
 # The Fisher-Price Lumalou's MPID session (protocol::mattel_mpid): ephemeral
 # ECDH on P-256 against the key in the unit's factory token. RustCrypto, like
 # `aes` above; only the curve arithmetic and ECDH, no ECDSA or PEM.
+# protocol::casambi's Evolution session is ECDH on the same curve; its AES-CMAC
+# (RFC 4493) and CTR are a few lines there over `aes`, tested against the
+# specs' vectors.
 p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
 gif = { version = "0.14", default-features = false, features = ["color_quant", "std"] }
 # UV print exports (uv_art): PNGs written a row at a time, because a whole bed

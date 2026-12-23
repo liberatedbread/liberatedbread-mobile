@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
 use crate::protocol::soap::EntityReading;
+use crate::protocol::wyze_mesh;
 use crate::spec::auth::{self, AuthScheme};
 use crate::spec::types::{
     scalar_to_string, DeviceSpec, Entity, EntityInstances, SpecCommand, SpecCommandParameter,
@@ -148,7 +149,14 @@ pub fn render_command(
         method: method.to_string(),
         path,
         path_fallback,
-        body: render_http_body(command, command_name, values)?,
+        body: if spec.protocol_handler.as_deref() == Some(wyze_mesh::HANDLER_NAME) {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            wyze_mesh::encode_body(spec, command, command_name, values, now.as_millis())?
+        } else {
+            render_http_body(command, command_name, values)?
+        },
         headers: with_auth_headers(
             render_headers(command, command_name, values)?,
             spec,

@@ -523,8 +523,23 @@ class FakeSpecCodec implements SpecCodec {
   PanelProbeDto? panelProbeResult;
 
   @override
-  Future<PanelProbeDto?> panelProbe({required String specYaml}) async =>
-      panelProbeResult;
+  Future<PanelProbeDto?> panelProbe({
+    required String specYaml,
+    required int localSecondsOfDay,
+  }) async => panelProbeResult;
+
+  /// Returned by [encodeCommandExchange]; null means the command is a write.
+  ImageWritePlanDto? exchangePlan;
+
+  @override
+  Future<ImageWritePlanDto?> encodeCommandExchange({
+    required String specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required int maxPayloadPerWrite,
+  }) async => exchangePlan;
 
   /// Returned by [panelResolutionFromReply].
   PanelResolutionDto? panelReplyResolution;
@@ -762,6 +777,37 @@ class FakeSpecCodec implements SpecCodec {
     required String specYaml,
     required String stateCommand,
   }) async => _plainLanRequest(stateCommand);
+
+  /// Fields [plainLanDecodeBinaryReply] reports for any frame, or null for a
+  /// frame it cannot read.
+  Map<String, String>? binaryReplyFields;
+
+  /// Every (request, payload) pair [plainLanDecodeBinaryReply] was given.
+  final binaryReplies = <({List<int> request, List<int> payload})>[];
+
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
+    required List<int> request,
+    required List<int> payload,
+  }) async {
+    binaryReplies.add((request: request, payload: payload));
+    return PlainLanReplyDto(
+      isReply: binaryReplyFields != null,
+      fields: binaryReplyFields ?? const {},
+    );
+  }
+
+  @override
+  Future<Uint8List?> plainLanAddress({
+    required List<int> payload,
+    required PlainLanAskDto ask,
+    required List<int> answer,
+  }) async => Uint8List.fromList(payload);
+
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeTaggedReply({
+    required List<int> payload,
+  }) async => const PlainLanReplyDto(isReply: false, fields: {});
 
   // The Rust decoder's rules in small: a JSON object is a reply, its `error`
   // a refusal, its members flattened to dotted paths with booleans as 1/0.

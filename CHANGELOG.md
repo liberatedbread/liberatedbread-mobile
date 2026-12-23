@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- **Controls for a lot more lights and LED signs**, most of them straight from
+  the catalogue with no code of their own: iPixel Color panels, CoolLEDX
+  signs, iDotMatrix panels, LED helmets, the Magic Home and SP108E Wi-Fi
+  controllers, Furby Connect's moods, the Lumalou clock and Marshall's
+  equalizer presets. None of it has been tried on the real devices yet.
+- **Casambi lights.** Connect to any light in a Casambi network, sign in once
+  with the network's password (or type its key), and dim, colour or switch
+  every light, one group, one light or a scene. After that it is Bluetooth
+  only. The password goes to Casambi and is not stored. The app cannot yet
+  show what a light is currently set to.
+- **Wyze Bulb Color and Light Strip over your own network**, with no trip
+  through Wyze. It needs the light's key, which only your Wyze account's
+  device list has, and it asks you to confirm the model and firmware first:
+  these commands were only ever checked on certain ones.
+- **Haiku and other SenseME fans from Big Ass Fans**: speed, direction, light,
+  Whoosh, sleep and Smart Mode, over your own network. The app asks the fan
+  which model it is and shows only what that model has.
+- **Pictures and animations on iPixel Color and SPOTLED panels.** Pick a photo
+  or draw one, and the panel keeps playing it after you disconnect. SPOTLED
+  panels also get brightness and screen orientation.
+- **Add a Wi-Fi device by its address.** Some devices never announce
+  themselves, so a scan cannot find them. Tap the new button on the Wi-Fi tab,
+  type the address your router shows and pick what the device is. A device a
+  scan found but could not name has the same way in, under "I know what this
+  is".
+- **Settings a card did not know how to draw now get a control**, a slider or
+  a menu, wherever the catalogue says which values are allowed, even on a
+  device that never reports what it is set to: a TiVo's channel, webOS and
+  Hisense volume, a Viera's apps, an Ember mug's temperature. They used to
+  be listed as "no control here yet".
+
 ### Changed
 
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
