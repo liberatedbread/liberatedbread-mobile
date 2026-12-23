@@ -92,6 +92,53 @@ files named.
     the two clients do. Nor is it said which HTTP status a wrong password
     gets.
 
+## Found 2026-12-23, forwarding to Home Assistant and switching groups
+
+Found by running the app's own decoder and group resolver over the catalogue,
+not on hardware.
+
+- **A decoded field cannot say that it is not a reading.** A `format` block
+  lays out every byte of a frame, and only prose says which of them are the
+  packet's own. The app sends decoded fields to Home Assistant, so it goes by
+  the name (`_packetField` in `lib/core/ha_sensor_mapping.dart`). That holds
+  back 137 fields in 47 specs, none of them bound to an entity, and misses
+  others: allpowers-r600 `vendor_envelope`, kinsa-thermometer `event_tag`,
+  silkn-infinity `field_7`. Ask: an optional `role` on a `format` field, for
+  reading what a parameter's `auto` is for writing. Without one it is a
+  reading, as now.
+  - `framing`: an opcode, length, counter, checksum or padding, or a byte
+    nobody has identified.
+  - `key_material`: a nonce, seed, salt, key or signature, which must not
+    leave the app at all (crownstone-ble `validation_key`, ember-mug `udsk`,
+    lippert-onecontrol-ble `seed`).
+  - `identity`: a serial number, address or version, which says what the
+    device is and not what it measures (ember-mug `serial_number`,
+    yummly-smart-thermometer `probe_mac_reversed`).
+  - `timestamp`: one part of when a record was taken (xiaomi-mi-scale `year`
+    to `second`, beurer-po60-pulse-oximeter `start_year` to `end_second`).
+
+  Two tests would keep it true: no entity binds a `framing` or `key_material`
+  field, and a field named `checksum` or `reserved` states its role.
+- **A switch does not say whether it is the device's own power.** A group's
+  "Turn all on" and "Turn all off" press every switch whose commands the app
+  can send, but for those on locks and vehicles. So they reach others too:
+  Mute on denon-avr-s720w and samsung-wam-multiroom, Child Lock on
+  philips-air-coap, Lock Remotes on ratgdo, and switches on
+  acaia-coffee-scale, blackmagic-cinema-cameras, bose-sleepbuds-ii,
+  even-g1-glasses, fisher-price-lumalou, humsienk-bms, ibbq-meat-thermo,
+  ipixel-color-led-panel, led-helmet-display and sugarfur-lightdj. The schema
+  has the words already: `key: power`, which seven TV specs carry, and
+  `device_class: outlet`. Of 123 on/off switches, 111 have neither. Ask: one
+  or the other on each switch that turns the device, or one of its outlets,
+  on and off, and a word in `key`'s description that `power` is not only for
+  remotes. The app could then leave the rest alone (`_controlActions` and
+  `_networkControlEntities` in `lib/core/group_actions.dart`).
+- **aranet4 names its scales without declaring them.** On f0cd3001,
+  `temperature_c_x20` and `pressure_hpa_x10` have no `scale` or `unit`, though
+  the device notes give both for the same readings in its advertisement
+  (x0.05 °C, x0.1 hPa). So 23.5 °C reaches Home Assistant as 470. `co2_ppm`,
+  `interval_s` and `ago_s` have no `unit`.
+
 ## Found 2026-11-16, reviewing the PAX status request
 
 Not checked against hardware either way. The app's reading is in
