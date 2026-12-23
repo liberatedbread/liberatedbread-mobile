@@ -34,12 +34,31 @@ Future<Map<String, dynamic>?> readJsonSetting(
   return null;
 }
 
-/// Store [value] under [key] as JSON.
+/// Store [value] under [key] as JSON. See [writeSetting].
 Future<void> writeJsonSetting(
   Ref<Object?> ref,
   String key,
-  Object value,
-) async {
-  final store = await ref.read(prefsSettingsStoreProvider.future);
-  await store.write(key, jsonEncode(value));
+  Object value, {
+  bool mustSave = false,
+}) => writeSetting(ref, key, jsonEncode(value), mustSave: mustSave);
+
+/// Store [value] under [key].
+///
+/// A save that fails is logged and let go. The setting still holds until the
+/// app closes, and what was being done when it changed is worth finishing: a
+/// radio just written, a search under way. Where the save is the point, as
+/// for the limits a radio held before they change, [mustSave] makes it throw.
+Future<void> writeSetting(
+  Ref<Object?> ref,
+  String key,
+  String value, {
+  bool mustSave = false,
+}) async {
+  try {
+    final store = await ref.read(prefsSettingsStoreProvider.future);
+    await store.write(key, value);
+  } on Exception catch (error) {
+    if (mustSave) rethrow;
+    Log.radio.warning('could not save setting $key', error: error);
+  }
 }

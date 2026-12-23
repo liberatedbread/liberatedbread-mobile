@@ -15,8 +15,14 @@ class PrefsSettingsStore implements SettingsStore {
   @override
   Future<String?> read(String key) async => _prefs.getString(key);
 
+  /// Throws when it could not be saved. The plugin only answers false, for
+  /// one, on a full disk under Linux or Windows, and until this nobody asked.
   @override
-  Future<void> write(String key, String value) => _prefs.setString(key, value);
+  Future<void> write(String key, String value) async {
+    if (!await _prefs.setString(key, value)) {
+      throw SettingNotSavedException(key);
+    }
+  }
 
   @override
   Future<void> delete(String key) => _prefs.remove(key);

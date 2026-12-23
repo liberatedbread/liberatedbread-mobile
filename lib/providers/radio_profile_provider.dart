@@ -27,8 +27,7 @@ class SelectedRadioProfileNotifier extends AsyncNotifier<RadioProfile> {
   }
 
   Future<void> select(RadioProfile profile) async {
-    final store = await ref.read(prefsSettingsStoreProvider.future);
-    await store.write(key, profile.id);
+    await writeSetting(ref, key, profile.id);
     state = AsyncData(profile);
   }
 }
