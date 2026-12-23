@@ -39,15 +39,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   device that never reports what it is set to: a TiVo's channel, webOS and
   Hisense volume, a Viera's apps, an Ember mug's temperature. They used to
   be listed as "no control here yet".
+- **Say what a Bluetooth device is.** If the app names one wrongly, or not at
+  all, choose its type yourself. The types that share a Bluetooth service with
+  it come first, and you can search the rest. "Change" takes the choice back.
 
 ### Changed
 
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
+- **Demo mode keeps to itself, and what it shows works.** Its Wi-Fi devices
+  answer, its workshop printer does not run dry, and every screen says DEMO. It
+  has settings, files and secrets of its own, apart from the ordinary app's on
+  the same phone, and sends nothing to the network.
 
 ### Fixed
 
+- **A radio opened up for MARS, CAP or emergency use stays open.** "Widen its
+  transmit limits" and restoring a backup could each close one again, whether
+  this app had opened it or something else. Both now keep whichever limits are
+  wider, and a restore asks before it replaces any it cannot read. The app
+  cannot see this setting on the Bluetooth models, so check it there after a
+  restore.
+- **"Put back its own limits" no longer takes two radios for one.** Radios do
+  not tell the app which one they are, so it remembered one set of limits for
+  each model, and a second radio could be given the first one's. It keeps every
+  set now, and asks which is this radio's.
+- **A radio's backups are never deleted.** Only the newest ten and the oldest of
+  each model were kept, so the one copy of what a second radio came with could
+  go. A radio that reads back blank is no longer saved as a copy, and a blank
+  copy is never written to one.
+- What a radio is doing, and how it went, stays on the screen. It was above the
+  buttons that start it, out of sight on a phone.
+- **A Wi-Fi device that refuses, or is not there, says so.** An unplugged plug
+  "did not accept that", an unplugged LIFX light showed itself switching on, and
+  a Kasa device's refusals were counted as done. The message now says which it
+  was, names iOS's Local Network switch where that is the cause, and stays in
+  sight however far down the screen you are.
+- **Groups send a Kasa device only what its model can do.** They offered
+  brightness on a plug, and sent a power strip a plug's command. A strip is now
+  switched outlet by outlet.
+- **A Bluetooth device opens as what the list called it.** Nearly a third of the
+  types the list could tell without hearing a name opened with no controls, and
+  a QuietCool attic fan opened as a grow light. A Braun Silk-expert is no longer
+  listed as an Oral-B toothbrush.
+- **Home Assistant is sent readings, and not the rest of the packet.** Headers,
+  checksums and, for a few devices, key material became sensors of their own.
+  Those already in Home Assistant stay there until you delete them.
+- A phone or computer whose keychain cannot be opened no longer loses the
+  repeater sources screen, or blames the bridge when a Hue pairing cannot be
+  saved.
 - **App Store Connect no longer objects to a missing location purpose string**
   (ITMS-90683, on 0.0.4). A library the app uses for "Suggest channels near me"
   could also ask for your location in the background. The app never did, and

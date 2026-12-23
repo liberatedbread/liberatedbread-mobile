@@ -552,6 +552,7 @@ transmit.
 - Widening and restoring only ever open a radio up. Each writes the wider of
   what the radio holds and what it was about to write, edge by edge
   (`RadioBandLimits.widenedBy`), and a restore says when it kept the radio's.
+  One that cannot read the radio's asks before it replaces them.
 - Putting limits back is the one thing that narrows, and only on a radio that
   holds what this app would have made of them (`RadioBandLimits.cameFrom`).
 - A cable radio names its model but never itself, so every different set of
