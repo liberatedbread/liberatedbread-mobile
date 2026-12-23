@@ -3,8 +3,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/device_pictogram.dart';
 import '../providers/ble_pairing_guide_provider.dart';
+import '../widgets/catalogue_search.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/numbered_step.dart';
 import 'adopt_device_screen.dart' show adoptDrivesBleProvisioning;
@@ -28,26 +28,7 @@ class BlePairingGuideScreen extends ConsumerStatefulWidget {
 }
 
 class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
-  final _search = TextEditingController();
   String _query = '';
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  /// Name or maker, case-insensitively — "ember" finds the mug, "govee" every
-  /// Govee light. Whitespace-separated terms must all match, so "govee strip"
-  /// narrows rather than widens.
-  static bool _matches(BlePairingGuideEntry entry, String query) {
-    final haystack = '${entry.deviceName} ${entry.manufacturer}'.toLowerCase();
-    return query
-        .toLowerCase()
-        .split(RegExp(r'\s+'))
-        .where((t) => t.isNotEmpty)
-        .every(haystack.contains);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,10 +99,10 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
                   ),
                 ),
               ],
-              error: (_, _) => [
-                _note(context, 'Could not read the device catalogue.'),
+              error: (_, _) => const [
+                CatalogueNote('Could not read the device catalogue.'),
               ],
-              data: (entries) => _list(context, entries),
+              data: _list,
             ),
           ],
         ),
@@ -129,93 +110,55 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
     );
   }
 
-  List<Widget> _list(BuildContext context, List<BlePairingGuideEntry> all) {
+  List<Widget> _list(List<BlePairingGuideEntry> all) {
     if (all.isEmpty) {
-      return [
-        _note(context, 'No pairing instructions are in the catalogue yet.'),
+      return const [
+        CatalogueNote('No pairing instructions are in the catalogue yet.'),
       ];
     }
-    final shown = _query.trim().isEmpty
-        ? all
-        : all.where((e) => _matches(e, _query)).toList();
+    final shown = [
+      for (final entry in all)
+        if (catalogueSearchMatches(
+          _query,
+          deviceName: entry.deviceName,
+          manufacturer: entry.manufacturer,
+        ))
+          entry,
+    ];
     return [
-      TextField(
-        controller: _search,
-        // A product name, not prose: autocorrect turning "Govee" into
-        // "Give" empties the list.
-        autocorrect: false,
-        enableSuggestions: false,
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          labelText: 'Search by name or maker',
-          prefixIcon: const Icon(Icons.search),
-          border: const OutlineInputBorder(),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(Icons.clear),
-                  onPressed: () => setState(() {
-                    _search.clear();
-                    _query = '';
-                  }),
-                ),
-        ),
+      CatalogueSearchField(
         onChanged: (value) => setState(() => _query = value),
       ),
       const SizedBox(height: 20),
       SectionHeader(label: 'Which device?', count: shown.length),
       const SizedBox(height: 12),
       if (shown.isEmpty)
-        _note(
-          context,
+        CatalogueNote(
           'Nothing matches "${_query.trim()}". The catalogue may not know '
           'this device yet — it can still be scanned for and connected to.',
         ),
       for (final entry in shown) ...[
-        _deviceCard(context, entry),
+        _deviceCard(entry),
         const SizedBox(height: 10),
       ],
     ];
   }
 
-  Widget _deviceCard(BuildContext context, BlePairingGuideEntry entry) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        leading: Icon(
-          DevicePictogram.forDevice(
-            pictogram: entry.pictogram,
-            category: entry.category,
-          ),
-          color: scheme.secondary,
-        ),
-        title: Text(
-          entry.deviceName,
-          style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-        ),
-        subtitle: switch (_subtitle(entry)) {
-          null => null,
-          final line => Text(
-            line,
-            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-        },
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => SetupInstructionsScreen(
-              deviceName: entry.deviceName,
-              instructions: entry.instructions,
-              afterFailedConnect: false,
-            ),
-          ),
+  Widget _deviceCard(BlePairingGuideEntry entry) => CatalogueDeviceCard(
+    deviceName: entry.deviceName,
+    subtitle: _subtitle(entry),
+    pictogram: entry.pictogram,
+    category: entry.category,
+    onTap: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SetupInstructionsScreen(
+          deviceName: entry.deviceName,
+          instructions: entry.instructions,
+          afterFailedConnect: false,
         ),
       ),
-    );
-  }
+    ),
+  );
 
   /// The maker, and — for a Wi-Fi device that takes its network details
   /// over Bluetooth — where that finishes, because scanning for it and
@@ -230,20 +173,5 @@ class _BlePairingGuideScreenState extends ConsumerState<BlePairingGuideScreen> {
         : 'Joins your Wi-Fi: its steps say how to send it your network';
     final lines = [if (maker.isNotEmpty) maker, ?hint];
     return lines.isEmpty ? null : lines.join('\n');
-  }
-
-  Widget _note(BuildContext context, String message) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Text(
-        message,
-        style: text.bodyMedium?.copyWith(
-          color: scheme.onSurfaceVariant,
-          height: 1.5,
-        ),
-      ),
-    );
   }
 }

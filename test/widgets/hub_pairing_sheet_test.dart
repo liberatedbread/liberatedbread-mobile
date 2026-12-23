@@ -7,6 +7,7 @@
 // errors fail fast) are covered in hue_pairing_service_test.dart.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/hub_control_provider.dart';
@@ -25,8 +26,9 @@ const _success = '[{"success":{"username":"issued-user","clientkey":"ABCD"}}]';
 
 class _ScriptedHubClient extends HubHttpClient {
   final List<String> replies;
+  final Object? error;
 
-  _ScriptedHubClient(this.replies)
+  _ScriptedHubClient(this.replies, {this.error})
     : super(credentials: HubCredentialStore(InMemorySettingsStore()));
 
   @override
@@ -34,11 +36,18 @@ class _ScriptedHubClient extends HubHttpClient {
     String host,
     String bridgeId,
     HttpRequestDto request,
-  ) async => replies.length == 1 ? replies.first : replies.removeAt(0);
+  ) async {
+    if (error case final error?) return Future.error(error);
+    return replies.length == 1 ? replies.first : replies.removeAt(0);
+  }
 }
 
 void main() {
-  Widget wrap(List<String> replies, void Function(PairingResult?) onResult) {
+  Widget wrap(
+    List<String> replies,
+    void Function(PairingResult?) onResult, {
+    Object? error,
+  }) {
     final codec = FakeSpecCodec(
       networkHttpRequest: (name, values) => const HttpRequestDto(
         method: 'POST',
@@ -48,7 +57,7 @@ void main() {
     );
     final service = HuePairingService(
       codec: codec,
-      client: _ScriptedHubClient(replies),
+      client: _ScriptedHubClient(replies, error: error),
     );
     return ProviderScope(
       overrides: [huePairingServiceProvider.overrideWithValue(service)],
@@ -127,6 +136,22 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(resolved, isTrue);
+  });
+
+  // The first reply over TLS is when the bridge's certificate is stored, so a
+  // keychain that refuses is met here: with the bridge there and answering.
+  testWidgets('a keychain that refuses is not called an unreachable bridge', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(const [], (_) {}, error: PlatformException(code: 'keychain')),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Could not reach'), findsNothing);
+    expect(find.textContaining("device's keychain"), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   testWidgets('dismissing cancels and yields nothing', (tester) async {

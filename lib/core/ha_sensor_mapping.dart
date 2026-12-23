@@ -22,6 +22,43 @@ String haUniqueId(String deviceId, String charUuid, String fieldName) {
       '_${_sanitize(fieldName)}';
 }
 
+/// Names for part of a packet rather than for anything the device measures or
+/// does: its framing and checksum, bytes nobody has put a meaning to, and what
+/// a key exchange passes.
+///
+/// A spec lays out every byte of a frame and says only in prose which of them
+/// are a reading, so this goes by the name, until specs can mark such a field
+/// themselves. It leaves a name alone that a reading could go by: a part it
+/// misses is one dull entity in Home Assistant, a reading it caught would
+/// never get there.
+final RegExp _packetField = RegExp(
+  [
+    // One word says it, wherever it stands: "opcode_echo", "unknown_15".
+    r'(?:^|_)(?:checksum|cmd|crc|dummy|filler|header|magic|marker|nonce|'
+        r'opcode|padding|preamble|reserved|rfu|terminator|trailing|unknown|'
+        r'unused)\d*(?:_|$)',
+    // Two together do: "payload_length", where "blind_length" is a reading.
+    r'(?:^|_)(?:command|data|frame|inner|message|outer|packet|payload|raw|'
+        r'record|reply|request|response)_(?:command|counter|flags?|id|index|'
+        r'kind|length|size|type|version)(?:_|$)',
+    r'(?:^|_)(?:(?:private|public|session|shared|validation)_key|'
+        r'(?:device|session)_salt|seed)$',
+    r'^(?:body_length|challenge|command|prefix|seq(?:uence)?(?:_number)?|'
+        r'signature|start_of_frame|sub_type|type|type_length|u?dsk)$',
+  ].join('|'),
+);
+
+/// Whether [value] is something the device measures or does, and so worth an
+/// entity in Home Assistant, rather than part of the packet it came in.
+///
+/// A unit settles it whatever the name: nobody gives padding a voltage. Bytes
+/// are the exception, being what a frame's own length is counted in.
+bool isReading(DecodedValueDto value) {
+  final unit = value.unit;
+  if (unit != null && unit.isNotEmpty && unit != 'bytes') return true;
+  return !_packetField.hasMatch(value.name.toLowerCase());
+}
+
 /// Units Home Assistant accepts for each numeric device class it is worth
 /// claiming, keyed by the class.
 ///

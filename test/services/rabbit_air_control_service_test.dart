@@ -331,9 +331,9 @@ void main() {
     await expectLater(
       c.send('255.255.255.255', 9009, rendered, userKey: key),
       throwsA(
-        isA<RabbitAirControlException>().having(
-          (e) => e.message,
-          'message',
+        isA<RabbitAirUnreachableException>().having(
+          (e) => '$e',
+          'the log line',
           contains('could not reach'),
         ),
       ),

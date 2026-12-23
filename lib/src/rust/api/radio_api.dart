@@ -192,6 +192,12 @@ Future<List<CodeplugBlockDto>> uv5RReadPlan({required bool dropsByte}) =>
 Future<int> uv5RImageLen() =>
     RustLib.instance.api.crateApiRadioApiUv5RImageLen();
 
+/// An image as this model might hold one before anyone programs it: what
+/// the app's demo radio starts from, and never something to write to a real
+/// one.
+Future<Uint8List> uv5RFactoryImage({required String modelId}) =>
+    RustLib.instance.api.crateApiRadioApiUv5RFactoryImage(modelId: modelId);
+
 Future<Uint8List> uv5RReadCommand({required int addr, required int len}) =>
     RustLib.instance.api.crateApiRadioApiUv5RReadCommand(addr: addr, len: len);
 
@@ -288,6 +294,19 @@ Future<Uint8List> uv5RApplyBandLimits({
 }) => RustLib.instance.api.crateApiRadioApiUv5RApplyBandLimits(
   image: image,
   limits: limits,
+  modelId: modelId,
+);
+
+/// A copy of `image` holding the limits `from` holds, byte for byte, whether
+/// or not they read as numbers. An error unless both are from radios with
+/// the same ident and firmware.
+Future<Uint8List> uv5RCopyBandLimits({
+  required List<int> image,
+  required List<int> from,
+  required String modelId,
+}) => RustLib.instance.api.crateApiRadioApiUv5RCopyBandLimits(
+  image: image,
+  from: from,
   modelId: modelId,
 );
 

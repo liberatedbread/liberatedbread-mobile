@@ -4,19 +4,20 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/hue_bridge_id.dart';
 import '../core/local_network.dart';
 import '../models/network_device.dart';
-import '../providers/app_settings_provider.dart';
 import '../providers/hub_control_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/hub_credential_store.dart';
 import '../services/hub_http_client.dart';
 import '../services/spec_codec.dart';
+import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/hub_pairing_sheet.dart';
 import '../widgets/unexpected_services_banner.dart';
@@ -157,12 +158,22 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         _error = friendlyErrorText(
           e,
           context: 'hub control',
-          fallback: e is HubTlsException
-              ? 'The bridge failed its security check: it presented a '
-                    'different certificate than the one this app pinned. '
-                    '$tlsAdvice'
-              : 'Could not reach the bridge. It may have a new address — '
-                    'try scanning again.',
+          fallback: switch (e) {
+            HubTlsException() =>
+              'The bridge failed its security check: it presented a '
+                  'different certificate than the one this app pinned. '
+                  '$tlsAdvice',
+            PlatformException() =>
+              "This device's keychain could not be read, so the app cannot "
+                  'tell whether it is paired with this bridge. Tap Refresh to '
+                  'try again.',
+            HubHungUpException() =>
+              'The bridge hung up before it had answered. Tap Refresh to try '
+                  'again.',
+            _ =>
+              'Could not reach the bridge. It may have a new address — '
+                  'try scanning again.',
+          },
         );
       });
     }
@@ -314,7 +325,7 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       } catch (e) {
         if (!mounted) return;
         setState(() {
-          _error = friendlyErrorText(
+          _error = silenceExplainedErrorText(
             e,
             context: 'hub control read-back',
             fallback:
@@ -338,7 +349,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         _error = friendlyErrorText(
           e,
           context: 'hub control',
-          fallback: 'The bridge did not accept that. Try again.',
+          fallback: e is PlatformException
+              ? "This device's keychain could not be used. The app needs it "
+                    'to make sure it is talking to your bridge. Try again.'
+              : 'The bridge did not accept that. Try again.',
         );
       });
     } finally {
@@ -360,16 +374,37 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       username: result.username,
       clientKey: result.clientKey,
     );
-    await ref
-        .read(hubCredentialStoreProvider)
-        .saveCredentials(bridgeId, credentials);
-    ref.invalidate(hubCredentialsProvider(bridgeId));
+    try {
+      await ref
+          .read(hubCredentialStoreProvider)
+          .saveCredentials(bridgeId, credentials);
+    } catch (e) {
+      _showStorageError(
+        e,
+        "The bridge paired, but this device's keychain refused to store the "
+        'pairing. Pair again.',
+      );
+      return;
+    }
     if (!mounted) return;
+    ref.invalidate(hubCredentialsProvider(bridgeId));
     setState(() {
       _credentials = credentials;
       _authNote = null;
+      _error = null;
     });
     await _loadSafely();
+  }
+
+  void _showStorageError(Object error, String fallback) {
+    if (!mounted) return;
+    setState(() {
+      _error = friendlyErrorText(
+        error,
+        context: 'hub pairing storage',
+        fallback: fallback,
+      );
+    });
   }
 
   Future<void> _forget() async {
@@ -397,12 +432,21 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await ref.read(hubCredentialStoreProvider).forget(bridgeId);
-    ref.invalidate(hubCredentialsProvider(bridgeId));
+    try {
+      await ref.read(hubCredentialStoreProvider).forget(bridgeId);
+    } catch (e) {
+      _showStorageError(
+        e,
+        "This device's keychain refused to forget the bridge. Try again.",
+      );
+      return;
+    }
     if (!mounted) return;
+    ref.invalidate(hubCredentialsProvider(bridgeId));
     setState(() {
       _credentials = null;
       _authNote = null;
+      _error = null;
       _childrenByEntity.clear();
       _readings.clear();
     });
@@ -449,6 +493,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final paired = _credentials != null;
+    final error = _error;
+    final failure = error == null ? null : DeviceFailure(error);
+    // With nothing to press yet the failure is the page, so it leads it.
+    final hasControls = paired && !_loading;
 
     return Scaffold(
       backgroundColor: scheme.surface,
@@ -480,64 +528,48 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            // Services the hub's spec does not describe: the "oh hey" banner
-            // offers to tell us.
-            WifiDeviceReportBanner(
-              specKey: widget.specKey,
-              device: widget.device,
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  _error!,
-                  style: text.bodyMedium?.copyWith(color: scheme.error),
-                ),
+        child: ControlsWithNotice(
+          notice: hasControls ? failure : null,
+          controls: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+            children: [
+              // Services the hub's spec does not describe: the "oh hey" banner
+              // offers to tell us.
+              WifiDeviceReportBanner(
+                specKey: widget.specKey,
+                device: widget.device,
               ),
-            // iOS blocked the request itself (Local Network off, or its
-            // prompt unanswered): the fix is a switch in Settings.
-            if (isLocalNetworkDeniedText(_error))
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () =>
-                      unawaited(ref.read(appSettingsOpenerProvider)()),
-                  icon: const Icon(Icons.settings, size: 18),
-                  label: const Text('Open Settings'),
-                ),
-              ),
-            if (_loading) ...[
-              const SizedBox(height: 48),
-              const Center(child: CircularProgressIndicator()),
-              const SizedBox(height: 16),
-              Center(
-                child: Text(
-                  'Asking the bridge...',
-                  style: text.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+              if (failure != null && !hasControls) failure,
+              if (_loading) ...[
+                const SizedBox(height: 48),
+                const Center(child: CircularProgressIndicator()),
+                const SizedBox(height: 16),
+                Center(
+                  child: Text(
+                    'Asking the bridge...',
+                    style: text.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
-            ] else if (!paired) ...[
-              _pairingCard(),
-            ] else ...[
-              for (final entity in _instancedEntities) ...[
-                for (final child
-                    in _childrenByEntity[entity.name] ??
-                        const <NetworkInstanceDto>[]) ...[
-                  _childCard(entity, child),
-                  const SizedBox(height: 12),
+              ] else if (!paired) ...[
+                _pairingCard(),
+              ] else ...[
+                for (final entity in _instancedEntities) ...[
+                  for (final child
+                      in _childrenByEntity[entity.name] ??
+                          const <NetworkInstanceDto>[]) ...[
+                    _childCard(entity, child),
+                    const SizedBox(height: 12),
+                  ],
+                  if ((_childrenByEntity[entity.name] ?? const []).isEmpty)
+                    _emptyCard(entity),
                 ],
-                if ((_childrenByEntity[entity.name] ?? const []).isEmpty)
-                  _emptyCard(entity),
+                const SizedBox(height: 16),
+                _bridgeInfo(),
               ],
-              const SizedBox(height: 16),
-              _bridgeInfo(),
             ],
-          ],
+          ),
         ),
       ),
     );

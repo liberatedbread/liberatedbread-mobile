@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/log.dart';
+import 'demo/demo.dart';
+import 'providers/ble_provider.dart' show isMockMode;
 import 'providers/saved_device_provider.dart';
 import 'screens/channel_plan_screen.dart' show planExportServiceProvider;
 import 'services/plan_export_service.dart';
@@ -36,8 +38,8 @@ Future<void> main() async {
   // Initialize the Rust core. The native library is built and bundled per
   // platform by the rust_builder (cargokit) plugin. If it still can't be loaded
   // (e.g. a host unit-test run without the host library on the library path),
-  // the app keeps working — MockBleService falls back to a Dart implementation
-  // that matches the Rust mock output.
+  // the app keeps working — MockBleService has a Dart table that stands in for
+  // the demo's bulbs.
   try {
     await RustLib.init();
     Log.app.info('RustLib.init succeeded; native core is available');
@@ -50,6 +52,8 @@ Future<void> main() async {
       stackTrace: st,
     );
   }
+  // Before anything is read, so that nothing it reads is the ordinary app's.
+  final demo = isMockMode ? startDemo() : const <Override>[];
   // Resolved once here so the saved-device list is readable synchronously
   // during build; widgets never await preferences mid-frame.
   final prefs = await SharedPreferences.getInstance();
@@ -72,14 +76,17 @@ Future<void> main() async {
   // Runs before the gate, so nothing has read a stale credential yet, and
   // best-effort: a keychain that will not clear must not stop the app
   // launching.
-  final wiped = await SecureSettingsStore().reconcileInstall(prefs);
-  if (wiped) {
+  //
+  // Not in demo mode, whose first run has empty preferences on a phone that
+  // may hold the ordinary app's credentials.
+  if (!isMockMode && await SecureSettingsStore().reconcileInstall(prefs)) {
     Log.app.info('fresh install: cleared credentials left by a previous one');
   }
 
   runApp(
     ProviderScope(
       overrides: [
+        ...demo,
         sharedPreferencesProvider.overrideWithValue(prefs),
         // The CHIRP exporter writes into the documents directory. Overridden
         // here rather than defaulted in the provider so widget tests get a

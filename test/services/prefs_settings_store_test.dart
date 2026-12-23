@@ -18,9 +18,16 @@
 // caller actually depends on — a missing key reads as null rather than
 // throwing or returning "", and delete() genuinely removes.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/error_text.dart';
 import 'package:liberated_bread_mobile/services/prefs_settings_store.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// Preferences on a device with no room to save them.
+class _FullDisk extends Fake implements SharedPreferences {
+  @override
+  Future<bool> setString(String key, String value) async => false;
+}
 
 void main() {
   late SharedPreferences prefs;
@@ -49,6 +56,22 @@ void main() {
     expect(
       await store.read('spec_pack_source'),
       'https://example.com/packs.json',
+    );
+  });
+
+  // Regression: the plugin answers false, and throws nothing, when Linux or
+  // Windows could not write its file. That was dropped, so what a radio held
+  // before it was widened could be lost with nobody told.
+  test('a value the platform did not save is an error', () async {
+    await expectLater(
+      PrefsSettingsStore(_FullDisk()).write('k', 'v'),
+      throwsA(
+        isA<SettingNotSavedException>().having(
+          (error) => friendlyErrorText(error, fallback: 'Failed.'),
+          'what is shown',
+          contains('could not save'),
+        ),
+      ),
     );
   });
 

@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -28,12 +29,29 @@ const _authUnknown =
     '{"ok":false,"error_code":"auth_unknown",'
     '"message":"Unknown token."}';
 
-/// A keychain that refuses writes: a locked keystore, a device under MDM, a
-/// simulator with no entitlement. Reads work, and find nothing.
+/// A keychain that refuses some of what it is asked: a locked keystore, a
+/// device under MDM, a simulator with no entitlement, a Linux desktop with no
+/// keyring running. What it does answer is right.
 class _RefusingSettingsStore extends InMemorySettingsStore {
+  bool reads;
+  final bool writes;
+
+  _RefusingSettingsStore({this.reads = false, this.writes = true}) : super();
+  _RefusingSettingsStore.holding(super.initial) : reads = false, writes = true;
+
+  Never _refuse() => throw PlatformException(code: 'keychain');
+
+  @override
+  Future<String?> read(String key) async =>
+      reads ? _refuse() : await super.read(key);
+
   @override
   Future<void> write(String key, String value) async =>
-      throw PlatformException(code: 'keychain', message: 'write refused');
+      writes ? _refuse() : await super.write(key, value);
+
+  @override
+  Future<void> delete(String key) async =>
+      writes ? _refuse() : await super.delete(key);
 }
 
 class _Harness {
@@ -332,6 +350,74 @@ void main() {
             .onPressed,
         isNotNull,
       );
+    });
+
+    testWidgets('a keychain that cannot be read costs only the saved token', (
+      tester,
+    ) async {
+      // The failed read was thrown again by the build, so the sources, the
+      // radius and the way to paste a new token were all an error box.
+      await _pump(
+        tester,
+        secureStore: _RefusingSettingsStore(reads: true, writes: false),
+        client: MockClient((_) async => http.Response('{"results": []}', 200)),
+      );
+
+      expect(find.text('Where suggestions come from'), findsOneWidget);
+      expect(find.textContaining('could not be read'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Access token'),
+        'rbuapp_x',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save and check'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('That token works'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.textContaining('could not be read'), findsNothing);
+    });
+
+    testWidgets('a keychain that can be read again is, on coming back', (
+      tester,
+    ) async {
+      // It said so for the rest of the run: nothing asked a second time.
+      final keychain = _RefusingSettingsStore.holding({
+        RepeaterBookTokenNotifier.key: 'rbuapp_saved',
+      })..reads = true;
+      await _pump(tester, secureStore: keychain);
+      expect(find.textContaining('could not be read'), findsOneWidget);
+
+      keychain.reads = false;
+      final screen = tester.element(find.byType(RadioSourceSettingsScreen));
+      unawaited(
+        Navigator.of(screen).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const RadioSourceSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be read'), findsNothing);
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets('a keychain that refuses to remove the token says so', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        secureStore: _RefusingSettingsStore.holding({
+          RepeaterBookTokenNotifier.key: 'rbuapp_saved',
+        }),
+      );
+
+      await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Could not remove the token'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget, reason: 'it still is');
+      expect(find.widgetWithText(TextButton, 'Remove'), findsOneWidget);
     });
 
     testWidgets('a token can be removed', (tester) async {

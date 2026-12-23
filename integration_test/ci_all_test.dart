@@ -31,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'app_launch_test.dart' as app_launch;
+import 'demo_walkthrough_test.dart' as demo_walkthrough;
 import 'error_flow_test.dart' as error_flow;
 import 'group_flow_test.dart' as group_flow;
 import 'keychain_accessibility_test.dart' as keychain_accessibility;
@@ -101,4 +102,7 @@ void main() {
   // printing drives the real codec (NIIMBOT) and the Brother/IPP composers
   // through the bridge, so it too sits after the RustLib divide.
   group('printing_test.dart', printing.main);
+  // Runs lib/main.dart's main() again, which finds the bridge already up and
+  // logs that as an error. Nothing is wrong: the app uses the bridge it finds.
+  group('demo_walkthrough_test.dart', demo_walkthrough.main);
 }

@@ -150,6 +150,10 @@ pub struct DeviceSpecDto {
     /// need not name it.
     #[frb(default = "const []")]
     pub manufacturer_data_prefixes: Vec<ManufacturerPrefixDto>,
+    /// The `match: masked` payload shapes from the same block; see
+    /// [`ManufacturerMaskDto`].
+    #[frb(default = "const []")]
+    pub manufacturer_data_masks: Vec<ManufacturerMaskDto>,
     /// IEEE OUI prefixes seen on this device's MAC address, e.g. `C4:7C:8D`.
     /// Empty when the spec declares none. See [`MatchConfidence`] for why these
     /// only ever rank a device rather than identify one, and
@@ -876,6 +880,23 @@ pub struct ManufacturerPrefixDto {
     pub prefix: Vec<u8>,
 }
 
+/// One masked payload shape a spec's discovery block declares: the payload
+/// under `company_id` holds it when every bit set in `mask` agrees with
+/// `pattern`. Both are the same length.
+///
+/// Matching itself evaluates the spec's own rules
+/// ([`crate::spec::types::ManufacturerDataMatch::matches`]). This is for the
+/// scan list, which hands matching only the payload bytes some spec reads: a
+/// caller that was not told about a masked shape dropped the byte that tells
+/// a Braun IPL handset from an Oral-B toothbrush, and listed the one as the
+/// other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManufacturerMaskDto {
+    pub company_id: u16,
+    pub pattern: Vec<u8>,
+    pub mask: Vec<u8>,
+}
+
 /// What a scanner saw about one device, before connecting to it.
 // `#[frb]` on the struct is what lets the field-level `frb(default)` below
 // exist: the attribute macro strips its own field attributes.
@@ -1013,6 +1034,10 @@ pub struct SpecIdentityDto {
     /// iBeacon) claimed every Apple device in the room.
     #[frb(default = "const []")]
     pub manufacturer_data_prefixes: Vec<ManufacturerPrefixDto>,
+    /// [`DeviceSpecDto::manufacturer_data_masks`]: with the prefixes, all a
+    /// scan has to keep of a payload for matching to read what it needs.
+    #[frb(default = "const []")]
+    pub manufacturer_data_masks: Vec<ManufacturerMaskDto>,
     pub mac_prefixes: Vec<MacPrefixDto>,
     /// Every mDNS service type this spec claims, for the Wi-Fi scan path.
     /// Empty on a BLE-only spec. Plural because the schema states a type in
@@ -1264,6 +1289,7 @@ impl From<&DeviceSpecDto> for SpecIdentityDto {
             service_uuids: spec.service_uuids.clone(),
             company_ids: spec.company_ids.clone(),
             manufacturer_data_prefixes: spec.manufacturer_data_prefixes.clone(),
+            manufacturer_data_masks: spec.manufacturer_data_masks.clone(),
             mac_prefixes: spec.mac_prefixes.clone(),
             mdns_service_types: spec.mdns_service_types.clone(),
             ssdp_search_targets: spec.ssdp_search_targets.clone(),
@@ -1363,6 +1389,16 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .discovery_manufacturer_prefixes()
                 .into_iter()
                 .map(|(company_id, prefix)| ManufacturerPrefixDto { company_id, prefix })
+                .collect(),
+            manufacturer_data_masks: spec
+                .device
+                .discovery_manufacturer_masks()
+                .into_iter()
+                .map(|(company_id, pattern, mask)| ManufacturerMaskDto {
+                    company_id,
+                    pattern,
+                    mask,
+                })
                 .collect(),
             mac_prefixes: ident
                 .and_then(|i| i.mac_prefixes.as_ref())
@@ -2434,6 +2470,10 @@ pub struct NetworkEntitySurfaceDto {
     /// ([`network_entities_for_state_keys`]) can decide a probe variant.
     /// Empty for a spec with no probes, and for a handler-owned surface.
     pub state_probes: Vec<NetworkStateProbeDto>,
+    /// The probe variants the state replies matched: which model this is, for
+    /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
+    /// on a surface no reply has settled.
+    pub probe_variants: Vec<String>,
 }
 
 /// One command a variant `state_probe` reads, with the transport its poll
@@ -2458,7 +2498,20 @@ pub fn network_entities_for_device(
     spec_yaml: String,
     ssdp_targets: Vec<String>,
 ) -> anyhow::Result<NetworkEntitySurfaceDto> {
-    network_surface_for(&spec_yaml, &ssdp_targets, None)
+    network_surface_for(&spec_yaml, &ssdp_targets, &[], None)
+}
+
+/// [`network_entities_for_device`] for a device whose model an earlier reply
+/// settled: `variants` is the `probe_variants` that surface carried. It keeps
+/// a device nobody has open, one in a group, from being offered every
+/// model's controls. Names the spec no longer declares are ignored, and with
+/// none left the surface is the optimistic one.
+pub fn network_entities_for_variants(
+    spec_yaml: String,
+    ssdp_targets: Vec<String>,
+    variants: Vec<String>,
+) -> anyhow::Result<NetworkEntitySurfaceDto> {
+    network_surface_for(&spec_yaml, &ssdp_targets, &variants, None)
 }
 
 /// [`network_entities_for_device`] with the device's state replies in hand:
@@ -2475,12 +2528,13 @@ pub fn network_entities_for_state_keys(
     ssdp_targets: Vec<String>,
     state_keys: HashMap<String, HashMap<String, String>>,
 ) -> anyhow::Result<NetworkEntitySurfaceDto> {
-    network_surface_for(&spec_yaml, &ssdp_targets, Some(&state_keys))
+    network_surface_for(&spec_yaml, &ssdp_targets, &[], Some(&state_keys))
 }
 
 fn network_surface_for(
     spec_yaml: &str,
     ssdp_targets: &[String],
+    known_variants: &[String],
     state_keys: Option<&HashMap<String, HashMap<String, String>>>,
 ) -> anyhow::Result<NetworkEntitySurfaceDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(spec_yaml)?;
@@ -2493,6 +2547,7 @@ fn network_surface_for(
             entities: Vec::new(),
             hidden_names: spec.entities.iter().map(|e| e.name.clone()).collect(),
             state_probes: Vec::new(),
+            probe_variants: Vec::new(),
         });
     }
     // LIFX is driven by a dedicated binary-UDP handler, not the generic
@@ -2510,11 +2565,11 @@ fn network_surface_for(
     }
     let present = match state_keys {
         Some(keys) => bindings::entities_for_state_keys(&spec, ssdp_targets, keys),
-        None => bindings::entities_for_targets(&spec, ssdp_targets),
+        None => bindings::entities_for_targets(&spec, ssdp_targets, known_variants),
     };
     let surfaced = match state_keys {
         Some(keys) => bindings::network_entities_for_state_keys(&spec, ssdp_targets, keys),
-        None => bindings::network_entities_for_targets(&spec, ssdp_targets),
+        None => bindings::network_entities_for_targets(&spec, ssdp_targets, known_variants),
     };
     let entities: Vec<NetworkEntityDto> = surfaced
         .into_iter()
@@ -2615,10 +2670,14 @@ fn network_surface_for(
             transport: bindings::transport_of_command(&spec, command).map(str::to_string),
         })
         .collect();
+    let probe_variants = state_keys
+        .map(|keys| bindings::probe_matched_variant_names(&spec, keys))
+        .unwrap_or_default();
     Ok(NetworkEntitySurfaceDto {
         entities,
         hidden_names,
         state_probes,
+        probe_variants,
     })
 }
 
@@ -2638,6 +2697,7 @@ fn handler_surface(spec: &DeviceSpec, entities: Vec<NetworkEntityDto>) -> Networ
         entities,
         hidden_names,
         state_probes: Vec::new(),
+        probe_variants: Vec::new(),
     }
 }
 
@@ -9325,6 +9385,48 @@ commands:
         // And a payload that is shorter than the prefix is not a partial hit.
         let short = apple_record(NUKI_LOCK_PREFIX[..17].to_vec());
         assert!(match_scanned_device(vec![nuki_identity()], short).is_empty());
+    }
+
+    #[test]
+    fn a_masked_shape_is_published_for_the_scan_list_to_keep() {
+        // The list hands matching only the bytes some spec reads, so it has
+        // to be told which bits a masked rule compares. Shapes no payload
+        // could ever hold (an unreadable mask, one of another length, one
+        // that compares nothing) are not worth keeping bytes for.
+        const YAML: &str = r#"
+device:
+  name: "Masked Family"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  protocol: "ble"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 220, additional_company_ids: [221], match: "masked", pattern: "0061", mask: "00FF"}
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 300, match: "masked", pattern: "0061", mask: "oops"}
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 301, match: "masked", pattern: "0061", mask: "FF"}
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 302, match: "masked", pattern: "0061", mask: "0000"}
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 303, match: "prefix", pattern: "0061"}
+"#;
+        let identity = SpecIdentityDto::from(&load_device_spec(YAML.into()).unwrap());
+        assert_eq!(
+            identity.manufacturer_data_masks,
+            [220, 221].map(|company_id| ManufacturerMaskDto {
+                company_id,
+                pattern: vec![0x00, 0x61],
+                mask: vec![0x00, 0xff],
+            })
+        );
+        assert_eq!(identity.manufacturer_data_prefixes.len(), 1);
     }
 
     #[test]

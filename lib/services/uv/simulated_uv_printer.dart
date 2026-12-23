@@ -29,6 +29,11 @@ class SimulatedUvPrinter extends UvPrinterController {
   UvPrinterStatus _doing = const UvPrinterStatus(phase: UvPhase.idle);
   Timer? _work;
 
+  /// Takes that up again from a step of it, after a pause.
+  void Function(int from)? _goOn;
+
+  late UvBed _bed = profile.beds.first;
+
   List<UvSupply> _supplies;
   final List<UvFault> _faults;
   final Set<String> _due;
@@ -47,7 +52,7 @@ class SimulatedUvPrinter extends UvPrinterController {
 
   /// Everything the screens know how to draw.
   factory SimulatedUvPrinter.workshop() {
-    const colours = ['Cyan', 'Magenta', 'Yellow', 'Black', 'White', 'Gloss'];
+    const colours = ['Cyan', 'Magenta', 'Yellow', 'Black', _white, _gloss];
     return SimulatedUvPrinter(
       id: 'demo-workshop',
       name: 'Demo workshop printer',
@@ -70,10 +75,10 @@ class SimulatedUvPrinter extends UvPrinterController {
         for (final (i, name) in colours.indexed)
           UvSupply(
             name,
-            level: name == 'White' ? 0.08 : 0.92 - 0.11 * i,
-            expires: name == 'Gloss' ? DateTime(2025, 12) : null,
+            level: name == _white ? 0.08 : 0.92 - 0.11 * i,
+            expires: name == _gloss ? DateTime(2025, 12) : null,
           ),
-        const UvSupply('Cleaning fluid', level: 0.55),
+        const UvSupply(_fluid, level: 0.55),
         const UvSupply('Waste tank', level: 0.84, isWaste: true),
       ],
       faults: const [
@@ -97,6 +102,19 @@ class SimulatedUvPrinter extends UvPrinterController {
           group: UvTaskGroup.prepare,
           takes: Duration(minutes: 2),
           every: Duration(days: 1),
+        ),
+        UvPrinterTask(
+          id: 'swap-bed',
+          title: 'Swap the bed',
+          detail: 'Moves the head aside to take one off and put the other on.',
+          group: UvTaskGroup.prepare,
+        ),
+        UvPrinterTask(
+          id: 'change-ink',
+          title: 'Fit new ink',
+          detail: 'For an ink that is low, or past its date.',
+          group: UvTaskGroup.prepare,
+          channels: colours,
         ),
         UvPrinterTask(
           id: 'clean',
@@ -166,6 +184,10 @@ class SimulatedUvPrinter extends UvPrinterController {
     );
   }
 
+  static const _white = 'White';
+  static const _gloss = 'Gloss';
+  static const _fluid = 'Cleaning fluid';
+
   static const _onTheBed =
       'It prints on whatever is on the bed. Put a test sheet down.';
 
@@ -196,7 +218,7 @@ class SimulatedUvPrinter extends UvPrinterController {
         canStop: _doing.canStop,
         supplies: _supplies,
         faults: _faults,
-        bedId: profile.beds.first.id,
+        bedId: _bed.id,
         due: {..._due},
         calibrated: {..._calibrated},
       ),
@@ -215,6 +237,15 @@ class SimulatedUvPrinter extends UvPrinterController {
     void Function()? then,
   }) {
     var done = from;
+    _goOn = (from) => _act(
+      phase,
+      activity,
+      from: from,
+      canStop: canStop,
+      channels: channels,
+      ink: ink,
+      then: then,
+    );
     void show() => _report(
       UvPrinterStatus(
         phase: phase,
@@ -246,6 +277,36 @@ class SimulatedUvPrinter extends UvPrinterController {
     });
   }
 
+  /// The inks [job] is printed with.
+  Set<String> _inksOf(UvPrintJob job) => {
+    for (final s in _supplies)
+      if (switch (s.name) {
+        _white => job.layers != UvLayers.colour,
+        _gloss => job.options.contains(UvOption.gloss),
+        _fluid => false,
+        _ => !s.isWaste,
+      })
+        s.name,
+  };
+
+  /// What [task] has changed, now that it is over.
+  void _finish(UvPrinterTask task, Set<String> channels) {
+    switch (task.id) {
+      case 'swap-bed':
+        _bed = profile.beds.firstWhere((bed) => bed.id != _bed.id);
+      case 'change-ink':
+        final expires = DateTime.now().add(const Duration(days: 365));
+        _supplies = [
+          for (final s in _supplies)
+            channels.contains(s.name)
+                ? UvSupply(s.name, level: 1, expires: expires)
+                : s,
+        ];
+    }
+    // A calibration is only done once its numbers are in.
+    if (task.pattern == null) _due.remove(task.id);
+  }
+
   @override
   Future<void> refresh() async => _report();
 
@@ -254,11 +315,7 @@ class SimulatedUvPrinter extends UvPrinterController {
     taken.add(command);
     switch (command) {
       case UvPrint(:final job):
-        final inks = {
-          for (final s in _supplies)
-            if (!s.isWaste) s.name,
-        };
-        _act(UvPhase.printing, job.name, channels: inks, ink: 0.03);
+        _act(UvPhase.printing, job.name, channels: _inksOf(job), ink: 0.03);
       case UvRunTask(:final task, :final channels):
         _act(
           UvPhase.working,
@@ -266,8 +323,7 @@ class SimulatedUvPrinter extends UvPrinterController {
           canStop: task.id != 'deep-clean',
           channels: channels,
           ink: 0.02,
-          // A calibration is only done once its numbers are in.
-          then: task.pattern == null ? () => _due.remove(task.id) : null,
+          then: () => _finish(task, channels),
         );
       case UvCalibrate(:final task, :final values):
         _calibrated[task.id] = values;
@@ -290,8 +346,7 @@ class SimulatedUvPrinter extends UvPrinterController {
           ),
         );
       case UvResume():
-        final done = ((_doing.progress ?? 0) * steps).round();
-        _act(UvPhase.printing, _doing.activity ?? '', from: done);
+        _goOn?.call(((_doing.progress ?? 0) * steps).round());
       case UvStop():
         _work?.cancel();
         _report(const UvPrinterStatus(phase: UvPhase.idle));

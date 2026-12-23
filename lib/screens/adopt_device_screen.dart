@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import '../core/device_pictogram.dart';
 import '../providers/adopt_provider.dart';
@@ -171,7 +172,7 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
         // flow, and recovering from it (typing an SSID) means the rest of the
         // transcript is a Wemo join with guessed auth/cipher/channel — which
         // is worth knowing when that join then does not happen.
-        _error = friendlyErrorText(
+        _error = silenceExplainedErrorText(
           e,
           context: 'adopt list networks',
           log: Log.adopt,
@@ -255,7 +256,7 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
       if (!mounted) return;
       setState(() {
         _stage = _Stage.credentials;
-        _error = friendlyErrorText(
+        _error = silenceExplainedErrorText(
           e,
           context: 'adopt provision failed',
           log: Log.adopt,

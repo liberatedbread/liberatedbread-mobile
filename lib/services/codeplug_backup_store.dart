@@ -31,17 +31,14 @@ class CodeplugBackup {
 /// bolted onto the feature -- it is the same download-then-upload discipline
 /// every programming tool uses, and it is the only thing that makes an
 /// unverified protocol a recoverable risk rather than a permanent one.
+///
+/// Nothing here deletes one. The copy read before the app first touched a
+/// radio is the only one of its original programming, and a copy says which
+/// model it came from but never which radio, so there is no telling which
+/// those are: keeping the newest ten of a model and its one oldest lost what
+/// the second radio of that model came with. They are 6 to 33 kB each.
 class CodeplugBackupStore {
   static const String _dirName = 'radio_backups';
-
-  /// Keep this many recent backups per MODEL (a filename carries only the
-  /// model, so two radios of one model share the pool), plus that model's
-  /// oldest backup, which is never pruned: it is the image taken before the
-  /// app first touched the radio, the only copy of its original programming.
-  /// Past that, old ones go oldest-first: a backup from four months and two
-  /// firmware updates ago is not the one anybody restores, and the images
-  /// are 33 kB each.
-  static const int keepPerModel = 10;
 
   final CacheDirResolver _resolveDir;
 
@@ -54,7 +51,13 @@ class CodeplugBackupStore {
   }
 
   /// Save [codeplug], returning the file it landed in.
+  ///
+  /// Throws [BlankCodeplugException] for one with nothing in it, which would
+  /// erase whatever radio it was put back on.
   Future<CodeplugBackup> save(RadioCodeplug codeplug) async {
+    if (codeplug.isBlank) {
+      throw BlankCodeplugException.fromRadio(codeplug);
+    }
     final dir = await _root();
     await dir.create(recursive: true);
 
@@ -67,8 +70,8 @@ class CodeplugBackupStore {
     // underscores.
     final safeModel = codeplug.modelId.replaceAll(RegExp(r'[^A-Za-z0-9-]'), '');
     // An image identical to the newest one is already saved. Every read
-    // saves, so without this ten plain re-reads filled the pool and pruned
-    // everything older.
+    // saves, so without this each look at an unchanged radio added another
+    // copy of the same thing to the list.
     final newest = await _newest(safeModel);
     if (newest != null && await _sameImage(newest, codeplug.image)) {
       return newest;
@@ -77,7 +80,6 @@ class CodeplugBackupStore {
     final file = File('${dir.path}/${safeModel}_$stamp.bin');
     await file.writeAsBytes(codeplug.image, flush: true);
 
-    await _prune(safeModel);
     return CodeplugBackup(
       file: file,
       modelId: codeplug.modelId,
@@ -123,14 +125,6 @@ class CodeplugBackupStore {
     );
   }
 
-  Future<void> delete(CodeplugBackup backup) async {
-    try {
-      if (await backup.file.exists()) await backup.file.delete();
-    } catch (error) {
-      Log.radio.warning('deleting a codeplug backup failed', error: error);
-    }
-  }
-
   /// Read the model and the read-time back out of a filename.
   ///
   /// Returns null for anything this store did not write, so a stray file in
@@ -166,25 +160,6 @@ class CodeplugBackupStore {
     } catch (_) {
       // Unreadable: save a fresh copy rather than trust it.
       return false;
-    }
-  }
-
-  /// Drop the backups for one model past the newest [keepPerModel], but
-  /// never its oldest one (see [keepPerModel]).
-  Future<void> _prune(String modelPrefix) async {
-    try {
-      final all = await list();
-      final mine = [
-        for (final backup in all)
-          if (backup.modelId == modelPrefix) backup,
-      ];
-      if (mine.length <= keepPerModel + 1) return;
-      // Newest first: keep the head and the last (oldest) entry.
-      for (final backup in mine.sublist(keepPerModel, mine.length - 1)) {
-        await delete(backup);
-      }
-    } catch (error) {
-      Log.radio.debug('pruning codeplug backups failed', error: error);
     }
   }
 }

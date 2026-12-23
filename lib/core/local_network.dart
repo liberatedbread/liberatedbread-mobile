@@ -1,10 +1,9 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// Telling "iOS would not let this app onto the local network" apart from
-// every other way a LAN device can fail to answer — one place, so every
-// transport says the same thing about it and every screen can offer the
-// same way out.
+// The ways a LAN device can fail to answer: iOS would not let this app onto the
+// local network, or nothing was there. One place, so every transport says the
+// same thing about each and every screen can offer the same way out.
 
 import 'dart:io';
 
@@ -12,19 +11,24 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'error_text.dart';
 import 'ha_url.dart' show isPrivateIpv4;
+import 'log.dart';
 
-/// What a person is told when the Local Network gate stopped a request.
+/// What a person is told when it may be the Local Network gate that stopped a
+/// request.
 ///
-/// Covers both states errno 65 stands for: the switch is off, or the
-/// first-use prompt is still on screen and has not been answered. One
-/// sentence for every transport — Home Assistant, hubs, Kasa, WebSocket,
-/// MQTT and plain HTTP all reach the same switch.
+/// Errno 65 is what a closed gate gives: the switch is off, or the first-use
+/// prompt is still on screen and has not been answered. It is also what Darwin
+/// gives for a device that is off, once nobody has answered for its address.
+/// The app sees no difference, so this names both. One sentence for every
+/// transport — Home Assistant, hubs, Kasa, WebSocket, MQTT and plain HTTP all
+/// reach the same switch.
 const String localNetworkDeniedMessage =
-    'Liberated Bread is not allowed to reach devices on your network. '
-    'If you were just asked to allow it, tap Allow and try again. '
-    'Otherwise turn on Local Network for Liberated Bread in Settings.';
+    'The device is not reachable. It may be off, or this app may not be '
+    'allowed to use your network. If you were just asked, tap Allow and try '
+    'again. Otherwise check Local Network in Settings.';
 
-/// A failure that was the Local Network gate, whatever transport raised it.
+/// A failure that may be the Local Network gate ([localNetworkDeniedMessage]
+/// says why only "may"), whatever transport raised it.
 ///
 /// Each transport keeps its own exception family (callers catch those to
 /// decide retries and fallbacks), so this is a marker those families'
@@ -33,6 +37,73 @@ const String localNetworkDeniedMessage =
 /// useful one; a screen that only kept the text asks
 /// [isLocalNetworkDeniedText].
 abstract interface class LocalNetworkDenial implements UserFacingException {}
+
+/// What a person is told when nothing answered at a device's address.
+///
+/// One sentence for every transport, because the next step is the same
+/// whatever the device speaks — and is not the one for a device that answered
+/// and refused, which is what a screen's own fallback text describes.
+const String deviceUnreachableMessage =
+    'The device is not reachable. It may be off or have a new address — '
+    'try scanning again.';
+
+/// A failure that was nothing answering at the device's address, whatever
+/// transport raised it: a marker like [LocalNetworkDenial], and for the same
+/// reason.
+///
+/// Its [message] is [deviceUnreachableMessage] unless silence can mean
+/// something more on that transport. What the socket said belongs in
+/// `toString`, which is what reaches the log. This is for nothing answering:
+/// a device that answered with an error, or hung up ([isConnectionDropped]),
+/// is there, and saying otherwise sends its owner looking for it.
+abstract interface class DeviceUnreachable implements UserFacingException {}
+
+/// [friendlyErrorText] for a moment when silence has a better explanation
+/// than [deviceUnreachableMessage]: there [fallback] covers it too.
+///
+/// "Try scanning again" is the next step when a press goes unanswered. It is
+/// the wrong one straight after a command the device took — it was reachable a
+/// moment ago, and a person told otherwise sends the command twice, or takes a
+/// TV they have just switched off for a fault. It is also wrong on a device's
+/// own setup network, where it has the only address there is.
+String silenceExplainedErrorText(
+  Object error, {
+  required String fallback,
+  required String context,
+  Logger? log,
+}) {
+  if (error is DeviceUnreachable && error is! LocalNetworkDenial) {
+    (log ?? Log.ui).warning(context, error: error);
+    return fallback;
+  }
+  return friendlyErrorText(
+    error,
+    fallback: fallback,
+    context: context,
+    log: log,
+  );
+}
+
+/// Whether [error] is the far end dropping a connection it had — a busy or
+/// crashed device, and proof that there is one.
+///
+/// ECONNRESET is 54 on Darwin, 104 on Linux and Android, 10054 on Windows;
+/// EPIPE, which a write gets, is 32 on all but the last. dart:io's HTTP client
+/// has only words for it ("Connection closed before…"), and package:http
+/// passes those on.
+bool isConnectionDropped(Object error) => error is SocketException
+    ? const {32, 54, 104, 10054}.contains(error.osError?.errorCode)
+    : '$error'.contains('Connection closed ');
+
+/// What the socket said about [error], for the log.
+///
+/// Not the exception's own `toString`: package:http's quotes the whole URL,
+/// and a rendered path can carry a credential.
+String connectionFailureDetail(SocketException error) =>
+    switch (error.osError) {
+      null => error.message,
+      final os => '${error.message} ($os)',
+    };
 
 /// The plain form of [LocalNetworkDenial], for a caller with no exception
 /// family of its own to put it in.
@@ -48,6 +119,10 @@ class LocalNetworkDeniedError implements LocalNetworkDenial {
 
 /// Whether [error] is the "Local Network access is off, or the first-use
 /// prompt is still up" condition, as opposed to any other socket failure.
+///
+/// For a send to a multicast or broadcast address, as a scan makes: nobody has
+/// to answer for one of those. On a send to one device this can also be that
+/// device being off ([localNetworkDeniedMessage]).
 ///
 /// On Darwin a denied or still-pending Local Network permission makes a
 /// `sendto()` or `connect()` fail with EHOSTUNREACH — errno 65 — which
@@ -71,8 +146,8 @@ bool isLocalNetworkDenied(Object error, {required bool isApplePlatform}) =>
 @visibleForTesting
 bool? debugLocalNetworkGatePlatform;
 
-/// [localNetworkDeniedMessage] when [error] is — or wraps — the Local
-/// Network gate, else null.
+/// [localNetworkDeniedMessage] when [error] is — or wraps — what the Local
+/// Network gate gives, else null.
 ///
 /// The one mapper every LAN transport runs its connect failure through
 /// before writing "could not reach …" around it. It sees through the
@@ -108,7 +183,10 @@ String? localNetworkDeniedText(
   String? peer = host;
   if (error is SocketException) {
     denied = error.osError?.errorCode == 65;
-    peer = error.address?.address ?? host;
+    // Where a connect was going, but for a refused datagram the address the
+    // socket was BOUND to: 0.0.0.0, which says nothing about the peer.
+    final named = error.address?.address;
+    if (named != null && !_unspecified.contains(named)) peer = named;
   } else {
     denied = _quotesErrno65.hasMatch('$error');
   }
@@ -139,6 +217,9 @@ bool isLocalNetworkDeniedText(String? text) =>
     text != null && text.contains(localNetworkDeniedMessage);
 
 final RegExp _quotesErrno65 = RegExp(r'errno\s*=\s*65\b');
+
+/// "Any address", which a bound socket has and no peer does.
+const _unspecified = {'0.0.0.0', '::'};
 
 bool _isPublicIpv4Literal(String host) {
   final address = InternetAddress.tryParse(host);

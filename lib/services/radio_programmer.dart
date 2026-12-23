@@ -102,6 +102,15 @@ abstract final class RadioDiagnostics {
     detail: 'read-back differs from what was written',
   );
 
+  /// A whole read came back as erased memory, or its settings did.
+  static RadioDiagnostic blankImage(RadioCodeplug read) => SvcReportResponse(
+    problem: 'blank_image',
+    where: 'radio:read',
+    detail:
+        '${read.isBlank ? 'every byte' : 'every setting'} of a '
+        '${read.length}-byte image is 0xFF',
+  );
+
   /// A whole read came back the wrong size.
   static RadioDiagnostic shortImage(int got, int want) => SvcReportResponse(
     problem: 'short_image',
@@ -135,6 +144,53 @@ class RadioProtocolException implements UserFacingException {
 
   @override
   String toString() => message;
+}
+
+/// Reading back what was written gave something else.
+///
+/// Says all there is to say about it, so a caller adds only which backup.
+class RadioMismatchException extends RadioProtocolException {
+  /// The block that differs is the one at [addr].
+  RadioMismatchException(int addr)
+    : super.diagnosed(
+        RadioDiagnostics.verifyMismatch(addr),
+        'The radio does not hold what was written at '
+        '0x${addr.toRadixString(16).padLeft(4, '0')}. '
+        'Restore your backup before using it.',
+      );
+}
+
+/// A codeplug with no settings in it, or nothing at all; see
+/// [RadioCodeplug.hasNoSettings].
+///
+/// Refused wherever those would reach a radio: a restore of one erases the
+/// radio's settings, and so does a Bluetooth channel write built on one,
+/// since that sends the whole image back. One with nothing at all is refused
+/// everywhere, and not saved as a backup either.
+class BlankCodeplugException extends RadioProtocolException {
+  /// The radio just read sent back [read].
+  BlankCodeplugException.fromRadio(RadioCodeplug read)
+    : super.diagnosed(
+        RadioDiagnostics.blankImage(read),
+        // Over a cable a blank radio cannot have a copy put back: it no
+        // longer says what firmware it runs, and a write checks that.
+        read._overCable
+            ? 'The radio sent back blank memory where its settings should '
+                  'be. Nothing was changed. Check the cable is pushed all the '
+                  'way in, turn the radio off and on, then try again. If it '
+                  'really is blank, reset it from its own menu.'
+            : 'The radio sent back blank memory where its settings should '
+                  'be. Nothing was changed. Turn it off and on, then try '
+                  'again. If it really is blank, restore a backup, or reset '
+                  'it from its own menu.',
+      );
+
+  /// A saved copy with no settings to put back.
+  const BlankCodeplugException.saved()
+    : super(
+        'That copy is blank where the radio\'s settings should be, so putting '
+        'it back would erase them. Nothing was sent to the radio.',
+      );
 }
 
 /// The radio stopped answering.
@@ -208,6 +264,46 @@ class RadioCodeplug {
   });
 
   int get length => image.length;
+
+  /// How much of a cable radio's image is the ident it answered with, ahead
+  /// of its memory: `IDENT_LEN` in the codec.
+  static const int _identLength = 8;
+
+  /// Where a cable radio's image comes to its auxiliary block: past the
+  /// ident and the main memory. The firmware's name and the transmit limits
+  /// are in it.
+  static const int _auxStart = _identLength + 0x1800;
+
+  /// Where a newer radio's image comes to its settings: past the first of
+  /// its regions (`regions` in the codec's `models.rs`), all channels.
+  static const int settingsStart = 0x8040;
+
+  /// Whether this is an image of the older family, all of them read over a
+  /// cable.
+  bool get _overCable =>
+      radioProfileById(modelId)?.programmingFamily ==
+      ProgrammingFamily.serialUv5r;
+
+  /// Whether this holds nothing at all: every byte of the radio's memory
+  /// reads as erased.
+  ///
+  /// No radio in use looks like this. Even one with no channels has its
+  /// settings.
+  bool get isBlank => _erasedFrom(_overCable ? _identLength : 0);
+
+  /// Whether the part past the channels reads as erased, whatever they hold.
+  /// On a cable radio that is only its last block, which names the firmware
+  /// and holds the transmit limits: its menu settings lie among the channels.
+  ///
+  /// No radio in use looks like this either. Copies like it exist all the
+  /// same: demo mode once saved its made-up radio's among the real ones.
+  bool get hasNoSettings {
+    final start = _overCable ? _auxStart : settingsStart;
+    return isBlank || (length > start && _erasedFrom(start));
+  }
+
+  bool _erasedFrom(int start) =>
+      image.skip(start).every((byte) => byte == 0xFF);
 }
 
 /// What a radio said when asked to start a programming session.
@@ -317,6 +413,28 @@ abstract class BandLimitProgrammer implements RadioProgrammer {
     RadioCodeplug codeplug,
     RadioProfile profile,
   );
+
+  /// A copy of [codeplug] holding [limits], and otherwise the same.
+  ///
+  /// Sends the radio nothing. For a restore, whose copy may hold narrower
+  /// limits than the radio does now.
+  Future<RadioCodeplug> withBandLimits(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+    RadioBandLimits limits,
+  );
+
+  /// A copy of [codeplug] holding the limits [from] holds, byte for byte,
+  /// and otherwise the same.
+  ///
+  /// Sends the radio nothing. For a restore that leaves the radio's own as
+  /// they are, numbers this app can read or not: those it cannot may be how
+  /// somebody opened it up.
+  Future<RadioCodeplug> withLimitsOf(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  });
 
   /// Put [limits] on the radio [base] was read from, change nothing else,
   /// and read them back.

@@ -137,6 +137,12 @@ class FakeSpecCodec implements SpecCodec {
   )?
   networkEntitiesForState;
 
+  /// The models [networkEntitiesForStateKeys] says the replies proved.
+  final List<String> networkProbeVariants;
+
+  /// Every [networkEntitiesForDevice] call's known variants, in order.
+  final List<List<String>> knownVariantsCalls = [];
+
   /// Every [networkEntitiesForStateKeys] call's replies, in order.
   final List<Map<String, Map<String, String>>>
   networkEntitiesForStateKeysCalls = [];
@@ -163,7 +169,7 @@ class FakeSpecCodec implements SpecCodec {
   renderNetworkHttpCommandCalls = [];
 
   /// Returned by [listNetworkInstances]. Defaults to no children.
-  final List<NetworkInstanceDto> instances;
+  List<NetworkInstanceDto> instances;
 
   /// Returned by [readNetworkInstance], as a function of the instance id.
   List<NetworkRoleReadingDto> Function(String instanceId)? instanceReadings;
@@ -282,6 +288,7 @@ class FakeSpecCodec implements SpecCodec {
     this.ippStatusResult,
     this.readOnlySurfaceResult,
     this.networkEntitiesForState,
+    this.networkProbeVariants = const [],
     this.networkRequest,
     this.networkHttpRequest,
     this.networkReading,
@@ -576,11 +583,16 @@ class FakeSpecCodec implements SpecCodec {
   Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
     required String specYaml,
     required List<String> ssdpTargets,
-  }) async => NetworkEntitySurfaceDto(
-    entities: networkEntities?.call(ssdpTargets) ?? const [],
-    hiddenNames: networkHiddenNames,
-    stateProbes: networkStateProbes,
-  );
+    List<String> knownVariants = const [],
+  }) async {
+    knownVariantsCalls.add(knownVariants);
+    return NetworkEntitySurfaceDto(
+      entities: networkEntities?.call(ssdpTargets) ?? const [],
+      hiddenNames: networkHiddenNames,
+      stateProbes: networkStateProbes,
+      probeVariants: const [],
+    );
+  }
 
   @override
   Future<NetworkEntitySurfaceDto> networkEntitiesForStateKeys({
@@ -594,6 +606,7 @@ class FakeSpecCodec implements SpecCodec {
       entities: refined ?? networkEntities?.call(ssdpTargets) ?? const [],
       hiddenNames: networkHiddenNames,
       stateProbes: networkStateProbes,
+      probeVariants: networkProbeVariants,
     );
   }
 

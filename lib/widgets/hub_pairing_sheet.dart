@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
@@ -128,11 +129,18 @@ class _HubPairingSheetState extends ConsumerState<HubPairingSheet> {
           _error = friendlyErrorText(
             e,
             context: 'pairing',
-            fallback: e is HubTlsException
-                ? 'The bridge failed its security check — see the device '
-                      'details for what changed.'
-                : 'Could not reach the bridge. Check that it is powered '
-                      'and on this network.',
+            fallback: switch (e) {
+              HubTlsException() =>
+                'The bridge failed its security check — see the device '
+                    'details for what changed.',
+              PlatformException() =>
+                "This device's keychain could not be used, so nothing was "
+                    "paired. The app has to keep the bridge's certificate "
+                    'there.',
+              _ =>
+                'Could not reach the bridge. Check that it is powered '
+                    'and on this network.',
+            },
           );
         });
       }

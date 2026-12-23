@@ -8,8 +8,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
     show AnyhowException;
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
+import '../core/network_overrides.dart';
 import '../src/rust/api/philips_air_api.dart';
+import 'datagram_bind.dart';
 import 'json_fields.dart';
 
 /// A Philips purifier could not be read or did not take a write, in words
@@ -20,6 +23,24 @@ class PhilipsAirException implements UserFacingException {
   const PhilipsAirException(this.message);
   @override
   String toString() => 'PhilipsAirException: $message';
+}
+
+/// Nothing is at the purifier's address. What a person is told is in
+/// [message]; [detail] is what the socket said, for the log.
+class PhilipsAirUnreachableException extends PhilipsAirException
+    implements DeviceUnreachable {
+  final String detail;
+  const PhilipsAirUnreachableException(this.detail)
+    : super(deviceUnreachableMessage);
+  @override
+  String toString() => 'PhilipsAirUnreachableException: $detail';
+}
+
+/// The datagram may not have left the phone: see [LocalNetworkDenial].
+class PhilipsAirLocalNetworkDeniedException extends PhilipsAirException
+    implements LocalNetworkDenial {
+  const PhilipsAirLocalNetworkDeniedException()
+    : super(localNetworkDeniedMessage);
 }
 
 /// The transport half of the Philips encrypted-CoAP purifier
@@ -61,9 +82,8 @@ class PhilipsAirControlClient {
     })?
     lookup,
   }) : _random = random ?? Random.secure(),
-       _bind =
-           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0)),
-       _lookup = lookup ?? InternetAddress.lookup;
+       _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0)),
+       _lookup = lookup ?? lookUpHost;
 
   /// Read the status: sync, one GET of `/sys/dev/status`, decrypt, and
   /// flatten to the dotted names the spec's entities read
@@ -170,6 +190,11 @@ class PhilipsAirControlClient {
         token,
         what: 'the session sync',
       );
+    } on LocalNetworkDenial {
+      rethrow;
+    } on DeviceUnreachable {
+      // The datagram never left, so the model has nothing to do with it.
+      rethrow;
     } on PhilipsAirException catch (e) {
       throw PhilipsAirException(
         '${e.message} Some models never answer local CoAP, and some '
@@ -235,17 +260,44 @@ class _Session {
   final Duration _timeout;
   final _inbox = <List<int>>[];
   Completer<void>? _arrived;
+  PhilipsAirException? _refused;
   late final StreamSubscription<RawSocketEvent> _events;
 
   _Session(this._socket, this._address, this._port, this._timeout) {
-    _events = _socket.listen((event) {
-      if (event != RawSocketEvent.read) return;
-      for (var d = _socket.receive(); d != null; d = _socket.receive()) {
-        if (d.address == _address && d.port == _port) _inbox.add(d.data);
-      }
-      _arrived?.complete();
-      _arrived = null;
-    });
+    _events = _socket.listen(
+      (event) {
+        if (event != RawSocketEvent.read) return;
+        for (var d = _socket.receive(); d != null; d = _socket.receive()) {
+          if (d.address == _address && d.port == _port) _inbox.add(d.data);
+        }
+        _wake();
+      },
+      // dart:io never throws a refused send: it returns 0 and delivers the
+      // SocketException here, closing the socket. Unheard, it was an uncaught
+      // error, and the exchange waited out its deadline to report a purifier
+      // that did not answer a question it was never sent.
+      onError: (Object e) {
+        _refused ??= _sendError(e, _address.address);
+        _wake();
+      },
+    );
+  }
+
+  void _wake() {
+    _arrived?.complete();
+    _arrived = null;
+  }
+
+  static PhilipsAirException _sendError(Object error, String host) {
+    if (localNetworkDeniedText(error, host: host) != null) {
+      return const PhilipsAirLocalNetworkDeniedException();
+    }
+    final detail = error is SocketException
+        ? connectionFailureDetail(error)
+        : '$error';
+    return PhilipsAirUnreachableException(
+      'could not send to the purifier at $host — $detail',
+    );
   }
 
   void send(List<int> datagram) {
@@ -263,6 +315,8 @@ class _Session {
     final deadline = DateTime.now().add(_timeout);
     while (true) {
       while (_inbox.isEmpty) {
+        final refused = _refused;
+        if (refused != null) throw refused;
         final remaining = deadline.difference(DateTime.now());
         if (remaining <= Duration.zero) throw _silent(what);
         try {

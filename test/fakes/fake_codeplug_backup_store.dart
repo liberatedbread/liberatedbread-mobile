@@ -12,90 +12,52 @@ import 'package:liberated_bread_mobile/services/radio_programmer.dart';
 /// a hang. The store's own suite covers the filesystem; what a screen test is
 /// for is whether the backup happens, and when.
 ///
-/// Each backup gets a stable id at insertion, carried in its file name the way
-/// the real store's file path identifies it: an index into a list that grows
-/// would point at a different backup after the next save.
+/// A backup's place in [_all], which only grows, is carried in its file name
+/// the way the real store's file path identifies it.
 class FakeCodeplugBackupStore implements CodeplugBackupStore {
   final List<RadioCodeplug> saved = [];
-  final Map<int, RadioCodeplug> _byId = {};
-  final List<int> _order = [];
-  int _nextId = 0;
-
-  /// When true, a save prunes each model the way the real store's _prune
-  /// does: past [CodeplugBackupStore.keepPerModel] newest, every backup but
-  /// the very oldest goes. A fake that dropped the oldest first pinned a
-  /// restore the real store can never face, and left untested the one it
-  /// can (the second-oldest, deleted by the pre-restore save).
-  ///
-  /// It does not copy the real store's skipping of an image identical to
-  /// the newest backup: a screen test's saves are told apart by count.
-  final bool prunes;
+  final List<RadioCodeplug> _all;
 
   /// [existing] are backups already on "disk" before the test starts, oldest
   /// first.
-  FakeCodeplugBackupStore({
-    List<RadioCodeplug> existing = const [],
-    this.prunes = false,
-  }) {
-    for (final codeplug in existing) {
-      _add(codeplug);
-    }
-  }
+  ///
+  /// It does not copy the real store's skipping of an image identical to
+  /// the newest backup: a screen test's saves are told apart by count.
+  FakeCodeplugBackupStore({List<RadioCodeplug> existing = const []})
+    : _all = [...existing];
 
-  int _add(RadioCodeplug codeplug) {
-    final id = _nextId++;
-    _byId[id] = codeplug;
-    _order.add(id);
-    return id;
-  }
-
-  CodeplugBackup _entry(int id) {
-    final codeplug = _byId[id]!;
+  CodeplugBackup _entry(int index) {
+    final codeplug = _all[index];
     return CodeplugBackup(
-      file: File('/in-memory/${codeplug.modelId}_$id.bin'),
+      file: File('/in-memory/${codeplug.modelId}_$index.bin'),
       modelId: codeplug.modelId,
       takenAt: codeplug.readAt,
     );
   }
 
+  /// Refuses a blank copy, as the real store does: a screen that offered it
+  /// one has gone wrong before the store has.
   @override
   Future<CodeplugBackup> save(RadioCodeplug codeplug) async {
-    saved.add(codeplug);
-    final entry = _entry(_add(codeplug));
-    if (prunes) {
-      const keep = CodeplugBackupStore.keepPerModel;
-      // Oldest first.
-      final ofModel = [
-        for (final id in _order)
-          if (_byId[id]!.modelId == codeplug.modelId) id,
-      ];
-      if (ofModel.length > keep + 1) {
-        for (final id in ofModel.sublist(1, ofModel.length - keep)) {
-          _byId.remove(id);
-          _order.remove(id);
-        }
-      }
+    if (codeplug.isBlank) {
+      throw BlankCodeplugException.fromRadio(codeplug);
     }
-    return entry;
+    saved.add(codeplug);
+    _all.add(codeplug);
+    return _entry(_all.length - 1);
   }
 
   /// Newest first, as the real store lists them.
   @override
   Future<List<CodeplugBackup>> list() async => [
-    for (final id in _order.reversed) _entry(id),
+    for (var i = _all.length - 1; i >= 0; i--) _entry(i),
   ];
 
   @override
-  Future<RadioCodeplug> load(CodeplugBackup backup) async {
-    final id = int.parse(
-      RegExp(r'_(\d+)\.bin$').firstMatch(backup.file.path)!.group(1)!,
-    );
-    final codeplug = _byId[id];
-    if (codeplug == null) {
-      throw FileSystemException('backup pruned', backup.file.path);
-    }
-    return codeplug;
-  }
+  Future<RadioCodeplug> load(CodeplugBackup backup) async =>
+      _all[int.parse(
+        RegExp(r'_(\d+)\.bin$').firstMatch(backup.file.path)!.group(1)!,
+      )];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -10,6 +10,7 @@
 // touches dart:io.
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -38,6 +39,14 @@ final _refused = SocketException(
   'Connection refused',
   osError: OSError('Connection refused', Platform.isMacOS ? 61 : 111),
 );
+
+/// The bridge's own certificate, as far as a first contact looks at it.
+class _BridgeCertificate extends Fake implements X509Certificate {
+  @override
+  Uint8List get der => Uint8List(1);
+  @override
+  String get subject => '/CN=$_bridgeId';
+}
 
 void main() {
   late HubCredentialStore store;
@@ -313,6 +322,76 @@ void main() {
 
     test('a socket failure with no OS cause never downgrades', () {
       return expectNoDowngrade(const SocketException('no 443'));
+    });
+  });
+
+  // Told the bridge could not be reached, and may have a new address, a person
+  // goes looking for one that is where it always was.
+  group('a bridge that hangs up was there', () {
+    final hungUp = [
+      SocketException(
+        'Connection reset by peer',
+        osError: OSError(
+          'Connection reset by peer',
+          Platform.isMacOS ? 54 : 104,
+        ),
+      ),
+      http.ClientException('Connection closed before full header was received'),
+    ];
+    Future<Object?> failureOf(HubHttpClient hub) => hub
+        .send('10.0.0.2', _bridgeId, _get)
+        .then<Object?>((_) => null, onError: (Object e) => e);
+
+    test('before it had shown its certificate, or after', () async {
+      for (final failure in hungUp) {
+        expect(
+          await failureOf(client(secure: (_) async => throw failure)),
+          isA<HubHungUpException>(),
+          reason: 'before: $failure',
+        );
+        final shown = HubHttpClient(
+          credentials: store,
+          secureClientFactory: (evaluate) => MockClient((_) async {
+            expect(evaluate(_BridgeCertificate(), '10.0.0.2', 443), isTrue);
+            throw failure;
+          }),
+        );
+        expect(
+          await failureOf(shown),
+          isA<HubHungUpException>(),
+          reason: 'after: $failure',
+        );
+      }
+    });
+
+    test('over plain http', () async {
+      await store.saveScheme(_bridgeId, 'http');
+      for (final failure in hungUp) {
+        expect(
+          await failureOf(client(plain: (_) async => throw failure)),
+          isA<HubHungUpException>(),
+          reason: '$failure',
+        );
+      }
+    });
+
+    test('and one that refuses, or talks nonsense, did not hang up', () async {
+      await store.saveScheme(_bridgeId, 'http');
+      expect(
+        await failureOf(client(plain: (_) async => throw _refused)),
+        isA<HubUnreachableException>(),
+      );
+      expect(
+        await failureOf(
+          client(
+            plain: (_) async =>
+                throw http.ClientException('Invalid response line'),
+          ),
+        ),
+        isA<HubTransportException>()
+            .having((e) => e, 'hung up', isNot(isA<HubHungUpException>()))
+            .having((e) => e, 'gone', isNot(isA<HubUnreachableException>())),
+      );
     });
   });
 

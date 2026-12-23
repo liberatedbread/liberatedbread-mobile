@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -168,7 +169,7 @@ class HubHttpClient {
       if (remembered == 'https' || pinned) {
         // This bridge has spoken HTTPS before; a dead 443 now is an outage
         // or a downgrade attempt, and either way not a reason to go clear.
-        throw HubTransportException('bridge unreachable over https: $e');
+        throw _unreachable(host, e, 'https');
       }
       Log.hub.info(
         'no https listener on $host; trying plain http (BSB001 path)',
@@ -244,7 +245,9 @@ class HubHttpClient {
       // A reset after the certificate was presented is an https bridge
       // failing, not a missing listener: never grounds for plain http.
       if (handshakeSeen) {
-        throw HubTransportException('bridge dropped the https exchange: $e');
+        throw HubHungUpException(
+          'bridge dropped the https exchange: ${connectionFailureDetail(e)}',
+        );
       }
       rethrow;
     } finally {
@@ -268,16 +271,22 @@ class HubHttpClient {
   }
 
   /// A connect failure as the transport exception callers already handle:
-  /// the Local Network gate when that is what stopped it (errno 65 on an
+  /// the Local Network gate when that can have stopped it (errno 65 on an
   /// Apple platform — never a refused connect, so never a reason to try
   /// plain http), "bridge unreachable" otherwise.
   static HubTransportException _unreachable(
     String host,
     SocketException e,
     String scheme,
-  ) => localNetworkDeniedText(e, host: host) != null
-      ? HubLocalNetworkDeniedException()
-      : HubTransportException('bridge unreachable over $scheme: $e');
+  ) {
+    if (localNetworkDeniedText(e, host: host) != null) {
+      return HubLocalNetworkDeniedException();
+    }
+    final detail = connectionFailureDetail(e);
+    return isConnectionDropped(e)
+        ? HubHungUpException('bridge dropped the $scheme exchange: $detail')
+        : HubUnreachableException('bridge unreachable over $scheme: $detail');
+  }
 
   /// Whether [e] is a refused TCP connect — nothing listening on the port —
   /// as opposed to any other socket failure. ECONNREFUSED is 61 on Darwin,
@@ -322,14 +331,20 @@ class HubHttpClient {
       // package:http's socket failures implement SocketException and keep
       // their osError, which is what tells a refused connect from the rest.
       rethrow;
+    } on TimeoutException {
+      throw HubUnreachableException(
+        '${request.method} to $host got no answer over $scheme within '
+        '${timeout.inSeconds}s',
+      );
     } on http.ClientException catch (e) {
       // Anything else package:http wraps is an HTTP-level failure — "closed
       // before full header", a bad response line — which means a server DID
       // answer. Converting it to a SocketException once made it read as "no
       // 443 listener" and downgraded a new bridge to cleartext for good.
-      throw HubTransportException(
-        '${request.method} to $host failed: ${e.message}',
-      );
+      final failed = '${request.method} to $host failed: ${e.message}';
+      throw isConnectionDropped(e)
+          ? HubHungUpException(failed)
+          : HubTransportException(failed);
     }
 
     if (response.statusCode != 200) {
@@ -451,8 +466,23 @@ class HubTransportException implements Exception {
   String toString() => 'HubTransportException: $message';
 }
 
-/// The request never reached the bridge because iOS's Local Network gate is
-/// closed. A [HubTransportException] so the pairing loop's dropped-poll
+/// Nothing answered at the bridge's address. What a person is told is in
+/// [message]; [detail] is what the socket said, for the log.
+class HubUnreachableException extends HubTransportException
+    implements DeviceUnreachable {
+  final String detail;
+  HubUnreachableException(this.detail) : super(deviceUnreachableMessage);
+  @override
+  String toString() => 'HubUnreachableException: $detail';
+}
+
+/// The bridge was there and dropped the exchange ([isConnectionDropped]).
+class HubHungUpException extends HubTransportException {
+  HubHungUpException(super.message);
+}
+
+/// The request never reached the bridge, perhaps because iOS's Local Network
+/// gate is closed. A [HubTransportException] so the pairing loop's dropped-poll
 /// tolerance still applies (the first-use prompt is often still up during
 /// pairing), and a [LocalNetworkDenial] so the message reaches the screen
 /// as written and the screen can offer Settings.

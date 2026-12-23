@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
@@ -796,11 +795,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     return Scaffold(
       backgroundColor: scheme.surface,
       appBar: AppBar(
-        // The whole name, not "Liberated ...": four icons and a badge in the
-        // actions used to squeeze the title down to its first word. The
-        // app-wide screens share one labelled menu, the same one every tab
-        // carries.
-        title: const _ScanTitle(demo: isMockMode),
+        // The whole name, not "Liberated ...": four icons in the actions used
+        // to squeeze the title down to its first word. The app-wide screens
+        // share one labelled menu, the same one every tab carries.
+        title: const Text(AppConstants.appName),
         actions: const [AppSettingsMenuButton()],
       ),
       body: SafeArea(child: _buildBody()),
@@ -1028,15 +1026,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   Widget _connectedElsewhereCard(
     IoTDevice device,
     DeviceDescription description,
-    Map<int, List<Uint8List>> declaredPrefixes,
+    ScanIdentity identity,
   ) {
-    final guess = ref
-        .watch(
-          scanGuessProvider(
-            ScanIdentity.of(device, declaredPrefixes: declaredPrefixes),
-          ),
-        )
-        .valueOrNull;
+    final guess = ref.watch(scanGuessProvider(identity)).valueOrNull;
     // There was no advertisement for the matcher to read, so when it has
     // nothing to say the service the system found the device by is asked
     // instead: a paired Nuki lock is recognisable on iOS by nothing else.
@@ -1139,18 +1131,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     // again. A guess that has not resolved yet reads as "no guess", so a row
     // appears immediately and gains its badge a frame later rather than the
     // whole list waiting on the catalogue.
-    // Which manufacturer-data bytes count as identity is the catalogue's
-    // call, not the row's — see ScanIdentity.of.
-    final declaredPrefixes = ref.watch(declaredManufacturerPrefixesProvider);
+    final identityOf = ref.watch(scanIdentityOfProvider);
     final ranked = rankScannedDevices(
       others,
-      (device) => ref
-          .watch(
-            scanGuessProvider(
-              ScanIdentity.of(device, declaredPrefixes: declaredPrefixes),
-            ),
-          )
-          .valueOrNull,
+      (device) => ref.watch(scanGuessProvider(identityOf(device))).valueOrNull,
       isStale: (device) => _deviceManager.isStale(device, now),
       // The held band, not the reading's: it is what the bars draw, and a
       // row hovering at a boundary would otherwise change group on every
@@ -1305,7 +1289,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             _connectedElsewhereCard(
               device,
               describeWith(registry, device),
-              declaredPrefixes,
+              identityOf(device),
             ),
             const SizedBox(height: 10),
           ],
@@ -1407,49 +1391,4 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   /// below one it out-describes. Takes the band rather than the reading for
   /// the same reason: the band the manager holds is the one the bars draw.
   static String _signalLabel(int band) => signalLabel(band);
-}
-
-/// The app bar title, with the demo-build marker under it rather than in the
-/// actions, where it cost the title its width.
-class _ScanTitle extends StatelessWidget {
-  final bool demo;
-  const _ScanTitle({required this.demo});
-
-  @override
-  Widget build(BuildContext context) {
-    const name = Text(AppConstants.appName);
-    if (!demo) return name;
-    return const Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [name, SizedBox(height: 2), _DemoBadge()],
-    );
-  }
-}
-
-class _DemoBadge extends StatelessWidget {
-  const _DemoBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = Theme.of(context).appBarTheme.foregroundColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-      decoration: BoxDecoration(
-        color: fg?.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg?.withValues(alpha: 0.4) ?? fg!),
-      ),
-      // "Demo", not "MOCK": the word is for whoever is holding the phone,
-      // who has no reason to know what a mock is.
-      child: Text(
-        'Demo',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: fg,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-        ),
-      ),
-    );
-  }
 }

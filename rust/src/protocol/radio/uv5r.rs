@@ -135,6 +135,10 @@ pub struct Uv5rModel {
 
     /// Uses the newer band-limit layout whatever its firmware string says.
     pub always_new_limits: bool,
+
+    /// A firmware string CHIRP lists for this model, which
+    /// [`factory_image`] reports.
+    pub sample_firmware: &'static str,
 }
 
 /// High, Med, Low: CHIRP `UV5R_POWER_LEVELS3`, for the tri-power models.
@@ -148,6 +152,7 @@ pub const UV5R: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_291, MAGIC_ORIGINAL, MAGIC_UV82],
     power_levels: TWO_POWER_LEVELS,
     always_new_limits: false,
+    sample_firmware: "BFB297",
 };
 
 /// The tri-power BF-F8HP. Its first ident is the UV-5R's, so only its
@@ -157,6 +162,7 @@ pub const BF_F8HP: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_291, MAGIC_A58],
     power_levels: THREE_POWER_LEVELS,
     always_new_limits: true,
+    sample_firmware: "BFP3V3 F",
 };
 
 /// Reported to program exactly as a BF-F8HP. Unconfirmed; the app says so.
@@ -165,6 +171,8 @@ pub const AR152: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_291, MAGIC_A58],
     power_levels: THREE_POWER_LEVELS,
     always_new_limits: true,
+    // The BF-F8HP's: CHIRP lists none for an AR-152 of its own.
+    sample_firmware: BF_F8HP.sample_firmware,
 };
 
 /// The tri-power UV-82HP: CHIRP's `BaofengUV82HPRadio`, whose only ident is
@@ -178,6 +186,7 @@ pub const UV82HP: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_UV82],
     power_levels: THREE_POWER_LEVELS,
     always_new_limits: true,
+    sample_firmware: "N82-3",
 };
 
 /// Every model this codec programs.
@@ -847,8 +856,9 @@ pub struct BandLimits {
 
 const LIMIT_FIELD_LEN: usize = 5;
 
-/// The highest limit a field holds — and CHIRP's own bound for it.
-pub const LIMIT_MAX_MHZ: u16 = 1000;
+/// The highest limit a field holds, which is four digits. CHIRP offers no
+/// more than 1000, but a radio opened up another way may hold more.
+pub const LIMIT_MAX_MHZ: u16 = 9999;
 
 fn limit_addrs(layout: LimitLayout) -> (u16, u16) {
     match layout {
@@ -882,6 +892,10 @@ pub fn read_band_limits(image: &[u8], layout: LimitLayout) -> Result<BandLimits,
 
 /// A copy of `image` with `limits` written into the layout's fields, and
 /// nothing else changed.
+///
+/// Takes whatever a radio was found to hold, however wide, since it may have
+/// to go back as it was. Refused are numbers the field has no room for, and
+/// an open band that reaches nowhere.
 pub fn apply_band_limits(
     image: &[u8],
     limits: &BandLimits,
@@ -891,10 +905,8 @@ pub fn apply_band_limits(
     let mut out = image.to_vec();
     let (vhf, uhf) = limit_addrs(layout);
     for (addr, limit) in [(vhf, limits.vhf), (uhf, limits.uhf)] {
-        if limit.lower_mhz == 0
-            || limit.upper_mhz > LIMIT_MAX_MHZ
-            || limit.lower_mhz > limit.upper_mhz
-        {
+        let reaches = limit.upper_mhz > 0 && limit.lower_mhz <= limit.upper_mhz;
+        if limit.lower_mhz.max(limit.upper_mhz) > LIMIT_MAX_MHZ || (limit.tx_enabled && !reaches) {
             return Err(ProtocolError::MalformedReply(format!(
                 "{}-{} MHz is not a band limit this radio can hold",
                 limit.lower_mhz, limit.upper_mhz
@@ -913,10 +925,59 @@ pub fn apply_band_limits(
     Ok(out)
 }
 
-/// A blank image as a radio might hand it over: an ident, every slot empty,
-/// and a firmware string in the aux block. For this crate's tests, here and
-/// in the bridge's.
-#[cfg(test)]
+/// A copy of `image` holding the limits `from` holds, byte for byte, and
+/// nothing else changed.
+///
+/// For a restore that leaves a radio's limits as they are, whether or not
+/// they read as numbers. Those that do not may be damage, or how somebody
+/// opened the radio up, and this keeps them without having to know which.
+/// Refused unless both images are from radios that answer alike: the
+/// firmware is what says where the fields are.
+pub fn copy_band_limits(
+    image: &[u8],
+    from: &[u8],
+    model: &Uv5rModel,
+) -> Result<Vec<u8>, ProtocolError> {
+    if firmware(image)? != firmware(from)? || image[..IDENT_LEN] != from[..IDENT_LEN] {
+        return Err(ProtocolError::MalformedReply(
+            "the two images are from different radios".to_string(),
+        ));
+    }
+    let mut out = image.to_vec();
+    let (vhf, uhf) = limit_addrs(limit_layout(image, model)?);
+    for addr in [vhf, uhf] {
+        out[limit_range(addr)].copy_from_slice(&from[limit_range(addr)]);
+    }
+    Ok(out)
+}
+
+/// The limits most of these radios are sold with.
+const FACTORY_LIMITS: BandLimits = BandLimits {
+    vhf: BandLimit {
+        tx_enabled: true,
+        lower_mhz: 136,
+        upper_mhz: 174,
+    },
+    uhf: BandLimit {
+        tx_enabled: true,
+        lower_mhz: 400,
+        upper_mhz: 520,
+    },
+};
+
+/// An image as a `model` radio might hold one before anyone programs it: an
+/// ident, a firmware string, transmit limits and no channels.
+///
+/// What the app's demo radio starts from. It is made up, not a copy of any
+/// radio's memory, so it is never something to write to one.
+pub fn factory_image(model: &Uv5rModel) -> Result<Vec<u8>, ProtocolError> {
+    let image = image_with_firmware(model.sample_firmware);
+    let layout = limit_layout(&image, model)?;
+    apply_band_limits(&image, &FACTORY_LIMITS, layout)
+}
+
+/// An image with an ident, every slot empty, and `firmware` in the aux
+/// block. No limits: [`factory_image`] adds those.
 pub(crate) fn image_with_firmware(firmware: &str) -> Vec<u8> {
     let mut image = vec![0u8; IMAGE_LEN];
     image[..IDENT_LEN].copy_from_slice(&[0xAA, 0x30, 0x76, 0x04, 0x00, 0x05, 0x20, 0xDD]);
@@ -1802,6 +1863,30 @@ mod tests {
     // ── band limits ──
 
     #[test]
+    fn a_factory_image_passes_for_its_own_model() {
+        for model in MODELS {
+            let image = factory_image(model).unwrap();
+            let firmware = firmware(&image).unwrap();
+            check_firmware(model, &firmware, true).unwrap();
+            assert!(
+                decode_channels(&image, model)
+                    .unwrap()
+                    .iter()
+                    .all(Option::is_none),
+                "{}",
+                model.id
+            );
+            let layout = limit_layout(&image, model).unwrap();
+            assert_eq!(
+                read_band_limits(&image, layout).unwrap(),
+                FACTORY_LIMITS,
+                "{}",
+                model.id
+            );
+        }
+    }
+
+    #[test]
     fn the_firmware_decides_the_limit_layout() {
         assert_eq!(
             limit_layout(&image_with_firmware("BFB290"), &UV5R).unwrap(),
@@ -1909,11 +1994,29 @@ mod tests {
     }
 
     #[test]
+    fn whatever_limits_a_radio_holds_can_be_written_back() {
+        // Opened up by hand, a field can hold any four digits, and closed for
+        // a band the radio does not have, none that make sense.
+        for held in [
+            limits((true, 0, 999), (true, 1, 1000)),
+            limits((true, 0, 9999), (true, 400, 9999)),
+            limits((false, 0, 0), (false, 520, 400)),
+        ] {
+            for layout in [LimitLayout::Old, LimitLayout::New] {
+                let image = apply_band_limits(&blank(), &held, layout).unwrap();
+                assert_eq!(read_band_limits(&image, layout).unwrap(), held);
+            }
+        }
+    }
+
+    #[test]
     fn impossible_limits_are_refused() {
         for bad in [
+            // Either would close a band that is said to be open.
             limits((true, 180, 130), (true, 400, 520)),
-            limits((true, 0, 180), (true, 400, 520)),
-            limits((true, 130, 180), (true, 400, 1001)),
+            limits((true, 130, 180), (true, 0, 0)),
+            limits((true, 130, 180), (true, 400, 10_000)),
+            limits((false, 10_000, 0), (true, 400, 520)),
         ] {
             assert!(
                 apply_band_limits(&blank(), &bad, LimitLayout::New).is_err(),
@@ -1947,6 +2050,45 @@ mod tests {
         assert!(changed_blocks(&base, &base, LimitLayout::New)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn limits_that_are_not_numbers_can_be_kept_byte_for_byte() {
+        const OPENED: [u8; LIMIT_FIELD_LEN] = [0x5A, 0xFF, 0xFF, 0xAB, 0xCD];
+        for (firmware, layout) in [("BFB290", LimitLayout::Old), ("BFB297", LimitLayout::New)] {
+            let copy = apply_band_limits(&image_with_firmware(firmware), &FACTORY_LIMITS, layout);
+            let mut copy = copy.unwrap();
+            // Something of the copy's own, to be left alone.
+            copy[IDENT_LEN + 0x0E28] = 0x07;
+            let mut radio = image_with_firmware(firmware);
+            let (vhf, uhf) = limit_addrs(layout);
+            for addr in [vhf, uhf] {
+                radio[limit_range(addr)].copy_from_slice(&OPENED);
+            }
+            assert!(read_band_limits(&radio, layout).is_err());
+
+            let mut want = copy.clone();
+            for addr in [vhf, uhf] {
+                want[limit_range(addr)].copy_from_slice(&OPENED);
+            }
+            let kept = copy_band_limits(&copy, &radio, &UV5R).unwrap();
+            assert_eq!(kept, want, "{firmware}");
+            // And the block they are in is one a restore writes.
+            assert!(!changed_blocks(&copy, &kept, layout).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn limits_are_not_carried_between_radios_that_answer_differently() {
+        let copy = image_with_firmware("BFB297");
+        assert!(copy_band_limits(&copy, &copy, &UV5R).is_ok());
+        // Older firmware, which keeps them somewhere else.
+        assert!(copy_band_limits(&copy, &image_with_firmware("BFB290"), &UV5R).is_err());
+        let mut other = copy.clone();
+        other[1] ^= 0xFF;
+        assert!(copy_band_limits(&copy, &other, &UV5R).is_err());
+        assert!(copy_band_limits(&copy, &copy[1..], &UV5R).is_err());
+        assert!(copy_band_limits(&[], &copy, &UV5R).is_err());
     }
 
     #[test]

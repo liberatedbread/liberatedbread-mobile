@@ -45,6 +45,10 @@ class FakeRadioProgrammer implements BandLimitProgrammer {
   /// The transmit limits the radio holds, which a read reports.
   RadioBandLimits bandLimits = stockBandLimits;
 
+  /// The limits a copy other than one just read holds, by its image: a
+  /// backup's, and what [withBandLimits] made.
+  final Map<Uint8List, RadioBandLimits> limitsIn = Map.identity();
+
   /// Every set of limits written, in order.
   final List<RadioBandLimits> writtenLimits = [];
 
@@ -134,6 +138,7 @@ class FakeRadioProgrammer implements BandLimitProgrammer {
     final failure = error;
     if (failure != null) throw failure;
     restored.add(codeplug);
+    bandLimits = limitsIn[codeplug.image] ?? bandLimits;
     yield* Stream.fromIterable(events);
   }
 
@@ -141,7 +146,41 @@ class FakeRadioProgrammer implements BandLimitProgrammer {
   Future<RadioBandLimits> bandLimitsIn(
     RadioCodeplug codeplug,
     RadioProfile profile,
-  ) async => bandLimits;
+  ) async => limitsIn[codeplug.image] ?? bandLimits;
+
+  @override
+  Future<RadioCodeplug> withBandLimits(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+    RadioBandLimits limits,
+  ) async {
+    final image = Uint8List.fromList(codeplug.image);
+    limitsIn[image] = limits;
+    return RadioCodeplug(
+      modelId: codeplug.modelId,
+      image: image,
+      readAt: codeplug.readAt,
+    );
+  }
+
+  /// Where the raw bytes [withLimitsOf] copies stand in these images.
+  static const limitsAt = 0x1900;
+
+  @override
+  Future<RadioCodeplug> withLimitsOf(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) async {
+    final image = Uint8List.fromList(codeplug.image)
+      ..setRange(limitsAt, limitsAt + 10, from.image, limitsAt);
+    limitsIn[image] = limitsIn[from.image] ?? bandLimits;
+    return RadioCodeplug(
+      modelId: codeplug.modelId,
+      image: image,
+      readAt: codeplug.readAt,
+    );
+  }
 
   @override
   Stream<RadioProgressEvent> writeBandLimits({

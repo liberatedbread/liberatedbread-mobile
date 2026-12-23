@@ -681,7 +681,8 @@ List<GroupRead> resolveSensorReads({
 
 /// One direct network write a group op resolved: send [action] on [entity]
 /// with [values] — no state read required first (a discrete on/off, or a
-/// valued brightness).
+/// valued brightness). An [entity] with children is sent it once per child,
+/// each under its own id.
 class GroupNetworkSend {
   final NetworkEntityDto entity;
   final NetworkActionDto action;
@@ -768,13 +769,22 @@ const Set<String> kGroupSendableTransports = {
   kPopledTransport,
 };
 
-bool _groupSendable(NetworkActionDto action) =>
+/// The transports whose state reply reaches the runner as text, which is what
+/// an entity's children are listed out of.
+const Set<String> _childListingTransports = {'http', 'tcp-json'};
+
+bool _groupSendable(NetworkEntityDto entity, NetworkActionDto action) =>
     kGroupSendableTransports.contains(action.transport) &&
-    // Actions parameterized by pairing credentials or hub-child ids need
-    // context a bulk send does not carry — the same visible-failure rule
-    // the renderer applies, applied before the send exists.
+    // Actions parameterized by pairing credentials need context a bulk send
+    // does not carry — the same visible-failure rule the renderer applies,
+    // applied before the send exists.
     action.credentials.isEmpty &&
-    action.instanceParams.isEmpty;
+    // A child's id is context the runner can get: a power strip lists its
+    // outlets in the reply it is asked for anyway.
+    (action.instanceParams.isEmpty ||
+        (entity.isInstanced &&
+            entity.stateCommand.isNotEmpty &&
+            _childListingTransports.contains(action.transport)));
 
 /// The control entities a network group op may bind — switch and light
 /// platforms, exactly the BLE rule. ONE definition consumed by both
@@ -796,7 +806,7 @@ bool _isLockControl(String? key, String? deviceClass) =>
 
 NetworkActionDto? _networkAction(NetworkEntityDto entity, String role) {
   for (final action in entity.actions) {
-    if (action.role == role && _groupSendable(action)) return action;
+    if (action.role == role && _groupSendable(entity, action)) return action;
   }
   return null;
 }
@@ -824,7 +834,9 @@ NetworkActionDto? _networkBrightnessAction(NetworkEntityDto entity) {
 /// Whether [entity] declares a power state a gated toggle can read: a
 /// non-empty state command, over a transport the group state-read path
 /// speaks (SOAP and plain HTTP — the two the description-based read serves).
+/// Not one with children, which has a state per child and none of its own.
 bool _hasReadableState(NetworkEntityDto entity) =>
+    !entity.isInstanced &&
     entity.stateCommand.isNotEmpty &&
     (entity.transport == null ||
         entity.transport == 'http' ||
@@ -933,7 +945,9 @@ const groupEffectParam = 'effect';
 /// colours. The index comes from the device, see
 /// [GroupNetworkPlan.rainbowEffects].
 NetworkActionDto? _networkRainbowEffectAction(NetworkEntityDto entity) {
-  if (entity.platform != 'light' || _networkPrideColorAction(entity) != null) {
+  if (entity.platform != 'light' ||
+      entity.isInstanced ||
+      _networkPrideColorAction(entity) != null) {
     return null;
   }
   final action = _networkAction(entity, 'set_effect');

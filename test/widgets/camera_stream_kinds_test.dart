@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/camera_stream_url.dart';
 import 'package:liberated_bread_mobile/core/log.dart';
+import 'package:liberated_bread_mobile/demo/demo_network.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart'
     show urlOpenerProvider;
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart'
@@ -49,7 +50,7 @@ class _FakeSession extends ChangeNotifier implements CameraVideoSession {
   final Uri url;
   final CameraStreamKind kind;
   bool started = false, disposed = false, paused = false;
-  bool failStart = false;
+  Object? startError;
   String? _failure;
 
   _FakeSession(this.url, this.kind);
@@ -61,7 +62,7 @@ class _FakeSession extends ChangeNotifier implements CameraVideoSession {
 
   @override
   Future<void> start() async {
-    if (failStart) throw StateError('player refused $url');
+    if (startError case final error?) throw error;
     started = true;
   }
 
@@ -146,7 +147,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     CameraDto camera, {
-    bool failStart = false,
+    Object Function(Uri url)? startError,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -156,7 +157,8 @@ void main() {
           ),
           mjpegFeedServiceProvider.overrideWithValue(mjpeg),
           cameraVideoSessionFactoryProvider.overrideWithValue((url, kind) {
-            final session = _FakeSession(url, kind)..failStart = failStart;
+            final session = _FakeSession(url, kind)
+              ..startError = startError?.call(url);
             sessions.add(session);
             return session;
           }),
@@ -322,9 +324,23 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    await pump(tester, _vevor, failStart: true);
+    await pump(
+      tester,
+      _vevor,
+      startError: (url) => StateError('player refused $url'),
+    );
     expect(find.text('The camera isn’t responding.'), findsOneWidget);
     expect(sessions.single.disposed, isTrue);
+    await disposeCard(tester);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('a reason written for the user is given as it is', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await pump(tester, _vevor, startError: (_) => const DemoNetworkException());
+    expect(find.text('Not available in demo mode.'), findsOneWidget);
     await disposeCard(tester);
     debugDefaultTargetPlatformOverride = null;
   });

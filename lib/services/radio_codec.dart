@@ -10,6 +10,7 @@
 
 import 'dart:typed_data';
 
+import '../core/log.dart';
 import '../models/radio_band_limits.dart';
 import '../models/radio_channel.dart';
 import '../models/radio_profile.dart';
@@ -220,22 +221,109 @@ class CodeplugEncoder {
     }
   }
 
-  /// An image as an unwritten [profile] radio holds one: the model's own
-  /// length, every byte 0xFF.
+  /// An image as a [profile] radio might hold one before anyone programs it,
+  /// with no channels: what the demo radio starts from.
   ///
   /// The length has to be the model's because the codecs check it -- the
-  /// older family refuses any other size outright -- and 0xFF because that
-  /// is what both codecs read as an empty slot.
-  Future<Uint8List> blankImage(RadioProfile profile) async {
-    final int length;
+  /// older family refuses any other size outright. The older family's also
+  /// has to say what firmware it came from, since that is what says where
+  /// its transmit limits are. The newer one's channels are 0xFF, which its
+  /// codec reads as empty slots, and its settings are not: a copy with those
+  /// erased is refused (see [RadioCodeplug.hasNoSettings]).
+  Future<Uint8List> factoryImage(RadioProfile profile) async {
     switch (profile.programmingFamily) {
       case ProgrammingFamily.bleUv17Pro:
       case ProgrammingFamily.serialUv17Pro:
         final models = await rust.radioModels();
-        length = models.firstWhere((m) => m.id == profile.id).imageLen;
+        final length = models.firstWhere((m) => m.id == profile.id).imageLen;
+        return Uint8List(length)
+          ..fillRange(0, RadioCodeplug.settingsStart, 0xFF);
       case ProgrammingFamily.serialUv5r:
-        length = await rust.uv5RImageLen();
+        return rust.uv5RFactoryImage(modelId: profile.id);
     }
-    return Uint8List(length)..fillRange(0, length, 0xFF);
+  }
+}
+
+/// Reads and edits the transmit limits an image holds, for a radio that
+/// stores any ([TxUnlock.supported]).
+///
+/// The one path for it, shared by the cable driver and the demo programmer
+/// for the reason [CodeplugEncoder] is, and a class for the same reason too.
+class BandLimitCodec {
+  const BandLimitCodec();
+
+  /// The limits in [codeplug], read from a [profile] radio.
+  Future<RadioBandLimits> read(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+  ) async {
+    if (!profile.txUnlock.supported) throw const RadioUnsupportedException();
+    try {
+      return bandLimitsFromDto(
+        await rust.uv5RReadBandLimits(
+          image: codeplug.image,
+          modelId: profile.id,
+        ),
+      );
+    } catch (error) {
+      Log.radio.warning('could not read band limits', error: error);
+      throw const RadioProtocolException(
+        'The transmit limits in what the radio sent back could not be '
+        'read. Nothing was changed.',
+      );
+    }
+  }
+
+  /// A copy of [codeplug] holding [limits], and otherwise the same.
+  Future<RadioCodeplug> apply(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+    RadioBandLimits limits,
+  ) async {
+    if (!profile.txUnlock.supported) throw const RadioUnsupportedException();
+    try {
+      return RadioCodeplug(
+        modelId: codeplug.modelId,
+        image: await rust.uv5RApplyBandLimits(
+          image: codeplug.image,
+          limits: bandLimitsToDto(limits),
+          modelId: profile.id,
+        ),
+        readAt: codeplug.readAt,
+      );
+    } catch (error) {
+      Log.radio.warning('refused band limits', error: error);
+      throw RadioProtocolException(
+        '${limits.label} is not something this radio can hold. Nothing was '
+        'sent to the radio.',
+      );
+    }
+  }
+
+  /// A copy of [codeplug] holding the limits [from] holds, byte for byte,
+  /// and otherwise the same.
+  Future<RadioCodeplug> carryOver(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) async {
+    if (!profile.txUnlock.supported) throw const RadioUnsupportedException();
+    try {
+      return RadioCodeplug(
+        modelId: codeplug.modelId,
+        image: await rust.uv5RCopyBandLimits(
+          image: codeplug.image,
+          from: from.image,
+          modelId: profile.id,
+        ),
+        readAt: codeplug.readAt,
+      );
+    } catch (error) {
+      Log.radio.warning('could not carry band limits over', error: error);
+      throw const RadioProtocolException(
+        'That copy does not match this radio. It may be from another kind of '
+        'radio, or from other firmware. Nothing was written.',
+      );
+    }
   }
 }

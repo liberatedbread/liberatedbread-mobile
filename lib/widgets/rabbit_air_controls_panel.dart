@@ -4,11 +4,14 @@ import 'dart:async';
 import '../core/unit_display.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import '../core/local_network.dart';
 import '../models/ble_discovered_service.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/spec_codec_provider.dart';
@@ -18,6 +21,7 @@ import '../services/rabbit_air_control_service.dart';
 import '../services/rabbit_air_control_transport.dart';
 import '../services/rabbit_air_key_store.dart';
 import '../services/spec_codec.dart';
+import 'device_failure.dart';
 
 /// The Rabbit Air control surface — power, mode, fan speed, sensors and the
 /// two extra switches — rendered the same over either transport.
@@ -183,7 +187,9 @@ class RabbitAirControlsPanelState
         requestId: transport.nextRequestId(),
         deviceTs: transport.deviceTs(),
       );
-      await transport.send(request, userKey: key);
+      if (rabbitAirRefused(await transport.send(request, userKey: key))) {
+        throw const RabbitAirRefusedException();
+      }
       // The re-poll has its own catch, because by here the purifier HAS
       // taken the command. Sharing the catch below reported a failed
       // re-read as "The purifier did not accept that. Try again." — wrong
@@ -193,30 +199,84 @@ class RabbitAirControlsPanelState
       try {
         if (_stateCommands.isNotEmpty) await _refreshState();
       } catch (e) {
-        if (!mounted) return;
-        setState(() {
-          _error = friendlyErrorText(
+        _sayFailed(
+          silenceExplainedErrorText(
             e,
             context: 'device control read-back',
             fallback:
                 'The purifier took that, but the app could not read back '
                 'what it did — the values here may be out of date.',
-          );
-        });
+          ),
+          // It has just read a command under this key.
+          offerKey: false,
+          offerSettings: e is LocalNetworkDenial,
+        );
       }
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = friendlyErrorText(
+      _sayFailed(
+        friendlyErrorText(
           e,
           context: 'device control',
           fallback: 'The purifier did not accept that. Try again.',
-        );
-      });
+        ),
+        // A saved but wrong key answers every press with silence, so one that
+        // was answered had the right one.
+        offerKey: e is! RabbitAirRefusedException,
+        offerSettings: e is LocalNetworkDenial,
+      );
     } finally {
       if (mounted) setState(() => _sending.remove(entity.name));
     }
   }
+
+  /// Say that a press failed where it can be seen from any control: the top
+  /// of this panel can be a screen above the one that was pressed.
+  ///
+  /// There is room for one way out, and Settings comes first: what may never
+  /// have left the phone says nothing about the key.
+  void _sayFailed(
+    String text, {
+    bool offerKey = false,
+    bool offerSettings = false,
+  }) {
+    if (!mounted) return;
+    // Read now: the panel can be gone before this is pressed.
+    final openSettings = ref.read(appSettingsOpenerProvider);
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 8),
+          // With an action a snack bar otherwise stays until dismissed.
+          persist: false,
+          action: offerSettings
+              ? SnackBarAction(
+                  label: 'Open Settings',
+                  onPressed: () => unawaited(openSettings()),
+                )
+              : offerKey
+              ? SnackBarAction(
+                  label: _changeKeyLabel,
+                  onPressed: () {
+                    if (mounted) unawaited(_promptRabbitAirKey());
+                  },
+                )
+              : null,
+        ),
+      );
+    // Said aloud as well: a snack bar is a live region only on Android.
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        text,
+        Directionality.of(context),
+        assertiveness: Assertiveness.assertive,
+      ),
+    );
+  }
+
+  static const _changeKeyLabel = 'Enter a different user key';
 
   NetworkActionDto? _actionFor(NetworkEntityDto entity, String role) {
     for (final action in entity.actions) {
@@ -234,28 +294,25 @@ class RabbitAirControlsPanelState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_error != null)
+        if (_error case final error?)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: Text(
-              _error!,
-              style: text.bodyMedium?.copyWith(color: scheme.error),
-            ),
-          ),
-        // A saved but wrong key (copied from another purifier, mistyped)
-        // used to be a dead end: the entry card shows only while no key is
-        // stored, so every retry reused the bad one and the only way out
-        // was forgetting the whole device.
-        if (_error != null && _key != null && !_loading)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => unawaited(_promptRabbitAirKey()),
-                icon: const Icon(Icons.key_outlined),
-                label: const Text('Enter a different user key'),
-              ),
+            child: DeviceFailure(
+              error,
+              actions: [
+                // A saved but wrong key (copied from another purifier,
+                // mistyped) used to be a dead end: the entry card shows only
+                // while no key is stored, so every retry reused the bad one
+                // and the only way out was forgetting the whole device.
+                if (_key != null &&
+                    !_loading &&
+                    !isLocalNetworkDeniedText(error))
+                  TextButton.icon(
+                    onPressed: () => unawaited(_promptRabbitAirKey()),
+                    icon: const Icon(Icons.key_outlined),
+                    label: const Text(_changeKeyLabel),
+                  ),
+              ],
             ),
           ),
         if (_loading) ...[
@@ -632,7 +689,7 @@ class RabbitAirControlsPanelState
         !value.isFinite ||
         (min != null && value < min) ||
         (max != null && value > max)) {
-      setState(() => _error = 'That is not a value the device accepts.');
+      _sayFailed('That is not a value the device accepts.');
       return;
     }
     await _send(entity, action, value: value.toStringAsFixed(0));
@@ -706,12 +763,17 @@ class RabbitAirBleControlsPanel extends ConsumerStatefulWidget {
   /// client skips a second discovery round-trip.
   final List<BleDiscoveredService> services;
 
+  /// Drawn over the controls and scrolled with them: pinned above them, it
+  /// would leave a small phone no room for any.
+  final Widget? leading;
+
   const RabbitAirBleControlsPanel({
     super.key,
     required this.deviceId,
     required this.specYaml,
     required this.entities,
     required this.services,
+    this.leading,
   });
 
   @override
@@ -747,12 +809,18 @@ class _RabbitAirBleControlsPanelState
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+    padding: const EdgeInsets.fromLTRB(8, 8, 8, 40),
     children: [
-      RabbitAirControlsPanel(
-        specYaml: widget.specYaml,
-        entities: widget.entities,
-        transport: _transport,
+      ?widget.leading,
+      Padding(
+        // Keyed, so what they have loaded stays when [leading] comes or goes.
+        key: const ValueKey('controls'),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: RabbitAirControlsPanel(
+          specYaml: widget.specYaml,
+          entities: widget.entities,
+          transport: _transport,
+        ),
       ),
     ],
   );

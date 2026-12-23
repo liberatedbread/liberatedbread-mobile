@@ -72,6 +72,54 @@ void main() {
     });
   });
 
+  group('isReading', () {
+    DecodedValueDto field(String name, {String? unit}) => DecodedValueDto(
+      name: name,
+      valueType: 'uint',
+      display: '1',
+      uintValue: 1,
+      unit: unit,
+    );
+
+    test('no part of a packet is one', () {
+      for (final name in const [
+        // Framing.
+        'header', 'frame_header', 'payload_length', 'raw_length_plus_one', //
+        'opcode', 'opcode_echo', 'command', 'cmd_id', 'message_type', 'type',
+        'sequence', 'frame_counter', 'request_id', 'start_of_frame', 'prefix',
+        // Checksums.
+        'checksum', 'xor_checksum', 'crc_low', 'crc16',
+        // Bytes without a meaning.
+        'reserved', 'reserved2', 'reserved_17', 'unknown', 'unknown_3_4',
+        'observed_zero_padding', 'v3_trailing_byte', 'Reserved',
+        // Key exchanges.
+        'challenge', 'session_nonce', 'step2_seed', 'device_salt',
+        'validation_key', 'device_public_key', 'signature', 'dsk', 'udsk',
+      ]) {
+        expect(isReading(field(name)), isFalse, reason: name);
+      }
+    });
+
+    test('a name that only looks alike still is', () {
+      for (final name in const [
+        'blind_length', 'length', 'body_type', 'child_lock', 'head_position', //
+        'error_flag', 'unit_flag', 'event_type', 'workout_type', 'probe_type',
+        'frame_style', 'salt_level', 'time_signature', 'last_command',
+        'battery_raw', 'raw_temperature', 'type_c_power', 'keypad_locked',
+        'seed_type', 'status', 'session_id', 'markers',
+      ]) {
+        expect(isReading(field(name)), isTrue, reason: name);
+      }
+    });
+
+    test('a declared unit settles it, unless what it counts is bytes', () {
+      expect(isReading(field('unknown_3', unit: 'V')), isTrue);
+      expect(isReading(field('unknown_3', unit: '')), isFalse);
+      expect(isReading(field('payload_length', unit: 'bytes')), isFalse);
+      expect(isReading(field('download_size', unit: 'bytes')), isTrue);
+    });
+  });
+
   group('mapDecodedValue', () {
     test('bool becomes a binary_sensor with bool state', () {
       final sensor = mapDecodedValue(

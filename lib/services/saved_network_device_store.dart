@@ -41,6 +41,13 @@ class SavedNetworkDevice {
   /// the spec (and its entities) for a device that is out of sight.
   final String? specKey;
 
+  /// The models this device's own replies proved it to be, by the names
+  /// [specKey]'s spec gives them (`NetworkEntitySurfaceDto.probeVariants`).
+  /// Some family specs tell their models apart no other way, so without this
+  /// a plug nobody has open is offered its family's bulb controls. Empty
+  /// until it has answered once.
+  final List<String> variants;
+
   /// Last-known address and discovery answers — the cache half. See the
   /// class doc: refreshed on sight, trusted until then.
   final String host;
@@ -107,9 +114,34 @@ class SavedNetworkDevice {
     this.txt = const {},
     this.category,
     this.specKey,
+    this.variants = const [],
     this.credentialIdentity,
     this.credentialIdentities = const {},
   });
+
+  /// This record with [variants] in place of what it had.
+  SavedNetworkDevice withVariants(List<String> variants) => SavedNetworkDevice(
+    id: id,
+    name: name,
+    lastSeen: lastSeen,
+    host: host,
+    hostname: hostname,
+    port: port,
+    ssdpPort: ssdpPort,
+    ssdpDescriptionPath: ssdpDescriptionPath,
+    ssdpTargets: ssdpTargets,
+    serviceTypes: serviceTypes,
+    answeredLanProtocols: answeredLanProtocols,
+    server: server,
+    pictogram: pictogram,
+    sources: sources,
+    txt: txt,
+    category: category,
+    specKey: specKey,
+    variants: variants,
+    credentialIdentity: credentialIdentity,
+    credentialIdentities: credentialIdentities,
+  );
 
   /// The stable identity for [device] — see the class doc for the ladder.
   static String stableIdFor(NetworkDevice device) {
@@ -172,6 +204,7 @@ class SavedNetworkDevice {
     if (txt.isNotEmpty) 'txt': txt,
     if (category != null) 'category': category,
     if (specKey != null) 'specKey': specKey,
+    if (variants.isNotEmpty) 'variants': variants,
     if (credentialIdentity != null) 'credentialIdentity': credentialIdentity,
     if (credentialIdentities.isNotEmpty)
       'credentialIdentities': [...credentialIdentities],
@@ -233,6 +266,7 @@ class SavedNetworkDevice {
       txt: txt,
       category: category is String && category.isNotEmpty ? category : null,
       specKey: specKey is String && specKey.isNotEmpty ? specKey : null,
+      variants: _strings(json['variants']),
       credentialIdentity:
           json['credentialIdentity'] is String &&
               (json['credentialIdentity'] as String).isNotEmpty
@@ -281,6 +315,14 @@ class SavedNetworkDeviceStore {
   Future<List<SavedNetworkDevice>> save(SavedNetworkDevice device) async {
     final devices = load().where((d) => d.id != device.id).toList()
       ..insert(0, device);
+    await _write(devices);
+    return devices;
+  }
+
+  /// Update [device] where it stands in the list. For something learned about
+  /// it rather than a sighting of it, which is what [save] brings to the top.
+  Future<List<SavedNetworkDevice>> replace(SavedNetworkDevice device) async {
+    final devices = [for (final d in load()) d.id == device.id ? device : d];
     await _write(devices);
     return devices;
   }

@@ -450,6 +450,28 @@ void main() {
       expect(channels[0].txFreqHz, 146340000);
     });
 
+    // Only the channels are sent, so nothing that read as blank can be
+    // written over what the radio really holds.
+    test('goes to a radio whose settings read as blank', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      final r = rig();
+      r.radio.memory.fillRange(0x1EC0, 0x2000, 0xFF);
+      final base = await read(r.programmer);
+      expect(base.hasNoSettings, isTrue);
+      await r.programmer
+          .writeChannels(
+            deviceId: EmulatedSerialPortService.cable.id,
+            profile: uv5rProfile,
+            base: base,
+            channels: plan,
+          )
+          .drain<void>();
+      expect(
+        [for (final w in r.radio.writes) w.$1],
+        [0x0000, 0x0010, 0x1000, 0x1010],
+      );
+    });
+
     test('encodes through the shared CodeplugEncoder', () async {
       // Regression: the driver built its own DTO list and called the codec
       // itself, a copy of the encoder the demo programmer uses, so a change
@@ -523,7 +545,7 @@ void main() {
             )
             .drain<void>(),
         throwsA(
-          isA<RadioProtocolException>()
+          isA<RadioMismatchException>()
               .having((e) => e.message, 'message', contains('0x1010'))
               .having(
                 (e) => e.diagnostic?.toJson(),
@@ -758,6 +780,53 @@ void main() {
       expect(r.radio.memory.sublist(0x1FC0, 0x1FE0), factory);
     });
 
+    test('a copy given other limits differs from the original in nothing '
+        'else, and a restore of it leaves the radio holding them', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      // As far as the fields go, and further than CHIRP would take them.
+      const uncapped = RadioBandLimits(
+        vhf: BandLimit(txEnabled: true, lowerMhz: 0, upperMhz: 999),
+        uhf: BandLimit(txEnabled: true, lowerMhz: 0, upperMhz: 9999),
+      );
+      for (final (firmware, vhfAt, uhfAt, limits) in [
+        ('BFB297', 0x1FC0, 0x1FC5, widened),
+        ('BFB290', 0x1FCA, 0x1FDA, widened),
+        ('BFB297', 0x1FC0, 0x1FC5, uncapped),
+        ('BFB290', 0x1FCA, 0x1FDA, uncapped),
+      ]) {
+        final r = rig(firmware: firmware);
+        seed(r.radio, vhfAt: vhfAt, uhfAt: uhfAt);
+        final backup = await read(r.programmer);
+        final opened = await r.programmer.withBandLimits(
+          backup,
+          uv5rProfile,
+          limits,
+        );
+        expect(await r.programmer.bandLimitsIn(opened, uv5rProfile), limits);
+        expect(
+          (await r.programmer.withBandLimits(opened, uv5rProfile, stock)).image,
+          backup.image,
+        );
+        expect(r.radio.writes, isEmpty, reason: 'nothing is sent to do it');
+
+        await r.programmer
+            .restoreCodeplug(
+              deviceId: EmulatedSerialPortService.cable.id,
+              profile: uv5rProfile,
+              codeplug: opened,
+            )
+            .drain<void>();
+        expect(
+          await r.programmer.bandLimitsIn(
+            await read(r.programmer),
+            uv5rProfile,
+          ),
+          limits,
+          reason: '$firmware, ${limits.label}',
+        );
+      }
+    });
+
     test(
       'limits no field can hold are refused before the port opens',
       () async {
@@ -802,7 +871,125 @@ void main() {
         throwsA(isA<RadioProtocolException>()),
       );
     });
+
+    // They may be damage, or how somebody opened the radio up. So a restore
+    // can leave them exactly as they are, whatever the copy holds.
+    test('limits that are not BCD can be kept through a restore', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      final r = rig();
+      final current = await read(r.programmer);
+      final limits = r.radio.memory.sublist(0x1FC0, 0x1FCA);
+      final copy = await rust.uv5RApplyBandLimits(
+        image: current.image,
+        limits: const rust.BandLimitsDto(
+          vhf: rust.BandLimitDto(txEnabled: true, lowerMhz: 136, upperMhz: 174),
+          uhf: rust.BandLimitDto(txEnabled: true, lowerMhz: 400, upperMhz: 520),
+          layout: '',
+        ),
+        modelId: uv5rProfile.id,
+      );
+      // Something the copy has and the radio does not, to see it restored.
+      copy[8 + 0x0E28] ^= 0x01;
+      final keeping = await r.programmer.withLimitsOf(
+        RadioCodeplug(
+          modelId: uv5rProfile.id,
+          image: copy,
+          readAt: DateTime.utc(2026, 9),
+        ),
+        uv5rProfile,
+        from: current,
+      );
+      await r.programmer
+          .restoreCodeplug(
+            deviceId: EmulatedSerialPortService.cable.id,
+            profile: uv5rProfile,
+            codeplug: keeping,
+          )
+          .drain<void>();
+      expect(r.radio.memory.sublist(0x1FC0, 0x1FCA), limits);
+      expect(r.radio.memory[0x0E28], copy[8 + 0x0E28]);
+    });
+
+    test('limits are not carried over from another kind of radio', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      final r = rig();
+      final current = await read(r.programmer);
+      final other = RadioCodeplug(
+        modelId: uv5rProfile.id,
+        image: Uint8List.fromList(current.image)..[1] ^= 0xFF,
+        readAt: current.readAt,
+      );
+      await expectLater(
+        r.programmer.withLimitsOf(other, uv5rProfile, from: current),
+        throwsA(
+          isA<RadioProtocolException>().having(
+            (error) => error.message,
+            'message',
+            contains('Nothing was written'),
+          ),
+        ),
+      );
+    });
   });
+
+  for (final (what, erasedFrom, writes) in [
+    ('a blank image', _ident.length, ['a restore', 'a channel write']),
+    (
+      'an image with channels and no settings',
+      _ident.length + 0x1800,
+      ['a restore'],
+    ),
+  ]) {
+    test('$what is refused before the port opens', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      final r = rig();
+      final length = await rust.uv5RImageLen();
+      final erased = RadioCodeplug(
+        modelId: uv5rProfile.id,
+        image: Uint8List(length)
+          ..fillRange(erasedFrom, length, 0xFF)
+          ..setRange(0, _ident.length, _ident),
+        readAt: DateTime.now(),
+      );
+      for (final (which, write, says) in [
+        (
+          'a restore',
+          r.programmer.restoreCodeplug(
+            deviceId: EmulatedSerialPortService.cable.id,
+            profile: uv5rProfile,
+            codeplug: erased,
+          ),
+          'That copy is blank where',
+        ),
+        (
+          'a channel write',
+          r.programmer.writeChannels(
+            deviceId: EmulatedSerialPortService.cable.id,
+            profile: uv5rProfile,
+            base: erased,
+            channels: const [
+              RadioChannel(name: 'A', rxFreqHz: 146520000, txFreqHz: 146520000),
+            ],
+          ),
+          'The radio sent back blank',
+        ),
+      ]) {
+        if (!writes.contains(which)) continue;
+        await expectLater(
+          write.drain<void>(),
+          throwsA(
+            isA<BlankCodeplugException>().having(
+              (e) => e.message,
+              'message',
+              contains(says),
+            ),
+          ),
+        );
+      }
+      expect(r.ports.openedAt, isEmpty);
+      expect(r.radio.writes, isEmpty);
+    });
+  }
 
   test('a restore rewrites everything writable, and nothing else', () async {
     if (!rustReady) return markTestSkipped('host Rust library unavailable');

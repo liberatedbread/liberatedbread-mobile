@@ -170,6 +170,9 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
   }) async* {
     // Refused before the encode, so the reason given is the real one.
     await checkCanWrite(profile);
+    // The whole image goes back, settings and all, so one read blank would
+    // be written blank.
+    if (base.hasNoSettings) throw BlankCodeplugException.fromRadio(base);
     final image = await encoder.encode(base, profile, channels);
     yield* restoreCodeplug(
       deviceId: deviceId,
@@ -213,6 +216,7 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
     // Before the size check and the session: a model this cannot write is
     // refused without a connect.
     final plan = await _writePlan(profile);
+    if (codeplug.hasNoSettings) throw const BlankCodeplugException.saved();
     if (!await rust.radioImageIsComplete(
       imageLen: codeplug.length,
       modelId: profile.id,

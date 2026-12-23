@@ -39,7 +39,10 @@ Future<void> main() async {
 
 `RustLib.init()` is wrapped in a try/catch so the app still runs when the
 native library isn't bundled (e.g. test builds that skip cargokit);
-`MockBleService` has a Dart fallback table that matches Rust's mock output.
+`MockBleService` has a small Dart table that stands in for the demo's bulbs.
+
+A demo moves into a world of its own next, before anything is read: see
+[Demo Mode](#demo-mode--libdemo).
 
 ### `lib/app.dart`
 
@@ -47,6 +50,8 @@ native library isn't bundled (e.g. test builds that skip cargokit);
 - Material Design 3 theming (Liberated Bread orange/blush, light + dark —
   see [BRANDING.md](BRANDING.md))
 - Home screen: `HomeShell()`
+- A corner ribbon on every screen of a demo or a sideloaded build
+  (`BuildRibbon`)
 
 ### Navigation Flow
 
@@ -61,7 +66,8 @@ HomeShell ┬ Nearby → ScanScreen  → (tap device) → DeviceScreen
           └ Radio  → RadioScreen → ChannelPlanScreen
                                  → (Program radio) → a saved radio's RadioDeviceScreen
 
-DeviceScreen → (Find device) → FindDeviceScreen
+DeviceScreen ┬ (Find device) → FindDeviceScreen
+             └ (Change, or Choose device type) → DeviceTypePickerScreen
 ```
 
 Characteristics render inline on `DeviceScreen` — there is no separate
@@ -129,16 +135,53 @@ exercises every rung of the scan-time confidence ladder without hardware:
 - an unnamed device on a Xiaomi OUI (-78) — identifiable only by its address
   block, so it must be offered as a possibility rather than a claim
 
-The first two have:
+Each has the services its vendored spec gives it, and a member of a family has
+only its own model's: the Airthings is a Wave Plus, without the readings of the
+other Waves. For the first two that is:
 - Control Service (0x0000fff0) with Command (write) and Status (read+notify)
 - Battery Service (0x0000180f) with Battery Level (read+notify)
 
-The other two derive their GATT tree from their vendored spec.
+The transport is Dart: connection delays, RSSI jitter, and a notification every
+two seconds. What a device has, reads as and was last told is Rust's `mock_api`,
+via flutter_rust_bridge, whose readings drift around their usual values. Where
+the native library isn't loaded, a small Dart table stands in for the two
+bulbs.
 
-The mock service simulates connection delays and RSSI jitter. Byte-level
-logic (defaults, write-through state) delegates to Rust's `mock_api` via
-flutter_rust_bridge when the native library is loaded; a small Dart fallback
-table produces the same bytes when it isn't.
+Towards the app it behaves as `RealBleService` does. A device that is not
+connected answers nothing, a characteristic the device lacks is an error rather
+than a made-up value, and everyone subscribed to a characteristic is given the
+same notification. `test/helpers/ble_service_contract.dart` holds both services
+to that with the same tests, so whatever one of them promises belongs there.
+
+### Demo Mode — `lib/demo/`
+
+A demo (`LIBERATED_BREAD_MOCK=true`) is the app as it is, with simulated devices
+at the other end. Beside the four Bluetooth ones above there are five on Wi-Fi,
+a programming cable with a radio on it, and two UV printers.
+
+`startDemo()` runs before `main()` reads anything, because a phone may hold the
+ordinary app too, and to the phone they are the same app. A demo keeps its
+preferences under a prefix of their own (`demo.`), its files in folders of their
+own, and its secrets in memory.
+
+`DemoNetwork` is the network it is on. The Wi-Fi code runs unchanged, down to
+the socket, and `demo_devices.dart` has what answers at each address, in the
+device's own protocol. Every other address is refused with "Not available in
+demo mode." and noted in `DemoNetwork.refused`.
+`integration_test/demo_walkthrough_test.dart` opens every tab, device and menu
+entry, and fails if anything was.
+
+dart:io lets TCP and HTTP be replaced for a whole app, but not UDP, TLS, name
+lookups, or a plugin that fetches for itself. Those are opened through
+`lib/core/network_overrides.dart`, and
+`test/platform/network_overrides_test.dart` fails on code that opens one anywhere
+else.
+
+What belongs to the phone rather than the app is left as it is: opening a link,
+sharing or picking a file, printing through the system, giving a position.
+
+To simulate another Wi-Fi device, give it an address in `demo_devices.dart`, and
+have `MockNetworkScanService` find it there.
 
 ### Device Manager — `lib/services/device_manager.dart`
 
@@ -168,6 +211,9 @@ catalogue recognises (see `rankScannedDevices`).
   registration, then unauthenticated pushes to `/api/webhook/{id}`.
 - `ha_sensor_forwarder.dart` — bridges decoded BLE readings to HA sensor
   updates; recovers dropped readings on failure and exposes forwarder health.
+  The rest of a frame (headers, checksums, reserved bytes, key exchanges) is
+  told from a reading by the field's name, in `isReading`
+  (`lib/core/ha_sensor_mapping.dart`), and stays behind.
 - `settings_store.dart` — minimal key/value persistence interface.
 - `prefs_settings_store.dart` — `SharedPreferences`-backed store for
   non-secrets (e.g. the spec-pack URL).
@@ -276,11 +322,24 @@ overridden with a fake in tests, mirroring `bleServiceProvider`.
 
 ### `matchedDeviceSpecProvider` — `lib/providers/device_spec_match_provider.dart`
 
-A family provider matching a connected device (name + discovered service
-UUIDs) against every loaded spec through the Rust matcher. The family key
-(`SpecMatchRequest`) has value equality so the cache survives widget rebuilds;
-the result carries both the parsed DTO and the raw YAML (the codec takes
-YAML).
+A family provider matching a connected device against every loaded spec
+through the Rust matcher. The family key (`SpecMatchRequest`) has value
+equality so the cache survives widget rebuilds; the result carries both the
+parsed DTO and the raw YAML (the codec takes YAML).
+
+It asks twice: `matchDevice` about the name and the discovered services, and
+`matchScanned` about what the device advertised, exactly as the scan list did.
+`withScanEvidence` counts the second answer in. A connection never repeats the
+service UUIDs, company ids and payloads the list may have known the device by,
+so matching without them opened a device under another product's controls, or
+none. They come from `bleAdvertisementsProvider`, which `DeviceScreen` fills
+before it connects, or for a device opened from Saved from its record.
+`test/providers/ble_scan_evidence_test.dart` holds the two answers together
+over the whole catalogue.
+
+What the user says a device is (`specChoicesProvider`) beats both, for as long
+as the type is in the catalogue. `SpecMatchOutcome.confirmed` says whether the
+device bears it out, and the panel says so when it does not.
 
 ### Spec-pack providers — `lib/providers/spec_pack_provider.dart`
 
@@ -322,8 +381,7 @@ The Nearby tab. Shows a list of discovered BLE devices.
 1. User taps FAB → `_startScan()` calls `bleService.scan()`
 2. Devices stream in, added to `DeviceManager`, UI rebuilds
 3. Each device row shows name, RSSI, "Nearby" badge
-4. When in mock mode, an "MOCK" chip appears in the AppBar
-5. Tap a device → navigate to `DeviceScreen`
+4. Tap a device → navigate to `DeviceScreen`
 
 **Naming the unknown**: most of what a scan returns is in no catalogue.
 `NumberRegistry` (`lib/services/number_registry.dart`) reads the vendored IEEE
@@ -412,8 +470,10 @@ The Saved tab: devices the user has already paired with, newest first, each
 with reconnect and forget. Previously a "History" section pinned to the bottom
 of the scan screen, below however many strangers' earbuds the last scan turned
 up — a device you have already set up is the one you come back to. A saved
-record keeps only an id, a name and a last-seen stamp, so the id is run through
-the IEEE registry for a vendor name the same way a scan result is.
+record keeps an id, a name, a last-seen stamp, the type it last matched, and
+the part of its advertisement that says what it is — never the rest, which can
+be a reading, and which the phone's own backup would copy. The id is run
+through the IEEE registry for a vendor name the same way a scan result is.
 
 ### WifiScanScreen — `lib/screens/wifi_scan_screen.dart`
 
@@ -481,9 +541,34 @@ that can take the plan, and opens the chosen one here with the plan ready to
 write — a radio is found where every device is, and saved once it answers. For a radio that
 stores its own transmit limits (the UV-5R family, over a cable) it can also
 widen them — behind the same acknowledgement the Radio tab's switch uses — and
-put back the limits the model had before this app first widened one. Nothing
-in the UV-5R codec has been confirmed on a real radio yet, and the screen says
-so.
+put back what the radio had before. Nothing in the UV-5R codec has been
+confirmed on a real radio yet, and the screen says so.
+
+Three rules keep a radio's own limits safe. Its owner may have opened it up
+further than this app does, with a MARS or CAP modification kept for
+emergencies, and would find out it had been closed only when it would not
+transmit.
+
+- Widening and restoring never narrow a radio. Each writes the wider of what
+  the radio holds and what it was about to write, edge by edge
+  (`RadioBandLimits.widenedBy`). A restore says when it kept the radio's, and
+  asks before a copy opens the radio up. It asks whose limits to write when it
+  cannot read one or the other: they may be damage, or how somebody opened the
+  radio up, and `withLimitsOf` can keep them byte for byte. Once it has asked
+  it reads the radio again, since another may be on the cable by then.
+- Putting limits back is otherwise the one thing that narrows, and only a radio
+  that holds exactly what this app set (`KeptBandLimits.leftAt`). Close is not
+  enough: most radios come with one band where this app would have put it. Nor
+  is a restore kept for it to undo, since that may have given a radio back the
+  wider limits its owner set. An earlier version wrote its own range over those,
+  so for a radio it cut down, putting them back is what opens it again
+  (`KeptBandLimits.cutDown`).
+- A cable radio names its model but never itself, so every different set of
+  limits read before a radio is widened is kept, with what it was then set to,
+  and the screen asks which was this radio's. If that cannot be saved, the
+  radio is left alone. For the same reason no saved backup is ever deleted: a
+  copy does not say which radio of a model it came from, so nothing can tell
+  when one is the only copy of what a radio came with.
 
 ### DeviceScreen — `lib/screens/device_screen.dart`
 
@@ -496,9 +581,26 @@ Connection and service discovery screen.
 1. `initState()` calls `_connect()` — connects and discovers services
 2. While connecting: spinner + "Connecting..."
 3. While discovering: spinner + "Discovering services..."
-4. Ready: renders `DeviceControlPanel` with discovered services
-5. Error: error message with retry option
-6. `dispose()` disconnects from the device
+4. Runs the matched spec's connect-time handshake, if it declares one
+5. Ready: renders `DeviceControlPanel` with discovered services
+6. Error: error message with retry option
+7. `dispose()` disconnects from the device
+
+A few types have a panel to themselves (`_OwnPanel`): Classic printers, the
+Enphase battery and the read-only handlers. Its client opens its own link, so
+the screen shows the panel instead of connecting, or lets its own link go once
+the device's services give such a type away. When the user changes the type the
+screen moves to its panel, or back, and a type settled over live controls gets
+its handshake then.
+
+### DeviceTypePickerScreen — `lib/screens/device_type_picker_screen.dart`
+
+Where the user says what a device is: from the card that names its type, from
+the one that says nothing matched, from "None of these" on the chooser, and
+from the app bar where none of those shows. `deviceTypeOptions` puts the types
+that share a service with the device first; the rest are found by searching.
+`rememberSpecChoice` stores the answer, and taking one back also takes it off
+the saved record, which groups go by.
 
 ### UvStudioScreen — `lib/screens/uv_studio_screen.dart`
 
@@ -574,7 +676,9 @@ device's name + service UUIDs. Characteristics covered by a matched spec
 render as `TypedCharacteristicWidget` (typed commands and decoded values);
 everything else falls back to `RawCharacteristicWidget`. The raw browser
 shows immediately and is replaced in place once a match resolves — there is
-no separate characteristic screen.
+no separate characteristic screen. A tie is put to the user on a card
+("Which device is this?"), and the matched type is named on one that can
+change it.
 
 ### Typed control widgets — `lib/widgets/typed_*.dart`
 
@@ -982,7 +1086,8 @@ Device discovered with service UUIDs: ["180f", "180a", "fff0"]
 ### What's Working
 - Complete Rust protocol system (spec parsing, codec, profiles)
 - Flutter BLE scanning, connection, service discovery, read/write/notify
-- Mock mode with four simulated devices, driven by the Rust simulator
+- Demo mode: simulated Bluetooth and Wi-Fi devices, a radio and UV printers,
+  with nothing it does leaving the machine
 - Standard BLE profile decoding (Battery, Device Info)
 - FRB bridge wired end-to-end: `RustLib.init()` at startup,
   `MockBleService` delegates to `rust/src/api/mock_api.rs`

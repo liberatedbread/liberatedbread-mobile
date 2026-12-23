@@ -192,6 +192,15 @@ void main() {
       expect(uv5rProfile.txUnlock.supported, isTrue);
     });
 
+    test('every radio written over a cable has limits the app can see', () {
+      // A restore keeps the radio's wider limits only where its profile says
+      // it has some. One added without saying so would be closed by a copy
+      // from before it was opened up.
+      for (final profile in profilesProgrammableOver(RadioTransport.usb)) {
+        expect(profile.txUnlock.supported, isTrue, reason: profile.id);
+      }
+    });
+
     test('do not widen for a radio that cannot unlock, flag or no flag', () {
       // The setting is stored per profile, but a stale "on" must never grant
       // a range to a radio that has no software path to it.

@@ -59,7 +59,7 @@ class IoTDevice {
 
   /// How long ago this device was last heard from, as of [now].
   Duration ageAt(DateTime now) => now.difference(lastSeen);
-  String get displayName => name.isNotEmpty ? name : 'Unknown ($id)';
+  String get displayName => name.isNotEmpty ? name : unnamedDeviceLabel(id);
 
   /// The device's hardware address, when [id] is one — see
   /// [macAddressOrNull] for the discriminator and why it is shared.
@@ -95,6 +95,18 @@ class IoTDevice {
   bool _sameManufacturerData(Map<int, List<int>> other) =>
       sameManufacturerData(manufacturerData, other);
 }
+
+/// What a device is called on screen while it has told nobody its name.
+String unnamedDeviceLabel(String id) => 'Unknown ($id)';
+
+/// The name in [label], or an empty string when it is only
+/// [unnamedDeviceLabel].
+///
+/// A saved record and a match request hold the label a device is shown under.
+/// Read as something the device said, "Unknown (AA:BB:…)" contradicts the name
+/// of every product there is.
+String heardNameOf(String label, {required String id}) =>
+    label == unnamedDeviceLabel(id) ? '' : label;
 
 /// Whether two advertisements carry the same manufacturer payloads: the same
 /// company ids, each with the same bytes. Shared by [IoTDevice.hasSameIdentity]

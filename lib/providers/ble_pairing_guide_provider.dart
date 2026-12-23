@@ -63,6 +63,15 @@ bool isBluetoothSpec(CatalogueSpec spec) {
       spec.gattServiceUuids.isNotEmpty;
 }
 
+/// Whether this app offers [spec] as a device to use.
+///
+/// Not one it only names and does not drive (`identify_only`), and not one
+/// whose security advisory is `malicious`: a card skimmer, which listed beside
+/// real products would read as endorsed.
+bool isOffered(CatalogueSpec spec) =>
+    spec.identity.integration != 'identify_only' &&
+    spec.identity.securityAdvisory?.severity != 'malicious';
+
 /// Whether [instructions] say how to pair: at least one setup route with
 /// content ([setupMethodHasContent], the same test the instructions screen
 /// draws a route's card by), or a `device.pairing` pairing-mode procedure —
@@ -86,11 +95,8 @@ bool hasPairingSteps(SetupInstructionsDto instructions) =>
 /// to it afterwards is the scan the user came from.
 ///
 /// Left out:
-/// - `identify_only` specs: this app names them but does not drive them, so
-///   pairing one here leads nowhere.
-/// - specs carrying a `malicious` security advisory (card skimmers): there is
-///   no such thing as pairing with one, and listing it beside real products
-///   would read as an endorsement.
+/// - specs this app does not offer to use ([isOffered]): there is nothing to
+///   pair one for.
 /// - specs with no pairing route ([hasPairingSteps]).
 ///
 /// Shadowing comes before those filters, by [specEntriesByKey]'s rule (name
@@ -105,10 +111,7 @@ final blePairingGuideProvider =
 
       final candidates = [
         for (final spec in specEntriesByKey(catalogue.specs).values)
-          if (isBluetoothSpec(spec) &&
-              spec.identity.integration != 'identify_only' &&
-              spec.identity.securityAdvisory?.severity != 'malicious')
-            spec,
+          if (isBluetoothSpec(spec) && isOffered(spec)) spec,
       ];
       final setups = await catalogue.setupInstructions([
         for (final spec in candidates) spec.index,

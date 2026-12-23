@@ -11,6 +11,7 @@ import 'package:liberated_bread_mobile/services/device_group_store.dart';
 import 'package:liberated_bread_mobile/services/hub_credential_store.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_key_store.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
+import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,6 +66,56 @@ void main() {
       expect(saved.specKey, 'Roku External Control Protocol|Roku');
     },
   );
+
+  test('learning a model leaves the list in the order it was seen', () async {
+    final c = await container();
+    final notifier = c.read(savedNetworkDevicesProvider.notifier);
+    for (final (name, day) in [('Older', 1), ('Newer', 2)]) {
+      await notifier.touch(
+        NetworkDevice(
+          host: '192.168.1.$day',
+          name: name,
+          hostname: '$name.local',
+          sources: const {},
+          discoveredAt: DateTime(2026),
+        ),
+        seenAt: DateTime(2026, 1, day),
+      );
+    }
+    await notifier.recordVariants('hn:Older.local', const ['Smart Plug']);
+    expect(
+      [for (final d in c.read(savedNetworkDevicesProvider)) d.name],
+      ['Newer', 'Older'],
+    );
+  });
+
+  test('the model a device proved to be is kept, for as long as its spec '
+      'is', () async {
+    final c = await container();
+    final notifier = c.read(savedNetworkDevicesProvider.notifier);
+    SavedNetworkDevice saved() => c.read(savedNetworkDevicesProvider).single;
+
+    // Nobody saved it, so there is nowhere to keep it.
+    expect(notifier.savedIdOf(_sighting()), isNull);
+    await notifier.recordVariants(null, const ['Smart Plug']);
+    expect(c.read(savedNetworkDevicesProvider), isEmpty);
+
+    await notifier.touch(_sighting(), specKey: 'Kasa|TP-Link');
+    final id = notifier.savedIdOf(_sighting());
+    await notifier.recordVariants(id, const ['Smart Plug']);
+    expect(saved().variants, ['Smart Plug']);
+    expect(saved().specKey, 'Kasa|TP-Link');
+    // Across a restart, and across seeing it again.
+    expect(SavedNetworkDevice.fromJson(saved().toJson())!.variants, [
+      'Smart Plug',
+    ]);
+    await notifier.touch(_sighting(host: '192.168.1.77'));
+    expect(saved().variants, ['Smart Plug']);
+
+    // Matched to another spec, whose models are other models.
+    await notifier.touch(_sighting(), specKey: 'Tapo|TP-Link');
+    expect(saved().variants, isEmpty);
+  });
 
   group('a thinner sighting never erases what a richer one established', () {
     // Sightings are not equally rich: the same device answers mDNS with a TXT

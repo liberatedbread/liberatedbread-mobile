@@ -7,6 +7,7 @@ import '../core/device_category.dart';
 import '../core/error_text.dart';
 import '../core/group_actions.dart';
 import '../core/hex.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import '../core/pride_flags.dart';
 import '../core/stop_signal.dart';
@@ -15,7 +16,6 @@ import '../models/network_device.dart';
 import 'ble_connect_within.dart';
 import 'ble_service.dart';
 import 'ble_write_plan_runner.dart';
-import 'json_fields.dart';
 import 'network_command_sender.dart';
 import 'panel_size_query.dart';
 import 'saved_network_device_store.dart';
@@ -63,6 +63,11 @@ class NetworkGroupMember {
   final String? specYaml;
   final List<NetworkEntityDto> entities;
 
+  /// What a run asks this device before sending it anything, because its spec
+  /// covers several models and tells them apart by these replies
+  /// ([NetworkControls.stateProbes]).
+  final List<NetworkStateProbeDto> stateProbes;
+
   /// What the spec says about the control path — the declared port, the URL
   /// scheme, the TLS policy, the protocol handler. Carried because the sender
   /// needs it to reach the device the same way the device screen does; a group
@@ -79,6 +84,7 @@ class NetworkGroupMember {
     this.specYaml,
     this.capabilities,
     this.entities = const [],
+    this.stateProbes = const [],
   }) : ops = DeviceCategory.parse(category) == DeviceCategory.lock
            ? const <GroupOp>{}
            : {
@@ -771,11 +777,17 @@ class NetworkGroupRunner {
   /// device that needs none gets.
   final CredentialReader Function(NetworkDevice device)? _credentialsFor;
 
+  /// Told which models a member's own replies proved it to be, for the next
+  /// look at the group to start from. Null in a fixture.
+  final Future<void> Function(SavedNetworkDevice record, List<String> variants)?
+  _recordVariants;
+
   NetworkGroupRunner({
     required this._codec,
     required this._soap,
     required this._senderFor,
     this._credentialsFor,
+    this._recordVariants,
   });
 
   /// [firstPosition] as on [GroupRunner.run].
@@ -916,13 +928,6 @@ class NetworkGroupRunner {
     if (op == GroupOp.prideMode && isPopledPanel(member.capabilities)) {
       return _runPopledPride(member, specYaml, position, stop);
     }
-    final plan = resolveNetworkGroupPlan(
-      op: op,
-      entities: member.entities,
-      brightnessPercent: brightnessPercent,
-      prideColor: prideColorAt(position),
-    );
-    if (plan.isEmpty) return skip('Not found on this device');
 
     final device = member.record.toNetworkDevice();
     final sender = _senderFor(
@@ -949,6 +954,15 @@ class NetworkGroupRunner {
       }
     }
     try {
+      final (:entities, :replies) = await _identify(member, specYaml, sender);
+      final plan = resolveNetworkGroupPlan(
+        op: op,
+        entities: entities,
+        brightnessPercent: brightnessPercent,
+        prideColor: prideColorAt(position),
+      );
+      if (plan.isEmpty) return skip('Not found on this device');
+
       // The description, only if something in the plan rides SOAP — the
       // same rule the control screen applies: asking a Roku for setup.xml
       // turns a working device into an error.
@@ -972,14 +986,34 @@ class NetworkGroupRunner {
       }
 
       var sent = 0;
+      // Of the things one entity stands for, like the outlets of a strip.
+      var childrenTried = 0;
+      final childrenFailed = <(Object, StackTrace)>[];
       for (final send in plan.direct) {
         if (stop.stopped) break;
-        await sender.sendAction(
-          send.action,
-          Map.of(send.values),
-          description: description,
-        );
-        sent++;
+        final children = await _children(send, specYaml, sender, replies);
+        for (final child in children) {
+          if (stop.stopped) break;
+          if (children.length > 1) childrenTried++;
+          try {
+            await sender.sendAction(send.action, {
+              ...send.values,
+              ...child,
+            }, description: description);
+            sent++;
+          } catch (e, st) {
+            // One outlet's failure must not leave the rest of them on.
+            if (children.length == 1) rethrow;
+            Log.net.debug('one part of ${member.memberId} failed: $e');
+            childrenFailed.add((e, st));
+          }
+        }
+      }
+      if (childrenFailed.firstOrNull case (
+        final error,
+        final trace,
+      ) when sent == 0) {
+        Error.throwWithStackTrace(error, trace);
       }
 
       var effectsMissing = 0;
@@ -1019,6 +1053,15 @@ class NetworkGroupRunner {
         }
       }
 
+      if (childrenFailed.firstOrNull case (final error, _)) {
+        return GroupRunEvent(
+          deviceId: member.memberId,
+          status: GroupDeviceStatus.failed,
+          detail:
+              '${childrenFailed.length} of its $childrenTried parts did not '
+              'do this. ${_failureText(error, op, member)}',
+        );
+      }
       // A strip whose rainbow could not be found got, at most, switched on:
       // "1 command sent" would read as the rainbow showing, and "Cancelled"
       // as the user's doing.
@@ -1040,21 +1083,121 @@ class NetworkGroupRunner {
       if (stateUnknown > 0) {
         return skip('Power state unknown — the toggle was not sent');
       }
+      // Not the user's doing: a power strip that listed no outlets.
+      if (!stop.stopped) return skip('Not found on this device');
       return skip('Cancelled');
     } catch (e) {
       return GroupRunEvent(
         deviceId: member.memberId,
         status: GroupDeviceStatus.failed,
-        detail: friendlyErrorText(
-          e,
-          context: 'group ${op.name} on ${member.memberId}',
-          fallback: 'Could not reach this device.',
-          log: Log.net,
-        ),
+        detail: _failureText(e, op, member),
       );
     } finally {
       await sender.close();
     }
+  }
+
+  static String _failureText(
+    Object error,
+    GroupOp op,
+    NetworkGroupMember member,
+  ) => friendlyErrorText(
+    error,
+    context: 'group ${op.name} on ${member.memberId}',
+    fallback: 'Could not reach this device.',
+    log: Log.net,
+  );
+
+  /// The controls this member has, asked of the device where its spec needs
+  /// it to be.
+  ///
+  /// A family spec tells some models apart only by what they reply
+  /// (`state_probe`), and [NetworkGroupMember.entities] holds every model's
+  /// controls until one has: a plug in a group was sent its family's bulb
+  /// commands as well as its own, and refused them. Asked on every run rather
+  /// than trusted from the last, since it is one exchange and an address can
+  /// come to belong to another device. [replies] is what was said, by command.
+  Future<({List<NetworkEntityDto> entities, Map<String, String> replies})>
+  _identify(
+    NetworkGroupMember member,
+    String specYaml,
+    NetworkCommandSender sender,
+  ) async {
+    final fields = <String, Map<String, String>>{};
+    final replies = <String, String>{};
+    (Object, StackTrace)? missed;
+    for (final probe in member.stateProbes) {
+      try {
+        final reply = await sender.readState(
+          probe.command,
+          transport: probe.transport,
+        );
+        if (reply == null) continue;
+        fields[probe.command] = reply.fields;
+        if (reply.raw case final raw?) replies[probe.command] = raw;
+      } catch (e, st) {
+        // Nobody there to ask the rest of. Once something has answered it is
+        // one question gone missing, and that must not cost the others.
+        if (e is DeviceUnreachable && fields.isEmpty) rethrow;
+        // Nor must a reading some models do not have: a mains light has no
+        // battery.
+        Log.net.debug('"${probe.command}" from ${member.memberId}: $e');
+        missed ??= (e, st);
+      }
+    }
+    final List<String> variants;
+    final List<NetworkEntityDto> entities;
+    if (fields.isEmpty) {
+      (variants, entities) = (const [], member.entities);
+    } else {
+      final surface = await _codec.networkEntitiesForStateKeys(
+        specYaml: specYaml,
+        ssdpTargets: member.record.ssdpTargets,
+        stateKeys: fields,
+      );
+      (variants, entities) = (surface.probeVariants, surface.entities);
+    }
+    if (missed case (final error, final trace) when variants.isEmpty) {
+      Error.throwWithStackTrace(error, trace);
+    }
+    if (missed == null && variants.isNotEmpty) {
+      try {
+        await _recordVariants?.call(member.record, variants);
+      } catch (e) {
+        // For the next look at the group, not for this run.
+        Log.net.warning('could not keep the model of ${member.memberId}: $e');
+      }
+    }
+    return (entities: entities, replies: replies);
+  }
+
+  /// The values that address each thing [send] goes to: one empty map for an
+  /// ordinary control, and one per child for an entity that has them.
+  Future<List<Map<String, String>>> _children(
+    GroupNetworkSend send,
+    String specYaml,
+    NetworkCommandSender sender,
+    Map<String, String> replies,
+  ) async {
+    final params = send.action.instanceParams;
+    if (params.isEmpty) return const [{}];
+    final command = send.entity.stateCommand;
+    final reply =
+        replies[command] ??
+        (await sender.readState(
+          command,
+          transport: send.action.transport,
+        ))?.raw;
+    if (reply == null) return const [];
+    final children = await _codec.listNetworkInstances(
+      specYaml: specYaml,
+      entityName: send.entity.name,
+      stateReply: reply,
+    );
+    return [
+      for (final child in children)
+        {for (final param in params) param.param: child.id},
+    ];
   }
 
   /// Pride on a Wi-Fi popled panel: every flag as one looping GIF, starting
@@ -1210,15 +1353,12 @@ class NetworkGroupRunner {
     try {
       final Map<String, String> returned;
       if (entity.transport == 'http') {
-        final request = await _codec.renderNetworkHttpStateRequest(
-          specYaml: specYaml,
-          stateCommand: entity.stateCommand,
-          // The screen's sibling read passes these too; a group row that
-          // silently could not render its poll would report every paired
-          // device as state-unknown.
-          values: await sender.currentCredentials(),
+        final reply = await sender.readState(
+          entity.stateCommand,
+          transport: 'http',
         );
-        returned = httpStateFields(await sender.sendHttpRequest(request));
+        if (reply == null) return null;
+        returned = reply.fields;
       } else {
         final desc = description;
         if (desc == null) return null;

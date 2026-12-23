@@ -50,11 +50,10 @@ rust.RadioChannelDto _dto(
   powerRaw: powerRaw,
 );
 
-/// [profile]'s image as an unwritten radio holds it, sized the way the
-/// codec checks: from the model table for the newer family, from the one
-/// fixed length for the older.
+/// [profile]'s image before anyone programs it, with no channels in it and
+/// the length the codec checks.
 Future<RadioCodeplug> _blank(RadioProfile profile) async {
-  final image = await const CodeplugEncoder().blankImage(profile);
+  final image = await const CodeplugEncoder().factoryImage(profile);
   return RadioCodeplug(
     modelId: profile.id,
     image: image,
@@ -777,10 +776,10 @@ void main() {
     });
 
     for (final profile in [uv5rMiniProfile, uv32Profile, uv5rProfile]) {
-      test('${profile.id}: a blank image is the model\'s length, all 0xFF, '
-          'and decodes to nothing', () async {
+      test('${profile.id}: a factory image is the model\'s length and has no '
+          'channels', () async {
         if (!rustReady) return markTestSkipped('host Rust library unavailable');
-        final blank = await _blank(profile);
+        final factory = await _blank(profile);
         final expectedLen = switch (profile.programmingFamily) {
           ProgrammingFamily.serialUv5r => await rust.uv5RImageLen(),
           _ =>
@@ -788,9 +787,8 @@ void main() {
                 .firstWhere((m) => m.id == profile.id)
                 .imageLen,
         };
-        expect(blank.length, expectedLen);
-        expect(blank.image.every((b) => b == 0xFF), isTrue);
-        final decoded = await const CodeplugDecoder().decode(blank, profile);
+        expect(factory.length, expectedLen);
+        final decoded = await const CodeplugDecoder().decode(factory, profile);
         expect(decoded.channels, isEmpty);
         expect(decoded.hadGaps, isFalse);
       });

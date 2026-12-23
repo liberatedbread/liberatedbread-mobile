@@ -38,53 +38,42 @@ class ReadOnlyBleProfile {
   });
 }
 
-ReadOnlyBleProfile? _profileOf(CatalogueSpec entry, String specKey) =>
-    switch (entry.protocolHandler) {
-      yummlyHandler => ReadOnlyBleProfile(
-        handler: yummlyHandler,
-        specKey: specKey,
-        specYaml: entry.yaml,
-        category: 'sensor',
-      ),
-      acInfinityHandler => ReadOnlyBleProfile(
-        handler: acInfinityHandler,
-        specKey: specKey,
-        specYaml: entry.yaml,
-        category: 'climate',
-      ),
-      paxHandler => ReadOnlyBleProfile(
-        handler: paxHandler,
-        specKey: specKey,
-        specYaml: entry.yaml,
-        category: 'appliance',
-      ),
-      inMotionHandler => ReadOnlyBleProfile(
-        handler: inMotionHandler,
-        specKey: specKey,
-        specYaml: entry.yaml,
-        category: 'vehicle',
-      ),
-      _ => null,
-    };
+/// How [entry] is read, when it is by one of the read-only handlers.
+ReadOnlyBleProfile? readOnlyProfileOf(CatalogueSpec entry) {
+  final category = switch (entry.protocolHandler) {
+    yummlyHandler => 'sensor',
+    acInfinityHandler => 'climate',
+    paxHandler => 'appliance',
+    inMotionHandler => 'vehicle',
+    _ => null,
+  };
+  if (category == null) return null;
+  return ReadOnlyBleProfile(
+    handler: entry.protocolHandler!,
+    specKey: specKeyOf(entry.deviceName, entry.manufacturer),
+    specYaml: entry.yaml,
+    category: category,
+  );
+}
 
-/// The same choice the Enphase panel makes: a stored identity first, then the
-/// scan's own match, decided before anything calls connect.
+/// The same choice the Enphase panel makes: what the user says it is, then
+/// the recorded match, then the scan's own, decided before anything calls
+/// connect.
 final readOnlyBleProfileProvider = Provider.autoDispose
     .family<ReadOnlyBleProfile?, ClassicPrinterRequest>((ref, request) {
       final catalogue = ref.watch(specCatalogueProvider).valueOrNull;
       if (catalogue == null) return null;
+      final byKey = specEntriesByKey(catalogue.specs);
+      final picked = byKey[ref.watch(specChoicesProvider)[request.deviceId]];
+      if (picked != null) return readOnlyProfileOf(picked);
       final saved = ref
           .watch(savedDevicesProvider)
           .where((d) => d.id == request.deviceId)
           .firstOrNull;
-      final savedKey =
-          ref.watch(specChoicesProvider)[request.deviceId] ?? saved?.specKey;
-      if (savedKey != null) {
-        final entry = specEntriesByKey(catalogue.specs)[savedKey];
-        if (entry != null) {
-          final profile = _profileOf(entry, savedKey);
-          if (profile != null) return profile;
-        }
+      final recorded = byKey[saved?.specKey];
+      if (recorded != null) {
+        final profile = readOnlyProfileOf(recorded);
+        if (profile != null) return profile;
       }
       final guess = ref.watch(scanGuessProvider(request.identity)).valueOrNull;
       final index = guess?.specIndex;
@@ -92,8 +81,7 @@ final readOnlyBleProfileProvider = Provider.autoDispose
       if (index == null || index < 0 || index >= catalogue.specs.length) {
         return null;
       }
-      final entry = catalogue.specs[index];
-      return _profileOf(entry, specKeyOf(entry.deviceName, entry.manufacturer));
+      return readOnlyProfileOf(catalogue.specs[index]);
     });
 
 final yummlyClientProvider = Provider<YummlyClient Function(String)>(

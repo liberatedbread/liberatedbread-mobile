@@ -25,10 +25,10 @@ import 'unclaimed_actions.dart';
 /// request whose reply the codec decodes). Only the roles that actually
 /// resolved are drawn, so a bulb without multizone shows no zone row.
 ///
-/// LIFX control is fire-and-forget UDP: a set is not acknowledged, so the card
-/// shows an *assumed* position immediately and lets a later live read correct
-/// it. A device that never answers a read (write-only firmware, or a mock host)
-/// simply keeps its assumed positions — the controls still work.
+/// A LIFX light acknowledges a set but does not report the result, so the card
+/// shows the position it was told and lets a later live read correct it. One
+/// that never answers a read keeps those positions; one that does not
+/// acknowledge a set is not shown obeying it.
 class NetworkLightCard extends ConsumerStatefulWidget {
   final NetworkEntityDto entity;
   final String specYaml;
@@ -417,12 +417,13 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     return params;
   }
 
-  /// Send one role. On the LIFX path this renders the action's bytes through
-  /// the codec and fires them over UDP, fire-and-forget — so [assumeOn]
-  /// records the position to show meanwhile. On the generic path the screen's
-  /// sender routes by the action's own transport; a non-LIFX light must never
-  /// see a LIFX datagram.
-  Future<void> _send(
+  /// Send one role, and say whether the light took it. On the LIFX path this
+  /// renders the action's bytes through the codec and sends them over UDP until
+  /// they are acknowledged; the light says no more than that, so [assumeOn]
+  /// records the position to show. On the generic path the screen's sender
+  /// routes by the action's own transport; a non-LIFX light must never see a
+  /// LIFX datagram.
+  Future<bool> _send(
     String action,
     Map<String, double> params, {
     bool? assumeOn,
@@ -439,13 +440,14 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
       if (widget.isLifx) {
         final codec = ref.read(specCodecProvider);
         final client = ref.read(lifxControlClientProvider);
+        final sequence = client.nextSequence();
         final bytes = await codec.renderLifxCommand(
           action: action,
           params: params,
           targetMac: widget.targetMac,
-          sequence: client.nextSequence(),
+          sequence: sequence,
         );
-        await client.send(widget.host, bytes);
+        await client.command(widget.host, bytes, sequence: sequence);
       } else {
         final resolved = _action(action);
         final send = widget.sendAction;
@@ -478,7 +480,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
         };
         delivered = await send(resolved, values);
       }
-      if (!mounted) return;
+      if (!mounted) return delivered;
       setState(() {
         _sending = false;
         _sendingRole = null;
@@ -500,8 +502,9 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
           _rowColors.fillRange(0, _rowColors.length, sentColor);
         }
       });
+      return delivered;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final text = friendlyErrorText(
         e,
         context: 'send $action',
@@ -511,13 +514,18 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
         _sending = false;
         _sendingRole = null;
         _errorText = text;
+        // A LIFX light that did not answer a power command is neither on nor
+        // off as far as this card can say, whatever was assumed before.
+        if (widget.isLifx && assumeOn != null) _assumedOn = null;
       });
       _announceError(text);
+      return false;
     }
   }
 
-  /// Apply the current colour: to the whole strip, or to the selected zone.
-  void _applyColor() {
+  /// Apply the current colour: to the whole strip, or to the selected zone,
+  /// whose chip takes it once the strip has.
+  Future<void> _applyColor() async {
     final row = _selectedRow;
     final segments = _setSegments;
     if (row != null && segments != null && _rowsReachable) {
@@ -527,17 +535,17 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     final zone = _selectedZone;
     if (zone != null && _carriesRgb(_setZoneColor)) {
       final params = _colorParams()..['zone'] = zone.toDouble();
-      _send('set_zone_color', params);
-      if (zone < _zoneColors.length) {
-        setState(
-          () => _zoneColors = [
-            for (var i = 0; i < _zoneColors.length; i++)
-              i == zone ? _color : _zoneColors[i],
-          ],
-        );
-      }
+      final color = _color;
+      final taken = await _send('set_zone_color', params);
+      if (!taken || !mounted || zone >= _zoneColors.length) return;
+      setState(
+        () => _zoneColors = [
+          for (var i = 0; i < _zoneColors.length; i++)
+            i == zone ? color : _zoneColors[i],
+        ],
+      );
     } else {
-      _send('set_color', _colorParams());
+      await _send('set_color', _colorParams());
     }
   }
 
@@ -905,7 +913,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                     _color = swatch;
                     _colorKnown = true;
                   });
-                  _applyColor();
+                  unawaited(_applyColor());
                 },
               ),
             ],
@@ -951,7 +959,7 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
     }
     // Brightness rides on the colour command: re-send the current colour with
     // the new brightness. Scoped to the selected zone when one is chosen.
-    _applyColor();
+    unawaited(_applyColor());
   }
 
   /// An "All" chip and one numbered chip each, for a selection the swatches and

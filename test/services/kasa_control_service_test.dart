@@ -104,6 +104,61 @@ void main() {
     );
   });
 
+  group('kasaRefusal', () {
+    test('a module this model does not have refuses the whole command', () {
+      // What an HS100 plug says to a bulb's brightness.
+      expect(
+        kasaRefusal(
+          '{"smartlife.iot.smartbulb.lightingservice":'
+          '{"err_code":-1,"err_msg":"module not support"}}',
+        ),
+        'module not support, error -1',
+      );
+    });
+
+    test('so does a command the module does not take', () {
+      expect(
+        kasaRefusal('{"system":{"set_relay_state":{"err_code":-3}}}'),
+        'error -3',
+      );
+      expect(
+        kasaRefusal(
+          '{"system":{"set_relay_state":'
+          '{"err_code":-2,"err_msg":"member not support"}}}',
+        ),
+        'member not support, error -2',
+      );
+    });
+
+    test('an accepted command is not a refusal, with or without a code', () {
+      for (final reply in const [
+        '{"system":{"set_relay_state":{"err_code":0}}}',
+        '{"system":{"set_relay_state":{}}}',
+        // A bulb echoes the whole state it moved to.
+        '{"smartlife.iot.smartbulb.lightingservice":{"transition_light_state":'
+            '{"on_off":1,"brightness":40,"err_code":0}}}',
+      ]) {
+        expect(kasaRefusal(reply), isNull, reason: reply);
+      }
+    });
+
+    test('one refused module among accepted ones is still a refusal', () {
+      expect(
+        kasaRefusal(
+          '{"system":{"set_relay_state":{"err_code":0}},'
+          '"schedule":{"err_code":-1,"err_msg":"module not support"}}',
+        ),
+        'module not support, error -1',
+      );
+    });
+
+    test('a reply with no answer of that shape claims nothing', () {
+      for (final reply in const ['not json', '[1,2]', '{}', '{"system":1}']) {
+        expect(kasaRefusal(reply), isNull, reason: reply);
+      }
+    });
+  });
+
   group('kasaSysinfoFields', () {
     test('lifts the get_sysinfo scalars into name→value pairs', () {
       const reply =

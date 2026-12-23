@@ -104,8 +104,8 @@ class HaNetworkException extends HaApiException {
   const HaNetworkException(super.message);
 }
 
-/// The request never left the phone: iOS's Local Network gate is closed (or
-/// its first-use prompt is still up — which is exactly when a first connect
+/// The request may not have left the phone: iOS's Local Network gate is closed
+/// (or its first-use prompt is still up — which is exactly when a first connect
 /// to a Home Assistant on the LAN happens). A [HaNetworkException] so every
 /// retry path treats it as one, and a [LocalNetworkDenial] so the screen can
 /// offer Settings instead of "check the address".

@@ -5,7 +5,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../core/error_text.dart';
-import 'real_network_scan_service.dart' show isLocalNetworkDenied;
+import '../core/local_network.dart';
+import 'datagram_bind.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a device that needs no framing: one JSON datagram
@@ -62,8 +63,7 @@ class PlainLanControlClient {
     Future<RawDatagramSocket> Function()? bind,
     Future<Socket> Function(String host, int port, {Duration? timeout})?
     connect,
-  }) : _bind =
-           bind ?? (() => RawDatagramSocket.bind(InternetAddress.anyIPv4, 0)),
+  }) : _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0)),
        _connect = connect ?? Socket.connect;
 
   /// Send [request] to [host] and return the reply's flattened fields: the
@@ -294,14 +294,8 @@ class PlainLanControlClient {
     String host, {
     int? port,
   }) {
-    if (isLocalNetworkDenied(
-      error,
-      isApplePlatform: Platform.isIOS || Platform.isMacOS,
-    )) {
-      return const PlainLanControlException(
-        'The phone could not reach the device: Local Network access is off '
-        'for this app (Settings → Privacy & Security → Local Network).',
-      );
+    if (localNetworkDeniedText(error, host: host) != null) {
+      return const PlainLanLocalNetworkDeniedException();
     }
     final where = port == null ? host : '$host:$port';
     final detail = error.osError?.message ?? error.message;
@@ -319,4 +313,11 @@ class PlainLanControlException implements UserFacingException {
   const PlainLanControlException(this.message);
   @override
   String toString() => 'PlainLanControlException: $message';
+}
+
+/// The request may not have left the phone: see [LocalNetworkDenial].
+class PlainLanLocalNetworkDeniedException extends PlainLanControlException
+    implements LocalNetworkDenial {
+  const PlainLanLocalNetworkDeniedException()
+    : super(localNetworkDeniedMessage);
 }

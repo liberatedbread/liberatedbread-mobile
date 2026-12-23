@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../core/error_text.dart';
 import '../core/ha_url.dart' show isPrivateIpv4;
 import '../core/log.dart';
 import 'mqtt_session.dart' show effectiveMqttTransportSecurity;
@@ -1301,6 +1302,9 @@ class SpecPackService {
             'Could not connect: ${e.message}',
           ),
         );
+      } on UserFacingException {
+        // It has its own words for why.
+        rethrow;
       } on Object catch (e) {
         throw _FetchException(
           SpecPackError(SpecPackErrorKind.network, 'Request failed: $e'),

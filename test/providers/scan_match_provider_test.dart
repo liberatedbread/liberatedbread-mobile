@@ -239,6 +239,65 @@ void main() {
       expect(lock, isNot(airpods));
     });
 
+    group('of a masked shape', () {
+      // Company 220 is shared by a toothbrush and an IPL handset, and byte 1
+      // is what tells them apart. Byte 0 is anybody's.
+      const company = 220;
+      ManufacturerMaskDto shape(List<int> pattern, List<int> mask) =>
+          ManufacturerMaskDto(
+            companyId: company,
+            pattern: Uint8List.fromList(pattern),
+            mask: Uint8List.fromList(mask),
+          );
+      ScanIdentity identityOf(
+        List<int> payload, {
+        Map<int, List<Uint8List>> prefixes = const {},
+      }) => ScanIdentity.of(
+        _device(
+          companyIds: const [company],
+          manufacturerData: {company: payload},
+        ),
+        declaredPrefixes: prefixes,
+        declaredMasks: {
+          company: [
+            shape([0x00, 0x61], [0x00, 0xff]),
+          ],
+        },
+      );
+
+      test('keeps the bits it compares, and no others', () {
+        final identity = identityOf([0x06, 0x61, 0x22, 0x01]);
+        expect(identity.manufacturerData, {
+          company: [0x00, 0x61],
+        });
+        expect(
+          identityOf([0x09, 0x61, 0x40, 0x7f]),
+          identity,
+          reason: 'a reading in the other bytes must not re-key the row',
+        );
+      });
+
+      test('a payload that does not hold it is not identity', () {
+        expect(identityOf([0x06, 0x62, 0x22]).manufacturerData, isEmpty);
+        expect(identityOf([0x06]).manufacturerData, isEmpty);
+      });
+
+      test('zeroing the rest never makes it start with a prefix', () {
+        // Cut to the mask's bits this reads 00 61, which starts with 00.
+        final identity = identityOf(
+          [0x06, 0x61, 0x22],
+          prefixes: {
+            company: [
+              Uint8List.fromList([0x00]),
+            ],
+          },
+        );
+        expect(identity.manufacturerData, {
+          company: [0x06, 0x61],
+        });
+      });
+    });
+
     test('with no catalogue in hand, payloads are not read', () {
       final identity = ScanIdentity.of(
         _device(
@@ -477,15 +536,11 @@ void main() {
         ],
       );
       addTearDown(c.dispose);
-      // The scan screen keys a row with the catalogue's prefixes once the
-      // identities have loaded; do the same.
+      // The scan screen keys a row with the catalogue's payload shapes once
+      // the identities have loaded; do the same.
       await c.read(specIdentitiesProvider.future);
-      final declared = c.read(declaredManufacturerPrefixesProvider);
-      return c.read(
-        scanGuessProvider(
-          ScanIdentity.of(device, declaredPrefixes: declared),
-        ).future,
-      );
+      final identityOf = c.read(scanIdentityOfProvider);
+      return c.read(scanGuessProvider(identityOf(device)).future);
     }
 
     test(

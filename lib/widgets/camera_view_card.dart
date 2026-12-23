@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/mono_text.dart';
 import '../core/camera_stream_url.dart';
+import '../core/error_text.dart';
 import '../core/log.dart';
 import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/network_control_provider.dart'
@@ -433,7 +434,11 @@ class _CameraViewCardState extends ConsumerState<CameraViewCard>
       if (identical(_session, session)) _session = null;
       unawaited(session.dispose().catchError((Object _) {}));
       if (mounted && epoch == _feedEpoch) {
-        setState(() => _error = 'The camera isn’t responding.');
+        setState(
+          () => _error = e is UserFacingException
+              ? e.message
+              : 'The camera isn’t responding.',
+        );
       }
     }
   }

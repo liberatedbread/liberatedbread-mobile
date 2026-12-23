@@ -12,6 +12,7 @@ import '../core/log.dart';
 import '../models/network_device.dart';
 import 'ecp2_control_service.dart';
 import 'http_control_service.dart';
+import 'json_fields.dart';
 import 'kasa_control_service.dart';
 import 'limitlessled_control_service.dart';
 import 'plain_lan_control_service.dart';
@@ -1017,11 +1018,49 @@ class NetworkCommandSender {
   /// moment" (retried) when a later open fails.
   bool _ecp2Proven = false;
 
+  /// Ask the device for one state command's reading: the name→value pairs the
+  /// codec decodes and, where the transport has one, the text they came from,
+  /// which is what an instanced entity's children are listed out of.
+  ///
+  /// For a caller with no screen polling for it, which today is a group run
+  /// asking a device what it is before sending it anything. Null for a
+  /// [transport] this cannot ask over.
+  Future<({Map<String, String> fields, String? raw})?> readState(
+    String command, {
+    required String? transport,
+  }) async {
+    if (capabilities?.protocolHandler == philipsAirTransport) {
+      final fields = await _philipsAir.readStatus(host, philipsAirPort);
+      return (fields: fields, raw: null);
+    }
+    switch (transport) {
+      case 'http':
+        final request = await _codec.renderNetworkHttpStateRequest(
+          specYaml: specYaml,
+          stateCommand: command,
+          // A read needs the credential as much as a write does.
+          values: await currentCredentials(),
+        );
+        final body = await sendHttpRequest(request);
+        return (fields: httpStateFields(body), raw: body);
+      case kasaTransport
+          when capabilities?.protocolHandler != yeelightTransport:
+        final request = await _codec.renderNetworkKasaStateRequest(
+          specYaml: specYaml,
+          stateCommand: command,
+        );
+        final reply = await _kasa.send(host, _kasaHostPort, request);
+        return (fields: kasaStateFields(reply), raw: reply);
+      default:
+        return null;
+    }
+  }
+
   /// The Kasa send: render the JSON command and write it to the plug over
   /// the socket. Like the HTTP send there is no read-back and no
-  /// description to resolve; the caller re-polls `get_sysinfo` afterwards,
-  /// so the switch snaps to the plug's true state whether or not the write
-  /// took.
+  /// description to resolve. A command the device refuses throws, because
+  /// nothing else shows it: the re-poll afterwards reads back the state it
+  /// was already in, and a group run never re-polls.
   Future<void> _sendKasa(
     NetworkActionDto action,
     Map<String, String> values,
@@ -1031,7 +1070,8 @@ class NetworkCommandSender {
       commandName: action.commandName,
       values: values,
     );
-    await _kasa.send(host, _kasaHostPort, request);
+    final refusal = kasaRefusal(await _kasa.send(host, _kasaHostPort, request));
+    if (refusal != null) throw KasaRefusedException(refusal);
   }
 
   /// The Yeelight send: render the JSON and write its line. Unlike the Kasa
@@ -1111,9 +1151,7 @@ class NetworkCommandSender {
 
   /// The Rabbit Air send: sync the clock, render the envelope, encrypt it
   /// under the user key, and send it as one UDP datagram. Like the Kasa
-  /// send there is no read-back; the caller re-polls `get_state`
-  /// afterwards, so a control snaps to the purifier's true state whether or
-  /// not the write took.
+  /// send there is no read-back, and a reply that carries an error throws.
   Future<void> _sendRabbitAir(
     NetworkActionDto action,
     Map<String, String> values,
@@ -1137,7 +1175,15 @@ class NetworkCommandSender {
       requestId: _rabbitAir.nextRequestId(),
       deviceTs: _rabbitAir.deviceTs(host),
     );
-    await _rabbitAir.send(host, _rabbitAirHostPort, request, userKey: key);
+    final reply = await _rabbitAir.send(
+      host,
+      _rabbitAirHostPort,
+      request,
+      userKey: key,
+    );
+    if (rabbitAirRefused(reply)) {
+      throw const RabbitAirRefusedException();
+    }
   }
 
   /// The SOAP send: read back the settings this action carries but is not

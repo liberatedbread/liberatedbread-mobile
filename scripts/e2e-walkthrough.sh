@@ -42,10 +42,11 @@ Options:
   --udid <UDID>  Simulator to drive (default: a booted one, else the first iPhone)
   --out <DIR>    Directory for the PNGs (default: <repo>/e2e-shots)
   --port <PORT>  Port for the screenshot server (default: $E2E_SHOT_PORT or 8099)
-  --store        Store screenshots: no DEBUG ribbon, a 9:41 full-battery status
-                 bar, and a JPEG beside each PNG in <DIR>/store (App Store
-                 Connect refuses images with an alpha channel). Run it once
-                 per size: a 6.9" iPhone and a 13" iPad simulator.
+  --store        Store screenshots: no DEBUG or DEMO ribbon, a 9:41
+                 full-battery status bar, and a JPEG beside each PNG in
+                 <DIR>/store (App Store Connect refuses images with an alpha
+                 channel). Run it once per size: a 6.9" iPhone and a 13" iPad
+                 simulator.
   -h, --help     Show this help and exit
 EOF
 }

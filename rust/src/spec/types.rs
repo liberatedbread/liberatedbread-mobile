@@ -1838,6 +1838,38 @@ impl DeviceInfo {
         prefixes
     }
 
+    /// The masked payload shapes discovery declares, as `(company_id,
+    /// pattern, mask)`: the `match: masked` sibling of
+    /// [`Self::discovery_manufacturer_prefixes`], one entry per company id.
+    ///
+    /// Only shapes [`ManufacturerDataMatch::matches`] could ever accept: a
+    /// mask that does not parse, is not the pattern's length or compares no
+    /// bit is left out.
+    pub fn discovery_manufacturer_masks(&self) -> Vec<(u16, Vec<u8>, Vec<u8>)> {
+        let mut masks: Vec<(u16, Vec<u8>, Vec<u8>)> = Vec::new();
+        for matcher in self.discovery_manufacturer_matchers() {
+            if matcher.kind.as_deref() != Some("masked") {
+                continue;
+            }
+            let (Some(pattern), Some(mask)) = (
+                matcher.pattern_bytes(),
+                matcher.mask.as_deref().and_then(parse_hex_bytes),
+            ) else {
+                continue;
+            };
+            if mask.len() != pattern.len() || mask.iter().all(|&byte| byte == 0) {
+                continue;
+            }
+            for id in matcher.company_ids() {
+                let entry = (id, pattern.clone(), mask.clone());
+                if !masks.contains(&entry) {
+                    masks.push(entry);
+                }
+            }
+        }
+        masks
+    }
+
     /// The TXT-record condition groups this spec declares, each paired with
     /// the mDNS service type it governs (`None` = the identification block's
     /// own `mdns_service_type`).

@@ -25,6 +25,7 @@ import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../fakes/wrapped_socket_failure.dart';
 
 SocketException _errno(int code, {String? address}) => SocketException(
   'Connection failed',
@@ -32,21 +33,58 @@ SocketException _errno(int code, {String? address}) => SocketException(
   address: address == null ? null : InternetAddress(address),
 );
 
-/// What package:http's IOClient throws for a failed connect: a
-/// ClientException that is also the SocketException, errno intact.
-class _WrappedSocketFailure extends http.ClientException
-    implements SocketException {
-  final SocketException cause;
-  _WrappedSocketFailure(this.cause) : super(cause.message);
-  @override
-  InternetAddress? get address => cause.address;
-  @override
-  OSError? get osError => cause.osError;
-  @override
-  int? get port => cause.port;
-}
-
 void main() {
+  group('isConnectionDropped', () {
+    test('is one that was made, and broken off', () {
+      // EPIPE, then ECONNRESET on Darwin, Linux and Windows.
+      for (final code in [32, 54, 104, 10054]) {
+        expect(isConnectionDropped(_errno(code)), isTrue, reason: '$code');
+        expect(
+          isConnectionDropped(WrappedSocketFailure(_errno(code))),
+          isTrue,
+          reason: '$code, through package:http',
+        );
+      }
+    });
+
+    test('is not one that never was', () {
+      // Refused on Darwin and Linux, then no route on Linux and Darwin.
+      for (final code in [61, 111, 113, 65]) {
+        expect(isConnectionDropped(_errno(code)), isFalse, reason: '$code');
+      }
+      expect(isConnectionDropped(const SocketException('no errno')), isFalse);
+      expect(
+        isConnectionDropped(http.ClientException('Connection refused')),
+        isFalse,
+      );
+    });
+
+    // dart:io's HTTP client has words for it and no errno, and they are its
+    // own to change.
+    test('is what a real server that hangs up looks like', () async {
+      const half = 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf an ans';
+      for (final answer in ['', half]) {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        server.listen((socket) {
+          // Once it has been asked, or the client may still be asking.
+          socket.listen((_) async {
+            socket.write(answer);
+            await socket.flush();
+            socket.destroy();
+          }, onError: (Object _) {});
+        });
+        final client = http.Client();
+        addTearDown(client.close);
+        final error = await client
+            .get(Uri.parse('http://127.0.0.1:${server.port}/'))
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        expect(error, isNotNull);
+        expect(isConnectionDropped(error!), isTrue, reason: '$error');
+      }
+    });
+  });
+
   group('localNetworkDeniedText', () {
     test('errno 65 on an Apple platform is the gate', () {
       expect(
@@ -55,6 +93,18 @@ void main() {
       );
       expect(localNetworkDeniedMessage, contains('Local Network'));
       expect(localNetworkDeniedMessage, contains('Settings'));
+    });
+
+    // Regression: "Liberated Bread is not allowed to reach devices on your
+    // network", for a bulb switched off at the wall. Darwin gives errno 65 for
+    // that as well, once it has asked who has the address and had no answer.
+    test('and is also what a device that is off gives, so it says so', () {
+      expect(
+        localNetworkDeniedMessage,
+        startsWith('The device is not reachable. It may be off'),
+      );
+      expect(deviceUnreachableMessage, startsWith('The device is not reach'));
+      expect(localNetworkDeniedMessage, isNot(contains('is not allowed')));
     });
 
     test('errno 65 anywhere else is not (ENOPKG on Linux)', () {
@@ -86,14 +136,14 @@ void main() {
     test('sees through package:http\'s ClientException', () {
       expect(
         localNetworkDeniedText(
-          _WrappedSocketFailure(_errno(65)),
+          WrappedSocketFailure(_errno(65)),
           isApplePlatform: true,
         ),
         localNetworkDeniedMessage,
       );
       expect(
         localNetworkDeniedText(
-          _WrappedSocketFailure(_errno(61)),
+          WrappedSocketFailure(_errno(61)),
           isApplePlatform: true,
         ),
         null,
@@ -156,6 +206,32 @@ void main() {
       }
     });
 
+    test('a refused datagram names its own socket, not the device', () {
+      // dart:io puts the BOUND address on a failed UDP send. Read as the
+      // peer, 0.0.0.0 is no private address, and the gate was ruled out for
+      // every device spoken to over UDP.
+      for (final own in ['0.0.0.0', '::']) {
+        expect(
+          localNetworkDeniedText(
+            _errno(65, address: own),
+            host: '192.168.1.40',
+            isApplePlatform: true,
+          ),
+          localNetworkDeniedMessage,
+          reason: own,
+        );
+        expect(
+          localNetworkDeniedText(
+            _errno(65, address: own),
+            host: '8.8.8.8',
+            isApplePlatform: true,
+          ),
+          null,
+          reason: '$own, and the host is public',
+        );
+      }
+    });
+
     test('localNetworkDenialOf and the text check agree with it', () {
       final denial = localNetworkDenialOf(_errno(65), isApplePlatform: true);
       expect(denial, isA<LocalNetworkDenial>());
@@ -175,7 +251,7 @@ void main() {
     test('Home Assistant: direct and ClientException-wrapped', () async {
       for (final failure in <Object>[
         _errno(65),
-        _WrappedSocketFailure(_errno(65)),
+        WrappedSocketFailure(_errno(65)),
       ]) {
         final client = HttpHaApiClient(MockClient((_) async => throw failure));
         Object? caught;
@@ -243,7 +319,7 @@ void main() {
     test('generic HTTP control, where the failure arrives wrapped', () async {
       final client = HttpControlClient(
         httpClient: MockClient(
-          (_) async => throw _WrappedSocketFailure(_errno(65)),
+          (_) async => throw WrappedSocketFailure(_errno(65)),
         ),
       );
       const press = HttpRequestDto(
@@ -263,7 +339,7 @@ void main() {
       // A refused connect is still the ordinary unreachable wording.
       final refused = HttpControlClient(
         httpClient: MockClient(
-          (_) async => throw _WrappedSocketFailure(_errno(61)),
+          (_) async => throw WrappedSocketFailure(_errno(61)),
         ),
       );
       await expectLater(

@@ -92,7 +92,7 @@ rendering the HTTP/SOAP requests that drive Wi-Fi/LAN devices.
   family) or a USB programming cable (the UV-5R family, not yet confirmed on a
   real radio), with a backup read before every write, and CHIRP export for
   everything else
-- Mock mode for development without BLE hardware
+- Mock mode for demos, and for development without the hardware
 - Material Design 3 with light/dark themes
 
 ## Home Assistant Companion Mode
@@ -584,18 +584,19 @@ example-bulb fallback (`dart_loader_does_not_hardcode_spec_filenames`).
 
 ## Mock Mode
 
-Run with `--mock` to use simulated BLE devices without hardware:
+Run with `--mock` to use simulated devices without hardware:
 
 ```bash
 ./scripts/run.sh --mock
 ```
 
-Mock mode provides four simulated devices — the two ACME devices with the
-Control and Battery services, plus two that build their services from vendored
-specs; [WALKTHROUGH §MockBleService](docs/WALKTHROUGH.md) lists them. All
-byte-level simulation runs through the
-Rust core, so the data flow is identical to real BLE — only the transport layer
-is faked.
+It provides four Bluetooth devices, five on Wi-Fi, a programming cable with a
+radio on it, and two UV printers;
+[BUILD_AND_TEST §Mock Mode](docs/BUILD_AND_TEST.md#mock-mode) lists them. The
+app's own code runs as it does with real ones, and only the far end is faked: a
+Bluetooth device's bytes come from the Rust core, and a Wi-Fi device answers in
+its own protocol. A demo keeps its settings apart from an ordinary install's, and
+sends nothing to the network.
 
 ## Documentation
 

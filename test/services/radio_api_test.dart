@@ -7,8 +7,11 @@
 // suite is for is the boundary itself: that the generated bindings carry the
 // same bytes back that went in, and that Dart sees the same model table Rust
 // has -- which is the thing that goes wrong silently after a codegen run.
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/radio_profile.dart';
+import 'package:liberated_bread_mobile/services/radio_programmer.dart';
 import 'package:liberated_bread_mobile/src/rust/api/radio_api.dart';
 
 import '../helpers/host_rust_lib.dart';
@@ -114,6 +117,38 @@ void main() {
       total += block.len;
     }
     expect(total, 0x8240);
+  });
+
+  // A copy with its settings erased is refused, and RadioCodeplug knows
+  // where those start. The codec is what decides it.
+  test('settings start where RadioCodeplug looks for them', () async {
+    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    var checked = 0;
+    for (final profile in radioProfiles.where((p) => p.isProgrammable)) {
+      final plan = profile.programmingFamily == ProgrammingFamily.serialUv5r
+          ? await uv5RReadPlan(dropsByte: false)
+          : await radioReadPlan(modelId: profile.id);
+      final length = plan.last.imageOffset + plan.last.len;
+      // The channels are one stretch of the radio's memory, from its start.
+      var settings = 0;
+      for (var i = 1; settings == 0; i++) {
+        if (plan[i].addr != plan[i - 1].addr + plan[i - 1].len) {
+          settings = plan[i].imageOffset;
+        }
+      }
+      bool hasNoSettings({required int but}) => RadioCodeplug(
+        modelId: profile.id,
+        image: Uint8List(length)
+          ..fillRange(0, length, 0xFF)
+          ..[but] = 0x01,
+        readAt: DateTime.utc(2026, 9),
+      ).hasNoSettings;
+      expect(hasNoSettings(but: settings - 1), isTrue, reason: profile.id);
+      expect(hasNoSettings(but: settings), isFalse, reason: profile.id);
+      expect(hasNoSettings(but: length - 1), isFalse, reason: profile.id);
+      checked++;
+    }
+    expect(checked, greaterThanOrEqualTo(7));
   });
 
   test('the Bluetooth write plan takes bigger blocks than a read', () async {
@@ -305,6 +340,40 @@ void main() {
       expect(limits.layout, 'old');
       expect(limits.vhf.lowerMhz, 136);
       expect(limits.uhf.txEnabled, isFalse);
+    });
+
+    test('limits are carried from one image to another', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      Future<Uint8List> holding(int upperMhz) async => uv5RApplyBandLimits(
+        image: await blankUv5rImage(),
+        limits: BandLimitsDto(
+          vhf: BandLimitDto(txEnabled: true, lowerMhz: 136, upperMhz: upperMhz),
+          uhf: const BandLimitDto(
+            txEnabled: true,
+            lowerMhz: 400,
+            upperMhz: 520,
+          ),
+          layout: '',
+        ),
+        modelId: 'uv5r',
+      );
+      final from = await holding(199);
+      expect(
+        await uv5RCopyBandLimits(
+          image: await holding(174),
+          from: from,
+          modelId: 'uv5r',
+        ),
+        from,
+      );
+      await expectLater(
+        uv5RCopyBandLimits(
+          image: await blankUv5rImage(firmware: 'BFB290'),
+          from: from,
+          modelId: 'uv5r',
+        ),
+        throwsA(anything),
+      );
     });
 
     test('a radio this family does not cover is refused', () async {

@@ -6,14 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/constants.dart';
 import 'core/theme.dart';
+import 'providers/ble_provider.dart';
 import 'providers/saved_device_provider.dart';
 import 'providers/startup_warmup.dart';
 import 'screens/home_shell.dart';
 import 'screens/print_shared_file_screen.dart';
 import 'screens/terms_screen.dart';
 import 'services/share_in_service.dart';
+import 'widgets/build_ribbon.dart';
 import 'widgets/content_width.dart';
-import 'widgets/sideload_banner.dart';
 
 class LiberatedBreadApp extends StatelessWidget {
   const LiberatedBreadApp({super.key});
@@ -34,10 +35,16 @@ class LiberatedBreadApp extends StatelessWidget {
       ),
       // Every text field in the app, on every route, gives its keyboard back
       // on a tap elsewhere — see [TapOutsideUnfocus].
-      // The sideload build also wears a ribbon — see [SideloadBanner].
+      // A demo and a sideloaded build also wear a ribbon — see [BuildRibbon].
+      // There is room for one, and that nothing on screen is real matters more
+      // than which copy this is. Hidden along with Flutter's DEBUG ribbon,
+      // for the store screenshots, which are taken in demo mode.
       builder: (context, child) {
         final app = TapOutsideUnfocus(child: child ?? const SizedBox.shrink());
-        return AppConstants.isSideload ? SideloadBanner(child: app) : app;
+        if (isMockMode && WidgetsApp.debugAllowBannerOverride) {
+          return BuildRibbon.demo(child: app);
+        }
+        return AppConstants.isSideload ? BuildRibbon.sideload(child: app) : app;
       },
       // First launch shows the disclaimer gate; once accepted (for the current
       // terms version) the app opens straight onto the home shell.

@@ -5,6 +5,7 @@
 // list: everything filed under the old identifier has to arrive under the
 // new one, and nothing may be left behind to resurrect later.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/models/ble_advertisement.dart';
 import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
@@ -109,6 +110,13 @@ void main() {
     expect(saved.byId('OTHER')!.name, 'Kettle');
     // And it is what a relaunch reads, not just what is in memory.
     expect(SavedDeviceStore(prefs).load().map((d) => d.id), [_new, 'OTHER']);
+  });
+
+  test('and with what it was known to advertise', () async {
+    const heard = BleAdvertisement(companyIds: [961]);
+    await saved.save(saved.byId(_old)!.copyWith(advertised: heard));
+    await relink();
+    expect(saved.byId(_new)!.advertised, heard);
   });
 
   test('group memberships keep their groups and their positions', () async {

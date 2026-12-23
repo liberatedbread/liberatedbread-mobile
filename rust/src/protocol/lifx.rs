@@ -144,7 +144,8 @@ pub const APPLY: u8 = 1;
 /// `tagged` selects broadcast (`0x3400`) vs addressed (`0x1400`); `target` is
 /// the device MAC (all-zero addresses every device, which unicast firmware
 /// accepts); `res_required` asks the device to answer with its matching
-/// `State…` message; `sequence` lets the caller correlate that answer.
+/// `State…` message and `ack_required` with an acknowledgement; `sequence` lets
+/// the caller correlate either.
 #[allow(clippy::too_many_arguments)]
 fn header(
     msg_type: u16,
@@ -279,9 +280,12 @@ pub fn get_color(target: [u8; 6], sequence: u8) -> Vec<u8> {
 }
 
 /// `LightSetPower` (117): turn the light on or off over `duration_ms`.
-/// Fire-and-forget — no reply requested.
+///
+/// This and the other control sets ask for an acknowledgement (45), which
+/// echoes `sequence`. Without one a set that reached a switched-off light
+/// looks exactly like one that worked.
 pub fn set_power(target: [u8; 6], on: bool, duration_ms: u32, sequence: u8) -> Vec<u8> {
-    let mut msg = header(msg::SET_POWER, 6, false, target, false, false, sequence).to_vec();
+    let mut msg = header(msg::SET_POWER, 6, false, target, false, true, sequence).to_vec();
     let level: u16 = if on { u16::MAX } else { 0 };
     msg.extend_from_slice(&level.to_le_bytes());
     msg.extend_from_slice(&duration_ms.to_le_bytes());
@@ -289,9 +293,9 @@ pub fn set_power(target: [u8; 6], on: bool, duration_ms: u32, sequence: u8) -> V
 }
 
 /// `LightSetColor` (102): set the whole light to one HSBK colour over
-/// `duration_ms`. Fire-and-forget.
+/// `duration_ms`. Acknowledged, as [`set_power`] is.
 pub fn set_color(target: [u8; 6], color: &Hsbk, duration_ms: u32, sequence: u8) -> Vec<u8> {
-    let mut msg = header(msg::SET_COLOR, 13, false, target, false, false, sequence).to_vec();
+    let mut msg = header(msg::SET_COLOR, 13, false, target, false, true, sequence).to_vec();
     msg.push(0); // reserved
     msg.extend_from_slice(&hsbk_bytes(color));
     msg.extend_from_slice(&duration_ms.to_le_bytes());
@@ -319,7 +323,7 @@ pub struct Apply {
 /// write puts it rather than returning), one cycle of zero period, waveform 0
 /// (saw) — which is how every open client uses this message to mean "set these
 /// fields". The waveform machinery is not otherwise exposed: nothing in the
-/// catalogue asks a LIFX bulb to pulse.
+/// catalogue asks a LIFX bulb to pulse. Acknowledged, as [`set_power`] is.
 pub fn set_waveform_optional(target: [u8; 6], color: &Hsbk, apply: Apply, sequence: u8) -> Vec<u8> {
     let mut msg = header(
         msg::SET_WAVEFORM_OPTIONAL,
@@ -327,7 +331,7 @@ pub fn set_waveform_optional(target: [u8; 6], color: &Hsbk, apply: Apply, sequen
         false,
         target,
         false,
-        false,
+        true,
         sequence,
     )
     .to_vec();
@@ -345,7 +349,7 @@ pub fn set_waveform_optional(target: [u8; 6], color: &Hsbk, apply: Apply, sequen
 }
 
 /// `SetColorZones` (501): set zones `start..=end` of a multizone strip to one
-/// HSBK colour and apply immediately. Fire-and-forget.
+/// HSBK colour and apply immediately. Acknowledged, as [`set_power`] is.
 pub fn set_color_zones(
     target: [u8; 6],
     start: u8,
@@ -360,7 +364,7 @@ pub fn set_color_zones(
         false,
         target,
         false,
-        false,
+        true,
         sequence,
     )
     .to_vec();
@@ -1184,6 +1188,27 @@ mod tests {
         assert_eq!(zone[HEADER_LEN + 1], 3);
         // an unknown action is declined, not guessed
         assert!(render_command("frobnicate", &params(&[]), TARGET, 0).is_err());
+    }
+
+    /// A set with no answer asked for cannot be told from one that reached
+    /// nothing. The acknowledgement is that answer; the State a light can
+    /// also be asked for says nothing more here, so that bit stays clear.
+    #[test]
+    fn every_control_action_asks_the_light_to_acknowledge_it() {
+        for action in [
+            "turn_on",
+            "turn_off",
+            "set_color",
+            "set_brightness",
+            "set_color_temperature",
+            "set_zone_color",
+        ] {
+            let packet = render_command(action, &params(&[]), TARGET, 5).unwrap();
+            assert_eq!(packet[22], 0x02, "{action}");
+            assert_eq!(packet[23], 5, "{action}: the ack echoes this");
+        }
+        // Setup is one-way: the light leaves this network to join the next.
+        assert_eq!(set_access_point("Home", "secret", 5, 1)[22], 0);
     }
 
     /// A temperature change with no brightness must not touch the brightness.

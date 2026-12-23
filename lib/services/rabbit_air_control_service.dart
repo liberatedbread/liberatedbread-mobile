@@ -6,6 +6,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../core/local_network.dart';
+import 'datagram_bind.dart';
 import 'json_fields.dart';
 import 'spec_codec.dart';
 
@@ -179,12 +181,15 @@ class RabbitAirControlClient {
       }
     } on SocketException catch (e) {
       _clockOffsetByHost.remove(host);
-      throw RabbitAirControlException(
-        'could not reach $host:$port — ${e.message}',
+      if (localNetworkDeniedText(e, host: host) != null) {
+        throw const RabbitAirLocalNetworkDeniedException();
+      }
+      throw RabbitAirUnreachableException(
+        'could not reach $host:$port — ${connectionFailureDetail(e)}',
       );
     }
     _clockOffsetByHost.remove(host);
-    throw RabbitAirControlException(
+    throw RabbitAirUnreachableException.silent(
       '$host:$port did not answer within ${timeout.inSeconds}s '
       '($attempts attempts)',
     );
@@ -217,7 +222,7 @@ Stream<Uint8List> _socketReplies(
   controller = StreamController<Uint8List>(
     onListen: () async {
       try {
-        socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+        socket = await bindDatagramSocket(InternetAddress.anyIPv4, 0);
       } on SocketException catch (e, st) {
         controller.addError(e, st);
         await controller.close();
@@ -293,6 +298,22 @@ int? rabbitAirReplyId(String replyJson) {
   return id is int ? id : null;
 }
 
+/// Whether a reply says its command was refused. The purifier answers every
+/// command it hears, and `error` is present and truthy when it did not do it.
+bool rabbitAirRefused(String replyJson) {
+  try {
+    final decoded = jsonDecode(replyJson);
+    return decoded is Map && _carriesError(decoded);
+  } on FormatException {
+    return false;
+  }
+}
+
+bool _carriesError(Map<dynamic, dynamic> reply) {
+  final error = reply['error'];
+  return error != null && error != false;
+}
+
 /// Flatten a Rabbit Air state reply into the name→value pairs the generic
 /// entity decoder reads — the JSON counterpart of the SOAP client's XML parse.
 ///
@@ -308,9 +329,7 @@ Map<String, String> rabbitAirStateFields(String replyJson) {
   } on FormatException {
     return const {};
   }
-  if (decoded is! Map) return const {};
-  final error = decoded['error'];
-  if (error != null && error != false) return const {};
+  if (decoded is! Map || _carriesError(decoded)) return const {};
   final data = decoded['data'];
   if (data is! Map) return const {};
   return jsonStateFields(jsonEncode(data));
@@ -323,4 +342,42 @@ class RabbitAirControlException implements Exception {
   const RabbitAirControlException(this.message);
   @override
   String toString() => 'RabbitAirControlException: $message';
+}
+
+/// The purifier answered a command with an error ([rabbitAirRefused]). It could
+/// read it, so the user key is the right one.
+class RabbitAirRefusedException extends RabbitAirControlException {
+  const RabbitAirRefusedException()
+    : super('the purifier answered the command with an error');
+}
+
+/// Nothing answered at the purifier's address. What a person is told is in
+/// [message]; [detail] is what the socket saw, for the log.
+class RabbitAirUnreachableException extends RabbitAirControlException
+    implements DeviceUnreachable {
+  final String detail;
+
+  /// The phone could not even send to that address.
+  const RabbitAirUnreachableException(this.detail)
+    : super(deviceUnreachableMessage);
+
+  /// The datagrams went out and none came back that could be read. A purifier
+  /// under a different user key is exactly as silent as one that is switched
+  /// off — every datagram is encrypted, and one that does not decrypt is
+  /// ignored at both ends — so this names both.
+  const RabbitAirUnreachableException.silent(this.detail)
+    : super(
+        'Could not reach the purifier. Check that it is on and on this '
+        'network, or re-enter its user key if it was reset.',
+      );
+
+  @override
+  String toString() => 'RabbitAirUnreachableException: $detail';
+}
+
+/// The request may not have left the phone: see [LocalNetworkDenial].
+class RabbitAirLocalNetworkDeniedException extends RabbitAirControlException
+    implements LocalNetworkDenial {
+  const RabbitAirLocalNetworkDeniedException()
+    : super(localNetworkDeniedMessage);
 }

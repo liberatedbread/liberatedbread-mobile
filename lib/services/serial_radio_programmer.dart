@@ -64,6 +64,9 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
   /// shows is what this radio would be sent, not a copy that drifts.
   final CodeplugEncoder encoder;
 
+  /// Shared with the demo programmer too, for the same reason.
+  static const BandLimitCodec _limits = BandLimitCodec();
+
   SerialRadioProgrammer(
     this._ports, {
     this.timing = const SerialTiming(),
@@ -163,6 +166,9 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     required Uint8List updated,
   }) async* {
     if (!supports(profile)) throw const RadioUnsupportedException();
+    // Only what differs is sent, so settings that did not come back are no
+    // reason to refuse: they are left as they are.
+    if (base.isBlank) throw BlankCodeplugException.fromRadio(base);
     final List<rust.CodeplugBlockDto> blocks;
     try {
       blocks = await rust.uv5RChangedBlocks(
@@ -194,20 +200,27 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     RadioProfile profile,
   ) async {
     if (!supports(profile)) throw const RadioUnsupportedException();
-    try {
-      return bandLimitsFromDto(
-        await rust.uv5RReadBandLimits(
-          image: codeplug.image,
-          modelId: profile.id,
-        ),
-      );
-    } catch (error) {
-      Log.radio.warning('could not read band limits', error: error);
-      throw const RadioProtocolException(
-        'The transmit limits in what the radio sent back could not be '
-        'read. Nothing was changed.',
-      );
-    }
+    return _limits.read(codeplug, profile);
+  }
+
+  @override
+  Future<RadioCodeplug> withBandLimits(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+    RadioBandLimits limits,
+  ) async {
+    if (!supports(profile)) throw const RadioUnsupportedException();
+    return _limits.apply(codeplug, profile, limits);
+  }
+
+  @override
+  Future<RadioCodeplug> withLimitsOf(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) async {
+    if (!supports(profile)) throw const RadioUnsupportedException();
+    return _limits.carryOver(codeplug, profile, from: from);
   }
 
   /// Band limits come down to a write like any other: the fields change in
@@ -221,28 +234,12 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     required RadioCodeplug base,
     required RadioBandLimits limits,
   }) async* {
-    if (!supports(profile) || !profile.txUnlock.supported) {
-      throw const RadioUnsupportedException();
-    }
-    final Uint8List updated;
-    try {
-      updated = await rust.uv5RApplyBandLimits(
-        image: base.image,
-        limits: bandLimitsToDto(limits),
-        modelId: profile.id,
-      );
-    } catch (error) {
-      Log.radio.warning('refused band limits', error: error);
-      throw RadioProtocolException(
-        '${limits.label} is not something this '
-        'radio can hold. Nothing was sent to the radio.',
-      );
-    }
+    final updated = await withBandLimits(base, profile, limits);
     yield* writeImage(
       deviceId: deviceId,
       profile: profile,
       base: base,
-      updated: updated,
+      updated: updated.image,
     );
   }
 
@@ -253,6 +250,7 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     required RadioCodeplug codeplug,
   }) async* {
     if (!supports(profile)) throw const RadioUnsupportedException();
+    if (codeplug.hasNoSettings) throw const BlankCodeplugException.saved();
     final blocks = await rust.uv5RRestorePlan(
       image: codeplug.image,
       modelId: profile.id,
@@ -331,12 +329,7 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
           block.imageOffset + block.len,
         );
         if (!listEquals(got.sublist(at, at + block.len), want)) {
-          throw RadioProtocolException.diagnosed(
-            RadioDiagnostics.verifyMismatch(block.addr),
-            'The radio does not hold what was written at '
-            '0x${block.addr.toRadixString(16).padLeft(4, '0')}. '
-            'Restore your backup before using it.',
-          );
+          throw RadioMismatchException(block.addr);
         }
       }
     }

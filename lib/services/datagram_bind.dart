@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:io';
 
+import '../core/network_overrides.dart';
+
 /// The shape of [bindDatagramSocket] — and of package:multicast_dns's
 /// `RawDatagramSocketFactory` — so the scan service can be handed a binder
 /// that returns a socket behaving like a refused one, without a network.
@@ -28,6 +30,9 @@ typedef DatagramBinder =
 /// the SSDP/LIFX/Kasa transports (which never set reusePort) still ran, which is
 /// why a scan found some devices but never the mDNS-only ones.
 ///
+/// Every UDP socket the app opens comes from here, which is how demo mode gives
+/// it one that goes nowhere (see [NetworkOverrides]).
+///
 /// The signature matches multicast_dns's `RawDatagramSocketFactory` typedef so
 /// this can be passed straight to `MDnsClient(rawDatagramSocketFactory: ...)`.
 /// When `reusePort` is requested it is tried first and, if the platform rejects
@@ -42,6 +47,9 @@ Future<RawDatagramSocket> bindDatagramSocket(
   bool reusePort = false,
   int ttl = 1,
 }) {
+  if (NetworkOverrides.global case final network?) {
+    return Future.value(network.datagramSocket());
+  }
   Future<RawDatagramSocket> bind({required bool reusePort}) =>
       RawDatagramSocket.bind(
         host,

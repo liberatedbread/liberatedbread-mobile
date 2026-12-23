@@ -62,6 +62,18 @@ Future<void> _until(
   }
 }
 
+/// Give [bulb] a setting: a characteristic that can be both written and read,
+/// which its command and its status are not.
+EmulatedCharacteristic _addSetting(EmulatedPeripheral bulb) {
+  final setting = EmulatedCharacteristic(
+    uuid: '0000fff3-0000-1000-8000-00805f9b34fb',
+    canRead: true,
+    canWriteWithResponse: true,
+  );
+  bulb.services.first.characteristics.add(setting);
+  return setting;
+}
+
 void main() {
   late EmulatedBleAdapter ble;
   late RealBleService service;
@@ -1463,10 +1475,11 @@ void main() {
     });
 
     test('reads what a later write left behind', () async {
+      final setting = _addSetting(ble.peripheral(_bulbId)!);
       await service.writeCharacteristic(
         _bulbId,
         EmulatedUuids.controlService,
-        EmulatedUuids.controlState,
+        setting.uuid,
         [0, 10, 1, 2, 3],
       );
 
@@ -1474,7 +1487,7 @@ void main() {
         await service.readCharacteristic(
           _bulbId,
           EmulatedUuids.controlService,
-          EmulatedUuids.controlState,
+          setting.uuid,
         ),
         [0, 10, 1, 2, 3],
       );
@@ -1803,8 +1816,10 @@ void main() {
       // between the first's: on the wire `a1 b1 a2 b2 a3 f7 f7`, two
       // corrupt messages, and "Sent" on screen for both.
       late EmulatedCharacteristic command;
+      late EmulatedCharacteristic setting;
 
       setUp(() async {
+        setting = _addSetting(ble.peripheral(_bulbId)!);
         // Warm the GATT cache so both sends go straight to writing.
         await service.discoverServices(_bulbId);
         command = ble
@@ -1916,7 +1931,7 @@ void main() {
         final after = service.writeCharacteristic(
           _bulbId,
           EmulatedUuids.controlService,
-          EmulatedUuids.controlState,
+          setting.uuid,
           [7],
         );
         await refused;
@@ -1927,15 +1942,7 @@ void main() {
           [1],
           [2],
         ]);
-        expect(
-          ble
-              .peripheral(_bulbId)!
-              .characteristic(EmulatedUuids.controlState)!
-              .writes
-              .single
-              .value,
-          [7],
-        );
+        expect(setting.writes.single.value, [7]);
       });
     });
   });

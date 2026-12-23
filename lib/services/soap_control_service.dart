@@ -1,11 +1,13 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import '../core/local_network.dart';
 import 'http_control_service.dart' show decodeDeviceBody;
 import 'spec_codec.dart' show SoapRequestDto;
 
@@ -66,29 +68,44 @@ class SoapControlClient {
     String what,
   ) {
     return () async {
-      final streamed = await _http.send(request);
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in streamed.stream) {
-        bytes.add(chunk);
-        if (bytes.length > maxResponseBytes) {
-          throw SoapTransportException(
-            '${request.url} sent more than $maxResponseBytes bytes; '
-            'refusing to buffer further',
-          );
+      try {
+        final streamed = await _http.send(request);
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in streamed.stream) {
+          bytes.add(chunk);
+          if (bytes.length > maxResponseBytes) {
+            throw SoapTransportException(
+              '${request.url} sent more than $maxResponseBytes bytes; '
+              'refusing to buffer further',
+            );
+          }
         }
+        return http.Response.bytes(
+          bytes.takeBytes(),
+          streamed.statusCode,
+          request: request,
+          headers: streamed.headers,
+          reasonPhrase: streamed.reasonPhrase,
+        );
+      } on SocketException catch (e) {
+        // package:http's own exception for a failed connect is one of these
+        // too, so this has to come before the catch below.
+        if (localNetworkDeniedText(e, host: request.url.host) != null) {
+          throw const SoapLocalNetworkDeniedException();
+        }
+        final detail = '$what: ${connectionFailureDetail(e)} (${request.url})';
+        if (isConnectionDropped(e)) throw SoapTransportException(detail);
+        throw SoapUnreachableException(detail);
+      } on http.ClientException catch (e) {
+        // Anything else package:http wraps is a server that did answer, and
+        // hung up or spoke nonsense.
+        throw SoapTransportException('$what: $e');
       }
-      return http.Response.bytes(
-        bytes.takeBytes(),
-        streamed.statusCode,
-        request: request,
-        headers: streamed.headers,
-        reasonPhrase: streamed.reasonPhrase,
-      );
     }().timeout(
       timeout,
       onTimeout: () {
         if (!abort.isCompleted) abort.complete();
-        throw SoapTransportException(
+        throw SoapUnreachableException(
           '$what timed out after ${timeout.inSeconds}s '
           '(${request.url})',
         );
@@ -392,6 +409,22 @@ class SoapTransportException implements Exception {
   const SoapTransportException(this.message);
   @override
   String toString() => 'SoapTransportException: $message';
+}
+
+/// Nothing answered at the device's address. What a person is told is in
+/// [message]; [detail] is which exchange failed and how, for the log.
+class SoapUnreachableException extends SoapTransportException
+    implements DeviceUnreachable {
+  final String detail;
+  const SoapUnreachableException(this.detail) : super(deviceUnreachableMessage);
+  @override
+  String toString() => 'SoapUnreachableException: $detail';
+}
+
+/// The request may not have left the phone: see [LocalNetworkDenial].
+class SoapLocalNetworkDeniedException extends SoapTransportException
+    implements LocalNetworkDenial {
+  const SoapLocalNetworkDeniedException() : super(localNetworkDeniedMessage);
 }
 
 /// The device answered with a SOAP Fault — it understood the request and

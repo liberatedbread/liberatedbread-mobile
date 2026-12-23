@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Resolve a `device_reported` panel's REAL width/height from its BLE
@@ -125,6 +125,21 @@ Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
 }) => RustLib.instance.api.crateApiDeviceApiNetworkEntitiesForDevice(
   specYaml: specYaml,
   ssdpTargets: ssdpTargets,
+);
+
+/// [`network_entities_for_device`] for a device whose model an earlier reply
+/// settled: `variants` is the `probe_variants` that surface carried. It keeps
+/// a device nobody has open, one in a group, from being offered every
+/// model's controls. Names the spec no longer declares are ignored, and with
+/// none left the surface is the optimistic one.
+Future<NetworkEntitySurfaceDto> networkEntitiesForVariants({
+  required String specYaml,
+  required List<String> ssdpTargets,
+  required List<String> variants,
+}) => RustLib.instance.api.crateApiDeviceApiNetworkEntitiesForVariants(
+  specYaml: specYaml,
+  ssdpTargets: ssdpTargets,
+  variants: variants,
 );
 
 /// [`network_entities_for_device`] with the device's state replies in hand:
@@ -2354,6 +2369,10 @@ class DeviceSpecDto {
   /// need not name it.
   final List<ManufacturerPrefixDto> manufacturerDataPrefixes;
 
+  /// The `match: masked` payload shapes from the same block; see
+  /// [`ManufacturerMaskDto`].
+  final List<ManufacturerMaskDto> manufacturerDataMasks;
+
   /// IEEE OUI prefixes seen on this device's MAC address, e.g. `C4:7C:8D`.
   /// Empty when the spec declares none. See [`MatchConfidence`] for why these
   /// only ever rank a device rather than identify one, and
@@ -2455,6 +2474,7 @@ class DeviceSpecDto {
     required this.serviceUuids,
     required this.companyIds,
     this.manufacturerDataPrefixes = const [],
+    this.manufacturerDataMasks = const [],
     required this.macPrefixes,
     required this.mdnsServiceTypes,
     required this.ssdpSearchTargets,
@@ -2493,6 +2513,7 @@ class DeviceSpecDto {
       serviceUuids.hashCode ^
       companyIds.hashCode ^
       manufacturerDataPrefixes.hashCode ^
+      manufacturerDataMasks.hashCode ^
       macPrefixes.hashCode ^
       mdnsServiceTypes.hashCode ^
       ssdpSearchTargets.hashCode ^
@@ -2533,6 +2554,7 @@ class DeviceSpecDto {
           serviceUuids == other.serviceUuids &&
           companyIds == other.companyIds &&
           manufacturerDataPrefixes == other.manufacturerDataPrefixes &&
+          manufacturerDataMasks == other.manufacturerDataMasks &&
           macPrefixes == other.macPrefixes &&
           mdnsServiceTypes == other.mdnsServiceTypes &&
           ssdpSearchTargets == other.ssdpSearchTargets &&
@@ -3522,6 +3544,40 @@ class MacPrefixDto {
           confidence == other.confidence;
 }
 
+/// One masked payload shape a spec's discovery block declares: the payload
+/// under `company_id` holds it when every bit set in `mask` agrees with
+/// `pattern`. Both are the same length.
+///
+/// Matching itself evaluates the spec's own rules
+/// ([`crate::spec::types::ManufacturerDataMatch::matches`]). This is for the
+/// scan list, which hands matching only the payload bytes some spec reads: a
+/// caller that was not told about a masked shape dropped the byte that tells
+/// a Braun IPL handset from an Oral-B toothbrush, and listed the one as the
+/// other.
+class ManufacturerMaskDto {
+  final int companyId;
+  final Uint8List pattern;
+  final Uint8List mask;
+
+  const ManufacturerMaskDto({
+    required this.companyId,
+    required this.pattern,
+    required this.mask,
+  });
+
+  @override
+  int get hashCode => companyId.hashCode ^ pattern.hashCode ^ mask.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ManufacturerMaskDto &&
+          runtimeType == other.runtimeType &&
+          companyId == other.companyId &&
+          pattern == other.pattern &&
+          mask == other.mask;
+}
+
 /// One payload prefix a spec's discovery block declares under a company id,
 /// parsed from its hex. The evidence that turns a company id anyone may
 /// advertise into a claim about one product: 0x004C is every Apple device and
@@ -4279,15 +4335,24 @@ class NetworkEntitySurfaceDto {
   /// Empty for a spec with no probes, and for a handler-owned surface.
   final List<NetworkStateProbeDto> stateProbes;
 
+  /// The probe variants the state replies matched: which model this is, for
+  /// the caller to keep and hand to [`network_entities_for_variants`]. Empty
+  /// on a surface no reply has settled.
+  final List<String> probeVariants;
+
   const NetworkEntitySurfaceDto({
     required this.entities,
     required this.hiddenNames,
     required this.stateProbes,
+    required this.probeVariants,
   });
 
   @override
   int get hashCode =>
-      entities.hashCode ^ hiddenNames.hashCode ^ stateProbes.hashCode;
+      entities.hashCode ^
+      hiddenNames.hashCode ^
+      stateProbes.hashCode ^
+      probeVariants.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4296,7 +4361,8 @@ class NetworkEntitySurfaceDto {
           runtimeType == other.runtimeType &&
           entities == other.entities &&
           hiddenNames == other.hiddenNames &&
-          stateProbes == other.stateProbes;
+          stateProbes == other.stateProbes &&
+          probeVariants == other.probeVariants;
 }
 
 /// A value the spec itself decides for one parameter of a control's command.
@@ -5983,6 +6049,10 @@ class SpecIdentityDto {
   /// the id, and a spec declaring Apple's id (Nuki, whose paired lock is an
   /// iBeacon) claimed every Apple device in the room.
   final List<ManufacturerPrefixDto> manufacturerDataPrefixes;
+
+  /// [`DeviceSpecDto::manufacturer_data_masks`]: with the prefixes, all a
+  /// scan has to keep of a payload for matching to read what it needs.
+  final List<ManufacturerMaskDto> manufacturerDataMasks;
   final List<MacPrefixDto> macPrefixes;
 
   /// Every mDNS service type this spec claims, for the Wi-Fi scan path.
@@ -6042,6 +6112,7 @@ class SpecIdentityDto {
     required this.serviceUuids,
     required this.companyIds,
     this.manufacturerDataPrefixes = const [],
+    this.manufacturerDataMasks = const [],
     required this.macPrefixes,
     required this.mdnsServiceTypes,
     required this.ssdpSearchTargets,
@@ -6067,6 +6138,7 @@ class SpecIdentityDto {
       serviceUuids.hashCode ^
       companyIds.hashCode ^
       manufacturerDataPrefixes.hashCode ^
+      manufacturerDataMasks.hashCode ^
       macPrefixes.hashCode ^
       mdnsServiceTypes.hashCode ^
       ssdpSearchTargets.hashCode ^
@@ -6094,6 +6166,7 @@ class SpecIdentityDto {
           serviceUuids == other.serviceUuids &&
           companyIds == other.companyIds &&
           manufacturerDataPrefixes == other.manufacturerDataPrefixes &&
+          manufacturerDataMasks == other.manufacturerDataMasks &&
           macPrefixes == other.macPrefixes &&
           mdnsServiceTypes == other.mdnsServiceTypes &&
           ssdpSearchTargets == other.ssdpSearchTargets &&

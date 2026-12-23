@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/core/error_text.dart';
 import 'package:liberated_bread_mobile/services/settings_store.dart';
 import 'package:liberated_bread_mobile/services/tls_trust.dart';
 import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
@@ -135,6 +136,8 @@ void main() {
     Future<void> Function(String, String)? onCredentialIssued,
     SpecCodec? withCodec,
     TlsTrust? trust,
+    KasaExchange? kasaExchange,
+    RabbitAirExchange? rabbitAirExchange,
   }) => NetworkCommandSender(
     mqttConnect: mqttConnect,
     wsConnect: wsConnect,
@@ -157,8 +160,8 @@ void main() {
         (request) async => fail('no SOAP exchange belongs in this test'),
       ),
     ),
-    kasa: KasaControlClient(codec),
-    rabbitAir: RabbitAirControlClient(codec),
+    kasa: KasaControlClient(codec, exchange: kasaExchange),
+    rabbitAir: RabbitAirControlClient(codec, exchange: rabbitAirExchange),
     ecp2:
         ecp2 ??
         Ecp2ControlService(
@@ -748,6 +751,102 @@ void main() {
         const {},
       );
       expect(limitlessled.sent.single.port, 9000);
+    });
+  });
+
+  // A Kasa device answers every command, and says in the answer when it did
+  // not do it: a bulb's brightness sent to a plug comes back "module not
+  // support". The reply used to be thrown away, so the screen showed no error
+  // and a group counted the command as sent.
+  group('a Kasa command', () {
+    Future<void> send(String reply) =>
+        sender(
+          kasaExchange: (host, port, request, timeout) async =>
+              Uint8List.fromList(await codec.kasaEncodeFrame(json: reply)),
+        ).sendAction(
+          action(
+            'set_brightness',
+            'set_brightness',
+            transport: NetworkCommandSender.kasaTransport,
+          ),
+          {'brightness': '40'},
+        );
+
+    test('the device refuses fails, in words for a person', () async {
+      await expectLater(
+        send(
+          '{"smartlife.iot.smartbulb.lightingservice":'
+          '{"err_code":-1,"err_msg":"module not support"}}',
+        ),
+        throwsA(
+          isA<KasaRefusedException>()
+              .having((e) => e, 'type', isA<KasaControlException>())
+              .having(
+                (e) => friendlyErrorText(e, fallback: 'generic'),
+                'shown text',
+                'The device refused that command '
+                    '(module not support, error -1).',
+              ),
+        ),
+      );
+    });
+
+    test('the device takes does not', () async {
+      await send(
+        '{"smartlife.iot.smartbulb.lightingservice":'
+        '{"transition_light_state":{"brightness":40,"err_code":0}}}',
+      );
+    });
+  });
+
+  // The purifier answers every command too. Its refusal was not read either.
+  group('a Rabbit Air command', () {
+    const key = '0123456789abcdef0123456789abcdef';
+
+    /// Send one to a purifier that answers it with [answer].
+    Future<void> send(String answer) =>
+        sender(
+          rabbitAirExchange: (host, port, datagram, timeout) async {
+            final request =
+                jsonDecode(
+                      await codec.rabbitAirDecryptDatagram(
+                        userKey: key,
+                        datagram: datagram,
+                      ),
+                    )
+                    as Map;
+            // Asked first, by every session.
+            final said = request['cmd'] == 'time_sync'
+                ? '"data":{"ts":1760000000}'
+                : answer;
+            return [
+              Uint8List.fromList(
+                await codec.rabbitAirEncryptDatagram(
+                  userKey: key,
+                  plaintext: '{"id":${request['id']},$said}',
+                ),
+              ),
+            ];
+          },
+        ).sendAction(
+          action(
+            'turn_on',
+            'set_power',
+            transport: NetworkCommandSender.rabbitAirTransport,
+          ),
+          const {},
+          rabbitAirKey: key,
+        );
+
+    test('the purifier refuses fails', () async {
+      await expectLater(
+        send('"error":true'),
+        throwsA(isA<RabbitAirControlException>()),
+      );
+    });
+
+    test('the purifier takes does not', () async {
+      await send('"error":false,"data":{"power":true}');
     });
   });
 

@@ -82,7 +82,7 @@ class WsConnectionException implements UserFacingException {
   String toString() => message;
 }
 
-/// The socket never opened because iOS's Local Network gate is closed.
+/// The socket never opened, perhaps because of iOS: see [LocalNetworkDenial].
 class WsLocalNetworkDeniedException extends WsConnectionException
     implements LocalNetworkDenial {
   const WsLocalNetworkDeniedException() : super(localNetworkDeniedMessage);

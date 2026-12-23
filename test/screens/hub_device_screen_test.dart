@@ -9,6 +9,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/network_device.dart';
@@ -19,6 +20,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/hub_device_screen.dart';
 import 'package:liberated_bread_mobile/services/hub_credential_store.dart';
 import 'package:liberated_bread_mobile/services/hub_http_client.dart';
+import 'package:liberated_bread_mobile/services/hue_pairing_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/hub_child_light_card.dart';
 
@@ -170,14 +172,58 @@ class _StubHubClient extends HubHttpClient {
   }
 }
 
+/// A keychain that starts refusing when told to.
+class _Keychain extends InMemorySettingsStore {
+  bool refusesReads = false;
+  bool refusesWrites = false;
+
+  void _check(bool refuses) {
+    if (refuses) throw PlatformException(code: 'keychain');
+  }
+
+  @override
+  Future<String?> read(String key) async {
+    _check(refusesReads);
+    return super.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    _check(refusesWrites);
+    return super.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _check(refusesWrites);
+    return super.delete(key);
+  }
+}
+
+/// A bridge whose button has just been pressed.
+class _PairsAtOnce extends HuePairingService {
+  _PairsAtOnce({required super.codec, required super.client});
+
+  @override
+  Future<PairingResult> pair({
+    required String specYaml,
+    required String host,
+    required String bridgeId,
+    Duration window = HuePairingService.defaultWindow,
+    Duration interval = HuePairingService.defaultInterval,
+    Future<void>? cancelled,
+    void Function(int attempt)? onAttempt,
+  }) async => const PairingResult(username: 'issued');
+}
+
 void main() {
-  late InMemorySettingsStore settings;
+  late _Keychain settings;
   late HubCredentialStore store;
   late _StubHubClient client;
   late FakeSpecCodec codec;
 
   setUp(() {
-    settings = InMemorySettingsStore();
+    settings = _Keychain();
     store = HubCredentialStore(settings);
     client = _StubHubClient(store);
     codec = FakeSpecCodec(
@@ -208,6 +254,9 @@ void main() {
       settingsStoreProvider.overrideWithValue(settings),
       specCodecProvider.overrideWithValue(codec),
       hubHttpClientProvider.overrideWithValue(client),
+      huePairingServiceProvider.overrideWithValue(
+        _PairsAtOnce(codec: codec, client: client),
+      ),
     ],
     child: MaterialApp(
       home: HubDeviceScreen(
@@ -316,6 +365,31 @@ void main() {
     client.putGate!.complete();
     await tester.pumpAndSettle();
     expect(find.byType(Switch), findsNWidgets(2));
+  });
+
+  testWidgets('a refused write says so however far down the light is', (
+    tester,
+  ) async {
+    await store.saveCredentials(
+      _bridgeId,
+      const HubCredentials(username: 'testuser'),
+    );
+    codec.instances = [
+      for (var i = 1; i <= 30; i++) NetworkInstanceDto(id: '$i', label: 'L$i'),
+    ];
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('L30'), 300);
+    await tester.pumpAndSettle();
+    client.sendError = HubTransportException('HTTP 503');
+
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('did not accept that').hitTestable(),
+      findsOneWidget,
+    );
   });
 
   // By the re-read the bridge has taken the write. Sharing one catch called
@@ -599,6 +673,18 @@ void main() {
     expect(client.configFetches, 2);
   });
 
+  testWidgets('a bridge that hangs up is there, and is not called gone', (
+    tester,
+  ) async {
+    client.configError = HubHungUpException('reset by peer');
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('hung up'), findsOneWidget);
+    expect(find.textContaining('Could not reach'), findsNothing);
+    expect(find.textContaining('new address'), findsNothing);
+  });
+
   testWidgets('forgetting the bridge clears the pairing after confirmation', (
     tester,
   ) async {
@@ -618,6 +704,98 @@ void main() {
 
     expect(await store.credentials(_bridgeId), isNull);
     expect(find.text('Pair with bridge'), findsOneWidget);
+  });
+
+  group('a keychain that refuses', () {
+    testWidgets('to be read is not called an unreachable bridge', (
+      tester,
+    ) async {
+      settings.refusesReads = true;
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Could not reach'), findsNothing);
+      expect(find.textContaining("device's keychain"), findsOneWidget);
+
+      settings.refusesReads = false;
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("device's keychain"), findsNothing);
+    });
+
+    // Sending reads the certificate the bridge was paired under.
+    testWidgets('during a press is not called a refusal by the bridge', (
+      tester,
+    ) async {
+      await store.saveCredentials(
+        _bridgeId,
+        const HubCredentials(username: 'testuser'),
+      );
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      client.sendError = PlatformException(code: 'keychain');
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining("device's keychain"), findsOneWidget);
+      expect(find.textContaining('did not accept'), findsNothing);
+    });
+
+    testWidgets('to store a pairing says so, and pairing again works', (
+      tester,
+    ) async {
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      settings.refusesWrites = true;
+      await tester.tap(find.text('Pair with bridge'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining("device's keychain").hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('Not paired yet'), findsOneWidget);
+
+      settings.refusesWrites = false;
+      await tester.tap(find.text('Pair with bridge'));
+      await tester.pumpAndSettle();
+      expect(find.byType(HubChildLightCard), findsNWidgets(2));
+      expect(find.textContaining("device's keychain"), findsNothing);
+      expect((await store.credentials(_bridgeId))?.username, 'issued');
+    });
+
+    testWidgets('to forget the bridge says so, and it stays paired', (
+      tester,
+    ) async {
+      await store.saveCredentials(
+        _bridgeId,
+        const HubCredentials(username: 'testuser'),
+      );
+      await tester.pumpWidget(wrap());
+      await tester.pumpAndSettle();
+
+      Future<void> forget() async {
+        await tester.tap(find.byType(PopupMenuButton<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Forget this bridge'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Forget'));
+        await tester.pumpAndSettle();
+      }
+
+      settings.refusesWrites = true;
+      await forget();
+      expect(find.byType(HubChildLightCard), findsNWidgets(2));
+      expect(
+        find.textContaining("device's keychain").hitTestable(),
+        findsOneWidget,
+      );
+
+      settings.refusesWrites = false;
+      await forget();
+      expect(find.text('Not paired yet'), findsOneWidget);
+      expect(find.textContaining("device's keychain"), findsNothing);
+    });
   });
 
   group('R-103: the bridge\'s dialect is stated in one place', () {

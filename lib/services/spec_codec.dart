@@ -53,6 +53,7 @@ export '../src/rust/api/device_api.dart'
         MatchResult,
         MatchConfidence,
         MacPrefixDto,
+        ManufacturerMaskDto,
         ManufacturerPrefixDto,
         ManufacturerRecordDto,
         ScanMatch,
@@ -385,10 +386,13 @@ abstract class SpecCodec {
   ///
   /// [ssdpTargets] is what the device itself answered to; it narrows a family
   /// spec's variant-scoped entities to the model actually found, so a Wemo
-  /// plug never grows the slow cooker's controls.
+  /// plug never grows the slow cooker's controls. [knownVariants] narrows the
+  /// ones no discovery answer can: the models an earlier surface's
+  /// `probeVariants` said this device is.
   Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
     required String specYaml,
     required List<String> ssdpTargets,
+    List<String> knownVariants = const [],
   });
 
   /// [networkEntitiesForDevice] with the device's state replies in hand:
@@ -1496,11 +1500,16 @@ class SpecMatch {
   /// The spec's declared service UUIDs the device actually carries.
   final List<String> matchedServiceUuids;
 
+  /// The scan list names this spec, on what the device advertised. Nothing
+  /// the codec's own match can say: see `withScanEvidence`.
+  final bool advertised;
+
   const SpecMatch({
     required this.entry,
     required this.matchedByNamePrefix,
     required this.confidence,
     required this.matchedServiceUuids,
+    this.advertised = false,
   });
 }
 
@@ -1760,6 +1769,16 @@ class FallbackSpecCatalogue implements SpecCatalogue {
 /// `test/services/spec_codec_ffi_budget_test.dart`.
 const catalogueChunkSize = 40;
 
+/// Manufacturer-specific advertisement data by company id, in the shape the
+/// matcher takes.
+List<ManufacturerRecordDto> manufacturerRecordsOf(Map<int, List<int>> data) => [
+  for (final record in data.entries)
+    ManufacturerRecordDto(
+      companyId: record.key,
+      data: Uint8List.fromList(record.value),
+    ),
+];
+
 /// The identifying projection of a parsed spec — the fields both scan
 /// matchers rank against.
 ///
@@ -1782,6 +1801,7 @@ SpecIdentityDto specIdentityOf(DeviceSpecDto spec) => SpecIdentityDto(
   serviceUuids: spec.serviceUuids,
   companyIds: spec.companyIds,
   manufacturerDataPrefixes: spec.manufacturerDataPrefixes,
+  manufacturerDataMasks: spec.manufacturerDataMasks,
   macPrefixes: spec.macPrefixes,
   mdnsServiceTypes: spec.mdnsServiceTypes,
   ssdpSearchTargets: spec.ssdpSearchTargets,

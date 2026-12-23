@@ -37,13 +37,23 @@ abstract interface class ClassicSppService {
     // iOS has no RFCOMM socket; what it has is ExternalAccessory, for the
     // printers that are Apple-certified. See ExternalAccessorySppService.
     if (Platform.isIOS) return ExternalAccessorySppService();
-    if (!Platform.isLinux) return const _UnsupportedClassicSppService();
+    if (!Platform.isLinux) {
+      return const ClassicSppService.unavailable(
+        'This printer uses Bluetooth Classic SPP, which this platform cannot '
+        'open from the app. Pair it in system settings or use its network '
+        'connection instead.',
+      );
+    }
     final view = BluezView();
     return BluezClassicSppService((address) async {
       final device = await view.device(address);
       return device == null ? null : _BluezDevice(device);
     });
   }
+
+  /// Answers everything it is asked with [why] it cannot.
+  const factory ClassicSppService.unavailable(String why) =
+      _UnavailableClassicSppService;
 }
 
 class ClassicSppException implements UserFacingException {
@@ -56,25 +66,20 @@ class ClassicSppException implements UserFacingException {
   String toString() => message;
 }
 
-class _UnsupportedClassicSppService implements ClassicSppService {
-  const _UnsupportedClassicSppService();
+class _UnavailableClassicSppService implements ClassicSppService {
+  final String why;
+
+  const _UnavailableClassicSppService(this.why);
 
   @override
-  Future<void> pair(String address) => throw const ClassicSppException(
-    'This printer uses Bluetooth Classic SPP, which this platform cannot '
-    'open from the app. Pair it in system settings or use its network '
-    'connection instead.',
-  );
+  Future<void> pair(String address) async => throw ClassicSppException(why);
 
   @override
   Future<Uint8List> request(
     String address,
     List<int> payload, {
     Duration timeout = const Duration(seconds: 12),
-  }) async {
-    await pair(address);
-    throw StateError('unsupported SPP request did not throw');
-  }
+  }) async => throw ClassicSppException(why);
 
   @override
   Future<List<Uint8List>> sendJob(
@@ -84,10 +89,7 @@ class _UnsupportedClassicSppService implements ClassicSppService {
     required Set<int> stopValues,
     Duration settle = Duration.zero,
     Duration timeout = const Duration(seconds: 60),
-  }) async {
-    await pair(address);
-    throw StateError('unsupported SPP job did not throw');
-  }
+  }) async => throw ClassicSppException(why);
 }
 
 abstract interface class ClassicBluetoothAdapter {

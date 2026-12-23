@@ -35,6 +35,7 @@ NetworkEntityDto _entity({
   String? transport,
   String? key,
   String? deviceClass,
+  bool isInstanced = false,
   List<NetworkActionDto> actions = const [],
 }) => NetworkEntityDto(
   name: 'Power',
@@ -43,7 +44,7 @@ NetworkEntityDto _entity({
   platform: platform,
   stateCommand: stateCommand,
   transport: transport,
-  isInstanced: false,
+  isInstanced: isInstanced,
   options: const [],
   actions: actions,
 );
@@ -195,7 +196,53 @@ void main() {
       expect(plan.isEmpty, isTrue);
     });
 
-    test('credentialed and instanced actions never join a bulk send', () {
+    // Each child has its own id, which the runner gets from the reply that
+    // lists them. Off a transport whose reply never reaches it as text it
+    // cannot, and an entity with children has no one state to gate on.
+    test('a control with children joins where they can be listed', () {
+      NetworkEntityDto outlets(String role, String transport) => _entity(
+        isInstanced: true,
+        stateCommand: 'list_children',
+        transport: transport,
+        actions: [
+          NetworkActionDto(
+            role: role,
+            commandName: 'child_$role',
+            transport: transport,
+            userParams: const [],
+            readBack: const [],
+            credentials: const [],
+            instanceParams: const [
+              NetworkSourceParamDto(param: 'child_id', name: 'id'),
+            ],
+          ),
+        ],
+      );
+      for (final transport in ['http', 'tcp-json']) {
+        final entity = outlets('turn_off', transport);
+        expect(supportedNetworkGroupOps([entity]), {GroupOp.turnOff});
+        final plan = resolveNetworkGroupPlan(
+          op: GroupOp.turnOff,
+          entities: [entity],
+        );
+        expect(plan.direct.single.action.commandName, 'child_turn_off');
+      }
+      for (final entity in [
+        outlets('turn_off', 'soap'),
+        outlets('toggle', 'http'),
+      ]) {
+        expect(supportedNetworkGroupOps([entity]), isEmpty);
+        expect(
+          resolveNetworkGroupPlan(
+            op: GroupOp.turnOff,
+            entities: [entity],
+          ).isEmpty,
+          isTrue,
+        );
+      }
+    });
+
+    test('a credentialed action never joins a bulk send', () {
       const credentialed = NetworkActionDto(
         role: 'turn_off',
         commandName: 'off',

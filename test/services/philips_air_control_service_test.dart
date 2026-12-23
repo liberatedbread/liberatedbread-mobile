@@ -10,8 +10,10 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/services/philips_air_control_service.dart';
 
+import '../fakes/fake_datagram_socket.dart';
 import '../helpers/host_rust_lib.dart';
 
 /// The spec's vectors (philips-air-coap.yaml, protocol_details.envelope).
@@ -315,6 +317,41 @@ void main() {
         ),
       ),
     );
+  });
+
+  // Nothing listened for the socket's error, so a send the phone refused was
+  // an uncaught error in the log and "did not answer" on the screen.
+  group('a send the phone could not make', () {
+    PhilipsAirControlClient refusing(int errno) => PhilipsAirControlClient(
+      bind: () async => FakeDatagramSocket(
+        refuse: (address, port) => true,
+        refuseErrno: errno,
+      ),
+    );
+
+    test('says the purifier is not reachable, at once', () async {
+      final clock = Stopwatch()..start();
+      await expectLater(
+        refusing(113).readStatus('192.168.1.40', 5683),
+        throwsA(
+          isA<DeviceUnreachable>().having(
+            (e) => e.message,
+            'message',
+            deviceUnreachableMessage,
+          ),
+        ),
+      );
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+    });
+
+    test('or that iOS stopped it at the Local Network gate', () async {
+      debugLocalNetworkGatePlatform = true;
+      addTearDown(() => debugLocalNetworkGatePlatform = null);
+      await expectLater(
+        refusing(65).readStatus('192.168.1.40', 5683),
+        throwsA(isA<LocalNetworkDenial>()),
+      );
+    });
   });
 
   test('garbage and other tokens are passed over, not read', () async {

@@ -5,9 +5,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../core/error_text.dart';
+import '../core/local_network.dart';
 import '../core/log.dart';
 import '../core/stop_signal.dart';
-import 'real_network_scan_service.dart' show isLocalNetworkDenied;
+import 'datagram_bind.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a LOY SPACE / popled.cn LED panel over Wi-Fi: its
@@ -43,13 +44,17 @@ class PopledUdpClient {
   /// Sends of one frame before it is reported unanswered (the first included).
   final int attempts;
 
+  /// Where the socket comes from; tests may bind elsewhere.
+  final Future<RawDatagramSocket> Function() _bind;
+
   int _seq = firstSeq;
 
   PopledUdpClient(
     this._codec, {
     this.ackTimeout = const Duration(seconds: 2),
     this.attempts = 3,
-  });
+    Future<RawDatagramSocket> Function()? bind,
+  }) : _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0));
 
   /// The sequence number the next frame carries. Starts at 1 and rises by one
   /// per frame, wrapping with the wire's 16 bits, as the spec's `sequence`
@@ -96,7 +101,7 @@ class PopledUdpClient {
     }
     final RawDatagramSocket socket;
     try {
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      socket = await _bind();
     } on SocketException catch (e) {
       throw PopledUdpException(
         'Could not open a socket to talk to the panel (${e.message}).',
@@ -108,7 +113,7 @@ class PopledUdpClient {
     // Datagrams from the panel since the frame in flight was first sent. A
     // reply can span datagrams, so they are read together.
     final inbox = <Uint8List>[];
-    Object? refusal;
+    PopledUdpException? refusal;
     Completer<void>? arrived;
     void wake() {
       final waiting = arrived;
@@ -128,7 +133,7 @@ class PopledUdpClient {
       // dart:io never throws a refused send: it returns 0 and delivers the
       // SocketException here, so listening is how a refusal is seen.
       onError: (Object e) {
-        refusal ??= e;
+        refusal ??= _sendError(e, host);
         wake();
       },
     );
@@ -158,7 +163,7 @@ class PopledUdpClient {
               ),
             );
             final failed = refusal;
-            if (failed != null) throw _sendError(failed);
+            if (failed != null) throw failed;
           }
           answer = await _awaitReply(send.seq, inbox, () {
             final next = Completer<void>();
@@ -197,14 +202,14 @@ class PopledUdpClient {
     int seq,
     List<Uint8List> inbox,
     Future<void> Function() arm,
-    Object? Function() refusal,
+    PopledUdpException? Function() refusal,
   ) async {
     final deadline = DateTime.now().add(ackTimeout);
     var read = 0;
     while (true) {
       final next = arm();
       final failed = refusal();
-      if (failed != null) throw _sendError(failed);
+      if (failed != null) throw failed;
       if (inbox.length > read) {
         read = inbox.length;
         final replies = await _codec.popledUdpReadReplies(
@@ -226,15 +231,9 @@ class PopledUdpClient {
     }
   }
 
-  static PopledUdpException _sendError(Object error) {
-    if (isLocalNetworkDenied(
-      error,
-      isApplePlatform: Platform.isIOS || Platform.isMacOS,
-    )) {
-      return const PopledUdpException(
-        'The phone could not send to the panel: Local Network access is off '
-        'for this app (Settings → Privacy & Security → Local Network).',
-      );
+  static PopledUdpException _sendError(Object error, String host) {
+    if (localNetworkDeniedText(error, host: host) != null) {
+      return const PopledUdpLocalNetworkDeniedException();
     }
     final detail = error is SocketException
         ? (error.osError?.message ?? error.message)
@@ -253,4 +252,11 @@ class PopledUdpException implements UserFacingException {
   const PopledUdpException(this.message);
   @override
   String toString() => 'PopledUdpException: $message';
+}
+
+/// The frame may not have left the phone: see [LocalNetworkDenial].
+class PopledUdpLocalNetworkDeniedException extends PopledUdpException
+    implements LocalNetworkDenial {
+  const PopledUdpLocalNetworkDeniedException()
+    : super(localNetworkDeniedMessage);
 }
