@@ -699,40 +699,59 @@ void main() {
     });
 
     // Regression: a write over Bluetooth sends the whole image back and
-    // nothing here looked at what was in it, so a blank one -- the demo
-    // radio saved them beside real copies -- would have erased the radio.
-    test('a blank image never connects', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
-      final fake = FakeBleService();
-      final offline = BaofengBleProgrammer(fake, timing: _fast);
-      final model = (await rust.radioModels()).singleWhere(
-        (m) => m.id == uv5rMiniProfile.id,
-      );
-      final blank = RadioCodeplug(
-        modelId: uv5rMiniProfile.id,
-        image: Uint8List(model.imageLen)..fillRange(0, model.imageLen, 0xFF),
-        readAt: DateTime(2026, 9, 27),
-      );
-      for (final write in [
-        offline.restoreCodeplug(
-          deviceId: _deviceId,
-          profile: uv5rMiniProfile,
-          codeplug: blank,
-        ),
-        offline.writeChannels(
-          deviceId: _deviceId,
-          profile: uv5rMiniProfile,
-          base: blank,
-          channels: const [],
-        ),
-      ]) {
-        await expectLater(
-          write.drain<void>(),
-          throwsA(isA<BlankCodeplugException>()),
+    // nothing here looked at what was in it, so a blank one, or one with
+    // channels and nothing else -- demo mode saved both beside real copies --
+    // would have erased the radio's settings.
+    for (final (what, erasedFrom) in [
+      ('a blank image', 0),
+      ('an image with channels and no settings', RadioCodeplug.settingsStart),
+    ]) {
+      test('$what never connects', () async {
+        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        final fake = FakeBleService();
+        final offline = BaofengBleProgrammer(fake, timing: _fast);
+        final model = (await rust.radioModels()).singleWhere(
+          (m) => m.id == uv5rMiniProfile.id,
         );
-      }
-      expect(fake.events, isEmpty, reason: 'not so much as a connect');
-    });
+        final erased = RadioCodeplug(
+          modelId: uv5rMiniProfile.id,
+          image: Uint8List(model.imageLen)
+            ..fillRange(erasedFrom, model.imageLen, 0xFF),
+          readAt: DateTime(2026, 9, 27),
+        );
+        for (final (write, says) in [
+          (
+            offline.restoreCodeplug(
+              deviceId: _deviceId,
+              profile: uv5rMiniProfile,
+              codeplug: erased,
+            ),
+            'That copy is blank where',
+          ),
+          (
+            offline.writeChannels(
+              deviceId: _deviceId,
+              profile: uv5rMiniProfile,
+              base: erased,
+              channels: const [],
+            ),
+            'The radio sent back blank',
+          ),
+        ]) {
+          await expectLater(
+            write.drain<void>(),
+            throwsA(
+              isA<BlankCodeplugException>().having(
+                (e) => e.message,
+                'message',
+                contains(says),
+              ),
+            ),
+          );
+        }
+        expect(fake.events, isEmpty, reason: 'not so much as a connect');
+      });
+    }
 
     test(
       'an image of the wrong size is refused before anything is sent',

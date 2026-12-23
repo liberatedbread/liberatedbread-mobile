@@ -166,7 +166,9 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     required Uint8List updated,
   }) async* {
     if (!supports(profile)) throw const RadioUnsupportedException();
-    if (base.isBlank) throw BlankCodeplugException.fromRadio(base.length);
+    // Only what differs is sent, so settings that did not come back are no
+    // reason to refuse: they are left as they are.
+    if (base.isBlank) throw BlankCodeplugException.fromRadio(base);
     final List<rust.CodeplugBlockDto> blocks;
     try {
       blocks = await rust.uv5RChangedBlocks(
@@ -211,6 +213,16 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     return _limits.apply(codeplug, profile, limits);
   }
 
+  @override
+  Future<RadioCodeplug> withLimitsOf(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) async {
+    if (!supports(profile)) throw const RadioUnsupportedException();
+    return _limits.carryOver(codeplug, profile, from: from);
+  }
+
   /// Band limits come down to a write like any other: the fields change in
   /// a copy of [base], and [writeImage] sends the one or two blocks that
   /// hold them — checking first that this is the radio [base] came from, and
@@ -238,7 +250,7 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
     required RadioCodeplug codeplug,
   }) async* {
     if (!supports(profile)) throw const RadioUnsupportedException();
-    if (codeplug.isBlank) throw const BlankCodeplugException.saved();
+    if (codeplug.hasNoSettings) throw const BlankCodeplugException.saved();
     final blocks = await rust.uv5RRestorePlan(
       image: codeplug.image,
       modelId: profile.id,
@@ -317,12 +329,7 @@ class SerialRadioProgrammer implements BandLimitProgrammer {
           block.imageOffset + block.len,
         );
         if (!listEquals(got.sublist(at, at + block.len), want)) {
-          throw RadioProtocolException.diagnosed(
-            RadioDiagnostics.verifyMismatch(block.addr),
-            'The radio does not hold what was written at '
-            '0x${block.addr.toRadixString(16).padLeft(4, '0')}. '
-            'Restore your backup before using it.',
-          );
+          throw RadioMismatchException(block.addr);
         }
       }
     }

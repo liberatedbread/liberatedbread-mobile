@@ -58,17 +58,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A radio opened up for MARS, CAP or emergency use stays open.** "Widen its
   transmit limits" and restoring a backup could each close one again, whether
   this app had opened it or something else. Both now keep whichever limits are
-  wider, and a restore asks before it replaces any it cannot read. The app
-  cannot see this setting on the Bluetooth models, so check it there after a
-  restore.
-- **"Put back its own limits" no longer takes two radios for one.** Radios do
-  not tell the app which one they are, so it remembered one set of limits for
-  each model, and a second radio could be given the first one's. It keeps every
-  set now, and asks which is this radio's.
+  wider. A restore asks before a copy opens the radio up any further, and when
+  it cannot read the limits to compare them. If an earlier version closed yours,
+  "Put back its original transmit limits" opens it again. That version kept them
+  for the first radio of each model only: for another, restore a backup from
+  before then and use its limits. The app cannot see this setting on the
+  Bluetooth models, so check it there after a restore.
+- **"Put back its original transmit limits" no longer takes two radios for
+  one.** Radios do not tell the app which one they are, so it remembered one set
+  of limits for each model, and a second radio could be given the first one's.
+  It keeps every set now, asks which is this radio's, and leaves alone a radio
+  that is not as this app left it.
 - **A radio's backups are never deleted.** Only the newest ten and the oldest of
   each model were kept, so the one copy of what a second radio came with could
-  go. A radio that reads back blank is no longer saved as a copy, and a blank
-  copy is never written to one.
+  go. A copy that is blank where the settings should be is no longer written to
+  a radio, which would erase them. Demo mode had saved copies like that among
+  the real ones.
 - What a radio is doing, and how it went, stays on the screen. It was above the
   buttons that start it, out of sight on a phone.
 - **A Wi-Fi device that refuses, or is not there, says so.** An unplugged plug

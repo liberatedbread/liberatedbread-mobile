@@ -227,15 +227,17 @@ class CodeplugEncoder {
   /// The length has to be the model's because the codecs check it -- the
   /// older family refuses any other size outright. The older family's also
   /// has to say what firmware it came from, since that is what says where
-  /// its transmit limits are; the newer one's is 0xFF throughout, which is
-  /// what its codec reads as an empty slot.
+  /// its transmit limits are. The newer one's channels are 0xFF, which its
+  /// codec reads as empty slots, and its settings are not: a copy with those
+  /// erased is refused (see [RadioCodeplug.hasNoSettings]).
   Future<Uint8List> factoryImage(RadioProfile profile) async {
     switch (profile.programmingFamily) {
       case ProgrammingFamily.bleUv17Pro:
       case ProgrammingFamily.serialUv17Pro:
         final models = await rust.radioModels();
         final length = models.firstWhere((m) => m.id == profile.id).imageLen;
-        return Uint8List(length)..fillRange(0, length, 0xFF);
+        return Uint8List(length)
+          ..fillRange(0, RadioCodeplug.settingsStart, 0xFF);
       case ProgrammingFamily.serialUv5r:
         return rust.uv5RFactoryImage(modelId: profile.id);
     }
@@ -294,6 +296,33 @@ class BandLimitCodec {
       throw RadioProtocolException(
         '${limits.label} is not something this radio can hold. Nothing was '
         'sent to the radio.',
+      );
+    }
+  }
+
+  /// A copy of [codeplug] holding the limits [from] holds, byte for byte,
+  /// and otherwise the same.
+  Future<RadioCodeplug> carryOver(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) async {
+    if (!profile.txUnlock.supported) throw const RadioUnsupportedException();
+    try {
+      return RadioCodeplug(
+        modelId: codeplug.modelId,
+        image: await rust.uv5RCopyBandLimits(
+          image: codeplug.image,
+          from: from.image,
+          modelId: profile.id,
+        ),
+        readAt: codeplug.readAt,
+      );
+    } catch (error) {
+      Log.radio.warning('could not carry band limits over', error: error);
+      throw const RadioProtocolException(
+        'That copy does not match this radio. It may be from another kind of '
+        'radio, or from other firmware. Nothing was written.',
       );
     }
   }

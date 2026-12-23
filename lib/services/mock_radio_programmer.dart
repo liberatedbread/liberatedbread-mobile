@@ -115,7 +115,7 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     required RadioCodeplug base,
     required List<RadioChannel> channels,
   }) async* {
-    if (base.isBlank) throw BlankCodeplugException.fromRadio(base.length);
+    if (base.hasNoSettings) throw BlankCodeplugException.fromRadio(base);
     // Encoded before anything is "sent", as the real drivers do it: a plan
     // the codec refuses fails here, with the radio untouched.
     final image = await encoder.encode(base, profile, channels);
@@ -137,7 +137,7 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     required RadioProfile profile,
     required RadioCodeplug codeplug,
   }) async* {
-    if (codeplug.isBlank) throw const BlankCodeplugException.saved();
+    if (codeplug.hasNoSettings) throw const BlankCodeplugException.saved();
     yield* _stages(RadioProgressStage.writing, 'Restoring the backup…');
     images[profile.id] = Uint8List.fromList(codeplug.image);
     yield const RadioProgressEvent(
@@ -159,6 +159,13 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     RadioProfile profile,
     RadioBandLimits limits,
   ) => _limits.apply(codeplug, profile, limits);
+
+  @override
+  Future<RadioCodeplug> withLimitsOf(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) => _limits.carryOver(codeplug, profile, from: from);
 
   @override
   Stream<RadioProgressEvent> writeBandLimits({

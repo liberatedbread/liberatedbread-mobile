@@ -549,17 +549,26 @@ further than this app does, with a MARS or CAP modification kept for
 emergencies, and would find out it had been closed only when it would not
 transmit.
 
-- Widening and restoring only ever open a radio up. Each writes the wider of
-  what the radio holds and what it was about to write, edge by edge
-  (`RadioBandLimits.widenedBy`), and a restore says when it kept the radio's.
-  One that cannot read the radio's asks before it replaces them.
-- Putting limits back is the one thing that narrows, and only on a radio that
-  holds what this app would have made of them (`RadioBandLimits.cameFrom`).
+- Widening and restoring never narrow a radio. Each writes the wider of what
+  the radio holds and what it was about to write, edge by edge
+  (`RadioBandLimits.widenedBy`). A restore says when it kept the radio's, and
+  asks before a copy opens the radio up. It asks whose limits to write when it
+  cannot read one or the other: they may be damage, or how somebody opened the
+  radio up, and `withLimitsOf` can keep them byte for byte. Once it has asked
+  it reads the radio again, since another may be on the cable by then.
+- Putting limits back is otherwise the one thing that narrows, and only a radio
+  that holds exactly what this app set (`KeptBandLimits.leftAt`). Close is not
+  enough: most radios come with one band where this app would have put it. Nor
+  is a restore kept for it to undo, since that may have given a radio back the
+  wider limits its owner set. An earlier version wrote its own range over those,
+  so for a radio it cut down, putting them back is what opens it again
+  (`KeptBandLimits.cutDown`).
 - A cable radio names its model but never itself, so every different set of
-  limits read before a widening is kept, and the screen asks which was this
-  radio's. For the same reason no saved backup is ever deleted: a copy does not
-  say which radio of a model it came from, so nothing can tell when one is the
-  only copy of what a radio came with.
+  limits read before a radio is widened is kept, with what it was then set to,
+  and the screen asks which was this radio's. If that cannot be saved, the
+  radio is left alone. For the same reason no saved backup is ever deleted: a
+  copy does not say which radio of a model it came from, so nothing can tell
+  when one is the only copy of what a radio came with.
 
 ### DeviceScreen — `lib/screens/device_screen.dart`
 

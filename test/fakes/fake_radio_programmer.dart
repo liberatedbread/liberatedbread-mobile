@@ -163,6 +163,25 @@ class FakeRadioProgrammer implements BandLimitProgrammer {
     );
   }
 
+  /// Where the raw bytes [withLimitsOf] copies stand in these images.
+  static const limitsAt = 0x1900;
+
+  @override
+  Future<RadioCodeplug> withLimitsOf(
+    RadioCodeplug codeplug,
+    RadioProfile profile, {
+    required RadioCodeplug from,
+  }) async {
+    final image = Uint8List.fromList(codeplug.image)
+      ..setRange(limitsAt, limitsAt + 10, from.image, limitsAt);
+    limitsIn[image] = limitsIn[from.image] ?? bandLimits;
+    return RadioCodeplug(
+      modelId: codeplug.modelId,
+      image: image,
+      readAt: codeplug.readAt,
+    );
+  }
+
   @override
   Stream<RadioProgressEvent> writeBandLimits({
     required String deviceId,

@@ -297,6 +297,19 @@ Future<Uint8List> uv5RApplyBandLimits({
   modelId: modelId,
 );
 
+/// A copy of `image` holding the limits `from` holds, byte for byte, whether
+/// or not they read as numbers. An error unless both are from radios with
+/// the same ident and firmware.
+Future<Uint8List> uv5RCopyBandLimits({
+  required List<int> image,
+  required List<int> from,
+  required String modelId,
+}) => RustLib.instance.api.crateApiRadioApiUv5RCopyBandLimits(
+  image: image,
+  from: from,
+  modelId: modelId,
+);
+
 /// One band's transmit limits, in whole megahertz.
 class BandLimitDto {
   final bool txEnabled;

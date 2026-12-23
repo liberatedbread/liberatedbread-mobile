@@ -8,8 +8,20 @@ import 'package:liberated_bread_mobile/models/radio_band_limits.dart';
 import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/providers/radio_profile_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
+import 'package:liberated_bread_mobile/services/settings_store.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+
+/// A device with no room to save anything while [full].
+class _FullStore extends InMemorySettingsStore {
+  bool full = true;
+
+  @override
+  Future<void> write(String key, String value) {
+    if (full) throw SettingNotSavedException(key);
+    return super.write(key, value);
+  }
+}
 
 ProviderContainer _container(InMemorySettingsStore store) {
   final container = ProviderContainer(
@@ -67,6 +79,15 @@ void main() {
         uv5gProfile,
       );
     });
+
+    test('is the one chosen even when it cannot be saved', () async {
+      final container = _container(_FullStore());
+      await container.read(selectedRadioProfileProvider.future);
+      await container
+          .read(selectedRadioProfileProvider.notifier)
+          .select(uv5gProfile);
+      expect(container.read(selectedRadioProfileProvider).value, uv5gProfile);
+    });
   });
 
   group('the transmit-range unlock', () {
@@ -104,6 +125,16 @@ void main() {
         second.read(txUnlockProvider.notifier).isEnabledFor(uv5rProfile),
         isTrue,
       );
+    });
+
+    // It is set once the radio has been written, so there is nothing to
+    // stop, and "that did not finish" would be untrue.
+    test('that cannot be saved holds until the app closes', () async {
+      final container = _container(_FullStore());
+      await container.read(txUnlockProvider.future);
+      final notifier = container.read(txUnlockProvider.notifier);
+      await notifier.setEnabled(uv5rProfile, true);
+      expect(notifier.isEnabledFor(uv5rProfile), isTrue);
     });
 
     test('cannot be turned on for a radio with no software path', () async {
@@ -238,8 +269,16 @@ void main() {
       vhf: BandLimit(txEnabled: true, lowerMhz: 144, upperMhz: 148),
       uhf: BandLimit(txEnabled: true, lowerMhz: 420, upperMhz: 450),
     );
-    OriginalBandLimits read(RadioBandLimits limits, int day) =>
-        OriginalBandLimits(limits: limits, readAt: DateTime.utc(2026, 9, day));
+    final widened = RadioBandLimits.widenedFor(uv5rProfile)!;
+    OriginalBandLimits read(
+      RadioBandLimits limits,
+      int day, {
+      RadioBandLimits? setTo,
+    }) => OriginalBandLimits(
+      limits: limits,
+      readAt: DateTime.utc(2026, 9, day),
+      setTo: setTo,
+    );
     final first = read(stock, 20);
 
     // Regression: only the first was kept, so the second radio of a model
@@ -266,10 +305,17 @@ void main() {
       final notifier = _container(
         store,
       ).read(originalBandLimitsProvider.notifier);
-      await notifier.record(uv5rProfile, first);
-      await notifier.record(uv5rProfile, read(stock, 25));
+      final kept = read(stock, 20, setTo: widened);
+      await notifier.record(uv5rProfile, kept);
+      await notifier.record(uv5rProfile, read(stock, 25, setTo: widened));
       expect(await _container(store).read(originalBandLimitsProvider.future), {
-        uv5rProfile.id: [first],
+        uv5rProfile.id: [kept],
+      });
+      // Not the same once this app has set one to something else.
+      final other = read(stock, 26, setTo: regional);
+      await notifier.record(uv5rProfile, other);
+      expect(await _container(store).read(originalBandLimitsProvider.future), {
+        uv5rProfile.id: [kept, other],
       });
     });
 
@@ -307,16 +353,27 @@ void main() {
 
     test('a UV-82HP shows what was recorded when it was a UV-5R', () {
       // Widened under the UV-5R profile before the HP had its own, its
-      // originals are keyed 'uv5r'; with nothing of its own recorded the
-      // HP profile still finds them for Put back.
+      // originals are keyed 'uv5r'; the HP profile still finds them for Put
+      // back.
       final kept = {
         uv5rProfile.id: [first],
       };
-      final found = OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile)!;
-      expect(found.originals, [first]);
-      expect(found.fromId, uv5rProfile.id);
+      final found = OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile);
+      expect(found.single.limits, stock);
+      expect(found.single.fromId, uv5rProfile.id);
+      expect(found.single.firstRadioOnly, isTrue);
+      // Nothing was kept of what it was set to, but it was always the same.
+      expect(found.single.setTo, {widened});
       // The legacy id is the HP's only: another model does not borrow it.
-      expect(OriginalBandLimitsNotifier.lookup(kept, bfF8hpProfile), isNull);
+      expect(OriginalBandLimitsNotifier.lookup(kept, bfF8hpProfile), isEmpty);
+    });
+
+    test('a UV-82HP is not shown what this version kept of a UV-5R', () {
+      // Which it will not program a UV-82HP as, so it is never an HP's.
+      final found = OriginalBandLimitsNotifier.lookup({
+        uv5rProfile.id: [read(stock, 20, setTo: widened)],
+      }, uv82hpProfile);
+      expect(found, isEmpty);
     });
 
     test('a UV-82HP widened keeps its own reading, not a UV-5R\'s', () async {
@@ -327,15 +384,111 @@ void main() {
       final notifier = container.read(originalBandLimitsProvider.notifier);
       await notifier.record(uv5rProfile, first);
       // The very same limits, so only whose they are tells them apart.
-      final hpBefore = read(stock, 28);
+      final hpBefore = read(stock, 28, setTo: widened);
       await notifier.record(uv82hpProfile, hpBefore);
       final kept = container.read(originalBandLimitsProvider).value!;
       expect(kept[uv82hpProfile.id], [hpBefore]);
       expect(kept[uv5rProfile.id], [first]);
-      // Its own reading now wins over the legacy one.
-      final found = OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile)!;
-      expect(found.originals, [hpBefore]);
-      expect(found.fromId, uv82hpProfile.id);
+      // One set to offer, and its own reading says whose.
+      final found = OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile);
+      expect(found.single.fromId, uv82hpProfile.id);
+      expect(found.single.readAt, hpBefore.readAt);
+      expect(found.single.firstRadioOnly, isFalse);
+    });
+
+    // Regression: the first id with anything under it was all that was
+    // shown, so one HP's own record hid another's from before.
+    test('a UV-82HP is offered its own and the older ones, oldest '
+        'first', () {
+      final found = OriginalBandLimitsNotifier.lookup({
+        uv82hpProfile.id: [read(regional, 28, setTo: widened)],
+        uv5rProfile.id: [first],
+      }, uv82hpProfile);
+      expect(found.map((each) => (each.limits, each.fromId)), [
+        (stock, uv5rProfile.id),
+        (regional, uv82hpProfile.id),
+      ]);
+    });
+
+    // It set one open further to the same range too. The copy taken before
+    // that, put back with its limits, then opens the radio up to both.
+    test('one an earlier version cut down is known as it left it, and with '
+        'what it lost', () {
+      const openEdge = RadioBandLimits(
+        vhf: BandLimit(txEnabled: true, lowerMhz: 108, upperMhz: 174),
+        uhf: BandLimit(txEnabled: true, lowerMhz: 400, upperMhz: 520),
+      );
+      final found = OriginalBandLimitsNotifier.lookup({
+        uv5rProfile.id: [read(openEdge, 20)],
+      }, uv5rProfile);
+      expect(found.single.setTo, {widened, openEdge.widenedBy(widened)});
+      expect(found.single.cutDown, isTrue);
+    });
+
+    // An earlier version widened radios and kept nothing of them, so once it
+    // widened one of a model, no set is sure to be the one to put back.
+    test('every set says whether others may not have been kept', () {
+      List<bool> othersNotKept(Map<String, List<OriginalBandLimits>> kept) => [
+        for (final each in OriginalBandLimitsNotifier.lookup(
+          kept,
+          uv82hpProfile,
+        ))
+          each.othersNotKept,
+      ];
+      final own = [
+        read(stock, 27, setTo: widened),
+        read(regional, 28, setTo: widened),
+      ];
+      expect(othersNotKept({uv82hpProfile.id: own}), [false, false]);
+      expect(
+        othersNotKept({
+          uv82hpProfile.id: [first, ...own],
+        }),
+        [true, true],
+      );
+      expect(
+        othersNotKept({
+          uv82hpProfile.id: own,
+          uv5rProfile.id: [first],
+        }),
+        [true, true],
+      );
+    });
+
+    test('one set of limits is offered once, with all it was set to', () {
+      const open = RadioBandLimits(
+        vhf: BandLimit(txEnabled: true, lowerMhz: 108, upperMhz: 199),
+        uhf: BandLimit(txEnabled: true, lowerMhz: 350, upperMhz: 550),
+      );
+      final found = OriginalBandLimitsNotifier.lookup({
+        uv5rProfile.id: [
+          first,
+          read(stock, 24, setTo: widened),
+          read(stock, 26, setTo: open),
+        ],
+      }, uv5rProfile);
+      expect(found.single.limits, stock);
+      expect(found.single.setTo, {widened, open});
+      expect(found.single.firstRadioOnly, isFalse);
+      expect(found.single.readAt, DateTime.utc(2026, 9, 24));
+    });
+
+    // What a radio held is only worth reading if it outlives the write.
+    test('that cannot be saved are not kept, and it says so', () async {
+      final store = _FullStore();
+      final container = _container(store);
+      final notifier = container.read(originalBandLimitsProvider.notifier);
+      await expectLater(
+        notifier.record(uv5rProfile, first),
+        throwsA(isA<OriginalLimitsNotSavedException>()),
+      );
+      expect(await container.read(originalBandLimitsProvider.future), isEmpty);
+      // Room again, so the next try is not told it is there already.
+      store.full = false;
+      await notifier.record(uv5rProfile, first);
+      expect(await _container(store).read(originalBandLimitsProvider.future), {
+        uv5rProfile.id: [first],
+      });
     });
 
     test('one record that cannot be read does not hide the others', () async {

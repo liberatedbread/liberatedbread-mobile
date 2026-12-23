@@ -40,7 +40,7 @@ class FakeCodeplugBackupStore implements CodeplugBackupStore {
   @override
   Future<CodeplugBackup> save(RadioCodeplug codeplug) async {
     if (codeplug.isBlank) {
-      throw BlankCodeplugException.fromRadio(codeplug.length);
+      throw BlankCodeplugException.fromRadio(codeplug);
     }
     saved.add(codeplug);
     _all.add(codeplug);

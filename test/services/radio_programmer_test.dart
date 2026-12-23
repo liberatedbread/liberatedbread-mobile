@@ -97,6 +97,51 @@ void main() {
     );
   });
 
+  // Regression: only a wholly blank copy was refused. Demo mode had saved
+  // its made-up radio's, channels and nothing else, among the real ones, and
+  // restoring one of those erases every setting the radio has.
+  test('a codeplug knows when it holds channels and no settings', () {
+    RadioCodeplug of(String modelId, int length, int? at) => RadioCodeplug(
+      modelId: modelId,
+      image: Uint8List(length)
+        ..fillRange(at ?? length, length, 0xFF)
+        ..fillRange(0, 8, 0x05),
+      readAt: DateTime.utc(2026, 8),
+    );
+
+    for (final (modelId, length, settings) in [
+      ('uv-5r-mini', 0x8240, 0x8040),
+      ('uv-32', 0x8380, 0x8040),
+      ('uv5r', 0x1948, 0x1808),
+    ]) {
+      final erased = of(modelId, length, settings);
+      expect(erased.hasNoSettings, isTrue, reason: modelId);
+      expect(erased.isBlank, isFalse, reason: modelId);
+      expect(of(modelId, length, null).hasNoSettings, isFalse, reason: modelId);
+      expect(
+        of(modelId, length, settings + 1).hasNoSettings,
+        isFalse,
+        reason: '$modelId: one setting is something to lose',
+      );
+    }
+  });
+
+  // Over a cable it is not possible: the write checks the firmware's name,
+  // and that was in what came back blank.
+  test('a cable radio that reads blank is not told to restore a backup', () {
+    String said(String modelId) => BlankCodeplugException.fromRadio(
+      RadioCodeplug(
+        modelId: modelId,
+        image: Uint8List(0x1948)..fillRange(0, 0x1948, 0xFF),
+        readAt: DateTime.utc(2026, 8),
+      ),
+    ).message;
+    expect(said('uv5r'), isNot(contains('restore a backup')));
+    expect(said('uv5r'), contains('cable'));
+    expect(said('uv-5r-mini'), contains('restore a backup'));
+    expect(said('uv-5r-mini'), isNot(contains('cable')));
+  });
+
   test('a codeplug knows its own size', () {
     final codeplug = RadioCodeplug(
       modelId: 'uv-5r-mini',
@@ -474,10 +519,18 @@ void main() {
           final mock = MockRadioProgrammer(stepDelay: Duration.zero);
           if (!mock.supports(profile)) continue;
           final read = await mock.readWhole(deviceId: 'mock', profile: profile);
-          expect(read.isBlank, isFalse, reason: profile.id);
+          expect(read.hasNoSettings, isFalse, reason: profile.id);
           final decoded = await const CodeplugDecoder().decode(read, profile);
           expect(decoded.channels, isNotEmpty, reason: profile.id);
           expect(decoded.hadGaps, isFalse, reason: profile.id);
+          // So the copy the demo takes of it is one the demo takes back.
+          await mock
+              .restoreCodeplug(
+                deviceId: 'mock',
+                profile: profile,
+                codeplug: read,
+              )
+              .drain<void>();
         }
       });
 
@@ -520,6 +573,10 @@ void main() {
             before.image,
             reason: 'and nothing else moved',
           );
+          expect(
+            (await mock.withLimitsOf(after, profile, from: before)).image,
+            before.image,
+          );
         }
       });
     });
@@ -555,6 +612,6 @@ class _StubEncoder extends CodeplugEncoder {
   @override
   Future<Uint8List> factoryImage(RadioProfile profile) async {
     madeFor.add(profile.id);
-    return Uint8List(imageLen)..fillRange(0, imageLen, 0xFF);
+    return Uint8List(imageLen)..fillRange(0, RadioCodeplug.settingsStart, 0xFF);
   }
 }

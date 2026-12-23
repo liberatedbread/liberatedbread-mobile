@@ -660,6 +660,21 @@ pub fn uv5r_apply_band_limits(
     )?)
 }
 
+/// A copy of `image` holding the limits `from` holds, byte for byte, whether
+/// or not they read as numbers. An error unless both are from radios with
+/// the same ident and firmware.
+pub fn uv5r_copy_band_limits(
+    image: Vec<u8>,
+    from: Vec<u8>,
+    model_id: String,
+) -> anyhow::Result<Vec<u8>> {
+    Ok(uv5r::copy_band_limits(
+        &image,
+        &from,
+        uv5r_model_or_error(&model_id)?,
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     //! The bridge's own work: the DTOs, the model lookups and what crosses

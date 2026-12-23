@@ -122,26 +122,22 @@ void main() {
     });
   });
 
-  group('cameFrom', () {
+  group('partWayFrom', () {
     final widened = RadioBandLimits.widenedFor(uv5rProfile)!;
 
-    test('what this app widened came from what it was', () {
+    test('is a radio one of whose bands was not reached', () {
       for (final original in [
-        _stock,
-        mhz(144, 148, 420, 450),
+        mhz(136, 174, 420, 450),
         // Open wider at one edge than this app goes, and left so.
-        mhz(108, 174, 400, 520),
-        mhz(136, 174, 400, 520, vhfTx: false),
+        mhz(108, 174, 420, 520),
       ]) {
         final after = original.widenedBy(widened);
         for (final held in [
-          after,
-          original,
           RadioBandLimits(vhf: after.vhf, uhf: original.uhf),
           RadioBandLimits(vhf: original.vhf, uhf: after.uhf),
         ]) {
           expect(
-            held.cameFrom(original, widened: widened),
+            held.partWayFrom(original, widened: widened),
             isTrue,
             reason: '${held.label} from ${original.label}',
           );
@@ -149,7 +145,7 @@ void main() {
       }
     });
 
-    test('limits opened another way did not', () {
+    test('is not one opened another way', () {
       for (final held in [
         mhz(108, 199, 350, 550),
         mhz(130, 180, 400, 520),
@@ -158,10 +154,65 @@ void main() {
         mhz(144, 148, 420, 450),
       ]) {
         expect(
-          held.cameFrom(_stock, widened: widened),
+          held.partWayFrom(_stock, widened: widened),
           isFalse,
           reason: held.label,
         );
+      }
+    });
+  });
+
+  group('KeptBandLimits', () {
+    final widened = RadioBandLimits.widenedFor(uv5rProfile)!;
+    KeptBandLimits kept(RadioBandLimits limits, Set<RadioBandLimits> setTo) =>
+        KeptBandLimits(
+          limits: limits,
+          readAt: DateTime.utc(2026, 9, 20),
+          fromId: uv5rProfile.id,
+          firstRadioOnly: false,
+          othersNotKept: false,
+          setTo: setTo,
+        );
+
+    test('is of a radio at what this app remembers setting, and at nothing '
+        'else', () {
+      final openEdge = mhz(108, 174, 400, 520);
+      final after = openEdge.widenedBy(widened);
+      final record = kept(openEdge, {after});
+      expect(record.leftAt(after), isTrue);
+      // Regression: this app's own range always passed. But a radio with an
+      // edge open further keeps it when widened, so one at exactly that
+      // range is another.
+      expect(record.leftAt(widened), isFalse);
+      expect(kept(openEdge, {after, widened}).leftAt(widened), isTrue);
+    });
+
+    // An earlier version set every radio to the same range, so one open
+    // further lost what it had. Those owners are told something else.
+    test('knows when what it was set to is less than it had', () {
+      expect(kept(_stock, {widened}).cutDown, isFalse);
+      final openEdge = mhz(108, 174, 400, 520);
+      final after = openEdge.widenedBy(widened);
+      expect(kept(openEdge, {after}).cutDown, isFalse);
+      expect(kept(openEdge, {after, widened}).cutDown, isTrue);
+    });
+
+    // Regression: each band was compared alone, so a radio whose VHF was the
+    // kept radio's and whose UHF was this app's range, as most of them come,
+    // was taken for one this app had widened, and its UHF was cut.
+    test('is not of a radio that only resembles one, band by band', () {
+      final small = mhz(136, 174, 400, 480);
+      final record = kept(small, {small.widenedBy(widened)});
+      expect(_stock.partWayFrom(small, widened: widened), isTrue);
+      expect(record.leftAt(_stock), isFalse);
+      for (final held in [
+        small,
+        mhz(108, 199, 350, 550),
+        mhz(130, 180, 400, 520),
+        mhz(130, 179, 350, 520),
+        mhz(144, 148, 420, 450),
+      ]) {
+        expect(record.leftAt(held), isFalse, reason: held.label);
       }
     });
   });
@@ -176,14 +227,28 @@ void main() {
   });
 
   test('limits survive a trip through JSON', () {
-    final original = OriginalBandLimits(
-      limits: _stock,
-      readAt: DateTime.utc(2026, 9, 20),
-    );
-    final back = OriginalBandLimits.fromJson(
-      jsonDecode(jsonEncode(original.toJson())),
-    );
-    expect(back, original);
+    for (final setTo in [mhz(130, 179, 400, 520), null]) {
+      final original = OriginalBandLimits(
+        limits: _stock,
+        readAt: DateTime.utc(2026, 9, 20),
+        setTo: setTo,
+      );
+      final back = OriginalBandLimits.fromJson(
+        jsonDecode(jsonEncode(original.toJson())),
+      );
+      expect(back, original);
+      expect(back!.setTo, setTo);
+    }
+  });
+
+  test('a record whose "set to" cannot be read is still the way back', () {
+    final kept = OriginalBandLimits.fromJson({
+      ..._stock.toJson(),
+      'readAt': '2026-09-20T14:02:00Z',
+      'setTo': {'vhf': 'wide'},
+    });
+    expect(kept!.limits, _stock);
+    expect(kept.setTo, isNull);
   });
 
   test('anything unreadable reads as nothing, not as a guess', () {

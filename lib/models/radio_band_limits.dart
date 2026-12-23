@@ -122,8 +122,8 @@ class RadioBandLimits {
   /// These limits, opened up as far as [other] wherever [other] goes
   /// further, band by band. Never narrower than either.
   ///
-  /// What this app writes when it widens a radio, and when it restores a
-  /// copy onto one. A radio may be open wider than this app would set it,
+  /// What this app writes when it widens a radio, and when a restored copy
+  /// opens one up. A radio may be open wider than this app would set it,
   /// with a MARS or CAP modification kept for emergencies, and its owner
   /// would only find out it had been closed when it would not transmit.
   RadioBandLimits widenedBy(RadioBandLimits other) => RadioBandLimits(
@@ -131,14 +131,16 @@ class RadioBandLimits {
     uhf: uhf.widenedBy(other.uhf),
   );
 
-  /// Whether a radio that held [original] would hold these limits after
-  /// this app widened it to [widened].
+  /// Whether each band of these is as [original] has it or widened to
+  /// [widened], one way or the other: what a write cut off between the bands
+  /// leaves on older firmware, which keeps them in two blocks.
   ///
-  /// Asked before [original] is put back, the one thing the app does that
-  /// narrows a radio: limits it did not set are not its to take away. Each
-  /// band is asked about alone, because older firmware keeps the two in two
-  /// blocks and a write cut off between them widens one.
-  bool cameFrom(RadioBandLimits original, {required RadioBandLimits widened}) {
+  /// Only ever a hint of what to try. A radio nobody touched may look the
+  /// same, since most come with one band at the range this app widens to.
+  bool partWayFrom(
+    RadioBandLimits original, {
+    required RadioBandLimits widened,
+  }) {
     final whole = original.widenedBy(widened);
     return (vhf == whole.vhf || vhf == original.vhf) &&
         (uhf == whole.uhf || uhf == original.uhf);
@@ -184,11 +186,24 @@ class OriginalBandLimits {
   /// When the radio they were read from was read.
   final DateTime readAt;
 
-  const OriginalBandLimits({required this.limits, required this.readAt});
+  /// What this app then set the radio to, which is all that putting
+  /// [limits] back may take away again.
+  ///
+  /// Null when an earlier version kept this. That one set every radio to
+  /// exactly the range this app widens to, whatever it held, and kept only
+  /// the first radio's limits of each model.
+  final RadioBandLimits? setTo;
+
+  const OriginalBandLimits({
+    required this.limits,
+    required this.readAt,
+    this.setTo,
+  });
 
   Map<String, dynamic> toJson() => {
     ...limits.toJson(),
     'readAt': readAt.toUtc().toIso8601String(),
+    'setTo': ?setTo?.toJson(),
   };
 
   static OriginalBandLimits? fromJson(Object? json) {
@@ -200,7 +215,11 @@ class OriginalBandLimits {
     final rawReadAt = json['readAt'];
     final readAt = rawReadAt is String ? DateTime.tryParse(rawReadAt) : null;
     if (limits == null || readAt == null) return null;
-    return OriginalBandLimits(limits: limits, readAt: readAt);
+    return OriginalBandLimits(
+      limits: limits,
+      readAt: readAt,
+      setTo: RadioBandLimits.fromJson(json['setTo']),
+    );
   }
 
   @override
@@ -208,8 +227,60 @@ class OriginalBandLimits {
       identical(this, other) ||
       other is OriginalBandLimits &&
           limits == other.limits &&
-          readAt == other.readAt;
+          readAt == other.readAt &&
+          setTo == other.setTo;
 
   @override
-  int get hashCode => Object.hash(limits, readAt);
+  int get hashCode => Object.hash(limits, readAt, setTo);
+
+  @override
+  String toString() =>
+      'OriginalBandLimits(${limits.label} at $readAt, set to ${setTo?.label})';
+}
+
+/// One set of limits "Put back" offers for a model, and all that is known of
+/// the radios that held it.
+@immutable
+class KeptBandLimits {
+  final RadioBandLimits limits;
+
+  /// When one of those radios was read.
+  final DateTime readAt;
+
+  /// The profile it was kept under. Not always the model's own: a UV-82HP
+  /// could only be programmed as a UV-5R before it had a profile.
+  final String fromId;
+
+  /// Whether only an earlier version kept it, which kept the first radio's
+  /// of each model and no other's.
+  final bool firstRadioOnly;
+
+  /// Whether an earlier version kept any of what is offered for the model.
+  /// It may have widened others and kept nothing of theirs, and the one to
+  /// put back may be such a radio, whichever set is picked for it.
+  final bool othersNotKept;
+
+  /// Everything this app may have left a radio that held [limits] at.
+  final Set<RadioBandLimits> setTo;
+
+  const KeptBandLimits({
+    required this.limits,
+    required this.readAt,
+    required this.fromId,
+    required this.firstRadioOnly,
+    required this.othersNotKept,
+    required this.setTo,
+  });
+
+  /// Whether [held] is exactly what this app set a radio that had [limits]
+  /// to.
+  ///
+  /// Asked before [limits] go back on, which may narrow a radio. Limits set
+  /// any other way are not this app's to take away.
+  bool leftAt(RadioBandLimits held) => setTo.contains(held);
+
+  /// Whether a radio that had [limits] was cut down when it was widened, as
+  /// an earlier version did to one open further than it went. Putting them
+  /// back is then what gives its owner the range back.
+  bool get cutDown => setTo.any((set) => set.widenedBy(limits) != set);
 }

@@ -56,7 +56,7 @@ class CodeplugBackupStore {
   /// erase whatever radio it was put back on.
   Future<CodeplugBackup> save(RadioCodeplug codeplug) async {
     if (codeplug.isBlank) {
-      throw BlankCodeplugException.fromRadio(codeplug.length);
+      throw BlankCodeplugException.fromRadio(codeplug);
     }
     final dir = await _root();
     await dir.create(recursive: true);

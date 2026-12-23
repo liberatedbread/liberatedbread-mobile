@@ -925,6 +925,32 @@ pub fn apply_band_limits(
     Ok(out)
 }
 
+/// A copy of `image` holding the limits `from` holds, byte for byte, and
+/// nothing else changed.
+///
+/// For a restore that leaves a radio's limits as they are, whether or not
+/// they read as numbers. Those that do not may be damage, or how somebody
+/// opened the radio up, and this keeps them without having to know which.
+/// Refused unless both images are from radios that answer alike: the
+/// firmware is what says where the fields are.
+pub fn copy_band_limits(
+    image: &[u8],
+    from: &[u8],
+    model: &Uv5rModel,
+) -> Result<Vec<u8>, ProtocolError> {
+    if firmware(image)? != firmware(from)? || image[..IDENT_LEN] != from[..IDENT_LEN] {
+        return Err(ProtocolError::MalformedReply(
+            "the two images are from different radios".to_string(),
+        ));
+    }
+    let mut out = image.to_vec();
+    let (vhf, uhf) = limit_addrs(limit_layout(image, model)?);
+    for addr in [vhf, uhf] {
+        out[limit_range(addr)].copy_from_slice(&from[limit_range(addr)]);
+    }
+    Ok(out)
+}
+
 /// The limits most of these radios are sold with.
 const FACTORY_LIMITS: BandLimits = BandLimits {
     vhf: BandLimit {
@@ -2024,6 +2050,45 @@ mod tests {
         assert!(changed_blocks(&base, &base, LimitLayout::New)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn limits_that_are_not_numbers_can_be_kept_byte_for_byte() {
+        const OPENED: [u8; LIMIT_FIELD_LEN] = [0x5A, 0xFF, 0xFF, 0xAB, 0xCD];
+        for (firmware, layout) in [("BFB290", LimitLayout::Old), ("BFB297", LimitLayout::New)] {
+            let copy = apply_band_limits(&image_with_firmware(firmware), &FACTORY_LIMITS, layout);
+            let mut copy = copy.unwrap();
+            // Something of the copy's own, to be left alone.
+            copy[IDENT_LEN + 0x0E28] = 0x07;
+            let mut radio = image_with_firmware(firmware);
+            let (vhf, uhf) = limit_addrs(layout);
+            for addr in [vhf, uhf] {
+                radio[limit_range(addr)].copy_from_slice(&OPENED);
+            }
+            assert!(read_band_limits(&radio, layout).is_err());
+
+            let mut want = copy.clone();
+            for addr in [vhf, uhf] {
+                want[limit_range(addr)].copy_from_slice(&OPENED);
+            }
+            let kept = copy_band_limits(&copy, &radio, &UV5R).unwrap();
+            assert_eq!(kept, want, "{firmware}");
+            // And the block they are in is one a restore writes.
+            assert!(!changed_blocks(&copy, &kept, layout).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn limits_are_not_carried_between_radios_that_answer_differently() {
+        let copy = image_with_firmware("BFB297");
+        assert!(copy_band_limits(&copy, &copy, &UV5R).is_ok());
+        // Older firmware, which keeps them somewhere else.
+        assert!(copy_band_limits(&copy, &image_with_firmware("BFB290"), &UV5R).is_err());
+        let mut other = copy.clone();
+        other[1] ^= 0xFF;
+        assert!(copy_band_limits(&copy, &other, &UV5R).is_err());
+        assert!(copy_band_limits(&copy, &copy[1..], &UV5R).is_err());
+        assert!(copy_band_limits(&[], &copy, &UV5R).is_err());
     }
 
     #[test]
