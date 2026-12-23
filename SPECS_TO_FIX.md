@@ -119,6 +119,17 @@ not on hardware.
 
   Two tests would keep it true: no entity binds a `framing` or `key_material`
   field, and a field named `checksum` or `reserved` states its role.
+- **Nor can it say when it holds no reading.** The decoder has a state for
+  that (`DecodedValue::Status`), and Home Assistant gets no value for it, but
+  only `rust/src/protocol/ibbq.rs` uses it, for a raw -10. Elsewhere only the
+  field's notes know, and the placeholder goes out as a reading. An Airthings
+  Wave 2 fills the three sensors only a Wave Plus has with 0xFFFF, and Home
+  Assistant gets 65535 ppm of CO₂, 65535 ppb of VOC and 131070 Pa.
+  oral-b-io-smartbrush sends 65535 s left to brush and a battery current of
+  -1 mA, and eurotronic-comet-blue 2550 min for each period not in use. Ask:
+  on a `format` field, the raw values that mean it holds no reading, and the
+  bits that do, which aranet4 needs. The rule in `ibbq.rs` could then be the
+  spec's.
 - **A switch does not say whether it is the device's own power.** A group's
   "Turn all on" and "Turn all off" press every switch whose commands the app
   can send, but for those on locks and vehicles. So they reach others too:
@@ -137,7 +148,10 @@ not on hardware.
   `temperature_c_x20` and `pressure_hpa_x10` have no `scale` or `unit`, though
   the device notes give both for the same readings in its advertisement
   (x0.05 °C, x0.1 hPa). So 23.5 °C reaches Home Assistant as 470. `co2_ppm`,
-  `interval_s` and `ago_s` have no `unit`.
+  `interval_s` and `ago_s` have no `unit`. The scales are not enough alone:
+  notably while it calibrates, bit 15 of the CO₂ and the pressure and bit 14 of
+  the temperature say that there is no reading, and what is sent then would
+  arrive as 819 °C or more.
 
 ## Found 2026-11-16, reviewing the PAX status request
 
