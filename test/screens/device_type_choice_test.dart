@@ -18,16 +18,19 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
 import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_choice_store.dart';
+import 'package:liberated_bread_mobile/widgets/rabbit_air_controls_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/in_memory_settings_store.dart';
 
 const _id = 'AA:BB:CC:DD:EE:FF';
 const _shared = '0000fff0-0000-1000-8000-00805f9b34fb';
@@ -78,6 +81,7 @@ final _specs = {
   'bell': _spec('Bell', service: _bellOnly),
   'probe': _spec('Probe', service: _panelOnly, handler: 'yummly_xw2_tlv'),
   'labels': _spec('Labels', service: null, handler: 'brother_pt_raster'),
+  'purifier': _spec('Purifier'),
   'laser': _spec(
     'Laser',
     safety: const SafetyAdvisoryDto(
@@ -113,6 +117,31 @@ class _Codec extends FakeSpecCodec {
 
   /// Holds the match up until it completes.
   final Future<void>? matching;
+
+  /// The purifier is a Rabbit Air: over Bluetooth it takes the commands its
+  /// Wi-Fi does, and has a panel for them.
+  @override
+  Future<NetworkEntitySurfaceDto> networkEntitiesForDevice({
+    required String specYaml,
+    required List<String> ssdpTargets,
+    List<String> knownVariants = const [],
+  }) async => NetworkEntitySurfaceDto(
+    entities: [
+      if (specYaml == 'purifier')
+        const NetworkEntityDto(
+          name: 'Power',
+          platform: 'switch',
+          stateCommand: 'get_state',
+          transport: 'udp',
+          isInstanced: false,
+          options: [],
+          actions: [],
+        ),
+    ],
+    hiddenNames: const [],
+    stateProbes: const [],
+    probeVariants: const [],
+  );
 
   @override
   Future<List<MatchResult>> matchDeviceToSpec({
@@ -205,8 +234,9 @@ void main() {
     Object? connectError,
     bool canReadPicks = true,
     bool settle = true,
+    Size size = const Size(800, 2000),
   }) async {
-    tester.view.physicalSize = const Size(800, 2000);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -245,6 +275,7 @@ void main() {
       overrides: [
         bleServiceProvider.overrideWithValue(ble),
         sharedPreferencesProvider.overrideWithValue(prefs),
+        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
         if (!canReadPicks)
           specChoiceStoreProvider.overrideWith(
             (ref) => throw StateError('unreadable'),
@@ -619,6 +650,53 @@ void main() {
       expect(ble.disconnectedIds, [_id]);
       expect(ble.writes, isEmpty);
     });
+  });
+
+  // Its panel takes the place of the controls and nothing else, so what leads
+  // back is the banner. Pinned over the panel, that left it 21 of a small
+  // phone's pixels, and none at large text.
+  testWidgets('a type picked for the panel of a purifier can be changed', (
+    tester,
+  ) async {
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final (size, text) in const [
+      (Size(800, 2000), 1.0),
+      (Size(320, 568), 1.0),
+      (Size(320, 568), 2.0),
+    ]) {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      await SpecChoiceStore(prefs).save(_id, 'Purifier|Acme');
+      await open(tester, _Codec(), size: size);
+      final panel = find.byKey(const ValueKey('rabbit-air-ble-controls'));
+      final list = find.descendant(
+        of: panel,
+        matching: find.byType(Scrollable),
+      );
+      final controls = find.text('Enter user key');
+      await tester.scrollUntilVisible(controls, 80, scrollable: list.first);
+      await tester.pumpAndSettle();
+      expect(controls.hitTestable(), findsOneWidget, reason: '$size, $text');
+
+      final change = find.text('Change');
+      await tester.scrollUntilVisible(change, -80, scrollable: list.first);
+      await tester.pumpAndSettle();
+      await tap(tester, change);
+      expect(panel, findsNothing);
+      expect(picked(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the controls of a purifier outlast its banner', (tester) async {
+    // The app takes it for one too, so only the banner goes with the pick.
+    await SpecChoiceStore(prefs).save(_id, 'Purifier|Acme');
+    await open(tester, _Codec(matches: ['purifier']));
+    final controls = find.byType(RabbitAirControlsPanel);
+    final before = tester.state(controls);
+
+    await tap(tester, find.text('Change'));
+    expect(find.text('Device type you picked'), findsNothing);
+    expect(tester.state(controls), same(before), reason: 'loaded twice');
   });
 
   group('a type held behind its warning', () {

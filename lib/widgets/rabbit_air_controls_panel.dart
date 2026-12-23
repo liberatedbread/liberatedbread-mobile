@@ -763,12 +763,17 @@ class RabbitAirBleControlsPanel extends ConsumerStatefulWidget {
   /// client skips a second discovery round-trip.
   final List<BleDiscoveredService> services;
 
+  /// Drawn over the controls and scrolled with them: pinned above them, it
+  /// would leave a small phone no room for any.
+  final Widget? leading;
+
   const RabbitAirBleControlsPanel({
     super.key,
     required this.deviceId,
     required this.specYaml,
     required this.entities,
     required this.services,
+    this.leading,
   });
 
   @override
@@ -804,12 +809,18 @@ class _RabbitAirBleControlsPanelState
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+    padding: const EdgeInsets.fromLTRB(8, 8, 8, 40),
     children: [
-      RabbitAirControlsPanel(
-        specYaml: widget.specYaml,
-        entities: widget.entities,
-        transport: _transport,
+      ?widget.leading,
+      Padding(
+        // Keyed, so what they have loaded stays when [leading] comes or goes.
+        key: const ValueKey('controls'),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: RabbitAirControlsPanel(
+          specYaml: widget.specYaml,
+          entities: widget.entities,
+          transport: _transport,
+        ),
       ),
     ],
   );

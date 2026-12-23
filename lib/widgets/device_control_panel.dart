@@ -171,22 +171,15 @@ class DeviceControlPanel extends ConsumerWidget {
           )
         : null;
     if (match != null && rabbitAirEntities != null) {
-      final panel = RabbitAirBleControlsPanel(
-        key: const ValueKey('rabbit-air-ble-controls'),
-        deviceId: deviceId,
-        specYaml: match.yaml,
-        entities: rabbitAirEntities,
-        services: services,
-      );
       return _underHeader(
-        savedChoice == null
-            ? panel
-            : Column(
-                children: [
-                  savedChoice,
-                  Expanded(child: panel),
-                ],
-              ),
+        RabbitAirBleControlsPanel(
+          key: const ValueKey('rabbit-air-ble-controls'),
+          deviceId: deviceId,
+          specYaml: match.yaml,
+          entities: rabbitAirEntities,
+          services: services,
+          leading: savedChoice,
+        ),
       );
     }
 
