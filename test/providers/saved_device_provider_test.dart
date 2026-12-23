@@ -173,10 +173,22 @@ void main() {
         specKey: 'Lamp|Acme',
       );
       expect(notifier.byId('AA:BB')!.advertised, heard);
+      // Nor does a sighting that caught only one of its packets.
+      const packet = BleAdvertisement(serviceUuids: ['fee7']);
+      await notifier.touch(
+        id: 'AA:BB',
+        name: 'Desk lamp',
+        seenAt: seen,
+        advertised: packet,
+      );
+      expect(notifier.byId('AA:BB')!.advertised, packet.over(heard));
 
       // And a relaunch reads it back.
       final prefs = await SharedPreferences.getInstance();
-      expect(SavedDeviceStore(prefs).load().single.advertised, heard);
+      expect(
+        SavedDeviceStore(prefs).load().single.advertised,
+        packet.over(heard),
+      );
     });
   });
 

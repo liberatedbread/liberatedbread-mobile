@@ -13,12 +13,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/adopt_provider.dart';
+import 'package:liberated_bread_mobile/providers/ble_advertisement_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
+import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_choice_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,7 +35,7 @@ const _panelOnly = '0000dd00-0000-1000-8000-00805f9b34fb';
 
 DeviceSpecDto _spec(
   String name, {
-  String service = _shared,
+  String? service = _shared,
   String? handler,
   SafetyAdvisoryDto? safety,
 }) => DeviceSpecDto(
@@ -57,7 +59,12 @@ DeviceSpecDto _spec(
   ssdpSearchTargets: const [],
   lanProtocols: const [],
   services: [
-    ServiceDto(uuid: service, name: '$name service', characteristics: const []),
+    if (service != null)
+      ServiceDto(
+        uuid: service,
+        name: '$name service',
+        characteristics: const [],
+      ),
   ],
   entities: const [],
 );
@@ -69,6 +76,7 @@ final _specs = {
   'strip': _spec('Strip'),
   'bell': _spec('Bell', service: _bellOnly),
   'probe': _spec('Probe', service: _panelOnly, handler: 'yummly_xw2_tlv'),
+  'labels': _spec('Labels', service: null, handler: 'brother_pt_raster'),
   'laser': _spec(
     'Laser',
     safety: const SafetyAdvisoryDto(
@@ -136,6 +144,31 @@ class _Codec extends FakeSpecCodec {
   }
 }
 
+/// Hangs up on whoever writes [hangsUpOn] to it.
+class _TouchyDevice extends FakeBleService {
+  _TouchyDevice({
+    required this.hangsUpOn,
+    required StreamController<BleConnectionState> link,
+    super.notifyStream,
+    super.servicesToReturn,
+  }) : _link = link,
+       super(connectionStateStream: link.stream);
+
+  final int hangsUpOn;
+  final StreamController<BleConnectionState> _link;
+
+  @override
+  Future<void> writeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    List<int> value,
+  ) async {
+    await super.writeCharacteristic(deviceId, serviceUuid, charUuid, value);
+    if (value.single == hangsUpOn) _link.add(BleConnectionState.disconnected);
+  }
+}
+
 ScanMatch _heardAs(String yaml) => ScanMatch(
   specIndex: _specs.keys.toList().indexOf(yaml),
   deviceName: _specs[yaml]!.deviceName,
@@ -158,11 +191,17 @@ void main() {
 
   String? picked() => SpecChoiceStore(prefs).load()[_id];
 
-  /// Open the screen of a device showing [service].
+  /// Open the screen of a device showing [service], and hanging up on a write
+  /// of [hangsUpOn]. [connecting] and [writing] hold it up until they complete.
   Future<({FakeBleService ble, ProviderContainer container})> open(
     WidgetTester tester,
     _Codec codec, {
     String service = _shared,
+    int? hangsUpOn,
+    IoTDevice? device,
+    Completer<void>? connecting,
+    Completer<void>? writing,
+    Object? connectError,
     bool settle = true,
   }) async {
     tester.view.physicalSize = const Size(800, 2000);
@@ -171,13 +210,29 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final notify = StreamController<List<int>>.broadcast();
     addTearDown(notify.close);
-    final ble = FakeBleService(
-      notifyStream: notify.stream,
-      servicesToReturn: [
-        BleDiscoveredService(uuid: service, characteristics: const []),
-      ],
-    );
-    final device = IoTDevice(
+    final services = [
+      BleDiscoveredService(uuid: service, characteristics: const []),
+    ];
+    final FakeBleService ble;
+    if (hangsUpOn == null) {
+      ble = FakeBleService(
+        notifyStream: notify.stream,
+        servicesToReturn: services,
+        connectGate: connecting,
+        connectError: connectError,
+        writeGate: writing?.future,
+      );
+    } else {
+      final link = StreamController<BleConnectionState>.broadcast();
+      addTearDown(link.close);
+      ble = _TouchyDevice(
+        hangsUpOn: hangsUpOn,
+        link: link,
+        notifyStream: notify.stream,
+        servicesToReturn: services,
+      );
+    }
+    device ??= IoTDevice(
       id: _id,
       name: 'Mystery',
       rssi: -40,
@@ -260,6 +315,38 @@ void main() {
       expect(handshakes(ble), [0xA1]);
     });
 
+    // Regression: "Some devices take up to a minute to answer. 10 s" from its
+    // first moment, and still 10 s however long it took.
+    testWidgets('counts its own seconds, not the connect\'s', (tester) async {
+      final connecting = Completer<void>();
+      final writing = Completer<void>();
+      await open(
+        tester,
+        _Codec(matches: ['lamp', 'strip']),
+        connecting: connecting,
+        writing: writing,
+        settle: false,
+      );
+      await tester.pump(const Duration(seconds: 10));
+      expect(find.text('10 s'), findsOneWidget);
+      connecting.complete();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Strip'));
+      // Not pumpAndSettle: the radar turns for as long as this is held up.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump();
+      }
+      expect(find.text('Setting up'), findsOneWidget);
+      expect(find.text('10 s'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('6 s'), findsOneWidget);
+
+      writing.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Connected'), findsOneWidget);
+    });
+
     testWidgets('takes the place of the last type\'s, and runs once', (
       tester,
     ) async {
@@ -301,6 +388,95 @@ void main() {
     expect(saved.byId(_id)!.category, isNull);
   });
 
+  // Regression: its controls were the only way to change it, and the wrong
+  // type's handshake can be what keeps a device from ever reaching them. Only
+  // forgetting the device got rid of the pick.
+  testWidgets('a type that makes the device hang up can be changed', (
+    tester,
+  ) async {
+    final (:ble, container: _) = await open(
+      tester,
+      _Codec(),
+      hangsUpOn: _handshakeByte['strip'],
+    );
+    await tap(tester, find.text('Choose device type'));
+    await pick(tester, 'Strip');
+    expect(find.text('Device disconnected'), findsOneWidget);
+    await tap(tester, find.text('Reconnect'));
+    expect(find.text('Device disconnected'), findsOneWidget);
+
+    await tap(tester, changeInAppBar);
+    await pick(tester, 'Lamp');
+    await tap(tester, find.text('Reconnect'));
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.text('Device type you picked'), findsOneWidget);
+    expect(handshakes(ble), [0xB2, 0xB2, 0xA1]);
+  });
+
+  testWidgets('so can a type picked for a device that will not connect', (
+    tester,
+  ) async {
+    await SpecChoiceStore(prefs).save(_id, 'Strip|Acme');
+    await open(
+      tester,
+      _Codec(),
+      connectError: const BlePairingRequiredException(),
+    );
+    expect(find.text('Connection failed'), findsWidgets);
+    await tap(tester, changeInAppBar);
+    await pick(tester, 'Lamp');
+    expect(picked(), 'Lamp|Acme');
+  });
+
+  testWidgets('with no type to change there is nothing to press', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      _Codec(),
+      connectError: const BlePairingRequiredException(),
+    );
+    expect(find.text('Connection failed'), findsWidgets);
+    expect(changeInAppBar, findsNothing);
+  });
+
+  testWidgets('so can one the app chose itself', (tester) async {
+    await open(
+      tester,
+      _Codec(matches: ['strip']),
+      hangsUpOn: _handshakeByte['strip'],
+    );
+    expect(find.text('Device disconnected'), findsOneWidget);
+    await tap(tester, changeInAppBar);
+    await pick(tester, 'Lamp');
+    await tap(tester, find.text('Reconnect'));
+    expect(find.text('Connected'), findsOneWidget);
+  });
+
+  // Regression: iOS lists a device another app holds by the services in its
+  // table. They were kept as what it advertises, and from then on it opened as
+  // whichever type says it advertises them.
+  testWidgets('services the system knows are not taken for advertised', (
+    tester,
+  ) async {
+    final (ble: _, :container) = await open(
+      tester,
+      _Codec(matches: ['lamp']),
+      device: IoTDevice(
+        id: _id,
+        name: 'Mystery',
+        rssi: rssiUnavailable,
+        isConnectable: true,
+        discoveredAt: DateTime(2026),
+        serviceUuids: const [_shared],
+      ),
+    );
+    expect(find.text('Connected'), findsOneWidget);
+    expect(container.read(bleAdvertisementsProvider)[_id], isNull);
+    final saved = container.read(savedDevicesProvider.notifier).byId(_id)!;
+    expect(saved.advertised, isNull);
+  });
+
   testWidgets('"None of these" leads from the chooser to every type', (
     tester,
   ) async {
@@ -324,12 +500,16 @@ void main() {
     testWidgets('gets the device when it is picked, and gives it back', (
       tester,
     ) async {
-      final (:ble, container: _) = await open(tester, _Codec());
+      final (:ble, :container) = await open(tester, _Codec());
       await tap(tester, find.text('Choose device type'));
       await pick(tester, 'Probe');
       expect(find.text('Start reading'), findsOneWidget);
       expect(find.text('Read-only'), findsWidgets);
       expect(ble.disconnectedIds, [_id], reason: 'its client opens its own');
+      // A group goes by the record, and must not wait for the first reading.
+      final saved = container.read(savedDevicesProvider.notifier);
+      expect(saved.byId(_id)!.specKey, 'Probe|Acme');
+      expect(saved.byId(_id)!.category, 'sensor');
 
       await tap(tester, changeInAppBar);
       await tap(tester, find.text('Let the app decide'));
@@ -355,6 +535,31 @@ void main() {
       expect(find.text('Start reading'), findsNothing);
       expect(ble.connectedIds, [_id]);
       expect(handshakes(ble), [0xA1]);
+    });
+
+    // iOS says it is a printer, and nothing else can reach it.
+    testWidgets('is not up for changing on an accessory iOS vouches for', (
+      tester,
+    ) async {
+      for (final (id, changeable) in [
+        ('ea:SN1', findsNothing),
+        (_id, findsOneWidget),
+      ]) {
+        await open(
+          tester,
+          _Codec(scanMatches: (_) => [_heardAs('labels')]),
+          device: IoTDevice(
+            id: id,
+            name: 'PT-P710BT1234',
+            rssi: -40,
+            isConnectable: true,
+            discoveredAt: DateTime(2026),
+          ),
+        );
+        expect(find.text('Bluetooth Classic'), findsWidgets, reason: id);
+        expect(changeInAppBar, changeable, reason: id);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('takes over a device only its services gave away', (

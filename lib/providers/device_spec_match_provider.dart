@@ -403,12 +403,11 @@ int gattFingerprintOf(
 /// name in the list and opened on an empty screen, or as another product.
 ///
 /// Counted are the claims the list itself makes: the strongest, never one at
-/// `possible` (which names no product), and none the GATT table contradicts.
-/// Where the name fits some of those it settles between them, a service
-/// shared by a dozen products being the same evidence for each. A claim then
-/// ranks as a name match does, every service of its spec that the device
-/// carries speaking for it — and two axes agreeing is Strong, as it is to the
-/// matcher.
+/// `possible` (which names no product), none the GATT table contradicts and
+/// none that only repeats it ([_onlyRepeats]). A name settles it wherever the
+/// table bears the name out, however strong the rest. A claim then ranks as a
+/// name match does, every service of its spec that the device carries
+/// speaking for it — and two axes agreeing is Strong, as it is to the matcher.
 List<SpecMatch> withScanEvidence(
   List<SpecMatch> matches, {
   required List<ScanMatch> heard,
@@ -419,6 +418,7 @@ List<SpecMatch> withScanEvidence(
   final claims = <SpecMatch>[];
   for (final claim in heard) {
     if (claim.confidence == MatchConfidence.possible) continue;
+    if (_onlyRepeats(claim, discovered)) continue;
     if (claim.specIndex < 0 || claim.specIndex >= specs.length) continue;
     final entry = specs[claim.specIndex];
     final telling = tellingServicesOf(entry);
@@ -439,11 +439,14 @@ List<SpecMatch> withScanEvidence(
     );
   }
   if (claims.isEmpty) return matches;
-  final strongest = claims.map((c) => c.confidence.index).reduce(math.max);
-  claims.removeWhere((c) => c.confidence.index != strongest);
-  if (claims.any((c) => c.matchedByNamePrefix)) {
-    claims.removeWhere((c) => !c.matchedByNamePrefix);
+  void prefer(bool Function(SpecMatch) better) {
+    if (claims.any(better)) claims.retainWhere(better);
   }
+
+  prefer((c) => c.matchedByNamePrefix && c.matchedServiceUuids.isNotEmpty);
+  final strongest = claims.map((c) => c.confidence.index).reduce(math.max);
+  prefer((c) => c.confidence.index == strongest);
+  prefer((c) => c.matchedByNamePrefix);
   final byIndex = {for (final m in matches) m.entry.index: m};
   for (final claim in claims) {
     final known = byIndex[claim.entry.index];
@@ -463,6 +466,27 @@ List<SpecMatch> withScanEvidence(
   }
   return byIndex.values.toList();
 }
+
+/// Whether [claim] goes by nothing but services that are in [discovered] too.
+///
+/// The matcher has weighed those already, as part of the table. To count them
+/// again as something heard got them past the check on the device's name: a
+/// battery monitor called ANT-BLE… was asked about with six other types to
+/// choose from, or a scale opened as a motorcycle light, because those specs
+/// say they advertise the serial service that all of them have.
+///
+/// An address block shared by all of a chip maker's customers adds nothing,
+/// as it does not to the matcher.
+bool _onlyRepeats(ScanMatch claim, Set<String> discovered) =>
+    claim.matchedServiceUuids.isNotEmpty &&
+    claim.matchedServiceUuids.every(
+      (uuid) => discovered.contains(normalizeUuid(uuid)),
+    ) &&
+    !claim.matchedByNamePrefix &&
+    claim.matchedCompanyIds.isEmpty &&
+    claim.matchedManufacturerPrefixes.isEmpty &&
+    (claim.matchedMacPrefix?.confidence ?? MacPrefixConfidence.low) ==
+        MacPrefixConfidence.low;
 
 /// Whether [identity] names its products on any axis Rust's
 /// `matchedByNamePrefix` covers — the gate in [gattFingerprintOf].

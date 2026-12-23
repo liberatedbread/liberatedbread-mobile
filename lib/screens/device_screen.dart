@@ -14,6 +14,8 @@ import '../models/svc_report.dart';
 import '../providers/adopt_provider.dart';
 import '../providers/ble_advertisement_provider.dart';
 import '../providers/ble_provider.dart';
+import '../providers/ble_system_devices_provider.dart'
+    show isSystemConnectedSighting;
 import '../providers/classic_printer_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_setup_help_provider.dart';
@@ -400,11 +402,18 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     _bleService = ref.read(bleServiceProvider);
     // Before anything can ask what this device is. Once it is connected it
     // says none of this again.
-    ref
-        .read(bleAdvertisementsProvider)
-        .note(widget.device.id, BleAdvertisement.of(widget.device));
+    if (_wasHeard) {
+      ref
+          .read(bleAdvertisementsProvider)
+          .note(widget.device.id, BleAdvertisement.of(widget.device));
+    }
     _selectTransport();
   }
+
+  /// Whether what came with the device is what it advertised. For one that iOS
+  /// lists because another app holds it, the services are out of its GATT
+  /// table, and to have heard a service says more than to find it there.
+  bool get _wasHeard => !isSystemConnectedSighting(widget.device);
 
   /// What the special panels are asked about this device: its id, for the type
   /// already tied to it, and what it advertised.
@@ -417,6 +426,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// device from Saved knows it by the same evidence: the payload bytes that
   /// say what it is, and none of the rest (see [SavedDevice.advertised]).
   BleAdvertisement? get _advertisedToSave {
+    if (!_wasHeard) return null;
     final identity = ref.read(scanIdentityOfProvider)(widget.device);
     final kept = BleAdvertisement(
       serviceUuids: identity.serviceUuids,
@@ -471,6 +481,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   void _switchToOwnPanel(_OwnPanel panel) {
     _connectGeneration++;
     unawaited(_cleanupConnection());
+    // Not left to the panel, which waits for the device to answer it: a group
+    // goes by the record.
+    unawaited(_recordMatch(panel.specKey, category: panel.category));
     setState(() => _showOwnPanel(panel));
   }
 
@@ -486,7 +499,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final entry = specEntriesByKey(specs)[specKeyFor(chosen.spec)];
     final panel = entry == null ? null : _OwnPanel.of(entry);
     if (panel == null) return false;
-    unawaited(_recordMatch(chosen));
     _switchToOwnPanel(panel);
     return true;
   }
@@ -1030,6 +1042,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       // Nor over the news that the link has gone.
       onStart: () {
         if (_state != _ScreenState.ready) return;
+        // Or the count is the one the connect left off at.
+        _startElapsedTicker();
         setState(() => _state = _ScreenState.discovering);
       },
     );
@@ -1108,7 +1122,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   }
 
   /// Record what spec this device matched on its saved record.
-  Future<void> _recordMatch(MatchedSpec chosen) async {
+  Future<void> _recordMatch(String specKey, {required String? category}) async {
     // Let _connect()'s touch() land first. recordMatch treats an absent
     // record as "never saved" and skips silently — without this order a
     // match resolving faster than the first preferences write would drop
@@ -1123,8 +1137,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           .read(savedDevicesProvider.notifier)
           .recordMatch(
             id: widget.device.id,
-            category: chosen.spec.category,
-            specKey: specKeyFor(chosen.spec),
+            category: category,
+            specKey: specKey,
           );
     } catch (e) {
       Log.ble.warning(
@@ -1156,15 +1170,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // While the answer is being worked out again, the last one stands.
         if (next.isLoading || !mounted || _ownPanel != null) return;
         final chosen = next.valueOrNull?.chosen;
+        final specKey = chosen == null ? null : specKeyFor(chosen.spec);
         setState(() {
           _adCategory = chosen?.spec.category;
-          _adSpecKey = chosen == null ? null : specKeyFor(chosen.spec);
+          _adSpecKey = specKey;
         });
-        if (chosen == null || _openedOwnPanel(chosen)) return;
-        unawaited(_recordMatch(chosen));
-        if (_handshakeOf != specKeyFor(chosen.spec)) {
-          unawaited(_runLateHandshake(chosen));
-        }
+        if (chosen == null || specKey == null) return;
+        if (_openedOwnPanel(chosen)) return;
+        unawaited(_recordMatch(specKey, category: chosen.spec.category));
+        if (_handshakeOf != specKey) unawaited(_runLateHandshake(chosen));
       },
     );
   }
@@ -1315,12 +1329,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           ],
         ),
         actions: [
-          // The controls say what type they are for on a card, with "Change"
-          // on it. These two show no such card: a panel of the type's own,
-          // and controls still held behind their safety warning. Not for an
-          // accessory iOS vouched for, which is a printer or nothing.
-          if (!_isExternalAccessory &&
-              (_ownPanel != null || match?.chosen?.spec.safetyAdvisory != null))
+          if (_watchTypeWithNoCard(match) case final type?)
             IconButton(
               tooltip: 'Change device type',
               icon: const Icon(Icons.category_outlined),
@@ -1330,12 +1339,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                   ref,
                   deviceId: widget.device.id,
                   services: _services,
-                  current:
-                      _ownPanel?.specKey ??
-                      switch (match?.chosen) {
-                        null => null,
-                        final chosen => specKeyFor(chosen.spec),
-                      },
+                  current: type,
                 ),
               ),
             ),
@@ -1347,6 +1351,31 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       // the ad bar is present it owns the bottom inset itself.
       body: SafeArea(bottom: !hasBanner, child: _buildBody(match)),
     );
+  }
+
+  /// The type this device is taken for, where the body has no way to change it.
+  ///
+  /// The controls say it on a card, with "Change" on it. There is no card on a
+  /// panel of the type's own, on controls still behind their safety warning,
+  /// or with no link — where the wrong type can be why: some devices hang up
+  /// on a handshake that is not theirs, and would never get as far as the card.
+  /// Null too for an accessory iOS vouched for: a printer or nothing.
+  String? _watchTypeWithNoCard(SpecMatchOutcome? match) {
+    if (_isExternalAccessory) return null;
+    switch (_state) {
+      case _ScreenState.connecting || _ScreenState.discovering:
+        return null;
+      case _ScreenState.ownPanel:
+        return _ownPanel?.specKey;
+      case _ScreenState.ready:
+        final spec = match?.chosen?.spec;
+        return spec?.safetyAdvisory == null ? null : specKeyFor(spec!);
+      case _ScreenState.error || _ScreenState.disconnected:
+        final picked = ref.watch(
+          specChoicesProvider.select((choices) => choices[widget.device.id]),
+        );
+        return picked ?? _handshakeOf;
+    }
   }
 
   SpecMatchRequest get _matchRequest => SpecMatchRequest.forServices(

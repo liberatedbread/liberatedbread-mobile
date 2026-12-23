@@ -37,6 +37,23 @@ class BleAdvertisement {
   bool get isEmpty =>
       serviceUuids.isEmpty && companyIds.isEmpty && manufacturerData.isEmpty;
 
+  /// This, and [earlier]'s word on whatever it leaves out.
+  ///
+  /// One packet need not say everything. On Apple platforms they arrive one
+  /// at a time, so a device opened as a scan starts may have sent only its
+  /// services.
+  BleAdvertisement over(BleAdvertisement? earlier) => earlier == null
+      ? this
+      : BleAdvertisement(
+          serviceUuids: serviceUuids.isEmpty
+              ? earlier.serviceUuids
+              : serviceUuids,
+          companyIds: companyIds.isEmpty ? earlier.companyIds : companyIds,
+          manufacturerData: manufacturerData.isEmpty
+              ? earlier.manufacturerData
+              : manufacturerData,
+        );
+
   Map<String, dynamic> toJson() => {
     if (serviceUuids.isNotEmpty) 'serviceUuids': serviceUuids,
     if (companyIds.isNotEmpty) 'companyIds': companyIds,

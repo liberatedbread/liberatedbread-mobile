@@ -28,9 +28,10 @@ class SavedDevice {
   /// recorded — including every record saved before these fields existed.
   final String? specKey;
 
-  /// What it advertised when it was last opened from a scan, so that opening
-  /// it from Saved knows it by the same evidence. Null when it has only ever
-  /// been opened by name, as every record from before this field was.
+  /// What it advertised when it was opened from a scan, the last time each
+  /// part of it was heard, so that opening it from Saved knows it by the same
+  /// evidence. Null when it has only ever been opened by name, as every record
+  /// from before this field was.
   ///
   /// Of its payloads, only the part that says what the device is
   /// (`ScanIdentity`): the rest can be a reading, and the phone's own backup
@@ -49,7 +50,8 @@ class SavedDevice {
   /// Only the fields the merge path ([SavedDevicesNotifier.touch]) actually
   /// refreshes. Deliberately NOT category/specKey: `??`-merging can never
   /// clear a field, which is exactly what [withMatch] is for — dead
-  /// parameters here would invite that trap back.
+  /// parameters here would invite that trap back. [advertised] adds to what
+  /// the record has ([BleAdvertisement.over]).
   SavedDevice copyWith({
     String? name,
     DateTime? lastSeen,
@@ -60,7 +62,7 @@ class SavedDevice {
     lastSeen: lastSeen ?? this.lastSeen,
     category: category,
     specKey: specKey,
-    advertised: advertised ?? this.advertised,
+    advertised: advertised?.over(this.advertised) ?? this.advertised,
   );
 
   /// This record under the spec it matched. [category] and [specKey] go in

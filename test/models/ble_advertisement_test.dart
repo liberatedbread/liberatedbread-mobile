@@ -29,6 +29,29 @@ void main() {
     expect(const BleAdvertisement().isEmpty, isTrue);
   });
 
+  // On Apple platforms a device's packets come one at a time, and opening it
+  // right after a scan starts can be on the strength of only one.
+  test('a sighting that heard less takes nothing from an earlier one', () {
+    expect(const BleAdvertisement().over(heard), heard);
+    expect(heard.over(null), heard);
+    expect(
+      const BleAdvertisement(companyIds: [961]).over(heard),
+      heard,
+      reason: 'the payload is left out until the catalogue has loaded',
+    );
+    expect(
+      const BleAdvertisement(serviceUuids: ['fee8']).over(heard),
+      const BleAdvertisement(
+        serviceUuids: ['fee8'],
+        companyIds: [961],
+        manufacturerData: {
+          961: [1, 0, 255],
+        },
+      ),
+      reason: 'the newest word on each thing',
+    );
+  });
+
   test('anything unreadable reads as nothing heard', () {
     // One bad field must not cost the user their saved list.
     for (final stored in <Object?>[
