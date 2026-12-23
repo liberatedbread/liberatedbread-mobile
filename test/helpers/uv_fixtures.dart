@@ -13,7 +13,11 @@ const testUvProfile = UvPrinterProfile(
 );
 
 /// A job for [bed]. Its files are not there.
-UvPrintJob testUvJob(UvBed bed) => UvPrintJob(
+UvPrintJob testUvJob(
+  UvBed bed, {
+  UvLayers? layers,
+  Set<UvOption> options = const {},
+}) => UvPrintJob(
   name: 'cat',
   bed: bed,
   xMm: 0,
@@ -22,4 +26,6 @@ UvPrintJob testUvJob(UvBed bed) => UvPrintJob(
   heightMm: 10,
   dpi: 300,
   colours: File('/nowhere/cat-colour.png'),
+  layers: layers,
+  options: options,
 );

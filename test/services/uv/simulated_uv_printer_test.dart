@@ -26,6 +26,13 @@ void main() {
   UvPrint job(UvPrinterController printer) =>
       UvPrint(testUvJob(printer.profile.beds.first));
 
+  UvPrinterTask taskOf(SimulatedUvPrinter printer, String id) =>
+      printer.tasks.firstWhere((t) => t.id == id);
+
+  Map<String, double?> levels(SimulatedUvPrinter printer) => {
+    for (final supply in printer.status.supplies) supply.name: supply.level,
+  };
+
   for (final (name, make) in [
     ('workshop', SimulatedUvPrinter.workshop),
     ('compact', SimulatedUvPrinter.compact),
@@ -80,14 +87,66 @@ void main() {
 
   test('cleaning uses up the channels cleaned and no others', () {
     withPrinter(SimulatedUvPrinter.workshop, (time, printer) {
-      double level(String name) =>
-          printer.status.supplies.firstWhere((s) => s.name == name).level!;
-      final (white, cyan) = (level('White'), level('Cyan'));
-      final clean = printer.tasks.firstWhere((t) => t.id == 'clean');
-      printer.run(UvRunTask(clean, channels: {'White'}));
+      final before = levels(printer);
+      printer.run(UvRunTask(taskOf(printer, 'clean'), channels: {'White'}));
       time.elapse(const Duration(minutes: 1));
-      expect(level('White'), closeTo(white - 0.02, 1e-9));
-      expect(level('Cyan'), cyan);
+      expect(levels(printer), {
+        ...before,
+        'White': closeTo(before['White']! - 0.02, 1e-9),
+      });
+    });
+  });
+
+  test('a print uses the inks it is made of, paused half way or not', () {
+    withPrinter(SimulatedUvPrinter.workshop, (time, printer) {
+      final bed = printer.profile.beds.first;
+      void prints(UvPrintJob job, Set<String> inks, {bool paused = false}) {
+        final before = levels(printer);
+        printer.run(UvPrint(job));
+        if (paused) {
+          time.elapse(SimulatedUvPrinter.step * 5);
+          printer.run(const UvPause());
+          time.elapse(const Duration(minutes: 1));
+          printer.run(const UvResume());
+        }
+        time.elapse(const Duration(minutes: 1));
+        expect(printer.status.phase, UvPhase.idle);
+        expect(levels(printer), {
+          for (final MapEntry(key: name, value: level) in before.entries)
+            name: inks.contains(name) ? closeTo(level! - 0.03, 1e-9) : level,
+        });
+      }
+
+      const colours = {'Cyan', 'Magenta', 'Yellow', 'Black'};
+      prints(testUvJob(bed, layers: UvLayers.colour), colours);
+      prints(testUvJob(bed, layers: UvLayers.colour), colours, paused: true);
+      prints(testUvJob(bed, layers: UvLayers.whiteUnder), {
+        ...colours,
+        'White',
+      });
+      prints(
+        testUvJob(bed, layers: UvLayers.colour, options: {UvOption.gloss}),
+        {...colours, 'Gloss'},
+      );
+    });
+  });
+
+  test('either bed can be printed on, once it is on', () {
+    withPrinter(SimulatedUvPrinter.workshop, (time, printer) {
+      final [full, small] = printer.profile.beds;
+      expect(printer.printBlocker(full), isNull);
+      expect(printer.printBlocker(small), 'The printer has its “Full bed” on.');
+
+      void swap() {
+        printer.run(UvRunTask(taskOf(printer, 'swap-bed')));
+        time.elapse(const Duration(minutes: 1));
+      }
+
+      swap();
+      expect(printer.printBlocker(small), isNull);
+      expect(printer.printBlocker(full), 'The printer has its “Small bed” on.');
+      swap();
+      expect(printer.printBlocker(full), isNull);
     });
   });
 
@@ -112,6 +171,20 @@ void main() {
       }
       expect(printer.status.printBlocker, 'White has run out.');
       expect(printer.status.phase, UvPhase.idle);
+
+      // Which is not for good: a demo that could print three times and never
+      // again was one that had broken.
+      final before = levels(printer);
+      printer.run(
+        UvRunTask(taskOf(printer, 'change-ink'), channels: {'White', 'Gloss'}),
+      );
+      time.elapse(const Duration(minutes: 1));
+      expect(printer.printBlocker(printer.profile.beds.first), isNull);
+      expect(levels(printer), {...before, 'White': 1, 'Gloss': 1});
+      expect(
+        printer.status.warnings(DateTime.now()),
+        isNot(anyElement(anyOf(contains('White'), contains('Gloss')))),
+      );
     });
   });
 }
