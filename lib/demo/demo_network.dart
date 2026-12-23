@@ -36,17 +36,21 @@ class DemoDevice {
   const DemoDevice({this.tcp = const {}, this.udp = const {}});
 }
 
-/// For [DemoDevice.tcp]: a port that speaks HTTP, each request answered by
-/// [answer].
+/// For [DemoDevice.tcp]: a port that speaks HTTP. A request gets back the XML
+/// that [answer] gives for it, or is told there is no such thing for a null.
 void Function(Socket connection) demoHttpPort(
-  FutureOr<void> Function(HttpRequest request) answer,
+  FutureOr<String?> Function(HttpRequest request) answer,
 ) {
   final connections = _Connections();
   HttpServer.listenOn(connections)
     // Its way of noticing an idle connection is a timer that never stops.
     ..idleTimeout = null
     ..listen((request) async {
-      await answer(request);
+      final xml = await answer(request);
+      request.response
+        ..statusCode = xml == null ? HttpStatus.notFound : HttpStatus.ok
+        ..headers.contentType = ContentType('text', 'xml', charset: 'utf-8')
+        ..write(xml ?? '');
       await request.response.close();
     });
   return connections.add;

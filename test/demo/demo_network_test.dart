@@ -166,10 +166,9 @@ void main() {
           tcp: {
             8060: demoHttpPort((request) async {
               connections.add(request.connectionInfo);
-              request.response.write(
-                '${request.method} ${request.uri.path} '
-                '${await utf8.decodeStream(request)}',
-              );
+              if (request.uri.path == '/nothing') return null;
+              return '${request.method} ${request.uri.path} '
+                  '${await utf8.decodeStream(request)}';
             }),
           },
         ),
@@ -179,6 +178,10 @@ void main() {
       final url = Uri.parse('http://$_bulb:8060/keypress/Home');
       expect((await client.get(url)).body, 'GET /keypress/Home ');
       expect((await client.post(url, body: 'x')).body, 'POST /keypress/Home x');
+      expect(
+        (await client.get(url.replace(path: '/nothing'))).statusCode,
+        HttpStatus.notFound,
+      );
       expect(connections.map((c) => c?.remotePort).toSet(), hasLength(1));
     });
 

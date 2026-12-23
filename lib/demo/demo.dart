@@ -16,6 +16,7 @@ import '../providers/settings_store_provider.dart';
 import '../services/classic_spp_service.dart';
 import '../services/in_memory_settings_store.dart';
 import '../services/wifi_network_scanner.dart';
+import 'demo_devices.dart';
 import 'demo_network.dart';
 
 /// Move the app into demo mode's world, and return what the provider scope
@@ -26,7 +27,7 @@ import 'demo_network.dart';
 List<Override> startDemo() {
   SharedPreferences.setPrefix('demo.');
   PathProviderPlatform.instance = DemoFolders(PathProviderPlatform.instance);
-  DemoNetwork(const {}).install();
+  DemoNetwork(demoDevices()).install();
   return [
     settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
     // The two ways to a radio that are neither Dart's nor simulated.

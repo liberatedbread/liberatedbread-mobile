@@ -23,24 +23,18 @@ class MockNetworkScanService implements NetworkScanService {
   /// screenshots, the walkthrough and every mock-mode integration test drive.
   StopSignal _stop = StopSignal();
 
-  /// Deliberately varied:
-  ///  - a bridge announcing a vendor mDNS service type (strong),
-  ///  - one answering only an SSDP search target (strong, other transport),
-  ///  - one recognisable purely by its branded hostname (likely),
-  ///  - one that is just a host with an open port (possible / unknown).
+  /// Every device here is simulated, at the address it is found at, by
+  /// `demoDevices()` in lib/demo/demo_devices.dart: one that were not would
+  /// be a row that fails when it is opened. The addresses are ones no network
+  /// uses (RFC 5737), so none can belong to something else.
+  ///
+  /// And deliberately varied, as a home is: some answer a search for exactly
+  /// what they are, one answers its maker's own protocol, and one is only
+  /// recognised by what it announces and what it is called.
   static final List<NetworkDevice> _devices = [
+    // A switch, over UPnP.
     NetworkDevice(
-      host: '192.168.1.40',
-      name: 'Philips Hue',
-      hostname: 'Philips-hue.local',
-      port: 443,
-      serviceTypes: const ['_hue._tcp.local'],
-      txt: const {'bridgeid': '001788FFFE1234AB', 'modelid': 'BSB002'},
-      sources: const {NetworkDiscoverySource.mdns},
-      discoveredAt: DateTime(2026),
-    ),
-    NetworkDevice(
-      host: '192.168.1.41',
+      host: '192.0.2.41',
       name: '',
       port: 49153,
       ssdpTargets: const ['urn:Belkin:device:controllee:1'],
@@ -49,11 +43,10 @@ class MockNetworkScanService implements NetworkScanService {
       discoveredAt: DateTime(2026),
     ),
     // A device whose spec declares a control surface with buttons (the Roku
-    // remote), so demo mode can walk into a remote screen — the same reason
-    // the Wemo entry above exists for switches. Answers only its own search
-    // target, exactly like the hardware.
+    // remote), so demo mode can walk into a remote screen. Answers only its
+    // own search target, exactly like the hardware.
     NetworkDevice(
-      host: '192.168.1.43',
+      host: '192.0.2.43',
       name: '',
       port: 8060,
       ssdpTargets: const ['roku:ecp'],
@@ -65,7 +58,7 @@ class MockNetworkScanService implements NetworkScanService {
     // (strong, like Wemo's own search target), and carries its MAC so
     // per-device addressing works. Demo mode walks into the LIFX light card.
     NetworkDevice(
-      host: '192.168.1.44',
+      host: '192.0.2.44',
       name: 'LIFX Z',
       port: 56700,
       ssdpTargets: const ['lifx:udp'],
@@ -73,8 +66,9 @@ class MockNetworkScanService implements NetworkScanService {
       sources: const {NetworkDiscoverySource.ssdp},
       discoveredAt: DateTime(2026),
     ),
+    // A bridge the app recognises and leaves to its maker's own app.
     NetworkDevice(
-      host: '192.168.1.42',
+      host: '192.0.2.42',
       name: '',
       hostname: 'Lutron-083e013d.local',
       port: 8081,
@@ -88,21 +82,12 @@ class MockNetworkScanService implements NetworkScanService {
     // Wemo entry does — but over the third transport. The alias is the display
     // name a user would recognise.
     NetworkDevice(
-      host: '192.168.1.45',
+      host: '192.0.2.45',
       name: 'Desk Lamp',
       port: 9999,
       answeredLanProtocols: const ['tplink-smarthome'],
       txt: const {'model': 'HS100(US)', 'mac': '50:C7:BF:00:12:34'},
       sources: const {NetworkDiscoverySource.lanProbe},
-      discoveredAt: DateTime(2026),
-    ),
-    NetworkDevice(
-      host: '192.168.1.99',
-      name: 'office-printer',
-      hostname: 'office-printer.local',
-      port: 631,
-      serviceTypes: const ['_ipp._tcp.local'],
-      sources: const {NetworkDiscoverySource.mdns},
       discoveredAt: DateTime(2026),
     ),
   ];
