@@ -169,6 +169,9 @@ catalogue recognises (see `rankScannedDevices`).
   registration, then unauthenticated pushes to `/api/webhook/{id}`.
 - `ha_sensor_forwarder.dart` — bridges decoded BLE readings to HA sensor
   updates; recovers dropped readings on failure and exposes forwarder health.
+  The rest of a frame (headers, checksums, reserved bytes, key exchanges) is
+  told from a reading by the field's name, in `isReading`
+  (`lib/core/ha_sensor_mapping.dart`), and stays behind.
 - `settings_store.dart` — minimal key/value persistence interface.
 - `prefs_settings_store.dart` — `SharedPreferences`-backed store for
   non-secrets (e.g. the spec-pack URL).

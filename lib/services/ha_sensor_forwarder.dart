@@ -104,7 +104,11 @@ class HaSensorForwarder {
     required CharacteristicDto specChar,
     required List<DecodedValueDto> values,
   }) {
-    for (final value in values) {
+    final readings = values.where(isReading).toList();
+    // A frame of nothing else must not spend the interval between sends that
+    // the next reading waits out.
+    if (readings.isEmpty) return Future.value();
+    for (final value in readings) {
       final sensor = mapDecodedValue(
         deviceId: deviceId,
         deviceName: _deviceNames[deviceId] ?? deviceId,

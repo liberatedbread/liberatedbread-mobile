@@ -123,6 +123,60 @@ void main() {
     expect(api.stateUpdates.last.single.state, 20);
   });
 
+  group('what a packet is made of', () {
+    const header = DecodedValueDto(
+      name: 'frame_header',
+      valueType: 'uint',
+      display: '154',
+      uintValue: 154,
+    );
+    const checksum = DecodedValueDto(
+      name: 'checksum',
+      valueType: 'uint',
+      display: '61',
+      uintValue: 61,
+    );
+
+    test('stays behind when its readings are forwarded', () async {
+      final api = FakeHaApiClient();
+      await _forwarder(api).onDecodedValues(
+        deviceId: 'd',
+        specChar: _statusChar,
+        values: const [header, _battery, checksum],
+      );
+
+      expect(api.registeredSensors.map((s) => s.uniqueId), [
+        'ogiot_d_fff2_battery_percent',
+      ]);
+      expect(api.stateUpdates.single.map((s) => s.uniqueId), [
+        'ogiot_d_fff2_battery_percent',
+      ]);
+    });
+
+    test('neither counts as a send nor holds up the next reading', () async {
+      final api = FakeHaApiClient();
+      final forwarder = _forwarder(
+        api,
+        minSendInterval: const Duration(minutes: 1),
+      );
+      await forwarder.onDecodedValues(
+        deviceId: 'd',
+        specChar: _statusChar,
+        values: const [header, checksum],
+      );
+      expect(forwarder.status.lastSuccess, isNull);
+
+      await forwarder
+          .onDecodedValues(
+            deviceId: 'd',
+            specChar: _statusChar,
+            values: const [_battery],
+          )
+          .timeout(const Duration(seconds: 5));
+      expect(api.stateUpdates.single.single.state, 90);
+    });
+  });
+
   test('status values keep one stable temperature registration', () async {
     final api = FakeHaApiClient();
     final forwarder = _forwarder(api);
