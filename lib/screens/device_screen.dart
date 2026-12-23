@@ -1371,10 +1371,20 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         final spec = match?.chosen?.spec;
         return spec?.safetyAdvisory == null ? null : specKeyFor(spec!);
       case _ScreenState.error || _ScreenState.disconnected:
-        final picked = ref.watch(
-          specChoicesProvider.select((choices) => choices[widget.device.id]),
-        );
-        return picked ?? _handshakeOf;
+        return _watchPickedType() ?? _handshakeOf;
+    }
+  }
+
+  /// The type the user picked for this device, if they did and it can be read.
+  /// A screen that is there to say what went wrong must not fail over that.
+  String? _watchPickedType() {
+    try {
+      return ref.watch(
+        specChoicesProvider.select((choices) => choices[widget.device.id]),
+      );
+    } on Object catch (e) {
+      Log.ble.debug('could not read the picked types', error: e);
+      return null;
     }
   }
 

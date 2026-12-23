@@ -18,6 +18,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
+import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
 import 'package:liberated_bread_mobile/services/ble_service.dart';
@@ -202,6 +203,7 @@ void main() {
     Completer<void>? connecting,
     Completer<void>? writing,
     Object? connectError,
+    bool canReadPicks = true,
     bool settle = true,
   }) async {
     tester.view.physicalSize = const Size(800, 2000);
@@ -243,6 +245,10 @@ void main() {
       overrides: [
         bleServiceProvider.overrideWithValue(ble),
         sharedPreferencesProvider.overrideWithValue(prefs),
+        if (!canReadPicks)
+          specChoiceStoreProvider.overrideWith(
+            (ref) => throw StateError('unreadable'),
+          ),
         specCodecProvider.overrideWithValue(codec),
         // Holds a timer for minutes; none of these is waiting to be set up.
         bleSetupModeMatchProvider.overrideWith((ref, name) async => null),
@@ -451,6 +457,21 @@ void main() {
     await pick(tester, 'Lamp');
     await tap(tester, find.text('Reconnect'));
     expect(find.text('Connected'), findsOneWidget);
+  });
+
+  // To offer the change it has to look the pick up, and what went wrong with
+  // the device must not go unsaid for that.
+  testWidgets('a failed connect is reported without the picks as well', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      _Codec(),
+      connectError: const BlePairingRequiredException(),
+      canReadPicks: false,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Connection failed'), findsWidgets);
   });
 
   // Regression: iOS lists a device another app holds by the services in its
