@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
+import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/services/lifx_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/light_swatches.dart';
@@ -28,7 +29,13 @@ class _FakeLifxClient extends LifxControlClient {
   int nextSequence() => ++_seq;
 
   @override
-  Future<void> send(String host, Uint8List packet, {int sends = 2}) async {
+  Future<void> command(
+    String host,
+    Uint8List packet, {
+    required int sequence,
+    Duration timeout = Duration.zero,
+    int retries = 0,
+  }) async {
     sent.add((host: host, packet: packet));
   }
 
@@ -42,12 +49,31 @@ class _FakeLifxClient extends LifxControlClient {
   }) async => null;
 }
 
-/// A client whose every send fails, as with the phone off the network.
-class _DeafLifxClient extends _FakeLifxClient {
+/// A light that was unplugged after the card opened: [answers] says whether
+/// it still has power.
+class _UnpluggableLifxClient extends _FakeLifxClient {
+  bool answers = true;
+
   @override
-  Future<void> send(String host, Uint8List packet, {int sends = 2}) async {
-    throw StateError('no route');
+  Future<void> command(
+    String host,
+    Uint8List packet, {
+    required int sequence,
+    Duration timeout = Duration.zero,
+    int retries = 0,
+  }) async {
+    if (!answers) throw const LifxUnreachableException('no acknowledgement');
+    await super.command(host, packet, sequence: sequence);
   }
+
+  @override
+  Future<Uint8List?> request(
+    String host,
+    Uint8List packet, {
+    required int sequence,
+    Duration timeout = const Duration(seconds: 1),
+    int retries = 2,
+  }) async => answers ? Uint8List.fromList([0]) : null;
 }
 
 NetworkActionDto _action(String role, {List<String> params = const []}) =>
@@ -1259,9 +1285,8 @@ void main() {
         null,
       ),
     );
-    await tester.pumpWidget(
-      _wrap(_lightEntity(), FakeSpecCodec(), _DeafLifxClient()),
-    );
+    final light = _UnpluggableLifxClient()..answers = false;
+    await tester.pumpWidget(_wrap(_lightEntity(), FakeSpecCodec(), light));
     await tester.pumpAndSettle();
     expect(said, isEmpty);
 
@@ -1270,6 +1295,74 @@ void main() {
 
     expect(said, hasLength(1));
     expect(find.text(said.single), findsOneWidget);
+  });
+
+  // A set asked for no answer, so an unplugged light took every command: the
+  // switch moved, and nothing said otherwise.
+  testWidgets('a light that stopped answering is not shown obeying', (
+    tester,
+  ) async {
+    final light = _UnpluggableLifxClient();
+    await tester.pumpWidget(_wrap(_lightEntity(), FakeSpecCodec(), light));
+    await tester.pumpAndSettle();
+    await tester.tap(_power());
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+
+    light.answers = false;
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(find.text(deviceUnreachableMessage), findsOneWidget);
+    // Neither On nor Off: nobody knows which it is in now.
+    expect(find.byType(Switch), findsNothing);
+    expect(light.sent, hasLength(1));
+  });
+
+  testWidgets('a zone keeps its colour until the strip has taken the new one', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final codec = FakeSpecCodec()
+      ..lifxZones = const LifxZonesDto(
+        zonesCount: 2,
+        zoneIndex: 0,
+        colors: [
+          LifxZoneColorDto(red: 0, green: 0, blue: 255, brightness: 255),
+          LifxZoneColorDto(red: 0, green: 255, blue: 0, brightness: 255),
+        ],
+      );
+    final light = _UnpluggableLifxClient();
+    await tester.pumpWidget(_wrap(_lightEntity(multizone: true), codec, light));
+    await tester.pumpAndSettle();
+    final red = find.byWidgetPredicate(
+      (w) => w is SwatchButton && w.color == const Color(0xFFFF0000),
+    );
+    final zone = find.byKey(const Key('zone-chip-0'));
+    await tester.tap(zone);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(zone),
+      isSemantics(label: 'Zone 1, Blue', isSelected: true),
+    );
+
+    light.answers = false;
+    await tester.tap(red);
+    await tester.pumpAndSettle();
+    expect(find.text(deviceUnreachableMessage), findsOneWidget);
+    expect(
+      tester.getSemantics(zone),
+      isSemantics(label: 'Zone 1, Blue', isSelected: true),
+    );
+
+    light.answers = true;
+    await tester.tap(red);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(zone),
+      isSemantics(label: 'Zone 1, Red', isSelected: true),
+    );
+    handle.dispose();
   });
 
   testWidgets('a long light name wraps instead of being cut at larger text', (

@@ -17,10 +17,11 @@ import '../core/local_network.dart';
 /// the same division as the BLE path, where the platform channel moves bytes
 /// and Rust encodes/decodes them.
 ///
-/// LIFX control is unauthenticated and, for sets, fire-and-forget: the wire is
-/// lossy UDP, so a set is sent more than once and no acknowledgement is awaited
-/// ([send]); a read sends a request and waits for the one reply that echoes its
-/// sequence number ([request]).
+/// LIFX control is unauthenticated and the wire is lossy UDP, so everything a
+/// light is asked goes out again until it answers with the sequence number it
+/// was asked under: its state for a read ([request]), an acknowledgement for a
+/// set ([command]). Only the setup network's one-way messages wait for nothing
+/// ([send]).
 class LifxControlClient {
   /// The one port every LIFX device listens on for the LAN protocol. Matches
   /// `crate::protocol::lifx::PORT`.
@@ -104,10 +105,11 @@ class LifxControlClient {
 
   /// Send [packet] to [host]:56700 and return without waiting for a reply.
   ///
-  /// Sent [sends] times (default twice) because a dropped datagram on lossy UDP
-  /// would otherwise silently fail a set. Broadcast is enabled so the same
-  /// method can drive a `255.255.255.255` provisioning/discovery packet. A
-  /// send the OS refuses throws [LifxTransportException].
+  /// For a message that asks for none — handing a light its Wi-Fi, which it
+  /// answers by leaving. Sent [sends] times (default twice), since a dropped
+  /// datagram would otherwise fail silently. Broadcast is enabled so it can
+  /// drive a `255.255.255.255` provisioning packet. A send the OS refuses
+  /// throws [LifxTransportException].
   Future<void> send(String host, Uint8List packet, {int sends = 2}) async {
     final socket = await _bind();
     // Listened to only so a refused send is seen: without a listener the
@@ -136,11 +138,40 @@ class LifxControlClient {
     }
   }
 
+  /// Send [packet], a set that asks to be acknowledged under [sequence], and
+  /// return once it has been.
+  ///
+  /// Throws [LifxUnreachableException] when none of the sends is answered: the
+  /// light is off, gone, or at another address, and saying nothing about it is
+  /// how an unplugged light came to be shown switching. A set names the value
+  /// it wants, so one whose acknowledgement went missing is safe to say again.
+  /// The defaults give up after two seconds, long enough for a light whose
+  /// radio dozes and short enough to be standing beside the switch still.
+  Future<void> command(
+    String host,
+    Uint8List packet, {
+    required int sequence,
+    Duration timeout = const Duration(milliseconds: 500),
+    int retries = 3,
+  }) async {
+    final answer = await request(
+      host,
+      packet,
+      sequence: sequence,
+      timeout: timeout,
+      retries: retries,
+    );
+    if (answer == null) {
+      throw LifxUnreachableException(
+        'the light at $host acknowledged none of ${retries + 1} sends',
+      );
+    }
+  }
+
   /// Send [packet] to [host]:56700 and wait for the reply whose header sequence
   /// byte (offset 23) equals [sequence]. Retries the send on timeout; returns
   /// the raw reply bytes for the Rust decoder, or null once every attempt has
-  /// timed out (a write-only or unreachable device). A send the OS refuses
-  /// throws [LifxTransportException] instead.
+  /// timed out. A send the OS refuses throws [LifxTransportException] instead.
   Future<Uint8List?> request(
     String host,
     Uint8List packet, {
@@ -267,9 +298,9 @@ class LifxControlClient {
 }
 
 /// The LIFX transport failed in a way worth surfacing (bind failure, an
-/// unresolvable host, a send the OS refused). A timed-out
-/// [LifxControlClient.request] is not one of these — it returns null,
-/// because a write-only strip is a normal outcome.
+/// unresolvable host, a send the OS refused, a set nobody acknowledged). A
+/// timed-out [LifxControlClient.request] is not one of these: it returns null,
+/// because nobody asked for the read behind it.
 class LifxTransportException implements Exception {
   final String message;
   const LifxTransportException(this.message);

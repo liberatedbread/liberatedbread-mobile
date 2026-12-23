@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/local_network.dart';
 import 'package:liberated_bread_mobile/src/rust/api/device_api.dart'
     show lifxReplySequence;
 
@@ -108,6 +109,78 @@ void main() {
     );
     expect(reply, isNull);
     silent.close();
+  });
+
+  group('a command', () {
+    /// A light that hears every datagram and acknowledges from the
+    /// [answersFrom]th on.
+    Future<(RawDatagramSocket, List<int>)> light({
+      required int answersFrom,
+    }) async {
+      final socket = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final heard = <int>[];
+      socket.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final datagram = socket.receive();
+        if (datagram == null) return;
+        heard.add(datagram.data[23]);
+        if (heard.length < answersFrom) return;
+        socket.send(
+          Uint8List(36)..[23] = datagram.data[23],
+          datagram.address,
+          datagram.port,
+        );
+      });
+      addTearDown(socket.close);
+      return (socket, heard);
+    }
+
+    test('is done as soon as the light acknowledges it', () async {
+      final (socket, heard) = await light(answersFrom: 1);
+      final client = LifxControlClient(port: socket.port);
+
+      await client.command('127.0.0.1', Uint8List(36)..[23] = 9, sequence: 9);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(heard, [9], reason: 'nothing left to say again');
+    });
+
+    test('is said again when the first goes missing', () async {
+      final (socket, heard) = await light(answersFrom: 3);
+      final client = LifxControlClient(port: socket.port);
+
+      await client.command(
+        '127.0.0.1',
+        Uint8List(36)..[23] = 9,
+        sequence: 9,
+        timeout: const Duration(milliseconds: 40),
+      );
+
+      expect(heard, [9, 9, 9]);
+    });
+
+    test('nothing answers has failed, and says so', () async {
+      final (socket, heard) = await light(answersFrom: 100);
+      final client = LifxControlClient(port: socket.port);
+
+      await expectLater(
+        client.command(
+          '127.0.0.1',
+          Uint8List(36)..[23] = 9,
+          sequence: 9,
+          timeout: const Duration(milliseconds: 40),
+        ),
+        throwsA(
+          isA<LifxUnreachableException>()
+              .having((e) => e.message, 'shown', deviceUnreachableMessage)
+              .having((e) => '$e', 'logged', contains('127.0.0.1')),
+        ),
+      );
+      expect(heard.length, greaterThan(2));
+    });
   });
 
   test('nextSequence cycles 1..255 and never yields 0', () {
