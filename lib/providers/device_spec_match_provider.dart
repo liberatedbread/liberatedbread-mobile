@@ -1,14 +1,20 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/hex.dart';
 import '../core/log.dart';
 import '../models/ble_discovered_service.dart';
+import '../models/iot_device.dart' show heardNameOf;
 import '../services/spec_codec.dart';
 import '../services/spec_pack_service.dart' show SpecPackService;
+import 'ble_advertisement_provider.dart';
 import 'device_spec_provider.dart';
+import 'saved_device_provider.dart' show savedDevicesProvider;
 import 'spec_choice_provider.dart';
 import 'spec_codec_provider.dart';
 
@@ -100,12 +106,23 @@ class SpecMatchOutcome {
   final List<MatchedSpec> candidates;
   final SpecChoiceSource source;
 
-  const SpecMatchOutcome._(this.chosen, this.candidates, this.source);
+  /// Whether anything about the device bears [chosen] out. False only for a
+  /// type the user picked that its name, its advertisement and its services
+  /// all say nothing for: the pick stands, but what the device does then is
+  /// no evidence about the spec.
+  final bool confirmed;
+
+  const SpecMatchOutcome._(
+    this.chosen,
+    this.candidates,
+    this.source, {
+    this.confirmed = true,
+  });
   const SpecMatchOutcome.none() : this._(null, const [], SpecChoiceSource.none);
   const SpecMatchOutcome.auto(MatchedSpec spec)
     : this._(spec, const [], SpecChoiceSource.auto);
-  const SpecMatchOutcome.saved(MatchedSpec spec)
-    : this._(spec, const [], SpecChoiceSource.saved);
+  const SpecMatchOutcome.saved(MatchedSpec spec, {bool confirmed = true})
+    : this._(spec, const [], SpecChoiceSource.saved, confirmed: confirmed);
   const SpecMatchOutcome.needsChoice(List<MatchedSpec> candidates)
     : this._(null, candidates, SpecChoiceSource.prompt);
 
@@ -171,7 +188,7 @@ final bleVariantNamesProvider = FutureProvider.autoDispose
       final codec = ref.watch(specCodecProvider);
       final names = await codec.bleVariantNamesForDevice(
         yaml: args.yaml,
-        deviceName: args.request.deviceName,
+        deviceName: _heardName(ref, args.request),
         serviceUuids: args.request.serviceUuids,
       );
       return names.toSet();
@@ -263,13 +280,14 @@ final packShadowedBuiltInsProvider =
 /// collide with. So UUID evidence must never lose to a bare name match — a
 /// name prefix only adds rank when it corroborates a UUID match (it then
 /// distinguishes brands within a white-label family sharing one platform
-/// service).
+/// service). What the device advertised corroborates one just as its name
+/// does.
 enum MatchEvidence { corroborated, uuidOnly, nameOnly }
 
 /// Classify one match result. Pure so ranking is unit-testable.
 MatchEvidence matchEvidenceOf(SpecMatch match) =>
     match.matchedServiceUuids.isNotEmpty
-    ? (match.matchedByNamePrefix
+    ? (match.matchedByNamePrefix || match.advertised
           ? MatchEvidence.corroborated
           : MatchEvidence.uuidOnly)
     : MatchEvidence.nameOnly;
@@ -311,6 +329,11 @@ bool isContradictedNameOnlyMatch(
 /// which device this is, and [gattFingerprintOf] leaves them out.
 const Set<String> _infrastructureServices = {'1800', '1801', '180a', '180f'};
 
+/// The GATT services [entry] declares that do say which device it is.
+Set<String> tellingServicesOf(CatalogueSpec entry) => {
+  for (final uuid in entry.gattServiceUuids) normalizeUuid(uuid),
+}.difference(_infrastructureServices);
+
 /// How many of [match]'s declared GATT services the connected device carries
 /// (infrastructure aside), when that count is evidence: for a spec the
 /// device's NAME also matched, however many are present; for any other, only
@@ -344,30 +367,101 @@ const Set<String> _infrastructureServices = {'1800', '1801', '180a', '180f'};
 /// gate an IDM-1234 iDotMatrix panel whose table [00fa, ae00, fa02] also
 /// covers the iPixel spec's two services went to iPixel alone (its
 /// fingerprint 2 against idotmatrix's 0, the latter declaring the dead
-/// fee9) and iPixel's commands were sent to it. An empty or unknown
-/// [deviceName] contradicts nothing, so the gate is skipped then; a spec
-/// declaring no name keeps the credit (the iTag case). Testing prefixes
-/// alone let a spec named only by `local_names` or a matcher keep full
-/// credit on a device whose name contradicted it.
+/// fee9) and iPixel's commands were sent to it. A device that has not given
+/// its name (an empty [deviceName]) earns it no more than one with another
+/// name: skipping the gate for those opened an unnamed InMotion wheel and an
+/// unnamed Yunmai scale as a motorcycle light, where they are now asked
+/// about. A spec declaring no name keeps the credit (the iTag case), as does
+/// any spec when [deviceName] is null and only the services are in question.
+/// Testing prefixes alone let a spec named only by `local_names` or a matcher
+/// keep full credit on a device whose name contradicted it.
 int gattFingerprintOf(
   SpecMatch match, {
   required List<String> discoveredUuids,
   String? deviceName,
 }) {
+  final vouchedFor = match.matchedByNamePrefix || match.advertised;
   if (deviceName != null &&
-      deviceName.isNotEmpty &&
-      !match.matchedByNamePrefix &&
+      !vouchedFor &&
       _declaresName(match.entry.identity)) {
     return 0;
   }
-  final declared = {
-    for (final uuid in match.entry.gattServiceUuids) normalizeUuid(uuid),
-  }..removeAll(_infrastructureServices);
+  final declared = tellingServicesOf(match.entry);
   if (declared.isEmpty) return 0;
   final discovered = {for (final uuid in discoveredUuids) normalizeUuid(uuid)};
   final present = declared.where(discovered.contains).length;
-  if (match.matchedByNamePrefix) return present;
+  if (vouchedFor) return present;
   return declared.length >= 2 && present == declared.length ? present : 0;
+}
+
+/// [matches] with the scan list's own claims counted in.
+///
+/// [matches] is what the device's name and GATT table say. [heard] is the scan
+/// matcher's answer to its advertisement: the service, company id or payload
+/// the list knew it by, most of which a connection never shows again. Matched
+/// without it, a device that had not sent its name was called by its right
+/// name in the list and opened on an empty screen, or as another product.
+///
+/// Counted are the claims the list itself makes: the strongest, never one at
+/// `possible` (which names no product), and none the GATT table contradicts.
+/// Where the name fits some of those it settles between them, a service
+/// shared by a dozen products being the same evidence for each. A claim then
+/// ranks as a name match does, every service of its spec that the device
+/// carries speaking for it — and two axes agreeing is Strong, as it is to the
+/// matcher.
+List<SpecMatch> withScanEvidence(
+  List<SpecMatch> matches, {
+  required List<ScanMatch> heard,
+  required List<CatalogueSpec> specs,
+  required List<String> discoveredUuids,
+}) {
+  final discovered = {for (final uuid in discoveredUuids) normalizeUuid(uuid)};
+  final claims = <SpecMatch>[];
+  for (final claim in heard) {
+    if (claim.confidence == MatchConfidence.possible) continue;
+    if (claim.specIndex < 0 || claim.specIndex >= specs.length) continue;
+    final entry = specs[claim.specIndex];
+    final telling = tellingServicesOf(entry);
+    final carried = telling.intersection(discovered).toList();
+    // Stricter than isContradictedNameOnlyMatch, which counts the services
+    // every peripheral has: Device Information agrees with any claim.
+    if (discovered.isNotEmpty && telling.isNotEmpty && carried.isEmpty) {
+      continue;
+    }
+    claims.add(
+      SpecMatch(
+        entry: entry,
+        matchedByNamePrefix: claim.matchedByNamePrefix,
+        confidence: claim.confidence,
+        matchedServiceUuids: carried,
+        advertised: true,
+      ),
+    );
+  }
+  if (claims.isEmpty) return matches;
+  final strongest = claims.map((c) => c.confidence.index).reduce(math.max);
+  claims.removeWhere((c) => c.confidence.index != strongest);
+  if (claims.any((c) => c.matchedByNamePrefix)) {
+    claims.removeWhere((c) => !c.matchedByNamePrefix);
+  }
+  final byIndex = {for (final m in matches) m.entry.index: m};
+  for (final claim in claims) {
+    final known = byIndex[claim.entry.index];
+    final carried = known == null || known.matchedServiceUuids.isEmpty
+        ? claim.matchedServiceUuids
+        : known.matchedServiceUuids;
+    byIndex[claim.entry.index] = SpecMatch(
+      entry: claim.entry,
+      matchedByNamePrefix:
+          claim.matchedByNamePrefix || (known?.matchedByNamePrefix ?? false),
+      confidence: carried.isNotEmpty
+          ? MatchConfidence.strong
+          : claim.confidence,
+      matchedServiceUuids: carried,
+      advertised: true,
+    );
+  }
+  return byIndex.values.toList();
 }
 
 /// Whether [identity] names its products on any axis Rust's
@@ -381,9 +475,9 @@ bool _declaresName(SpecIdentityDto identity) =>
 /// dropped, then candidates sort by [gattFingerprintOf] (a wholly-present
 /// multi-service fingerprint first, bigger first), then by
 /// [SpecMatch.confidence], then by
-/// [MatchEvidence] tier and, within a tier, by how many service UUIDs
-/// matched. Pure so the policy is unit-testable without providers or the FFI
-/// codec.
+/// [MatchEvidence] tier and, within a tier, by whether the scan list named it
+/// and then by how many service UUIDs matched. Pure so the policy is
+/// unit-testable without providers or the FFI codec.
 ///
 /// Confidence leads because it is the one field that tells a match admitted
 /// only by a SIG-assigned service (0x1802 Immediate Alert, 0x1826 FTMS — at
@@ -426,6 +520,9 @@ List<SpecMatch> rankSpecMatches(
             a,
           ).index.compareTo(matchEvidenceOf(b).index);
           if (tier != 0) return tier;
+          // Level on everything the connection shows, the one the scan list
+          // named is what the user tapped.
+          if (a.advertised != b.advertised) return a.advertised ? -1 : 1;
           return b.matchedServiceUuids.length.compareTo(
             a.matchedServiceUuids.length,
           );
@@ -434,7 +531,8 @@ List<SpecMatch> rankSpecMatches(
 }
 
 /// The leading run of [ranked] that ties with its first element (same GATT
-/// fingerprint, confidence, evidence tier and matched-UUID count). More than
+/// fingerprint, confidence, evidence tier and matched-UUID count, and the scan
+/// list naming both or neither). More than
 /// one element means ranking cannot separate them and the user should
 /// choose. Pure for tests; assumes [ranked] came from [rankSpecMatches] over
 /// the same [discoveredUuids] (without them no fingerprint is seen, which is
@@ -458,7 +556,8 @@ List<SpecMatch> topTiedSpecMatches(
             fingerprint(m) == topFingerprint &&
             m.confidence == top.confidence &&
             matchEvidenceOf(m) == matchEvidenceOf(top) &&
-            m.matchedServiceUuids.length == top.matchedServiceUuids.length,
+            m.matchedServiceUuids.length == top.matchedServiceUuids.length &&
+            m.advertised == top.advertised,
       )
       .toList();
 }
@@ -524,12 +623,22 @@ final specCatalogueProvider = FutureProvider<SpecCatalogue>((ref) async {
 // where the bridge is met, and it is what turns the failure into an empty
 // catalogue now.
 
-/// Resolves the device spec(s) matching a connected device. Matching uses the
-/// device name prefix and the discovered service UUIDs (an [IoTDevice] does
-/// not carry advertised UUIDs), ranked by [rankSpecMatches]. A stored user
-/// choice (see [specChoicesProvider]) wins whenever its spec still matches;
-/// otherwise a unique top candidate is chosen automatically, and a tie is
-/// returned as [SpecMatchOutcome.needsChoice] for the UI to resolve.
+/// The name [req]'s device gave: this time, or on an earlier visit. Empty
+/// when it never has.
+String _heardName(Ref ref, SpecMatchRequest req) {
+  final now = heardNameOf(req.deviceName, id: req.deviceId);
+  if (now.isNotEmpty) return now;
+  final saved = ref.read(savedDevicesProvider.notifier).byId(req.deviceId);
+  return saved == null ? '' : heardNameOf(saved.name, id: saved.id);
+}
+
+/// Resolves the device spec(s) matching a connected device. Matching uses its
+/// name, the discovered service UUIDs and what it advertised before it was
+/// connected ([withScanEvidence]), ranked by [rankSpecMatches]. A stored user
+/// choice (see [specChoicesProvider]) always wins: a type is picked by hand
+/// exactly when the evidence points nowhere, or somewhere wrong. Otherwise a
+/// unique top candidate is chosen automatically, and a tie is returned as
+/// [SpecMatchOutcome.needsChoice] for the UI to resolve.
 /// R-070: `autoDispose`, which its sibling above already claimed it was. The
 /// family key is (device id, name, discovered UUID set), so without it every
 /// device ever connected in this run kept its match — and its resolved
@@ -544,6 +653,10 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
       final savedKey = ref.watch(
         specChoicesProvider.select((m) => m[req.deviceId]),
       );
+      // Read, not watched: neither changes while the device is connected, and
+      // a watch would rematch every open device whenever one is saved.
+      final deviceName = _heardName(ref, req);
+      final advertised = knownAdvertisement(ref, req.deviceId);
       final catalogue = await ref.watch(specCatalogueProvider.future);
       if (catalogue.specs.isEmpty) {
         Log.spec.info(
@@ -553,23 +666,72 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
         return const SpecMatchOutcome.none();
       }
 
-      final List<SpecMatch> matches;
+      var matches = const <SpecMatch>[];
       try {
         matches = await catalogue.matchDevice(
-          deviceName: req.deviceName,
+          deviceName: deviceName,
           serviceUuids: req.serviceUuids,
         );
+        // Asked exactly as the scan list asked, so the two cannot disagree on
+        // what the advertisement says.
+        final heard = await catalogue.matchScanned(
+          ScannedDeviceDto(
+            name: deviceName,
+            serviceUuids: advertised?.serviceUuids ?? const [],
+            companyIds: Uint16List.fromList(advertised?.companyIds ?? const []),
+            manufacturerData: manufacturerRecordsOf(
+              advertised?.manufacturerData ?? const {},
+            ),
+            macAddress: macAddressOrNull(req.deviceId),
+          ),
+        );
+        matches = withScanEvidence(
+          matches,
+          heard: heard,
+          specs: catalogue.specs,
+          discoveredUuids: req.serviceUuids,
+        );
       } catch (e) {
-        // Degrade to "no spec matched" (raw controls still work), but log why.
+        // Degrade to what did match, or to raw controls, but log why.
         Log.spec.warning('matching failed for ${req.deviceName}', error: e);
-        return const SpecMatchOutcome.none();
       }
 
       final ranked = rankSpecMatches(
         matches,
         discoveredUuids: req.serviceUuids,
-        deviceName: req.deviceName,
+        deviceName: deviceName,
       );
+
+      final entriesByKey = specEntriesByKey(catalogue.specs);
+
+      // The user asserted what the device is, and nothing the app worked out
+      // overrules that on the next connect. Only a type that has left the
+      // catalogue (renamed, or its pack removed) falls through to ranking.
+      if (savedKey != null) {
+        final entry = entriesByKey[savedKey];
+        if (entry != null) {
+          Log.spec.info(
+            'using spec "${entry.deviceName}" for '
+            '${req.deviceName}: saved user choice',
+          );
+          return SpecMatchOutcome.saved(
+            MatchedSpec(
+              spec: await catalogue.specAt(entry.index),
+              yaml: entry.yaml,
+            ),
+            confirmed: ranked.any(
+              (m) =>
+                  specKeyOf(m.entry.deviceName, m.entry.manufacturer) ==
+                  savedKey,
+            ),
+          );
+        }
+        Log.spec.warning(
+          'saved spec choice "$savedKey" for ${req.deviceName} is not in the '
+          'catalogue; falling back to ranking',
+        );
+      }
+
       if (ranked.isEmpty) {
         // Name the inputs, not just their counts: "which UUIDs did matching
         // actually see" is the first question when a device that should match
@@ -602,7 +764,6 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
       // after it and must win, and only the identity key can say that two
       // entries are the same device. specEntriesByKey is last-wins, which is
       // exactly that rule, defined once.
-      final entriesByKey = specEntriesByKey(catalogue.specs);
       Future<MatchedSpec> resolve(SpecMatch match) async {
         final entry =
             entriesByKey[specKeyOf(
@@ -623,35 +784,10 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
         if (match.matchedByNamePrefix)
           'name prefix '
               '${match.entry.identity.localNamePrefixes.map((p) => '"$p"').join(' or ')}',
+        if (match.advertised) 'what it advertised',
         if (match.matchedServiceUuids.isNotEmpty)
           'service uuid(s) ${match.matchedServiceUuids.join(', ')}',
       ].join(' + ');
-
-      // A stored user choice beats ranking as long as its spec still matches at
-      // all: the user asserted what the device is, and heuristics must not
-      // overrule that on the next connect. A stale key (spec renamed/removed, or
-      // the device no longer matches it) falls through to the normal flow.
-      if (savedKey != null) {
-        final savedMatch = ranked
-            .where(
-              (m) =>
-                  specKeyOf(m.entry.deviceName, m.entry.manufacturer) ==
-                  savedKey,
-            )
-            .firstOrNull;
-        if (savedMatch != null) {
-          final saved = await resolve(savedMatch);
-          Log.spec.info(
-            'using spec "${saved.spec.deviceName}" for '
-            '${req.deviceName}: saved user choice',
-          );
-          return SpecMatchOutcome.saved(saved);
-        }
-        Log.spec.warning(
-          'saved spec choice "$savedKey" for ${req.deviceName} '
-          'no longer matches; falling back to ranking',
-        );
-      }
 
       // Ties (by evidence tier and matched-UUID count, over distinct spec
       // identities) go to the user: white-label families share GATT platforms,
@@ -661,7 +797,7 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
       for (final m in topTiedSpecMatches(
         ranked,
         discoveredUuids: req.serviceUuids,
-        deviceName: req.deviceName,
+        deviceName: deviceName,
       )) {
         // First occurrence wins, keeping candidates in rank order; duplicate
         // identities (a bundled spec shadowed by a remote refresh) collapse to

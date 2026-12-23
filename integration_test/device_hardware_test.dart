@@ -95,7 +95,7 @@ import 'package:liberated_bread_mobile/models/network_device.dart';
 import 'package:liberated_bread_mobile/providers/network_scan_provider.dart'
     show NetworkIdentity;
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart'
-    show manufacturerRecordsOf, specIdentitiesProvider;
+    show specIdentitiesProvider;
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart'
     show specAssetPath, specManifestPath;
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart'
@@ -113,6 +113,8 @@ import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_network_scan_service.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/secure_settings_store.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart'
+    show manufacturerRecordsOf;
 import 'package:liberated_bread_mobile/src/rust/api/device_api.dart'
     show NetworkDeviceDto, ScannedDeviceDto, identifyStandardProfiles;
 import 'package:liberated_bread_mobile/src/rust/frb_generated.dart'

@@ -217,4 +217,13 @@ void main() {
       expect(d1, isNot(equals(d2)));
     });
   });
+
+  test('a label made up for want of a name is not a name heard', () {
+    const id = 'AA:BB:CC:DD:EE:FF';
+    expect(heardNameOf(unnamedDeviceLabel(id), id: id), '');
+    expect(heardNameOf('', id: id), '');
+    expect(heardNameOf('Desk lamp', id: id), 'Desk lamp');
+    // Another device's label under this id is something a user typed.
+    expect(heardNameOf(unnamedDeviceLabel('01'), id: id), 'Unknown (01)');
+  });
 }

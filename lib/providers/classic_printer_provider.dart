@@ -3,7 +3,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/iot_device.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
 import '../services/spec_codec.dart';
@@ -39,14 +38,6 @@ class ClassicPrinterRequest {
 
   const ClassicPrinterRequest({required this.deviceId, required this.identity});
 
-  factory ClassicPrinterRequest.of(
-    IoTDevice device, {
-    Map<int, List<Uint8List>> declaredPrefixes = const {},
-  }) => ClassicPrinterRequest(
-    deviceId: device.id,
-    identity: ScanIdentity.of(device, declaredPrefixes: declaredPrefixes),
-  );
-
   @override
   bool operator ==(Object other) =>
       other is ClassicPrinterRequest &&
@@ -55,6 +46,22 @@ class ClassicPrinterRequest {
 
   @override
   int get hashCode => Object.hash(deviceId, identity);
+}
+
+/// How [entry] is driven, when it is a printer reached over Bluetooth Classic:
+/// one with no GATT surface for the generic client to connect to.
+ClassicPrinterProfile? classicProfileOf(CatalogueSpec entry) {
+  final handler = entry.protocolHandler;
+  if (handler == null ||
+      !_classicHandlers.contains(handler) ||
+      entry.gattServiceUuids.isNotEmpty) {
+    return null;
+  }
+  return ClassicPrinterProfile(
+    specYaml: entry.yaml,
+    specKey: specKeyOf(entry.deviceName, entry.manufacturer),
+    protocolHandler: handler,
+  );
 }
 
 /// Whether the matched spec describes a network/Classic printer and no BLE
@@ -89,17 +96,7 @@ final classicPrinterProfileProvider = Provider.autoDispose
         }
         entry = catalogue.specs[index];
       }
-      final handler = entry.protocolHandler;
-      if (handler == null ||
-          !_classicHandlers.contains(handler) ||
-          entry.gattServiceUuids.isNotEmpty) {
-        return null;
-      }
-      return ClassicPrinterProfile(
-        specYaml: entry.yaml,
-        specKey: specKeyOf(entry.deviceName, entry.manufacturer),
-        protocolHandler: handler,
-      );
+      return classicProfileOf(entry);
     });
 
 final classicSppServiceProvider = Provider<ClassicSppService>(

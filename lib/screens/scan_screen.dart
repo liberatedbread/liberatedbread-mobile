@@ -1,7 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart'
@@ -1028,15 +1027,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   Widget _connectedElsewhereCard(
     IoTDevice device,
     DeviceDescription description,
-    Map<int, List<Uint8List>> declaredPrefixes,
+    ScanIdentity identity,
   ) {
-    final guess = ref
-        .watch(
-          scanGuessProvider(
-            ScanIdentity.of(device, declaredPrefixes: declaredPrefixes),
-          ),
-        )
-        .valueOrNull;
+    final guess = ref.watch(scanGuessProvider(identity)).valueOrNull;
     // There was no advertisement for the matcher to read, so when it has
     // nothing to say the service the system found the device by is asked
     // instead: a paired Nuki lock is recognisable on iOS by nothing else.
@@ -1139,18 +1132,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     // again. A guess that has not resolved yet reads as "no guess", so a row
     // appears immediately and gains its badge a frame later rather than the
     // whole list waiting on the catalogue.
-    // Which manufacturer-data bytes count as identity is the catalogue's
-    // call, not the row's — see ScanIdentity.of.
-    final declaredPrefixes = ref.watch(declaredManufacturerPrefixesProvider);
+    final identityOf = ref.watch(scanIdentityOfProvider);
     final ranked = rankScannedDevices(
       others,
-      (device) => ref
-          .watch(
-            scanGuessProvider(
-              ScanIdentity.of(device, declaredPrefixes: declaredPrefixes),
-            ),
-          )
-          .valueOrNull,
+      (device) => ref.watch(scanGuessProvider(identityOf(device))).valueOrNull,
       isStale: (device) => _deviceManager.isStale(device, now),
       // The held band, not the reading's: it is what the bars draw, and a
       // row hovering at a boundary would otherwise change group on every
@@ -1305,7 +1290,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             _connectedElsewhereCard(
               device,
               describeWith(registry, device),
-              declaredPrefixes,
+              identityOf(device),
             ),
             const SizedBox(height: 10),
           ],

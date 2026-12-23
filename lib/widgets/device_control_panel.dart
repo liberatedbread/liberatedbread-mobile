@@ -7,14 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_category.dart';
 import '../core/hex.dart';
-import '../core/log.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/health_measurement_plan.dart';
 import '../providers/casambi_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/network_control_provider.dart';
+import '../providers/saved_device_provider.dart' show savedDevicesProvider;
 import '../providers/spec_choice_provider.dart';
+import '../screens/device_type_picker_screen.dart' show chooseDeviceType;
 import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
 import '../services/spec_codec.dart';
@@ -159,15 +160,33 @@ class DeviceControlPanel extends ConsumerWidget {
     final rabbitAirEntities = match == null
         ? null
         : ref.watch(rabbitAirBleControlsProvider(match.yaml)).valueOrNull;
+    // The way back from a type the user picked. On every path that has one:
+    // without it a wrong pick is for good.
+    final savedChoice = outcome?.source == SpecChoiceSource.saved
+        ? _SavedChoiceBanner(
+            key: const ValueKey('saved-choice-banner'),
+            deviceId: deviceId,
+            chosen: outcome!.chosen!,
+            confirmed: outcome.confirmed,
+          )
+        : null;
     if (match != null && rabbitAirEntities != null) {
+      final panel = RabbitAirBleControlsPanel(
+        key: const ValueKey('rabbit-air-ble-controls'),
+        deviceId: deviceId,
+        specYaml: match.yaml,
+        entities: rabbitAirEntities,
+        services: services,
+      );
       return _underHeader(
-        RabbitAirBleControlsPanel(
-          key: const ValueKey('rabbit-air-ble-controls'),
-          deviceId: deviceId,
-          specYaml: match.yaml,
-          entities: rabbitAirEntities,
-          services: services,
-        ),
+        savedChoice == null
+            ? panel
+            : Column(
+                children: [
+                  savedChoice,
+                  Expanded(child: panel),
+                ],
+              ),
       );
     }
 
@@ -470,6 +489,15 @@ class DeviceControlPanel extends ConsumerWidget {
     final target = isCasambi
         ? ref.watch(casambiTargetProvider(deviceId))
         : null;
+    void askType() => unawaited(
+      chooseDeviceType(
+        context,
+        ref,
+        deviceId: deviceId,
+        services: services,
+        current: match == null ? null : specKeyFor(match.spec),
+      ),
+    );
     final leading = <Widget>[
       if (header != null)
         KeyedSubtree(key: const ValueKey('connected-header'), child: header),
@@ -478,13 +506,9 @@ class DeviceControlPanel extends ConsumerWidget {
           key: const ValueKey('spec-choice-prompt'),
           deviceId: deviceId,
           candidates: outcome.candidates,
+          onNoneOfThese: askType,
         ),
-      if (outcome != null && outcome.source == SpecChoiceSource.saved)
-        _SavedChoiceBanner(
-          key: const ValueKey('saved-choice-banner'),
-          deviceId: deviceId,
-          chosen: outcome.chosen!,
-        ),
+      ?savedChoice,
       // Which spec is driving this screen, when the app worked it out on its
       // own. The scan list stated a device's name and type before the tap;
       // arriving here and finding neither — just controls, appearing — leaves
@@ -494,6 +518,7 @@ class DeviceControlPanel extends ConsumerWidget {
         _MatchedSpecHeader(
           key: const ValueKey('matched-spec-header'),
           chosen: outcome.chosen!,
+          onChange: askType,
         ),
       if (outcome?.source == SpecChoiceSource.none)
         Card(
@@ -501,12 +526,27 @@ class DeviceControlPanel extends ConsumerWidget {
           margin: const EdgeInsets.fromLTRB(8, 8, 8, 12),
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: Text(
-              'No typed controls matched this device. Its raw Bluetooth '
-              'services are below; values and writes are hexadecimal bytes.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No typed controls matched this device. Its raw Bluetooth '
+                  'services are below; values and writes are hexadecimal '
+                  'bytes. If you know what it is, choose its type to get its '
+                  'controls.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                  ),
+                  onPressed: askType,
+                  child: const Text('Choose device type'),
+                ),
+              ],
             ),
           ),
         ),
@@ -739,37 +779,33 @@ class _AdvancedRow extends StatelessWidget {
 /// service cards line up with the header and section cards above them.
 const _listCardMargin = EdgeInsets.fromLTRB(8, 4, 8, 4);
 
-/// Fire off a spec-choice write, logging rather than throwing if the store
-/// cannot take it.
-///
-/// Both `choose` and `clear` await `SharedPreferences.setString`, which throws
-/// on a platform-channel or storage failure. Dropped, that surfaces as an
-/// unhandled async error — a red screen in debug, a stray `FlutterError` log in
-/// release — while the chooser sits there as if nothing happened. The choice is
-/// a convenience, not the point of the screen: the controls the user picked
-/// still render for this session, they simply will not be remembered. Same
-/// shape as the `savedDevicesProvider` write in `device_screen.dart`.
-void _remember(Future<void> write, String deviceId) {
-  unawaited(
-    write.catchError((Object e) {
-      Log.spec.warning(
-        'could not save the spec choice for $deviceId',
-        error: e,
-      );
-    }),
-  );
-}
+/// Record the user's answer to which type [deviceId] is; see
+/// [rememberSpecChoice].
+void _remember(WidgetRef ref, String deviceId, String? specKey) => unawaited(
+  rememberSpecChoice(
+    choices: ref.read(specChoicesProvider.notifier),
+    savedDevices: ref.read(savedDevicesProvider.notifier),
+    deviceId: deviceId,
+    specKey: specKey,
+  ),
+);
 
 /// Names the spec the app matched this device to, and what kind of device that
 /// makes it.
 ///
 /// Same icon and same wording as the scan list, now backed by the device's real
 /// GATT database rather than an advertisement — this is where the row's claim
-/// gets kept.
+/// gets kept. And where it is put right: a wrong match had no way out, since
+/// only a tie was ever asked about.
 class _MatchedSpecHeader extends StatelessWidget {
   final MatchedSpec chosen;
+  final VoidCallback onChange;
 
-  const _MatchedSpecHeader({super.key, required this.chosen});
+  const _MatchedSpecHeader({
+    super.key,
+    required this.chosen,
+    required this.onChange,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -784,7 +820,8 @@ class _MatchedSpecHeader extends StatelessWidget {
     final card = Card(
       margin: const EdgeInsets.fromLTRB(8, 8, 8, 12),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        // The button is a tap target tall, so it sets the card's height.
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
         child: Row(
           children: [
             Container(
@@ -831,6 +868,11 @@ class _MatchedSpecHeader extends StatelessWidget {
                 ],
               ),
             ),
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: onChange,
+              child: const Text('Change'),
+            ),
           ],
         ),
       ),
@@ -866,10 +908,15 @@ class _SavedChoiceBanner extends ConsumerWidget {
   final String deviceId;
   final MatchedSpec chosen;
 
+  /// Whether the device itself bears the pick out; see
+  /// [SpecMatchOutcome.confirmed].
+  final bool confirmed;
+
   const _SavedChoiceBanner({
     super.key,
     required this.deviceId,
     required this.chosen,
+    required this.confirmed,
   });
 
   @override
@@ -903,15 +950,20 @@ class _SavedChoiceBanner extends ConsumerWidget {
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
+                  if (!confirmed)
+                    Text(
+                      'Nothing this device says points to this type. If its '
+                      'controls do nothing, tap Change.',
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
             ),
             TextButton(
               style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-              onPressed: () => _remember(
-                ref.read(specChoicesProvider.notifier).clear(deviceId),
-                deviceId,
-              ),
+              onPressed: () => _remember(ref, deviceId, null),
               child: const Text('Change'),
             ),
           ],
@@ -932,11 +984,13 @@ class _SavedChoiceBanner extends ConsumerWidget {
 class _SpecChoicePrompt extends ConsumerWidget {
   final String deviceId;
   final List<MatchedSpec> candidates;
+  final VoidCallback onNoneOfThese;
 
   const _SpecChoicePrompt({
     super.key,
     required this.deviceId,
     required this.candidates,
+    required this.onNoneOfThese,
   });
 
   @override
@@ -983,12 +1037,8 @@ class _SpecChoicePrompt extends ConsumerWidget {
                       minimumSize: const Size(0, 44),
                       alignment: Alignment.centerLeft,
                     ),
-                    onPressed: () => _remember(
-                      ref
-                          .read(specChoicesProvider.notifier)
-                          .choose(deviceId, specKeyFor(candidate.spec)),
-                      deviceId,
-                    ),
+                    onPressed: () =>
+                        _remember(ref, deviceId, specKeyFor(candidate.spec)),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -1005,6 +1055,11 @@ class _SpecChoicePrompt extends ConsumerWidget {
                   ),
                 ),
               ),
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+              onPressed: onNoneOfThese,
+              child: const Text('None of these'),
+            ),
           ],
         ),
       ),

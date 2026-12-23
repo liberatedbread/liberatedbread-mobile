@@ -13713,6 +13713,8 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerDataPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
+        let mut var_manufacturerDataMasks =
+            <Vec<crate::api::device_api::ManufacturerMaskDto>>::sse_decode(deserializer);
         let mut var_macPrefixes =
             <Vec<crate::api::device_api::MacPrefixDto>>::sse_decode(deserializer);
         let mut var_mdnsServiceTypes = <Vec<String>>::sse_decode(deserializer);
@@ -13753,6 +13755,7 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
             service_uuids: var_serviceUuids,
             company_ids: var_companyIds,
             manufacturer_data_prefixes: var_manufacturerDataPrefixes,
+            manufacturer_data_masks: var_manufacturerDataMasks,
             mac_prefixes: var_macPrefixes,
             mdns_service_types: var_mdnsServiceTypes,
             ssdp_search_targets: var_ssdpSearchTargets,
@@ -15056,6 +15059,20 @@ impl SseDecode for Vec<crate::api::device_api::MacPrefixDto> {
     }
 }
 
+impl SseDecode for Vec<crate::api::device_api::ManufacturerMaskDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::ManufacturerMaskDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::device_api::ManufacturerPrefixDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -15844,6 +15861,20 @@ impl SseDecode for crate::api::device_api::MacPrefixDto {
         return crate::api::device_api::MacPrefixDto {
             prefix: var_prefix,
             confidence: var_confidence,
+        };
+    }
+}
+
+impl SseDecode for crate::api::device_api::ManufacturerMaskDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_companyId = <u16>::sse_decode(deserializer);
+        let mut var_pattern = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_mask = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::device_api::ManufacturerMaskDto {
+            company_id: var_companyId,
+            pattern: var_pattern,
+            mask: var_mask,
         };
     }
 }
@@ -18017,6 +18048,8 @@ impl SseDecode for crate::api::device_api::SpecIdentityDto {
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerDataPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
+        let mut var_manufacturerDataMasks =
+            <Vec<crate::api::device_api::ManufacturerMaskDto>>::sse_decode(deserializer);
         let mut var_macPrefixes =
             <Vec<crate::api::device_api::MacPrefixDto>>::sse_decode(deserializer);
         let mut var_mdnsServiceTypes = <Vec<String>>::sse_decode(deserializer);
@@ -18042,6 +18075,7 @@ impl SseDecode for crate::api::device_api::SpecIdentityDto {
             service_uuids: var_serviceUuids,
             company_ids: var_companyIds,
             manufacturer_data_prefixes: var_manufacturerDataPrefixes,
+            manufacturer_data_masks: var_manufacturerDataMasks,
             mac_prefixes: var_macPrefixes,
             mdns_service_types: var_mdnsServiceTypes,
             ssdp_search_targets: var_ssdpSearchTargets,
@@ -21408,6 +21442,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::DeviceSpecDto {
             self.service_uuids.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data_prefixes.into_into_dart().into_dart(),
+            self.manufacturer_data_masks.into_into_dart().into_dart(),
             self.mac_prefixes.into_into_dart().into_dart(),
             self.mdns_service_types.into_into_dart().into_dart(),
             self.ssdp_search_targets.into_into_dart().into_dart(),
@@ -22577,6 +22612,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::MacPrefixDto>
     for crate::api::device_api::MacPrefixDto
 {
     fn into_into_dart(self) -> crate::api::device_api::MacPrefixDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::ManufacturerMaskDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.company_id.into_into_dart().into_dart(),
+            self.pattern.into_into_dart().into_dart(),
+            self.mask.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::ManufacturerMaskDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::ManufacturerMaskDto>
+    for crate::api::device_api::ManufacturerMaskDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::ManufacturerMaskDto {
         self
     }
 }
@@ -24497,6 +24554,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::SpecIdentityDto {
             self.service_uuids.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data_prefixes.into_into_dart().into_dart(),
+            self.manufacturer_data_masks.into_into_dart().into_dart(),
             self.mac_prefixes.into_into_dart().into_dart(),
             self.mdns_service_types.into_into_dart().into_dart(),
             self.ssdp_search_targets.into_into_dart().into_dart(),
@@ -26152,6 +26210,10 @@ impl SseEncode for crate::api::device_api::DeviceSpecDto {
             self.manufacturer_data_prefixes,
             serializer,
         );
+        <Vec<crate::api::device_api::ManufacturerMaskDto>>::sse_encode(
+            self.manufacturer_data_masks,
+            serializer,
+        );
         <Vec<crate::api::device_api::MacPrefixDto>>::sse_encode(self.mac_prefixes, serializer);
         <Vec<String>>::sse_encode(self.mdns_service_types, serializer);
         <Vec<String>>::sse_encode(self.ssdp_search_targets, serializer);
@@ -27085,6 +27147,16 @@ impl SseEncode for Vec<crate::api::device_api::MacPrefixDto> {
     }
 }
 
+impl SseEncode for Vec<crate::api::device_api::ManufacturerMaskDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::ManufacturerMaskDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::device_api::ManufacturerPrefixDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -27667,6 +27739,15 @@ impl SseEncode for crate::api::device_api::MacPrefixDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.prefix, serializer);
         <crate::spec::types::MacPrefixConfidence>::sse_encode(self.confidence, serializer);
+    }
+}
+
+impl SseEncode for crate::api::device_api::ManufacturerMaskDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u16>::sse_encode(self.company_id, serializer);
+        <Vec<u8>>::sse_encode(self.pattern, serializer);
+        <Vec<u8>>::sse_encode(self.mask, serializer);
     }
 }
 
@@ -29218,6 +29299,10 @@ impl SseEncode for crate::api::device_api::SpecIdentityDto {
         <Vec<u16>>::sse_encode(self.company_ids, serializer);
         <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_encode(
             self.manufacturer_data_prefixes,
+            serializer,
+        );
+        <Vec<crate::api::device_api::ManufacturerMaskDto>>::sse_encode(
+            self.manufacturer_data_masks,
             serializer,
         );
         <Vec<crate::api::device_api::MacPrefixDto>>::sse_encode(self.mac_prefixes, serializer);

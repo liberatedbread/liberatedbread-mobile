@@ -8,9 +8,11 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/apple_classic.dart';
 import '../models/ble_discovered_service.dart';
+import '../models/ble_advertisement.dart';
 import '../models/iot_device.dart';
 import '../models/svc_report.dart';
 import '../providers/adopt_provider.dart';
+import '../providers/ble_advertisement_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/classic_printer_provider.dart';
 import '../providers/device_description_provider.dart';
@@ -26,10 +28,12 @@ import '../services/external_accessory_spp_service.dart'
     show externalAccessoryIdPrefix;
 import 'relink_device_screen.dart';
 import '../providers/scan_match_provider.dart';
+import '../providers/spec_choice_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../services/ble_connect_within.dart';
 import '../services/ble_service.dart';
-import '../services/spec_codec.dart' show BleHandshakeDto;
+import '../services/spec_codec.dart'
+    show BleHandshakeDto, CatalogueSpec, SafetyAdvisoryDto;
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/classic_printer_setup_panel.dart';
 import '../widgets/device_control_panel.dart';
@@ -42,6 +46,7 @@ import '../core/error_text.dart';
 import '../core/log.dart';
 import '../core/vendor_names.dart';
 import '../widgets/rabbit_air_setup_info_panel.dart';
+import 'device_type_picker_screen.dart';
 import 'find_device_screen.dart';
 import 'setup_instructions_screen.dart';
 
@@ -51,9 +56,54 @@ enum _ScreenState {
   ready,
   error,
   disconnected,
-  classicPrinter,
-  enphase,
-  readOnly,
+  ownPanel,
+}
+
+/// The panel some device types have to themselves in place of the GATT
+/// controls. Its client opens its own link, on its own terms, so this screen
+/// must not connect to such a device.
+@immutable
+class _OwnPanel {
+  final String specKey;
+  final String category;
+
+  /// The app bar's status line while it shows.
+  final String status;
+  final Widget Function(IoTDevice device) build;
+
+  _OwnPanel.enphase(this.specKey)
+    : category = 'energy',
+      status = 'XBee Bluetooth',
+      build = ((device) => EnphaseSetupPanel(device: device, specKey: specKey));
+
+  _OwnPanel.readOnly(ReadOnlyBleProfile profile)
+    : specKey = profile.specKey,
+      category = profile.category,
+      status = 'Read-only',
+      build = ((device) => ReadOnlyBlePanel(device: device, profile: profile));
+
+  _OwnPanel.classicPrinter(ClassicPrinterProfile profile)
+    : specKey = profile.specKey,
+      category = 'printer',
+      status = 'Bluetooth Classic',
+      build = ((device) => ClassicPrinterSetupPanel(
+        device: device,
+        specYaml: profile.specYaml,
+        specKey: profile.specKey,
+        protocolHandler: profile.protocolHandler,
+      ));
+
+  /// The panel of [entry]'s type, or null for the many that have none.
+  static _OwnPanel? of(CatalogueSpec entry) {
+    if (enphaseKeyOf(entry) case final key?) return _OwnPanel.enphase(key);
+    if (readOnlyProfileOf(entry) case final profile?) {
+      return _OwnPanel.readOnly(profile);
+    }
+    if (classicProfileOf(entry) case final profile?) {
+      return _OwnPanel.classicPrinter(profile);
+    }
+    return null;
+  }
 }
 
 /// How long the screen keeps retrying a connect the device did not answer.
@@ -244,9 +294,13 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   List<BleDiscoveredService> _services = [];
   late final BleService _bleService;
   StreamSubscription<BleConnectionState>? _connSub;
-  ClassicPrinterProfile? _classicProfile;
-  String? _enphaseSpecKey;
-  ReadOnlyBleProfile? _readOnlyProfile;
+
+  /// Set in [_ScreenState.ownPanel], and only then.
+  _OwnPanel? _ownPanel;
+
+  /// The type whose connect-time handshake this link has had, or been spared
+  /// for having none.
+  String? _handshakeOf;
 
   /// Notification streams the spec's connect-time handshake asked to be
   /// opened, held for the life of THIS connection. A handshake that says
@@ -344,45 +398,113 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   void initState() {
     super.initState();
     _bleService = ref.read(bleServiceProvider);
+    // Before anything can ask what this device is. Once it is connected it
+    // says none of this again.
+    ref
+        .read(bleAdvertisementsProvider)
+        .note(widget.device.id, BleAdvertisement.of(widget.device));
     _selectTransport();
   }
 
+  /// What the special panels are asked about this device: its id, for the type
+  /// already tied to it, and what it advertised.
+  ClassicPrinterRequest get _transportRequest => ClassicPrinterRequest(
+    deviceId: widget.device.id,
+    identity: ref.read(scanIdentityOfProvider)(widget.device),
+  );
+
+  /// What to keep of the advertisement with the saved record, so opening this
+  /// device from Saved knows it by the same evidence: the payload bytes that
+  /// say what it is, and none of the rest (see [SavedDevice.advertised]).
+  BleAdvertisement? get _advertisedToSave {
+    final identity = ref.read(scanIdentityOfProvider)(widget.device);
+    final kept = BleAdvertisement(
+      serviceUuids: identity.serviceUuids,
+      companyIds: identity.companyIds,
+      manufacturerData: identity.manufacturerData,
+    );
+    return kept.isEmpty ? null : kept;
+  }
+
   void _selectTransport() {
+    final panel = _findOwnPanel();
+    if (panel == null) {
+      unawaited(_connect());
+    } else {
+      _showOwnPanel(panel);
+    }
+  }
+
+  /// The panel this device's type has to itself, by all that is known of it
+  /// without connecting.
+  _OwnPanel? _findOwnPanel() {
     try {
-      final request = ClassicPrinterRequest.of(
-        widget.device,
-        declaredPrefixes: ref.read(declaredManufacturerPrefixesProvider),
-      );
-      final enphaseKey = ref.read(enphaseProfileProvider(request));
-      if (enphaseKey != null) {
-        _enphaseSpecKey = enphaseKey;
-        _state = _ScreenState.enphase;
-        _adCategory = 'energy';
-        _adSpecKey = enphaseKey;
-        return;
+      final request = _transportRequest;
+      if (ref.read(enphaseProfileProvider(request)) case final key?) {
+        return _OwnPanel.enphase(key);
       }
       // Before anything connects, and before the generic client could draw a
       // reading of a still-packed field or anything else: these devices are
       // read by their handler alone.
-      final readOnly = ref.read(readOnlyBleProfileProvider(request));
-      if (readOnly != null) {
-        _readOnlyProfile = readOnly;
-        _state = _ScreenState.readOnly;
-        _adCategory = readOnly.category;
-        _adSpecKey = readOnly.specKey;
-        return;
+      if (ref.read(readOnlyBleProfileProvider(request)) case final profile?) {
+        return _OwnPanel.readOnly(profile);
       }
-      final profile = ref.read(classicPrinterProfileProvider(request));
-      if (profile != null) {
-        _classicProfile = profile;
-        _state = _ScreenState.classicPrinter;
-        _adCategory = 'printer';
-        _adSpecKey = profile.specKey;
-        return;
+      if (ref.read(classicPrinterProfileProvider(request))
+          case final profile?) {
+        return _OwnPanel.classicPrinter(profile);
       }
     } on Object catch (e) {
       Log.ble.debug('BLE transport selection failed', error: e);
     }
+    return null;
+  }
+
+  /// No setState of its own: initState calls this too.
+  void _showOwnPanel(_OwnPanel panel) {
+    _ownPanel = panel;
+    _state = _ScreenState.ownPanel;
+    _adCategory = panel.category;
+    _adSpecKey = panel.specKey;
+  }
+
+  /// Give up this screen's own link, or its attempt at one, for [panel].
+  void _switchToOwnPanel(_OwnPanel panel) {
+    _connectGeneration++;
+    unawaited(_cleanupConnection());
+    setState(() => _showOwnPanel(panel));
+  }
+
+  /// Open the panel [chosen]'s type has to itself, if it has one.
+  ///
+  /// Usually that was settled before connecting. Not when the device's
+  /// services are what gave it away, or the catalogue was still loading when
+  /// it was opened: then the generic controls would have taken over a device
+  /// only its own handler may talk to.
+  bool _openedOwnPanel(MatchedSpec chosen) {
+    final specs = ref.read(specCatalogueProvider).valueOrNull?.specs;
+    if (specs == null) return false;
+    final entry = specEntriesByKey(specs)[specKeyFor(chosen.spec)];
+    final panel = entry == null ? null : _OwnPanel.of(entry);
+    if (panel == null) return false;
+    unawaited(_recordMatch(chosen));
+    _switchToOwnPanel(panel);
+    return true;
+  }
+
+  /// The user has said what this device is, or has taken that back.
+  ///
+  /// The controls follow by themselves, being drawn from the match. This is
+  /// for the types with a panel of their own: to open it, or to leave it.
+  void _onTypeAnswered() {
+    final panel = _findOwnPanel();
+    if (panel?.specKey == _ownPanel?.specKey) return;
+    if (panel != null) return _switchToOwnPanel(panel);
+    setState(() {
+      _ownPanel = null;
+      _state = _ScreenState.connecting;
+      _adCategory = null;
+      _adSpecKey = null;
+    });
     unawaited(_connect());
   }
 
@@ -413,10 +535,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     try {
       final catalogue = await ref.read(specCatalogueProvider.future);
       if (_superseded(generation) || !mounted) return;
-      final request = ClassicPrinterRequest.of(
-        widget.device,
-        declaredPrefixes: ref.read(declaredManufacturerPrefixesProvider),
-      );
+      final request = _transportRequest;
       try {
         await ref
             .read(scanGuessProvider(request.identity).future)
@@ -434,10 +553,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     if (_superseded(generation) || !mounted) return;
     setState(() {
       if (profile != null) {
-        _classicProfile = profile;
-        _state = _ScreenState.classicPrinter;
-        _adCategory = 'printer';
-        _adSpecKey = profile.specKey;
+        _showOwnPanel(_OwnPanel.classicPrinter(profile));
       } else {
         _error =
             'This accessory is connected to the phone, but it is not a '
@@ -519,6 +635,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
               id: widget.device.id,
               name: widget.device.displayName,
               seenAt: DateTime.now(),
+              advertised: _advertisedToSave,
             )
             .catchError((Object _) {});
       } catch (e) {
@@ -812,14 +929,19 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     _matchSub?.close();
     _matchSub = null;
     _releaseMatchWait();
-    for (final sub in _handshakeSubs) {
-      unawaited(sub.cancel());
-    }
-    _handshakeSubs.clear();
+    _endHandshakeSubs();
+    _handshakeOf = null;
     if (_connected) {
       _connected = false;
       await _bleService.disconnect(widget.device.id).catchError((Object _) {});
     }
+  }
+
+  void _endHandshakeSubs() {
+    for (final sub in _handshakeSubs) {
+      unawaited(sub.cancel());
+    }
+    _handshakeSubs.clear();
   }
 
   /// Stop waiting for the spec match: cancel the deadline and let whoever is
@@ -838,14 +960,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     }
   }
 
-  /// Run the matched spec's `initialization` handshake against this
-  /// connection, if it declares one.
+  /// Wait for the match, and run its handshake before the controls open.
   ///
-  /// The decision of what to send is entirely the catalogue's, resolved in
-  /// Rust: which steps, in which order, against which service. This waits for
-  /// the match because the handshake is the SPEC's, and the match is where
-  /// the spec comes from — the same cached family entry the control panel
-  /// reads, so it costs no extra FFI.
+  /// The handshake is the SPEC's, and the match is where the spec comes from
+  /// — the same cached family entry the control panel reads, so it costs no
+  /// extra FFI.
   Future<void> _runSpecHandshake(
     List<BleDiscoveredService> services,
     int generation,
@@ -881,11 +1000,63 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       _releaseMatchWait();
       final chosen = outcome.chosen;
       if (chosen == null) return;
+      if (_superseded(generation) || !mounted || !_connected) return;
+      if (_openedOwnPanel(chosen)) return;
+      await _runHandshakeOf(chosen, generation);
+    } catch (e) {
+      Log.ble.warning(
+        'could not wait for the match of ${widget.device.id}',
+        error: e,
+      );
+    }
+  }
+
+  /// Run the handshake of a type settled after the controls opened: the user
+  /// answered the chooser or picked another type, or the match took longer
+  /// than the connect waits for it.
+  ///
+  /// Without it only a type known at connect was ever set up, and a device
+  /// that needs its handshake ignored every command from the moment its type
+  /// was picked until it was next connected.
+  Future<void> _runLateHandshake(MatchedSpec chosen) async {
+    final generation = _connectGeneration;
+    // The last type's: its streams are of no use to this one.
+    _abortHandshake();
+    _endHandshakeSubs();
+    await _runHandshakeOf(
+      chosen,
+      generation,
+      // Not over live controls, whose commands would land between its steps.
+      // Nor over the news that the link has gone.
+      onStart: () {
+        if (_state != _ScreenState.ready) return;
+        setState(() => _state = _ScreenState.discovering);
+      },
+    );
+    if (_superseded(generation) || !mounted || !_connected) return;
+    if (_state == _ScreenState.discovering) {
+      setState(() => _state = _ScreenState.ready);
+    }
+  }
+
+  /// Run [chosen]'s `initialization` handshake against this connection, if it
+  /// declares one. [onStart] is called only when it does.
+  ///
+  /// The decision of what to send is entirely the catalogue's, resolved in
+  /// Rust: which steps, in which order, against which service.
+  Future<void> _runHandshakeOf(
+    MatchedSpec chosen,
+    int generation, {
+    VoidCallback? onStart,
+  }) async {
+    _handshakeOf = specKeyFor(chosen.spec);
+    try {
       final handshake = await ref
           .read(specCodecProvider)
           .specBleHandshake(specYaml: chosen.yaml);
       if (handshake.steps.isEmpty && handshake.described.isEmpty) return;
       if (_superseded(generation) || !mounted || !_connected) return;
+      if (handshake.steps.isNotEmpty) onStart?.call();
       final abort = _handshakeAbort = Completer<void>();
       final List<StreamSubscription<List<int>>> subs;
       try {
@@ -937,6 +1108,33 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   }
 
   /// Record what spec this device matched on its saved record.
+  Future<void> _recordMatch(MatchedSpec chosen) async {
+    // Let _connect()'s touch() land first. recordMatch treats an absent
+    // record as "never saved" and skips silently — without this order a
+    // match resolving faster than the first preferences write would drop
+    // the category until the next connect.
+    await _saveInFlight;
+    if (!mounted) return;
+    // Same shape as the touch() call in _connect(), for the same reason:
+    // the first notifier read builds it, which reads the store
+    // synchronously — a throw there must not become an unhandled error.
+    try {
+      await ref
+          .read(savedDevicesProvider.notifier)
+          .recordMatch(
+            id: widget.device.id,
+            category: chosen.spec.category,
+            specKey: specKeyFor(chosen.spec),
+          );
+    } catch (e) {
+      Log.ble.warning(
+        'could not record the spec match for ${widget.device.id}',
+        error: e,
+      );
+    }
+  }
+
+  /// Follow what this device is matched as, for as long as it is connected.
   ///
   /// The request is built exactly the way [DeviceControlPanel] builds its own
   /// (same normalization, same sort), so both hit one cached family entry and
@@ -954,40 +1152,18 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         ),
       ),
       fireImmediately: true,
-      (previous, next) async {
+      (previous, next) {
+        // While the answer is being worked out again, the last one stands.
+        if (next.isLoading || !mounted || _ownPanel != null) return;
         final chosen = next.valueOrNull?.chosen;
-        if (chosen == null) return;
-        if (mounted) {
-          setState(() {
-            _adCategory = chosen.spec.category;
-            _adSpecKey = specKeyFor(chosen.spec);
-          });
-        }
-        // Let _connect()'s touch() land first. recordMatch treats an absent
-        // record as "never saved" and skips silently — without this order a
-        // match resolving faster than the first preferences write would drop
-        // the category until the next connect.
-        await _saveInFlight;
-        if (!mounted) return;
-        // Same shape as the touch() call in _connect(), for the same reason:
-        // the first notifier read builds it, which reads the store
-        // synchronously — a throw there must not become an unhandled error.
-        try {
-          unawaited(
-            ref
-                .read(savedDevicesProvider.notifier)
-                .recordMatch(
-                  id: widget.device.id,
-                  category: chosen.spec.category,
-                  specKey: specKeyFor(chosen.spec),
-                )
-                .catchError((Object _) {}),
-          );
-        } catch (e) {
-          Log.ble.warning(
-            'could not record the spec match for ${widget.device.id}',
-            error: e,
-          );
+        setState(() {
+          _adCategory = chosen?.spec.category;
+          _adSpecKey = chosen == null ? null : specKeyFor(chosen.spec);
+        });
+        if (chosen == null || _openedOwnPanel(chosen)) return;
+        unawaited(_recordMatch(chosen));
+        if (_handshakeOf != specKeyFor(chosen.spec)) {
+          unawaited(_runLateHandshake(chosen));
         }
       },
     );
@@ -1067,10 +1243,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     _matchSub?.close();
     _matchSub = null;
     _releaseMatchWait();
-    for (final sub in _handshakeSubs) {
-      unawaited(sub.cancel());
-    }
-    _handshakeSubs.clear();
+    _abortHandshake();
+    _endHandshakeSubs();
     // unawaited() does not swallow errors, so each gets a catchError to keep
     // a throw during teardown from surfacing as an unhandled async error.
     if (_connected) {
@@ -1089,7 +1263,14 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      specChoicesProvider.select((choices) => choices[widget.device.id]),
+      (_, _) => _onTypeAnswered(),
+    );
     final hasBanner = _adCategory != null || _adSpecKey != null;
+    final match = _state == _ScreenState.ready
+        ? ref.watch(matchedDeviceSpecProvider(_matchRequest)).valueOrNull
+        : null;
     return Scaffold(
       // The device-targeted promo (label-roll supplies for a BLE label printer,
       // a filter kit for a Rabbit Air, …), shown only ONCE a spec has matched —
@@ -1133,14 +1314,46 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             ),
           ],
         ),
+        actions: [
+          // The controls say what type they are for on a card, with "Change"
+          // on it. These two show no such card: a panel of the type's own,
+          // and controls still held behind their safety warning. Not for an
+          // accessory iOS vouched for, which is a printer or nothing.
+          if (!_isExternalAccessory &&
+              (_ownPanel != null || match?.chosen?.spec.safetyAdvisory != null))
+            IconButton(
+              tooltip: 'Change device type',
+              icon: const Icon(Icons.category_outlined),
+              onPressed: () => unawaited(
+                chooseDeviceType(
+                  context,
+                  ref,
+                  deviceId: widget.device.id,
+                  services: _services,
+                  current:
+                      _ownPanel?.specKey ??
+                      switch (match?.chosen) {
+                        null => null,
+                        final chosen => specKeyFor(chosen.spec),
+                      },
+                ),
+              ),
+            ),
+        ],
       ),
       // Landscape is declared for iPhone, so without this the body's 16-24 pt
       // padding sits under the notch / Dynamic Island on one side and the home
       // indicator below, while the app bar above it is inset correctly. When
       // the ad bar is present it owns the bottom inset itself.
-      body: SafeArea(bottom: !hasBanner, child: _buildBody()),
+      body: SafeArea(bottom: !hasBanner, child: _buildBody(match)),
     );
   }
+
+  SpecMatchRequest get _matchRequest => SpecMatchRequest.forServices(
+    deviceId: widget.device.id,
+    deviceName: widget.device.displayName,
+    services: _services,
+  );
 
   String get _statusLabel => switch (_state) {
     _ScreenState.connecting => 'Connecting',
@@ -1151,9 +1364,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     _ScreenState.ready => 'Connected',
     _ScreenState.error => 'Connection failed',
     _ScreenState.disconnected => 'Disconnected',
-    _ScreenState.classicPrinter => 'Bluetooth Classic',
-    _ScreenState.enphase => 'XBee Bluetooth',
-    _ScreenState.readOnly => 'Read-only',
+    _ScreenState.ownPanel => _ownPanel!.status,
   };
 
   /// The dot beside [_statusLabel]. It used to be the app bar's foreground
@@ -1161,17 +1372,41 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// identical at a glance — the dot said nothing the words did not. Same
   /// secondary role the connected header's own dot uses for a live link.
   Color _statusDotColor(ColorScheme scheme) => switch (_state) {
-    _ScreenState.ready ||
-    _ScreenState.classicPrinter ||
-    _ScreenState.enphase ||
-    _ScreenState.readOnly => scheme.secondary,
+    _ScreenState.ready || _ScreenState.ownPanel => scheme.secondary,
     _ScreenState.error => scheme.error,
     _ScreenState.connecting ||
     _ScreenState.discovering ||
     _ScreenState.disconnected => scheme.outline,
   };
 
-  Widget _buildBody() {
+  /// The matched product's own connection steps, for the two states with no
+  /// link to match over. Null until known, and for an unrecognised device.
+  DeviceSetupHelp? _watchSetupHelp() {
+    final identity = ref.watch(scanIdentityOfProvider)(widget.device);
+    return ref.watch(deviceSetupHelpProvider(identity)).valueOrNull;
+  }
+
+  /// [panel] behind the warning its type carries.
+  ///
+  /// Accepted once per unit, but a type the user picked is asked about for
+  /// itself: a unit accepted as one thing must not, on a slip of the finger,
+  /// open the controls of a more dangerous one with nothing said.
+  Widget _safetyGate(
+    SpecMatchOutcome match,
+    SafetyAdvisoryDto advisory,
+    Widget panel,
+  ) {
+    final specKey = specKeyFor(match.chosen!.spec);
+    final id = widget.device.id;
+    return SafetyAdvisoryGate(
+      key: ValueKey(specKey),
+      advisory: advisory,
+      ackKey: match.source == SpecChoiceSource.saved ? '$id|$specKey' : id,
+      child: panel,
+    );
+  }
+
+  Widget _buildBody(SpecMatchOutcome? match) {
     switch (_state) {
       // Pairing is two distinct steps and can take several seconds on real
       // hardware, so it gets a step list rather than an unlabelled spinner:
@@ -1197,43 +1432,20 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           elapsedSeconds: _elapsedSeconds,
         );
 
-      case _ScreenState.classicPrinter:
-        final profile = _classicProfile!;
-        return ClassicPrinterSetupPanel(
-          device: widget.device,
-          specYaml: profile.specYaml,
-          specKey: profile.specKey,
-          protocolHandler: profile.protocolHandler,
-        );
-
-      case _ScreenState.enphase:
-        return EnphaseSetupPanel(
-          device: widget.device,
-          specKey: _enphaseSpecKey!,
-        );
-
-      case _ScreenState.readOnly:
-        return ReadOnlyBlePanel(
-          device: widget.device,
-          profile: _readOnlyProfile!,
+      case _ScreenState.ownPanel:
+        final panel = _ownPanel!;
+        // Keyed by type: one panel following another must not inherit its
+        // session.
+        return KeyedSubtree(
+          key: ValueKey(panel.specKey),
+          child: panel.build(widget.device),
         );
 
       // Both dead-end states carry the find affordance too: a failed or lost
       // connection usually MEANS out of range or powered off, which makes
       // "where is it?" the natural next question, not a follow-up one.
       case _ScreenState.error:
-        final help = ref
-            .watch(
-              deviceSetupHelpProvider(
-                ScanIdentity.of(
-                  widget.device,
-                  declaredPrefixes: ref.watch(
-                    declaredManufacturerPrefixesProvider,
-                  ),
-                ),
-              ),
-            )
-            .valueOrNull;
+        final help = _watchSetupHelp();
         final relinkable = _relinkable;
         return _StatusState(
           icon: Icons.error_outline,
@@ -1256,18 +1468,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         );
 
       case _ScreenState.disconnected:
-        final help = ref
-            .watch(
-              deviceSetupHelpProvider(
-                ScanIdentity.of(
-                  widget.device,
-                  declaredPrefixes: ref.watch(
-                    declaredManufacturerPrefixesProvider,
-                  ),
-                ),
-              ),
-            )
-            .valueOrNull;
+        final help = _watchSetupHelp();
         return _StatusState(
           icon: Icons.bluetooth_disabled,
           severity: _Severity.warning,
@@ -1312,25 +1513,16 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         // so it costs no extra FFI. Unlike a security advisory it does not
         // suppress the controls — [SafetyAdvisoryGate] shows a banner over them
         // and, when the spec asks, gates them behind a one-time acknowledgement.
-        final matched = ref
-            .watch(
-              matchedDeviceSpecProvider(
-                SpecMatchRequest.forServices(
-                  deviceId: widget.device.id,
-                  deviceName: widget.device.displayName,
-                  services: _services,
-                ),
-              ),
-            )
-            .valueOrNull
-            ?.chosen;
+        final matched = match?.chosen;
         final safety = matched?.spec.safetyAdvisory;
         // Services the matched spec does not describe, or values it could not
         // decode, if any: the "oh hey" banner offers to tell us. Null (and no
         // banner) for an unmatched device — there is no spec to be surprised
-        // against. Only failures recorded under THIS spec count: after the
-        // chooser picks another, the last one's stay with it.
-        final svcReport = matched == null
+        // against. Nor for a type the user picked that nothing about the
+        // device bears out: every service would be a surprise. Only failures
+        // recorded under THIS spec count: after the chooser picks another,
+        // the last one's stay with it.
+        final svcReport = matched == null || !match!.confirmed
             ? null
             : buildBleSvcReport(
                 spec: matched.spec,
@@ -1456,11 +1648,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                     )
                   : safety == null
                   ? panel
-                  : SafetyAdvisoryGate(
-                      advisory: safety,
-                      ackKey: widget.device.id,
-                      child: panel,
-                    ),
+                  : _safetyGate(match!, safety, panel),
             ),
           ],
         );

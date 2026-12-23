@@ -782,6 +782,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MacPrefixDto> dco_decode_list_mac_prefix_dto(dynamic raw);
 
   @protected
+  List<ManufacturerMaskDto> dco_decode_list_manufacturer_mask_dto(dynamic raw);
+
+  @protected
   List<ManufacturerPrefixDto> dco_decode_list_manufacturer_prefix_dto(
     dynamic raw,
   );
@@ -986,6 +989,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MacPrefixDto dco_decode_mac_prefix_dto(dynamic raw);
+
+  @protected
+  ManufacturerMaskDto dco_decode_manufacturer_mask_dto(dynamic raw);
 
   @protected
   ManufacturerPrefixDto dco_decode_manufacturer_prefix_dto(dynamic raw);
@@ -2474,6 +2480,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ManufacturerMaskDto> sse_decode_list_manufacturer_mask_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ManufacturerPrefixDto> sse_decode_list_manufacturer_prefix_dto(
     SseDeserializer deserializer,
   );
@@ -2748,6 +2759,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MacPrefixDto sse_decode_mac_prefix_dto(SseDeserializer deserializer);
+
+  @protected
+  ManufacturerMaskDto sse_decode_manufacturer_mask_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ManufacturerPrefixDto sse_decode_manufacturer_prefix_dto(
@@ -4650,6 +4666,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_manufacturer_mask_dto(
+    List<ManufacturerMaskDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_manufacturer_prefix_dto(
     List<ManufacturerPrefixDto> self,
     SseSerializer serializer,
@@ -4999,6 +5021,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_mac_prefix_dto(MacPrefixDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_manufacturer_mask_dto(
+    ManufacturerMaskDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_manufacturer_prefix_dto(

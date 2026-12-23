@@ -619,8 +619,61 @@ void main() {
     );
 
     expect(r.source, SpecChoiceSource.saved);
+    expect(r.confirmed, isTrue);
     expect(r.chosen!.spec.deviceName, 'Brand B Lights');
     expect(r.chosen!.yaml, 'yaml-b');
+  });
+
+  test('a saved choice stands when nothing else points to it', () async {
+    // The only way to have controls for a device that says nothing about
+    // itself, or that another type claims. It used to be dropped in silence.
+    final other = DeviceSpecDto(
+      nameMatchers: const [],
+      platformFallbackTypes: const [],
+      txtMatchGroups: const [],
+      hiddenEntityNames: const [],
+      deviceName: 'Kettle',
+      manufacturer: 'Acme',
+      manufacturerStatus: 'active',
+      protocol: 'ble',
+      localNamePrefixes: const [],
+      localNames: const [],
+      companyIds: _noCompanyIds,
+      macPrefixes: const [],
+      mdnsServiceTypes: const [],
+      ssdpSearchTargets: const [],
+      lanProtocols: const [],
+      defaultPort: null,
+      serviceUuids: const [],
+      entities: const [],
+      services: const [],
+    );
+    for (final matches in [
+      const <MatchResult>[],
+      [
+        MatchResult(
+          spec: _spec,
+          matchedByNamePrefix: true,
+          matchedServiceUuids: const [_svcUuid],
+          confidence: MatchConfidence.strong,
+        ),
+      ],
+    ]) {
+      final c = await _container(
+        FakeSpecCodec(
+          specByYaml: {'bulb': _spec, 'kettle': other},
+          matches: matches,
+        ),
+        const {'bulb.yaml': 'bulb', 'kettle.yaml': 'kettle'},
+        initialPrefs: {
+          'spec_choices_v1': jsonEncode({'AA:BB': specKeyFor(other)}),
+        },
+      );
+      final r = await c.read(matchedDeviceSpecProvider(_req()).future);
+      expect(r.source, SpecChoiceSource.saved);
+      expect(r.chosen!.spec.deviceName, 'Kettle');
+      expect(r.confirmed, isFalse, reason: 'the screen says so');
+    }
   });
 
   test('a stale saved choice is ignored and ranking proceeds', () async {

@@ -14261,8 +14261,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DeviceSpecDto dco_decode_device_spec_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 34)
-      throw Exception('unexpected arr length: expect 34 but see ${arr.length}');
+    if (arr.length != 35)
+      throw Exception('unexpected arr length: expect 35 but see ${arr.length}');
     return DeviceSpecDto(
       deviceName: dco_decode_String(arr[0]),
       manufacturer: dco_decode_String(arr[1]),
@@ -14286,22 +14286,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       manufacturerDataPrefixes: dco_decode_list_manufacturer_prefix_dto(
         arr[17],
       ),
-      macPrefixes: dco_decode_list_mac_prefix_dto(arr[18]),
-      mdnsServiceTypes: dco_decode_list_String(arr[19]),
-      ssdpSearchTargets: dco_decode_list_String(arr[20]),
-      lanProtocols: dco_decode_list_String(arr[21]),
-      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[22]),
-      nameMatchers: dco_decode_list_name_match_dto(arr[23]),
-      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[24]),
-      platformFallbackTypes: dco_decode_list_String(arr[25]),
-      services: dco_decode_list_service_dto(arr[26]),
-      localAccessStatus: dco_decode_opt_String(arr[27]),
-      localAccessSummary: dco_decode_opt_String(arr[28]),
-      protocolHandler: dco_decode_opt_String(arr[29]),
-      entities: dco_decode_list_entity_dto(arr[30]),
-      hiddenEntityNames: dco_decode_list_String(arr[31]),
-      imageUpload: dco_decode_opt_box_autoadd_image_upload_dto(arr[32]),
-      storedUpload: dco_decode_opt_box_autoadd_stored_upload_dto(arr[33]),
+      manufacturerDataMasks: dco_decode_list_manufacturer_mask_dto(arr[18]),
+      macPrefixes: dco_decode_list_mac_prefix_dto(arr[19]),
+      mdnsServiceTypes: dco_decode_list_String(arr[20]),
+      ssdpSearchTargets: dco_decode_list_String(arr[21]),
+      lanProtocols: dco_decode_list_String(arr[22]),
+      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[23]),
+      nameMatchers: dco_decode_list_name_match_dto(arr[24]),
+      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[25]),
+      platformFallbackTypes: dco_decode_list_String(arr[26]),
+      services: dco_decode_list_service_dto(arr[27]),
+      localAccessStatus: dco_decode_opt_String(arr[28]),
+      localAccessSummary: dco_decode_opt_String(arr[29]),
+      protocolHandler: dco_decode_opt_String(arr[30]),
+      entities: dco_decode_list_entity_dto(arr[31]),
+      hiddenEntityNames: dco_decode_list_String(arr[32]),
+      imageUpload: dco_decode_opt_box_autoadd_image_upload_dto(arr[33]),
+      storedUpload: dco_decode_opt_box_autoadd_stored_upload_dto(arr[34]),
     );
   }
 
@@ -15180,6 +15181,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ManufacturerMaskDto> dco_decode_list_manufacturer_mask_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_manufacturer_mask_dto)
+        .toList();
+  }
+
+  @protected
   List<ManufacturerPrefixDto> dco_decode_list_manufacturer_prefix_dto(
     dynamic raw,
   ) {
@@ -15614,6 +15623,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return MacPrefixDto(
       prefix: dco_decode_String(arr[0]),
       confidence: dco_decode_mac_prefix_confidence(arr[1]),
+    );
+  }
+
+  @protected
+  ManufacturerMaskDto dco_decode_manufacturer_mask_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return ManufacturerMaskDto(
+      companyId: dco_decode_u_16(arr[0]),
+      pattern: dco_decode_list_prim_u_8_strict(arr[1]),
+      mask: dco_decode_list_prim_u_8_strict(arr[2]),
     );
   }
 
@@ -17205,8 +17227,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpecIdentityDto dco_decode_spec_identity_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 21)
-      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
+    if (arr.length != 22)
+      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
     return SpecIdentityDto(
       deviceName: dco_decode_String(arr[0]),
       manufacturer: dco_decode_String(arr[1]),
@@ -17225,14 +17247,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       manufacturerDataPrefixes: dco_decode_list_manufacturer_prefix_dto(
         arr[12],
       ),
-      macPrefixes: dco_decode_list_mac_prefix_dto(arr[13]),
-      mdnsServiceTypes: dco_decode_list_String(arr[14]),
-      ssdpSearchTargets: dco_decode_list_String(arr[15]),
-      lanProtocols: dco_decode_list_String(arr[16]),
-      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[17]),
-      nameMatchers: dco_decode_list_name_match_dto(arr[18]),
-      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[19]),
-      platformFallbackTypes: dco_decode_list_String(arr[20]),
+      manufacturerDataMasks: dco_decode_list_manufacturer_mask_dto(arr[13]),
+      macPrefixes: dco_decode_list_mac_prefix_dto(arr[14]),
+      mdnsServiceTypes: dco_decode_list_String(arr[15]),
+      ssdpSearchTargets: dco_decode_list_String(arr[16]),
+      lanProtocols: dco_decode_list_String(arr[17]),
+      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[18]),
+      nameMatchers: dco_decode_list_name_match_dto(arr[19]),
+      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[20]),
+      platformFallbackTypes: dco_decode_list_String(arr[21]),
     );
   }
 
@@ -19275,6 +19298,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_manufacturerDataPrefixes = sse_decode_list_manufacturer_prefix_dto(
       deserializer,
     );
+    var var_manufacturerDataMasks = sse_decode_list_manufacturer_mask_dto(
+      deserializer,
+    );
     var var_macPrefixes = sse_decode_list_mac_prefix_dto(deserializer);
     var var_mdnsServiceTypes = sse_decode_list_String(deserializer);
     var var_ssdpSearchTargets = sse_decode_list_String(deserializer);
@@ -19314,6 +19340,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serviceUuids: var_serviceUuids,
       companyIds: var_companyIds,
       manufacturerDataPrefixes: var_manufacturerDataPrefixes,
+      manufacturerDataMasks: var_manufacturerDataMasks,
       macPrefixes: var_macPrefixes,
       mdnsServiceTypes: var_mdnsServiceTypes,
       ssdpSearchTargets: var_ssdpSearchTargets,
@@ -20538,6 +20565,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ManufacturerMaskDto> sse_decode_list_manufacturer_mask_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ManufacturerMaskDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_manufacturer_mask_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<ManufacturerPrefixDto> sse_decode_list_manufacturer_prefix_dto(
     SseDeserializer deserializer,
   ) {
@@ -21316,6 +21357,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_prefix = sse_decode_String(deserializer);
     var var_confidence = sse_decode_mac_prefix_confidence(deserializer);
     return MacPrefixDto(prefix: var_prefix, confidence: var_confidence);
+  }
+
+  @protected
+  ManufacturerMaskDto sse_decode_manufacturer_mask_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_companyId = sse_decode_u_16(deserializer);
+    var var_pattern = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_mask = sse_decode_list_prim_u_8_strict(deserializer);
+    return ManufacturerMaskDto(
+      companyId: var_companyId,
+      pattern: var_pattern,
+      mask: var_mask,
+    );
   }
 
   @protected
@@ -23405,6 +23461,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_manufacturerDataPrefixes = sse_decode_list_manufacturer_prefix_dto(
       deserializer,
     );
+    var var_manufacturerDataMasks = sse_decode_list_manufacturer_mask_dto(
+      deserializer,
+    );
     var var_macPrefixes = sse_decode_list_mac_prefix_dto(deserializer);
     var var_mdnsServiceTypes = sse_decode_list_String(deserializer);
     var var_ssdpSearchTargets = sse_decode_list_String(deserializer);
@@ -23427,6 +23486,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       serviceUuids: var_serviceUuids,
       companyIds: var_companyIds,
       manufacturerDataPrefixes: var_manufacturerDataPrefixes,
+      manufacturerDataMasks: var_manufacturerDataMasks,
       macPrefixes: var_macPrefixes,
       mdnsServiceTypes: var_mdnsServiceTypes,
       ssdpSearchTargets: var_ssdpSearchTargets,
@@ -25460,6 +25520,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       self.manufacturerDataPrefixes,
       serializer,
     );
+    sse_encode_list_manufacturer_mask_dto(
+      self.manufacturerDataMasks,
+      serializer,
+    );
     sse_encode_list_mac_prefix_dto(self.macPrefixes, serializer);
     sse_encode_list_String(self.mdnsServiceTypes, serializer);
     sse_encode_list_String(self.ssdpSearchTargets, serializer);
@@ -26442,6 +26506,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_manufacturer_mask_dto(
+    List<ManufacturerMaskDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_manufacturer_mask_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_manufacturer_prefix_dto(
     List<ManufacturerPrefixDto> self,
     SseSerializer serializer,
@@ -27143,6 +27219,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.prefix, serializer);
     sse_encode_mac_prefix_confidence(self.confidence, serializer);
+  }
+
+  @protected
+  void sse_encode_manufacturer_mask_dto(
+    ManufacturerMaskDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_16(self.companyId, serializer);
+    sse_encode_list_prim_u_8_strict(self.pattern, serializer);
+    sse_encode_list_prim_u_8_strict(self.mask, serializer);
   }
 
   @protected
@@ -28872,6 +28959,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_u_16_strict(self.companyIds, serializer);
     sse_encode_list_manufacturer_prefix_dto(
       self.manufacturerDataPrefixes,
+      serializer,
+    );
+    sse_encode_list_manufacturer_mask_dto(
+      self.manufacturerDataMasks,
       serializer,
     );
     sse_encode_list_mac_prefix_dto(self.macPrefixes, serializer);

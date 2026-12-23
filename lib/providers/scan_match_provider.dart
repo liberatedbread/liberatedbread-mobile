@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -354,6 +355,10 @@ class ScanGuess {
   }
 }
 
+/// A payload shape as [ScanIdentity.of] weighs it: a prefix is a pattern with
+/// no mask, every bit of it read.
+typedef _PayloadShape = ({Uint8List pattern, Uint8List? mask});
+
 /// The identifying half of a scanned device — everything matching reads, and
 /// nothing it doesn't.
 ///
@@ -366,10 +371,9 @@ class ScanIdentity {
   final List<String> serviceUuids;
   final List<int> companyIds;
 
-  /// Manufacturer-specific payloads by company id, cut down to the declared
-  /// prefix each one starts with — see [ScanIdentity.of]. Empty unless a
-  /// catalogue prefix matched, so a device with only a company id keys the
-  /// same as it always did.
+  /// Manufacturer-specific payloads by company id, cut down to the part a
+  /// declared shape reads — see [ScanIdentity.of]. Empty unless one fits, so
+  /// a device with only a company id keys the same as it always did.
   final Map<int, List<int>> manufacturerData;
   final String? macAddress;
 
@@ -382,53 +386,69 @@ class ScanIdentity {
   });
 
   /// [device]'s identity, keeping of its manufacturer data only what
-  /// [declaredPrefixes] — the catalogue's payload prefixes by company id,
-  /// from [declaredManufacturerPrefixesProvider] — says matching reads.
+  /// [declaredPrefixes] and [declaredMasks] — the payload shapes the
+  /// catalogue declares, by company id — say matching reads. Screens build
+  /// one through [scanIdentityOfProvider], which has both.
   ///
   /// The whole payload is not identity. A thermometer re-encodes its reading
   /// into every advertisement and an iPhone's Continuity bytes change by the
   /// second, so keying on them would re-run matching on every packet, and
   /// blank the row's badge while it ran — the very cache this class exists
-  /// to keep. What matching reads of a record is whether it STARTS with a
-  /// declared prefix, so a record is kept, truncated to the longest prefix
-  /// it starts with, only when one does. A caller with no catalogue in hand
-  /// gets an identity blind to payloads, matched on everything else.
+  /// to keep. What matching reads of a record is whether it fits a declared
+  /// shape: starts with a prefix, or agrees with a pattern on the bits a mask
+  /// picks out. So a record is kept only when it fits one, cut to the longest
+  /// it fits and with every bit none of them reads zeroed. A caller with no
+  /// catalogue in hand gets an identity blind to payloads, matched on
+  /// everything else.
   ScanIdentity.of(
     IoTDevice device, {
     Map<int, List<Uint8List>> declaredPrefixes = const {},
+    Map<int, List<ManufacturerMaskDto>> declaredMasks = const {},
   }) : name = device.name,
        serviceUuids = device.serviceUuids,
        companyIds = device.companyIds,
-       manufacturerData = _declaredRecords(
-         device.manufacturerData,
-         declaredPrefixes,
-       ),
+       manufacturerData = {
+         for (final record in device.manufacturerData.entries)
+           record.key: ?_readPart(record.value, [
+             for (final prefix in declaredPrefixes[record.key] ?? const [])
+               (pattern: prefix, mask: null),
+             for (final shape in declaredMasks[record.key] ?? const [])
+               (pattern: shape.pattern, mask: shape.mask),
+           ]),
+       },
        macAddress = device.macAddress;
 
-  static Map<int, List<int>> _declaredRecords(
-    Map<int, List<int>> records,
-    Map<int, List<Uint8List>> declared,
-  ) {
-    if (records.isEmpty || declared.isEmpty) return const {};
-    final kept = <int, List<int>>{};
-    for (final record in records.entries) {
-      final prefixes = declared[record.key];
-      if (prefixes == null) continue;
-      var longest = 0;
-      for (final prefix in prefixes) {
-        if (prefix.length > longest && _startsWith(record.value, prefix)) {
-          longest = prefix.length;
-        }
-      }
-      if (longest > 0) kept[record.key] = record.value.sublist(0, longest);
+  /// The part of [data] that the [shapes] it fits read, or null when it fits
+  /// none.
+  static List<int>? _readPart(List<int> data, List<_PayloadShape> shapes) {
+    final fitting = shapes.where((s) => _fits(data, s)).toList();
+    if (fitting.isEmpty) return null;
+    int longestOf(List<_PayloadShape> of) =>
+        of.fold(0, (longest, s) => math.max(longest, s.pattern.length));
+    final kept = [
+      for (var i = 0; i < longestOf(fitting); i++)
+        data[i] & fitting.fold(0, (bits, s) => bits | _bitsRead(s, i)),
+    ];
+    // Zeroing what nobody reads must not turn the record into one that fits a
+    // shape the real one does not. Then the bytes themselves are kept: it
+    // may key the row more often, and it is never a wrong answer.
+    if (shapes.any((s) => !_fits(data, s) && _fits(kept, s))) {
+      return data.sublist(0, math.min(data.length, longestOf(shapes)));
     }
     return kept;
   }
 
-  static bool _startsWith(List<int> data, List<int> prefix) {
-    if (data.length < prefix.length) return false;
-    for (var i = 0; i < prefix.length; i++) {
-      if (data[i] != prefix[i]) return false;
+  /// Which bits of byte [i] of a payload [shape] compares.
+  static int _bitsRead(_PayloadShape shape, int i) =>
+      i >= shape.pattern.length ? 0 : shape.mask?[i] ?? 0xff;
+
+  /// Rust's own two comparisons, `starts_with` and the masked one. An empty
+  /// pattern fits nothing: it would be the bare company id again.
+  static bool _fits(List<int> data, _PayloadShape shape) {
+    final pattern = shape.pattern;
+    if (pattern.isEmpty || data.length < pattern.length) return false;
+    for (var i = 0; i < pattern.length; i++) {
+      if ((data[i] ^ pattern[i]) & _bitsRead(shape, i) != 0) return false;
     }
     return true;
   }
@@ -463,15 +483,6 @@ class ScanIdentity {
   }
 }
 
-/// [IoTDevice.manufacturerData] in the shape the matcher takes.
-List<ManufacturerRecordDto> manufacturerRecordsOf(Map<int, List<int>> data) => [
-  for (final record in data.entries)
-    ManufacturerRecordDto(
-      companyId: record.key,
-      data: Uint8List.fromList(record.value),
-    ),
-];
-
 /// The catalogue reduced to its identifying fields, derived once.
 ///
 /// The scan path asks about the whole catalogue for every newly seen device.
@@ -494,9 +505,9 @@ final specIdentitiesProvider = FutureProvider<List<SpecIdentityDto>>((
 });
 
 /// The manufacturer-data payload prefixes the catalogue declares, by company
-/// id: the only bytes of a record the matcher reads, and so the only bytes a
-/// [ScanIdentity] keeps. Empty until the identities have loaded, so a row
-/// keyed before then is keyed again — once — when they do.
+/// id: with [declaredManufacturerMasksProvider], all a [ScanIdentity] keeps
+/// of a record. Empty until the identities have loaded, so a row keyed before
+/// then is keyed again — once — when they do.
 final declaredManufacturerPrefixesProvider =
     Provider<Map<int, List<Uint8List>>>((ref) {
       final identities = ref.watch(specIdentitiesProvider).valueOrNull;
@@ -509,6 +520,37 @@ final declaredManufacturerPrefixesProvider =
       }
       return byCompany;
     });
+
+/// The masked payload shapes the catalogue declares, by company id. See
+/// [declaredManufacturerPrefixesProvider].
+final declaredManufacturerMasksProvider =
+    Provider<Map<int, List<ManufacturerMaskDto>>>((ref) {
+      final identities = ref.watch(specIdentitiesProvider).valueOrNull;
+      if (identities == null) return const {};
+      final byCompany = <int, List<ManufacturerMaskDto>>{};
+      for (final identity in identities) {
+        for (final declared in identity.manufacturerDataMasks) {
+          (byCompany[declared.companyId] ??= []).add(declared);
+        }
+      }
+      return byCompany;
+    });
+
+/// Reduces a device to its [ScanIdentity] under the loaded catalogue.
+///
+/// How every screen builds one. Which payload bytes count is the catalogue's
+/// call, and a screen that passed on only half of it matched a device on less
+/// than its row did: a Braun IPL handset was listed as an Oral-B toothbrush
+/// because the byte that tells them apart is a masked shape, and the list was
+/// only ever told about prefixes.
+final scanIdentityOfProvider = Provider<ScanIdentity Function(IoTDevice)>((
+  ref,
+) {
+  final prefixes = ref.watch(declaredManufacturerPrefixesProvider);
+  final masks = ref.watch(declaredManufacturerMasksProvider);
+  return (device) =>
+      ScanIdentity.of(device, declaredPrefixes: prefixes, declaredMasks: masks);
+});
 
 /// What the catalogue makes of one scanned device, or `null` when nothing
 /// matched (or the native codec is unavailable).

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/ble_advertisement.dart';
 import 'prefs_json_list.dart';
 
 /// A device the user has paired with and wants to keep.
@@ -27,24 +28,53 @@ class SavedDevice {
   /// recorded — including every record saved before these fields existed.
   final String? specKey;
 
+  /// What it advertised when it was last opened from a scan, so that opening
+  /// it from Saved knows it by the same evidence. Null when it has only ever
+  /// been opened by name, as every record from before this field was.
+  ///
+  /// Of its payloads, only the part that says what the device is
+  /// (`ScanIdentity`): the rest can be a reading, and the phone's own backup
+  /// copies these records.
+  final BleAdvertisement? advertised;
+
   const SavedDevice({
     required this.id,
     required this.name,
     required this.lastSeen,
     this.category,
     this.specKey,
+    this.advertised,
   });
 
   /// Only the fields the merge path ([SavedDevicesNotifier.touch]) actually
   /// refreshes. Deliberately NOT category/specKey: `??`-merging can never
-  /// clear a field, which is exactly why `recordMatch` replaces the whole
-  /// record instead — dead parameters here would invite that trap back.
-  SavedDevice copyWith({String? name, DateTime? lastSeen}) => SavedDevice(
+  /// clear a field, which is exactly what [withMatch] is for — dead
+  /// parameters here would invite that trap back.
+  SavedDevice copyWith({
+    String? name,
+    DateTime? lastSeen,
+    BleAdvertisement? advertised,
+  }) => SavedDevice(
     id: id,
     name: name ?? this.name,
     lastSeen: lastSeen ?? this.lastSeen,
     category: category,
     specKey: specKey,
+    advertised: advertised ?? this.advertised,
+  );
+
+  /// This record under the spec it matched. [category] and [specKey] go in
+  /// together, null included: they describe one match.
+  SavedDevice withMatch({
+    required String? category,
+    required String? specKey,
+  }) => SavedDevice(
+    id: id,
+    name: name,
+    lastSeen: lastSeen,
+    category: category,
+    specKey: specKey,
+    advertised: advertised,
   );
 
   Map<String, dynamic> toJson() => {
@@ -53,6 +83,7 @@ class SavedDevice {
     'lastSeen': lastSeen.toIso8601String(),
     if (category != null) 'category': category,
     if (specKey != null) 'specKey': specKey,
+    if (advertised case final heard?) 'advertised': heard.toJson(),
   };
 
   /// Returns null for records that can't be read, so one corrupt entry can't
@@ -71,6 +102,7 @@ class SavedDevice {
       lastSeen: parsed ?? DateTime.fromMillisecondsSinceEpoch(0),
       category: category is String && category.isNotEmpty ? category : null,
       specKey: specKey is String && specKey.isNotEmpty ? specKey : null,
+      advertised: BleAdvertisement.fromJson(json['advertised']),
     );
   }
 

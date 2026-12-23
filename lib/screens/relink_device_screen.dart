@@ -183,15 +183,11 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
   /// contributes nothing — which rules nothing out.
   Future<Map<String, String>> _specKeys(List<IoTDevice> devices) async {
     final keys = <String, String>{};
-    final prefixes = ref.read(declaredManufacturerPrefixesProvider);
+    final identityOf = ref.read(scanIdentityOfProvider);
     for (final device in devices) {
       try {
         final guess = await ref
-            .read(
-              scanGuessProvider(
-                ScanIdentity.of(device, declaredPrefixes: prefixes),
-              ).future,
-            )
+            .read(scanGuessProvider(identityOf(device)).future)
             .timeout(const Duration(seconds: 2));
         if (guess != null && guess.otherMatches == 0) {
           keys[device.id] = specKeyOf(guess.deviceName, guess.manufacturer);

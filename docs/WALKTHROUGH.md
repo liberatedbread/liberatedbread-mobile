@@ -61,7 +61,8 @@ HomeShell ┬ Nearby → ScanScreen  → (tap device) → DeviceScreen
           └ Radio  → RadioScreen → ChannelPlanScreen
                                  → (Program radio) → a saved radio's RadioDeviceScreen
 
-DeviceScreen → (Find device) → FindDeviceScreen
+DeviceScreen ┬ (Find device) → FindDeviceScreen
+             └ (Change, or Choose device type) → DeviceTypePickerScreen
 ```
 
 Characteristics render inline on `DeviceScreen` — there is no separate
@@ -276,11 +277,24 @@ overridden with a fake in tests, mirroring `bleServiceProvider`.
 
 ### `matchedDeviceSpecProvider` — `lib/providers/device_spec_match_provider.dart`
 
-A family provider matching a connected device (name + discovered service
-UUIDs) against every loaded spec through the Rust matcher. The family key
-(`SpecMatchRequest`) has value equality so the cache survives widget rebuilds;
-the result carries both the parsed DTO and the raw YAML (the codec takes
-YAML).
+A family provider matching a connected device against every loaded spec
+through the Rust matcher. The family key (`SpecMatchRequest`) has value
+equality so the cache survives widget rebuilds; the result carries both the
+parsed DTO and the raw YAML (the codec takes YAML).
+
+It asks twice: `matchDevice` about the name and the discovered services, and
+`matchScanned` about what the device advertised, exactly as the scan list did.
+`withScanEvidence` counts the second answer in. A connection never repeats the
+service UUIDs, company ids and payloads the list may have known the device by,
+so matching without them opened a device under another product's controls, or
+none. They come from `bleAdvertisementsProvider`, which `DeviceScreen` fills
+before it connects, or for a device opened from Saved from its record.
+`test/providers/ble_scan_evidence_test.dart` holds the two answers together
+over the whole catalogue.
+
+What the user says a device is (`specChoicesProvider`) beats both, for as long
+as the type is in the catalogue. `SpecMatchOutcome.confirmed` says whether the
+device bears it out, and the panel says so when it does not.
 
 ### Spec-pack providers — `lib/providers/spec_pack_provider.dart`
 
@@ -412,8 +426,10 @@ The Saved tab: devices the user has already paired with, newest first, each
 with reconnect and forget. Previously a "History" section pinned to the bottom
 of the scan screen, below however many strangers' earbuds the last scan turned
 up — a device you have already set up is the one you come back to. A saved
-record keeps only an id, a name and a last-seen stamp, so the id is run through
-the IEEE registry for a vendor name the same way a scan result is.
+record keeps an id, a name, a last-seen stamp, the type it last matched, and
+the part of its advertisement that says what it is — never the rest, which can
+be a reading, and which the phone's own backup would copy. The id is run
+through the IEEE registry for a vendor name the same way a scan result is.
 
 ### WifiScanScreen — `lib/screens/wifi_scan_screen.dart`
 
@@ -511,9 +527,26 @@ Connection and service discovery screen.
 1. `initState()` calls `_connect()` — connects and discovers services
 2. While connecting: spinner + "Connecting..."
 3. While discovering: spinner + "Discovering services..."
-4. Ready: renders `DeviceControlPanel` with discovered services
-5. Error: error message with retry option
-6. `dispose()` disconnects from the device
+4. Runs the matched spec's connect-time handshake, if it declares one
+5. Ready: renders `DeviceControlPanel` with discovered services
+6. Error: error message with retry option
+7. `dispose()` disconnects from the device
+
+A few types have a panel to themselves (`_OwnPanel`): Classic printers, the
+Enphase battery and the read-only handlers. Its client opens its own link, so
+the screen shows the panel instead of connecting, or lets its own link go once
+the device's services give such a type away. When the user changes the type the
+screen moves to its panel, or back, and a type settled over live controls gets
+its handshake then.
+
+### DeviceTypePickerScreen — `lib/screens/device_type_picker_screen.dart`
+
+Where the user says what a device is: from the card that names its type, from
+the one that says nothing matched, from "None of these" on the chooser, and
+from the app bar where none of those shows. `deviceTypeOptions` puts the types
+that share a service with the device first; the rest are found by searching.
+`rememberSpecChoice` stores the answer, and taking one back also takes it off
+the saved record, which groups go by.
 
 ### UvStudioScreen — `lib/screens/uv_studio_screen.dart`
 
@@ -589,7 +622,9 @@ device's name + service UUIDs. Characteristics covered by a matched spec
 render as `TypedCharacteristicWidget` (typed commands and decoded values);
 everything else falls back to `RawCharacteristicWidget`. The raw browser
 shows immediately and is replaced in place once a match resolves — there is
-no separate characteristic screen.
+no separate characteristic screen. A tie is put to the user on a card
+("Which device is this?"), and the matched type is named on one that can
+change it.
 
 ### Typed control widgets — `lib/widgets/typed_*.dart`
 

@@ -286,6 +286,7 @@ Future<({bool secretMoved})> relinkDevice({
       lastSeen: now ?? DateTime.now(),
       category: existing?.category ?? old?.category,
       specKey: existing?.specKey ?? old?.specKey,
+      advertised: existing?.advertised ?? old?.advertised,
     ),
   );
   await groups.replaceDevice(oldId, newId);

@@ -3,6 +3,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/ble_advertisement.dart';
+import '../models/iot_device.dart' show heardNameOf;
 import '../services/saved_device_store.dart';
 
 /// Overridden in `main()` (and in tests) with an already-resolved instance so
@@ -38,15 +40,34 @@ class SavedDevicesNotifier extends StateNotifier<List<SavedDevice>> {
   /// so the History list orders by genuine recency. Merges into any existing
   /// record rather than replacing it — a plain replace would silently drop
   /// the category/specKey a previous connection recorded.
+  ///
+  /// A connection that heard less than an earlier one takes nothing away: a
+  /// device opened before its name arrived keeps the name it gave last time,
+  /// and one opened from Saved, where nothing was heard, keeps [advertised].
   Future<void> touch({
     required String id,
     required String name,
     required DateTime seenAt,
+    BleAdvertisement? advertised,
   }) {
-    final existing = state.where((d) => d.id == id).firstOrNull;
+    final existing = byId(id);
+    if (existing == null) {
+      return save(
+        SavedDevice(
+          id: id,
+          name: name,
+          lastSeen: seenAt,
+          advertised: advertised,
+        ),
+      );
+    }
+    final unnamed = heardNameOf(name, id: id).isEmpty;
     return save(
-      existing?.copyWith(name: name, lastSeen: seenAt) ??
-          SavedDevice(id: id, name: name, lastSeen: seenAt),
+      existing.copyWith(
+        name: unnamed && existing.name.isNotEmpty ? existing.name : name,
+        lastSeen: seenAt,
+        advertised: advertised,
+      ),
     );
   }
 
@@ -60,18 +81,20 @@ class SavedDevicesNotifier extends StateNotifier<List<SavedDevice>> {
     required String? category,
     required String specKey,
   }) async {
-    final existing = state.where((d) => d.id == id).firstOrNull;
+    final existing = byId(id);
     if (existing == null) return;
     if (existing.category == category && existing.specKey == specKey) return;
-    await save(
-      SavedDevice(
-        id: existing.id,
-        name: existing.name,
-        lastSeen: existing.lastSeen,
-        category: category,
-        specKey: specKey,
-      ),
-    );
+    await save(existing.withMatch(category: category, specKey: specKey));
+  }
+
+  /// Takes [specKey] off [id]'s record, if that is what it matched.
+  Future<void> forgetMatch({
+    required String id,
+    required String specKey,
+  }) async {
+    final existing = byId(id);
+    if (existing == null || existing.specKey != specKey) return;
+    await save(existing.withMatch(category: null, specKey: null));
   }
 
   bool contains(String id) => state.any((d) => d.id == id);
