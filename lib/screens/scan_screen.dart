@@ -795,11 +795,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     return Scaffold(
       backgroundColor: scheme.surface,
       appBar: AppBar(
-        // The whole name, not "Liberated ...": four icons and a badge in the
-        // actions used to squeeze the title down to its first word. The
-        // app-wide screens share one labelled menu, the same one every tab
-        // carries.
-        title: const _ScanTitle(demo: isMockMode),
+        // The whole name, not "Liberated ...": four icons in the actions used
+        // to squeeze the title down to its first word. The app-wide screens
+        // share one labelled menu, the same one every tab carries.
+        title: const Text(AppConstants.appName),
         actions: const [AppSettingsMenuButton()],
       ),
       body: SafeArea(child: _buildBody()),
@@ -1392,49 +1391,4 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   /// below one it out-describes. Takes the band rather than the reading for
   /// the same reason: the band the manager holds is the one the bars draw.
   static String _signalLabel(int band) => signalLabel(band);
-}
-
-/// The app bar title, with the demo-build marker under it rather than in the
-/// actions, where it cost the title its width.
-class _ScanTitle extends StatelessWidget {
-  final bool demo;
-  const _ScanTitle({required this.demo});
-
-  @override
-  Widget build(BuildContext context) {
-    const name = Text(AppConstants.appName);
-    if (!demo) return name;
-    return const Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [name, SizedBox(height: 2), _DemoBadge()],
-    );
-  }
-}
-
-class _DemoBadge extends StatelessWidget {
-  const _DemoBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = Theme.of(context).appBarTheme.foregroundColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-      decoration: BoxDecoration(
-        color: fg?.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg?.withValues(alpha: 0.4) ?? fg!),
-      ),
-      // "Demo", not "MOCK": the word is for whoever is holding the phone,
-      // who has no reason to know what a mock is.
-      child: Text(
-        'Demo',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: fg,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-        ),
-      ),
-    );
-  }
 }

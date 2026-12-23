@@ -44,9 +44,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// host's loopback interface, so 127.0.0.1 reaches the host directly.
 const _shotPort = int.fromEnvironment('E2E_SHOT_PORT', defaultValue: 8099);
 
-/// Hide the DEBUG corner ribbon, for store-listing screenshots
-/// (assets/promo/README.md). Debug builds only can run this test, so this is
-/// the one way to get a ribbon-free frame out of it.
+/// Hide the DEBUG and DEMO corner ribbons, for store-listing screenshots
+/// (assets/promo/README.md). Debug builds only can run this test, and only in
+/// demo mode, so this is the one way to get a ribbon-free frame out of it.
 const _hideDebugBanner = bool.fromEnvironment('E2E_HIDE_DEBUG_BANNER');
 
 void main() {
@@ -85,8 +85,8 @@ void main() {
       reason: 'the launch scan is running',
     );
     expect(
-      find.text('Demo'),
-      findsOneWidget,
+      isMockMode,
+      isTrue,
       reason: 'run with --dart-define=LIBERATED_BREAD_MOCK=true',
     );
     await _shot(tester, '01_launch_scan_running');

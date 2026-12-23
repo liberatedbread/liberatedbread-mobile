@@ -442,10 +442,10 @@ xcrun simctl list devices available | grep -E 'Pro Max|iPad Pro 13'   # the two 
 ./scripts/e2e-walkthrough.sh --store --udid <iPhone Pro Max UDID> --out ~/lb-shots/iphone-6.9
 ./scripts/e2e-walkthrough.sh --store --udid <iPad Pro 13 UDID>    --out ~/lb-shots/ipad-13
 ```
-`--store` hides the DEBUG ribbon, pins the status bar to 9:41 and writes JPEGs
-with no alpha channel (App Store Connect refuses PNGs that have one) under
-`<out>/store/`. Upload a few real screens from there (the device list, a
-control card, readings) — App Review dislikes empty placeholder shots.
+`--store` hides the DEBUG and DEMO ribbons, pins the status bar to 9:41 and
+writes JPEGs with no alpha channel (App Store Connect refuses PNGs that have
+one) under `<out>/store/`. Upload a few real screens from there (the device
+list, a control card, readings) — App Review dislikes empty placeholder shots.
 
 ## Step 9 — Create the App Store version, submit and release
 
