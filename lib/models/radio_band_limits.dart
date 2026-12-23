@@ -3,6 +3,8 @@
 //
 // The transmit limits a radio stores for itself, where it stores any.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'radio_profile.dart';
@@ -24,6 +26,29 @@ class BandLimit {
     required this.lowerMhz,
     required this.upperMhz,
   });
+
+  /// The highest limit a radio's field holds: the codec's `LIMIT_MAX_MHZ`.
+  static const int maxMhz = 1000;
+
+  /// Whether the radio can transmit anywhere in this band. A band it may not
+  /// transmit in reaches nowhere, whatever its numbers say, and neither do
+  /// numbers no radio could hold.
+  bool get _reaches =>
+      txEnabled && lowerMhz > 0 && lowerMhz <= upperMhz && upperMhz <= maxMhz;
+
+  /// This band, opened up as far as [other] wherever [other] goes further.
+  ///
+  /// Never narrower than either, which is the point: see
+  /// [RadioBandLimits.widenedBy].
+  BandLimit widenedBy(BandLimit other) {
+    if (!other._reaches) return this;
+    if (!_reaches) return other;
+    return BandLimit(
+      txEnabled: true,
+      lowerMhz: math.min(lowerMhz, other.lowerMhz),
+      upperMhz: math.max(upperMhz, other.upperMhz),
+    );
+  }
 
   /// `136–174 MHz`, or `136–174 MHz, transmit off`.
   String get label =>
@@ -95,6 +120,31 @@ class RadioBandLimits {
     return RadioBandLimits(vhf: vhf, uhf: uhf);
   }
 
+  /// These limits, opened up as far as [other] wherever [other] goes
+  /// further, band by band. Never narrower than either.
+  ///
+  /// What this app writes when it widens a radio, and when it restores a
+  /// copy onto one. A radio may be open wider than this app would set it,
+  /// with a MARS or CAP modification kept for emergencies, and its owner
+  /// would only find out it had been closed when it would not transmit.
+  RadioBandLimits widenedBy(RadioBandLimits other) => RadioBandLimits(
+    vhf: vhf.widenedBy(other.vhf),
+    uhf: uhf.widenedBy(other.uhf),
+  );
+
+  /// Whether a radio that held [original] would hold these limits after
+  /// this app widened it to [widened].
+  ///
+  /// Asked before [original] is put back, the one thing the app does that
+  /// narrows a radio: limits it did not set are not its to take away. Each
+  /// band is asked about alone, because older firmware keeps the two in two
+  /// blocks and a write cut off between them widens one.
+  bool cameFrom(RadioBandLimits original, {required RadioBandLimits widened}) {
+    final whole = original.widenedBy(widened);
+    return (vhf == whole.vhf || vhf == original.vhf) &&
+        (uhf == whole.uhf || uhf == original.uhf);
+  }
+
   /// `VHF 136–174 MHz and UHF 400–520 MHz`.
   String get label => 'VHF ${vhf.label} and UHF ${uhf.label}';
 
@@ -121,14 +171,13 @@ class RadioBandLimits {
   String toString() => 'RadioBandLimits($label)';
 }
 
-/// The limits a radio had before this app first widened one of its model.
+/// The limits one radio held just before this app widened it.
 ///
-/// Recorded per model rather than per radio because a cable radio cannot be
-/// told apart from another of its model — the ident names the model and the
-/// firmware, never the unit. Radios of one model leave the factory with the
-/// same limits, so this is almost always the right thing to put back; and
-/// putting it back always shows the values first, so it is never a
-/// surprise when it is not.
+/// Which radio is not recorded, because a cable radio does not say: its
+/// ident names the model and the firmware, never the unit. Radios of one
+/// model do not all come with the same limits either (they differ by where
+/// they were sold), so every different set is kept, and the person holding
+/// the radio is asked which was its own.
 @immutable
 class OriginalBandLimits {
   final RadioBandLimits limits;

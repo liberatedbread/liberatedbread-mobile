@@ -229,81 +229,129 @@ void main() {
     });
   });
 
-  group('the limits a radio came with', () {
+  group('the limits radios came with', () {
     const stock = RadioBandLimits(
       vhf: BandLimit(txEnabled: true, lowerMhz: 136, upperMhz: 174),
       uhf: BandLimit(txEnabled: true, lowerMhz: 400, upperMhz: 520),
     );
-    final first = OriginalBandLimits(
-      limits: stock,
-      readAt: DateTime.utc(2026, 9, 20),
+    const regional = RadioBandLimits(
+      vhf: BandLimit(txEnabled: true, lowerMhz: 144, upperMhz: 148),
+      uhf: BandLimit(txEnabled: true, lowerMhz: 420, upperMhz: 450),
     );
+    OriginalBandLimits read(RadioBandLimits limits, int day) =>
+        OriginalBandLimits(limits: limits, readAt: DateTime.utc(2026, 9, day));
+    final first = read(stock, 20);
 
-    test('are kept once, and the first reading stands', () async {
+    // Regression: only the first was kept, so the second radio of a model
+    // lost its own and was put back to the first one's.
+    test('are kept for every radio of a model, oldest first', () async {
       final store = InMemorySettingsStore();
       final notifier = _container(
         store,
       ).read(originalBandLimitsProvider.notifier);
-      expect(await notifier.recordIfAbsent(uv5rProfile, first), first);
-
-      // A radio read after it was widened holds widened limits; those are
-      // not the ones to go back to.
-      final later = OriginalBandLimits(
-        limits: RadioBandLimits.widenedFor(uv5rProfile)!,
-        readAt: DateTime.utc(2026, 9, 21),
-      );
-      expect(await notifier.recordIfAbsent(uv5rProfile, later), first);
+      final second = read(regional, 21);
+      await notifier.record(uv5rProfile, second);
+      await notifier.record(uv5rProfile, first);
 
       final reloaded = await _container(
         store,
       ).read(originalBandLimitsProvider.future);
-      expect(reloaded, {uv5rProfile.id: first});
+      expect(reloaded, {
+        uv5rProfile.id: [first, second],
+      });
+    });
+
+    test('are kept once each, as first read', () async {
+      final store = InMemorySettingsStore();
+      final notifier = _container(
+        store,
+      ).read(originalBandLimitsProvider.notifier);
+      await notifier.record(uv5rProfile, first);
+      await notifier.record(uv5rProfile, read(stock, 25));
+      expect(await _container(store).read(originalBandLimitsProvider.future), {
+        uv5rProfile.id: [first],
+      });
     });
 
     test('are kept per model', () async {
       final container = _container(InMemorySettingsStore());
       await container
           .read(originalBandLimitsProvider.notifier)
-          .recordIfAbsent(uv5rProfile, first);
+          .record(uv5rProfile, first);
       final kept = container.read(originalBandLimitsProvider).value!;
-      expect(kept[uv5rProfile.id], first);
+      expect(kept[uv5rProfile.id], [first]);
       expect(kept[bfF8hpProfile.id], isNull);
+    });
+
+    test('kept by an earlier version are still there, and stay where they '
+        'were', () async {
+      // One record for each model, which is what an older build reads.
+      final old = jsonEncode({uv5rProfile.id: first.toJson()});
+      final store = InMemorySettingsStore({
+        OriginalBandLimitsNotifier.keyV1: old,
+      });
+      final container = _container(store);
+      expect(await container.read(originalBandLimitsProvider.future), {
+        uv5rProfile.id: [first],
+      });
+
+      final second = read(regional, 28);
+      await container
+          .read(originalBandLimitsProvider.notifier)
+          .record(uv5rProfile, second);
+      expect(store.values[OriginalBandLimitsNotifier.keyV1], old);
+      expect(await _container(store).read(originalBandLimitsProvider.future), {
+        uv5rProfile.id: [first, second],
+      });
     });
 
     test('a UV-82HP shows what was recorded when it was a UV-5R', () {
       // Widened under the UV-5R profile before the HP had its own, its
       // originals are keyed 'uv5r'; with nothing of its own recorded the
       // HP profile still finds them for Put back.
-      final kept = {uv5rProfile.id: first};
-      expect(OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile), (
-        original: first,
-        fromId: uv5rProfile.id,
-      ));
+      final kept = {
+        uv5rProfile.id: [first],
+      };
+      final found = OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile)!;
+      expect(found.originals, [first]);
+      expect(found.fromId, uv5rProfile.id);
       // The legacy id is the HP's only: another model does not borrow it.
       expect(OriginalBandLimitsNotifier.lookup(kept, bfF8hpProfile), isNull);
     });
 
     test('a UV-82HP widened keeps its own reading, not a UV-5R\'s', () async {
-      // Regression: recordIfAbsent looked under the legacy 'uv5r' id too,
-      // so a real UV-5R's record stood in for the HP, the HP's own `before`
-      // was dropped for good, and Put back wrote the UV-5R's limits into
-      // it.
+      // Regression: recording looked under the legacy 'uv5r' id too, so a
+      // real UV-5R's record stood in for the HP, the HP's own `before` was
+      // dropped for good, and Put back wrote the UV-5R's limits into it.
       final container = _container(InMemorySettingsStore());
       final notifier = container.read(originalBandLimitsProvider.notifier);
-      await notifier.recordIfAbsent(uv5rProfile, first);
-      final hpBefore = OriginalBandLimits(
-        limits: RadioBandLimits.widenedFor(uv82hpProfile)!,
-        readAt: DateTime.utc(2026, 9, 28),
-      );
-      expect(await notifier.recordIfAbsent(uv82hpProfile, hpBefore), hpBefore);
+      await notifier.record(uv5rProfile, first);
+      // The very same limits, so only whose they are tells them apart.
+      final hpBefore = read(stock, 28);
+      await notifier.record(uv82hpProfile, hpBefore);
       final kept = container.read(originalBandLimitsProvider).value!;
-      expect(kept[uv82hpProfile.id], hpBefore);
-      expect(kept[uv5rProfile.id], first);
+      expect(kept[uv82hpProfile.id], [hpBefore]);
+      expect(kept[uv5rProfile.id], [first]);
       // Its own reading now wins over the legacy one.
-      expect(OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile), (
-        original: hpBefore,
-        fromId: uv82hpProfile.id,
-      ));
+      final found = OriginalBandLimitsNotifier.lookup(kept, uv82hpProfile)!;
+      expect(found.originals, [hpBefore]);
+      expect(found.fromId, uv82hpProfile.id);
+    });
+
+    test('one record that cannot be read does not hide the others', () async {
+      final store = InMemorySettingsStore({
+        OriginalBandLimitsNotifier.key: jsonEncode({
+          uv5rProfile.id: [
+            {'vhf': 'wide'},
+            first.toJson(),
+            7,
+          ],
+          bfF8hpProfile.id: <Object?>[],
+        }),
+      });
+      expect(await _container(store).read(originalBandLimitsProvider.future), {
+        uv5rProfile.id: [first],
+      });
     });
 
     test('a record that cannot be read is no record, not a guess', () async {
@@ -316,6 +364,7 @@ void main() {
       ]) {
         final store = InMemorySettingsStore({
           OriginalBandLimitsNotifier.key: raw,
+          OriginalBandLimitsNotifier.keyV1: raw,
         });
         expect(
           await _container(store).read(originalBandLimitsProvider.future),

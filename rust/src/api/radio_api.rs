@@ -530,6 +530,13 @@ pub fn uv5r_image_len() -> u32 {
     uv5r::IMAGE_LEN as u32
 }
 
+/// An image as this model might hold one before anyone programs it: what
+/// the app's demo radio starts from, and never something to write to a real
+/// one.
+pub fn uv5r_factory_image(model_id: String) -> anyhow::Result<Vec<u8>> {
+    Ok(uv5r::factory_image(uv5r_model_or_error(&model_id)?)?)
+}
+
 pub fn uv5r_read_command(addr: u16, len: u8) -> Vec<u8> {
     uv5r::read_command(addr, len).to_vec()
 }

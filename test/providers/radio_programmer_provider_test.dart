@@ -82,7 +82,7 @@ void main() {
       expect(await shared.single.file.file.readAsBytes(), [1, 2, 3, 4]);
     });
 
-    test('a backup that has since been pruned says so instead of sharing '
+    test('a backup whose file has since gone says so instead of sharing '
         'nothing', () async {
       final gone = CodeplugBackup(
         file: File('${dir.path}/uv-5r-mini_1.bin'),

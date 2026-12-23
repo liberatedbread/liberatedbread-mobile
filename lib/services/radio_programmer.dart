@@ -102,6 +102,13 @@ abstract final class RadioDiagnostics {
     detail: 'read-back differs from what was written',
   );
 
+  /// A whole read came back as erased memory.
+  static RadioDiagnostic blankImage(int length) => SvcReportResponse(
+    problem: 'blank_image',
+    where: 'radio:read',
+    detail: 'every byte of a $length-byte image is 0xFF',
+  );
+
   /// A whole read came back the wrong size.
   static RadioDiagnostic shortImage(int got, int want) => SvcReportResponse(
     problem: 'short_image',
@@ -135,6 +142,29 @@ class RadioProtocolException implements UserFacingException {
 
   @override
   String toString() => message;
+}
+
+/// A codeplug with nothing in it; see [RadioCodeplug.isBlank].
+///
+/// Refused wherever it could reach a radio or the saved backups: a restore
+/// of one erases the radio, and so does a Bluetooth channel write built on
+/// one, since that sends the whole image back.
+class BlankCodeplugException extends RadioProtocolException {
+  /// The radio just read sent back [length] bytes of nothing.
+  BlankCodeplugException.fromRadio(int length)
+    : super.diagnosed(
+        RadioDiagnostics.blankImage(length),
+        'The radio sent back blank memory: no channels and no settings. '
+        'Nothing was changed. Turn it off and on, then try again. If it '
+        'really is blank, restore a backup, or reset it from its own menu.',
+      );
+
+  /// A saved copy holds nothing.
+  const BlankCodeplugException.saved()
+    : super(
+        'That copy is blank: it holds no channels and no settings, so '
+        'putting it back would erase the radio. Nothing was sent to it.',
+      );
 }
 
 /// The radio stopped answering.
@@ -208,6 +238,21 @@ class RadioCodeplug {
   });
 
   int get length => image.length;
+
+  /// How much of a cable radio's image is the ident it answered with, ahead
+  /// of its memory: `IDENT_LEN` in the codec.
+  static const int _identLength = 8;
+
+  /// Whether this holds nothing at all: every byte of the radio's memory
+  /// reads as erased.
+  ///
+  /// No radio in use looks like this. Even one with no channels has its
+  /// settings.
+  bool get isBlank {
+    final family = radioProfileById(modelId)?.programmingFamily;
+    final start = family == ProgrammingFamily.serialUv5r ? _identLength : 0;
+    return image.skip(start).every((byte) => byte == 0xFF);
+  }
 }
 
 /// What a radio said when asked to start a programming session.
@@ -316,6 +361,16 @@ abstract class BandLimitProgrammer implements RadioProgrammer {
   Future<RadioBandLimits> bandLimitsIn(
     RadioCodeplug codeplug,
     RadioProfile profile,
+  );
+
+  /// A copy of [codeplug] holding [limits], and otherwise the same.
+  ///
+  /// Sends the radio nothing. For a restore, whose copy may hold narrower
+  /// limits than the radio does now.
+  Future<RadioCodeplug> withBandLimits(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+    RadioBandLimits limits,
   );
 
   /// Put [limits] on the radio [base] was read from, change nothing else,

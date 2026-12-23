@@ -105,6 +105,25 @@ class _NoWriteProgrammer extends FakeRadioProgrammer
   }
 }
 
+/// A radio every byte of whose memory reads as erased.
+FakeRadioProgrammer _blankRadio() =>
+    FakeRadioProgrammer(image: Uint8List(0x8240)..fillRange(0, 0x8240, 0xFF));
+
+/// Limits that are not numbers in the images [unreadable] picks.
+class _UnreadableLimitsProgrammer extends FakeRadioProgrammer {
+  final bool Function(RadioCodeplug codeplug) unreadable;
+
+  _UnreadableLimitsProgrammer({required this.unreadable});
+
+  @override
+  Future<RadioBandLimits> bandLimitsIn(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+  ) async => unreadable(codeplug)
+      ? throw const RadioProtocolException('unreadable limits')
+      : await super.bandLimitsIn(codeplug, profile);
+}
+
 /// A read that waits on [readHold]: a session a test can keep running.
 class _HeldReadProgrammer extends FakeRadioProgrammer {
   final Completer<void> readHold = Completer<void>();
@@ -487,6 +506,35 @@ void main() {
       },
     );
 
+    testWidgets('a radio with no channels makes no plan, and says why', (
+      tester,
+    ) async {
+      // "0 channels read into ..." read as a success, and left an empty
+      // plan behind on every try.
+      final harness = await _pump(tester);
+      await tester.tap(find.text('Read its channels into a new plan'));
+      await tester.pumpAndSettle();
+
+      expect(harness.container.read(channelPlansProvider), isEmpty);
+      expect(
+        find.textContaining('This radio has no channels programmed'),
+        findsOneWidget,
+      );
+      expect(harness.backups.saved, hasLength(1), reason: 'settings are kept');
+    });
+
+    testWidgets('a radio that sends back blank memory is an error', (
+      tester,
+    ) async {
+      final harness = await _pump(tester, programmer: _blankRadio());
+      await tester.tap(find.text('Read its channels into a new plan'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('sent back blank memory'), findsOneWidget);
+      expect(harness.container.read(channelPlansProvider), isEmpty);
+      expect(harness.backups.saved, isEmpty);
+    });
+
     testWidgets('says so when the radio had gaps a plan cannot keep', (
       tester,
     ) async {
@@ -508,6 +556,11 @@ void main() {
       image: Uint8List(0x8240)..fillRange(0, 16, fill),
       readAt: at,
     );
+    RadioCodeplug blank(DateTime at) => RadioCodeplug(
+      modelId: uv5rMiniProfile.id,
+      image: Uint8List(0x8240)..fillRange(0, 0x8240, 0xFF),
+      readAt: at,
+    );
 
     testWidgets('reads and saves the radio first, then puts the copy back', (
       tester,
@@ -524,6 +577,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Restore to Base radio?'), findsOneWidget);
+      expect(
+        find.textContaining('cannot see that setting on this model'),
+        findsOneWidget,
+        reason: 'no Bluetooth model stores limits this app can keep',
+      );
       await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
       await tester.pumpAndSettle();
 
@@ -541,51 +599,51 @@ void main() {
       expect(find.textContaining('restored'), findsOneWidget);
     });
 
-    testWidgets('restores the backup the pre-restore save prunes', (
+    // Regression: the demo radio's copies were all 0xFF, and were listed
+    // with real ones. Over Bluetooth nothing else about a copy is checked.
+    testWidgets('a blank copy is refused before the radio is touched', (
       tester,
     ) async {
-      // With a full set on disk -- the model's oldest plus its newest ten --
-      // saving the pre-restore read prunes the second-oldest, the first
-      // past the newest ten that the real store keeps. When that is the one
-      // being restored it has to be loaded first: the other order deletes
-      // it and then fails to read it.
-      final oldest = backup(0x01, DateTime(2026, 9, 1, 0, 0));
-      final pruned = backup(0xAB, DateTime(2026, 9, 1, 1, 0));
       final harness = await _pump(
         tester,
         backups: FakeCodeplugBackupStore(
-          prunes: true,
-          existing: [
-            oldest,
-            pruned,
-            for (var i = 2; i < 11; i++) backup(i, DateTime(2026, 9, 1, i)),
-          ],
+          existing: [blank(DateTime(2026, 9, 1, 9, 30))],
         ),
       );
 
       await tester.tap(find.text('Restore a backup'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('2026-09-01 01:00'),
-        80,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.tap(find.text('2026-09-01 01:00'));
+      await tester.tap(find.text('2026-09-01 09:30'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
       await tester.pumpAndSettle();
 
-      expect(harness.programmer.restored.single.image, pruned.image);
-      expect(find.textContaining('restored'), findsOneWidget);
-      final left = await harness.backups.list();
-      expect(
-        left.map((b) => b.takenAt),
-        isNot(contains(pruned.readAt)),
-        reason:
-            'the save did prune the restored backup, so the order was '
-            'what saved it',
+      expect(harness.programmer.readCalls, 0);
+      expect(harness.programmer.restored, isEmpty);
+      expect(find.textContaining('That copy is blank'), findsOneWidget);
+    });
+
+    testWidgets('a radio that reads blank can still have a copy put back', (
+      tester,
+    ) async {
+      // It is the radio that needs it most, and it has nothing to save.
+      final chosen = backup(0xAB, DateTime(2026, 9, 1, 9, 30));
+      final harness = await _pump(
+        tester,
+        programmer: _blankRadio(),
+        backups: FakeCodeplugBackupStore(existing: [chosen]),
       );
-      expect(left.last.takenAt, oldest.readAt, reason: 'never the oldest');
+
+      await tester.tap(find.text('Restore a backup'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2026-09-01 09:30'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
+      await tester.pumpAndSettle();
+
+      expect(harness.programmer.restored.single.image, chosen.image);
+      expect(harness.backups.saved, isEmpty);
+      expect(find.textContaining('The radio was blank before'), findsOneWidget);
     });
 
     testWidgets('cancelling the confirmation touches nothing', (tester) async {
@@ -856,6 +914,20 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('replaces the 969'), findsNothing);
+    });
+
+    // Over Bluetooth a channel write sends the whole image back, so one
+    // built on a read that came back blank erased every setting.
+    testWidgets('is not built on a read that came back blank', (tester) async {
+      await seedPlan();
+      final harness = await _pump(tester, programmer: _blankRadio());
+      await pickAndConfirm(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Write'));
+      await tester.pumpAndSettle();
+
+      expect(harness.programmer.written, isEmpty);
+      expect(harness.backups.saved, isEmpty);
+      expect(find.textContaining('sent back blank memory'), findsOneWidget);
     });
 
     testWidgets('asks first, and a cancel touches nothing', (tester) async {
@@ -1385,6 +1457,20 @@ void main() {
           TxUnlockNotifier.key: jsonEncode({uv5rProfile.id: true}),
         });
 
+    /// Several records for the UV-5R, as two radios of it leave behind.
+    InMemorySettingsStore keptAll(List<RadioBandLimits> limits) =>
+        InMemorySettingsStore({
+          OriginalBandLimitsNotifier.key: jsonEncode({
+            uv5rProfile.id: [
+              for (final (i, each) in limits.indexed)
+                OriginalBandLimits(
+                  limits: each,
+                  readAt: DateTime(2026, 9, 20 + i, 14, 2),
+                ).toJson(),
+            ],
+          }),
+        });
+
     testWidgets(
       'a cable radio that stores them offers to widen them, and says it '
       'is unconfirmed',
@@ -1446,7 +1532,7 @@ void main() {
         final kept = await harness.container
             .read(originalBandLimitsProvider.future)
             .then((all) => all[uv5rProfile.id]);
-        expect(kept!.limits, stockBandLimits);
+        expect(kept!.single.limits, stockBandLimits);
         final unlocks = await harness.container.read(txUnlockProvider.future);
         expect(unlocks[uv5rProfile.id], isTrue);
         // And the way back is on offer.
@@ -1499,7 +1585,7 @@ void main() {
         final kept = await harness.container
             .read(originalBandLimitsProvider.future)
             .then((all) => all[uv5rProfile.id]);
-        expect(kept!.limits, stockBandLimits);
+        expect(kept!.single.limits, stockBandLimits);
         final unlocks = await harness.container.read(txUnlockProvider.future);
         expect(
           unlocks[uv5rProfile.id],
@@ -1554,6 +1640,313 @@ void main() {
       await tester.pumpAndSettle();
       expect(harness.programmer.readCalls, 0);
       expect(harness.programmer.writtenLimits, isEmpty);
+    });
+
+    RadioBandLimits mhz(int vLow, int vHigh, int uLow, int uHigh) =>
+        RadioBandLimits(
+          vhf: BandLimit(txEnabled: true, lowerMhz: vLow, upperMhz: vHigh),
+          uhf: BandLimit(txEnabled: true, lowerMhz: uLow, upperMhz: uHigh),
+        );
+
+    /// Wider than this app ever sets: a radio with a MARS/CAP modification.
+    final opened = mhz(108, 199, 350, 550);
+
+    // Regression: one record was kept per model, the first, though a cable
+    // radio names only its model. The second radio's own limits were never
+    // kept, and "Put back" wrote the first one's into it.
+    testWidgets('two radios of one model each get their own limits back', (
+      tester,
+    ) async {
+      final settings = InMemorySettingsStore();
+      final regional = mhz(144, 148, 420, 450);
+      Future<_Harness> widen(FakeRadioProgrammer radio) async {
+        final harness = await _pump(
+          tester,
+          target: cable,
+          programmer: radio,
+          settings: settings,
+        );
+        await tester.tap(find.text('Widen its transmit limits'));
+        await tester.pumpAndSettle();
+        await acknowledge(tester);
+        expect(radio.bandLimits, widened);
+        return harness;
+      }
+
+      await widen(FakeRadioProgrammer());
+      await tester.pumpWidget(const SizedBox());
+      final second = FakeRadioProgrammer()..bandLimits = regional;
+      await widen(second);
+
+      // It cannot say which radio it has, so it asks, showing both.
+      await tester.tap(find.text('Put back its original transmit limits'));
+      await tester.pumpAndSettle();
+      expect(find.text('Which limits did this radio have?'), findsOneWidget);
+      expect(find.text(stockBandLimits.label), findsOneWidget);
+      await tester.tap(find.text(regional.label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Put back'));
+      await tester.pumpAndSettle();
+
+      expect(second.writtenLimits, [widened, regional]);
+      expect(
+        find.textContaining('Put back to VHF 144–148 MHz'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('dismissing the question of which limits touches nothing', (
+      tester,
+    ) async {
+      final harness = await _pump(
+        tester,
+        target: cable,
+        settings: keptAll([stockBandLimits, mhz(144, 148, 420, 450)]),
+      );
+      await tester.tap(find.text('Put back its original transmit limits'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Put back its transmit limits?'), findsNothing);
+      expect(harness.programmer.readCalls, 0);
+      expect(harness.programmer.writtenLimits, isEmpty);
+    });
+
+    // Regression: the app's own range was written over whatever the radio
+    // held, so widening one already opened up for MARS or CAP use took
+    // away what it could reach.
+    testWidgets('a radio opened up wider than this app goes is not narrowed '
+        'by widening it', (tester) async {
+      final programmer = FakeRadioProgrammer()..bandLimits = opened;
+      final harness = await _pump(
+        tester,
+        target: cable,
+        programmer: programmer,
+      );
+      await tester.tap(find.text('Widen its transmit limits'));
+      await tester.pumpAndSettle();
+      await acknowledge(tester);
+
+      expect(programmer.writtenLimits, isEmpty);
+      expect(programmer.bandLimits, opened);
+      expect(
+        find.textContaining('already VHF 108–199 MHz and UHF 350–550 MHz'),
+        findsOneWidget,
+      );
+      expect(
+        await harness.container.read(originalBandLimitsProvider.future),
+        isEmpty,
+      );
+    });
+
+    testWidgets('a radio wider at one edge keeps that edge', (tester) async {
+      final programmer = FakeRadioProgrammer()
+        ..bandLimits = mhz(108, 174, 400, 520);
+      await _pump(tester, target: cable, programmer: programmer);
+      await tester.tap(find.text('Widen its transmit limits'));
+      await tester.pumpAndSettle();
+      await acknowledge(tester);
+
+      expect(programmer.writtenLimits, [mhz(108, 179, 400, 520)]);
+      expect(find.textContaining('Widened to VHF 108–179 MHz'), findsOneWidget);
+
+      // And comes back to what it was, open edge included.
+      await tester.tap(find.text('Put back its original transmit limits'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Put back'));
+      await tester.pumpAndSettle();
+      expect(programmer.bandLimits, mhz(108, 174, 400, 520));
+    });
+
+    // Regression: "Put back" wrote a kept record over whatever the radio
+    // held, so one radio's factory limits could close another that its
+    // owner had opened up for emergency use.
+    testWidgets('limits this app did not set are never narrowed', (
+      tester,
+    ) async {
+      for (final held in [
+        opened,
+        // Open at one edge only.
+        mhz(130, 179, 350, 520),
+        // Another radio that was never widened, as it came.
+        mhz(144, 148, 420, 450),
+      ]) {
+        final programmer = FakeRadioProgrammer()..bandLimits = held;
+        final harness = await _pump(
+          tester,
+          target: cable,
+          programmer: programmer,
+          settings: kept(stockBandLimits),
+        );
+        await tester.tap(find.text('Put back its original transmit limits'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('MARS or CAP'),
+          findsOneWidget,
+          reason: 'the question says who should not go on',
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Put back'));
+        await tester.pumpAndSettle();
+
+        expect(programmer.writtenLimits, isEmpty, reason: held.label);
+        expect(programmer.bandLimits, held);
+        expect(
+          find.textContaining(
+            'Nothing was written. This radio holds ${held.label}, not the ',
+          ),
+          findsOneWidget,
+        );
+        final unlocks = await harness.container.read(txUnlockProvider.future);
+        expect(
+          unlocks[uv5rProfile.id],
+          isTrue,
+          reason: 'the radio is as wide as it was, so suggestions are too',
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a widening cut off between the bands can still be undone', (
+      tester,
+    ) async {
+      // Older firmware keeps the two bands in two blocks, so a write that
+      // stops between them leaves one widened and one as it was.
+      final original = mhz(136, 174, 420, 450);
+      final programmer = FakeRadioProgrammer()
+        ..bandLimits = RadioBandLimits(vhf: widened.vhf, uhf: original.uhf);
+      await _pump(
+        tester,
+        target: cable,
+        programmer: programmer,
+        settings: kept(original),
+      );
+      await tester.tap(find.text('Put back its original transmit limits'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Put back'));
+      await tester.pumpAndSettle();
+      expect(programmer.writtenLimits, [original]);
+    });
+
+    group('restoring a backup', () {
+      final copy = RadioCodeplug(
+        modelId: uv5rProfile.id,
+        image: Uint8List(0x1948)..[100] = 0x5A,
+        readAt: DateTime(2026, 9, 1, 9, 30),
+      );
+
+      Future<void> restore(WidgetTester tester) async {
+        await tester.tap(find.text('Restore a backup'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2026-09-01 09:30'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Transmit limits are the one exception'),
+          findsOneWidget,
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
+        await tester.pumpAndSettle();
+      }
+
+      // Regression: a restore writes the block the limits are in, so a copy
+      // from before the radio was opened up closed it again, saying nothing.
+      testWidgets('keeps limits wider than the copy\'s, and says so', (
+        tester,
+      ) async {
+        for (final held in [widened, opened]) {
+          final programmer = FakeRadioProgrammer()..bandLimits = held;
+          programmer.limitsIn[copy.image] = stockBandLimits;
+          await _pump(
+            tester,
+            target: cable,
+            programmer: programmer,
+            backups: FakeCodeplugBackupStore(existing: [copy]),
+          );
+          await restore(tester);
+
+          expect(programmer.bandLimits, held);
+          expect(
+            programmer.restored.single.image[100],
+            0x5A,
+            reason: 'everything else is the copy',
+          );
+          expect(
+            find.textContaining(
+              'Its transmit limits are ${held.label}, not the copy\'s',
+            ),
+            findsOneWidget,
+          );
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('puts back a copy as wide or wider exactly as it is', (
+        tester,
+      ) async {
+        final programmer = FakeRadioProgrammer();
+        programmer.limitsIn[copy.image] = opened;
+        await _pump(
+          tester,
+          target: cable,
+          programmer: programmer,
+          backups: FakeCodeplugBackupStore(existing: [copy]),
+        );
+        await restore(tester);
+
+        expect(programmer.restored.single, same(copy));
+        expect(programmer.bandLimits, opened);
+        expect(find.textContaining('Its transmit limits'), findsNothing);
+      });
+
+      testWidgets('keeps the wider edge of each', (tester) async {
+        final programmer = FakeRadioProgrammer()
+          ..bandLimits = mhz(136, 199, 420, 450);
+        programmer.limitsIn[copy.image] = mhz(108, 174, 400, 520);
+        await _pump(
+          tester,
+          target: cable,
+          programmer: programmer,
+          backups: FakeCodeplugBackupStore(existing: [copy]),
+        );
+        await restore(tester);
+        expect(programmer.bandLimits, mhz(108, 199, 400, 520));
+      });
+
+      testWidgets('replaces damaged limits with the copy\'s', (tester) async {
+        // Damage is what a restore is for: no reason to refuse one.
+        final programmer = _UnreadableLimitsProgrammer(
+          unreadable: (codeplug) => codeplug != copy,
+        );
+        await _pump(
+          tester,
+          target: cable,
+          programmer: programmer,
+          backups: FakeCodeplugBackupStore(existing: [copy]),
+        );
+        await restore(tester);
+        expect(programmer.restored.single, same(copy));
+        expect(find.textContaining('restored'), findsOneWidget);
+      });
+
+      testWidgets('never lets a damaged copy take good limits away', (
+        tester,
+      ) async {
+        final programmer = _UnreadableLimitsProgrammer(
+          unreadable: (codeplug) => codeplug == copy,
+        )..bandLimits = opened;
+        await _pump(
+          tester,
+          target: cable,
+          programmer: programmer,
+          backups: FakeCodeplugBackupStore(existing: [copy]),
+        );
+        await restore(tester);
+        expect(programmer.bandLimits, opened);
+        expect(
+          programmer.limitsIn[programmer.restored.single.image],
+          opened,
+          reason: 'what was written says so too, not only what is held',
+        );
+      });
     });
 
     // Regression: a UV-82HP shown the record kept under 'uv5r' called it

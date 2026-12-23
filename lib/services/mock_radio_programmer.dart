@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import '../models/radio_band_limits.dart';
 import '../models/radio_channel.dart';
 import '../models/radio_profile.dart';
+import 'preset_channels.dart';
 import 'radio_codec.dart';
 import 'radio_programmer.dart';
 
@@ -26,26 +27,21 @@ class MockRadioProgrammer implements BandLimitProgrammer {
   /// How long each simulated stage takes. Zero in tests.
   final Duration stepDelay;
 
-  /// Puts channels into an image, and makes the blank one a first read
-  /// hands back. The native codec unless a test says otherwise.
+  /// Puts channels into an image, and makes the one a radio starts from.
+  /// The native codec unless a test says otherwise.
   final CodeplugEncoder encoder;
 
-  /// What each mock radio holds, by profile id.
+  /// What each mock radio holds, by profile id: its channels, and the
+  /// transmit limits of a model that stores any, where a real one has them.
   ///
   /// One image per model rather than one for the mock, because the codecs
   /// check an image's length against the model's -- a UV-5R Mini's 0x8240
   /// bytes are refused as a UV-5R's 0x1948 -- and demo mode reaches this
-  /// same mock for every radio in the catalogue. Seeded blank on the first
-  /// read of each model, since that is when its length is first needed.
+  /// same mock for every radio in the catalogue. Filled on the first read of
+  /// each model, since that is when its length is first needed.
   final Map<String, Uint8List> images = {};
 
-  /// The transmit limits the mock radio holds: a UV-5R's, as commonly
-  /// shipped. Kept beside [images] rather than in them, since the app never
-  /// reads them out of the image here.
-  RadioBandLimits bandLimits = const RadioBandLimits(
-    vhf: BandLimit(txEnabled: true, lowerMhz: 136, upperMhz: 174),
-    uhf: BandLimit(txEnabled: true, lowerMhz: 400, upperMhz: 520),
-  );
+  static const BandLimitCodec _limits = BandLimitCodec();
 
   MockRadioProgrammer({
     this.stepDelay = const Duration(milliseconds: 40),
@@ -73,9 +69,9 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     required RadioProfile profile,
     required void Function(RadioCodeplug) onResult,
   }) async* {
-    // Sized before any progress is reported, as writeChannels encodes
-    // first: a model the codec cannot size fails here, not at 100%.
-    final held = images[profile.id] ??= await encoder.blankImage(profile);
+    // Made before any progress is reported, as writeChannels encodes
+    // first: a model the codec does not know fails here, not at 100%.
+    final held = images[profile.id] ??= await _asBought(profile);
     yield* _stages(RadioProgressStage.reading, 'Reading the radio…');
     onResult(
       RadioCodeplug(
@@ -93,6 +89,25 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     );
   }
 
+  /// What a [profile] radio holds before the demo writes to it: a few
+  /// channels that are the same everywhere.
+  ///
+  /// It used to hold nothing, so the first thing demo mode showed of
+  /// reading a radio was a plan with no channels in it.
+  Future<Uint8List> _asBought(RadioProfile profile) async => encoder.encode(
+    RadioCodeplug(
+      modelId: profile.id,
+      image: await encoder.factoryImage(profile),
+      readAt: DateTime.now(),
+    ),
+    profile,
+    [
+      // Its own fixed channels are what a GMRS radio calls on.
+      if (!profile.gmrsLocked) ...callingChannels(),
+      ...weatherChannels(),
+    ],
+  );
+
   @override
   Stream<RadioProgressEvent> writeChannels({
     required String deviceId,
@@ -100,6 +115,7 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     required RadioCodeplug base,
     required List<RadioChannel> channels,
   }) async* {
+    if (base.isBlank) throw BlankCodeplugException.fromRadio(base.length);
     // Encoded before anything is "sent", as the real drivers do it: a plan
     // the codec refuses fails here, with the radio untouched.
     final image = await encoder.encode(base, profile, channels);
@@ -121,6 +137,7 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     required RadioProfile profile,
     required RadioCodeplug codeplug,
   }) async* {
+    if (codeplug.isBlank) throw const BlankCodeplugException.saved();
     yield* _stages(RadioProgressStage.writing, 'Restoring the backup…');
     images[profile.id] = Uint8List.fromList(codeplug.image);
     yield const RadioProgressEvent(
@@ -130,13 +147,18 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     );
   }
 
-  /// What the mock radio holds now — which is what a copy just read from
-  /// it holds, the only kind of copy this is asked about.
   @override
   Future<RadioBandLimits> bandLimitsIn(
     RadioCodeplug codeplug,
     RadioProfile profile,
-  ) async => bandLimits;
+  ) => _limits.read(codeplug, profile);
+
+  @override
+  Future<RadioCodeplug> withBandLimits(
+    RadioCodeplug codeplug,
+    RadioProfile profile,
+    RadioBandLimits limits,
+  ) => _limits.apply(codeplug, profile, limits);
 
   @override
   Stream<RadioProgressEvent> writeBandLimits({
@@ -145,11 +167,12 @@ class MockRadioProgrammer implements BandLimitProgrammer {
     required RadioCodeplug base,
     required RadioBandLimits limits,
   }) async* {
+    final updated = await withBandLimits(base, profile, limits);
     yield* _stages(
       RadioProgressStage.writing,
       'Writing to the radio — do not turn it off…',
     );
-    bandLimits = limits;
+    images[profile.id] = updated.image;
     yield const RadioProgressEvent(
       stage: RadioProgressStage.done,
       message: 'Write complete.',

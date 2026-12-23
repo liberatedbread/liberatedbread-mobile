@@ -357,14 +357,12 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     final programmer = ref.watch(
       radioProgrammerForTransportProvider(_target.transport),
     );
-    if (programmer is! BandLimitProgrammer || !programmer.supports(profile)) {
-      return const [];
-    }
+    if (_limitsDriver(programmer, profile) == null) return const [];
     final recorded = ref.watch(originalBandLimitsProvider).valueOrNull;
     final found = recorded == null
         ? null
         : OriginalBandLimitsNotifier.lookup(recorded, profile);
-    final original = found?.original;
+    final originals = found?.originals ?? const [];
     final whose = found == null
         ? ''
         : whoseOriginalLimits(found.fromId, profile);
@@ -375,28 +373,44 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         title: const Text('Widen its transmit limits'),
         subtitle: Text(
           [
-            'To ${widened.label}. Backs the radio up first.',
+            'To ${widened.label}. Backs the radio up first, and never '
+                'narrows one that is already wider.',
             if (!profile.txUnlock.verified)
-              'Not yet confirmed on a real radio: the backup is what to rely '
-                  'on.',
+              'Not yet confirmed on a real radio. What it had is kept, to put '
+                  'back.',
           ].join(' '),
         ),
         enabled: !_busy,
         onTap: () => _widen(profile, widened),
       ),
-      if (original != null)
+      if (originals.isNotEmpty)
         ListTile(
           leading: const Icon(Icons.lock_outline),
           title: const Text('Put back its original transmit limits'),
           subtitle: Text(
-            '${original.limits.label}: $whose, read '
-            '${_when(original.readAt)}.',
+            originals.length == 1
+                ? '${originals.single.limits.label}: $whose, read '
+                      '${_when(originals.single.readAt)}.'
+                : '${originals.length} different sets are kept, each $whose. '
+                      'You choose which was this radio\'s.',
           ),
           enabled: !_busy,
-          onTap: () => _putBack(profile, original, whose),
+          onTap: () => _putBack(profile, widened, originals, whose),
         ),
     ];
   }
+
+  /// [programmer] as what sets [profile]'s transmit limits, or null where
+  /// the model stores none or this link cannot set them.
+  static BandLimitProgrammer? _limitsDriver(
+    RadioProgrammer programmer,
+    RadioProfile profile,
+  ) =>
+      programmer is BandLimitProgrammer &&
+          profile.txUnlock.supported &&
+          programmer.supports(profile)
+      ? programmer
+      : null;
 
   // -------------------------------------------------------------------------
   // Actions
@@ -556,8 +570,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       profile,
       start: 'Starting…',
       body: (programmer) async {
-        final base = await _read(programmer, profile);
-        final backup = await backups.save(base);
+        final (base, backup) = await _readAndSave(programmer, profile, backups);
         await _writeOver(
           backup,
           programmer.writeChannels(
@@ -583,9 +596,16 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       profile,
       start: 'Reading the radio…',
       body: (programmer) async {
-        final codeplug = await _read(programmer, profile);
-        await backups.save(codeplug);
+        final (codeplug, _) = await _readAndSave(programmer, profile, backups);
         final decoded = await decoder.decode(codeplug, profile);
+        final fixed = profile.fixedChannels;
+        if (decoded.channels.isEmpty) {
+          return [
+            'This radio has no channels programmed',
+            if (fixed > 0) ' past its own fixed $fixed',
+            ', so no plan was made. What it does hold was saved as a backup.',
+          ].join();
+        }
         final plan = await plans.create(
           name: 'From ${_target.displayName}',
           radioProfileId: profile.id,
@@ -597,7 +617,6 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         );
         _readPlanId = plan.id;
         final n = decoded.channels.length;
-        final fixed = profile.fixedChannels;
         return [
           '$n ${n == 1 ? 'channel' : 'channels'} read into "${plan.name}".',
           if (fixed > 0)
@@ -752,12 +771,22 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       ),
     );
     if (chosen == null || !mounted) return;
+    final seesLimits =
+        _limitsDriver(
+          ref.read(radioProgrammerForTransportProvider(_target.transport)),
+          profile,
+        ) !=
+        null;
     final confirmed = await confirmAction(
       context,
       title: 'Restore to ${_target.displayName}?',
       message:
           'Everything on the radio is replaced with the copy saved '
           '${_when(chosen.takenAt)}: channels, settings, all of it.\n\n'
+          '${seesLimits ? 'Transmit limits are the one exception. Where the radio\'s '
+                    'are wider than the copy\'s, it keeps them.' : 'If you unlocked this radio\'s transmit range yourself, check '
+                    'it afterwards. This app cannot see that setting on this '
+                    'model, and the copy may be from before.'}\n\n'
           'What is on the radio now is read and saved first, so this can be '
           'undone the same way.',
       confirmLabel: 'Restore',
@@ -770,27 +799,71 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       profile,
       start: 'Starting…',
       body: (programmer) async {
-        // The chosen copy is loaded before anything is saved: saving prunes
-        // each model's backups (all but the newest few and the very
-        // oldest), and the one being restored may be among those pruned.
         final codeplug = await backups.load(chosen);
-        // Then the radio is read and saved before it is overwritten, exactly
-        // as before a plan is written: whatever is on it now may be newer
-        // than the backup, and a restore is a write like any other.
+        if (codeplug.isBlank) throw const BlankCodeplugException.saved();
+        // The radio is read and saved before it is overwritten, exactly as
+        // before a plan is written: whatever is on it now may be newer than
+        // the backup, and a restore is a write like any other. One that
+        // reads blank has nothing to save, and needs the copy most.
         final current = await _read(programmer, profile);
-        final backup = await backups.save(current);
+        final backup = current.isBlank ? null : await backups.save(current);
+        final (toWrite, limits) = await _keepingWiderLimits(
+          _limitsDriver(programmer, profile),
+          profile,
+          copy: codeplug,
+          current: current,
+        );
         await _writeOver(
           backup,
           programmer.restoreCodeplug(
             deviceId: _target.id,
             profile: profile,
-            codeplug: codeplug,
+            codeplug: toWrite,
           ),
         );
-        return 'Backup from ${_when(chosen.takenAt)} restored. What was on '
-            'the radio before was saved as a backup first.';
+        return [
+          'Backup from ${_when(chosen.takenAt)} restored.',
+          if (limits != null)
+            'Its transmit limits are ${limits.label}, not the copy\'s, so it '
+                'still transmits everywhere it did.',
+          backup == null
+              ? 'The radio was blank before.'
+              : 'What was on the radio before was saved as a backup first.',
+        ].join(' ');
       },
     );
+  }
+
+  /// What restoring [copy] should write to a radio that holds [current]: the
+  /// copy, opened up to any transmit limits that are wider on the radio. The
+  /// second value is what those limits are when they are not the copy's own.
+  ///
+  /// A radio opened up for emergency use, by this app or with a MARS or CAP
+  /// modification, is not closed again by putting back a copy from before.
+  /// Its owner would find out only when it would not transmit.
+  Future<(RadioCodeplug, RadioBandLimits?)> _keepingWiderLimits(
+    BandLimitProgrammer? driver,
+    RadioProfile profile, {
+    required RadioCodeplug copy,
+    required RadioCodeplug current,
+  }) async {
+    if (driver == null) return (copy, null);
+    Future<RadioBandLimits?> limitsIn(RadioCodeplug codeplug) async {
+      try {
+        return await driver.bandLimitsIn(codeplug, profile);
+      } on RadioProtocolException {
+        return null;
+      }
+    }
+
+    // Limits that cannot be read are damaged. The radio's are what a restore
+    // is there to replace; the copy's are no reason to lose good ones.
+    final held = await limitsIn(current);
+    if (held == null) return (copy, null);
+    final saved = await limitsIn(copy);
+    final widest = saved?.widenedBy(held) ?? held;
+    if (widest == saved) return (copy, null);
+    return (await driver.withBandLimits(copy, profile, widest), widest);
   }
 
   /// Whether [backup], saved under another model, is really a [profile]'s.
@@ -840,17 +913,19 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       start: 'Reading the radio…',
       body: (programmer) async {
         final limits = programmer as BandLimitProgrammer;
-        final base = await _read(programmer, profile);
-        final backup = await backups.save(base);
+        final (base, backup) = await _readAndSave(programmer, profile, backups);
         final before = await limits.bandLimitsIn(base, profile);
-        if (before == widened) {
+        // Only ever outwards: a radio its owner opened up further than this
+        // app goes keeps what it has.
+        final wider = before.widenedBy(widened);
+        if (wider == before) {
           await unlock.setEnabled(profile, true);
-          return 'Its transmit limits are already ${widened.label}. '
+          return 'Its transmit limits are already ${before.label}. '
               'Nothing was written.';
         }
         // Kept before the write, so one that fails part way still leaves
         // the way back.
-        await originals.recordIfAbsent(
+        await originals.record(
           profile,
           OriginalBandLimits(limits: before, readAt: base.readAt),
         );
@@ -860,29 +935,40 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
             deviceId: _target.id,
             profile: profile,
             base: base,
-            limits: widened,
+            limits: wider,
           ),
         );
         // It transmits there now, so suggestions for it may say so.
         await unlock.setEnabled(profile, true);
-        return 'Widened to ${widened.label}, and read back. It had '
+        return 'Widened to ${wider.label}, and read back. It had '
             '${before.label}. Suggestions for a ${profile.displayName} now '
             'include the wider range.';
       },
     );
   }
 
+  /// Undo [_widen]: put one of [originals] back on a radio that holds what
+  /// this app made of it.
   Future<void> _putBack(
     RadioProfile profile,
-    OriginalBandLimits original,
+    RadioBandLimits widened,
+    List<OriginalBandLimits> originals,
     String whose,
   ) async {
+    final original = originals.length == 1
+        ? originals.single
+        : await _chooseOriginal(profile, originals);
+    if (original == null || !mounted) return;
     final confirmed = await confirmAction(
       context,
       title: 'Put back its transmit limits?',
       message:
           '${_target.displayName} will be set to ${original.limits.label}: '
-          '$whose.\n\nThe radio is read and backed up first.',
+          '$whose.\n\n'
+          'Only do this to a radio this app widened. If this one was opened '
+          'up another way, such as for MARS or CAP use, cancel to keep its '
+          'range.\n\n'
+          'The radio is read and backed up first.',
       confirmLabel: 'Put back',
     );
     if (!confirmed || !mounted) return;
@@ -893,9 +979,14 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       start: 'Reading the radio…',
       body: (programmer) async {
         final limits = programmer as BandLimitProgrammer;
-        final base = await _read(programmer, profile);
-        final backup = await backups.save(base);
+        final (base, backup) = await _readAndSave(programmer, profile, backups);
         final before = await limits.bandLimitsIn(base, profile);
+        // This narrows a radio, so only what this app widened is touched.
+        if (!before.cameFrom(original.limits, widened: widened)) {
+          return 'Nothing was written. This radio holds ${before.label}, not '
+              'the ${widened.label} this app widens one to, so its limits '
+              'were left alone.';
+        }
         if (before != original.limits) {
           await _writeOver(
             backup,
@@ -917,6 +1008,36 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       },
     );
   }
+
+  /// Ask which of [originals] this radio held. The radio cannot say: it
+  /// names its model, never itself.
+  Future<OriginalBandLimits?> _chooseOriginal(
+    RadioProfile profile,
+    List<OriginalBandLimits> originals,
+  ) => showModalBottomSheet<OriginalBandLimits>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: const Text('Which limits did this radio have?'),
+            subtitle: Text(
+              'This app has widened a ${profile.displayName} from each of '
+              'these. The radio does not say which one it is.',
+            ),
+          ),
+          for (final original in originals)
+            ListTile(
+              leading: const Icon(Icons.lock_outline),
+              title: Text(original.limits.label),
+              subtitle: Text('Read ${_when(original.readAt)}'),
+              onTap: () => Navigator.of(context).pop(original),
+            ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _forget() async {
     // A tap on the AppBar's delete icon dropped the record — and the model
@@ -1056,9 +1177,10 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     }
   }
 
-  /// Send [write], remembering [backup] as the way back while it runs.
+  /// Send [write], remembering [backup] as the way back while it runs: null
+  /// for a radio that was blank, which left nothing to go back to.
   Future<void> _writeOver(
-    CodeplugBackup backup,
+    CodeplugBackup? backup,
     Stream<RadioProgressEvent> write,
   ) async {
     _writingOver = backup;
@@ -1108,6 +1230,22 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
     onProgress: _onProgress,
   );
 
+  /// [_read], with the copy saved: how every session starts that will write
+  /// on top of what it read.
+  ///
+  /// A read that comes back blank stops here. It is a fault or a wiped
+  /// radio, and either way not something to build a write on; see
+  /// [BlankCodeplugException].
+  Future<(RadioCodeplug, CodeplugBackup)> _readAndSave(
+    RadioProgrammer programmer,
+    RadioProfile profile,
+    CodeplugBackupStore backups,
+  ) async {
+    final base = await _read(programmer, profile);
+    if (base.isBlank) throw BlankCodeplugException.fromRadio(base.length);
+    return (base, await backups.save(base));
+  }
+
   void _onProgress(RadioProgressEvent event) {
     if (mounted) setState(() => _progress = event);
   }
@@ -1131,13 +1269,11 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
 @visibleForTesting
 String whoseOriginalLimits(String fromId, RadioProfile profile) {
   if (fromId == profile.id) {
-    return 'what a ${profile.displayName} held before this app first '
-        'widened one';
+    return 'what a ${profile.displayName} held before this app widened it';
   }
   final name = 'the ${radioProfileById(fromId)?.displayName ?? fromId}';
-  return 'what a radio widened as $name held before this app first '
-      'widened one, kept from before the ${profile.displayName} was a '
-      'model of its own';
+  return 'what a radio widened as $name held before that, kept from before '
+      'the ${profile.displayName} was a model of its own';
 }
 
 class _Header extends StatelessWidget {

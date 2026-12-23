@@ -92,69 +92,98 @@ final txUnlockEnabledProvider = Provider<bool>((ref) {
   return ref.read(txUnlockProvider.notifier).isEnabledFor(profile);
 });
 
-/// The transmit limits each model had before this app first widened one, by
-/// profile id: what "put back" writes.
+/// The transmit limits radios held just before this app widened them, by
+/// profile id and oldest first: what "put back" offers.
 ///
-/// Kept on this device and never overwritten: a radio read after it was
-/// widened holds widened limits, and those are not the ones to go back to.
+/// Every different set is kept, not just the first. A cable radio cannot be
+/// told from another of its model, so a second one's own limits used to be
+/// dropped as already recorded, and put back as the first one's.
 final originalBandLimitsProvider =
     AsyncNotifierProvider<
       OriginalBandLimitsNotifier,
-      Map<String, OriginalBandLimits>
+      Map<String, List<OriginalBandLimits>>
     >(OriginalBandLimitsNotifier.new);
 
 class OriginalBandLimitsNotifier
-    extends AsyncNotifier<Map<String, OriginalBandLimits>> {
-  static const key = 'radio_original_limits_v1';
+    extends AsyncNotifier<Map<String, List<OriginalBandLimits>>> {
+  static const key = 'radio_original_limits_v2';
+
+  /// Where one record per model was kept. Read as well as [key] and never
+  /// written: it may hold the only copy of what a radio came with, and an
+  /// older build of the app would not understand a list in its place.
+  static const keyV1 = 'radio_original_limits_v1';
 
   /// What is recorded for [profile], and the id it was found under: its
   /// own id, else an id it was saved as before it had one (see
   /// [RadioProfile.legacyProfileIds]). The id is the one answer to whose
-  /// record it is; the screen words a borrowed one from it.
+  /// records they are; the screen words borrowed ones from it.
   ///
   /// For showing and Put back only. A legacy record is not proven to be
-  /// this radio's, so [recordIfAbsent] never lets one stand in for the
-  /// radio's own reading, and once that is recorded it wins here.
-  static ({OriginalBandLimits original, String fromId})? lookup(
-    Map<String, OriginalBandLimits> recorded,
+  /// this radio's, so [record] never lets one stand in for the radio's own
+  /// reading, and once that is recorded it wins here.
+  static ({List<OriginalBandLimits> originals, String fromId})? lookup(
+    Map<String, List<OriginalBandLimits>> recorded,
     RadioProfile profile,
   ) {
     for (final id in [profile.id, ...profile.legacyProfileIds]) {
       final found = recorded[id];
-      if (found != null) return (original: found, fromId: id);
+      if (found != null && found.isNotEmpty) {
+        return (originals: found, fromId: id);
+      }
     }
     return null;
   }
 
   @override
-  Future<Map<String, OriginalBandLimits>> build() async {
-    final stored = await readJsonSetting(ref, key) ?? const {};
-    return {
-      for (final entry in stored.entries)
-        entry.key: ?OriginalBandLimits.fromJson(entry.value),
-    };
+  Future<Map<String, List<OriginalBandLimits>>> build() async {
+    // Both asked for before either is awaited: a watch after an await is
+    // unsound.
+    final (one, many) = await (
+      readJsonSetting(ref, keyV1),
+      readJsonSetting(ref, key),
+    ).wait;
+    final recorded = <String, List<OriginalBandLimits>>{};
+    for (final entry in [...?one?.entries, ...?many?.entries]) {
+      final stored = entry.value;
+      final readings = [
+        for (final each in stored is List ? stored : [stored])
+          ?OriginalBandLimits.fromJson(each),
+      ];
+      if (readings.isEmpty) continue;
+      recorded[entry.key] = _merged([...?recorded[entry.key], ...readings]);
+    }
+    return recorded;
   }
 
-  /// Record [limits] as what [profile] radios came with, unless something is
-  /// recorded under [profile]'s own id already. Returns what is recorded
-  /// under it afterwards.
+  /// Keep [reading] as what one [profile] radio held before it was widened,
+  /// unless the same limits are kept for the model already.
   ///
   /// Only the own id counts, never a legacy one: a 'uv5r' record is most
   /// often a real UV-5R's, and nothing in it says which radio it was read
   /// from. Letting it stand in here dropped a UV-82HP's own pre-widen
   /// reading for good, and Put back then wrote a UV-5R's limits into it.
-  Future<OriginalBandLimits> recordIfAbsent(
-    RadioProfile profile,
-    OriginalBandLimits limits,
-  ) async {
+  Future<void> record(RadioProfile profile, OriginalBandLimits reading) async {
     final current = await future;
-    final existing = current[profile.id];
-    if (existing != null) return existing;
-    final next = {...current, profile.id: limits};
+    final own = current[profile.id] ?? const [];
+    if (own.any((kept) => kept.limits == reading.limits)) return;
+    final next = {
+      ...current,
+      profile.id: _merged([...own, reading]),
+    };
     await writeJsonSetting(ref, key, {
-      for (final entry in next.entries) entry.key: entry.value.toJson(),
+      for (final entry in next.entries)
+        entry.key: [for (final each in entry.value) each.toJson()],
     });
     state = AsyncData(next);
-    return limits;
+  }
+
+  /// [readings] oldest first, each different set of limits once.
+  static List<OriginalBandLimits> _merged(List<OriginalBandLimits> readings) {
+    final sorted = [...readings]..sort((a, b) => a.readAt.compareTo(b.readAt));
+    final seen = <RadioBandLimits>{};
+    return [
+      for (final each in sorted)
+        if (seen.add(each.limits)) each,
+    ];
   }
 }

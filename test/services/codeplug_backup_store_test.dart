@@ -10,10 +10,11 @@ import 'package:liberated_bread_mobile/services/radio_programmer.dart';
 RadioCodeplug _codeplug({
   String modelId = 'uv-5r-mini',
   int fill = 0x42,
+  Uint8List? image,
   DateTime? readAt,
 }) => RadioCodeplug(
   modelId: modelId,
-  image: Uint8List.fromList(List<int>.filled(0x100, fill)),
+  image: image ?? Uint8List.fromList(List<int>.filled(0x100, fill)),
   readAt: readAt ?? DateTime.utc(2026, 8, 28, 12),
 );
 
@@ -95,65 +96,66 @@ void main() {
     }
   });
 
-  test('keeps a bounded number per model, and always the first', () async {
-    // A backup from four months and two firmware updates ago is not the one
-    // anybody restores, and each is 33 kB -- except the very first, the
-    // radio's programming from before the app ever wrote to it.
-    const keep = CodeplugBackupStore.keepPerModel;
-    for (var i = 0; i < keep + 5; i++) {
-      await store.save(
-        _codeplug(fill: i, readAt: DateTime.utc(2026, 1, 1 + i)),
-      );
-    }
-    final all = await store.list();
-    expect(all, hasLength(keep + 1));
-    // The survivors are the newest, plus the oldest.
-    expect(all.last.takenAt, DateTime.utc(2026, 1, 1));
-    expect(
-      all.take(keep).map((b) => b.takenAt.day),
-      List.generate(keep, (i) => keep + 5 - i),
+  // Regression: each model kept its newest ten backups and its one oldest.
+  // Two radios of a model share that pool, since a backup names only the
+  // model, so ten sessions after the second radio's first read, the only
+  // copy of what it came with was deleted.
+  test('keeps the first copy of every radio of a model', () async {
+    RadioCodeplug of(int radio, int version, int hour) => _codeplug(
+      image: Uint8List.fromList([radio, version, 0, 0]),
+      readAt: DateTime.utc(2026, 1, 1, hour),
     );
+    await store.save(of(1, 0, 0));
+    await store.save(of(2, 0, 1));
+    for (var i = 1; i <= 30; i++) {
+      await store.save(of(1 + i % 2, i, 1 + i));
+    }
+    final kept = {
+      for (final backup in await store.list())
+        (await store.load(backup)).image.take(2).join(','),
+    };
+    expect(kept, containsAll(['1,0', '2,0']));
+    expect(kept, hasLength(32), reason: 'and everything since');
   });
 
-  // Fails on the old code: the first backup was pruned after ten more
-  // sessions, and every re-read of an unchanged radio used up a slot.
-  test(
-    're-reading an unchanged radio never evicts the pre-write image',
-    () async {
-      final factory = await store.save(
-        _codeplug(fill: 0x11, readAt: DateTime.utc(2026, 1, 1)),
+  // Every read saves, so without this each look at an unchanged radio left
+  // another copy of the same thing in the list.
+  test('re-reading an unchanged radio saves nothing new', () async {
+    final factory = await store.save(
+      _codeplug(fill: 0x11, readAt: DateTime.utc(2026, 1, 1)),
+    );
+    for (var i = 0; i < 5; i++) {
+      final again = await store.save(
+        _codeplug(fill: 0x22, readAt: DateTime.utc(2026, 2, 1 + i)),
       );
-      for (var i = 0; i < CodeplugBackupStore.keepPerModel + 5; i++) {
-        final again = await store.save(
-          _codeplug(fill: 0x22, readAt: DateTime.utc(2026, 2, 1 + i)),
-        );
-        // Identical to the newest: that one is handed back, nothing written.
-        expect(again.takenAt, DateTime.utc(2026, 2, 1));
-      }
-      final all = await store.list();
-      expect(all, hasLength(2));
-      expect(all.last.file.path, factory.file.path);
-      expect((await store.load(all.last)).image.first, 0x11);
-    },
-  );
-
-  test('does not prune another radio\'s backups', () async {
-    await store.save(_codeplug(modelId: 'uv-32', readAt: DateTime.utc(2025)));
-    for (var i = 0; i < CodeplugBackupStore.keepPerModel + 3; i++) {
-      await store.save(
-        _codeplug(fill: i, readAt: DateTime.utc(2026, 1, 1 + i)),
-      );
+      // Identical to the newest: that one is handed back, nothing written.
+      expect(again.takenAt, DateTime.utc(2026, 2, 1));
     }
     final all = await store.list();
-    expect(all.where((b) => b.modelId == 'uv-32'), hasLength(1));
+    expect(all, hasLength(2));
+    expect(all.last.file.path, factory.file.path);
+    expect((await store.load(all.last)).image.first, 0x11);
   });
 
-  test('deletes one', () async {
-    final backup = await store.save(_codeplug());
-    await store.delete(backup);
+  // Regression: the demo radio reads as all 0xFF, and its copies were saved
+  // beside real ones. Restored over Bluetooth, one erases a radio.
+  test('a blank copy is refused, never saved', () async {
+    for (final blank in [
+      _codeplug(fill: 0xFF),
+      // A cable radio's copy starts with the ident it answered with.
+      _codeplug(
+        modelId: 'uv5r',
+        image: Uint8List(0x1948)
+          ..fillRange(0, 0x1948, 0xFF)
+          ..setRange(0, 8, [0xAA, 0x30, 0x76, 0x04, 0x00, 0x05, 0x20, 0xDD]),
+      ),
+    ]) {
+      await expectLater(
+        store.save(blank),
+        throwsA(isA<BlankCodeplugException>()),
+      );
+    }
     expect(await store.list(), isEmpty);
-    // Deleting twice is not an error.
-    await store.delete(backup);
   });
 
   test('an unreadable directory is no backups rather than a crash', () async {

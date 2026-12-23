@@ -115,7 +115,8 @@ class _TxUnlockDialogState extends State<_TxUnlockDialog> {
               Text(
                 'This radio\'s limits have not been confirmed on hardware '
                 'yet. The app reads the existing limits back before and '
-                'after, and always keeps a full backup you can restore.',
+                'after, keeps them so they can be put back, and saves a '
+                'full backup first.',
                 style: theme.textTheme.bodySmall,
               ),
             ],

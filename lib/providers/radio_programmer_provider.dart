@@ -34,8 +34,8 @@ final codeplugBackupStoreProvider = Provider<CodeplugBackupStore>(
   (ref) => CodeplugBackupStore(dirResolver: getApplicationDocumentsDirectory),
 );
 
-/// A backup that was listed and is no longer on disk — pruned, or deleted
-/// from another screen — by the time someone asked to share it.
+/// A backup that was listed and is no longer on disk — removed outside the
+/// app, which never deletes one — by the time someone asked to share it.
 class CodeplugBackupMissingException implements UserFacingException {
   const CodeplugBackupMissingException();
 

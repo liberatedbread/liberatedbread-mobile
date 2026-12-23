@@ -135,6 +135,10 @@ pub struct Uv5rModel {
 
     /// Uses the newer band-limit layout whatever its firmware string says.
     pub always_new_limits: bool,
+
+    /// A firmware string CHIRP lists for this model, which
+    /// [`factory_image`] reports.
+    pub sample_firmware: &'static str,
 }
 
 /// High, Med, Low: CHIRP `UV5R_POWER_LEVELS3`, for the tri-power models.
@@ -148,6 +152,7 @@ pub const UV5R: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_291, MAGIC_ORIGINAL, MAGIC_UV82],
     power_levels: TWO_POWER_LEVELS,
     always_new_limits: false,
+    sample_firmware: "BFB297",
 };
 
 /// The tri-power BF-F8HP. Its first ident is the UV-5R's, so only its
@@ -157,6 +162,7 @@ pub const BF_F8HP: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_291, MAGIC_A58],
     power_levels: THREE_POWER_LEVELS,
     always_new_limits: true,
+    sample_firmware: "BFP3V3 F",
 };
 
 /// Reported to program exactly as a BF-F8HP. Unconfirmed; the app says so.
@@ -165,6 +171,8 @@ pub const AR152: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_291, MAGIC_A58],
     power_levels: THREE_POWER_LEVELS,
     always_new_limits: true,
+    // The BF-F8HP's: CHIRP lists none for an AR-152 of its own.
+    sample_firmware: BF_F8HP.sample_firmware,
 };
 
 /// The tri-power UV-82HP: CHIRP's `BaofengUV82HPRadio`, whose only ident is
@@ -178,6 +186,7 @@ pub const UV82HP: Uv5rModel = Uv5rModel {
     idents: &[MAGIC_UV82],
     power_levels: THREE_POWER_LEVELS,
     always_new_limits: true,
+    sample_firmware: "N82-3",
 };
 
 /// Every model this codec programs.
@@ -913,10 +922,33 @@ pub fn apply_band_limits(
     Ok(out)
 }
 
-/// A blank image as a radio might hand it over: an ident, every slot empty,
-/// and a firmware string in the aux block. For this crate's tests, here and
-/// in the bridge's.
-#[cfg(test)]
+/// The limits most of these radios are sold with.
+const FACTORY_LIMITS: BandLimits = BandLimits {
+    vhf: BandLimit {
+        tx_enabled: true,
+        lower_mhz: 136,
+        upper_mhz: 174,
+    },
+    uhf: BandLimit {
+        tx_enabled: true,
+        lower_mhz: 400,
+        upper_mhz: 520,
+    },
+};
+
+/// An image as a `model` radio might hold one before anyone programs it: an
+/// ident, a firmware string, transmit limits and no channels.
+///
+/// What the app's demo radio starts from. It is made up, not a copy of any
+/// radio's memory, so it is never something to write to one.
+pub fn factory_image(model: &Uv5rModel) -> Result<Vec<u8>, ProtocolError> {
+    let image = image_with_firmware(model.sample_firmware);
+    let layout = limit_layout(&image, model)?;
+    apply_band_limits(&image, &FACTORY_LIMITS, layout)
+}
+
+/// An image with an ident, every slot empty, and `firmware` in the aux
+/// block. No limits: [`factory_image`] adds those.
 pub(crate) fn image_with_firmware(firmware: &str) -> Vec<u8> {
     let mut image = vec![0u8; IMAGE_LEN];
     image[..IDENT_LEN].copy_from_slice(&[0xAA, 0x30, 0x76, 0x04, 0x00, 0x05, 0x20, 0xDD]);
@@ -1800,6 +1832,30 @@ mod tests {
     }
 
     // ── band limits ──
+
+    #[test]
+    fn a_factory_image_passes_for_its_own_model() {
+        for model in MODELS {
+            let image = factory_image(model).unwrap();
+            let firmware = firmware(&image).unwrap();
+            check_firmware(model, &firmware, true).unwrap();
+            assert!(
+                decode_channels(&image, model)
+                    .unwrap()
+                    .iter()
+                    .all(Option::is_none),
+                "{}",
+                model.id
+            );
+            let layout = limit_layout(&image, model).unwrap();
+            assert_eq!(
+                read_band_limits(&image, layout).unwrap(),
+                FACTORY_LIMITS,
+                "{}",
+                model.id
+            );
+        }
+    }
 
     #[test]
     fn the_firmware_decides_the_limit_layout() {

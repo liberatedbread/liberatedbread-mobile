@@ -48,6 +48,55 @@ void main() {
     });
   });
 
+  test('a codeplug knows when it holds nothing', () {
+    RadioCodeplug of(
+      String modelId,
+      int length,
+      void Function(Uint8List) edit,
+    ) {
+      final image = Uint8List(length)..fillRange(0, length, 0xFF);
+      edit(image);
+      return RadioCodeplug(
+        modelId: modelId,
+        image: image,
+        readAt: DateTime.utc(2026, 8),
+      );
+    }
+
+    const ident = [0xAA, 0x30, 0x76, 0x04, 0x00, 0x05, 0x20, 0xDD];
+    expect(of('uv-5r-mini', 0x8240, (_) {}).isBlank, isTrue);
+    expect(
+      of('uv5r', 0x1948, (image) => image.setRange(0, 8, ident)).isBlank,
+      isTrue,
+      reason: 'the ident is what a cable radio answered, not its memory',
+    );
+
+    // One byte of anything else is something to lose.
+    for (final at in [0, 0x4000, 0x823F]) {
+      expect(
+        of('uv-5r-mini', 0x8240, (image) => image[at] = 0).isBlank,
+        isFalse,
+        reason: 'byte $at',
+      );
+    }
+    for (final at in [8, 0x1947]) {
+      expect(
+        of('uv5r', 0x1948, (image) => image[at] = 0).isBlank,
+        isFalse,
+        reason: 'byte $at',
+      );
+    }
+    expect(
+      RadioCodeplug(
+        modelId: 'uv-5r-mini',
+        image: Uint8List(0x8240),
+        readAt: DateTime.utc(2026, 8),
+      ).isBlank,
+      isFalse,
+      reason: 'zeros are not erased memory',
+    );
+  });
+
   test('a codeplug knows its own size', () {
     final codeplug = RadioCodeplug(
       modelId: 'uv-5r-mini',
@@ -128,7 +177,7 @@ void main() {
       expect(events.last.progress, 1);
     });
 
-    test('a first read hands back the blank image the encoder makes', () async {
+    test('a first read hands back a radio with channels on it', () async {
       final encoder = _StubEncoder();
       final mock = MockRadioProgrammer(
         stepDelay: Duration.zero,
@@ -139,19 +188,20 @@ void main() {
         profile: uv5rMiniProfile,
       );
       expect(first.modelId, uv5rMiniProfile.id);
-      expect(first.length, _StubEncoder.blankLen);
-      expect(first.image.every((b) => b == 0xFF), isTrue);
-      expect(encoder.blanksMade, [uv5rMiniProfile.id]);
+      expect(first.length, _StubEncoder.imageLen);
+      expect(encoder.encoded.single.channels, isNotEmpty);
+      expect(encoder.madeFor, [uv5rMiniProfile.id]);
 
-      // The seed is made once and kept: a second read is the same radio,
-      // and a copy -- what a caller does to its read stays with the caller.
+      // Made once and kept: a second read is the same radio, and a copy --
+      // what a caller does to its read stays with the caller.
+      final held = first.image[0];
       first.image[0] = 0x00;
       final second = await mock.readWhole(
         deviceId: 'mock',
         profile: uv5rMiniProfile,
       );
-      expect(second.image[0], 0xFF);
-      expect(encoder.blanksMade, [uv5rMiniProfile.id]);
+      expect(second.image[0], held);
+      expect(encoder.madeFor, [uv5rMiniProfile.id]);
     });
 
     test('hands the channels it is asked to write to the encoder, '
@@ -163,7 +213,7 @@ void main() {
       );
       final base = RadioCodeplug(
         modelId: uv5rMiniProfile.id,
-        image: Uint8List(_StubEncoder.blankLen)..[7] = 0x42,
+        image: Uint8List(_StubEncoder.imageLen)..[7] = 0x42,
         readAt: DateTime.now(),
       );
       const channels = [
@@ -192,14 +242,16 @@ void main() {
     });
 
     test('a plan the encoder refuses leaves the radio untouched', () async {
+      final encoder = _StubEncoder();
       final mock = MockRadioProgrammer(
         stepDelay: Duration.zero,
-        encoder: _StubEncoder(refuse: true),
+        encoder: encoder,
       );
       final before = await mock.readWhole(
         deviceId: 'mock',
         profile: uv5rMiniProfile,
       );
+      encoder.refuse = true;
       final events = <RadioProgressEvent>[];
       await expectLater(
         mock
@@ -257,8 +309,8 @@ void main() {
         deviceId: 'mock',
         profile: uv5rProfile,
       );
-      expect(cable.image.every((b) => b == 0xFF), isTrue);
-      expect(encoder.blanksMade, [uv5rMiniProfile.id, uv5rProfile.id]);
+      expect(cable.image[0], isNot(1), reason: 'not the Mini\'s one channel');
+      expect(encoder.madeFor, [uv5rMiniProfile.id, uv5rProfile.id]);
       expect(
         (await mock.readWhole(
           deviceId: 'mock',
@@ -269,31 +321,38 @@ void main() {
       );
     });
 
-    test('holds transmit limits, and keeps what is written to them', () async {
+    test('refuses a blank copy, as the real drivers do', () async {
       final mock = MockRadioProgrammer(
         stepDelay: Duration.zero,
         encoder: _StubEncoder(),
       );
-      final base = RadioCodeplug(
-        modelId: uv5rProfile.id,
-        image: Uint8List(0x10),
+      final blank = RadioCodeplug(
+        modelId: uv5rMiniProfile.id,
+        image: Uint8List(0x8240)..fillRange(0, 0x8240, 0xFF),
         readAt: DateTime.now(),
       );
-      final before = await mock.bandLimitsIn(base, uv5rProfile);
-      expect(before.label, 'VHF 136–174 MHz and UHF 400–520 MHz');
-
-      final widened = RadioBandLimits.widenedFor(uv5rProfile)!;
-      final events = await mock
-          .writeBandLimits(
-            deviceId: 'mock',
-            profile: uv5rProfile,
-            base: base,
-            limits: widened,
-          )
-          .toList();
-      expect(events.map((e) => e.stage), contains(RadioProgressStage.writing));
-      expect(events.last.stage, RadioProgressStage.done);
-      expect(await mock.bandLimitsIn(base, uv5rProfile), widened);
+      await expectLater(
+        mock
+            .restoreCodeplug(
+              deviceId: 'mock',
+              profile: uv5rMiniProfile,
+              codeplug: blank,
+            )
+            .drain<void>(),
+        throwsA(isA<BlankCodeplugException>()),
+      );
+      await expectLater(
+        mock
+            .writeChannels(
+              deviceId: 'mock',
+              profile: uv5rMiniProfile,
+              base: blank,
+              channels: const [],
+            )
+            .drain<void>(),
+        throwsA(isA<BlankCodeplugException>()),
+      );
+      expect(mock.images, isEmpty);
     });
 
     test('restores an image byte for byte', () async {
@@ -345,7 +404,19 @@ void main() {
             profile,
           )).channels;
 
-          expect(await onRadio(), isEmpty, reason: 'a fresh radio is empty');
+          final bought = await onRadio();
+          expect(
+            [for (final c in bought) c.name].last,
+            'WX7',
+            reason: 'there is something on it to read',
+          );
+          for (final channel in bought) {
+            expect(
+              profile.canReceive(channel.rxFreqHz),
+              isTrue,
+              reason: channel.name,
+            );
+          }
 
           const plan = [
             RadioChannel(
@@ -395,6 +466,62 @@ void main() {
           expect([for (final c in await onRadio()) c.name], ['ONLY']);
         });
       }
+
+      test('every radio the demo offers can be read, and none is '
+          'blank', () async {
+        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        for (final profile in radioProfiles) {
+          final mock = MockRadioProgrammer(stepDelay: Duration.zero);
+          if (!mock.supports(profile)) continue;
+          final read = await mock.readWhole(deviceId: 'mock', profile: profile);
+          expect(read.isBlank, isFalse, reason: profile.id);
+          final decoded = await const CodeplugDecoder().decode(read, profile);
+          expect(decoded.channels, isNotEmpty, reason: profile.id);
+          expect(decoded.hadGaps, isFalse, reason: profile.id);
+        }
+      });
+
+      test('holds each model\'s transmit limits in its image, so a copy '
+          'keeps what it had', () async {
+        if (!rustReady) return markTestSkipped('host Rust library unavailable');
+        for (final profile in radioProfiles) {
+          if (!profile.txUnlock.supported) continue;
+          final mock = MockRadioProgrammer(stepDelay: Duration.zero);
+          final before = await mock.readWhole(
+            deviceId: 'mock',
+            profile: profile,
+          );
+          final stock = await mock.bandLimitsIn(before, profile);
+          expect(stock.label, 'VHF 136–174 MHz and UHF 400–520 MHz');
+
+          final widened = RadioBandLimits.widenedFor(profile)!;
+          final events = await mock
+              .writeBandLimits(
+                deviceId: 'mock',
+                profile: profile,
+                base: before,
+                limits: widened,
+              )
+              .toList();
+          expect(
+            events.map((e) => e.stage),
+            contains(RadioProgressStage.writing),
+          );
+          expect(events.last.stage, RadioProgressStage.done);
+
+          final after = await mock.readWhole(
+            deviceId: 'mock',
+            profile: profile,
+          );
+          expect(await mock.bandLimitsIn(after, profile), widened);
+          expect(await mock.bandLimitsIn(before, profile), stock);
+          expect(
+            (await mock.withBandLimits(after, profile, stock)).image,
+            before.image,
+            reason: 'and nothing else moved',
+          );
+        }
+      });
     });
   });
 }
@@ -402,14 +529,15 @@ void main() {
 /// An encoder that never touches the native library, for the tests of the
 /// mock's own bookkeeping: what it records is the channels it was handed.
 class _StubEncoder extends CodeplugEncoder {
-  static const int blankLen = 0x8240;
+  static const int imageLen = 0x8240;
 
-  final bool refuse;
-  final List<String> blanksMade = [];
+  /// Refuse the next encode.
+  bool refuse = false;
+
+  /// The models a factory image was asked for, in order.
+  final List<String> madeFor = [];
   final List<({RadioProfile profile, List<RadioChannel> channels})> encoded =
       [];
-
-  _StubEncoder({this.refuse = false});
 
   @override
   Future<Uint8List> encode(
@@ -425,8 +553,8 @@ class _StubEncoder extends CodeplugEncoder {
   }
 
   @override
-  Future<Uint8List> blankImage(RadioProfile profile) async {
-    blanksMade.add(profile.id);
-    return Uint8List(blankLen)..fillRange(0, blankLen, 0xFF);
+  Future<Uint8List> factoryImage(RadioProfile profile) async {
+    madeFor.add(profile.id);
+    return Uint8List(imageLen)..fillRange(0, imageLen, 0xFF);
   }
 }

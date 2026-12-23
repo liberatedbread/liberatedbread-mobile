@@ -481,9 +481,24 @@ that can take the plan, and opens the chosen one here with the plan ready to
 write — a radio is found where every device is, and saved once it answers. For a radio that
 stores its own transmit limits (the UV-5R family, over a cable) it can also
 widen them — behind the same acknowledgement the Radio tab's switch uses — and
-put back the limits the model had before this app first widened one. Nothing
-in the UV-5R codec has been confirmed on a real radio yet, and the screen says
-so.
+put back what the radio had before. Nothing in the UV-5R codec has been
+confirmed on a real radio yet, and the screen says so.
+
+Three rules keep a radio's own limits safe. Its owner may have opened it up
+further than this app does, with a MARS or CAP modification kept for
+emergencies, and would find out it had been closed only when it would not
+transmit.
+
+- Widening and restoring only ever open a radio up. Each writes the wider of
+  what the radio holds and what it was about to write, edge by edge
+  (`RadioBandLimits.widenedBy`), and a restore says when it kept the radio's.
+- Putting limits back is the one thing that narrows, and only on a radio that
+  holds what this app would have made of them (`RadioBandLimits.cameFrom`).
+- A cable radio names its model but never itself, so every different set of
+  limits read before a widening is kept, and the screen asks which was this
+  radio's. For the same reason no saved backup is ever deleted: a copy does not
+  say which radio of a model it came from, so nothing can tell when one is the
+  only copy of what a radio came with.
 
 ### DeviceScreen — `lib/screens/device_screen.dart`
 

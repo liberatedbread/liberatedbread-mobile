@@ -192,6 +192,12 @@ Future<List<CodeplugBlockDto>> uv5RReadPlan({required bool dropsByte}) =>
 Future<int> uv5RImageLen() =>
     RustLib.instance.api.crateApiRadioApiUv5RImageLen();
 
+/// An image as this model might hold one before anyone programs it: what
+/// the app's demo radio starts from, and never something to write to a real
+/// one.
+Future<Uint8List> uv5RFactoryImage({required String modelId}) =>
+    RustLib.instance.api.crateApiRadioApiUv5RFactoryImage(modelId: modelId);
+
 Future<Uint8List> uv5RReadCommand({required int addr, required int len}) =>
     RustLib.instance.api.crateApiRadioApiUv5RReadCommand(addr: addr, len: len);
 

@@ -758,6 +758,46 @@ void main() {
       expect(r.radio.memory.sublist(0x1FC0, 0x1FE0), factory);
     });
 
+    test('a copy given other limits differs from the original in nothing '
+        'else, and a restore of it leaves the radio holding them', () async {
+      if (!rustReady) return markTestSkipped('host Rust library unavailable');
+      for (final (firmware, vhfAt, uhfAt) in [
+        ('BFB297', 0x1FC0, 0x1FC5),
+        ('BFB290', 0x1FCA, 0x1FDA),
+      ]) {
+        final r = rig(firmware: firmware);
+        seed(r.radio, vhfAt: vhfAt, uhfAt: uhfAt);
+        final backup = await read(r.programmer);
+        final opened = await r.programmer.withBandLimits(
+          backup,
+          uv5rProfile,
+          widened,
+        );
+        expect(await r.programmer.bandLimitsIn(opened, uv5rProfile), widened);
+        expect(
+          (await r.programmer.withBandLimits(opened, uv5rProfile, stock)).image,
+          backup.image,
+        );
+        expect(r.radio.writes, isEmpty, reason: 'nothing is sent to do it');
+
+        await r.programmer
+            .restoreCodeplug(
+              deviceId: EmulatedSerialPortService.cable.id,
+              profile: uv5rProfile,
+              codeplug: opened,
+            )
+            .drain<void>();
+        expect(
+          await r.programmer.bandLimitsIn(
+            await read(r.programmer),
+            uv5rProfile,
+          ),
+          widened,
+          reason: firmware,
+        );
+      }
+    });
+
     test(
       'limits no field can hold are refused before the port opens',
       () async {
@@ -802,6 +842,41 @@ void main() {
         throwsA(isA<RadioProtocolException>()),
       );
     });
+  });
+
+  test('a blank image is refused before the port opens', () async {
+    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    final r = rig();
+    final length = await rust.uv5RImageLen();
+    final blank = RadioCodeplug(
+      modelId: uv5rProfile.id,
+      image: Uint8List(length)
+        ..fillRange(0, length, 0xFF)
+        ..setRange(0, _ident.length, _ident),
+      readAt: DateTime.now(),
+    );
+    for (final write in [
+      r.programmer.restoreCodeplug(
+        deviceId: EmulatedSerialPortService.cable.id,
+        profile: uv5rProfile,
+        codeplug: blank,
+      ),
+      r.programmer.writeChannels(
+        deviceId: EmulatedSerialPortService.cable.id,
+        profile: uv5rProfile,
+        base: blank,
+        channels: const [
+          RadioChannel(name: 'A', rxFreqHz: 146520000, txFreqHz: 146520000),
+        ],
+      ),
+    ]) {
+      await expectLater(
+        write.drain<void>(),
+        throwsA(isA<BlankCodeplugException>()),
+      );
+    }
+    expect(r.ports.openedAt, isEmpty);
+    expect(r.radio.writes, isEmpty);
   });
 
   test('a restore rewrites everything writable, and nothing else', () async {
