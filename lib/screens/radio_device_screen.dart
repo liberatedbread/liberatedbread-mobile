@@ -824,12 +824,17 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         // reads blank has nothing to save, and needs the copy most.
         final current = await _read(programmer, profile);
         final backup = current.isBlank ? null : await backups.save(current);
-        final (toWrite, limits) = await _keepingWiderLimits(
+        final kept = await _keepingWiderLimits(
           _limitsDriver(programmer, profile),
           profile,
           copy: codeplug,
           current: current,
         );
+        if (kept == null) {
+          return 'Nothing was written. What is on the radio was saved as a '
+              'backup.';
+        }
+        final (toWrite, limits) = kept;
         await _writeOver(
           backup,
           programmer.restoreCodeplug(
@@ -854,11 +859,12 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
   /// What restoring [copy] should write to a radio that holds [current]: the
   /// copy, opened up to any transmit limits that are wider on the radio. The
   /// second value is what those limits are when they are not the copy's own.
+  /// Null to write nothing after all.
   ///
   /// A radio opened up for emergency use, by this app or with a MARS or CAP
   /// modification, is not closed again by putting back a copy from before.
   /// Its owner would find out only when it would not transmit.
-  Future<(RadioCodeplug, RadioBandLimits?)> _keepingWiderLimits(
+  Future<(RadioCodeplug, RadioBandLimits?)?> _keepingWiderLimits(
     BandLimitProgrammer? driver,
     RadioProfile profile, {
     required RadioCodeplug copy,
@@ -873,15 +879,35 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       }
     }
 
-    // Limits that cannot be read are damaged. The radio's are what a restore
-    // is there to replace; the copy's are no reason to lose good ones.
     final held = await limitsIn(current);
-    if (held == null) return (copy, null);
     final saved = await limitsIn(copy);
+    if (held == null) {
+      // Damage, most likely, which is what a restore is there to repair. But
+      // it may be how somebody opened the radio up, so that is theirs to say.
+      // A blank radio holds nothing to ask about.
+      final replace =
+          current.isBlank || (mounted && await _mayReplaceLimits(saved));
+      return replace ? (copy, null) : null;
+    }
+    // A copy whose own cannot be read is no reason to lose the radio's.
     final widest = saved?.widenedBy(held) ?? held;
     if (widest == saved) return (copy, null);
     return (await driver.withBandLimits(copy, profile, widest), widest);
   }
+
+  /// Ask before limits that cannot be read are replaced with a copy's
+  /// [saved] ones, null when those cannot be read either.
+  Future<bool> _mayReplaceLimits(RadioBandLimits? saved) => confirmAction(
+    context,
+    title: 'Replace its transmit limits?',
+    message:
+        'The transmit limits on this radio cannot be read. They may be '
+        'damaged, or opened up in a way this app does not know.\n\n'
+        'Restoring replaces them with the copy\'s'
+        '${saved == null ? ', which cannot be read either' : ': ${saved.label}'}'
+        '. Cancel to leave the radio as it is.',
+    confirmLabel: 'Replace',
+  );
 
   /// Whether [backup], saved under another model, is really a [profile]'s.
   ///

@@ -77,14 +77,47 @@ void main() {
       expect(off.widenedBy(off), off);
     });
 
-    test('numbers no radio could hold open nothing up', () {
-      for (final broken in [
-        mhz(0, 1000, 400, 520),
-        mhz(174, 136, 400, 520),
-        mhz(136, 1665, 400, 520),
+    // Regression: only 1 to 1000 MHz, all CHIRP offers, was taken for limits.
+    // A radio opened all the way another way was closed by this app as one
+    // that could not transmit at all.
+    test('a radio opened up as far as its memory goes keeps all of it', () {
+      for (final uncapped in [
+        mhz(0, 999, 0, 999),
+        mhz(1, 1000, 1, 1000),
+        mhz(0, 9999, 0, 9999),
       ]) {
-        expect(_stock.widenedBy(broken), _stock, reason: broken.label);
-        expect(broken.widenedBy(_stock), _stock, reason: broken.label);
+        expect(uncapped.widenedBy(_stock), uncapped, reason: uncapped.label);
+        expect(_stock.widenedBy(uncapped), uncapped, reason: uncapped.label);
+      }
+      expect(mhz(0, 150, 420, 1300).widenedBy(_stock), mhz(0, 174, 400, 1300));
+    });
+
+    test('limits that reach nowhere open nothing up', () {
+      for (final closed in [mhz(174, 136, 400, 520), mhz(0, 0, 400, 520)]) {
+        expect(_stock.widenedBy(closed), _stock, reason: closed.label);
+        expect(closed.widenedBy(_stock), _stock, reason: closed.label);
+      }
+    });
+
+    test('is never narrower than either, whatever they hold', () {
+      const edges = [0, 1, 108, 136, 174, 520, 999, 1000, 1001, 9999];
+      final bands = [
+        for (final lower in edges)
+          for (final upper in edges)
+            BandLimit(txEnabled: true, lowerMhz: lower, upperMhz: upper),
+      ];
+      // Whether a radio with [limit] transmits on [mhz].
+      bool allows(BandLimit limit, int mhz) =>
+          limit.txEnabled && limit.lowerMhz <= mhz && mhz <= limit.upperMhz;
+      for (final a in bands) {
+        for (final b in bands) {
+          final both = a.widenedBy(b);
+          for (final mhz in [1, 50, 108, 146, 174, 300, 446, 520, 999]) {
+            if (allows(a, mhz) || allows(b, mhz)) {
+              expect(allows(both, mhz), isTrue, reason: '$a, $b at $mhz');
+            }
+          }
+        }
       }
     });
   });

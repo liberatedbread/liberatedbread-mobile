@@ -761,9 +761,16 @@ void main() {
     test('a copy given other limits differs from the original in nothing '
         'else, and a restore of it leaves the radio holding them', () async {
       if (!rustReady) return markTestSkipped('host Rust library unavailable');
-      for (final (firmware, vhfAt, uhfAt) in [
-        ('BFB297', 0x1FC0, 0x1FC5),
-        ('BFB290', 0x1FCA, 0x1FDA),
+      // As far as the fields go, and further than CHIRP would take them.
+      const uncapped = RadioBandLimits(
+        vhf: BandLimit(txEnabled: true, lowerMhz: 0, upperMhz: 999),
+        uhf: BandLimit(txEnabled: true, lowerMhz: 0, upperMhz: 9999),
+      );
+      for (final (firmware, vhfAt, uhfAt, limits) in [
+        ('BFB297', 0x1FC0, 0x1FC5, widened),
+        ('BFB290', 0x1FCA, 0x1FDA, widened),
+        ('BFB297', 0x1FC0, 0x1FC5, uncapped),
+        ('BFB290', 0x1FCA, 0x1FDA, uncapped),
       ]) {
         final r = rig(firmware: firmware);
         seed(r.radio, vhfAt: vhfAt, uhfAt: uhfAt);
@@ -771,9 +778,9 @@ void main() {
         final opened = await r.programmer.withBandLimits(
           backup,
           uv5rProfile,
-          widened,
+          limits,
         );
-        expect(await r.programmer.bandLimitsIn(opened, uv5rProfile), widened);
+        expect(await r.programmer.bandLimitsIn(opened, uv5rProfile), limits);
         expect(
           (await r.programmer.withBandLimits(opened, uv5rProfile, stock)).image,
           backup.image,
@@ -792,8 +799,8 @@ void main() {
             await read(r.programmer),
             uv5rProfile,
           ),
-          widened,
-          reason: firmware,
+          limits,
+          reason: '$firmware, ${limits.label}',
         );
       }
     });

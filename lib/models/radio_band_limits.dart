@@ -27,14 +27,13 @@ class BandLimit {
     required this.upperMhz,
   });
 
-  /// The highest limit a radio's field holds: the codec's `LIMIT_MAX_MHZ`.
-  static const int maxMhz = 1000;
-
   /// Whether the radio can transmit anywhere in this band. A band it may not
   /// transmit in reaches nowhere, whatever its numbers say, and neither do
-  /// numbers no radio could hold.
-  bool get _reaches =>
-      txEnabled && lowerMhz > 0 && lowerMhz <= upperMhz && upperMhz <= maxMhz;
+  /// limits the wrong way round.
+  ///
+  /// No numbers are too wide to be true: 0 to 9999 is a radio somebody
+  /// opened all the way, not one that is broken.
+  bool get _reaches => txEnabled && upperMhz > 0 && lowerMhz <= upperMhz;
 
   /// This band, opened up as far as [other] wherever [other] goes further.
   ///

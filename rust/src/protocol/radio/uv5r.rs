@@ -856,8 +856,9 @@ pub struct BandLimits {
 
 const LIMIT_FIELD_LEN: usize = 5;
 
-/// The highest limit a field holds — and CHIRP's own bound for it.
-pub const LIMIT_MAX_MHZ: u16 = 1000;
+/// The highest limit a field holds, which is four digits. CHIRP offers no
+/// more than 1000, but a radio opened up another way may hold more.
+pub const LIMIT_MAX_MHZ: u16 = 9999;
 
 fn limit_addrs(layout: LimitLayout) -> (u16, u16) {
     match layout {
@@ -891,6 +892,10 @@ pub fn read_band_limits(image: &[u8], layout: LimitLayout) -> Result<BandLimits,
 
 /// A copy of `image` with `limits` written into the layout's fields, and
 /// nothing else changed.
+///
+/// Takes whatever a radio was found to hold, however wide, since it may have
+/// to go back as it was. Refused are numbers the field has no room for, and
+/// an open band that reaches nowhere.
 pub fn apply_band_limits(
     image: &[u8],
     limits: &BandLimits,
@@ -900,10 +905,8 @@ pub fn apply_band_limits(
     let mut out = image.to_vec();
     let (vhf, uhf) = limit_addrs(layout);
     for (addr, limit) in [(vhf, limits.vhf), (uhf, limits.uhf)] {
-        if limit.lower_mhz == 0
-            || limit.upper_mhz > LIMIT_MAX_MHZ
-            || limit.lower_mhz > limit.upper_mhz
-        {
+        let reaches = limit.upper_mhz > 0 && limit.lower_mhz <= limit.upper_mhz;
+        if limit.lower_mhz.max(limit.upper_mhz) > LIMIT_MAX_MHZ || (limit.tx_enabled && !reaches) {
             return Err(ProtocolError::MalformedReply(format!(
                 "{}-{} MHz is not a band limit this radio can hold",
                 limit.lower_mhz, limit.upper_mhz
@@ -1965,11 +1968,29 @@ mod tests {
     }
 
     #[test]
+    fn whatever_limits_a_radio_holds_can_be_written_back() {
+        // Opened up by hand, a field can hold any four digits, and closed for
+        // a band the radio does not have, none that make sense.
+        for held in [
+            limits((true, 0, 999), (true, 1, 1000)),
+            limits((true, 0, 9999), (true, 400, 9999)),
+            limits((false, 0, 0), (false, 520, 400)),
+        ] {
+            for layout in [LimitLayout::Old, LimitLayout::New] {
+                let image = apply_band_limits(&blank(), &held, layout).unwrap();
+                assert_eq!(read_band_limits(&image, layout).unwrap(), held);
+            }
+        }
+    }
+
+    #[test]
     fn impossible_limits_are_refused() {
         for bad in [
+            // Either would close a band that is said to be open.
             limits((true, 180, 130), (true, 400, 520)),
-            limits((true, 0, 180), (true, 400, 520)),
-            limits((true, 130, 180), (true, 400, 1001)),
+            limits((true, 130, 180), (true, 0, 0)),
+            limits((true, 130, 180), (true, 400, 10_000)),
+            limits((false, 10_000, 0), (true, 400, 520)),
         ] {
             assert!(
                 apply_band_limits(&blank(), &bad, LimitLayout::New).is_err(),

@@ -1962,11 +1962,52 @@ void main() {
         expect(programmer.bandLimits, mhz(108, 199, 400, 520));
       });
 
-      testWidgets('replaces damaged limits with the copy\'s', (tester) async {
-        // Damage is what a restore is for: no reason to refuse one.
+      // Regression: they were taken for damage and replaced without a word.
+      // They may as well be how somebody opened the radio up.
+      testWidgets('asks before it replaces limits it cannot read', (
+        tester,
+      ) async {
+        for (final replace in [true, false]) {
+          final programmer = _UnreadableLimitsProgrammer(
+            unreadable: (codeplug) => codeplug != copy,
+          );
+          programmer.limitsIn[copy.image] = stockBandLimits;
+          final backups = FakeCodeplugBackupStore(existing: [copy]);
+          await _pump(
+            tester,
+            target: cable,
+            programmer: programmer,
+            backups: backups,
+          );
+          await restore(tester);
+
+          expect(find.text('Replace its transmit limits?'), findsOneWidget);
+          expect(find.textContaining(stockBandLimits.label), findsOneWidget);
+          expect(programmer.restored, isEmpty, reason: 'it has not been told');
+          await tester.tap(
+            replace
+                ? find.widgetWithText(FilledButton, 'Replace')
+                : find.widgetWithText(TextButton, 'Cancel'),
+          );
+          await tester.pumpAndSettle();
+
+          if (replace) {
+            // Damage is what a restore is for: no reason to refuse one.
+            expect(programmer.restored.single, same(copy));
+            expect(find.textContaining('restored'), findsOneWidget);
+          } else {
+            expect(programmer.restored, isEmpty);
+            expect(find.textContaining('Nothing was written'), findsOneWidget);
+          }
+          expect(backups.saved, hasLength(1), reason: 'saved either way');
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('does not ask of a radio that is blank', (tester) async {
         final programmer = _UnreadableLimitsProgrammer(
           unreadable: (codeplug) => codeplug != copy,
-        );
+        )..image = (Uint8List(0x1948)..fillRange(0, 0x1948, 0xFF));
         await _pump(
           tester,
           target: cable,
@@ -1974,8 +2015,8 @@ void main() {
           backups: FakeCodeplugBackupStore(existing: [copy]),
         );
         await restore(tester);
+        expect(find.text('Replace its transmit limits?'), findsNothing);
         expect(programmer.restored.single, same(copy));
-        expect(find.textContaining('restored'), findsOneWidget);
       });
 
       testWidgets('never lets a damaged copy take good limits away', (
