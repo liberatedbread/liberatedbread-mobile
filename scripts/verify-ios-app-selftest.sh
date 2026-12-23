@@ -214,6 +214,7 @@ NSBluetoothPeripheralUsageDescription	Liberated Bread needs Bluetooth.
 NSLocalNetworkUsageDescription	Liberated Bread finds IoT devices.
 NSPhotoLibraryUsageDescription	Liberated Bread prints your photos.
 NSCameraUsageDescription	Liberated Bread prints your photos.
+NSLocationWhenInUseUsageDescription	Liberated Bread finds repeaters near you.
 NSAppTransportSecurity:NSAllowsLocalNetworking	true
 ITSAppUsesNonExemptEncryption	false
 CFBundleIdentifier	ca.pigscanfly.liberatedbread
@@ -296,6 +297,30 @@ fi
 c="$WORK/c2"; mkdir -p "$c"; app="$(make_app "$c")"
 out="$(NM_MANIFEST="$(manifest "$c" Runner=entry)" run_verify "$app")"; st=$?
 want_pass "$st" "entry points in the main executable => exit 0"
+
+# ── 1b. background location (ITMS-90683) ────────────────────────────────────
+# The call in a framework with no purpose string is what Apple rejects.
+c="$WORK/c1b"; mkdir -p "$c"; app="$(make_app "$c")"
+mkdir -p "$app/Frameworks/geolocator_apple.framework"
+printf '\0\1requestAlwaysAuthorization\0requestWhenInUseAuthorization\0' \
+  > "$app/Frameworks/geolocator_apple.framework/geolocator_apple"
+out="$(NM_MANIFEST="$(manifest "$c" liberated_bread_core=entry)" run_verify "$app")"; st=$?
+want_fail "$st" "a background-location request with no purpose string => non-zero exit"
+grep -q 'ITMS-90683' <<<"$out"
+want_pass $? "the background-location failure names Apple's error"
+
+# With the string it is accepted.
+printf 'NSLocationAlwaysAndWhenInUseUsageDescription\tA reason.\n' >> "$app/Info.plist.kv"
+out="$(NM_MANIFEST="$(manifest "$c" liberated_bread_core=entry)" run_verify "$app")"; st=$?
+want_pass "$st" "a background-location request with a purpose string => exit 0"
+
+# What the Podfile macro leaves: the while-in-use request alone.
+c="$WORK/c1c"; mkdir -p "$c"; app="$(make_app "$c")"
+mkdir -p "$app/Frameworks/geolocator_apple.framework"
+printf '\0\1requestWhenInUseAuthorization\0' \
+  > "$app/Frameworks/geolocator_apple.framework/geolocator_apple"
+out="$(NM_MANIFEST="$(manifest "$c" liberated_bread_core=entry)" run_verify "$app")"; st=$?
+want_pass "$st" "a while-in-use location request alone => exit 0"
 
 # ── 2. genuinely missing ────────────────────────────────────────────────────
 # No binary exports them. Must fail, and must print the diagnostics.

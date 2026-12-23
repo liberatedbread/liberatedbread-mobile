@@ -42,6 +42,11 @@ import 'platform_config_reader.dart';
 const String _floorIos = '13.0';
 const String _floorMacos = '10.15';
 
+// What App Store Connect accepts, which is higher than Flutter's floor: from
+// April 2027 it refuses an upload targeting iOS below 15.0 (altool warning
+// 90068, first seen validating 0.0.4).
+const String _floorAppStoreIos = '15.0';
+
 const String _iosPbxproj = 'ios/Runner.xcodeproj/project.pbxproj';
 const String _iosPodfile = 'ios/Podfile';
 const String _iosPodspec = 'rust_builder/ios/liberated_bread_core.podspec';
@@ -277,6 +282,23 @@ void main() {
         }
       }
     });
+  });
+
+  test('iOS deployment target is one App Store Connect accepts', () {
+    for (final value in _allMatches(
+      _iosPbxproj,
+      RegExp(r'IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+);'),
+      consequence: 'Without it the app has no declared iOS floor.',
+    )) {
+      expect(
+        _compareVersions(value, _floorAppStoreIos) >= 0,
+        isTrue,
+        reason:
+            '$_iosPbxproj targets iOS $value. From April 2027 App Store '
+            'Connect refuses uploads targeting below $_floorAppStoreIos '
+            '(error 90068), and nothing before the upload would say so.',
+      );
+    }
   });
 
   group('macOS deployment target agrees everywhere it is declared', () {

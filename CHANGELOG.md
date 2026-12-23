@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
+  2027 Apple refuses App Store uploads that target anything older. Every
+  device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
+
+### Fixed
+
+- **App Store Connect no longer objects to a missing location purpose string**
+  (ITMS-90683, on 0.0.4). A library the app uses for "Suggest channels near me"
+  could also ask for your location in the background. The app never did, and
+  that code is now left out of the iPhone build altogether.
+
 ## [0.0.4] - 2026-12-22
 
 ### Added
