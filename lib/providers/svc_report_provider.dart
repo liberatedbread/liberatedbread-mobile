@@ -161,15 +161,17 @@ SvcReport? buildWifiSvcReport({
           if (_serviceTypeShape.hasMatch(normalizeServiceType(t)))
             normalizeServiceType(t),
       },
-      // A uuid: target is a per-unit serial; it stays on the phone.
+      // A uuid: target is a per-unit serial; it stays on the phone, and so
+      // does a unit number inside any other target.
       ...{
         for (final t in device.ssdpTargets)
-          if (!t.toLowerCase().startsWith('uuid:')) t.toLowerCase(),
+          if (!normalizeSsdpTarget(t).startsWith('uuid:'))
+            normalizeSsdpTarget(t),
       },
     ]..sort(),
     declared: [
       ...{for (final t in identity.mdnsServiceTypes) normalizeServiceType(t)},
-      ...{for (final t in identity.ssdpSearchTargets) t.toLowerCase()},
+      ...{for (final t in identity.ssdpSearchTargets) normalizeSsdpTarget(t)},
     ]..sort(),
     appVersion: AppConstants.appVersion,
     platform: svcReportPlatform(),
