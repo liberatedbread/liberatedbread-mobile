@@ -158,6 +158,11 @@ class GroupRunEvent {
   });
 }
 
+/// Why a run left a member alone that it was not told it may switch: the device
+/// is not what the question took it for. Opening it records what it is, and the
+/// group asks about it from then on.
+const _notConfirmed = 'Needs your OK. Open it first';
+
 /// Resolves a spec for a member the app has no stored match for, from what
 /// discovery found — the same matching the device screen would do on connect.
 typedef GroupSpecResolver =
@@ -228,9 +233,15 @@ class GroupRunner {
 
   /// [firstPosition] is where these members start in pride mode's alternation,
   /// so a group's BLE and Wi-Fi halves do not both begin on the same flag.
+  ///
+  /// [confirmed] holds the ids of the members whose switches the user has said
+  /// yes to ([GroupMember.toConfirm]). Any other member that turns out to have
+  /// a switch that needs one is left alone, so a caller that does not ask
+  /// cannot switch a heater on by forgetting to.
   Stream<GroupRunEvent> run(
     GroupOp op,
     List<GroupMember> members, {
+    Set<String> confirmed = const {},
     double? brightnessPercent,
     int firstPosition = 0,
     required StopSignal stop,
@@ -340,6 +351,7 @@ class GroupRunner {
                 specYaml,
                 services,
                 brightnessPercent,
+                confirmed: confirmed.contains(member.id),
               )
             : await _runReads(op, member, spec, specYaml, services);
       } catch (e) {
@@ -397,13 +409,21 @@ class GroupRunner {
     DeviceSpecDto? spec,
     String? specYaml,
     List<BleDiscoveredService> services,
-    double? brightnessPercent,
-  ) async {
+    double? brightnessPercent, {
+    required bool confirmed,
+  }) async {
     if (spec == null || specYaml == null) {
       return GroupRunEvent(
         deviceId: member.id,
         status: GroupDeviceStatus.skipped,
         detail: 'No spec matched this device',
+      );
+    }
+    if (!confirmed && switchesToConfirm(op, spec).isNotEmpty) {
+      return GroupRunEvent(
+        deviceId: member.id,
+        status: GroupDeviceStatus.skipped,
+        detail: _notConfirmed,
       );
     }
     // Which model this member actually is, judged on what it advertised —
@@ -817,10 +837,11 @@ class NetworkGroupRunner {
     this._recordVariants,
   });
 
-  /// [firstPosition] as on [GroupRunner.run].
+  /// [firstPosition] and [confirmed] as on [GroupRunner.run].
   Stream<GroupRunEvent> run(
     GroupOp op,
     List<NetworkGroupMember> members, {
+    Set<String> confirmed = const {},
     double? brightnessPercent,
     int firstPosition = 0,
     required StopSignal stop,
@@ -878,7 +899,14 @@ class NetworkGroupRunner {
           memberStop.stop();
         });
 
-        _runMember(op, member, brightnessPercent, position, memberStop)
+        _runMember(
+              op,
+              member,
+              brightnessPercent,
+              position,
+              memberStop,
+              confirmed: confirmed.contains(member.memberId),
+            )
             .then(
               report,
               onError: (Object e, StackTrace st) {
@@ -934,8 +962,9 @@ class NetworkGroupRunner {
     NetworkGroupMember member,
     double? brightnessPercent,
     int position,
-    StopSignal stop,
-  ) async {
+    StopSignal stop, {
+    required bool confirmed,
+  }) async {
     GroupRunEvent skip(String detail) => GroupRunEvent(
       deviceId: member.memberId,
       status: GroupDeviceStatus.skipped,
@@ -982,6 +1011,15 @@ class NetworkGroupRunner {
     }
     try {
       final (:entities, :replies) = await _identify(member, specYaml, sender);
+      // A bulb's address can have come to belong to a plug since the question.
+      if (!confirmed &&
+          networkSwitchesToConfirm(
+            op,
+            entities,
+            category: member.category,
+          ).isNotEmpty) {
+        return skip(_notConfirmed);
+      }
       final plan = resolveNetworkGroupPlan(
         op: op,
         entities: entities,

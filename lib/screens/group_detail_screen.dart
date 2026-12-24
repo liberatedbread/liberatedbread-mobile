@@ -68,6 +68,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Future<void> _run(
     GroupMembers members,
     GroupOp op, {
+    Set<String> confirmed = const {},
     double? brightnessPercent,
   }) async {
     // Rows derive "queued" from `_running` plus the absence of an event —
@@ -115,6 +116,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             .run(
               op,
               members.ble,
+              confirmed: confirmed,
               brightnessPercent: brightnessPercent,
               stop: _stop,
             ),
@@ -127,6 +129,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             .run(
               op,
               members.network,
+              confirmed: confirmed,
               brightnessPercent: brightnessPercent,
               firstPosition: members.ble.length,
               stop: _stop,
@@ -139,14 +142,11 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   /// [_run], once the user has agreed to whatever [op] would switch besides
   /// lights, screens and speakers. A group of only those is not asked about.
   Future<void> _askAndRun(GroupMembers members, GroupOp op) async {
-    final toConfirm = [
-      for (final (name, what) in [
-        for (final m in members.ble)
-          (m.name, m.toConfirm(op, groupKind: widget.category)),
-        for (final m in members.network) (m.name, m.toConfirm(op)),
-      ])
-        if (what.isNotEmpty) '• ${_displayName(name)}: ${what.join(', ')}',
-    ];
+    final toConfirm = {
+      for (final m in members.ble)
+        m.id: (m.name, m.toConfirm(op, groupKind: widget.category)),
+      for (final m in members.network) m.memberId: (m.name, m.toConfirm(op)),
+    }..removeWhere((_, member) => member.$2.isEmpty);
     if (toConfirm.isNotEmpty) {
       final agreed = await confirmAction(
         context,
@@ -156,13 +156,16 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
               ? 'Make sure each of these is safe to switch on with nobody '
                     'beside it:'
               : 'Make sure none of these has to stay on:',
-          toConfirm.join('\n'),
+          [
+            for (final (name, what) in toConfirm.values)
+              '• ${_displayName(name)}: ${what.join(', ')}',
+          ].join('\n'),
         ].join('\n\n'),
         confirmLabel: op.label,
       );
       if (!agreed || !mounted) return;
     }
-    await _run(members, op);
+    await _run(members, op, confirmed: toConfirm.keys.toSet());
   }
 
   Future<void> _pickBrightness(GroupMembers members) async {

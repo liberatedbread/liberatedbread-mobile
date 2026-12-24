@@ -251,6 +251,10 @@ on it, and a spec cannot say which. So `switchesToConfirm`
 other members, and the run starts on a yes. It lists the kinds that need no
 question rather than those that do, so a kind added upstream is asked about.
 
+Both runners are told which members got that yes, and leave alone any other one
+that turns out to have such a switch. A saved bulb's address can come to belong
+to a plug, and a Bluetooth device can be in a group by its name alone.
+
 ---
 
 ## Voice
@@ -276,7 +280,8 @@ intent.
 ### Asking first
 
 A voice command has nobody looking at the question in §G. Whatever carries it
-has to ask in its own way, or leave those members out and say so.
+has to ask in its own way. The members it has no yes for are left alone, and it
+has to say so.
 
 ### What this does not reach
 

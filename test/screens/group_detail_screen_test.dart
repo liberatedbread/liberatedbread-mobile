@@ -32,16 +32,19 @@ import '../fakes/fake_spec_codec.dart';
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _chr = '0000fff1-0000-1000-8000-00805f9b34fb';
 
-final _bulbSpec = DeviceSpecDto(
+final _bulbSpec = _bleSpec('Example Smart Bulb', kind: 'light');
+
+/// Something of this [kind], light or switch, that only goes on and off.
+DeviceSpecDto _bleSpec(String name, {required String kind}) => DeviceSpecDto(
   nameMatchers: const [],
   platformFallbackTypes: const [],
   txtMatchGroups: const [],
   hiddenEntityNames: const [],
-  deviceName: 'Example Smart Bulb',
+  deviceName: name,
   manufacturer: 'Acme Corp',
   manufacturerStatus: 'abandoned',
   protocol: 'ble',
-  category: 'light',
+  category: kind,
   localNamePrefixes: const [],
   localNames: const [],
   serviceUuids: const [_svc],
@@ -51,15 +54,15 @@ final _bulbSpec = DeviceSpecDto(
   ssdpSearchTargets: const [],
   lanProtocols: const [],
   services: const [],
-  entities: const [
+  entities: [
     EntityDto(
-      options: [],
-      name: 'Bulb',
-      platform: 'light',
+      options: const [],
+      name: name,
+      platform: kind,
       canNotify: false,
       hasFormat: false,
       onWhenNonzero: false,
-      actions: [
+      actions: const [
         EntityActionDto(
           fixedParams: {},
           role: 'turn_on',
@@ -77,7 +80,7 @@ final _bulbSpec = DeviceSpecDto(
           userParams: [],
         ),
       ],
-      variants: [],
+      variants: const [],
     ),
   ],
 );
@@ -144,6 +147,7 @@ class _ErroringRunner extends GroupRunner {
   Stream<GroupRunEvent> run(
     GroupOp op,
     List<GroupMember> members, {
+    Set<String> confirmed = const {},
     double? brightnessPercent,
     int firstPosition = 0,
     required StopSignal stop,
@@ -367,42 +371,59 @@ void main() {
     expect(find.text('1 command sent'), findsNWidgets(2));
   });
 
-  testWidgets('a light known only by its name is switched without a question', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({
-      'saved_devices_v1': jsonEncode([
-        {
-          'id': 'AA:BB:CC:DD:EE:05',
-          'name': 'ACME_Hall',
-          'lastSeen': '2026-08-11T10:00:00.000',
-        },
-      ]),
-    });
-    _prefs = await SharedPreferences.getInstance();
-    final ble = writableBle();
-    await tester.pumpWidget(
-      _wrap(
-        ble,
-        FakeSpecCodec(),
-        guess: const ScanGuess(
-          deviceName: 'Example Smart Bulb',
-          manufacturer: 'Acme Corp',
-          confidence: MatchConfidence.likely,
-          otherMatches: 0,
-          manufacturerAgreed: true,
-          category: DeviceCategory.light,
+  // Nobody was asked about it, so it had better be what its name says.
+  for (final (kind, row, writes) in [
+    ('light', '1 command sent', 1),
+    ('switch', 'Skipped — Needs your OK. Open it first', 0),
+  ]) {
+    testWidgets('among the lights by its name alone, a $kind is '
+        '${writes == 0 ? 'left alone' : 'switched'}', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'saved_devices_v1': jsonEncode([
+          {
+            'id': 'AA:BB:CC:DD:EE:05',
+            'name': 'ACME_Hall',
+            'lastSeen': '2026-08-11T10:00:00.000',
+          },
+        ]),
+      });
+      _prefs = await SharedPreferences.getInstance();
+      final ble = writableBle();
+      final codec = FakeSpecCodec();
+      await tester.pumpWidget(
+        _wrap(
+          ble,
+          codec,
+          guess: const ScanGuess(
+            deviceName: 'Example Smart Bulb',
+            manufacturer: 'Acme Corp',
+            confidence: MatchConfidence.likely,
+            otherMatches: 0,
+            manufacturerAgreed: true,
+            category: DeviceCategory.light,
+          ),
+          overrides: [
+            groupRunnerProvider.overrideWithValue(
+              GroupRunner(
+                ble: ble,
+                codec: codec,
+                resolveSpec: (member, services) async =>
+                    (spec: _bleSpec('Hall', kind: kind), yaml: 'hall-yaml'),
+              ),
+            ),
+          ],
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.textContaining('Turn all on'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Turn all on'));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(ble.events, contains('connect:AA:BB:CC:DD:EE:05'));
-  });
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text(row), findsOneWidget);
+      expect(ble.writes, hasLength(writes));
+    });
+  }
 
   testWidgets('a stream error releases the buttons for the next run', (
     tester,
@@ -559,7 +580,7 @@ void main() {
     );
 
     /// Opens "Evening": the two bulbs, a smart plug, and a Bluetooth device
-    /// saved without a name before anything knew what it was. [sent] hears
+    /// saved without a name before anything knew it was a fan. [sent] hears
     /// what the plug is told.
     Future<FakeBleService> openEvening(
       WidgetTester tester,
@@ -632,6 +653,14 @@ void main() {
                     yaml: 'plug-yaml',
                   ),
                 ],
+              ),
+            ),
+            groupRunnerProvider.overrideWith(
+              (ref) => GroupRunner(
+                ble: ble,
+                codec: ref.watch(specCodecProvider),
+                resolveSpec: (member, services) async =>
+                    (spec: _bleSpec('Fan', kind: 'switch'), yaml: 'fan-yaml'),
               ),
             ),
             httpControlClientProvider.overrideWithValue(
@@ -710,7 +739,7 @@ void main() {
       );
       await answer(tester, 'Turn all on');
 
-      expect(ble.writes, hasLength(2));
+      expect(ble.writes, hasLength(3), reason: 'both bulbs and the fan');
       expect(sent, ['/fake/plug_turn_on']);
     });
 

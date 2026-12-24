@@ -171,21 +171,24 @@ void main() {
         groupMembersProvider(const GroupMembersRequest([_memberId])).future,
       )).network.single;
 
+  /// A run as the group's screen starts it, once told yes to what it asks.
   Future<GroupRunEvent> run(
     ProviderContainer container,
     GroupOp op, {
     double? percent,
-  }) async =>
-      (await container
-              .read(networkGroupRunnerProvider)
-              .run(
-                op,
-                [await memberIn(container)],
-                brightnessPercent: percent,
-                stop: StopSignal(),
-              )
-              .toList())
-          .last;
+  }) async {
+    final member = await memberIn(container);
+    return container
+        .read(networkGroupRunnerProvider)
+        .run(
+          op,
+          [member],
+          confirmed: {if (member.toConfirm(op).isNotEmpty) member.memberId},
+          brightnessPercent: percent,
+          stop: StopSignal(),
+        )
+        .last;
+  }
 
   _Kasa plug() => _Kasa({
     'err_code': 0,
@@ -334,25 +337,39 @@ void main() {
       expect((await memberIn(container)).toConfirm(GroupOp.turnOff), [
         'whatever it powers',
       ]);
-      final event = await run(container, GroupOp.turnOff);
-      expect(event.status, GroupDeviceStatus.ok);
+      expect(
+        (await run(container, GroupOp.turnOff)).status,
+        GroupDeviceStatus.ok,
+      );
       expect((await memberIn(container)).toConfirm(GroupOp.turnOff), after);
+      expect(
+        (await run(container, GroupOp.turnOff)).status,
+        GroupDeviceStatus.ok,
+      );
     }
   });
 
-  test('a device that has since changed is asked again, not assumed', () async {
+  test('a plug that was a bulb last time is left alone until the user has been '
+      'asked about it', () async {
     if (!rust) return markTestSkipped('Rust lib not loaded');
-    final container = await homeWith(plug());
+    final device = plug();
+    final container = await homeWith(device);
     await container.read(savedNetworkDevicesProvider.notifier).recordVariants(
       'mac:50:c7:bf:00:12:34',
       ['Smart Bulb'],
     );
-    final event = await run(container, GroupOp.turnOff);
-    expect(event.status, GroupDeviceStatus.ok);
-    expect(event.detail, '1 command sent');
+    expect((await memberIn(container)).toConfirm(GroupOp.turnOff), isEmpty);
+    var event = await run(container, GroupOp.turnOff);
+    expect(event.status, GroupDeviceStatus.skipped);
+    expect(event.detail, 'Needs your OK. Open it first');
+    expect(device.commands, isEmpty);
     expect(container.read(savedNetworkDevicesProvider).single.variants, [
       'Smart Plug',
     ]);
+
+    event = await run(container, GroupOp.turnOff);
+    expect(event.status, GroupDeviceStatus.ok);
+    expect(event.detail, '1 command sent');
   });
 
   test('an unplugged one says so', () async {
