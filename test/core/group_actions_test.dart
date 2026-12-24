@@ -1026,4 +1026,94 @@ void main() {
       expect(groupReadingDisplay(read, const []), isNull);
     });
   });
+
+  group('switchesToConfirm', () {
+    EntityDto onOff(String name, {String? platform, String? deviceClass}) =>
+        _entity(
+          name,
+          platform: platform ?? 'switch',
+          deviceClass: deviceClass,
+          actions: [_action('turn_on'), _action('turn_off')],
+        );
+
+    test('names each switch the op presses, and no light', () {
+      final mug = _spec(
+        category: 'appliance',
+        entities: [
+          _entity(
+            'Heating',
+            platform: 'switch',
+            actions: [_action('turn_off')],
+          ),
+          onOff('Child Lock'),
+          onOff('Night Light', platform: 'light'),
+        ],
+      );
+      expect(switchesToConfirm(GroupOp.turnOff, mug), [
+        'Heating',
+        'Child Lock',
+      ]);
+      expect(switchesToConfirm(GroupOp.turnOn, mug), ['Child Lock']);
+    });
+
+    test('an outlet is named by what it feeds, and a strip once', () {
+      final strip = _spec(
+        category: 'switch',
+        entities: [
+          onOff('Outlet 1', deviceClass: 'outlet'),
+          onOff('Outlet 2', deviceClass: 'outlet'),
+          onOff('Status LED'),
+        ],
+      );
+      expect(switchesToConfirm(GroupOp.turnOn, strip), [
+        'whatever it powers',
+        'Status LED',
+      ]);
+    });
+
+    test('light, pictures and sound need no question', () {
+      for (final category in ['light', 'display', 'speaker', 'tv']) {
+        final spec = _spec(category: category, entities: [onOff('Power')]);
+        expect(supportedGroupOps(spec), {
+          GroupOp.turnOn,
+          GroupOp.turnOff,
+        }, reason: category);
+        expect(
+          switchesToConfirm(GroupOp.turnOn, spec),
+          isEmpty,
+          reason: category,
+        );
+        expect(
+          switchesToConfirm(GroupOp.turnOff, spec),
+          isEmpty,
+          reason: category,
+        );
+      }
+    });
+
+    // A spec pack can be newer than the app.
+    test('a kind the app has never heard of is asked about', () {
+      for (final category in [null, 'espresso_machine']) {
+        final spec = _spec(category: category, entities: [onOff('Boiler')]);
+        expect(switchesToConfirm(GroupOp.turnOn, spec), ['Boiler']);
+      }
+    });
+
+    test('only on and off ask', () {
+      final spec = _spec(category: 'switch', entities: [onOff('Relay')]);
+      for (final op in GroupOp.values) {
+        final asks = op == GroupOp.turnOn || op == GroupOp.turnOff;
+        expect(
+          switchesToConfirm(op, spec),
+          asks ? ['Relay'] : isEmpty,
+          reason: op.name,
+        );
+      }
+    });
+
+    test('nothing is asked about a lock, which is sent nothing', () {
+      final lock = _spec(category: 'lock', entities: [onOff('Bolt')]);
+      expect(switchesToConfirm(GroupOp.turnOff, lock), isEmpty);
+    });
+  });
 }

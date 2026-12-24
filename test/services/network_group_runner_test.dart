@@ -419,6 +419,12 @@ void main() {
   test('a lock-category member supports no op and is sent nothing', () async {
     final lock = _member([_powerEntity()], category: 'lock');
     expect(lock.ops, isEmpty);
+    // Asking about a device the run leaves alone would say it does not.
+    expect(lock.toConfirm(GroupOp.turnOff), isEmpty);
+    expect(
+      _member([_powerEntity()], category: 'switch').toConfirm(GroupOp.turnOff),
+      ['Power'],
+    );
 
     final received = <http.Request>[];
     final events = runner(

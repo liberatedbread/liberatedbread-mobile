@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/core/pride_flags.dart';
 import 'package:liberated_bread_mobile/core/stop_signal.dart';
@@ -20,7 +21,7 @@ import '../fakes/fake_spec_codec.dart';
 const _svc = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _cmdChar = '0000fff1-0000-1000-8000-00805f9b34fb';
 
-DeviceSpecDto _bulbSpec() => DeviceSpecDto(
+DeviceSpecDto _bulbSpec({String platform = 'light'}) => DeviceSpecDto(
   nameMatchers: const [],
   platformFallbackTypes: const [],
   txtMatchGroups: const [],
@@ -38,15 +39,15 @@ DeviceSpecDto _bulbSpec() => DeviceSpecDto(
   ssdpSearchTargets: const [],
   lanProtocols: const [],
   services: const [],
-  entities: const [
+  entities: [
     EntityDto(
-      options: [],
+      options: const [],
       name: 'Bulb',
-      platform: 'light',
+      platform: platform,
       canNotify: false,
       hasFormat: false,
       onWhenNonzero: false,
-      actions: [
+      actions: const [
         EntityActionDto(
           fixedParams: {},
           role: 'turn_off',
@@ -56,7 +57,7 @@ DeviceSpecDto _bulbSpec() => DeviceSpecDto(
           userParams: [],
         ),
       ],
-      variants: [],
+      variants: const [],
     ),
   ],
 );
@@ -981,5 +982,70 @@ void main() {
     expect(ble.unclaimedReleases, 0);
     expect(ble.claims, 0);
     expect(ble.events, ['cancel:A', 'connect:A', 'disconnect:A']);
+  });
+
+  // In a group of lights it is there by its name, which can be wrong.
+  test('a switch nobody has said yes to is not pressed', () async {
+    for (final (confirmed, status, detail, writes) in [
+      (
+        const <String>{},
+        GroupDeviceStatus.skipped,
+        'Needs your OK. Open it first',
+        0,
+      ),
+      (const {'A'}, GroupDeviceStatus.ok, '1 command sent', 1),
+    ]) {
+      final ble = FakeBleService(servicesToReturn: const [_controlService]);
+      final event =
+          await GroupRunner(
+                ble: ble,
+                codec: FakeSpecCodec(encoded: Uint8List.fromList([0x00])),
+                resolveSpec: (member, services) async =>
+                    (spec: _bulbSpec(platform: 'switch'), yaml: 'y'),
+              )
+              .run(
+                GroupOp.turnOff,
+                [_member('A')],
+                confirmed: confirmed,
+                stop: StopSignal(),
+              )
+              .last;
+
+      expect(event.status, status);
+      expect(event.detail, detail);
+      expect(ble.writes, hasLength(writes));
+    }
+  });
+
+  // It is matched on connect and then switched like any other.
+  test('a member nothing has identified is asked about, unless its kind is '
+      'known', () {
+    const asked = ['not identified yet'];
+    final stranger = GroupMember(id: 'A', name: 'A');
+    expect(stranger.toConfirm(GroupOp.turnOn), asked);
+    expect(stranger.toConfirm(GroupOp.turnOff), asked);
+    expect(stranger.toConfirm(GroupOp.readBattery), isEmpty);
+    // In the automatic Lights group, where a guess from its name put it.
+    expect(
+      stranger.toConfirm(GroupOp.turnOn, groupKind: DeviceCategory.light),
+      isEmpty,
+    );
+    expect(
+      stranger.toConfirm(GroupOp.turnOn, groupKind: DeviceCategory.switch_),
+      asked,
+    );
+    // Its own record is worth more than the group it is in.
+    expect(
+      GroupMember(
+        id: 'A',
+        name: 'A',
+        category: 'light',
+      ).toConfirm(GroupOp.turnOn),
+      isEmpty,
+    );
+    expect(
+      _member('A', spec: _bulbSpec(), yaml: 'y').toConfirm(GroupOp.turnOn),
+      isEmpty,
+    );
   });
 }

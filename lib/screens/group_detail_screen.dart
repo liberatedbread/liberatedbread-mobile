@@ -14,6 +14,7 @@ import '../providers/scan_match_provider.dart';
 import '../services/device_group_store.dart';
 import '../services/group_runner.dart';
 
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart';
 import 'group_edit_screen.dart';
 import 'groups_screen.dart' show GroupTile;
@@ -67,6 +68,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
   Future<void> _run(
     GroupMembers members,
     GroupOp op, {
+    Set<String> confirmed = const {},
     double? brightnessPercent,
   }) async {
     // Rows derive "queued" from `_running` plus the absence of an event —
@@ -114,6 +116,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             .run(
               op,
               members.ble,
+              confirmed: confirmed,
               brightnessPercent: brightnessPercent,
               stop: _stop,
             ),
@@ -126,6 +129,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
             .run(
               op,
               members.network,
+              confirmed: confirmed,
               brightnessPercent: brightnessPercent,
               firstPosition: members.ble.length,
               stop: _stop,
@@ -133,6 +137,35 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
       );
     }
     if (_liveStreams == 0) setState(() => _running = false);
+  }
+
+  /// [_run], once the user has agreed to whatever [op] would switch besides
+  /// lights, screens and speakers. A group of only those is not asked about.
+  Future<void> _askAndRun(GroupMembers members, GroupOp op) async {
+    final toConfirm = {
+      for (final m in members.ble)
+        m.id: (m.name, m.toConfirm(op, groupKind: widget.category)),
+      for (final m in members.network) m.memberId: (m.name, m.toConfirm(op)),
+    }..removeWhere((_, member) => member.$2.isEmpty);
+    if (toConfirm.isNotEmpty) {
+      final agreed = await confirmAction(
+        context,
+        title: '${op.label}?',
+        message: [
+          op == GroupOp.turnOn
+              ? 'Make sure each of these is safe to switch on with nobody '
+                    'beside it:'
+              : 'Make sure none of these has to stay on:',
+          [
+            for (final (name, what) in toConfirm.values)
+              '• ${_displayName(name)}: ${what.join(', ')}',
+          ].join('\n'),
+        ].join('\n\n'),
+        confirmLabel: op.label,
+      );
+      if (!agreed || !mounted) return;
+    }
+    await _run(members, op, confirmed: toConfirm.keys.toSet());
   }
 
   Future<void> _pickBrightness(GroupMembers members) async {
@@ -246,7 +279,7 @@ class _GroupDetailScreenState extends ConsumerState<GroupDetailScreen> {
                   _OpButtons(
                     members: members,
                     running: _running,
-                    onRun: (op) => _run(members, op),
+                    onRun: (op) => _askAndRun(members, op),
                     onBrightness: () => _pickBrightness(members),
                     onCancel: () => _stop.stop(),
                   ),
@@ -419,6 +452,9 @@ class _OpButtons extends StatelessWidget {
   }
 }
 
+/// A member's name as this screen shows it.
+String _displayName(String name) => name.isNotEmpty ? name : 'Unknown device';
+
 /// One member row: what this device can do before a run, live status during
 /// one, and the outcome (or readings) after it.
 class _MemberRow extends StatelessWidget {
@@ -465,7 +501,7 @@ class _MemberRow extends StatelessWidget {
 
     return GroupTile(
       icon: category?.icon ?? unknownDeviceIcon,
-      title: member.name.isNotEmpty ? member.name : 'Unknown device',
+      title: _displayName(member.name),
       subtitle: subtitle,
       onTap: null,
       trailing: _StatusGlyph(status: status),
@@ -516,7 +552,7 @@ class _NetworkMemberRow extends StatelessWidget {
 
     return GroupTile(
       icon: category?.icon ?? Icons.router_outlined,
-      title: member.name.isNotEmpty ? member.name : 'Unknown device',
+      title: _displayName(member.name),
       subtitle: subtitle,
       onTap: null,
       trailing: _StatusGlyph(status: status),

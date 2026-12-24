@@ -93,6 +93,16 @@ void main() {
       await demo.goBack();
     }
 
+    // The plugs among them make a group of their own, which asks before it
+    // switches anything: there is no telling what is plugged into one.
+    await demo.goTo('Groups');
+    await demo.open(find.text('Switches'), sees: find.text('Turn all off'));
+    await demo.press('Turn all off');
+    await demo.see(find.textContaining('Make sure none of these has to stay'));
+    await demo.press('Turn all off');
+    await demo.see(find.text('1 command sent'));
+    await demo.goBack();
+
     // Not on an iPhone, which gives apps no way to a cable.
     if (demo.tab('USB').evaluate().isNotEmpty) {
       await demo.goTo('USB');

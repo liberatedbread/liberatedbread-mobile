@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.
+- **"Turn all on" and "Turn all off" ask first when a group is more than
+  lights, screens and speakers.** The question names each of the others and what
+  it would switch: a slow cooker, or whatever a smart plug powers. Nothing is
+  sent unless you say yes. A device that turns out to be something else by then,
+  like a plug where there was a bulb, is left alone.
 - **Demo mode keeps to itself, and what it shows works.** Its Wi-Fi devices
   answer, its workshop printer does not run dry, and every screen says DEMO. It
   has settings, files and secrets of its own, apart from the ordinary app's on

@@ -17,8 +17,9 @@
 // Lock verbs are the exception roles cannot carry. The schema has no lock
 // platform, so a lock's bolt is a `switch` whose turn_off IS unlock (SESAME,
 // Yale), and every switch on a lock asks first on the device screen because
-// which way retracts a bolt is not something a spec states. A group run has
-// nobody to ask, so a lock's switches — and any switch marked as a lock,
+// which way retracts a bolt is not something a spec states. A group run asks at
+// most one question for everything in it ([switchesToConfirm]), which is no way
+// to open a door, so a lock's switches — and any switch marked as a lock,
 // whatever device it is on — never bind a group command ([_isLockControl]).
 // Locks stay groupable for what is safe in bulk: reading their batteries.
 //
@@ -422,6 +423,50 @@ Iterable<({EntityDto entity, EntityActionDto action})> _controlActions(
     }
   }
 }
+
+/// The kinds a group switches on or off without a question: the worst that
+/// light, a picture or sound does unattended is startle somebody.
+///
+/// A list of what needs no question, not of what does, so that a kind nobody
+/// thought of here is asked about.
+const Set<DeviceCategory> _switchedWithoutAsking = {
+  DeviceCategory.light,
+  DeviceCategory.display,
+  DeviceCategory.speaker,
+  DeviceCategory.tv,
+};
+
+/// Whether a group's [op] needs a yes before it reaches a device of this
+/// [kind], null being one that is not known.
+bool groupOpAsksFirst(GroupOp op, DeviceCategory? kind) =>
+    (op == GroupOp.turnOn || op == GroupOp.turnOff) &&
+    !_switchedWithoutAsking.contains(kind);
+
+/// What a group's [op] switches on a device with [spec] that needs a yes
+/// first, in the words to ask about it. Empty when there is nothing to ask.
+///
+/// A `switch` can be a slow cooker, or a plug with a heater or a freezer on
+/// it, and no spec says which. Switched one at a time, somebody has chosen that
+/// one; in bulk it is one of twenty. Lights are never asked about, nor is
+/// anything on a device that is only light, picture or sound.
+List<String> switchesToConfirm(GroupOp op, DeviceSpecDto spec) =>
+    groupOpAsksFirst(op, DeviceCategory.parse(spec.category))
+    ? _namesToConfirm([
+        for (final (:entity, :action) in _controlActions(spec))
+          if (action.role == op.roleName)
+            (entity.platform, entity.deviceClass, entity.name),
+      ])
+    : const [];
+
+/// The names of the switches among [controls], each once. An outlet is named
+/// by what it feeds: "Outlet 3" says nothing about the kettle plugged into it.
+List<String> _namesToConfirm(
+  Iterable<(String? platform, String? deviceClass, String name)> controls,
+) => {
+  for (final (platform, deviceClass, name) in controls)
+    if (platform == 'switch')
+      deviceClass == 'outlet' ? 'whatever it powers' : name,
+}.toList();
 
 /// Whether [entity] belongs to the model in front of us.
 ///
@@ -1056,6 +1101,23 @@ GroupNetworkPlan resolveNetworkGroupPlan({
     gated: gated,
     rainbowEffects: rainbowEffects,
   );
+}
+
+/// [switchesToConfirm] for the Wi-Fi controls of a device of this [category].
+List<String> networkSwitchesToConfirm(
+  GroupOp op,
+  List<NetworkEntityDto> entities, {
+  required String? category,
+}) {
+  if (!groupOpAsksFirst(op, DeviceCategory.parse(category))) return const [];
+  final plan = resolveNetworkGroupPlan(op: op, entities: entities);
+  return _namesToConfirm([
+    for (final entity in [
+      for (final send in plan.direct) send.entity,
+      for (final toggle in plan.gated) toggle.entity,
+    ])
+      (entity.platform, entity.deviceClass, entity.name),
+  ]);
 }
 
 /// The discovered service owning [charUuid] with read permission, or null.
