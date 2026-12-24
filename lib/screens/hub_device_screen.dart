@@ -17,6 +17,7 @@ import '../providers/spec_codec_provider.dart';
 import '../services/hub_credential_store.dart';
 import '../services/hub_http_client.dart';
 import '../services/spec_codec.dart';
+import '../widgets/ad_banner_bar.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/hub_child_light_card.dart';
 import '../widgets/hub_pairing_sheet.dart';
@@ -44,15 +45,19 @@ class HubDeviceScreen extends ConsumerStatefulWidget {
   final NetworkControls controls;
 
   /// The matched spec's `specKeyFor` identity, when the opener knew it: what
-  /// the unexpected-services banner checks the hub against. Null shows no
-  /// banner.
+  /// the unexpected-services banner checks the hub against, and what ads for
+  /// it are found by. Null shows no unexpected-services banner.
   final String? specKey;
+
+  /// The matched spec's `device.category`, for the ad bar.
+  final String? category;
 
   const HubDeviceScreen({
     super.key,
     required this.device,
     required this.controls,
     this.specKey,
+    this.category,
   });
 
   @override
@@ -500,6 +505,10 @@ class _HubDeviceScreenState extends ConsumerState<HubDeviceScreen> {
 
     return Scaffold(
       backgroundColor: scheme.surface,
+      bottomNavigationBar: DeviceAdBannerBar(
+        category: widget.category,
+        specKey: widget.specKey,
+      ),
       appBar: AppBar(
         title: Text(widget.device.displayName),
         actions: [

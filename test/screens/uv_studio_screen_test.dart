@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/services/plan_export_service.dart'
 import 'package:liberated_bread_mobile/services/print/os_print_service.dart';
 import 'package:liberated_bread_mobile/services/print/photo_source.dart';
 import 'package:liberated_bread_mobile/services/share_in_service.dart';
+import 'package:liberated_bread_mobile/services/uv/e1_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_art_engine.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
@@ -152,6 +153,20 @@ class _Rig {
 }
 
 void main() {
+  testWidgets('the ad is the one for the printer in use', (tester) async {
+    await _Rig(tester).pump(
+      printers: [
+        E1Printer(
+          id: 'ST-001',
+          name: 'Garage E1',
+          connect: (_) async => throw const UvPrinterException('Away.'),
+          isNearby: () async => false,
+        ),
+      ],
+    );
+    expect(find.text('E1 parts'), findsOneWidget);
+  });
+
   testWidgets('with nothing on the bed there is nothing to print', (
     tester,
   ) async {

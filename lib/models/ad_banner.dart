@@ -94,12 +94,9 @@ class AdBanner {
       ),
     ),
     // Third-party ink and cleaning supplies for desktop UV printers, whoever
-    // makes them. The eufyMake E1 is the only one with a spec so far, and that
-    // spec declares no discovery probe, so no scan matches it today and the ad
-    // waits for that. It also covers the AnkerMake M5 / M5C, which are filament
-    // printers, so the message says what kind of printer it is for. When
-    // another UV printer's spec lands (the xTool O1 Omni is expected), add its
-    // key here and to the live banner.json, which needs no app release.
+    // makes them. One with a page of its own has an ad of its own below. When
+    // another UV printer's spec lands, add its key here and to the live
+    // banner.json, which needs no app release.
     AdBanner(
       id: 'uv-ink-2026',
       message:
@@ -107,6 +104,18 @@ class AdBanner {
           'supplies.',
       cta: 'UV inks',
       url: Uri.parse('${AppConstants.shopUrl}uv-printer-ink/'),
+      priority: 20,
+      match: const AdBannerMatch(
+        specKeys: ['xTool O1 Omni (DT002)|xTool / Makeblock'],
+      ),
+    ),
+    // The spec also covers the AnkerMake M5 / M5C, which are filament printers,
+    // so the message names the E1.
+    AdBanner(
+      id: 'e1-parts-2026',
+      message: 'Refills, filters and cleaning supplies for your eufyMake E1.',
+      cta: 'E1 parts',
+      url: Uri.parse('${AppConstants.shopUrl}eufymake-e1/'),
       priority: 20,
       match: const AdBannerMatch(
         specKeys: [

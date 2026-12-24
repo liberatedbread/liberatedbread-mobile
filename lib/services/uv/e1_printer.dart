@@ -82,6 +82,11 @@ class E1Printer extends UvPrinterController {
        );
 
   @override
+  String get specKey =>
+      'eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)|'
+      'Anker (eufyMake / AnkerMake)';
+
+  @override
   bool get canPrint => false;
 
   @override
