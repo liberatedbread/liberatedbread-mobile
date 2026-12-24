@@ -317,6 +317,29 @@ void main() {
     expect((await memberIn(container)).ops, {GroupOp.turnOn, GroupOp.turnOff});
   });
 
+  test('a bulb is asked about only until it has said it is one', () async {
+    if (!rust) return markTestSkipped('Rust lib not loaded');
+    for (final (device, after) in [
+      (
+        _Kasa({
+          'err_code': 0,
+          'model': 'KL110(US)',
+          'light_state': {'on_off': 1},
+        }),
+        isEmpty,
+      ),
+      (plug(), ['whatever it powers']),
+    ]) {
+      final container = await homeWith(device);
+      expect((await memberIn(container)).toConfirm(GroupOp.turnOff), [
+        'whatever it powers',
+      ]);
+      final event = await run(container, GroupOp.turnOff);
+      expect(event.status, GroupDeviceStatus.ok);
+      expect((await memberIn(container)).toConfirm(GroupOp.turnOff), after);
+    }
+  });
+
   test('a device that has since changed is asked again, not assumed', () async {
     if (!rust) return markTestSkipped('Rust lib not loaded');
     final container = await homeWith(plug());

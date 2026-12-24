@@ -29,6 +29,9 @@ import 'spec_codec.dart';
 class GroupMember {
   final String id;
   final String name;
+
+  /// The kind recorded for it, which can be known when [spec] is not.
+  final String? category;
   final DeviceSpecDto? spec;
   final String? specYaml;
 
@@ -40,8 +43,26 @@ class GroupMember {
   /// discovery, and the battery read needs none at all.
   final Set<GroupOp> specOps;
 
-  GroupMember({required this.id, required this.name, this.spec, this.specYaml})
-    : specOps = spec == null ? const {} : supportedGroupOps(spec);
+  GroupMember({
+    required this.id,
+    required this.name,
+    this.category,
+    this.spec,
+    this.specYaml,
+  }) : specOps = spec == null ? const {} : supportedGroupOps(spec);
+
+  /// What a group's [op] would switch here that needs a yes first
+  /// ([switchesToConfirm]).
+  ///
+  /// A member with no spec yet is matched once it connects, and then switched
+  /// like any other, so it is asked about too, unless it is of a kind that
+  /// needs no question: the one recorded for it, or else [groupKind], what an
+  /// automatic group is made of.
+  List<String> toConfirm(GroupOp op, {DeviceCategory? groupKind}) {
+    if (spec case final spec?) return switchesToConfirm(op, spec);
+    final kind = DeviceCategory.parse(category) ?? groupKind;
+    return groupOpAsksFirst(op, kind) ? const ['not identified yet'] : const [];
+  }
 }
 
 /// One Wi-Fi device taking part in a group run — the network counterpart of
@@ -93,6 +114,12 @@ class NetworkGroupMember {
                // entity states: its light has no colour to set.
                if (isPopledPanel(capabilities)) GroupOp.prideMode,
              };
+
+  /// [GroupMember.toConfirm] for a Wi-Fi member. Nothing for one the run leaves
+  /// out ([ops]), like a lock.
+  List<String> toConfirm(GroupOp op) => ops.contains(op)
+      ? networkSwitchesToConfirm(op, entities, category: category)
+      : const [];
 }
 
 /// Where one member is in the run. `queued` is the UI's initial row state;

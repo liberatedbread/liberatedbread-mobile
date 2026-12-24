@@ -481,13 +481,16 @@ void main() {
         ],
       );
       final saved = container.read(savedDevicesProvider.notifier);
-      await saved.save(SavedDevice(id: 'A', name: 'Known', lastSeen: seen));
+      await saved.save(
+        SavedDevice(id: 'A', name: 'Known', lastSeen: seen, category: 'light'),
+      );
 
       final members = await container.read(
         groupMembersProvider(const GroupMembersRequest(['A', 'GONE'])).future,
       );
       expect(members.ble.single.id, 'A');
       expect(members.ble.single.spec, isNull);
+      expect(members.ble.single.category, 'light');
       expect(members.network, isEmpty);
     });
 

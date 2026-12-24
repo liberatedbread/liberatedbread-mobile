@@ -82,6 +82,29 @@ final _bulbSpec = DeviceSpecDto(
   ],
 );
 
+DeviceSpecDto _wifiSpec(String name, {required String category}) =>
+    DeviceSpecDto(
+      nameMatchers: const [],
+      platformFallbackTypes: const [],
+      txtMatchGroups: const [],
+      hiddenEntityNames: const [],
+      deviceName: name,
+      manufacturer: 'Acme Corp',
+      manufacturerStatus: 'active',
+      protocol: 'wifi',
+      category: category,
+      localNamePrefixes: const [],
+      localNames: const [],
+      serviceUuids: const [],
+      companyIds: Uint16List(0),
+      macPrefixes: const [],
+      mdnsServiceTypes: const [],
+      ssdpSearchTargets: const [],
+      lanProtocols: const [],
+      services: const [],
+      entities: const [],
+    );
+
 late SharedPreferences _prefs;
 
 /// FilledButton.tonalIcon builds a private FilledButton subclass, so match
@@ -133,6 +156,7 @@ class _ErroringRunner extends GroupRunner {
 Widget _wrap(
   FakeBleService ble,
   FakeSpecCodec codec, {
+  ScanGuess? guess,
   List<Override> overrides = const [],
 }) => ProviderScope(
   overrides: [
@@ -140,7 +164,7 @@ Widget _wrap(
     sharedPreferencesProvider.overrideWithValue(_prefs),
     bleServiceProvider.overrideWithValue(ble),
     specCodecProvider.overrideWithValue(codec),
-    scanGuessProvider.overrideWith((ref, identity) async => null),
+    scanGuessProvider.overrideWith((ref, identity) async => guess),
     specCatalogueProvider.overrideWith(
       (ref) async => FallbackSpecCatalogue.fromParsed(
         ref.watch(specCodecProvider),
@@ -343,6 +367,43 @@ void main() {
     expect(find.text('1 command sent'), findsNWidgets(2));
   });
 
+  testWidgets('a light known only by its name is switched without a question', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'saved_devices_v1': jsonEncode([
+        {
+          'id': 'AA:BB:CC:DD:EE:05',
+          'name': 'ACME_Hall',
+          'lastSeen': '2026-08-11T10:00:00.000',
+        },
+      ]),
+    });
+    _prefs = await SharedPreferences.getInstance();
+    final ble = writableBle();
+    await tester.pumpWidget(
+      _wrap(
+        ble,
+        FakeSpecCodec(),
+        guess: const ScanGuess(
+          deviceName: 'Example Smart Bulb',
+          manufacturer: 'Acme Corp',
+          confidence: MatchConfidence.likely,
+          otherMatches: 0,
+          manufacturerAgreed: true,
+          category: DeviceCategory.light,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Turn all on'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(ble.events, contains('connect:AA:BB:CC:DD:EE:05'));
+  });
+
   testWidgets('a stream error releases the buttons for the next run', (
     tester,
   ) async {
@@ -406,27 +467,7 @@ void main() {
       });
       _prefs = await SharedPreferences.getInstance();
 
-      final wifiSpec = DeviceSpecDto(
-        nameMatchers: const [],
-        platformFallbackTypes: const [],
-        txtMatchGroups: const [],
-        hiddenEntityNames: const [],
-        deviceName: 'Wifi Strip',
-        manufacturer: 'Acme Corp',
-        manufacturerStatus: 'active',
-        protocol: 'wifi',
-        category: 'light',
-        localNamePrefixes: const [],
-        localNames: const [],
-        serviceUuids: const [],
-        companyIds: Uint16List(0),
-        macPrefixes: const [],
-        mdnsServiceTypes: const [],
-        ssdpSearchTargets: const [],
-        lanProtocols: const [],
-        services: const [],
-        entities: const [],
-      );
+      final wifiSpec = _wifiSpec('Wifi Strip', category: 'light');
       const wifiPower = NetworkEntityDto(
         name: 'Power',
         platform: 'light',
@@ -505,4 +546,179 @@ void main() {
       expect(find.text('1 command sent'), findsNWidgets(3));
     },
   );
+
+  group('a group with more in it than lights', () {
+    NetworkActionDto action(String role) => NetworkActionDto(
+      role: role,
+      commandName: 'plug_$role',
+      transport: 'http',
+      userParams: const [],
+      readBack: const [],
+      credentials: const [],
+      instanceParams: const [],
+    );
+
+    /// Opens "Evening": the two bulbs, a smart plug, and a Bluetooth device
+    /// saved without a name before anything knew what it was. [sent] hears
+    /// what the plug is told.
+    Future<FakeBleService> openEvening(
+      WidgetTester tester,
+      List<String> sent,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'saved_devices_v1': jsonEncode([
+          ...jsonDecode(_twoBulbs()['saved_devices_v1']! as String) as List,
+          {
+            'id': 'AA:BB:CC:DD:EE:03',
+            'name': '',
+            'lastSeen': '2026-08-11T10:00:00.000',
+          },
+        ]),
+        'saved_network_devices_v1': jsonEncode([
+          {
+            'id': 'hn:plug.local',
+            'name': 'Desk strip',
+            'lastSeen': '2026-08-11T10:00:00.000',
+            'host': '192.0.2.9',
+            'ssdpPort': 80,
+            'category': 'switch',
+            'specKey': 'Wifi Plug|Acme Corp',
+          },
+        ]),
+        'device_groups_v1': jsonEncode([
+          {
+            'id': 'evening',
+            'name': 'Evening',
+            'deviceIds': [
+              'AA:BB:CC:DD:EE:01',
+              'AA:BB:CC:DD:EE:02',
+              'AA:BB:CC:DD:EE:03',
+              'net:hn:plug.local',
+            ],
+          },
+        ]),
+      });
+      _prefs = await SharedPreferences.getInstance();
+      final ble = writableBle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(_prefs),
+            bleServiceProvider.overrideWithValue(ble),
+            specCodecProvider.overrideWithValue(
+              FakeSpecCodec(
+                spec: _bulbSpec,
+                networkEntities: (targets) => [
+                  NetworkEntityDto(
+                    name: 'Outlet',
+                    platform: 'switch',
+                    deviceClass: 'outlet',
+                    stateCommand: '',
+                    transport: 'http',
+                    isInstanced: false,
+                    options: const [],
+                    actions: [action('turn_on'), action('turn_off')],
+                  ),
+                ],
+              ),
+            ),
+            specCatalogueProvider.overrideWith(
+              (ref) async => FallbackSpecCatalogue.fromParsed(
+                ref.watch(specCodecProvider),
+                [
+                  (spec: _bulbSpec, yaml: 'bulb-yaml'),
+                  (
+                    spec: _wifiSpec('Wifi Plug', category: 'switch'),
+                    yaml: 'plug-yaml',
+                  ),
+                ],
+              ),
+            ),
+            httpControlClientProvider.overrideWithValue(
+              HttpControlClient(
+                httpClient: MockClient((request) async {
+                  sent.add(request.url.path);
+                  return http.Response('', 200);
+                }),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: GroupDetailScreen(groupId: 'evening')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return ble;
+    }
+
+    Future<void> press(WidgetTester tester, String label) async {
+      await tester.tap(
+        find.ancestor(
+          of: find.textContaining(label),
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> answer(WidgetTester tester, String label) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(label),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is asked about first, and a no switches nothing', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      final ble = await openEvening(tester, sent);
+
+      await press(tester, 'Turn all off');
+
+      expect(find.text('Turn all off?'), findsOneWidget);
+      // By name, and not the bulbs, which are what the button is for.
+      expect(
+        find.text(
+          'Make sure none of these has to stay on:\n\n'
+          '• Unknown device: not identified yet\n'
+          '• Desk strip: whatever it powers',
+        ),
+        findsOneWidget,
+      );
+
+      await answer(tester, 'Cancel');
+      expect(ble.events, isEmpty);
+      expect(sent, isEmpty);
+      expect(
+        _buttonWith(tester, 'Turn all off').onPressed,
+        isNotNull,
+        reason: 'a no is not a run',
+      );
+    });
+
+    testWidgets('is switched, lights and all, on a yes', (tester) async {
+      final sent = <String>[];
+      final ble = await openEvening(tester, sent);
+
+      await press(tester, 'Turn all on');
+      expect(
+        find.textContaining('safe to switch on with nobody beside it'),
+        findsOneWidget,
+      );
+      await answer(tester, 'Turn all on');
+
+      expect(ble.writes, hasLength(2));
+      expect(sent, ['/fake/plug_turn_on']);
+    });
+
+    testWidgets('is read without a question', (tester) async {
+      final ble = await openEvening(tester, []);
+      await press(tester, 'Read batteries');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(ble.events, isNotEmpty);
+    });
+  });
 }

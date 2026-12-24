@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/core/group_actions.dart';
 import 'package:liberated_bread_mobile/core/pride_flags.dart';
 import 'package:liberated_bread_mobile/core/stop_signal.dart';
@@ -981,5 +982,37 @@ void main() {
     expect(ble.unclaimedReleases, 0);
     expect(ble.claims, 0);
     expect(ble.events, ['cancel:A', 'connect:A', 'disconnect:A']);
+  });
+
+  // It is matched on connect and then switched like any other.
+  test('a member nothing has identified is asked about, unless its kind is '
+      'known', () {
+    const asked = ['not identified yet'];
+    final stranger = GroupMember(id: 'A', name: 'A');
+    expect(stranger.toConfirm(GroupOp.turnOn), asked);
+    expect(stranger.toConfirm(GroupOp.turnOff), asked);
+    expect(stranger.toConfirm(GroupOp.readBattery), isEmpty);
+    // In the automatic Lights group, where a guess from its name put it.
+    expect(
+      stranger.toConfirm(GroupOp.turnOn, groupKind: DeviceCategory.light),
+      isEmpty,
+    );
+    expect(
+      stranger.toConfirm(GroupOp.turnOn, groupKind: DeviceCategory.switch_),
+      asked,
+    );
+    // Its own record is worth more than the group it is in.
+    expect(
+      GroupMember(
+        id: 'A',
+        name: 'A',
+        category: 'light',
+      ).toConfirm(GroupOp.turnOn),
+      isEmpty,
+    );
+    expect(
+      _member('A', spec: _bulbSpec(), yaml: 'y').toConfirm(GroupOp.turnOn),
+      isEmpty,
+    );
   });
 }

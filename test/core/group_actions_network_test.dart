@@ -532,4 +532,57 @@ void main() {
       expect(rainbowEffectIndex([]), isNull);
     });
   });
+
+  group('networkSwitchesToConfirm', () {
+    List<String> asked(
+      NetworkEntityDto entity, {
+      String? category = 'switch',
+    }) =>
+        networkSwitchesToConfirm(GroupOp.turnOff, [entity], category: category);
+
+    test('names what would be sent, a toggle too', () {
+      expect(asked(_entity(actions: [_action('turn_off')])), ['Power']);
+      expect(
+        asked(
+          _entity(stateCommand: 'power_state', actions: [_action('toggle')]),
+        ),
+        ['Power'],
+      );
+      expect(
+        asked(_entity(deviceClass: 'outlet', actions: [_action('turn_off')])),
+        ['whatever it powers'],
+      );
+    });
+
+    test('and nothing that would not be', () {
+      for (final unsent in [
+        _entity(actions: [_action('turn_on')]),
+        _entity(actions: [_action('toggle')]),
+        _entity(actions: [_action('turn_off', transport: 'websocket')]),
+        _entity(key: 'lock', actions: [_action('turn_off')]),
+      ]) {
+        expect(asked(unsent), isEmpty);
+      }
+    });
+
+    test('a bulb in a family of plugs needs no question, nor does a TV', () {
+      expect(
+        asked(_entity(platform: 'light', actions: [_action('turn_off')])),
+        isEmpty,
+      );
+      expect(
+        asked(_entity(actions: [_action('turn_off')]), category: 'tv'),
+        isEmpty,
+      );
+    });
+
+    test('reading batteries asks nothing', () {
+      expect(
+        networkSwitchesToConfirm(GroupOp.readBattery, [
+          _entity(actions: [_action('turn_off')]),
+        ], category: 'switch'),
+        isEmpty,
+      );
+    });
+  });
 }

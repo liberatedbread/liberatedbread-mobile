@@ -244,6 +244,13 @@ Close to nothing. The Groups tab gets its "TVs" bucket from `autoGroupsProvider`
 generates its op buttons from `GroupOp.values` filtered by each member's
 supported ops. The work is in making the data true, not in drawing it.
 
+On and off ask first when they would reach more than lights, screens and
+speakers. A `switch` can be a slow cooker, or a plug with a heater or a freezer
+on it, and a spec cannot say which. So `switchesToConfirm`
+(`lib/core/group_actions.dart`) names what would be switched on each of the
+other members, and the run starts on a yes. It lists the kinds that need no
+question rather than those that do, so a kind added upstream is asked about.
+
 ---
 
 ## Voice
@@ -265,6 +272,11 @@ but not one that touches "turn all the TVs off".
 Gemini can launch a group op. Android's third-party assistant hooks are thin;
 what this realistically buys is a launchable shortcut, not a first-class voice
 intent.
+
+### Asking first
+
+A voice command has nobody looking at the question in §G. Whatever carries it
+has to ask in its own way, or leave those members out and say so.
 
 ### What this does not reach
 

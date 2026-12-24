@@ -677,6 +677,7 @@ final groupMembersProvider = FutureProvider.autoDispose
           GroupMember(
             id: id,
             name: device.name,
+            category: device.category,
             spec: resolved == null
                 ? null
                 : await catalogue.specAt(resolved.index),
