@@ -380,7 +380,7 @@ example-bulb spec.
 To regenerate the bindings after changing `rust/src/api/**`:
 
 ```bash
-flutter_rust_bridge_codegen generate
+./scripts/generate-bindings.sh
 ```
 
 For `flutter test` to exercise the Rust path, the host-target library must be

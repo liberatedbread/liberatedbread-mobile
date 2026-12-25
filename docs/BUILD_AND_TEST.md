@@ -394,7 +394,7 @@ flutter pub get
 ### Generate FRB Bindings (when Rust API changes)
 
 ```bash
-flutter_rust_bridge_codegen generate
+./scripts/generate-bindings.sh
 ```
 
 This reads `flutter_rust_bridge.yaml` and generates Dart bindings in
@@ -1548,7 +1548,7 @@ Run `flutter doctor -v` for detailed output. Common fixes:
 
 If you get link errors referencing `liberated_bread_core`:
 1. Ensure Rust is installed: `rustc --version`
-2. Run `flutter_rust_bridge_codegen generate`
+2. Run `./scripts/generate-bindings.sh`
 3. Run `flutter clean && flutter pub get`
 
 ### Android emulator won't start

@@ -29,5 +29,5 @@ regen_frb_bindings() {
   fi
 
   log "Rust changed since the last generate — regenerating FFI bindings..."
-  ( cd "$project" && flutter_rust_bridge_codegen generate )
+  "$project/scripts/generate-bindings.sh"
 }

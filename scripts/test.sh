@@ -132,7 +132,9 @@ check_frb_bindings() {
     warn "  Re-pin with: cargo install --locked --force flutter_rust_bridge_codegen@${FRB_VERSION}"
     return 0
   fi
-  flutter_rust_bridge_codegen generate
+  ./scripts/generate-bindings.sh
+  # generate-bindings.sh settles the one spelling known to vary with rustc; the
+  # -I is for the next one.
   # -I exempts exactly one hunk: flutter_rust_bridge's header comment listing
   # the trait methods it declined to bind takes its names from derive
   # expansions, so `#[derive(Eq)]` reads as `assert_receiver_is_total_eq` under
@@ -195,6 +197,11 @@ log "dart format (tracked Dart files)"
 log "ci-format selftest"
 ./scripts/ci-format-selftest.sh
 
+# A rustc-dependent comment in the committed bindings makes every other rustc
+# rewrite them, and the next `git pull` refuse to merge.
+log "generate-bindings.sh --check"
+./scripts/generate-bindings.sh --check
+
 # Which jobs CI skips on a pull request, and that it is still safe to.
 log "ci-changes selftest"
 ./scripts/ci-changes.sh --selftest
@@ -224,7 +231,7 @@ fi
 # up to date?" (test/helpers/host_rust_lib.dart, and cargo itself) answers no
 # and rebuilds work that was just done. Generating first also means the library
 # below is built from the bindings this run actually checked.
-log "flutter_rust_bridge_codegen generate (bindings up to date?)"
+log "generate-bindings.sh (bindings up to date?)"
 check_frb_bindings
 
 log "host Rust library (FFI-backed tests load it by path)"
