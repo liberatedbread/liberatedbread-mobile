@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A pill box is no longer taken for a thermometer or an LED panel.** Some
+  service ids are used by many unrelated devices. A spec can now say it needs
+  the device's name as well, and the app honours that. It takes effect once the
+  bundled catalogue is next updated.
 - **The Johnson LDM330 laser meter shows distances and stays connected.** The
   app never answered the meter when it asked whether anyone was listening, and
   could not read the measurements it sent.

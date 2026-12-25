@@ -13809,6 +13809,7 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
         let mut var_localNamePrefixes = <Vec<String>>::sse_decode(deserializer);
         let mut var_localNames = <Vec<String>>::sse_decode(deserializer);
         let mut var_serviceUuids = <Vec<String>>::sse_decode(deserializer);
+        let mut var_requireNameAndService = <bool>::sse_decode(deserializer);
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerDataPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
@@ -13852,6 +13853,7 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
             local_name_prefixes: var_localNamePrefixes,
             local_names: var_localNames,
             service_uuids: var_serviceUuids,
+            require_name_and_service: var_requireNameAndService,
             company_ids: var_companyIds,
             manufacturer_data_prefixes: var_manufacturerDataPrefixes,
             manufacturer_data_masks: var_manufacturerDataMasks,
@@ -18158,6 +18160,7 @@ impl SseDecode for crate::api::device_api::SpecIdentityDto {
         let mut var_localNamePrefixes = <Vec<String>>::sse_decode(deserializer);
         let mut var_localNames = <Vec<String>>::sse_decode(deserializer);
         let mut var_serviceUuids = <Vec<String>>::sse_decode(deserializer);
+        let mut var_requireNameAndService = <bool>::sse_decode(deserializer);
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerDataPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
@@ -18186,6 +18189,7 @@ impl SseDecode for crate::api::device_api::SpecIdentityDto {
             local_name_prefixes: var_localNamePrefixes,
             local_names: var_localNames,
             service_uuids: var_serviceUuids,
+            require_name_and_service: var_requireNameAndService,
             company_ids: var_companyIds,
             manufacturer_data_prefixes: var_manufacturerDataPrefixes,
             manufacturer_data_masks: var_manufacturerDataMasks,
@@ -21585,6 +21589,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::DeviceSpecDto {
             self.local_name_prefixes.into_into_dart().into_dart(),
             self.local_names.into_into_dart().into_dart(),
             self.service_uuids.into_into_dart().into_dart(),
+            self.require_name_and_service.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data_prefixes.into_into_dart().into_dart(),
             self.manufacturer_data_masks.into_into_dart().into_dart(),
@@ -24697,6 +24702,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::SpecIdentityDto {
             self.local_name_prefixes.into_into_dart().into_dart(),
             self.local_names.into_into_dart().into_dart(),
             self.service_uuids.into_into_dart().into_dart(),
+            self.require_name_and_service.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data_prefixes.into_into_dart().into_dart(),
             self.manufacturer_data_masks.into_into_dart().into_dart(),
@@ -26362,6 +26368,7 @@ impl SseEncode for crate::api::device_api::DeviceSpecDto {
         <Vec<String>>::sse_encode(self.local_name_prefixes, serializer);
         <Vec<String>>::sse_encode(self.local_names, serializer);
         <Vec<String>>::sse_encode(self.service_uuids, serializer);
+        <bool>::sse_encode(self.require_name_and_service, serializer);
         <Vec<u16>>::sse_encode(self.company_ids, serializer);
         <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_encode(
             self.manufacturer_data_prefixes,
@@ -29463,6 +29470,7 @@ impl SseEncode for crate::api::device_api::SpecIdentityDto {
         <Vec<String>>::sse_encode(self.local_name_prefixes, serializer);
         <Vec<String>>::sse_encode(self.local_names, serializer);
         <Vec<String>>::sse_encode(self.service_uuids, serializer);
+        <bool>::sse_encode(self.require_name_and_service, serializer);
         <Vec<u16>>::sse_encode(self.company_ids, serializer);
         <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_encode(
             self.manufacturer_data_prefixes,

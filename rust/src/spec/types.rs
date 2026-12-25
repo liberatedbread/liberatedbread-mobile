@@ -2340,6 +2340,10 @@ pub struct Identification {
     #[serde(default)]
     pub local_names: Option<Vec<String>>,
     pub service_uuids: Option<Vec<String>>,
+    /// A name match and a `service_uuids` match are both needed: the UUID is
+    /// one that unrelated devices also use.
+    #[serde(default)]
+    pub require_name_and_service: bool,
     /// BLE manufacturer-specific advertisement data (AD type 0xFF).
     #[serde(default)]
     pub manufacturer_data: Option<ManufacturerData>,

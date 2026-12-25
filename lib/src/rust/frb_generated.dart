@@ -14360,8 +14360,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DeviceSpecDto dco_decode_device_spec_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 35)
-      throw Exception('unexpected arr length: expect 35 but see ${arr.length}');
+    if (arr.length != 36)
+      throw Exception('unexpected arr length: expect 36 but see ${arr.length}');
     return DeviceSpecDto(
       deviceName: dco_decode_String(arr[0]),
       manufacturer: dco_decode_String(arr[1]),
@@ -14381,27 +14381,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       localNamePrefixes: dco_decode_list_String(arr[13]),
       localNames: dco_decode_list_String(arr[14]),
       serviceUuids: dco_decode_list_String(arr[15]),
-      companyIds: dco_decode_list_prim_u_16_strict(arr[16]),
+      requireNameAndService: dco_decode_bool(arr[16]),
+      companyIds: dco_decode_list_prim_u_16_strict(arr[17]),
       manufacturerDataPrefixes: dco_decode_list_manufacturer_prefix_dto(
-        arr[17],
+        arr[18],
       ),
-      manufacturerDataMasks: dco_decode_list_manufacturer_mask_dto(arr[18]),
-      macPrefixes: dco_decode_list_mac_prefix_dto(arr[19]),
-      mdnsServiceTypes: dco_decode_list_String(arr[20]),
-      ssdpSearchTargets: dco_decode_list_String(arr[21]),
-      lanProtocols: dco_decode_list_String(arr[22]),
-      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[23]),
-      nameMatchers: dco_decode_list_name_match_dto(arr[24]),
-      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[25]),
-      platformFallbackTypes: dco_decode_list_String(arr[26]),
-      services: dco_decode_list_service_dto(arr[27]),
-      localAccessStatus: dco_decode_opt_String(arr[28]),
-      localAccessSummary: dco_decode_opt_String(arr[29]),
-      protocolHandler: dco_decode_opt_String(arr[30]),
-      entities: dco_decode_list_entity_dto(arr[31]),
-      hiddenEntityNames: dco_decode_list_String(arr[32]),
-      imageUpload: dco_decode_opt_box_autoadd_image_upload_dto(arr[33]),
-      storedUpload: dco_decode_opt_box_autoadd_stored_upload_dto(arr[34]),
+      manufacturerDataMasks: dco_decode_list_manufacturer_mask_dto(arr[19]),
+      macPrefixes: dco_decode_list_mac_prefix_dto(arr[20]),
+      mdnsServiceTypes: dco_decode_list_String(arr[21]),
+      ssdpSearchTargets: dco_decode_list_String(arr[22]),
+      lanProtocols: dco_decode_list_String(arr[23]),
+      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[24]),
+      nameMatchers: dco_decode_list_name_match_dto(arr[25]),
+      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[26]),
+      platformFallbackTypes: dco_decode_list_String(arr[27]),
+      services: dco_decode_list_service_dto(arr[28]),
+      localAccessStatus: dco_decode_opt_String(arr[29]),
+      localAccessSummary: dco_decode_opt_String(arr[30]),
+      protocolHandler: dco_decode_opt_String(arr[31]),
+      entities: dco_decode_list_entity_dto(arr[32]),
+      hiddenEntityNames: dco_decode_list_String(arr[33]),
+      imageUpload: dco_decode_opt_box_autoadd_image_upload_dto(arr[34]),
+      storedUpload: dco_decode_opt_box_autoadd_stored_upload_dto(arr[35]),
     );
   }
 
@@ -17332,8 +17333,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SpecIdentityDto dco_decode_spec_identity_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 22)
-      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
+    if (arr.length != 23)
+      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
     return SpecIdentityDto(
       deviceName: dco_decode_String(arr[0]),
       manufacturer: dco_decode_String(arr[1]),
@@ -17348,19 +17349,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       localNamePrefixes: dco_decode_list_String(arr[8]),
       localNames: dco_decode_list_String(arr[9]),
       serviceUuids: dco_decode_list_String(arr[10]),
-      companyIds: dco_decode_list_prim_u_16_strict(arr[11]),
+      requireNameAndService: dco_decode_bool(arr[11]),
+      companyIds: dco_decode_list_prim_u_16_strict(arr[12]),
       manufacturerDataPrefixes: dco_decode_list_manufacturer_prefix_dto(
-        arr[12],
+        arr[13],
       ),
-      manufacturerDataMasks: dco_decode_list_manufacturer_mask_dto(arr[13]),
-      macPrefixes: dco_decode_list_mac_prefix_dto(arr[14]),
-      mdnsServiceTypes: dco_decode_list_String(arr[15]),
-      ssdpSearchTargets: dco_decode_list_String(arr[16]),
-      lanProtocols: dco_decode_list_String(arr[17]),
-      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[18]),
-      nameMatchers: dco_decode_list_name_match_dto(arr[19]),
-      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[20]),
-      platformFallbackTypes: dco_decode_list_String(arr[21]),
+      manufacturerDataMasks: dco_decode_list_manufacturer_mask_dto(arr[14]),
+      macPrefixes: dco_decode_list_mac_prefix_dto(arr[15]),
+      mdnsServiceTypes: dco_decode_list_String(arr[16]),
+      ssdpSearchTargets: dco_decode_list_String(arr[17]),
+      lanProtocols: dco_decode_list_String(arr[18]),
+      defaultPort: dco_decode_opt_box_autoadd_u_16(arr[19]),
+      nameMatchers: dco_decode_list_name_match_dto(arr[20]),
+      txtMatchGroups: dco_decode_list_txt_match_group_dto(arr[21]),
+      platformFallbackTypes: dco_decode_list_String(arr[22]),
     );
   }
 
@@ -19421,6 +19423,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_localNamePrefixes = sse_decode_list_String(deserializer);
     var var_localNames = sse_decode_list_String(deserializer);
     var var_serviceUuids = sse_decode_list_String(deserializer);
+    var var_requireNameAndService = sse_decode_bool(deserializer);
     var var_companyIds = sse_decode_list_prim_u_16_strict(deserializer);
     var var_manufacturerDataPrefixes = sse_decode_list_manufacturer_prefix_dto(
       deserializer,
@@ -19465,6 +19468,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       localNamePrefixes: var_localNamePrefixes,
       localNames: var_localNames,
       serviceUuids: var_serviceUuids,
+      requireNameAndService: var_requireNameAndService,
       companyIds: var_companyIds,
       manufacturerDataPrefixes: var_manufacturerDataPrefixes,
       manufacturerDataMasks: var_manufacturerDataMasks,
@@ -23598,6 +23602,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_localNamePrefixes = sse_decode_list_String(deserializer);
     var var_localNames = sse_decode_list_String(deserializer);
     var var_serviceUuids = sse_decode_list_String(deserializer);
+    var var_requireNameAndService = sse_decode_bool(deserializer);
     var var_companyIds = sse_decode_list_prim_u_16_strict(deserializer);
     var var_manufacturerDataPrefixes = sse_decode_list_manufacturer_prefix_dto(
       deserializer,
@@ -23625,6 +23630,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       localNamePrefixes: var_localNamePrefixes,
       localNames: var_localNames,
       serviceUuids: var_serviceUuids,
+      requireNameAndService: var_requireNameAndService,
       companyIds: var_companyIds,
       manufacturerDataPrefixes: var_manufacturerDataPrefixes,
       manufacturerDataMasks: var_manufacturerDataMasks,
@@ -25670,6 +25676,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.localNamePrefixes, serializer);
     sse_encode_list_String(self.localNames, serializer);
     sse_encode_list_String(self.serviceUuids, serializer);
+    sse_encode_bool(self.requireNameAndService, serializer);
     sse_encode_list_prim_u_16_strict(self.companyIds, serializer);
     sse_encode_list_manufacturer_prefix_dto(
       self.manufacturerDataPrefixes,
@@ -29123,6 +29130,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.localNamePrefixes, serializer);
     sse_encode_list_String(self.localNames, serializer);
     sse_encode_list_String(self.serviceUuids, serializer);
+    sse_encode_bool(self.requireNameAndService, serializer);
     sse_encode_list_prim_u_16_strict(self.companyIds, serializer);
     sse_encode_list_manufacturer_prefix_dto(
       self.manufacturerDataPrefixes,
