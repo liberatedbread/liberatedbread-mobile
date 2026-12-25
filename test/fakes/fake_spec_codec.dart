@@ -693,7 +693,8 @@ class FakeSpecCodec implements SpecCodec {
   Future<BleHandshakeDto> specBleHandshake({required String specYaml}) async {
     handshakeCalls.add(specYaml);
     if (handshakeError != null) throw handshakeError!;
-    return handshake ?? const BleHandshakeDto(steps: [], described: []);
+    return handshake ??
+        const BleHandshakeDto(steps: [], described: [], replies: []);
   }
 
   @override

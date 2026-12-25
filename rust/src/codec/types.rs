@@ -42,6 +42,13 @@ pub enum DecodedValue {
     Int(i64),
     Uint(u64),
     Float(f64),
+    /// A number the device spelled out as text, and how many places it gave.
+    /// Those places are its resolution, which a bare float loses: `02.500`
+    /// is 2.500, not 2.5 and not 2.500000.
+    Decimal {
+        value: f64,
+        places: u32,
+    },
     Bytes(Vec<u8>),
     String(String),
     /// A device-reported state that takes the place of a measurement.
@@ -56,6 +63,7 @@ impl DecodedValue {
             DecodedValue::Int(v) => v.to_string(),
             DecodedValue::Uint(v) => v.to_string(),
             DecodedValue::Float(v) => v.to_string(),
+            DecodedValue::Decimal { value, places } => super::number::render(*value, *places),
             DecodedValue::Bytes(v) => bytes_to_hex(v, " "),
             DecodedValue::String(v) | DecodedValue::Status(v) => v.clone(),
         }
@@ -77,6 +85,7 @@ impl DecodedValue {
             DecodedValue::Int(v) => Some(*v as f64),
             DecodedValue::Uint(v) => Some(*v as f64),
             DecodedValue::Float(v) => Some(*v),
+            DecodedValue::Decimal { value, .. } => Some(*value),
             _ => None,
         }
     }

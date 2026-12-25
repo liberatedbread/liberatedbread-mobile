@@ -60,6 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Johnson LDM330 laser meter shows distances and stays connected.** The
+  app never answered the meter when it asked whether anyone was listening, and
+  could not read the measurements it sent.
 - **Send report says plainly what happened.** It goes to our server first and
   tells you when it arrived. Your mail app comes up only if that failed, after
   a message saying why; before, it opened every time.

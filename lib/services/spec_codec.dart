@@ -129,6 +129,7 @@ export '../src/rust/api/device_api.dart'
         CameraDto,
         CameraStreamDto,
         CameraKeepaliveDto,
+        BleAutoReplyDto,
         BleHandshakeDto,
         BleHandshakeStepDto,
         StateTopicFallbackDto,

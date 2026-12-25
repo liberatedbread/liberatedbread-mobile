@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,7 +35,7 @@ import '../providers/svc_report_provider.dart';
 import '../services/ble_connect_within.dart';
 import '../services/ble_service.dart';
 import '../services/spec_codec.dart'
-    show BleHandshakeDto, CatalogueSpec, SafetyAdvisoryDto;
+    show BleAutoReplyDto, BleHandshakeDto, CatalogueSpec, SafetyAdvisoryDto;
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/classic_printer_setup_panel.dart';
 import '../widgets/device_control_panel.dart';
@@ -220,10 +220,17 @@ Future<List<StreamSubscription<List<int>>>> runBleHandshake({
                 step.characteristicUuid,
               )
               .listen(
-                // The payloads matter to the device, not to us: what the spec
-                // asks for is that notifications be RUNNING. The service's own
-                // ring keeps what arrives for whoever wants it later.
-                (_) {},
+                // What the spec asks for is that notifications be RUNNING;
+                // the service's own ring keeps what arrives for whoever wants
+                // it later. All that is acted on here is a question the
+                // device drops the link over when nobody answers.
+                (value) => _answerDevice(
+                  ble,
+                  deviceId,
+                  handshake.replies,
+                  step.characteristicUuid,
+                  value,
+                ),
                 onError: (Object e) => Log.ble.debug(
                   'handshake notification on ${step.characteristicUuid}: $e',
                 ),
@@ -261,6 +268,43 @@ Future<List<StreamSubscription<List<int>>>> runBleHandshake({
     rethrow;
   }
   return opened;
+}
+
+/// Send what [replies] says answers [value], if it is a question at all.
+///
+/// Never throws: a reply that fails is asked for again within seconds, and a
+/// link that has gone is the connection watcher's to report.
+void _answerDevice(
+  BleService ble,
+  String deviceId,
+  List<BleAutoReplyDto> replies,
+  String characteristicUuid,
+  List<int> value,
+) {
+  for (final reply in replies) {
+    final prefix = reply.prefix;
+    if (reply.notifyCharacteristicUuid != characteristicUuid ||
+        value.length < prefix.length ||
+        !listEquals(value.sublist(0, prefix.length), prefix)) {
+      continue;
+    }
+    unawaited(
+      ble
+          .writeCharacteristic(
+            deviceId,
+            reply.serviceUuid,
+            reply.writeCharacteristicUuid,
+            reply.write,
+          )
+          .catchError(
+            (Object e) => Log.ble.debug(
+              'could not answer $deviceId on $characteristicUuid',
+              error: e,
+            ),
+          ),
+    );
+    return;
+  }
 }
 
 class DeviceScreen extends ConsumerStatefulWidget {

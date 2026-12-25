@@ -1782,7 +1782,7 @@ impl From<(&str, &DecodedValue)> for DecodedValueDto {
                 DecodedValue::Bool(_) => "bool",
                 DecodedValue::Int(_) => "int",
                 DecodedValue::Uint(_) => "uint",
-                DecodedValue::Float(_) => "float",
+                DecodedValue::Float(_) | DecodedValue::Decimal { .. } => "float",
                 DecodedValue::Bytes(_) => "bytes",
                 DecodedValue::String(_) | DecodedValue::Status(_) => "string",
             }
@@ -1803,7 +1803,10 @@ impl From<(&str, &DecodedValue)> for DecodedValueDto {
             raw_number: finite(value.as_number()),
             decoded_number: finite(value.as_number()),
             decoded_text: Some(value.display()),
-            decimals: Some(0),
+            decimals: Some(match value {
+                DecodedValue::Decimal { places, .. } => *places,
+                _ => 0,
+            }),
             is_on: match value {
                 DecodedValue::Bool(v) => Some(*v),
                 _ => value
@@ -1823,7 +1826,7 @@ impl From<(&str, &DecodedValue)> for DecodedValueDto {
                 }
                 dto.uint_value = Some((*v).min(i64::MAX as u64) as i64);
             }
-            DecodedValue::Float(_) => {}
+            DecodedValue::Float(_) | DecodedValue::Decimal { .. } => {}
             DecodedValue::Bytes(_) => dto.string_value = Some(value.display()),
             DecodedValue::String(v) | DecodedValue::Status(v) => dto.string_value = Some(v.clone()),
         }
@@ -1885,6 +1888,16 @@ pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> 
             })
             .collect(),
         described: handshake.described,
+        replies: crate::protocol::precaster_ldm::auto_replies(&spec)
+            .into_iter()
+            .map(|reply| BleAutoReplyDto {
+                service_uuid: reply.service_uuid,
+                notify_characteristic_uuid: reply.notify_uuid,
+                prefix: reply.prefix,
+                write_characteristic_uuid: reply.write_uuid,
+                write: reply.write,
+            })
+            .collect(),
     })
 }
 
@@ -1896,6 +1909,22 @@ pub struct BleHandshakeDto {
     /// Steps the spec states only in prose, in order — nothing to execute,
     /// and a warning worth logging rather than a silence.
     pub described: Vec<String>,
+    /// Questions the device goes on asking while it is connected. Each is
+    /// answered from the subscription a step in [`Self::steps`] opened on its
+    /// characteristic.
+    pub replies: Vec<BleAutoReplyDto>,
+}
+
+/// A notification the device expects an answer to, and the answer.
+#[derive(Debug, Clone)]
+pub struct BleAutoReplyDto {
+    pub service_uuid: String,
+    /// The characteristic the question arrives on.
+    pub notify_characteristic_uuid: String,
+    /// The bytes a notification opens with when it is this question.
+    pub prefix: Vec<u8>,
+    pub write_characteristic_uuid: String,
+    pub write: Vec<u8>,
 }
 
 /// One step of a connect-time handshake, addressed and ready to run.
@@ -7236,6 +7265,13 @@ pub(crate) fn decode_with_protocol(
                     if matches!(value, DecodedValue::Float(_)) {
                         dto.decoded_text = Some(semantics.render_float(raw));
                         dto.decimals = Some(semantics.float_decimals());
+                    } else if let DecodedValue::Decimal { places, .. } = value {
+                        let places = semantics.decimals().max(*places);
+                        dto.decoded_text = Some(crate::codec::number::render(
+                            semantics.transform(raw),
+                            places,
+                        ));
+                        dto.decimals = Some(places);
                     } else {
                         dto.decoded_text = Some(semantics.render(raw));
                         dto.decimals = Some(semantics.decimals());

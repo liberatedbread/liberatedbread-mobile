@@ -73,6 +73,24 @@ final _spec = DeviceSpecDto(
   entities: const [],
 );
 
+/// A link that takes subscriptions and fails every write.
+class _RefusingBleService extends FakeBleService {
+  _RefusingBleService({super.notifyStream});
+
+  int refused = 0;
+
+  @override
+  Future<void> writeCharacteristic(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    List<int> value,
+  ) async {
+    refused++;
+    throw StateError('the link has gone');
+  }
+}
+
 late SharedPreferences _prefs;
 
 void main() {
@@ -92,6 +110,7 @@ void main() {
           _step(write: const [0x04, 0x14, 0x00, 0x00], read: true),
         ],
         described: const [],
+        replies: const [],
       ),
     );
 
@@ -124,6 +143,7 @@ void main() {
             _step(characteristic: '02010074-...', subscribe: true),
           ],
           described: const [],
+          replies: const [],
         ),
       );
 
@@ -147,6 +167,7 @@ void main() {
           _step(write: const [2]),
         ],
         described: const [],
+        replies: const [],
       ),
     );
 
@@ -177,6 +198,7 @@ void main() {
             _step(write: const [2]),
           ],
           described: const [],
+          replies: const [],
         ),
       ),
       throwsA(isA<StateError>()),
@@ -192,6 +214,73 @@ void main() {
     expect(ble.cancelledSubscriptions, [
       '0000ff21-0000-1000-8000-00805f9b34fb',
     ]);
+  });
+
+  group('a question the device asks while connected', () {
+    const service = '0000f150-0000-1000-8000-00805f9b34fb';
+    const data = '0000f154-0000-1000-8000-00805f9b34fb';
+    const command = '0000f151-0000-1000-8000-00805f9b34fb';
+    final handshake = BleHandshakeDto(
+      steps: [_step(service: service, characteristic: data, subscribe: true)],
+      described: const [],
+      replies: [
+        BleAutoReplyDto(
+          serviceUuid: service,
+          notifyCharacteristicUuid: data,
+          prefix: Uint8List.fromList('Ztest02'.codeUnits),
+          writeCharacteristicUuid: command,
+          write: Uint8List.fromList(const [0x23, 0x0A]),
+        ),
+      ],
+    );
+
+    test('is answered every time, and a reading is not', () async {
+      final notify = StreamController<List<int>>.broadcast();
+      addTearDown(notify.close);
+      final ble = FakeBleService(notifyStream: notify.stream);
+      final subs = await runBleHandshake(
+        ble: ble,
+        deviceId: '01',
+        handshake: handshake,
+      );
+
+      notify
+        ..add([...'Ztest02'.codeUnits, 0, 0, 0])
+        ..add([...'A02.509b'.codeUnits, 0, 0])
+        ..add('Zt'.codeUnits)
+        ..add([...'Ztest02'.codeUnits, 0, 0, 0]);
+      await pumpEventQueue();
+
+      expect(ble.writes.map((w) => w.charUuid), [command, command]);
+      expect(ble.writes.map((w) => w.value).toList(), [
+        [0x23, 0x0A],
+        [0x23, 0x0A],
+      ]);
+
+      for (final sub in subs) {
+        await sub.cancel();
+      }
+      notify.add('Ztest02'.codeUnits);
+      await pumpEventQueue();
+      expect(ble.writes, hasLength(2), reason: 'the connection is over');
+    });
+
+    test('on a link that has gone is not an unhandled error', () async {
+      final notify = StreamController<List<int>>.broadcast();
+      addTearDown(notify.close);
+      final ble = _RefusingBleService(notifyStream: notify.stream);
+      final subs = await runBleHandshake(
+        ble: ble,
+        deviceId: '01',
+        handshake: handshake,
+      );
+      notify.add('Ztest02'.codeUnits);
+      await pumpEventQueue();
+      expect(ble.refused, 1);
+      for (final sub in subs) {
+        await sub.cancel();
+      }
+    });
   });
 
   testWidgets("the connect path runs the matched spec's handshake", (
@@ -215,6 +304,7 @@ void main() {
           _step(write: const [0x00, 0x00, 0x00, 0x01]),
         ],
         described: const ['a SPAKE2 exchange no spec can hold'],
+        replies: const [],
       ),
     );
 
@@ -286,6 +376,7 @@ void main() {
           _step(write: const [3]),
         ],
         described: const [],
+        replies: const [],
       ),
     );
 
@@ -366,6 +457,7 @@ void main() {
           _step(write: const [0x00, 0x00, 0x00, 0x01], delayMs: 2000),
         ],
         described: const [],
+        replies: const [],
       ),
     );
 

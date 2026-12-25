@@ -13332,15 +13332,36 @@ impl SseDecode for crate::protocol::bisecur::BiSecurTransitionDto {
     }
 }
 
+impl SseDecode for crate::api::device_api::BleAutoReplyDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_serviceUuid = <String>::sse_decode(deserializer);
+        let mut var_notifyCharacteristicUuid = <String>::sse_decode(deserializer);
+        let mut var_prefix = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_writeCharacteristicUuid = <String>::sse_decode(deserializer);
+        let mut var_write = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::device_api::BleAutoReplyDto {
+            service_uuid: var_serviceUuid,
+            notify_characteristic_uuid: var_notifyCharacteristicUuid,
+            prefix: var_prefix,
+            write_characteristic_uuid: var_writeCharacteristicUuid,
+            write: var_write,
+        };
+    }
+}
+
 impl SseDecode for crate::api::device_api::BleHandshakeDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_steps =
             <Vec<crate::api::device_api::BleHandshakeStepDto>>::sse_decode(deserializer);
         let mut var_described = <Vec<String>>::sse_decode(deserializer);
+        let mut var_replies =
+            <Vec<crate::api::device_api::BleAutoReplyDto>>::sse_decode(deserializer);
         return crate::api::device_api::BleHandshakeDto {
             steps: var_steps,
             described: var_described,
+            replies: var_replies,
         };
     }
 }
@@ -14770,6 +14791,20 @@ impl SseDecode for Vec<crate::protocol::bisecur::BiSecurPortDto> {
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
             ans_.push(<crate::protocol::bisecur::BiSecurPortDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::device_api::BleAutoReplyDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::BleAutoReplyDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -20964,11 +20999,36 @@ impl flutter_rust_bridge::IntoIntoDart<crate::protocol::bisecur::BiSecurTransiti
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::BleAutoReplyDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.service_uuid.into_into_dart().into_dart(),
+            self.notify_characteristic_uuid.into_into_dart().into_dart(),
+            self.prefix.into_into_dart().into_dart(),
+            self.write_characteristic_uuid.into_into_dart().into_dart(),
+            self.write.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::BleAutoReplyDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::BleAutoReplyDto>
+    for crate::api::device_api::BleAutoReplyDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::BleAutoReplyDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::device_api::BleHandshakeDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.steps.into_into_dart().into_dart(),
             self.described.into_into_dart().into_dart(),
+            self.replies.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -25991,11 +26051,23 @@ impl SseEncode for crate::protocol::bisecur::BiSecurTransitionDto {
     }
 }
 
+impl SseEncode for crate::api::device_api::BleAutoReplyDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.service_uuid, serializer);
+        <String>::sse_encode(self.notify_characteristic_uuid, serializer);
+        <Vec<u8>>::sse_encode(self.prefix, serializer);
+        <String>::sse_encode(self.write_characteristic_uuid, serializer);
+        <Vec<u8>>::sse_encode(self.write, serializer);
+    }
+}
+
 impl SseEncode for crate::api::device_api::BleHandshakeDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::device_api::BleHandshakeStepDto>>::sse_encode(self.steps, serializer);
         <Vec<String>>::sse_encode(self.described, serializer);
+        <Vec<crate::api::device_api::BleAutoReplyDto>>::sse_encode(self.replies, serializer);
     }
 }
 
@@ -26968,6 +27040,16 @@ impl SseEncode for Vec<crate::protocol::bisecur::BiSecurPortDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::protocol::bisecur::BiSecurPortDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::device_api::BleAutoReplyDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::BleAutoReplyDto>::sse_encode(item, serializer);
         }
     }
 }

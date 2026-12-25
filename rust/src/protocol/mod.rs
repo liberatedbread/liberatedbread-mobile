@@ -50,6 +50,7 @@ pub mod plain_tagged;
 pub mod popled;
 pub mod popled_udp;
 pub mod pppp;
+pub mod precaster_ldm;
 pub mod profiles;
 pub mod rabbit_air;
 pub mod rabbit_air_ble;

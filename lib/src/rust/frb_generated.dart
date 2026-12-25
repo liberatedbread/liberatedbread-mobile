@@ -13642,14 +13642,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BleAutoReplyDto dco_decode_ble_auto_reply_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return BleAutoReplyDto(
+      serviceUuid: dco_decode_String(arr[0]),
+      notifyCharacteristicUuid: dco_decode_String(arr[1]),
+      prefix: dco_decode_list_prim_u_8_strict(arr[2]),
+      writeCharacteristicUuid: dco_decode_String(arr[3]),
+      write: dco_decode_list_prim_u_8_strict(arr[4]),
+    );
+  }
+
+  @protected
   BleHandshakeDto dco_decode_ble_handshake_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return BleHandshakeDto(
       steps: dco_decode_list_ble_handshake_step_dto(arr[0]),
       described: dco_decode_list_String(arr[1]),
+      replies: dco_decode_list_ble_auto_reply_dto(arr[2]),
     );
   }
 
@@ -15089,6 +15105,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<BiSecurPortDto> dco_decode_list_bi_secur_port_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_bi_secur_port_dto).toList();
+  }
+
+  @protected
+  List<BleAutoReplyDto> dco_decode_list_ble_auto_reply_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ble_auto_reply_dto).toList();
   }
 
   @protected
@@ -18514,11 +18536,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BleAutoReplyDto sse_decode_ble_auto_reply_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_serviceUuid = sse_decode_String(deserializer);
+    var var_notifyCharacteristicUuid = sse_decode_String(deserializer);
+    var var_prefix = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_writeCharacteristicUuid = sse_decode_String(deserializer);
+    var var_write = sse_decode_list_prim_u_8_strict(deserializer);
+    return BleAutoReplyDto(
+      serviceUuid: var_serviceUuid,
+      notifyCharacteristicUuid: var_notifyCharacteristicUuid,
+      prefix: var_prefix,
+      writeCharacteristicUuid: var_writeCharacteristicUuid,
+      write: var_write,
+    );
+  }
+
+  @protected
   BleHandshakeDto sse_decode_ble_handshake_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_steps = sse_decode_list_ble_handshake_step_dto(deserializer);
     var var_described = sse_decode_list_String(deserializer);
-    return BleHandshakeDto(steps: var_steps, described: var_described);
+    var var_replies = sse_decode_list_ble_auto_reply_dto(deserializer);
+    return BleHandshakeDto(
+      steps: var_steps,
+      described: var_described,
+      replies: var_replies,
+    );
   }
 
   @protected
@@ -20283,6 +20327,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <BiSecurPortDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_bi_secur_port_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<BleAutoReplyDto> sse_decode_list_ble_auto_reply_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <BleAutoReplyDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ble_auto_reply_dto(deserializer));
     }
     return ans_;
   }
@@ -24791,6 +24849,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_ble_auto_reply_dto(
+    BleAutoReplyDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.serviceUuid, serializer);
+    sse_encode_String(self.notifyCharacteristicUuid, serializer);
+    sse_encode_list_prim_u_8_strict(self.prefix, serializer);
+    sse_encode_String(self.writeCharacteristicUuid, serializer);
+    sse_encode_list_prim_u_8_strict(self.write, serializer);
+  }
+
+  @protected
   void sse_encode_ble_handshake_dto(
     BleHandshakeDto self,
     SseSerializer serializer,
@@ -24798,6 +24869,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_ble_handshake_step_dto(self.steps, serializer);
     sse_encode_list_String(self.described, serializer);
+    sse_encode_list_ble_auto_reply_dto(self.replies, serializer);
   }
 
   @protected
@@ -26273,6 +26345,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_bi_secur_port_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ble_auto_reply_dto(
+    List<BleAutoReplyDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ble_auto_reply_dto(item, serializer);
     }
   }
 

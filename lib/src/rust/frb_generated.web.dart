@@ -271,6 +271,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BiSecurTransitionDto dco_decode_bi_secur_transition_dto(dynamic raw);
 
   @protected
+  BleAutoReplyDto dco_decode_ble_auto_reply_dto(dynamic raw);
+
+  @protected
   BleHandshakeDto dco_decode_ble_handshake_dto(dynamic raw);
 
   @protected
@@ -696,6 +699,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BiSecurPortDto> dco_decode_list_bi_secur_port_dto(dynamic raw);
+
+  @protected
+  List<BleAutoReplyDto> dco_decode_list_ble_auto_reply_dto(dynamic raw);
 
   @protected
   List<BleHandshakeStepDto> dco_decode_list_ble_handshake_step_dto(dynamic raw);
@@ -1801,6 +1807,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleAutoReplyDto sse_decode_ble_auto_reply_dto(SseDeserializer deserializer);
+
+  @protected
   BleHandshakeDto sse_decode_ble_handshake_dto(SseDeserializer deserializer);
 
   @protected
@@ -2350,6 +2359,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BiSecurPortDto> sse_decode_list_bi_secur_port_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleAutoReplyDto> sse_decode_list_ble_auto_reply_dto(
     SseDeserializer deserializer,
   );
 
@@ -3772,6 +3786,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ble_auto_reply_dto(
+    BleAutoReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ble_handshake_dto(
     BleHandshakeDto self,
     SseSerializer serializer,
@@ -4506,6 +4526,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_bi_secur_port_dto(
     List<BiSecurPortDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_auto_reply_dto(
+    List<BleAutoReplyDto> self,
     SseSerializer serializer,
   );
 

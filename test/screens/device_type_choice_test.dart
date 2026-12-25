@@ -170,6 +170,7 @@ class _Codec extends FakeSpecCodec {
           ),
       ],
       described: const [],
+      replies: const [],
     );
   }
 }
