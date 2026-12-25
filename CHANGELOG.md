@@ -43,8 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all, choose its type yourself. The types that share a Bluetooth service with
   it come first, and you can search the rest. "Change" takes the choice back.
 - **The eufyMake E1 has its own ad**, for refills, filters and cleaning
-  supplies. The ad bar is now under UV printers and Hue bridges too, which had
-  none.
+  supplies. The ad bar is now under UV printers, Hue bridges, radios and the
+  USB tab too, which had none.
 
 ### Changed
 

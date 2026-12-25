@@ -1641,8 +1641,14 @@ void main() {
     expect(find.byType(RadioDeviceScreen), findsOneWidget);
     expect(find.textContaining('Wait for the radio to finish'), findsOneWidget);
 
+    expect(
+      find.byTooltip('Dismiss ad'),
+      findsNothing,
+      reason: 'it leads out of the app',
+    );
     hold.complete();
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Dismiss ad'), findsOneWidget);
     expect(
       find.textContaining('confirms the family rather than'),
       findsOneWidget,
