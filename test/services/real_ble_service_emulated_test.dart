@@ -18,6 +18,7 @@ import 'dart:async';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart'
     show AndroidScanMode, FlutterBluePlus;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
@@ -1283,6 +1284,26 @@ void main() {
       expect(state.canRead, isTrue);
       expect(state.canNotify, isTrue);
       expect(state.canWrite, isFalse);
+    });
+
+    test('logs each characteristic with what it offers', () async {
+      final lines = <String>[];
+      final sink = Log.sink;
+      Log.sink = (r) => lines.add(r.message);
+      addTearDown(() => Log.sink = sink);
+      ble.add(EmulatedPeripheral.bulb(id: _bulbId));
+      await service.connect(_bulbId);
+
+      await service.discoverServices(_bulbId);
+
+      expect(lines, contains('  service fff0: 2 characteristic(s)'));
+      expect(
+        lines,
+        containsAll([
+          '    characteristic fff1: write-without-response',
+          '    characteristic fff2: read, notify',
+        ]),
+      );
     });
 
     test(
