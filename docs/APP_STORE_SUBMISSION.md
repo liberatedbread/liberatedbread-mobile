@@ -381,8 +381,8 @@ self-classification report — a once-a-year email (template at the bottom) to
     when the user taps the banner's Send report or Email only
     (`lib/widgets/unexpected_services_banner.dart`).
     Send report POSTs to `svc-reports.liberatedbread.com`, **our** server
-    (backend: liberatedbread-web-django), and opens the mail app addressed
-    to `svc-reports@liberatedbread.com`. The payload is shown verbatim
+    (backend: liberatedbread-web-django); if that fails, it offers the mail
+    app addressed to `svc-reports@liberatedbread.com`. The payload is shown verbatim
     beforehand. It names the matched spec, the services it does not
     describe and/or the responses the app could not read (a Wi-Fi reply's
     key names only; at most 32 bytes of a BLE value that would not decode),

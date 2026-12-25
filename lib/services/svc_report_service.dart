@@ -21,7 +21,7 @@ final class SvcReportAccepted extends SvcReportSubmitResult {
   const SvcReportAccepted();
 }
 
-/// It did not, and [reason] says why in words fit for a log line.
+/// It did not, and [reason] says why in a few words, which the banner shows.
 final class SvcReportFailed extends SvcReportSubmitResult {
   final String reason;
   const SvcReportFailed(this.reason);
@@ -30,9 +30,8 @@ final class SvcReportFailed extends SvcReportSubmitResult {
 /// Posts an unexpected-services report to the svc-reports backend.
 ///
 /// Called only from a tap, never in the background. Every failure resolves
-/// to [SvcReportFailed] rather than a throw, because the banner hands the
-/// same report to the mail app regardless and must not lose that half to an
-/// exception in this one.
+/// to [SvcReportFailed] rather than a throw, because the banner then offers
+/// the same report by email and must not lose that to an exception here.
 class SvcReportService {
   final http.Client _client;
   final Duration timeout;

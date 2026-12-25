@@ -23,9 +23,9 @@ import '../services/svc_report_service.dart';
 /// **Add details** opens an optional free-text box whose contents travel
 /// with the report as `user_note`.
 ///
-/// **Send report** does both at once — posts the report to the svc-reports
-/// backend and opens the user's mail app with the same report addressed to
-/// us, so whichever half works, we hear about it. **Email only** skips the
+/// **Send report** posts the report to the svc-reports backend and says so
+/// when it arrives. Only if that fails does it offer the user's mail app, with
+/// the same report addressed to us, and it says why. **Email only** skips the
 /// server. **What's sent?** shows the payload verbatim before anything leaves
 /// the phone.
 ///
@@ -87,11 +87,12 @@ class _UnexpectedServicesBannerState
 
   SvcReport? get _report => _visible(ref.read(svcReportHandledProvider));
 
-  Future<bool> _email(SvcReport report) async {
+  Future<bool> _email(
+    SvcReport report,
+    Future<bool> Function(Uri) openUrl,
+  ) async {
     try {
-      return await ref.read(urlOpenerProvider)(
-        report.mailtoUri(AppConstants.svcReportsEmail),
-      );
+      return await openUrl(report.mailtoUri(AppConstants.svcReportsEmail));
     } on Exception catch (e) {
       // url_launcher says "nothing handles mailto" with false on one
       // platform and a PlatformException on another; both mean the same.
@@ -100,20 +101,20 @@ class _UnexpectedServicesBannerState
     }
   }
 
-  Future<bool> _post(SvcReport report) async {
+  Future<SvcReportSubmitResult> _post(SvcReport report) async {
     // Mock mode is the app's "no external dependencies" switch (see
     // AdBannerNotifier); a demo build does not file reports for real.
     if (isMockMode) {
       Log.reports.info('mock mode: not posting report ${report.reportId}');
-      return true;
+      return const SvcReportAccepted();
     }
-    final result = await ref
+    return ref
         .read(svcReportServiceProvider)
         .submit(AppConstants.svcReportsUrl, report);
-    return result is SvcReportAccepted;
   }
 
-  Future<void> _send({required bool toServer}) async {
+  /// Send report: the server first, and the email only if that fails.
+  Future<void> _sendToServer() async {
     // The snackbar's "Send to server" can be tapped after the screen under
     // it has gone, and `ref` is not there to read then.
     if (!mounted) return;
@@ -125,50 +126,93 @@ class _UnexpectedServicesBannerState
     // and one not marked is offered again as a duplicate.
     final handledNotifier = ref.read(svcReportHandledProvider.notifier);
     setState(() => _busy = true);
-    // Simultaneously: the POST is in flight while the mail app opens.
-    final posted = toServer ? _post(report) : Future.value(false);
-    final emailed = await _email(report);
-    final serverOk = await posted;
-    if (!mounted) {
-      if (serverOk || emailed) {
+    final result = await _post(report);
+    if (mounted) setState(() => _busy = false);
+    switch (result) {
+      case SvcReportAccepted():
+        _say(messenger, 'Report sent. Our server has it — thanks!');
         await handledNotifier.markHandled(report.itemKeys);
-      }
-      return;
-    }
-    setState(() => _busy = false);
-
-    final String message;
-    if (toServer && serverOk && emailed) {
-      message = 'Report sent — thanks! Your email to us is ready to send too.';
-    } else if (toServer && serverOk) {
-      message = 'Report sent — thanks!';
-    } else if (emailed) {
-      message = toServer
-          ? "Couldn't reach our server, but the email has everything — "
-                'just hit send.'
-          : 'Your email to us is ready — just hit send.';
-    } else {
-      message = toServer
-          ? "Couldn't send the report. Check your connection and try again."
-          : 'No mail app to open.';
-    }
-    final handled = serverOk || emailed;
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        // Email only, and there is no mail app: offer the other route.
-        action: !toServer && !emailed
-            ? SnackBarAction(
-                label: 'Send to server',
-                onPressed: () => unawaited(_send(toServer: true)),
-              )
-            : null,
-      ),
-    );
-    if (handled) {
-      await handledNotifier.markHandled(report.itemKeys);
+      case SvcReportFailed(:final reason):
+        // The screen has gone, and with it the place to offer the email. The
+        // findings stay unhandled, so the banner is back on the next visit.
+        if (!mounted) {
+          _say(messenger, "Our server didn't get your report ($reason).");
+          return;
+        }
+        // Asked before the mail app opens, not said after: it covers this
+        // screen, so an explanation left here would go unread. The dialog
+        // can outlive this banner, and its button must still work then.
+        final openUrl = ref.read(urlOpenerProvider);
+        if (await _offerEmail(reason)) {
+          await _sendByEmail(report, messenger, handledNotifier, openUrl);
+        }
     }
   }
+
+  /// Hands [report] to the mail app. Only the user can press send there, so
+  /// this never says the report was sent.
+  Future<void> _sendByEmail(
+    SvcReport report,
+    ScaffoldMessengerState? messenger,
+    SvcReportHandledNotifier handledNotifier,
+    Future<bool> Function(Uri) openUrl, {
+    bool offerServer = false,
+  }) async {
+    if (mounted) setState(() => _busy = true);
+    final opened = await _email(report, openUrl);
+    if (mounted) setState(() => _busy = false);
+    if (opened) {
+      _say(messenger, 'Your email to us is ready — just hit send.');
+      await handledNotifier.markHandled(report.itemKeys);
+      return;
+    }
+    _say(
+      messenger,
+      'No mail app to open, so nothing was sent.',
+      // Email only, and there is no mail app: offer the other route.
+      action: offerServer
+          ? SnackBarAction(
+              label: 'Send to server',
+              onPressed: () => unawaited(_sendToServer()),
+            )
+          : null,
+    );
+  }
+
+  void _say(
+    ScaffoldMessengerState? messenger,
+    String message, {
+    SnackBarAction? action,
+  }) {
+    if (messenger == null || !messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(message), action: action));
+  }
+
+  /// Says the server did not get the report and why, and asks whether to
+  /// email it instead.
+  Future<bool> _offerEmail(String reason) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text("Our server didn't get your report"),
+          content: Text(
+            'Sending it failed ($reason). You can email us the same report '
+            'instead: your mail app opens with it filled in, and you hit '
+            'send there.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Email it instead'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   Future<void> _showDetails(SvcReport report) => showDialog<void>(
     context: context,
@@ -310,21 +354,27 @@ class _UnexpectedServicesBannerState
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilledButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => unawaited(_send(toServer: true)),
+                    onPressed: _busy ? null : () => unawaited(_sendToServer()),
                     icon: _busy
                         ? const SizedBox.square(
                             dimension: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.send),
-                    label: const Text('Send report'),
+                    label: Text(_busy ? 'Sending…' : 'Send report'),
                   ),
                   TextButton(
                     onPressed: _busy
                         ? null
-                        : () => unawaited(_send(toServer: false)),
+                        : () => unawaited(
+                            _sendByEmail(
+                              _report ?? report,
+                              ScaffoldMessenger.maybeOf(context),
+                              ref.read(svcReportHandledProvider.notifier),
+                              ref.read(urlOpenerProvider),
+                              offerServer: true,
+                            ),
+                          ),
                     child: const Text('Email only'),
                   ),
                   if (!_noteOpen)
