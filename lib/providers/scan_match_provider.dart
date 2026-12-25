@@ -375,6 +375,10 @@ class ScanIdentity {
   /// declared shape reads — see [ScanIdentity.of]. Empty unless one fits, so
   /// a device with only a company id keys the same as it always did.
   final Map<int, List<int>> manufacturerData;
+
+  /// Service data under the UUIDs the catalogue declares, cut down the same
+  /// way. An empty list says the UUID is there and no declared bytes fit.
+  final Map<String, List<int>> serviceData;
   final String? macAddress;
 
   const ScanIdentity({
@@ -383,6 +387,7 @@ class ScanIdentity {
     required this.companyIds,
     required this.macAddress,
     this.manufacturerData = const {},
+    this.serviceData = const {},
   });
 
   /// [device]'s identity, keeping of its manufacturer data only what
@@ -404,6 +409,7 @@ class ScanIdentity {
     IoTDevice device, {
     Map<int, List<Uint8List>> declaredPrefixes = const {},
     Map<int, List<ManufacturerMaskDto>> declaredMasks = const {},
+    Map<String, List<ServiceDataShapeDto>> declaredServiceData = const {},
   }) : name = device.name,
        serviceUuids = device.serviceUuids,
        companyIds = device.companyIds,
@@ -415,6 +421,16 @@ class ScanIdentity {
              for (final shape in declaredMasks[record.key] ?? const [])
                (pattern: shape.pattern, mask: shape.mask),
            ]),
+       },
+       serviceData = {
+         for (final record in device.serviceData.entries)
+           if (declaredServiceData[record.key] case final declared?)
+             record.key:
+                 _readPart(record.value, [
+                   for (final shape in declared)
+                     (pattern: shape.pattern, mask: shape.mask),
+                 ]) ??
+                 const [],
        },
        macAddress = device.macAddress;
 
@@ -460,7 +476,8 @@ class ScanIdentity {
       other.macAddress == macAddress &&
       listEquals(other.serviceUuids, serviceUuids) &&
       listEquals(other.companyIds, companyIds) &&
-      sameManufacturerData(other.manufacturerData, manufacturerData);
+      sameManufacturerData(other.manufacturerData, manufacturerData) &&
+      sameAdvertisedData(other.serviceData, serviceData);
 
   @override
   int get hashCode => Object.hash(
@@ -468,17 +485,17 @@ class ScanIdentity {
     macAddress,
     Object.hashAll(serviceUuids),
     Object.hashAll(companyIds),
-    _manufacturerDataHash,
+    _hashOf(manufacturerData),
+    _hashOf(serviceData),
   );
 
   /// Order-independent over the map: two identities that compare equal by
   /// [sameManufacturerData] must hash alike whatever order their records
   /// were inserted in.
-  int get _manufacturerDataHash {
-    final keys = manufacturerData.keys.toList()..sort();
+  static int _hashOf<K extends Comparable<Object>>(Map<K, List<int>> data) {
+    final keys = data.keys.toList()..sort();
     return Object.hashAll([
-      for (final key in keys)
-        Object.hash(key, Object.hashAll(manufacturerData[key]!)),
+      for (final key in keys) Object.hash(key, Object.hashAll(data[key]!)),
     ]);
   }
 }
@@ -536,6 +553,21 @@ final declaredManufacturerMasksProvider =
       return byCompany;
     });
 
+/// The service data the catalogue declares, by UUID. See
+/// [declaredManufacturerPrefixesProvider].
+final declaredServiceDataProvider =
+    Provider<Map<String, List<ServiceDataShapeDto>>>((ref) {
+      final identities = ref.watch(specIdentitiesProvider).valueOrNull;
+      if (identities == null) return const {};
+      final byUuid = <String, List<ServiceDataShapeDto>>{};
+      for (final identity in identities) {
+        for (final declared in identity.serviceData) {
+          (byUuid[declared.uuid] ??= []).add(declared);
+        }
+      }
+      return byUuid;
+    });
+
 /// Reduces a device to its [ScanIdentity] under the loaded catalogue.
 ///
 /// How every screen builds one. Which payload bytes count is the catalogue's
@@ -548,8 +580,13 @@ final scanIdentityOfProvider = Provider<ScanIdentity Function(IoTDevice)>((
 ) {
   final prefixes = ref.watch(declaredManufacturerPrefixesProvider);
   final masks = ref.watch(declaredManufacturerMasksProvider);
-  return (device) =>
-      ScanIdentity.of(device, declaredPrefixes: prefixes, declaredMasks: masks);
+  final serviceData = ref.watch(declaredServiceDataProvider);
+  return (device) => ScanIdentity.of(
+    device,
+    declaredPrefixes: prefixes,
+    declaredMasks: masks,
+    declaredServiceData: serviceData,
+  );
 });
 
 /// What the catalogue makes of one scanned device, or `null` when nothing
@@ -583,6 +620,7 @@ final scanGuessProvider = FutureProvider.autoDispose
             serviceUuids: identity.serviceUuids,
             companyIds: Uint16List.fromList(identity.companyIds),
             manufacturerData: manufacturerRecordsOf(identity.manufacturerData),
+            serviceData: serviceDataRecordsOf(identity.serviceData),
             macAddress: identity.macAddress,
           ),
         );

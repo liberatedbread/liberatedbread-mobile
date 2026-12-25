@@ -1523,6 +1523,43 @@ impl ManufacturerDataMatch {
     }
 }
 
+/// One `identification.service_data` entry: a service-data UUID, and what the
+/// bytes after it hold. Loose without a `pattern`, strict with one.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct ServiceDataMatch {
+    pub uuid: String,
+    #[serde(default)]
+    pub pattern: Option<String>,
+    #[serde(default)]
+    pub mask: Option<String>,
+    #[serde(default)]
+    pub offset: Option<u8>,
+}
+
+impl ServiceDataMatch {
+    /// `(pattern, mask)` counted from the first byte after the UUID, both empty
+    /// for a loose entry. `None` for one that could never be right: bad hex, a
+    /// mask of another length, or a mask that reads nothing.
+    pub fn shape(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        let Some(pattern) = self.pattern.as_deref() else {
+            return (self.mask.is_none()).then(Default::default);
+        };
+        let pattern = parse_hex_bytes(pattern)?;
+        let mask = match self.mask.as_deref() {
+            Some(mask) => parse_hex_bytes(mask)?,
+            None => vec![0xFF; pattern.len()],
+        };
+        if mask.len() != pattern.len() || mask.iter().all(|&byte| byte == 0) {
+            return None;
+        }
+        let mut from_start = vec![0; usize::from(self.offset.unwrap_or(0))];
+        let mut reads = from_start.clone();
+        from_start.extend(pattern);
+        reads.extend(mask);
+        Some((from_start, reads))
+    }
+}
+
 /// Hex text to bytes, or `None` when it is not a whole number of bytes of hex.
 ///
 /// Tolerates the spellings a hand-written catalogue reaches for — either
@@ -2340,6 +2377,17 @@ pub struct Identification {
     #[serde(default)]
     pub local_names: Option<Vec<String>>,
     pub service_uuids: Option<Vec<String>>,
+    /// A name match and a `service_uuids` match are both needed: the UUID is
+    /// one that unrelated devices also use.
+    #[serde(default)]
+    pub require_name_and_service: bool,
+    /// The owner can change the device's name, so a different one is no
+    /// evidence against this spec.
+    #[serde(default)]
+    pub local_name_advisory: bool,
+    /// Service data that breaks ties between specs. Never admits one.
+    #[serde(default)]
+    pub service_data: Option<Vec<ServiceDataMatch>>,
     /// BLE manufacturer-specific advertisement data (AD type 0xFF).
     #[serde(default)]
     pub manufacturer_data: Option<ManufacturerData>,

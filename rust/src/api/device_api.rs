@@ -138,6 +138,17 @@ pub struct DeviceSpecDto {
     /// Empty when the spec declares none.
     pub local_names: Vec<String>,
     pub service_uuids: Vec<String>,
+    /// Whether a name and an advertised service UUID are both needed: the UUID
+    /// is one unrelated devices share. See `match_axes`.
+    #[frb(default = "false")]
+    pub require_name_and_service: bool,
+    /// Whether the owner can rename the device, so that a name which does not
+    /// match is no evidence against this spec.
+    #[frb(default = "false")]
+    pub local_name_advisory: bool,
+    /// Service data that breaks ties. See [`ServiceDataShapeDto`].
+    #[frb(default = "const []")]
+    pub service_data: Vec<ServiceDataShapeDto>,
     /// Bluetooth SIG company IDs this device family advertises in its
     /// manufacturer-specific data, primary first. Empty when the spec declares
     /// none.
@@ -857,6 +868,35 @@ impl From<&MacPrefix> for MacPrefixDto {
     }
 }
 
+/// One service-data record as a scan saw it: the bytes after the UUID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceDataRecordDto {
+    pub uuid: String,
+    pub data: Vec<u8>,
+}
+
+/// Service data a spec says its device advertises. Both lists count from the
+/// first byte after the UUID and are equally long; both empty when the spec
+/// asks only that the UUID be there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceDataShapeDto {
+    pub uuid: String,
+    pub pattern: Vec<u8>,
+    pub mask: Vec<u8>,
+}
+
+/// How far a device's service data agrees with a spec. It only orders specs
+/// that matched on something else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ServiceDataEvidence {
+    #[default]
+    None,
+    /// A declared UUID is present.
+    Loose,
+    /// Declared bytes hold too.
+    Strict,
+}
+
 /// One manufacturer-specific record (AD type 0xFF) from an advertisement: the
 /// company id and the payload AFTER it. That origin — not the whole AD value —
 /// is how every stack this app reads reports a record (BlueZ keys
@@ -922,6 +962,9 @@ pub struct ScannedDeviceDto {
     /// device looked up by name — are the majority.
     #[frb(default = "const []")]
     pub manufacturer_data: Vec<ManufacturerRecordDto>,
+    /// Service data by UUID. Only breaks ties.
+    #[frb(default = "const []")]
+    pub service_data: Vec<ServiceDataRecordDto>,
     /// The hardware address, when the platform reports one.
     ///
     /// `None` on Apple platforms: CoreBluetooth substitutes a per-host UUID for
@@ -1027,6 +1070,17 @@ pub struct SpecIdentityDto {
     /// a bare factory-default name only. Empty when the spec declares none.
     pub local_names: Vec<String>,
     pub service_uuids: Vec<String>,
+    /// Whether a name and an advertised service UUID are both needed: the UUID
+    /// is one unrelated devices share. See `match_axes`.
+    #[frb(default = "false")]
+    pub require_name_and_service: bool,
+    /// Whether the owner can rename the device, so that a name which does not
+    /// match is no evidence against this spec.
+    #[frb(default = "false")]
+    pub local_name_advisory: bool,
+    /// Service data that breaks ties. See [`ServiceDataShapeDto`].
+    #[frb(default = "const []")]
+    pub service_data: Vec<ServiceDataShapeDto>,
     pub company_ids: Vec<u16>,
     /// [`DeviceSpecDto::manufacturer_data_prefixes`]: the payload shapes that
     /// make a company id evidence. Without them here the scan path had only
@@ -1123,6 +1177,9 @@ pub struct ScanMatch {
     /// that build a match by hand need not name it.
     #[frb(default = "const []")]
     pub matched_manufacturer_prefixes: Vec<ManufacturerPrefixDto>,
+    /// How far the device's service data bears this match out.
+    #[frb(default = "ServiceDataEvidence.none")]
+    pub service_data_evidence: ServiceDataEvidence,
     /// The spec MAC prefix that the device's address starts with, as the spec
     /// wrote it, with the spec's verdict on how much that block is worth.
     /// `None` when the address did not match (or was not available).
@@ -1287,6 +1344,9 @@ impl From<&DeviceSpecDto> for SpecIdentityDto {
             local_name_prefixes: spec.local_name_prefixes.clone(),
             local_names: spec.local_names.clone(),
             service_uuids: spec.service_uuids.clone(),
+            require_name_and_service: spec.require_name_and_service,
+            local_name_advisory: spec.local_name_advisory,
+            service_data: spec.service_data.clone(),
             company_ids: spec.company_ids.clone(),
             manufacturer_data_prefixes: spec.manufacturer_data_prefixes.clone(),
             manufacturer_data_masks: spec.manufacturer_data_masks.clone(),
@@ -1383,6 +1443,21 @@ impl From<&DeviceSpec> for DeviceSpecDto {
             service_uuids: ident
                 .and_then(|i| i.service_uuids.clone())
                 .unwrap_or_default(),
+            require_name_and_service: ident.is_some_and(|i| i.require_name_and_service),
+            local_name_advisory: ident.is_some_and(|i| i.local_name_advisory),
+            service_data: ident
+                .and_then(|i| i.service_data.as_ref())
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    let (pattern, mask) = entry.shape()?;
+                    Some(ServiceDataShapeDto {
+                        uuid: entry.uuid.to_ascii_lowercase(),
+                        pattern,
+                        mask,
+                    })
+                })
+                .collect(),
             company_ids: ident.map(Identification::company_ids).unwrap_or_default(),
             manufacturer_data_prefixes: spec
                 .device
@@ -4898,6 +4973,9 @@ struct MatchAxes {
     /// same reason a vendor UUID is — the spec named a payload and it held —
     /// and the only thing that lets a platform id below count for anything.
     manufacturer_prefixes: Vec<ManufacturerPrefixDto>,
+    /// Breaks ties; neither admits nor promotes, so `is_empty`, `agreeing` and
+    /// `confidence` leave it out.
+    service_data: ServiceDataEvidence,
     /// Likely tier.
     company_ids: Vec<u16>,
     /// The manufacturer-data counterpart of
@@ -5019,6 +5097,23 @@ impl MatchAxes {
             + usize::from(self.narrowed_shared)
             + usize::from(!self.company_ids.is_empty())
             + usize::from(self.mac_prefix_confidence() >= MacPrefixConfidence::Medium)
+    }
+
+    /// Drop the advertised-UUID evidence, all three kinds of it.
+    fn forget_service_uuids(&mut self) {
+        self.service_uuids.clear();
+        self.shared_service_uuids.clear();
+        self.infrastructure_service_uuids.clear();
+    }
+
+    /// Hold a scanned device to `require_name_and_service`: a name or a UUID
+    /// without the other is no evidence. The remaining axes stand.
+    fn require_name_and_service(&mut self) {
+        let served = !self.all_service_uuids().is_empty();
+        if !(self.by_name_prefix && served) {
+            self.by_name_prefix = false;
+            self.forget_service_uuids();
+        }
     }
 
     fn confidence(&self) -> MatchConfidence {
@@ -5317,6 +5412,27 @@ fn txt_conditions_hold(
     !narrowed
 }
 
+fn service_data_evidence(
+    declared: &[ServiceDataShapeDto],
+    heard: &[ServiceDataRecordDto],
+) -> ServiceDataEvidence {
+    declared
+        .iter()
+        .filter_map(|shape| {
+            let uuid = normalize_uuid(&shape.uuid);
+            let record = heard.iter().find(|r| normalize_uuid(&r.uuid) == uuid)?;
+            if shape.pattern.is_empty() {
+                return Some(ServiceDataEvidence::Loose);
+            }
+            let fits = record.data.len() >= shape.pattern.len()
+                && (shape.pattern.iter().zip(&shape.mask).zip(&record.data))
+                    .all(|((want, mask), byte)| byte & mask == want & mask);
+            fits.then_some(ServiceDataEvidence::Strict)
+        })
+        .max()
+        .unwrap_or(ServiceDataEvidence::None)
+}
+
 /// Compare one spec identity against one observation. The single place the
 /// matching rules live — both public matchers go through it, so the post-connect
 /// path and the scan path can never disagree about what "matched" means.
@@ -5433,6 +5549,7 @@ fn match_axes(
         shared_service_uuids,
         infrastructure_service_uuids,
         manufacturer_prefixes,
+        service_data: service_data_evidence(&identity.service_data, &device.service_data),
         company_ids,
         shared_company_ids,
         mac_prefix,
@@ -5851,6 +5968,7 @@ pub fn match_device_to_spec(
         company_ids: Vec::new(),
         manufacturer_data: Vec::new(),
         mac_address: None,
+        service_data: vec![],
     };
     specs
         .into_iter()
@@ -5878,7 +5996,14 @@ pub(crate) fn match_connected_device(
     identity: &SpecIdentityDto,
     device: &ScannedDeviceDto,
 ) -> Option<ConnectedMatch> {
-    let axes = match_axes(identity, device, None);
+    let mut axes = match_axes(identity, device, None);
+    // A shared UUID still needs the name here. The name does not need the
+    // UUID: an advertised one is often missing from the GATT table (iLEDColor's
+    // af30), and the Dart side already drops a name whose declared services are
+    // not on the device (`isContradictedNameOnlyMatch`).
+    if identity.require_name_and_service && !axes.by_name_prefix {
+        axes.forget_service_uuids();
+    }
     // The VENDOR UUIDs only, not `all_service_uuids`. The post-connect ranker
     // (`rankSpecMatches` in Dart) reads a non-empty list as UUID evidence,
     // which outranks a name. With the SIG-assigned half included, any device
@@ -5985,8 +6110,8 @@ pub(crate) fn match_network_over(
 }
 
 /// The shared tail of both scan matchers: run the axes function over the
-/// catalogue, keep what matched, and sort best-first — confidence, then how
-/// many volunteered identifiers (service UUIDs and declared payload prefixes
+/// catalogue, keep what matched, and sort best-first — confidence, then service
+/// data, then a name match, then how many volunteered identifiers (service UUIDs and declared payload prefixes
 /// on BLE, service types on the network; each path only ever populates its
 /// own) agreed, then spec order so
 /// the result is stable for a given catalogue rather than depending on sort
@@ -6019,6 +6144,7 @@ fn rank_matches(
                 matched_service_uuids,
                 matched_company_ids,
                 matched_manufacturer_prefixes: axes.manufacturer_prefixes,
+                service_data_evidence: axes.service_data,
                 matched_mac_prefix: axes.mac_prefix,
                 matched_service_types,
             })
@@ -6033,6 +6159,8 @@ fn rank_matches(
         };
         b.confidence
             .cmp(&a.confidence)
+            .then(b.service_data_evidence.cmp(&a.service_data_evidence))
+            .then(b.matched_by_name_prefix.cmp(&a.matched_by_name_prefix))
             .then(volunteered(b).cmp(&volunteered(a)))
             .then(a.spec_index.cmp(&b.spec_index))
     });
@@ -6080,6 +6208,9 @@ pub(crate) fn match_scanned_over(
     let device_mac = device.mac_address.as_deref().and_then(normalize_mac);
     rank_matches(identities, |index, identity| {
         let mut axes = match_axes(identity, &device, device_mac.as_deref());
+        if identity.require_name_and_service {
+            axes.require_name_and_service();
+        }
         let rules = masks.get(index).copied().unwrap_or_default();
         if rules.is_empty() {
             return axes;
@@ -9092,6 +9223,7 @@ commands:
             company_ids: vec![],
             manufacturer_data: vec![],
             mac_address: None,
+            service_data: vec![],
         }
     }
 
@@ -9761,6 +9893,7 @@ device:
             company_ids: vec![],
             manufacturer_data: vec![],
             mac_address: Some("c4:7c:8d:11:22:33".into()),
+            service_data: vec![],
         };
         // Weak is passed FIRST, so ordering can only come from confidence.
         let matches = match_scanned_device(vec![weak, strong], device);
@@ -11695,5 +11828,232 @@ entities:
         )
         .unwrap();
         assert!(writes.len() >= 2, "{writes:?}");
+    }
+
+    /// A pill box named A170 came up as an iLEDColor panel in the scan (`af30`)
+    /// and as an Inkbird thermometer once connected (`ff00`).
+    #[test]
+    fn a_shared_uuid_needs_the_name_and_the_name_needs_the_uuid() {
+        const AF30: &str = "0000af30-0000-1000-8000-00805f9b34fb";
+        let panel = SpecIdentityDto {
+            local_name_prefixes: vec!["iledcolor-".into()],
+            service_uuids: vec![AF30.into()],
+            require_name_and_service: true,
+            ..scan_identity_bare()
+        };
+        let pill_box = SpecIdentityDto {
+            local_name_prefixes: vec!["A170".into()],
+            ..scan_identity_bare()
+        };
+        let seen = |name: &str, uuids: &[&str]| ScannedDeviceDto {
+            name: name.into(),
+            service_uuids: uuids.iter().map(|u| u.to_string()).collect(),
+            company_ids: vec![],
+            manufacturer_data: vec![],
+            mac_address: None,
+            service_data: vec![],
+        };
+        let scan = |device| -> Vec<u32> {
+            match_scanned_device(vec![panel.clone(), pill_box.clone()], device)
+                .iter()
+                .map(|m| m.spec_index)
+                .collect()
+        };
+        assert_eq!(scan(seen("A170", &[AF30])), [1]);
+        assert_eq!(scan(seen("iledcolor-EA44", &[AF30])), [0]);
+        assert!(scan(seen("iledcolor-EA44", &[])).is_empty());
+        assert!(scan(seen("Somebody", &[AF30])).is_empty());
+
+        // Connected: the UUID alone still names nothing, but the name stands
+        // without it, because af30 is never in the GATT table.
+        assert!(match_connected_device(&panel, &seen("A170", &["af30"])).is_none());
+        let hit = match_connected_device(&panel, &seen("iledcolor-EA44", &["a950"])).unwrap();
+        assert!(hit.matched_by_name_prefix && hit.matched_service_uuids.is_empty());
+    }
+
+    /// A declared payload is enough on its own, name or no name.
+    #[test]
+    fn needing_both_leaves_the_payload_axis_alone() {
+        let panel = SpecIdentityDto {
+            local_name_prefixes: vec!["iledcolor-".into()],
+            service_uuids: vec!["0000af30-0000-1000-8000-00805f9b34fb".into()],
+            require_name_and_service: true,
+            manufacturer_data_prefixes: vec![ManufacturerPrefixDto {
+                company_id: 0x5401,
+                prefix: vec![0x42, 0x44],
+            }],
+            ..scan_identity_bare()
+        };
+        let renamed = ScannedDeviceDto {
+            name: "Living room".into(),
+            service_uuids: vec![],
+            company_ids: vec![0x5401],
+            manufacturer_data: vec![ManufacturerRecordDto {
+                company_id: 0x5401,
+                data: vec![0x42, 0x44, 0x02, 0x00],
+            }],
+            mac_address: None,
+            service_data: vec![],
+        };
+        let hits = match_scanned_device(vec![panel], renamed);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].confidence, MatchConfidence::Strong);
+    }
+
+    fn scan_identity_bare() -> SpecIdentityDto {
+        SpecIdentityDto {
+            local_name_prefixes: vec![],
+            service_uuids: vec![],
+            company_ids: vec![],
+            mac_prefixes: vec![],
+            ..scan_identity()
+        }
+    }
+
+    #[test]
+    fn the_key_is_read_from_a_spec() {
+        let yaml = r#"
+device:
+  name: "Panel"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  protocol: "ble"
+  identification:
+    local_name_prefix: "iledcolor-"
+    service_uuids: ["0000af30-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+services: []
+"#;
+        let read = |yaml: &str| {
+            let spec = crate::spec::parser::parse_device_spec(yaml).unwrap();
+            SpecIdentityDto::from(&DeviceSpecDto::from(&spec)).require_name_and_service
+        };
+        assert!(read(yaml));
+        assert!(!read(
+            &yaml.replace("    require_name_and_service: true\n", "")
+        ));
+    }
+
+    const FE95: &str = "0000fe95-0000-1000-8000-00805f9b34fb";
+
+    fn xiaomi(product: Option<[u8; 2]>) -> SpecIdentityDto {
+        let (pattern, mask) = match product {
+            Some([lo, hi]) => (vec![0, 0, lo, hi], vec![0, 0, 0xFF, 0xFF]),
+            None => (vec![], vec![]),
+        };
+        SpecIdentityDto {
+            service_uuids: vec![FE95.into()],
+            service_data: vec![ServiceDataShapeDto {
+                uuid: FE95.into(),
+                pattern,
+                mask,
+            }],
+            ..scan_identity_bare()
+        }
+    }
+
+    fn heard(uuids: &[&str], data: &[u8]) -> ScannedDeviceDto {
+        ScannedDeviceDto {
+            name: String::new(),
+            service_uuids: uuids.iter().map(|u| u.to_string()).collect(),
+            company_ids: vec![],
+            manufacturer_data: vec![],
+            service_data: vec![ServiceDataRecordDto {
+                uuid: "fe95".into(),
+                data: data.to_vec(),
+            }],
+            mac_address: None,
+        }
+    }
+
+    #[test]
+    fn service_data_orders_specs_that_already_match() {
+        let specs = vec![
+            xiaomi(None),
+            xiaomi(Some([0xD9, 0x30])),
+            xiaomi(Some([0x98, 0x00])),
+        ];
+        let plant = heard(&[FE95], &[0x71, 0x20, 0x98, 0x00, 0x01]);
+        let ranked = match_scanned_device(specs.clone(), plant);
+        let seen: Vec<_> = ranked
+            .iter()
+            .map(|m| (m.spec_index, m.service_data_evidence))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (2, ServiceDataEvidence::Strict),
+                (0, ServiceDataEvidence::Loose),
+                (1, ServiceDataEvidence::None),
+            ]
+        );
+        // It finds nothing by itself, and one cut short fits nothing.
+        assert!(match_scanned_device(specs, heard(&[], &[0x71, 0x20, 0x98, 0x00])).is_empty());
+        let short = match_scanned_device(vec![xiaomi(Some([0x98, 0]))], heard(&[FE95], &[0x71]));
+        assert_eq!(short[0].service_data_evidence, ServiceDataEvidence::None);
+    }
+
+    #[test]
+    fn a_name_breaks_a_tie_ahead_of_more_uuids() {
+        let two = [
+            "0000fff1-1111-1000-8000-00805f9b34fb",
+            "0000fff2-1111-1000-8000-00805f9b34fb",
+        ];
+        let by_uuids = SpecIdentityDto {
+            service_uuids: two.iter().map(|u| u.to_string()).collect(),
+            ..scan_identity_bare()
+        };
+        let by_name = SpecIdentityDto {
+            local_name_prefixes: vec!["Anova".into()],
+            service_uuids: vec![two[0].into()],
+            ..scan_identity_bare()
+        };
+        let mut device = heard(&two, &[]);
+        device.name = "Anova".into();
+        let ranked = match_scanned_device(vec![by_uuids, by_name], device);
+        assert_eq!(ranked[0].spec_index, 1);
+    }
+
+    #[test]
+    fn service_data_shapes_are_read_from_a_spec() {
+        let yaml = r#"
+device:
+  name: "Sensor"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  protocol: "ble"
+  identification:
+    local_name_prefix: "Flower"
+    local_name_advisory: true
+    service_data:
+      - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+        offset: 2
+        pattern: "9800"
+      - uuid: "0000fd77-0000-1000-8000-00805f9b34fb"
+        pattern: "0012"
+        mask: "0fff"
+      - uuid: "0000fcd2-0000-1000-8000-00805f9b34fb"
+      - uuid: "0000fcd3-0000-1000-8000-00805f9b34fb"
+        pattern: "0012"
+        mask: "0f"
+services: []
+"#;
+        let spec = crate::spec::parser::parse_device_spec(yaml).unwrap();
+        let identity = SpecIdentityDto::from(&DeviceSpecDto::from(&spec));
+        assert!(identity.local_name_advisory);
+        let shapes: Vec<_> = identity
+            .service_data
+            .iter()
+            .map(|s| (s.pattern.as_slice(), s.mask.as_slice()))
+            .collect();
+        // The last one's mask is the wrong length, so it can never be right.
+        assert_eq!(
+            shapes,
+            [
+                (&[0, 0, 0x98, 0][..], &[0, 0, 0xFF, 0xFF][..]),
+                (&[0, 0x12], &[0x0F, 0xFF]),
+                (&[], &[]),
+            ]
+        );
     }
 }

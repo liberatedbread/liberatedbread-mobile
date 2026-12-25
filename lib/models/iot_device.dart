@@ -43,6 +43,11 @@ class IoTDevice {
   /// surface the payload or the device carries none.
   final Map<int, List<int>> manufacturerData;
 
+  /// Service data: the bytes a device advertises under a service UUID, by that
+  /// UUID in its full lowercase form. Not the advertised service list; a UUID
+  /// may be in either or both.
+  final Map<String, List<int>> serviceData;
+
   const IoTDevice({
     required this.id,
     required this.name,
@@ -53,6 +58,7 @@ class IoTDevice {
     this.serviceUuids = const [],
     this.companyIds = const [],
     this.manufacturerData = const {},
+    this.serviceData = const {},
   }) : lastSeen = lastSeen ?? discoveredAt;
 
   bool get isNearby => rssi > AppConstants.nearbyRssiThreshold;
@@ -90,7 +96,8 @@ class IoTDevice {
       other.name == name &&
       listEquals(other.serviceUuids, serviceUuids) &&
       listEquals(other.companyIds, companyIds) &&
-      _sameManufacturerData(other.manufacturerData);
+      _sameManufacturerData(other.manufacturerData) &&
+      sameAdvertisedData(serviceData, other.serviceData);
 
   bool _sameManufacturerData(Map<int, List<int>> other) =>
       sameManufacturerData(manufacturerData, other);
@@ -114,7 +121,11 @@ String heardNameOf(String label, {required String id}) =>
 /// model learned to see a panel re-advertise its dimensions (32x8 where it
 /// said 16x16) while the coalescer, which is what actually decides whether a
 /// sighting is emitted, still compared everything but the bytes.
-bool sameManufacturerData(Map<int, List<int>> a, Map<int, List<int>> b) {
+bool sameManufacturerData(Map<int, List<int>> a, Map<int, List<int>> b) =>
+    sameAdvertisedData(a, b);
+
+/// [sameManufacturerData] for records under any kind of key.
+bool sameAdvertisedData<K>(Map<K, List<int>> a, Map<K, List<int>> b) {
   if (a.length != b.length) return false;
   for (final entry in a.entries) {
     final theirs = b[entry.key];

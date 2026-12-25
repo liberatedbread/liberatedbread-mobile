@@ -69,4 +69,17 @@ void main() {
       expect(BleAdvertisement.fromJson(stored), isNull, reason: '$stored');
     }
   });
+
+  test('service data is kept from a sighting and never saved', () {
+    const uuid = '0000181b-0000-1000-8000-00805f9b34fb';
+    const heard = BleAdvertisement(
+      companyIds: [1],
+      serviceData: {
+        uuid: [1, 2],
+      },
+    );
+    expect(heard.toJson().keys, ['companyIds']);
+    const later = BleAdvertisement(companyIds: [2]);
+    expect(later.over(heard).serviceData, heard.serviceData);
+  });
 }

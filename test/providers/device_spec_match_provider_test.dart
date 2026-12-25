@@ -99,12 +99,14 @@ SpecMatch _match(
   bool byNamePrefix = false,
   List<String> serviceUuids = const [],
   MatchConfidence confidence = MatchConfidence.likely,
+  ServiceDataEvidence serviceData = ServiceDataEvidence.none,
   int index = 0,
 }) => SpecMatch(
   entry: _entry(spec, index: index),
   matchedByNamePrefix: byNamePrefix,
   confidence: confidence,
   matchedServiceUuids: serviceUuids,
+  serviceDataEvidence: serviceData,
 );
 
 SpecMatchRequest _req({
@@ -145,6 +147,74 @@ void main() {
       serviceUuids: const [_svcUuid],
       confidence: MatchConfidence.strong,
     );
+
+    test('a name the owner can change is not held against the device', () {
+      SpecMatch named({required bool advisory}) => SpecMatch(
+        entry: CatalogueSpec(
+          index: 0,
+          key: 'Cooker|Acme',
+          yaml: '',
+          protocolHandler: null,
+          gattServiceUuids: const [
+            '0000fff1-1111-1000-8000-00805f9b34fb',
+            '0000fff2-1111-1000-8000-00805f9b34fb',
+          ],
+          identity: SpecIdentityDto(
+            deviceName: 'Cooker',
+            manufacturer: 'Acme',
+            localNamePrefixes: const ['Cooker'],
+            localNameAdvisory: advisory,
+            localNames: const [],
+            serviceUuids: const [],
+            companyIds: Uint16List(0),
+            macPrefixes: const [],
+            mdnsServiceTypes: const [],
+            ssdpSearchTargets: const [],
+            lanProtocols: const [],
+            nameMatchers: const [],
+            txtMatchGroups: const [],
+            platformFallbackTypes: const [],
+          ),
+        ),
+        matchedByNamePrefix: false,
+        confidence: MatchConfidence.strong,
+        matchedServiceUuids: const [],
+      );
+      int fingerprint(SpecMatch m) => gattFingerprintOf(
+        m,
+        discoveredUuids: m.entry.gattServiceUuids,
+        deviceName: 'Kitchen',
+      );
+      expect(fingerprint(named(advisory: false)), 0);
+      expect(fingerprint(named(advisory: true)), 2);
+    });
+
+    test('service data settles a tie, and only a tie', () {
+      SpecMatch by(ServiceDataEvidence evidence, int index) => _match(
+        _spec,
+        serviceUuids: const [_svcUuid],
+        confidence: MatchConfidence.strong,
+        serviceData: evidence,
+        index: index,
+      );
+      final strict = by(ServiceDataEvidence.strict, 2);
+      final ranked = rankSpecMatches(
+        [
+          by(ServiceDataEvidence.none, 0),
+          by(ServiceDataEvidence.loose, 1),
+          strict,
+        ],
+        discoveredUuids: const [_svcUuid],
+      );
+      expect([for (final m in ranked) m.entry.index], [2, 1, 0]);
+      expect(topTiedSpecMatches(ranked), [strict]);
+
+      final named = rankSpecMatches(
+        [strict, corroborated],
+        discoveredUuids: const [_svcUuid],
+      );
+      expect(named.first, corroborated);
+    });
 
     test('evidence tiers order corroborated > uuidOnly > nameOnly', () {
       expect(matchEvidenceOf(corroborated), MatchEvidence.corroborated);

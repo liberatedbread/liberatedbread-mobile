@@ -9,9 +9,9 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `cmp`, `cmp`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `partial_cmp`, `partial_cmp`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
 /// Resolve a `device_reported` panel's REAL width/height from its BLE
@@ -2406,6 +2406,17 @@ class DeviceSpecDto {
   final List<String> localNames;
   final List<String> serviceUuids;
 
+  /// Whether a name and an advertised service UUID are both needed: the UUID
+  /// is one unrelated devices share. See `match_axes`.
+  final bool requireNameAndService;
+
+  /// Whether the owner can rename the device, so that a name which does not
+  /// match is no evidence against this spec.
+  final bool localNameAdvisory;
+
+  /// Service data that breaks ties. See [`ServiceDataShapeDto`].
+  final List<ServiceDataShapeDto> serviceData;
+
   /// Bluetooth SIG company IDs this device family advertises in its
   /// manufacturer-specific data, primary first. Empty when the spec declares
   /// none.
@@ -2522,6 +2533,9 @@ class DeviceSpecDto {
     required this.localNamePrefixes,
     required this.localNames,
     required this.serviceUuids,
+    this.requireNameAndService = false,
+    this.localNameAdvisory = false,
+    this.serviceData = const [],
     required this.companyIds,
     this.manufacturerDataPrefixes = const [],
     this.manufacturerDataMasks = const [],
@@ -2561,6 +2575,9 @@ class DeviceSpecDto {
       localNamePrefixes.hashCode ^
       localNames.hashCode ^
       serviceUuids.hashCode ^
+      requireNameAndService.hashCode ^
+      localNameAdvisory.hashCode ^
+      serviceData.hashCode ^
       companyIds.hashCode ^
       manufacturerDataPrefixes.hashCode ^
       manufacturerDataMasks.hashCode ^
@@ -2602,6 +2619,9 @@ class DeviceSpecDto {
           localNamePrefixes == other.localNamePrefixes &&
           localNames == other.localNames &&
           serviceUuids == other.serviceUuids &&
+          requireNameAndService == other.requireNameAndService &&
+          localNameAdvisory == other.localNameAdvisory &&
+          serviceData == other.serviceData &&
           companyIds == other.companyIds &&
           manufacturerDataPrefixes == other.manufacturerDataPrefixes &&
           manufacturerDataMasks == other.manufacturerDataMasks &&
@@ -5562,6 +5582,9 @@ class ScanMatch {
   /// that build a match by hand need not name it.
   final List<ManufacturerPrefixDto> matchedManufacturerPrefixes;
 
+  /// How far the device's service data bears this match out.
+  final ServiceDataEvidence serviceDataEvidence;
+
   /// The spec MAC prefix that the device's address starts with, as the spec
   /// wrote it, with the spec's verdict on how much that block is worth.
   /// `None` when the address did not match (or was not available).
@@ -5586,6 +5609,7 @@ class ScanMatch {
     required this.matchedServiceUuids,
     required this.matchedCompanyIds,
     this.matchedManufacturerPrefixes = const [],
+    this.serviceDataEvidence = ServiceDataEvidence.none,
     this.matchedMacPrefix,
     required this.matchedServiceTypes,
   });
@@ -5606,6 +5630,7 @@ class ScanMatch {
       matchedServiceUuids.hashCode ^
       matchedCompanyIds.hashCode ^
       matchedManufacturerPrefixes.hashCode ^
+      serviceDataEvidence.hashCode ^
       matchedMacPrefix.hashCode ^
       matchedServiceTypes.hashCode;
 
@@ -5628,6 +5653,7 @@ class ScanMatch {
           matchedServiceUuids == other.matchedServiceUuids &&
           matchedCompanyIds == other.matchedCompanyIds &&
           matchedManufacturerPrefixes == other.matchedManufacturerPrefixes &&
+          serviceDataEvidence == other.serviceDataEvidence &&
           matchedMacPrefix == other.matchedMacPrefix &&
           matchedServiceTypes == other.matchedServiceTypes;
 }
@@ -5656,6 +5682,9 @@ class ScannedDeviceDto {
   /// device looked up by name — are the majority.
   final List<ManufacturerRecordDto> manufacturerData;
 
+  /// Service data by UUID. Only breaks ties.
+  final List<ServiceDataRecordDto> serviceData;
+
   /// The hardware address, when the platform reports one.
   ///
   /// `None` on Apple platforms: CoreBluetooth substitutes a per-host UUID for
@@ -5669,6 +5698,7 @@ class ScannedDeviceDto {
     required this.serviceUuids,
     required this.companyIds,
     this.manufacturerData = const [],
+    this.serviceData = const [],
     this.macAddress,
   });
 
@@ -5678,6 +5708,7 @@ class ScannedDeviceDto {
       serviceUuids.hashCode ^
       companyIds.hashCode ^
       manufacturerData.hashCode ^
+      serviceData.hashCode ^
       macAddress.hashCode;
 
   @override
@@ -5689,6 +5720,7 @@ class ScannedDeviceDto {
           serviceUuids == other.serviceUuids &&
           companyIds == other.companyIds &&
           manufacturerData == other.manufacturerData &&
+          serviceData == other.serviceData &&
           macAddress == other.macAddress;
 }
 
@@ -5734,6 +5766,67 @@ class SecurityAdvisoryDto {
           advisoryUrl == other.advisoryUrl &&
           mitigationSummary == other.mitigationSummary &&
           mitigationUrl == other.mitigationUrl;
+}
+
+/// How far a device's service data agrees with a spec. It only orders specs
+/// that matched on something else.
+enum ServiceDataEvidence {
+  none,
+
+  /// A declared UUID is present.
+  loose,
+
+  /// Declared bytes hold too.
+  strict;
+
+  static Future<ServiceDataEvidence> default_() =>
+      RustLib.instance.api.crateApiDeviceApiServiceDataEvidenceDefault();
+}
+
+/// One service-data record as a scan saw it: the bytes after the UUID.
+class ServiceDataRecordDto {
+  final String uuid;
+  final Uint8List data;
+
+  const ServiceDataRecordDto({required this.uuid, required this.data});
+
+  @override
+  int get hashCode => uuid.hashCode ^ data.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ServiceDataRecordDto &&
+          runtimeType == other.runtimeType &&
+          uuid == other.uuid &&
+          data == other.data;
+}
+
+/// Service data a spec says its device advertises. Both lists count from the
+/// first byte after the UUID and are equally long; both empty when the spec
+/// asks only that the UUID be there.
+class ServiceDataShapeDto {
+  final String uuid;
+  final Uint8List pattern;
+  final Uint8List mask;
+
+  const ServiceDataShapeDto({
+    required this.uuid,
+    required this.pattern,
+    required this.mask,
+  });
+
+  @override
+  int get hashCode => uuid.hashCode ^ pattern.hashCode ^ mask.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ServiceDataShapeDto &&
+          runtimeType == other.runtimeType &&
+          uuid == other.uuid &&
+          pattern == other.pattern &&
+          mask == other.mask;
 }
 
 class ServiceDto {
@@ -6092,6 +6185,17 @@ class SpecIdentityDto {
   /// a bare factory-default name only. Empty when the spec declares none.
   final List<String> localNames;
   final List<String> serviceUuids;
+
+  /// Whether a name and an advertised service UUID are both needed: the UUID
+  /// is one unrelated devices share. See `match_axes`.
+  final bool requireNameAndService;
+
+  /// Whether the owner can rename the device, so that a name which does not
+  /// match is no evidence against this spec.
+  final bool localNameAdvisory;
+
+  /// Service data that breaks ties. See [`ServiceDataShapeDto`].
+  final List<ServiceDataShapeDto> serviceData;
   final Uint16List companyIds;
 
   /// [`DeviceSpecDto::manufacturer_data_prefixes`]: the payload shapes that
@@ -6160,6 +6264,9 @@ class SpecIdentityDto {
     required this.localNamePrefixes,
     required this.localNames,
     required this.serviceUuids,
+    this.requireNameAndService = false,
+    this.localNameAdvisory = false,
+    this.serviceData = const [],
     required this.companyIds,
     this.manufacturerDataPrefixes = const [],
     this.manufacturerDataMasks = const [],
@@ -6186,6 +6293,9 @@ class SpecIdentityDto {
       localNamePrefixes.hashCode ^
       localNames.hashCode ^
       serviceUuids.hashCode ^
+      requireNameAndService.hashCode ^
+      localNameAdvisory.hashCode ^
+      serviceData.hashCode ^
       companyIds.hashCode ^
       manufacturerDataPrefixes.hashCode ^
       manufacturerDataMasks.hashCode ^
@@ -6214,6 +6324,9 @@ class SpecIdentityDto {
           localNamePrefixes == other.localNamePrefixes &&
           localNames == other.localNames &&
           serviceUuids == other.serviceUuids &&
+          requireNameAndService == other.requireNameAndService &&
+          localNameAdvisory == other.localNameAdvisory &&
+          serviceData == other.serviceData &&
           companyIds == other.companyIds &&
           manufacturerDataPrefixes == other.manufacturerDataPrefixes &&
           manufacturerDataMasks == other.manufacturerDataMasks &&

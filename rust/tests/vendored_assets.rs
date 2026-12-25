@@ -1119,6 +1119,7 @@ fn the_vendored_casambi_networks_are_driven() {
             data: vec![1, 2, 3, 4, 5, 6, version],
         }],
         mac_address: None,
+        service_data: vec![],
     };
     for (version, index) in [(5, 0), (9, 0), (0x2A, 1), (0x2B, 1)] {
         let matches = catalogue.match_scanned(scanned(version, &["fe4d"]));
@@ -2972,6 +2973,7 @@ fn a_platform_company_id_alone_claims_nothing_in_the_catalogue() {
             company_ids: vec![id],
             manufacturer_data: Vec::new(),
             mac_address: None,
+            service_data: vec![],
         };
         let matches = match_scanned_device(identities.clone(), bare);
         assert!(
@@ -5506,6 +5508,7 @@ fn a_gvh5075_advertisement_ranks_the_thermometer_first() {
             company_ids: records.iter().map(|r| r.company_id).collect(),
             manufacturer_data: records,
             mac_address: None,
+            service_data: vec![],
         };
         match_scanned_device(identities.clone(), device)
     };
@@ -5700,6 +5703,7 @@ fn infrastructure_service_uuids_admit_no_match() {
         company_ids: vec![],
         manufacturer_data: vec![],
         mac_address: None,
+        service_data: vec![],
     };
     assert!(match_scanned_device(vec![hydrao.clone()], device("Foo")).is_empty());
     let matched = match_scanned_device(vec![hydrao], device("HYDRAO_SHOWER"));
@@ -5806,6 +5810,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
             company_ids: vec![],
             manufacturer_data: vec![],
             mac_address: None,
+            service_data: vec![],
         },
         ScannedDeviceDto {
             name: "LYWSD03MMC".into(),
@@ -5813,6 +5818,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
             company_ids: vec![0x004c],
             manufacturer_data: vec![],
             mac_address: Some("A4:C1:38:00:11:22".into()),
+            service_data: vec![],
         },
         ScannedDeviceDto {
             name: "Unknown".into(),
@@ -5820,6 +5826,7 @@ fn the_catalogue_handle_matches_and_sweeps_like_the_by_value_doors() {
             company_ids: vec![],
             manufacturer_data: vec![],
             mac_address: None,
+            service_data: vec![],
         },
     ];
     for device in scanned {

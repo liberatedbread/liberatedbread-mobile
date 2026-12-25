@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Better guesses between look-alike Bluetooth devices.** When two types fit a
+  device equally well, the app now also goes by the service data it broadcasts,
+  such as a Xiaomi product number, and then by its name. A device you have
+  renamed is no longer marked down for it.
 - **Controls for a lot more lights and LED signs**, most of them straight from
   the catalogue with no code of their own: iPixel Color panels, CoolLEDX
   signs, iDotMatrix panels, LED helmets, the Magic Home and SP108E Wi-Fi
@@ -67,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A pill box is no longer taken for a thermometer or an LED panel.** Some
+  service ids are used by many unrelated devices. A spec can now say it needs
+  the device's name as well, and the app honours that. It takes effect once the
+  bundled catalogue is next updated.
 - **The Johnson LDM330 laser meter shows distances and stays connected.** The
   app never answered the meter when it asked whether anyone was listening, and
   could not read the measurements it sent.

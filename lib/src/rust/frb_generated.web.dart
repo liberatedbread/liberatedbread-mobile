@@ -931,6 +931,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SerialPortInfoDto> dco_decode_list_serial_port_info_dto(dynamic raw);
 
   @protected
+  List<ServiceDataRecordDto> dco_decode_list_service_data_record_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<ServiceDataShapeDto> dco_decode_list_service_data_shape_dto(dynamic raw);
+
+  @protected
   List<ServiceDto> dco_decode_list_service_dto(dynamic raw);
 
   @protected
@@ -1425,6 +1433,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SerialReadDto dco_decode_serial_read_dto(dynamic raw);
+
+  @protected
+  ServiceDataEvidence dco_decode_service_data_evidence(dynamic raw);
+
+  @protected
+  ServiceDataRecordDto dco_decode_service_data_record_dto(dynamic raw);
+
+  @protected
+  ServiceDataShapeDto dco_decode_service_data_shape_dto(dynamic raw);
 
   @protected
   ServiceDto dco_decode_service_dto(dynamic raw);
@@ -2683,6 +2700,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ServiceDataRecordDto> sse_decode_list_service_data_record_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ServiceDataShapeDto> sse_decode_list_service_data_shape_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ServiceDto> sse_decode_list_service_dto(SseDeserializer deserializer);
 
   @protected
@@ -3317,6 +3344,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SerialReadDto sse_decode_serial_read_dto(SseDeserializer deserializer);
+
+  @protected
+  ServiceDataEvidence sse_decode_service_data_evidence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ServiceDataRecordDto sse_decode_service_data_record_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ServiceDataShapeDto sse_decode_service_data_shape_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ServiceDto sse_decode_service_dto(SseDeserializer deserializer);
@@ -4932,6 +4974,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_service_data_record_dto(
+    List<ServiceDataRecordDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_service_data_shape_dto(
+    List<ServiceDataShapeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_service_dto(
     List<ServiceDto> self,
     SseSerializer serializer,
@@ -5746,6 +5800,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_serial_read_dto(SerialReadDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_service_data_evidence(
+    ServiceDataEvidence self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_service_data_record_dto(
+    ServiceDataRecordDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_service_data_shape_dto(
+    ServiceDataShapeDto self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_service_dto(ServiceDto self, SseSerializer serializer);

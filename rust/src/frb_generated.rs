@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.9.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1955641509;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -917196841;
 
 // Section: executor
 
@@ -11030,6 +11030,40 @@ fn wire__crate__api__serial_api__serial_write_impl(
         },
     )
 }
+fn wire__crate__api__device_api__service_data_evidence_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "service_data_evidence_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Result::<_, ()>::Ok(
+                        crate::api::device_api::ServiceDataEvidence::default(),
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__device_api__setup_instructions_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -13809,6 +13843,10 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
         let mut var_localNamePrefixes = <Vec<String>>::sse_decode(deserializer);
         let mut var_localNames = <Vec<String>>::sse_decode(deserializer);
         let mut var_serviceUuids = <Vec<String>>::sse_decode(deserializer);
+        let mut var_requireNameAndService = <bool>::sse_decode(deserializer);
+        let mut var_localNameAdvisory = <bool>::sse_decode(deserializer);
+        let mut var_serviceData =
+            <Vec<crate::api::device_api::ServiceDataShapeDto>>::sse_decode(deserializer);
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerDataPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
@@ -13852,6 +13890,9 @@ impl SseDecode for crate::api::device_api::DeviceSpecDto {
             local_name_prefixes: var_localNamePrefixes,
             local_names: var_localNames,
             service_uuids: var_serviceUuids,
+            require_name_and_service: var_requireNameAndService,
+            local_name_advisory: var_localNameAdvisory,
+            service_data: var_serviceData,
             company_ids: var_companyIds,
             manufacturer_data_prefixes: var_manufacturerDataPrefixes,
             manufacturer_data_masks: var_manufacturerDataMasks,
@@ -15693,6 +15734,34 @@ impl SseDecode for Vec<crate::api::serial_api::SerialPortInfoDto> {
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
             ans_.push(<crate::api::serial_api::SerialPortInfoDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::device_api::ServiceDataRecordDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::ServiceDataRecordDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::device_api::ServiceDataShapeDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::ServiceDataShapeDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -17910,6 +17979,8 @@ impl SseDecode for crate::api::device_api::ScanMatch {
         let mut var_matchedCompanyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_matchedManufacturerPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
+        let mut var_serviceDataEvidence =
+            <crate::api::device_api::ServiceDataEvidence>::sse_decode(deserializer);
         let mut var_matchedMacPrefix =
             <Option<crate::api::device_api::MacPrefixDto>>::sse_decode(deserializer);
         let mut var_matchedServiceTypes = <Vec<String>>::sse_decode(deserializer);
@@ -17928,6 +17999,7 @@ impl SseDecode for crate::api::device_api::ScanMatch {
             matched_service_uuids: var_matchedServiceUuids,
             matched_company_ids: var_matchedCompanyIds,
             matched_manufacturer_prefixes: var_matchedManufacturerPrefixes,
+            service_data_evidence: var_serviceDataEvidence,
             matched_mac_prefix: var_matchedMacPrefix,
             matched_service_types: var_matchedServiceTypes,
         };
@@ -17942,12 +18014,15 @@ impl SseDecode for crate::api::device_api::ScannedDeviceDto {
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerData =
             <Vec<crate::api::device_api::ManufacturerRecordDto>>::sse_decode(deserializer);
+        let mut var_serviceData =
+            <Vec<crate::api::device_api::ServiceDataRecordDto>>::sse_decode(deserializer);
         let mut var_macAddress = <Option<String>>::sse_decode(deserializer);
         return crate::api::device_api::ScannedDeviceDto {
             name: var_name,
             service_uuids: var_serviceUuids,
             company_ids: var_companyIds,
             manufacturer_data: var_manufacturerData,
+            service_data: var_serviceData,
             mac_address: var_macAddress,
         };
     }
@@ -17999,6 +18074,45 @@ impl SseDecode for crate::api::serial_api::SerialReadDto {
         return crate::api::serial_api::SerialReadDto {
             data: var_data,
             timed_out: var_timedOut,
+        };
+    }
+}
+
+impl SseDecode for crate::api::device_api::ServiceDataEvidence {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::device_api::ServiceDataEvidence::None,
+            1 => crate::api::device_api::ServiceDataEvidence::Loose,
+            2 => crate::api::device_api::ServiceDataEvidence::Strict,
+            _ => unreachable!("Invalid variant for ServiceDataEvidence: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::device_api::ServiceDataRecordDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        let mut var_data = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::device_api::ServiceDataRecordDto {
+            uuid: var_uuid,
+            data: var_data,
+        };
+    }
+}
+
+impl SseDecode for crate::api::device_api::ServiceDataShapeDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        let mut var_pattern = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_mask = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::device_api::ServiceDataShapeDto {
+            uuid: var_uuid,
+            pattern: var_pattern,
+            mask: var_mask,
         };
     }
 }
@@ -18158,6 +18272,10 @@ impl SseDecode for crate::api::device_api::SpecIdentityDto {
         let mut var_localNamePrefixes = <Vec<String>>::sse_decode(deserializer);
         let mut var_localNames = <Vec<String>>::sse_decode(deserializer);
         let mut var_serviceUuids = <Vec<String>>::sse_decode(deserializer);
+        let mut var_requireNameAndService = <bool>::sse_decode(deserializer);
+        let mut var_localNameAdvisory = <bool>::sse_decode(deserializer);
+        let mut var_serviceData =
+            <Vec<crate::api::device_api::ServiceDataShapeDto>>::sse_decode(deserializer);
         let mut var_companyIds = <Vec<u16>>::sse_decode(deserializer);
         let mut var_manufacturerDataPrefixes =
             <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_decode(deserializer);
@@ -18186,6 +18304,9 @@ impl SseDecode for crate::api::device_api::SpecIdentityDto {
             local_name_prefixes: var_localNamePrefixes,
             local_names: var_localNames,
             service_uuids: var_serviceUuids,
+            require_name_and_service: var_requireNameAndService,
+            local_name_advisory: var_localNameAdvisory,
+            service_data: var_serviceData,
             company_ids: var_companyIds,
             manufacturer_data_prefixes: var_manufacturerDataPrefixes,
             manufacturer_data_masks: var_manufacturerDataMasks,
@@ -20121,181 +20242,187 @@ fn pde_ffi_dispatcher_primary_impl(
             wire__crate__api__serial_api__serial_read_exact_impl(port, ptr, rust_vec_len, data_len)
         }
         276 => wire__crate__api__serial_api__serial_write_impl(port, ptr, rust_vec_len, data_len),
-        277 => {
+        277 => wire__crate__api__device_api__service_data_evidence_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        278 => {
             wire__crate__api__device_api__setup_instructions_impl(port, ptr, rust_vec_len, data_len)
         }
-        278 => {
+        279 => {
             wire__crate__api__device_api__soft_ap_profiles_impl(port, ptr, rust_vec_len, data_len)
         }
-        279 => {
+        280 => {
             wire__crate__api__device_api__spec_ble_handshake_impl(port, ptr, rust_vec_len, data_len)
         }
-        280 => wire__crate__api__device_api__spec_state_topic_fallbacks_impl(
+        281 => wire__crate__api__device_api__spec_state_topic_fallbacks_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        281 => wire__crate__api__sdp_api__spp_rfcomm_channel_from_sdp_response_impl(
+        282 => wire__crate__api__sdp_api__spp_rfcomm_channel_from_sdp_response_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        282 => wire__crate__api__sdp_api__spp_sdp_request_impl(port, ptr, rust_vec_len, data_len),
-        283 => wire__crate__api__readonly_api__sunspec_decode_common_impl(
+        283 => wire__crate__api__sdp_api__spp_sdp_request_impl(port, ptr, rust_vec_len, data_len),
+        284 => wire__crate__api__readonly_api__sunspec_decode_common_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        284 => wire__crate__api__readonly_api__sunspec_decode_inverter_impl(
+        285 => wire__crate__api__readonly_api__sunspec_decode_inverter_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        285 => wire__crate__api__readonly_api__sunspec_decode_meter_common_impl(
+        286 => wire__crate__api__readonly_api__sunspec_decode_meter_common_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        286 => wire__crate__api__readonly_api__sunspec_decode_meter_power_impl(
+        287 => wire__crate__api__readonly_api__sunspec_decode_meter_power_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        291 => wire__crate__api__device_api__tuya_parse_broadcast_impl(
+        292 => wire__crate__api__device_api__tuya_parse_broadcast_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        292 => wire__crate__api__radio_api__uv5r_apply_band_limits_impl(
+        293 => wire__crate__api__radio_api__uv5r_apply_band_limits_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        293 => wire__crate__api__radio_api__uv5r_baud_rate_impl(port, ptr, rust_vec_len, data_len),
-        294 => {
+        294 => wire__crate__api__radio_api__uv5r_baud_rate_impl(port, ptr, rust_vec_len, data_len),
+        295 => {
             wire__crate__api__radio_api__uv5r_changed_blocks_impl(port, ptr, rust_vec_len, data_len)
         }
-        295 => {
+        296 => {
             wire__crate__api__radio_api__uv5r_check_firmware_impl(port, ptr, rust_vec_len, data_len)
         }
-        296 => wire__crate__api__radio_api__uv5r_copy_band_limits_impl(
+        297 => wire__crate__api__radio_api__uv5r_copy_band_limits_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        297 => wire__crate__api__radio_api__uv5r_decode_channels_impl(
+        298 => wire__crate__api__radio_api__uv5r_decode_channels_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        298 => wire__crate__api__radio_api__uv5r_encode_channels_impl(
+        299 => wire__crate__api__radio_api__uv5r_encode_channels_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        299 => {
+        300 => {
             wire__crate__api__radio_api__uv5r_factory_image_impl(port, ptr, rust_vec_len, data_len)
         }
-        300 => wire__crate__api__radio_api__uv5r_firmware_impl(port, ptr, rust_vec_len, data_len),
-        301 => {
+        301 => wire__crate__api__radio_api__uv5r_firmware_impl(port, ptr, rust_vec_len, data_len),
+        302 => {
             wire__crate__api__radio_api__uv5r_ident_magics_impl(port, ptr, rust_vec_len, data_len)
         }
-        302 => wire__crate__api__radio_api__uv5r_ident_reply_complete_impl(
+        303 => wire__crate__api__radio_api__uv5r_ident_reply_complete_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        303 => {
+        304 => {
             wire__crate__api__radio_api__uv5r_ident_request_impl(port, ptr, rust_vec_len, data_len)
         }
-        304 => wire__crate__api__radio_api__uv5r_image_len_impl(port, ptr, rust_vec_len, data_len),
-        305 => {
+        305 => wire__crate__api__radio_api__uv5r_image_len_impl(port, ptr, rust_vec_len, data_len),
+        306 => {
             wire__crate__api__radio_api__uv5r_parse_ident_impl(port, ptr, rust_vec_len, data_len)
         }
-        306 => {
+        307 => {
             wire__crate__api__radio_api__uv5r_parse_probe_impl(port, ptr, rust_vec_len, data_len)
         }
-        307 => wire__crate__api__radio_api__uv5r_parse_read_reply_impl(
+        308 => wire__crate__api__radio_api__uv5r_parse_read_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        308 => {
+        309 => {
             wire__crate__api__radio_api__uv5r_probe_reads_impl(port, ptr, rust_vec_len, data_len)
         }
-        309 => wire__crate__api__radio_api__uv5r_read_band_limits_impl(
+        310 => wire__crate__api__radio_api__uv5r_read_band_limits_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        310 => {
+        311 => {
             wire__crate__api__radio_api__uv5r_read_command_impl(port, ptr, rust_vec_len, data_len)
         }
-        311 => wire__crate__api__radio_api__uv5r_read_plan_impl(port, ptr, rust_vec_len, data_len),
-        312 => {
+        312 => wire__crate__api__radio_api__uv5r_read_plan_impl(port, ptr, rust_vec_len, data_len),
+        313 => {
             wire__crate__api__radio_api__uv5r_restore_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        313 => {
+        314 => {
             wire__crate__api__radio_api__uv5r_verify_plan_impl(port, ptr, rust_vec_len, data_len)
         }
-        314 => {
+        315 => {
             wire__crate__api__radio_api__uv5r_write_command_impl(port, ptr, rust_vec_len, data_len)
         }
-        315 => wire__crate__api__uv_print_api__uv_artwork_impl(port, ptr, rust_vec_len, data_len),
-        317 => {
+        316 => wire__crate__api__uv_print_api__uv_artwork_impl(port, ptr, rust_vec_len, data_len),
+        318 => {
             wire__crate__api__device_api__websocket_surface_impl(port, ptr, rust_vec_len, data_len)
         }
-        318 => wire__crate__api__device_api__wemo_network_status_impl(
+        319 => wire__crate__api__device_api__wemo_network_status_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        319 => {
+        320 => {
             wire__crate__api__enphase_api__xbee_decode_frame_impl(port, ptr, rust_vec_len, data_len)
         }
-        320 => {
+        321 => {
             wire__crate__api__enphase_api__xbee_encode_frame_impl(port, ptr, rust_vec_len, data_len)
         }
-        321 => wire__crate__api__device_api__yeelight_decode_reply_impl(
+        322 => wire__crate__api__device_api__yeelight_decode_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        322 => wire__crate__api__device_api__yeelight_encode_line_impl(
+        323 => wire__crate__api__device_api__yeelight_encode_line_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        323 => wire__crate__api__readonly_api__yummly_decode_frame_impl(
+        324 => wire__crate__api__readonly_api__yummly_decode_frame_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        324 => wire__crate__api__readonly_api__yummly_encode_challenge_reply_impl(
+        325 => wire__crate__api__readonly_api__yummly_encode_challenge_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        325 => wire__crate__api__readonly_api__yummly_encode_read_impl(
+        326 => wire__crate__api__readonly_api__yummly_encode_read_impl(
             port,
             ptr,
             rust_vec_len,
@@ -20435,21 +20562,21 @@ fn pde_ffi_dispatcher_sync_impl(
         ),
         208 => wire__crate__api__pppp_api__pppp_port_impl(ptr, rust_vec_len, data_len),
         269 => wire__crate__api__eufy_api__seal_eufy_frame_impl(ptr, rust_vec_len, data_len),
-        287 => {
+        288 => {
             wire__crate__api__readonly_api__sunspec_encode_read_impl(ptr, rust_vec_len, data_len)
         }
-        288 => {
+        289 => {
             wire__crate__api__readonly_api__sunspec_exception_code_impl(ptr, rust_vec_len, data_len)
         }
-        289 => wire__crate__api__readonly_api__sunspec_exception_meaning_impl(
+        290 => wire__crate__api__readonly_api__sunspec_exception_meaning_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        290 => {
+        291 => {
             wire__crate__api__readonly_api__sunspec_reply_length_impl(ptr, rust_vec_len, data_len)
         }
-        316 => wire__crate__api__uv_print_api__uv_layout_impl(ptr, rust_vec_len, data_len),
+        317 => wire__crate__api__uv_print_api__uv_layout_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -21585,6 +21712,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::DeviceSpecDto {
             self.local_name_prefixes.into_into_dart().into_dart(),
             self.local_names.into_into_dart().into_dart(),
             self.service_uuids.into_into_dart().into_dart(),
+            self.require_name_and_service.into_into_dart().into_dart(),
+            self.local_name_advisory.into_into_dart().into_dart(),
+            self.service_data.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data_prefixes.into_into_dart().into_dart(),
             self.manufacturer_data_masks.into_into_dart().into_dart(),
@@ -24397,6 +24527,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::ScanMatch {
             self.matched_manufacturer_prefixes
                 .into_into_dart()
                 .into_dart(),
+            self.service_data_evidence.into_into_dart().into_dart(),
             self.matched_mac_prefix.into_into_dart().into_dart(),
             self.matched_service_types.into_into_dart().into_dart(),
         ]
@@ -24422,6 +24553,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::ScannedDeviceDto 
             self.service_uuids.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data.into_into_dart().into_dart(),
+            self.service_data.into_into_dart().into_dart(),
             self.mac_address.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -24505,6 +24637,71 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::serial_api::SerialReadDto>
     for crate::api::serial_api::SerialReadDto
 {
     fn into_into_dart(self) -> crate::api::serial_api::SerialReadDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::ServiceDataEvidence {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::None => 0.into_dart(),
+            Self::Loose => 1.into_dart(),
+            Self::Strict => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::ServiceDataEvidence
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::ServiceDataEvidence>
+    for crate::api::device_api::ServiceDataEvidence
+{
+    fn into_into_dart(self) -> crate::api::device_api::ServiceDataEvidence {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::ServiceDataRecordDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.uuid.into_into_dart().into_dart(),
+            self.data.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::ServiceDataRecordDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::ServiceDataRecordDto>
+    for crate::api::device_api::ServiceDataRecordDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::ServiceDataRecordDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::ServiceDataShapeDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.uuid.into_into_dart().into_dart(),
+            self.pattern.into_into_dart().into_dart(),
+            self.mask.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::ServiceDataShapeDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::ServiceDataShapeDto>
+    for crate::api::device_api::ServiceDataShapeDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::ServiceDataShapeDto {
         self
     }
 }
@@ -24697,6 +24894,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::SpecIdentityDto {
             self.local_name_prefixes.into_into_dart().into_dart(),
             self.local_names.into_into_dart().into_dart(),
             self.service_uuids.into_into_dart().into_dart(),
+            self.require_name_and_service.into_into_dart().into_dart(),
+            self.local_name_advisory.into_into_dart().into_dart(),
+            self.service_data.into_into_dart().into_dart(),
             self.company_ids.into_into_dart().into_dart(),
             self.manufacturer_data_prefixes.into_into_dart().into_dart(),
             self.manufacturer_data_masks.into_into_dart().into_dart(),
@@ -26362,6 +26562,12 @@ impl SseEncode for crate::api::device_api::DeviceSpecDto {
         <Vec<String>>::sse_encode(self.local_name_prefixes, serializer);
         <Vec<String>>::sse_encode(self.local_names, serializer);
         <Vec<String>>::sse_encode(self.service_uuids, serializer);
+        <bool>::sse_encode(self.require_name_and_service, serializer);
+        <bool>::sse_encode(self.local_name_advisory, serializer);
+        <Vec<crate::api::device_api::ServiceDataShapeDto>>::sse_encode(
+            self.service_data,
+            serializer,
+        );
         <Vec<u16>>::sse_encode(self.company_ids, serializer);
         <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_encode(
             self.manufacturer_data_prefixes,
@@ -27700,6 +27906,26 @@ impl SseEncode for Vec<crate::api::serial_api::SerialPortInfoDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::serial_api::SerialPortInfoDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::device_api::ServiceDataRecordDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::ServiceDataRecordDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::device_api::ServiceDataShapeDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::ServiceDataShapeDto>::sse_encode(item, serializer);
         }
     }
 }
@@ -29300,6 +29526,10 @@ impl SseEncode for crate::api::device_api::ScanMatch {
             self.matched_manufacturer_prefixes,
             serializer,
         );
+        <crate::api::device_api::ServiceDataEvidence>::sse_encode(
+            self.service_data_evidence,
+            serializer,
+        );
         <Option<crate::api::device_api::MacPrefixDto>>::sse_encode(
             self.matched_mac_prefix,
             serializer,
@@ -29316,6 +29546,10 @@ impl SseEncode for crate::api::device_api::ScannedDeviceDto {
         <Vec<u16>>::sse_encode(self.company_ids, serializer);
         <Vec<crate::api::device_api::ManufacturerRecordDto>>::sse_encode(
             self.manufacturer_data,
+            serializer,
+        );
+        <Vec<crate::api::device_api::ServiceDataRecordDto>>::sse_encode(
+            self.service_data,
             serializer,
         );
         <Option<String>>::sse_encode(self.mac_address, serializer);
@@ -29350,6 +29584,40 @@ impl SseEncode for crate::api::serial_api::SerialReadDto {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<u8>>::sse_encode(self.data, serializer);
         <bool>::sse_encode(self.timed_out, serializer);
+    }
+}
+
+impl SseEncode for crate::api::device_api::ServiceDataEvidence {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::device_api::ServiceDataEvidence::None => 0,
+                crate::api::device_api::ServiceDataEvidence::Loose => 1,
+                crate::api::device_api::ServiceDataEvidence::Strict => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::device_api::ServiceDataRecordDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.uuid, serializer);
+        <Vec<u8>>::sse_encode(self.data, serializer);
+    }
+}
+
+impl SseEncode for crate::api::device_api::ServiceDataShapeDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.uuid, serializer);
+        <Vec<u8>>::sse_encode(self.pattern, serializer);
+        <Vec<u8>>::sse_encode(self.mask, serializer);
     }
 }
 
@@ -29463,6 +29731,12 @@ impl SseEncode for crate::api::device_api::SpecIdentityDto {
         <Vec<String>>::sse_encode(self.local_name_prefixes, serializer);
         <Vec<String>>::sse_encode(self.local_names, serializer);
         <Vec<String>>::sse_encode(self.service_uuids, serializer);
+        <bool>::sse_encode(self.require_name_and_service, serializer);
+        <bool>::sse_encode(self.local_name_advisory, serializer);
+        <Vec<crate::api::device_api::ServiceDataShapeDto>>::sse_encode(
+            self.service_data,
+            serializer,
+        );
         <Vec<u16>>::sse_encode(self.company_ids, serializer);
         <Vec<crate::api::device_api::ManufacturerPrefixDto>>::sse_encode(
             self.manufacturer_data_prefixes,

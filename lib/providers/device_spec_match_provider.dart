@@ -383,6 +383,8 @@ int gattFingerprintOf(
   final vouchedFor = match.matchedByNamePrefix || match.advertised;
   if (deviceName != null &&
       !vouchedFor &&
+      // A name its owner can change contradicts nothing by being different.
+      !match.entry.identity.localNameAdvisory &&
       _declaresName(match.entry.identity)) {
     return 0;
   }
@@ -499,8 +501,8 @@ bool _declaresName(SpecIdentityDto identity) =>
 /// dropped, then candidates sort by [gattFingerprintOf] (a wholly-present
 /// multi-service fingerprint first, bigger first), then by
 /// [SpecMatch.confidence], then by
-/// [MatchEvidence] tier and, within a tier, by whether the scan list named it
-/// and then by how many service UUIDs matched. Pure so the policy is
+/// [MatchEvidence] tier and, within a tier, by service data, by the name, by
+/// whether the scan list named it and then by how many service UUIDs matched. Pure so the policy is
 /// unit-testable without providers or the FFI codec.
 ///
 /// Confidence leads because it is the one field that tells a match admitted
@@ -544,6 +546,13 @@ List<SpecMatch> rankSpecMatches(
             a,
           ).index.compareTo(matchEvidenceOf(b).index);
           if (tier != 0) return tier;
+          final serviceData = b.serviceDataEvidence.index.compareTo(
+            a.serviceDataEvidence.index,
+          );
+          if (serviceData != 0) return serviceData;
+          if (a.matchedByNamePrefix != b.matchedByNamePrefix) {
+            return a.matchedByNamePrefix ? -1 : 1;
+          }
           // Level on everything the connection shows, the one the scan list
           // named is what the user tapped.
           if (a.advertised != b.advertised) return a.advertised ? -1 : 1;
@@ -580,6 +589,8 @@ List<SpecMatch> topTiedSpecMatches(
             fingerprint(m) == topFingerprint &&
             m.confidence == top.confidence &&
             matchEvidenceOf(m) == matchEvidenceOf(top) &&
+            m.serviceDataEvidence == top.serviceDataEvidence &&
+            m.matchedByNamePrefix == top.matchedByNamePrefix &&
             m.matchedServiceUuids.length == top.matchedServiceUuids.length &&
             m.advertised == top.advertised,
       )
@@ -706,6 +717,9 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
             manufacturerData: manufacturerRecordsOf(
               advertised?.manufacturerData ?? const {},
             ),
+            serviceData: serviceDataRecordsOf(
+              advertised?.serviceData ?? const {},
+            ),
             macAddress: macAddressOrNull(req.deviceId),
           ),
         );
@@ -715,6 +729,15 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
           specs: catalogue.specs,
           discoveredUuids: req.serviceUuids,
         );
+        final serviceData = {
+          for (final m in heard) m.specIndex: m.serviceDataEvidence,
+        };
+        matches = [
+          for (final m in matches)
+            m.withServiceData(
+              serviceData[m.entry.index] ?? ServiceDataEvidence.none,
+            ),
+        ];
       } catch (e) {
         // Degrade to what did match, or to raw controls, but log why.
         Log.spec.warning('matching failed for ${req.deviceName}', error: e);

@@ -19,10 +19,16 @@ class BleAdvertisement {
   /// Manufacturer-specific payloads by company id.
   final Map<int, List<int>> manufacturerData;
 
+  /// Service data by UUID. Not saved with the device's record: it can carry
+  /// health readings, and all it does here is break a tie, which a saved
+  /// device has already settled.
+  final Map<String, List<int>> serviceData;
+
   const BleAdvertisement({
     this.serviceUuids = const [],
     this.companyIds = const [],
     this.manufacturerData = const {},
+    this.serviceData = const {},
   });
 
   /// All that [device] was heard advertising.
@@ -31,6 +37,7 @@ class BleAdvertisement {
         serviceUuids: device.serviceUuids,
         companyIds: device.companyIds,
         manufacturerData: device.manufacturerData,
+        serviceData: device.serviceData,
       );
 
   /// Whether there is nothing here to know a device by.
@@ -52,6 +59,7 @@ class BleAdvertisement {
           manufacturerData: manufacturerData.isEmpty
               ? earlier.manufacturerData
               : manufacturerData,
+          serviceData: serviceData.isEmpty ? earlier.serviceData : serviceData,
         );
 
   Map<String, dynamic> toJson() => {
@@ -91,7 +99,8 @@ class BleAdvertisement {
       other is BleAdvertisement &&
       listEquals(other.serviceUuids, serviceUuids) &&
       listEquals(other.companyIds, companyIds) &&
-      sameManufacturerData(other.manufacturerData, manufacturerData);
+      sameManufacturerData(other.manufacturerData, manufacturerData) &&
+      sameAdvertisedData(other.serviceData, serviceData);
 
   @override
   int get hashCode =>

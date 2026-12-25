@@ -359,6 +359,7 @@ class ScanResultCoalescer {
     List<String> serviceUuids = const [],
     List<int> companyIds = const [],
     Map<int, List<int>> manufacturerData = const {},
+    Map<String, List<int>> serviceData = const {},
     DateTime? seenAt,
   }) {
     final at = seenAt ?? DateTime.now();
@@ -379,6 +380,9 @@ class ScanResultCoalescer {
       if (!prev.manufacturerData.keys.every(manufacturerData.containsKey)) {
         manufacturerData = {...prev.manufacturerData, ...manufacturerData};
       }
+      if (!prev.serviceData.keys.every(serviceData.containsKey)) {
+        serviceData = {...prev.serviceData, ...serviceData};
+      }
     }
     // Reject before constructing: this runs for every device in every
     // advertisement batch, and the common case is "nothing changed". The field
@@ -390,6 +394,7 @@ class ScanResultCoalescer {
         listEquals(prev.serviceUuids, serviceUuids) &&
         listEquals(prev.companyIds, companyIds) &&
         sameManufacturerData(prev.manufacturerData, manufacturerData) &&
+        sameAdvertisedData(prev.serviceData, serviceData) &&
         at.difference(prev.lastSeen) < scanHeartbeat) {
       return null;
     }
@@ -403,6 +408,7 @@ class ScanResultCoalescer {
       serviceUuids: serviceUuids,
       companyIds: companyIds,
       manufacturerData: manufacturerData,
+      serviceData: serviceData,
     );
     _emitted[id] = device;
     return device;
@@ -867,6 +873,10 @@ class RealBleService
                 // pixel panel advertising its true resolution).
                 companyIds: advertisement.manufacturerData.keys.toList(),
                 manufacturerData: advertisement.manufacturerData,
+                serviceData: {
+                  for (final record in advertisement.serviceData.entries)
+                    record.key.str128.toLowerCase(): record.value,
+                },
                 // When the advertisement was heard, not when it was processed
                 // — see ScanResultCoalescer.
                 seenAt: result.timeStamp,
