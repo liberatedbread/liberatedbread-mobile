@@ -41,11 +41,10 @@ class AdBannerState {
     return (b == null || dismissed.contains(b.id)) ? null : b;
   }
 
-  /// The best banner for a device with [category]/[specKey], or null. A
-  /// spec-key match beats a category match beats the global banner; dismissed
-  /// promotions are skipped at every tier.
-  AdBanner? bannerFor({String? category, String? specKey}) =>
-      config.bestFor(category: category, specKey: specKey, exclude: dismissed);
+  /// The banners for a device with [category]/[specKey], most relevant first
+  /// and without the dismissed ones. See [AdBannerConfig.candidatesFor].
+  List<AdBanner> bannersFor({String? category, String? specKey}) => config
+      .candidatesFor(category: category, specKey: specKey, exclude: dismissed);
 
   AdBannerState copyWith({AdBannerConfig? config, Set<String>? dismissed}) =>
       AdBannerState(
@@ -88,18 +87,20 @@ final adBannerProvider = Provider<AdBanner?>(
   (ref) => ref.watch(adBannerStateProvider).globalBanner,
 );
 
-/// The banner to show against a specific device (its device screen), or null.
+/// The banners to show in turn against a specific device (its device screen),
+/// most relevant first; empty for none.
 ///
-/// Falls back to the global banner when nothing targets the device, so a device
-/// screen always shows the most relevant promotion available — a label printer
-/// its label-supply promo, an unmatched device the general shop banner.
-final deviceAdBannerProvider = Provider.family<AdBanner?, DeviceAdContext>((
-  ref,
-  context,
-) {
-  final state = ref.watch(adBannerStateProvider);
-  return state.bannerFor(category: context.category, specKey: context.specKey);
-});
+/// The global banner is always the last of them, so a label printer gets its
+/// label-supply promo first and the general shop banner after it, and an
+/// unmatched device the shop banner alone.
+final deviceAdBannersProvider =
+    Provider.family<List<AdBanner>, DeviceAdContext>((ref, context) {
+      final state = ref.watch(adBannerStateProvider);
+      return state.bannersFor(
+        category: context.category,
+        specKey: context.specKey,
+      );
+    });
 
 class AdBannerNotifier extends Notifier<AdBannerState> {
   /// Raw JSON of the last config a fetch successfully parsed.

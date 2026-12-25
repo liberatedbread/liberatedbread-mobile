@@ -36,8 +36,8 @@ class AdBanner {
   final AdBannerMatch? match;
 
   /// Ranks a targeted banner against other targeted banners that also match
-  /// (higher wins; ties fall back to config order). Ignored for the global
-  /// banner. Defaults to 0.
+  /// (higher is shown first; ties fall back to config order). Ignored for the
+  /// global banner. Defaults to 0.
   final int priority;
 
   const AdBanner({
@@ -238,39 +238,50 @@ class AdBannerConfig {
     targets: AdBanner.bundledTargets,
   );
 
-  /// The best banner to show for a device with [category]/[specKey], or null.
+  /// Every banner that may be shown for a device with [category]/[specKey],
+  /// most relevant first.
   ///
-  /// A spec-key-targeted banner wins over a category-targeted one (a product
-  /// beats its class); within each axis, higher [AdBanner.priority] wins, then
-  /// config order. Falls back to the global [banner] when nothing targets the
-  /// device — so a device screen always shows the most relevant promo it can.
-  /// Ids in [exclude] (banners the user dismissed) are skipped at every tier,
-  /// so dismissing the top promo falls through to the next, then to the global.
-  AdBanner? bestFor({
+  /// Spec-key-targeted banners come before category-targeted ones (a product
+  /// beats its class); within each axis, higher [AdBanner.priority] comes
+  /// first, then config order. The global [banner] is always last: it suits
+  /// any device. Ids in [exclude] (banners the user dismissed) are left out,
+  /// and an id appears once however many ways it matches.
+  List<AdBanner> candidatesFor({
     String? category,
     String? specKey,
     Set<String> exclude = const {},
   }) {
-    AdBanner? bestAmong(Iterable<AdBanner> candidates) {
-      AdBanner? best;
-      for (final b in candidates) {
-        if (exclude.contains(b.id)) continue;
-        if (best == null || b.priority > best.priority) best = b;
-      }
-      return best;
+    List<AdBanner> ranked(bool Function(AdBannerMatch match) matches) {
+      final found = [
+        for (final b in targets)
+          if (b.match != null && matches(b.match!)) b,
+      ];
+      // mergeSort because it is stable, which keeps ties in config order.
+      mergeSort(found, compare: (a, b) => b.priority.compareTo(a.priority));
+      return found;
     }
 
-    final bySpec = bestAmong(
-      targets.where((b) => b.match?.matchesSpecKey(specKey) ?? false),
-    );
-    if (bySpec != null) return bySpec;
-    final byCategory = bestAmong(
-      targets.where((b) => b.match?.matchesCategory(category) ?? false),
-    );
-    if (byCategory != null) return byCategory;
-    if (banner != null && !exclude.contains(banner!.id)) return banner;
-    return null;
+    final seen = {...exclude};
+    return [
+      for (final b in [
+        ...ranked((m) => m.matchesSpecKey(specKey)),
+        ...ranked((m) => m.matchesCategory(category)),
+        ?banner,
+      ])
+        if (seen.add(b.id)) b,
+    ];
   }
+
+  /// The first of [candidatesFor], or null when there is none.
+  AdBanner? bestFor({
+    String? category,
+    String? specKey,
+    Set<String> exclude = const {},
+  }) => candidatesFor(
+    category: category,
+    specKey: specKey,
+    exclude: exclude,
+  ).firstOrNull;
 
   /// Parse and validate config JSON. Returns null when [jsonText] is not a
   /// well-formed config document at all; returns a config with a null [banner]

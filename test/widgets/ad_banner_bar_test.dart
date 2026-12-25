@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/models/ad_banner.dart';
 import 'package:liberated_bread_mobile/providers/ad_banner_provider.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
@@ -19,19 +20,22 @@ late SharedPreferences _prefs;
 
 /// The bar mounted the way the scan screen mounts it. The service override
 /// fails fast, pinning the bundled fallback so widget assertions are stable.
-Widget _wrap({required List<Uri> opened}) => ProviderScope(
-  overrides: [
-    sharedPreferencesProvider.overrideWithValue(_prefs),
-    adBannerServiceProvider.overrideWithValue(
-      AdBannerService(client: MockClient((_) async => http.Response('', 500))),
-    ),
-    urlOpenerProvider.overrideWithValue((url) async {
-      opened.add(url);
-      return true;
-    }),
-  ],
-  child: const MaterialApp(home: Scaffold(bottomNavigationBar: AdBannerBar())),
-);
+Widget _wrap({required List<Uri> opened, Widget bar = const AdBannerBar()}) =>
+    ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(_prefs),
+        adBannerServiceProvider.overrideWithValue(
+          AdBannerService(
+            client: MockClient((_) async => http.Response('', 500)),
+          ),
+        ),
+        urlOpenerProvider.overrideWithValue((url) async {
+          opened.add(url);
+          return true;
+        }),
+      ],
+      child: MaterialApp(home: Scaffold(bottomNavigationBar: bar)),
+    );
 
 void main() {
   setUp(() async {
@@ -153,5 +157,131 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  group('rotation', () {
+    Map<String, Object> ad(String id, {String? category}) => {
+      'id': id,
+      'message': 'Message $id',
+      'cta': 'Go',
+      'url': 'https://liberatedbread.com/shop/$id/',
+      if (category != null)
+        'match': {
+          'categories': [category],
+        },
+    };
+
+    const printerBar = DeviceAdBannerBar(category: 'printer');
+    late List<LogRecord> logged;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({
+        AdBannerNotifier.cacheKey: jsonEncode({
+          'version': 1,
+          'banner': ad('global'),
+          'targets': [
+            ad('a', category: 'printer'),
+            ad('b', category: 'printer'),
+          ],
+        }),
+      });
+      _prefs = await SharedPreferences.getInstance();
+      logged = [];
+      Log.minLevel = LogLevel.debug;
+      Log.sink = logged.add;
+    });
+    tearDown(Log.reset);
+
+    Matcher shows(String id) => isA<WidgetTester>().having(
+      (t) => [
+        for (final other in ['global', 'a', 'b'])
+          if (t.any(find.text('Message $other'))) other,
+      ],
+      'ads on screen',
+      [id],
+    );
+
+    testWidgets('each ad gets a minute, best first, and round again', (
+      tester,
+    ) async {
+      final opened = <Uri>[];
+      await tester.pumpWidget(_wrap(opened: opened, bar: printerBar));
+      expect(tester, shows('a'));
+
+      await tester.pump(adRotationInterval - const Duration(seconds: 1));
+      expect(tester, shows('a'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester, shows('b'));
+
+      // A tap goes to the ad that is up now.
+      await tester.tap(find.text('Message b'));
+      expect(opened.single.path, '/shop/b/');
+
+      await tester.pump(adRotationInterval);
+      expect(tester, shows('global'));
+      await tester.pump(adRotationInterval);
+      expect(tester, shows('a'));
+    });
+
+    testWidgets('all the potential ads are logged, at debug', (tester) async {
+      await tester.pumpWidget(_wrap(opened: [], bar: printerBar));
+
+      final lines = logged.where((r) => r.message.startsWith('potential ads'));
+      expect(lines.single.level, LogLevel.debug);
+      expect(lines.single.message, endsWith(': "a", "b", "global"'));
+    });
+
+    testWidgets('dismissing moves on, and the rest keep turning', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_wrap(opened: [], bar: printerBar));
+      await tester.pump(adRotationInterval);
+      expect(tester, shows('b'));
+
+      await tester.tap(find.byTooltip('Dismiss ad'));
+      await tester.pump();
+      expect(tester, shows('global'));
+
+      await tester.pump(adRotationInterval);
+      expect(tester, shows('a'));
+      await tester.pump(adRotationInterval);
+      expect(tester, shows('global'));
+
+      // Dismissing the last in the list wraps to the first; then none.
+      await tester.tap(find.byTooltip('Dismiss ad'));
+      await tester.pump();
+      expect(tester, shows('a'));
+      await tester.tap(find.byTooltip('Dismiss ad'));
+      await tester.pump();
+      expect(find.text('AD'), findsNothing);
+    });
+
+    testWidgets('identifying the device brings its ad up at once', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(opened: [], bar: const DeviceAdBannerBar()),
+      );
+      expect(tester, shows('global'));
+
+      await tester.pumpWidget(_wrap(opened: [], bar: printerBar));
+      expect(tester, shows('a'));
+    });
+
+    testWidgets('the ads stand still while the screen is covered', (
+      tester,
+    ) async {
+      Widget covered(bool isCovered) => _wrap(
+        opened: [],
+        bar: TickerMode(enabled: !isCovered, child: printerBar),
+      );
+      await tester.pumpWidget(covered(true));
+      await tester.pump(adRotationInterval * 1.5);
+      expect(tester, shows('a'));
+
+      await tester.pumpWidget(covered(false));
+      await tester.pump(adRotationInterval);
+      expect(tester, shows('b'));
+    });
   });
 }

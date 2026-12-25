@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,13 +23,14 @@ class AdBannerBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final banner = ref.watch(adBannerProvider);
-    return _AdBannerContent(banner: banner);
+    return _RotatingAds(placement: 'any device', banners: [?banner]);
   }
 }
 
-/// The house-ad bar docked under a device screen — the banner TARGETED at that
+/// The house-ad bar docked under a device screen — the banners TARGETED at that
 /// device (label-roll supplies for a label printer, filter kits for a Rabbit
-/// Air, …), falling back to the global promotion when nothing targets it.
+/// Air, …) in turn with the global promotion, or that alone when nothing
+/// targets it.
 ///
 /// [category] and [specKey] come from the device's matched spec
 /// (`device.category` and `specKeyFor`); pass what is known and null for the
@@ -41,20 +43,114 @@ class DeviceAdBannerBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final banner = ref.watch(
-      deviceAdBannerProvider(
+    final banners = ref.watch(
+      deviceAdBannersProvider(
         DeviceAdContext(category: category, specKey: specKey),
       ),
     );
-    return _AdBannerContent(banner: banner);
+    return _RotatingAds(
+      placement: 'category "$category", spec "$specKey"',
+      banners: banners,
+    );
   }
 }
 
-/// The shared visual. Renders nothing (zero height) when [banner] is null, so
-/// both bars can sit permanently in a bottomNavigationBar slot.
+/// How long one ad stays up before the next takes its place.
+const Duration adRotationInterval = Duration(minutes: 1);
+
+/// Shows [banners] one at a time, the first of them first, moving on every
+/// [adRotationInterval]. A single banner just stays.
+class _RotatingAds extends StatefulWidget {
+  /// What the banners were chosen for, for the log.
+  final String placement;
+
+  /// Most relevant first.
+  final List<AdBanner> banners;
+
+  const _RotatingAds({required this.placement, required this.banners});
+
+  @override
+  State<_RotatingAds> createState() => _RotatingAdsState();
+}
+
+class _RotatingAdsState extends State<_RotatingAds> {
+  int _index = 0;
+  Timer? _timer;
+
+  /// False while another screen covers this one: nobody is looking, so the
+  /// ads stand still.
+  bool _visible = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _logCandidates();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = TickerMode.valuesOf(context).enabled;
+    _restartTimer();
+  }
+
+  @override
+  void didUpdateWidget(_RotatingAds old) {
+    super.didUpdateWidget(old);
+    final banners = widget.banners;
+    if (listEquals(banners, old.banners)) return;
+    if (banners.any((b) => !old.banners.contains(b))) {
+      // Something new: the device was identified, or a fetched config came
+      // in. The most relevant ad goes up at once, not after a turn.
+      _index = 0;
+    } else if (banners.isNotEmpty) {
+      // Only removals. Stay on the ad that is up, or if it is the one that
+      // was dismissed, go to what followed it.
+      final kept = banners.indexOf(old.banners[_index]);
+      _index = kept >= 0 ? kept : _index % banners.length;
+    } else {
+      _index = 0;
+    }
+    _logCandidates();
+    _restartTimer();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = _visible && widget.banners.length > 1
+        ? Timer.periodic(adRotationInterval, (_) => _next())
+        : null;
+  }
+
+  void _next() {
+    setState(() => _index = (_index + 1) % widget.banners.length);
+    Log.ads.debug('now showing "${widget.banners[_index].id}"');
+  }
+
+  void _logCandidates() {
+    final ids = widget.banners.map((b) => '"${b.id}"').join(', ');
+    Log.ads.debug(
+      'potential ads for ${widget.placement}: ${ids.isEmpty ? 'none' : ids}',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => _AdBannerContent(
+    banner: widget.banners.isEmpty ? null : widget.banners[_index],
+  );
+}
+
 /// The most the ad bar's text grows with the system text size.
 const double adBannerMaxTextScale = 1.3;
 
+/// The shared visual. Renders nothing (zero height) when [banner] is null, so
+/// both bars can sit permanently in a bottomNavigationBar slot.
 class _AdBannerContent extends ConsumerWidget {
   final AdBanner? banner;
 

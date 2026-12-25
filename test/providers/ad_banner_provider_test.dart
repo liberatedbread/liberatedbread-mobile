@@ -240,7 +240,7 @@ void main() {
         ']}';
 
     test(
-      'a device shows its spec-key banner over the category and global',
+      'a device gets its spec-key banner, then the category one, then global',
       () async {
         SharedPreferences.setMockInitialValues({
           AdBannerNotifier.cacheKey: targetedJson,
@@ -248,22 +248,26 @@ void main() {
         _prefs = await SharedPreferences.getInstance();
         final container = _container((_) async => http.Response('', 500));
 
-        final banner = container.read(
-          deviceAdBannerProvider(
+        final banners = container.read(
+          deviceAdBannersProvider(
             const DeviceAdContext(
               category: 'printer',
               specKey: 'Brother QL|Brother',
             ),
           ),
         );
-        expect(banner?.id, 'labels-1');
+        expect(banners.map((b) => b.id), [
+          'labels-1',
+          'printers-1',
+          'global-1',
+        ]);
         // The global scan banner is unaffected.
         expect(container.read(adBannerProvider)?.id, 'global-1');
       },
     );
 
     test(
-      'a device with only a category match shows the category banner',
+      'a device with only a category match gets that banner, then global',
       () async {
         SharedPreferences.setMockInitialValues({
           AdBannerNotifier.cacheKey: targetedJson,
@@ -271,12 +275,12 @@ void main() {
         _prefs = await SharedPreferences.getInstance();
         final container = _container((_) async => http.Response('', 500));
 
-        final banner = container.read(
-          deviceAdBannerProvider(
+        final banners = container.read(
+          deviceAdBannersProvider(
             const DeviceAdContext(category: 'printer', specKey: 'Other|Maker'),
           ),
         );
-        expect(banner?.id, 'printers-1');
+        expect(banners.map((b) => b.id), ['printers-1', 'global-1']);
       },
     );
 
@@ -287,12 +291,12 @@ void main() {
       _prefs = await SharedPreferences.getInstance();
       final container = _container((_) async => http.Response('', 500));
 
-      final banner = container.read(
-        deviceAdBannerProvider(
+      final banners = container.read(
+        deviceAdBannersProvider(
           const DeviceAdContext(category: 'light', specKey: 'Bulb|Maker'),
         ),
       );
-      expect(banner?.id, 'global-1');
+      expect(banners.map((b) => b.id), ['global-1']);
     });
 
     test(
@@ -308,13 +312,19 @@ void main() {
           category: 'printer',
           specKey: 'Brother QL|Brother',
         );
-        expect(container.read(deviceAdBannerProvider(ctx))?.id, 'labels-1');
+        expect(
+          container.read(deviceAdBannersProvider(ctx)).first.id,
+          'labels-1',
+        );
 
         await container
             .read(adBannerStateProvider.notifier)
             .dismiss('labels-1');
         // The spec-key promo is gone; the category promo takes its place.
-        expect(container.read(deviceAdBannerProvider(ctx))?.id, 'printers-1');
+        expect(
+          container.read(deviceAdBannersProvider(ctx)).first.id,
+          'printers-1',
+        );
       },
     );
   });
