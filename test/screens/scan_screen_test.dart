@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/constants.dart';
 import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
+import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/providers/ble_pairing_guide_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart'
@@ -1895,6 +1896,28 @@ void main() {
         'uv-5r-mini',
         reason: 'the advertised name suggests the model it spells',
       );
+    });
+
+    testWidgets('tapping an RT-950 Pro opens its radio screen', (tester) async {
+      final fake = FakeBleService(
+        devicesToEmit: [
+          _device('95', name: 'RT-950 Pro', services: [baofengUartService]),
+        ],
+      );
+      await tester.pumpWidget(_wrap(fake));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('RT-950 Pro'));
+      await tester.pumpAndSettle();
+
+      expect(fake.stopScanCount, greaterThan(0));
+      expect(find.byType(RadioDeviceScreen), findsOneWidget);
+      expect(find.byType(DeviceScreen), findsNothing);
+      final screen = tester.widget<RadioDeviceScreen>(
+        find.byType(RadioDeviceScreen),
+      );
+      expect(screen.target.id, '95');
+      expect(screen.initialProfile, rt950ProProfile);
     });
   });
 

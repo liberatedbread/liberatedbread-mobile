@@ -54,6 +54,9 @@ enum ProgrammingFamily {
   /// The UV-17Pro protocol tunnelled over an HM-10-style GATT UART, with
   /// writes re-blocked to 0x80 bytes.
   bleUv17Pro,
+
+  /// The RT-950 Pro's clone protocol over the stock GATT data channel.
+  bleRt950,
 }
 
 /// How well this build can actually talk to a radio.
@@ -130,6 +133,9 @@ class RadioProfile {
   /// is no point offering someone a channel their radio cannot hear.
   final List<FreqRange> rxRanges;
 
+  /// Main-channel memory spans when they differ from receive-only coverage.
+  final List<FreqRange>? memoryRanges;
+
   /// What the transmitter reaches as it left the factory.
   final List<FreqRange> factoryTxRanges;
 
@@ -168,6 +174,7 @@ class RadioProfile {
     required this.id,
     required this.displayName,
     required this.rxRanges,
+    this.memoryRanges,
     required this.factoryTxRanges,
     required this.channelCapacity,
     required this.nameLength,
@@ -195,7 +202,9 @@ class RadioProfile {
   bool programsOver(RadioTransport transport) =>
       isProgrammable &&
       switch (transport) {
-        RadioTransport.ble => programmingFamily == ProgrammingFamily.bleUv17Pro,
+        RadioTransport.ble =>
+          programmingFamily == ProgrammingFamily.bleUv17Pro ||
+              programmingFamily == ProgrammingFamily.bleRt950,
         RadioTransport.usb =>
           programmingFamily == ProgrammingFamily.serialUv5r ||
               programmingFamily == ProgrammingFamily.serialUv17Pro,
@@ -489,6 +498,42 @@ const RadioProfile uv32Profile = RadioProfile(
   ),
 );
 
+/// RT-950 Pro. The plain RT-950 is another radio, down to its HF receiver
+/// chip, and is not supported.
+const RadioProfile rt950ProProfile = RadioProfile(
+  id: 'rt-950-pro',
+  displayName: 'Radtel RT-950 Pro',
+  powerLevels: _threePowerLevels,
+  rxRanges: [
+    FreqRange(18000000, 64000000),
+    _fmBroadcast,
+    FreqRange(118000000, 137000000),
+    _vhfRx,
+    _uhfRx,
+  ],
+  memoryRanges: [
+    FreqRange(18000000, 64000000),
+    FreqRange(118000000, 137000000),
+    _vhfRx,
+    _uhfRx,
+  ],
+  factoryTxRanges: [
+    FreqRange(144000000, 148000000),
+    FreqRange(420000000, 450000000),
+  ],
+  channelCapacity: 960,
+  nameLength: 12,
+  programmingFamily: ProgrammingFamily.bleRt950,
+  programmerSupport: ProgrammerSupport.unverified,
+  txUnlock: TxUnlock(
+    supported: false,
+    mechanism: TxUnlockMechanism.unsupported,
+    notes:
+        'No adjustable band-limit pair is documented in this clone layout. '
+        'Unverified power-on modes are not used by this app.',
+  ),
+);
+
 /// UV-17R Plus: UV-17Pro serial family. No transport in this build.
 const RadioProfile uv17rPlusProfile = RadioProfile(
   id: 'uv-17r-plus',
@@ -516,6 +561,7 @@ const List<RadioProfile> radioProfiles = [
   uv5rMiniProfile,
   uv5gMiniProfile,
   uv32Profile,
+  rt950ProProfile,
   uv17rPlusProfile,
   uv5gProfile,
   ar152Profile,

@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Look radio channels up by ZIP or postal code**, US or Canadian, without
   sharing your location. "Suggest channels" takes one under "Enter by hand",
   and finds it on the phone with no network.
+- **Radtel RT-950 Pro over Bluetooth.** Read a radio's channels,
+  write a plan and restore a backup over its own Bluetooth. It uses
+  channels 1–960: on older
+  firmware, the memory behind 961–990 may hold the radio's calibration. Not yet
+  tried on a real radio. The plain RT-950 is a different radio and is refused.
 - **Canadian repeaters.** A search in or near Canada now asks RepeaterBook for
   the provinces in range, where it used to ask only for US states.
 - **Opening a Bluetooth device now looks inside its services.** Cheap modules
