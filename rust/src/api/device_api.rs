@@ -1819,7 +1819,7 @@ impl From<(&str, &Parameter)> for ParameterDto {
         };
         Self {
             name: name.to_string(),
-            value_type: p.value_type.to_string(),
+            value_type: p.carried_type().to_string(),
             min: p.min.map(|v| v as f64),
             max: p.max.map(|v| v as f64),
             allowed,
@@ -12055,5 +12055,15 @@ services: []
                 (&[], &[]),
             ]
         );
+    }
+
+    #[test]
+    fn a_timer_told_in_digits_is_set_from_a_number() {
+        let yaml = include_str!(
+            "../../../vendor/protocol-specs/device-specs/devices/anova-precision-cooker.yaml"
+        );
+        let send = |value| encode_entity_value(yaml.into(), "Timer".into(), None, value);
+        assert_eq!(send(90.0).unwrap().bytes, b"set timer 90\r");
+        assert!(send(-1.0).is_err());
     }
 }

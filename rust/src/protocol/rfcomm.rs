@@ -141,7 +141,13 @@ struct Framing {
     text: bool,
     prompt: Vec<u8>,
     line: Vec<u8>,
+    /// HDLC's way: 7E on either side of a frame, and 7D before any 7E or 7D
+    /// inside it, that byte's bit 5 turned over.
+    flagged: bool,
 }
+
+const FLAG: u8 = 0x7e;
+const ESCAPE: u8 = 0x7d;
 
 /// Alarms the device keeps and rings by itself, one to a slot.
 ///
@@ -357,6 +363,7 @@ fn framing(serial: &Value) -> Framing {
         ),
         prompt: hex(serial, "prompt"),
         line: hex(serial, "line_terminator"),
+        flagged: false,
     }
 }
 
@@ -391,14 +398,45 @@ fn endpoints(classic: &Value, variants: &[String]) -> Vec<Endpoint> {
     out
 }
 
+/// Count the texts a `string` parameter may be from 0; see
+/// [`crate::spec::types::Parameter::texts`].
+fn number_texts(command: &mut Value) {
+    let parameters = command
+        .get_mut("parameters")
+        .and_then(Value::as_mapping_mut)
+        .into_iter()
+        .flat_map(|m| m.values_mut())
+        .filter_map(Value::as_mapping_mut);
+    for parameter in parameters {
+        let texts = parameter
+            .get("allowed")
+            .and_then(Value::as_sequence)
+            .and_then(|all| all.iter().map(|t| t.as_str().map(str::to_string)).collect());
+        let texts: Vec<String> = match texts {
+            Some(texts) if parameter.get("type").and_then(Value::as_str) == Some("string") => texts,
+            _ => continue,
+        };
+        parameter.insert(
+            "allowed".into(),
+            (0..texts.len()).collect::<Vec<_>>().into(),
+        );
+        if parameter.get("labels").is_none() {
+            parameter.insert("labels".into(), texts.clone().into());
+        }
+        parameter.insert("texts".into(), texts.into());
+    }
+}
+
 /// The wire form of a declared command, or None for one with no bytes.
 fn wire_command(raw: &Value) -> Option<Command> {
+    let mut raw = raw.clone();
+    number_texts(&mut raw);
     let mut command: Command = serde_yaml::from_value(raw.clone()).ok()?;
     if command.template.is_some() {
         command.value = None;
     } else if command.value.is_none() {
         // A text command may be its own ASCII.
-        let body = text(raw, "body").filter(|b| !b.contains('{'))?;
+        let body = text(&raw, "body").filter(|b| !b.contains('{'))?;
         command.value = Some(body.as_bytes().to_vec());
     }
     Some(command)
@@ -446,7 +484,7 @@ fn stream_command(name: &str, command: Command, response: Option<&Value>) -> Str
             unsupported = Some(format!("undeclared parameter '{parameter}'"));
             continue;
         };
-        if !def.value_type.is_encodable_param() {
+        if !def.carried_type().is_encodable_param() {
             unsupported = Some(format!("{} parameter '{parameter}'", def.value_type));
         }
         let Some(source) = def.source.as_deref() else {
@@ -551,6 +589,24 @@ fn entity(raw: &Value, commands: &[StreamCommand], known: &[Known]) -> Option<St
     if frame.is_none() && actions.is_empty() {
         return None;
     }
+    let mut options = option_table(mapping);
+    if options.is_empty() {
+        // A select with nothing to read back lists its choices once, on the
+        // parameter it fills.
+        options = actions
+            .iter()
+            .filter(|a| a.role == "select_option")
+            .filter_map(|a| {
+                let command = commands.iter().find(|c| c.name == a.command)?;
+                let set = command.command.parameters.as_ref()?;
+                set.params
+                    .get(a.value_parameter.as_ref()?)?
+                    .allowed_with_labels()
+            })
+            .flatten()
+            .map(|(value, label)| (value, label.unwrap_or_else(|| value.to_string())))
+            .collect();
+    }
     Some(StreamEntity {
         name: text(raw, "name")?.to_string(),
         platform: text(raw, "platform").unwrap_or("sensor").to_string(),
@@ -561,7 +617,7 @@ fn entity(raw: &Value, commands: &[StreamCommand], known: &[Known]) -> Option<St
             .map(str::to_string),
         frame: frame.map(str::to_string),
         field: field.map(str::to_string),
-        options: option_table(mapping),
+        options,
         on_value: mapping.get("on_value").and_then(Value::as_i64),
         min: raw.get("min").and_then(Value::as_f64),
         max: raw.get("max").and_then(Value::as_f64),
@@ -613,7 +669,7 @@ impl ClassicSpec {
             return Err("no control service it can open over RFCOMM".into());
         }
 
-        let framing = framing(serial);
+        let mut framing = framing(serial);
         let primary = spec.device.protocol == Protocol::Other("bluetooth_classic".into());
         let mut commands = Vec::new();
         let mut known = Vec::new();
@@ -670,8 +726,13 @@ impl ClassicSpec {
 
         // 94Fifty's replies are spelled as they read once unstuffed, so on
         // the wire not one starts as its prefix says.
+        framing.flagged = framing.starts == [[FLAG]]
+            && framing.length.is_none()
+            && known.iter().all(|k| k.prefix[0] != Some(FLAG));
         let start_agrees = |frame: &Known| {
-            framing.starts.is_empty() || framing.starts.iter().any(|s| agrees(&frame.prefix, s))
+            framing.flagged
+                || framing.starts.is_empty()
+                || framing.starts.iter().any(|s| agrees(&frame.prefix, s))
         };
         if let Some(frame) = known.iter().find(|k| !start_agrees(k)) {
             return Err(format!(
@@ -972,6 +1033,13 @@ impl Splitter {
                 });
                 continue;
             }
+            if self.framing.flagged {
+                let Some(frame) = self.flagged_frame(quiet) else {
+                    break;
+                };
+                out.extend(frame);
+                continue;
+            }
             match self.cut(quiet) {
                 Cut::Wait => break,
                 Cut::Frame(len, names) => out.push(Frame {
@@ -993,6 +1061,53 @@ impl Splitter {
             }
         }
         out
+    }
+
+    /// The next frame between two flags, unwrapped. `None` to wait for more,
+    /// `Some(None)` for a flag with nothing before it.
+    fn flagged_frame(&mut self, quiet: bool) -> Option<Option<Frame>> {
+        let whole = self.buffer[0] == FLAG;
+        let end = (1..self.buffer.len()).find(|&i| self.buffer[i] == FLAG);
+        let Some(end) = end.or_else(|| {
+            (quiet || self.buffer.len() > self.framing.max).then_some(self.buffer.len())
+        }) else {
+            return None;
+        };
+        // The flag that ends one frame may start the next, so it stays.
+        let closed = whole && end < self.buffer.len();
+        let raw: Vec<u8> = self.buffer.drain(..end).collect();
+        if raw == [FLAG] {
+            return Some(None);
+        }
+        if !closed {
+            return Some(Some(Frame {
+                bytes: raw,
+                names: Vec::new(),
+                text: false,
+            }));
+        }
+        let mut bytes = Vec::with_capacity(raw.len());
+        let mut inside = raw[1..].iter();
+        while let Some(&byte) = inside.next() {
+            match (byte, inside.as_slice().first()) {
+                (ESCAPE, Some(escaped)) => {
+                    bytes.push(escaped ^ 0x20);
+                    inside.next();
+                }
+                _ => bytes.push(byte),
+            }
+        }
+        let names = self
+            .known
+            .iter()
+            .filter(|k| matches!(fit(k.prefix.iter().copied(), &bytes), Fit::Yes))
+            .map(|k| k.name.clone())
+            .collect();
+        Some(Some(Frame {
+            bytes,
+            names,
+            text: false,
+        }))
     }
 
     /// Where the text held ends, and whether its prompt ended it.

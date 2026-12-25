@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the box keeps and rings without the phone. The app sets the box's clock with
   them. Picking weekdays is left out for now: which day the box counts first is
   not known. Not yet tried on a real box.
+- **Controls that were listed but missing.** The 94Fifty basketball's drills and
+  power buttons, the Parrot Zik's concert hall and auto power off choices, and
+  the Anova cooker's timer. Not yet tried on real hardware.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.

@@ -263,7 +263,7 @@ fn what_the_engine_would_get_wrong_is_refused() {
     let refused = |serial: &str, rest: &str| read(&device(serial, rest), "x").unwrap_err();
     assert!(refused(PLAIN, &format!("{prose}\n{commands}")).contains("handshake"));
     let stuffed = r#"
-    framing: { rx_start_bytes: ["7e"] }
+    framing: { rx_start_bytes: ["7f"] }
     unsolicited: [{ name: shot, prefix: "83 21" }]
 "#;
     assert!(refused(stuffed, commands).contains("wrapped"));
@@ -405,4 +405,55 @@ fn the_model_says_how_many_alarms_there_are() {
     let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
     assert_eq!(plain.alarms, None);
     assert!(plain.alarm_writes(&[]).is_err());
+}
+
+#[test]
+fn a_text_choice_is_sent_as_the_text() {
+    let yaml = include_str!("../../../vendor/protocol-specs/device-specs/devices/parrot-zik.yaml");
+    let spec = read(yaml, "").unwrap();
+    let room = spec
+        .entities
+        .iter()
+        .find(|e| e.name == "Concert Hall Room")
+        .unwrap();
+    assert_eq!(room.options[2], (2, "Jazz club".to_string()));
+    let action = &room.actions[0];
+    let blank = action.value_parameter.clone().unwrap();
+    let sent = spec
+        .encode(&action.command, &HashMap::from([(blank.clone(), 2.0)]))
+        .unwrap();
+    assert!(sent.windows(4).any(|w| w == b"jazz"), "{sent:02x?}");
+    assert_eq!(usize::from(sent[0]) << 8 | usize::from(sent[1]), sent.len());
+    assert!(spec
+        .encode(&action.command, &HashMap::from([(blank, 9.0)]))
+        .is_err());
+}
+
+#[test]
+fn frames_between_flags_are_unwrapped() {
+    let yaml =
+        include_str!("../../../vendor/protocol-specs/device-specs/devices/94fifty-basketball.yaml");
+    let spec = read(yaml, "").unwrap();
+    assert!(spec.entities.iter().any(|e| e.name == "Power Off"));
+    let mut splitter = spec.splitter();
+    assert!(splitter.receive(&[0x7e, 0x83, 0x21, 0x00]).is_empty());
+    // An escaped 7E inside it, and one flag between two frames.
+    let got = frames(splitter.receive(&[0x7d, 0x5e, 0x01, 0x7e, 0x83, 0x21, 0x02, 0x7e]));
+    assert_eq!(
+        got,
+        [
+            (
+                vec![0x83, 0x21, 0x00, 0x7e, 0x01],
+                "shooting_record".to_string()
+            ),
+            (vec![0x83, 0x21, 0x02], "shooting_record".to_string()),
+        ]
+    );
+    // Two flags between them, and noise before a flag.
+    let got = frames(splitter.receive(&[0x7e, 0x83, 0x21, 0x03, 0x7e]));
+    assert_eq!(got.len(), 1);
+    assert!(splitter.idle().is_empty());
+    let got = frames(splitter.receive(&[0xaa, 0x7e, 0x83, 0x21, 0x04, 0x7e]));
+    assert_eq!(got[0], (vec![0xaa], String::new()));
+    assert_eq!(got[1].1, "shooting_record");
 }

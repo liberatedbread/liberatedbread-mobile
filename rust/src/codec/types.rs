@@ -848,11 +848,30 @@ fn unsupported_parameter_kind(command: &Command) -> Option<String> {
             continue;
         };
         let def = defs.params.get(name.as_str())?;
-        if !def.value_type.is_encodable_param() {
+        if !def.carried_type().is_encodable_param() {
             return Some(format!("{} parameter '{name}'", def.value_type));
         }
     }
     None
+}
+
+/// The text a number stands for; see [`Parameter::carried_type`].
+fn text_for(name: &str, value: f64, def: &Parameter) -> Result<String, ProtocolError> {
+    let invalid = |reason: &str| ProtocolError::ParameterInvalid {
+        name: name.to_string(),
+        value,
+        reason: reason.into(),
+    };
+    if value.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&value) {
+        return Err(invalid("must be a whole number, 0 or more"));
+    }
+    match &def.texts {
+        Some(texts) => texts
+            .get(value as usize)
+            .cloned()
+            .ok_or_else(|| invalid("is not one of the choices")),
+        None => Ok(format!("{value:.0}")),
+    }
 }
 
 /// The higher-level encoding a command declares when it has no raw-byte
@@ -1042,6 +1061,10 @@ pub fn encode_command_with_bytes(
                 };
                 if let Some(def) = def {
                     validate_param_range(name, val, def)?;
+                    if def.value_type == ValueType::String && def.carried_type() != def.value_type {
+                        bytes.extend_from_slice(text_for(name, val, def)?.as_bytes());
+                        continue;
+                    }
                 }
                 let param_type = def.map(|d| &d.value_type).unwrap_or(&ValueType::Uint8);
                 let typed = coerce_param(val, param_type, name)?;
@@ -3386,6 +3409,25 @@ mod tests {
                 assert_eq!(ty, ValueType::String);
             }
             other => panic!("expected UnsupportedParameterType, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_text_parameter_with_a_unit_is_a_whole_number_in_digits() {
+        let mut cmd = bare_cmd();
+        cmd.template = Some(vec![
+            TemplateElement::Param("minutes".into()),
+            TemplateElement::Byte(13),
+        ]);
+        let mut minutes = param(ValueType::String, None, None);
+        minutes.unit = Some("min".into());
+        cmd.parameters = Some(pset([("minutes", minutes)]));
+        assert_eq!(unsupported_parameter_kind(&cmd), None);
+        let send = |n: f64| encode_command(&cmd, &HashMap::from([("minutes".into(), n)]));
+        assert_eq!(send(90.0).unwrap(), b"90\r");
+        assert_eq!(send(0.0).unwrap(), b"0\r");
+        for refused in [1.5, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(send(refused).is_err(), "{refused}");
         }
     }
 
