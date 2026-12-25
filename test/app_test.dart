@@ -9,6 +9,7 @@ import 'package:liberated_bread_mobile/app.dart';
 import 'package:liberated_bread_mobile/core/constants.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
+import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
 import 'package:liberated_bread_mobile/providers/serial_port_provider.dart';
 import 'package:liberated_bread_mobile/screens/groups_screen.dart';
 import 'package:liberated_bread_mobile/screens/home_shell.dart';
@@ -21,6 +22,7 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_ble_service.dart';
+import 'fakes/fake_classic_links.dart';
 import 'fakes/fake_serial_ports.dart';
 
 late SharedPreferences _prefs;
@@ -224,6 +226,9 @@ void main() {
           bleServiceProvider.overrideWithValue(FakeBleService()),
           sharedPreferencesProvider.overrideWithValue(_prefs),
           serialPortServiceProvider.overrideWithValue(ports),
+          // The tab lists paired devices too, and on Linux the real service
+          // asks BlueZ over D-Bus, which a container may not have.
+          classicLinkServiceProvider.overrideWithValue(FakeClassicLinks()),
         ],
         child: const LiberatedBreadApp(),
       ),
