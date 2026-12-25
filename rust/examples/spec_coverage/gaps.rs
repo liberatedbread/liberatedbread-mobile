@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use liberated_bread_core::protocol::{popled_udp, readonly::is_read_only};
+use liberated_bread_core::protocol::{popled_udp, readonly::is_read_only, rfcomm::ClassicSpec};
 use liberated_bread_core::spec::bindings::{
     known_role_aliases, resolve_entity_actions, resolve_network_actions, state_binding,
 };
@@ -45,6 +45,7 @@ pub const STATE: &str = "Readings the app cannot fetch";
 pub const CONTROLS: &str = "Controls the generic cards do not draw";
 pub const ROLES: &str = "Controls bound to a role the app does not know";
 pub const OFF_DEVICE: &str = "HTTP commands that point off the device";
+pub const CLASSIC: &str = "Bluetooth Classic streams the app does not drive";
 pub const PLACEHOLDERS: &str = "Path placeholders with more than one meaning";
 
 /// One thing a spec declares and the app leaves alone.
@@ -64,11 +65,24 @@ pub fn coverage_gaps(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<Gap> {
     };
     add(DISCOVERY, unperformed_probes(spec));
     add(STATE, unreadable_state(spec));
-    add(CONTROLS, undrawn_controls(spec));
+    add(CONTROLS, undrawn_controls(spec, raw));
     add(ROLES, unknown_roles(spec));
     add(OFF_DEVICE, off_device_commands(spec));
+    add(CLASSIC, undriven_stream(spec, raw));
     add(PLACEHOLDERS, ambiguous_placeholders(spec, raw));
     gaps
+}
+
+fn undriven_stream(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
+    // A handler of its own is a driver, not a gap.
+    if !spec.extensions.contains_key("bluetooth_classic") || spec.protocol_handler.is_some() {
+        return Vec::new();
+    }
+    let yaml = serde_yaml::to_string(raw).unwrap_or_default();
+    ClassicSpec::read(spec, &yaml, "")
+        .err()
+        .into_iter()
+        .collect()
 }
 
 fn unperformed_probes(spec: &DeviceSpec) -> Vec<String> {
@@ -131,11 +145,12 @@ fn unreadable_state(spec: &DeviceSpec) -> Vec<String> {
 
 /// Entities a person could operate that the app's generic cards draw nothing
 /// for. A device with a hand-written screen can still have them there.
-fn undrawn_controls(spec: &DeviceSpec) -> Vec<String> {
+fn undrawn_controls(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
     // Everything on a read-only device is left alone on purpose.
     if is_read_only(spec) {
         return Vec::new();
     }
+    let streamed = classic_controls(spec, raw);
     spec.entities
         .iter()
         .filter_map(|entity| {
@@ -144,6 +159,7 @@ fn undrawn_controls(spec: &DeviceSpec) -> Vec<String> {
             if known_role_aliases(platform).is_empty()
                 || !resolve_entity_actions(spec, entity).is_empty()
                 || !resolve_network_actions(spec, entity).is_empty()
+                || streamed.contains(&entity.name)
             {
                 return None;
             }
@@ -166,6 +182,18 @@ fn undrawn_controls(spec: &DeviceSpec) -> Vec<String> {
                 bound.join(", ")
             ))
         })
+        .collect()
+}
+
+/// The entities a Classic device's panel draws a control for.
+fn classic_controls(spec: &DeviceSpec, raw: &serde_yaml::Value) -> BTreeSet<String> {
+    let yaml = serde_yaml::to_string(raw).unwrap_or_default();
+    ClassicSpec::read(spec, &yaml, "")
+        .map(|classic| classic.entities)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entity| !entity.actions.is_empty())
+        .map(|entity| entity.name)
         .collect()
 }
 

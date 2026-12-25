@@ -69,6 +69,12 @@ pub fn serial_read_exact(handle: u32, len: u32, timeout_ms: u32) -> anyhow::Resu
     })
 }
 
+/// Read whatever has arrived, up to `max` bytes, waiting up to `timeout_ms`
+/// for the first. Empty when nothing did.
+pub fn serial_read_available(handle: u32, max: u32, timeout_ms: u32) -> anyhow::Result<Vec<u8>> {
+    serial::read_available(handle, max as usize, timeout_ms)
+}
+
 /// Forget anything received and not yet read.
 pub fn serial_discard_input(handle: u32) -> anyhow::Result<()> {
     serial::discard_input(handle)

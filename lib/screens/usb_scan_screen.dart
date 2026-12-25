@@ -12,11 +12,14 @@ import '../core/error_text.dart';
 import '../core/usb_bridges.dart';
 import '../models/radio_target.dart';
 import '../providers/serial_port_provider.dart';
+import '../services/byte_link.dart';
 import '../services/serial_port_service.dart';
 import '../widgets/ad_banner_bar.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/paired_serial_section.dart';
 import 'radio_device_screen.dart';
+import 'serial_terminal_screen.dart';
 
 /// Cables plugged in, beside the Bluetooth and Wi-Fi tabs.
 ///
@@ -45,6 +48,9 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
   /// Null until the first listing finishes.
   List<SerialPortInfo>? _ports;
   bool _listing = false;
+
+  /// How often the tab has looked: the paired devices are looked for with it.
+  int _listings = 0;
   String? _error;
 
   @override
@@ -64,6 +70,7 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
     if (!service.availability.supported || _listing) return;
     setState(() {
       _listing = true;
+      _listings++;
       _error = null;
     });
     try {
@@ -94,6 +101,24 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
             transport: RadioTransport.usb,
             id: port.id,
             name: port.displayName,
+          ),
+        ),
+      ),
+    );
+    if (mounted && widget.active) unawaited(_list());
+  }
+
+  /// Whatever is on the far end, when it is not a radio.
+  Future<void> _openTerminal(SerialPortInfo port) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SerialTerminalScreen(
+          title: port.displayName,
+          hasBaudRate: true,
+          open: (baudRate) async => SerialByteLink(
+            await ref
+                .read(serialPortServiceProvider)
+                .open(port, baudRate: baudRate),
           ),
         ),
       ),
@@ -188,6 +213,7 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
             const SizedBox(height: 10),
           ],
         ],
+        if (_listings > 0) PairedSerialSection(revision: _listings),
         const SizedBox(height: 28),
         Text(
           'Radios with their own Bluetooth, like the UV-5R Mini and Mini 5, '
@@ -217,6 +243,9 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
       description: bridge?.caution ?? (details.isEmpty ? null : details),
       descriptionMaxLines: bridge?.caution == null ? 1 : null,
       onTap: () => _open(port),
+      onConfigure: () => _openTerminal(port),
+      configureIcon: Icons.terminal,
+      configureTooltip: 'Open as serial terminal',
     );
   }
 }

@@ -11,8 +11,10 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/adopt_provider.dart';
+import '../providers/classic_link_provider.dart';
 import '../providers/classic_printer_provider.dart';
 import '../providers/settings_store_provider.dart';
+import '../services/classic_link_service.dart';
 import '../services/classic_spp_service.dart';
 import '../services/in_memory_settings_store.dart';
 import '../services/wifi_network_scanner.dart';
@@ -36,6 +38,9 @@ List<Override> startDemo() {
     ),
     classicSppServiceProvider.overrideWithValue(
       const ClassicSppService.unavailable(notInDemoMode),
+    ),
+    classicLinkServiceProvider.overrideWithValue(
+      const ClassicLinkService.unavailable(notInDemoMode),
     ),
   ];
 }

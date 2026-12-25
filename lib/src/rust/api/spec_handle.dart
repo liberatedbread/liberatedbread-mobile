@@ -7,6 +7,7 @@
 
 import '../frb_generated.dart';
 import '../spec/types.dart';
+import 'classic_api.dart';
 import 'device_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -238,6 +239,9 @@ class CatalogueEntryDto {
   /// more often than what is in them is.
   final List<GattCharacteristicDto> gattCharacteristics;
 
+  /// Its Bluetooth Classic side, for a spec that has one.
+  final ClassicEntryDto? classic;
+
   const CatalogueEntryDto({
     required this.index,
     required this.key,
@@ -245,6 +249,7 @@ class CatalogueEntryDto {
     this.protocolHandler,
     required this.gattServiceUuids,
     required this.gattCharacteristics,
+    this.classic,
   });
 
   @override
@@ -254,7 +259,8 @@ class CatalogueEntryDto {
       identity.hashCode ^
       protocolHandler.hashCode ^
       gattServiceUuids.hashCode ^
-      gattCharacteristics.hashCode;
+      gattCharacteristics.hashCode ^
+      classic.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -266,7 +272,8 @@ class CatalogueEntryDto {
           identity == other.identity &&
           protocolHandler == other.protocolHandler &&
           gattServiceUuids == other.gattServiceUuids &&
-          gattCharacteristics == other.gattCharacteristics;
+          gattCharacteristics == other.gattCharacteristics &&
+          classic == other.classic;
 }
 
 /// One catalogue entry's match against a connected device.

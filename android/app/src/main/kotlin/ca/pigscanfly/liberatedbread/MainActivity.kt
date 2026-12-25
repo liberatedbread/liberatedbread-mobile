@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     /** A file shared in before Dart asked for it (a cold start), held once. */
     private var pendingShare: Map<String, Any?>? = null
     private var shareChannel: MethodChannel? = null
+    private var classicSerial: ClassicSerialHandler? = null
 
     /** Dart asked for the launch share before the copy finished. */
     private var initialShareResult: MethodChannel.Result? = null
@@ -159,6 +160,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        classicSerial = ClassicSerialHandler(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -291,6 +296,8 @@ class MainActivity : FlutterActivity() {
      */
     override fun onDestroy() {
         releaseMulticastLock()
+        classicSerial?.dispose()
+        classicSerial = null
         super.onDestroy()
     }
 

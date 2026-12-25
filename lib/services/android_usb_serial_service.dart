@@ -181,6 +181,10 @@ class _AndroidLink implements SerialLink {
       Uint8List.fromList(await _inbox.take(length, timeout));
 
   @override
+  Future<Uint8List> readAvailable({required Duration timeout}) async =>
+      Uint8List.fromList(await _inbox.takeAvailable(timeout));
+
+  @override
   Future<void> discardInput() async => _inbox.clear();
 
   @override

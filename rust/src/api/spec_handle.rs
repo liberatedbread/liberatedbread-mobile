@@ -35,6 +35,7 @@ use flutter_rust_bridge::frb;
 use crate::spec::parser::parse_device_spec;
 use crate::spec::types::DeviceSpec;
 
+use super::classic_api::ClassicEntryDto;
 use super::device_api::{
     ble_provisioning_profiles_over, decode_with_protocol, encode_command_with_spec,
     encode_command_writes_with_spec, encode_entity_value_with_spec,
@@ -305,6 +306,7 @@ struct CatalogueSpec {
     protocol_handler: Option<String>,
     gatt_service_uuids: Vec<String>,
     gatt_characteristics: Vec<GattCharacteristicDto>,
+    classic: Option<ClassicEntryDto>,
 }
 
 /// An empty catalogue, ready for [`CatalogueHandle::add_specs`].
@@ -313,6 +315,8 @@ pub fn new_catalogue() -> CatalogueHandle {
         entries: Vec::new(),
     }
 }
+
+type ParsedSpec = (DeviceSpec, Option<ClassicEntryDto>);
 
 /// Parse a chunk of the catalogue across every core the device has, keeping
 /// the caller's order.
@@ -331,7 +335,15 @@ pub fn new_catalogue() -> CatalogueHandle {
 fn parse_chunk(
     keys: Vec<String>,
     yamls: Vec<String>,
-) -> Vec<(String, Result<DeviceSpec, crate::error::SpecError>)> {
+) -> Vec<(String, Result<ParsedSpec, crate::error::SpecError>)> {
+    // The Classic side is read here because it needs the text, which is
+    // dropped with the chunk.
+    let parse = |yaml: &str| {
+        parse_device_spec(yaml).map(|spec| {
+            let classic = ClassicEntryDto::of(&spec, yaml);
+            (spec, classic)
+        })
+    };
     let items: Vec<(String, String)> = keys.into_iter().zip(yamls).collect();
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -341,7 +353,7 @@ fn parse_chunk(
         return items
             .into_iter()
             .map(|(key, yaml)| {
-                let parsed = parse_device_spec(&yaml);
+                let parsed = parse(&yaml);
                 (key, parsed)
             })
             .collect();
@@ -354,7 +366,7 @@ fn parse_chunk(
                 scope.spawn(move || {
                     slice
                         .iter()
-                        .map(|(key, yaml)| (key.clone(), parse_device_spec(yaml)))
+                        .map(|(key, yaml)| (key.clone(), parse(yaml)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -401,6 +413,8 @@ pub struct CatalogueEntryDto {
     /// Every characteristic those services declare. Services are shared far
     /// more often than what is in them is.
     pub gatt_characteristics: Vec<GattCharacteristicDto>,
+    /// Its Bluetooth Classic side, for a spec that has one.
+    pub classic: Option<ClassicEntryDto>,
 }
 
 /// One declared characteristic, as much of it as says which device it is on.
@@ -458,7 +472,7 @@ impl CatalogueHandle {
         let mut failures = Vec::new();
         for (key, parsed) in parse_chunk(keys, yamls) {
             match parsed {
-                Ok(spec) => {
+                Ok((spec, classic)) => {
                     // The identity projection and the GATT service list are
                     // built here, once, off the UI isolate. They come from
                     // the same `DeviceSpecDto` the by-value path would have
@@ -496,6 +510,7 @@ impl CatalogueHandle {
                                     })
                             })
                             .collect(),
+                        classic,
                         spec: Arc::new(spec),
                     });
                 }
@@ -520,6 +535,7 @@ impl CatalogueHandle {
                 protocol_handler: entry.protocol_handler.clone(),
                 gatt_service_uuids: entry.gatt_service_uuids.clone(),
                 gatt_characteristics: entry.gatt_characteristics.clone(),
+                classic: entry.classic.clone(),
             })
             .collect()
     }
