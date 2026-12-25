@@ -5,6 +5,8 @@
 #include <gdk/gdkx.h>
 #endif
 
+#include <cstdio>
+
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -133,16 +135,29 @@ static void my_application_activate(GApplication* application) {
     gtk_window_set_title(window, "Liberated Bread");
   }
 
-  // Portrait and phone-shaped, NOT the template's 1280x720 landscape default.
-  // This target exists so the mobile UI can be iterated on without booting an
-  // emulator, and every screen in lib/screens/ is laid out for a phone: at
-  // 1280x720 the forms stretch to absurd line lengths and the layout you are
-  // looking at is not the one that ships. 430x900 is close to a large phone's
-  // logical size (iPhone 15 Pro Max is 430x932) while still fitting on a
-  // 1080p display once the header bar and a taskbar are accounted for.
-  // The window stays freely resizable, so responsive breakpoints can still be
-  // checked by dragging it wider.
-  gtk_window_set_default_size(window, 430, 900);
+  // Portrait and phone-shaped, NOT the template's 1280x720 landscape default:
+  // the app is a phone app first. 430x900 is close to a large phone's logical
+  // size (iPhone 15 Pro Max is 430x932) while still fitting on a 1080p display
+  // once the header bar and a taskbar are accounted for.
+  //
+  // LB_WINDOW_SIZE=<width>x<height> overrides it. scripts/run-linux.sh always
+  // sets it: tablet-shaped by default, so the wide layout (HomeShell's
+  // navigation rail) gets looked at, and phone-shaped with --phone.
+  // The window stays freely resizable either way.
+  int width = 430;
+  int height = 900;
+  const gchar* size = g_getenv("LB_WINDOW_SIZE");
+  if (size != nullptr) {
+    int w = 0;
+    int h = 0;
+    if (sscanf(size, "%5dx%5d", &w, &h) == 2 && w > 0 && h > 0) {
+      width = w;
+      height = h;
+    } else {
+      g_warning("Ignoring LB_WINDOW_SIZE=%s; expected e.g. 1280x800.", size);
+    }
+  }
+  gtk_window_set_default_size(window, width, height);
   gtk_widget_show(GTK_WIDGET(window));
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

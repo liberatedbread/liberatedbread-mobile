@@ -977,9 +977,10 @@ flutter run --dart-define=LIBERATED_BREAD_MOCK=true
   for you on purpose: a build should not write into your desktop environment
   behind your back.
 - **Window size**: `linux/my_application.cc` opens the window phone-shaped
-  (430x900) rather than the template's 1280x720, because every screen in
-  `lib/screens/` is laid out for a phone. Resize freely to check responsive
-  behaviour.
+  (430x900) rather than the template's 1280x720, unless `LB_WINDOW_SIZE`
+  (e.g. `1280x800`) says otherwise. `./scripts/run-linux.sh` sets it: a
+  tablet-shaped 1280x800 by default, which gets the wide layout with the
+  navigation rail, or 430x900 with `--phone`. Resize freely either way.
 - **Headless**: `./scripts/run-linux.sh --headless --mock` runs under Xvfb for
   machines with no display (`sudo apt-get install -y xvfb`). Expect benign
   `Gtk`/`Atk` CRITICAL warnings about GSettings and `atk_socket_embed` — a bare
@@ -1034,7 +1035,7 @@ request and are not released — no signing, notarization, installer or store.
 | CI job | `macos-desktop` | `windows-desktop` |
 
 Both open a phone-shaped 430x900 window, for the reason
-`linux/my_application.cc` gives: every screen is laid out for a phone.
+`linux/my_application.cc` gives: this is a phone app first.
 
 **macOS** is sandboxed. What it may touch is `macos/Runner/*.entitlements` —
 Bluetooth, the local network (client *and* server: mDNS binds a port), serial
@@ -1111,17 +1112,25 @@ cd rust && cargo clippy --target x86_64-pc-windows-gnu --lib -- -D warnings
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and
-every pull request. Eleven jobs, with some that don't run on every pull
+every pull request. Twelve jobs, with some that don't run on every pull
 request:
 
 - **Docs-only pull requests** (`**.md`, `docs/**`) run no CI. The push to
   `main` after the merge still runs everything.
-- **`ios-build` and `windows-desktop` are path-gated on pull requests.**
-  `scripts/ci-changes.sh`, run inside `analyze`, decides which of the two a PR
-  can affect. Each runs when its platform tree, the Rust crate, `rust_builder/`,
-  the plugin set (`pubspec.*`, `packages/`), `integration_test/`, its own
-  scripts or `ci.yml` changes. On `main` and on a manual dispatch they always
-  run, so a Dart-only change that breaks iOS shows up on its merge commit.
+- **The other jobs are path-gated on pull requests.** The `changes` job runs
+  `scripts/ci-changes.sh` over the PR's paths; only `analyze` always runs.
+  - Launcher scripts (`run-linux.sh` and the rest of `INERT_SCRIPTS`) and docs
+    need nothing beyond `analyze`, which lints and self-tests `scripts/`.
+  - A change inside one platform's tree (`android/`, `linux/`, `ios/`,
+    `windows/`) or its job's own scripts runs the Dart and Rust suites and that
+    platform's jobs.
+  - The Rust crate, `rust_builder/`, the plugin set (`pubspec.*`, `packages/`),
+    `integration_test/` and `ci.yml` run everything.
+  - Anything else, `lib/` included, runs everything but `ios-build` and
+    `windows-desktop`.
+
+  On `main` and on a manual dispatch nothing is gated, so a Dart-only change
+  that breaks iOS shows up on its merge commit.
 - **`ios-build` is advisory** (`continue-on-error`). Hosted macOS runners have
   repeatedly gone 15 minutes without picking the job up and then cancelled it,
   so a red iOS job no longer fails the run. Look at its result anyway.
@@ -1129,6 +1138,7 @@ request:
 
 | Job | Runner | What it does |
 |-----|--------|--------------|
+| `changes` | ubuntu-latest | `scripts/ci-changes.sh`: which of the jobs below a pull request needs |
 | `analyze` | ubuntu-latest | `scripts/ci-format.sh`, `flutter analyze --fatal-infos`, `scripts/ci-shellcheck.sh` (with the shellcheck `scripts/ci-install-shellcheck.sh` fetches at the version pinned in `ci.yml`, not the runner's), then the selftests of the scripts that only ever run on an expensive job — `scripts/ci-ios-tests-selftest.sh`, `scripts/verify-ios-app-selftest.sh`, `scripts/device-select-selftest.sh`, `scripts/adb-maybe-bounce-selftest.sh`, `scripts/ci-emulator-tests-selftest.sh` — and three that guard a check rather than a job: `scripts/ci-format-selftest.sh` (which files the format check covers), `scripts/update-specs-selftest.sh` (a spec refresh whose index is stale is refused before anything is merged) and `scripts/net_virtual_device_selftest.py` (the emulated-network responder answers only what was asked). Then `scripts/ci-versions.sh --strict` (the toolchain pins are still readable by the setup scripts, and its fallbacks still say what the workflow says) and `scripts/update-specs.sh --check` (the vendored subtree is unmodified and its assets exist). Checks out full history for that last one, and `pub get --enforce-lockfile` here and nowhere else. Dart only — no Rust toolchain, nothing compiled |
 | `unit-tests` | ubuntu-latest | checks the FRB bindings haven't drifted from `rust/src/api/` (including brand-new untracked generated files), builds the host Rust lib with `scripts/ensure-rust-lib.sh` — in that order, see the comments there — then `flutter test --coverage --exclude-tags=netdisco,live_ble,live_radio,live_wifi,hardware` with `LB_REQUIRE_RUST_LIB=1`, audits the report for files no test imports (`scripts/ci-coverage-audit.sh`), and uploads it to Codecov under the `unit` flag |
 | `network-discovery` | ubuntu-latest | the `netdisco`-tagged suites, via `scripts/ci-netdisco-tests.sh`, against the stdlib responder `scripts/net_virtual_device.py` on ports 5353/1900; uploads their coverage to Codecov under the `netdisco` flag. No Rust toolchain — the code under test is `dart:io` sockets |

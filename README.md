@@ -313,9 +313,10 @@ What does and doesn't work there:
 - **`permission_handler` has no Linux implementation**, and nothing needs it to:
   `lib/services/real_ble_service.dart` only calls it on Android and every other
   platform falls through to "granted". BlueZ does the enforcing instead.
-- The window opens phone-shaped (430x900) rather than the template's
-  1280x720, since every screen is laid out for a phone. Resize it freely to
-  check responsive behaviour.
+- The script opens a tablet-shaped window (1280x800), which gets the wide
+  layout with the navigation rail. Pass `--phone` for a phone-shaped one
+  (430x900), or resize it freely. The app run on its own, without the script,
+  opens phone-shaped.
 
 ## Testing
 

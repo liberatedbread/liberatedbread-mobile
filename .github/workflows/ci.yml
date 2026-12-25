@@ -219,6 +219,41 @@ env:
   LINUX_DESKTOP_PACKAGES: 'clang cmake dbus libgtk-3-dev libjsoncpp-dev liblzma-dev libsecret-1-dev ninja-build pkg-config python3-dbus-next xvfb'
 
 jobs:
+  # Which of the jobs below a pull request needs; scripts/ci-changes.sh has the
+  # rules. A job of its own, a few seconds long, because unit-tests and the Rust
+  # jobs read it too and must not queue behind all of `analyze` to do so.
+  changes:
+    name: Which jobs does this change need?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      android: ${{ steps.changes.outputs.android }}
+      linux: ${{ steps.changes.outputs.linux }}
+      ios: ${{ steps.changes.outputs.ios }}
+      windows: ${{ steps.changes.outputs.windows }}
+    steps:
+      # On a pull request the checkout is GitHub's merge commit, so its first
+      # parent (hence depth 2) is the base branch and the diff is exactly the
+      # PR. Anything else (push to main, manual dispatch) runs every job.
+      # --no-renames: a file moved out of a tree still counts as a change to it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+      - name: Classify the changed paths
+        id: changes
+        run: |
+          ./scripts/ci-changes.sh --selftest
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            # Not piped: this shell has no pipefail, and a failed diff would
+            # read as "nothing changed" and skip every gated job.
+            paths="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            keys="$(./scripts/ci-changes.sh <<< "$paths")"
+          else
+            keys="$(./scripts/ci-changes.sh --all)"
+          fi
+          echo "$keys" | tee -a "$GITHUB_OUTPUT"
+
   # The `flutter` job used to be one 1m45s serial chain — format, analyze,
   # codegen drift, then `flutter test --coverage` — and every native job waited
   # on all of it. It is now two jobs, split along the line that matters: what
@@ -262,12 +297,6 @@ jobs:
     name: Flutter (format + analyze + shell)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Which path-gated jobs this pull request needs (scripts/ci-changes.sh).
-    # Computed here rather than in a job of its own: this job already has the
-    # full history checked out, and every gated job already waits on it.
-    outputs:
-      ios: ${{ steps.changes.outputs.ios }}
-      windows: ${{ steps.changes.outputs.windows }}
     steps:
       # Full history, unlike every other job. The vendored-subtree check at the
       # end of this job asks "has anything touched vendor/protocol-specs since
@@ -278,18 +307,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      # On a pull request the checkout is GitHub's merge commit, so its first
-      # parent is the base branch and the diff is exactly the PR. Anything else
-      # (push to main, manual dispatch) runs every job.
-      - name: Which path-gated jobs does this change need?
-        id: changes
-        run: |
-          ./scripts/ci-changes.sh --selftest
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            git diff --name-only HEAD^1 HEAD | ./scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
-          else
-            printf 'ios=true\nwindows=true\n' | tee -a "$GITHUB_OUTPUT"
-          fi
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -489,6 +506,8 @@ jobs:
     name: Flutter (unit + widget tests, coverage)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -683,7 +702,8 @@ jobs:
     # scripts/ci-netdisco-tests.sh is the whole step; it also refuses to pass
     # when the tag selector matched nothing, which is the way this could
     # silently stop testing anything.
-    needs: [analyze]
+    needs: [changes, analyze]
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -746,6 +766,8 @@ jobs:
     name: Rust (test + clippy + fmt)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     defaults:
       run:
         working-directory: rust
@@ -789,6 +811,8 @@ jobs:
     name: Rust (coverage)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
@@ -843,7 +867,8 @@ jobs:
     timeout-minutes: 60
     # Gate on the cheap rust job too — a clippy/test failure in the crate must
     # not let the expensive native builds burn runner minutes.
-    needs: [analyze, rust]
+    needs: [changes, analyze, rust]
+    if: needs.changes.outputs.android == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -995,7 +1020,8 @@ jobs:
     # that a cold cache cannot trip it, tight enough that a genuinely hung
     # emulator stops costing an hour.
     timeout-minutes: 60
-    needs: [analyze, rust]
+    needs: [changes, analyze, rust]
+    if: needs.changes.outputs.android == 'true'
     # The one place a pinned value is repeated instead of interpolated:
     # GitHub does not expose the `env` context to `strategy:`, so
     # ANDROID_EMULATOR_API cannot be referenced here. The matrix stays (rather
@@ -1191,13 +1217,13 @@ jobs:
     # and reported as a cancellation rather than the underlying failure. The
     # test step still carries its own tighter timeout below.
     timeout-minutes: 95
-    needs: [analyze, rust]
+    needs: [changes, analyze, rust]
     # Path-gated on pull requests (scripts/ci-changes.sh says when), always on
     # main. And ADVISORY: hosted macOS runners have repeatedly gone 15 minutes
     # without picking the job up and then cancelled it, so a red or cancelled
     # iOS job does not fail the run. Read its result; it is still the only
     # thing that builds and runs the iOS app.
-    if: github.event_name != 'pull_request' || needs.analyze.outputs.ios == 'true'
+    if: needs.changes.outputs.ios == 'true'
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1580,7 +1606,8 @@ jobs:
     timeout-minutes: 45
     # Same gating as the other native jobs: a lint/test failure in Dart or Rust
     # must not burn runner minutes on a native build.
-    needs: [analyze, rust]
+    needs: [changes, analyze, rust]
+    if: needs.changes.outputs.linux == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -1825,9 +1852,9 @@ jobs:
     # Standard-rate minutes, but the slowest cold compile of the crate in the
     # workflow (MSVC, no sccache) and a CMake/MSBuild configure in front of it.
     timeout-minutes: 50
-    needs: [analyze, rust]
+    needs: [changes, analyze, rust]
     # Path-gated on pull requests (scripts/ci-changes.sh), always on main.
-    if: github.event_name != 'pull_request' || needs.analyze.outputs.windows == 'true'
+    if: needs.changes.outputs.windows == 'true'
     # Git Bash, so the same scripts run here as everywhere else; the runner's
     # default is PowerShell.
     defaults:
