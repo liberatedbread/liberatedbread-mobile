@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io' show sleep;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -26,89 +25,12 @@ class SppTransportException implements Exception {
       '${errno == null ? '' : ' (errno $errno)'}';
 }
 
-/// Resolve SPP over SDP, then make one Brother status request over RFCOMM.
+/// The RFCOMM channel [address] publishes the service [uuid] on, or null when
+/// it publishes no such service.
+///
 /// The blocking socket calls run on a worker isolate and have their own
 /// deadlines; Dart sockets have no AF_BLUETOOTH support. Rust owns the SDP
 /// wire format, on the calling isolate where the FRB library was initialized.
-Future<Uint8List> linuxSppProbe(
-  String address,
-  List<int> payload,
-  Duration timeout,
-) async {
-  final clock = Stopwatch()..start();
-  int left() {
-    final ms = timeout.inMilliseconds - clock.elapsedMilliseconds;
-    if (ms <= 0) {
-      throw const SppTransportException('timeout', 'SPP probe timed out');
-    }
-    return ms;
-  }
-
-  final request = await buildSppSdpRequest();
-  final response = await Isolate.run(
-    () => _sdpExchange(address, request, left()),
-  );
-  final channel = await rfcommChannelFromSdpResponse(response);
-  if (channel == null) {
-    throw const SppTransportException(
-      'sdp',
-      'the printer did not publish an SPP RFCOMM channel',
-    );
-  }
-  return Isolate.run(() => _serialExchange(address, channel, payload, left()));
-}
-
-/// Resolve SPP over SDP, then write a whole print job over RFCOMM and read
-/// the [frameLength]-byte status frames the printer pushes back, until one
-/// carries a value in [stopValues] at [stopOffset] (the frame that ends the
-/// job) or [timeout] runs out. [settle] is the pause between connecting and
-/// the first write, which some printers need. Returns every frame read.
-Future<List<Uint8List>> linuxSppJob(
-  String address,
-  List<int> payload, {
-  required Duration timeout,
-  Duration settle = Duration.zero,
-  int frameLength = 32,
-  required int stopOffset,
-  required Set<int> stopValues,
-}) async {
-  final clock = Stopwatch()..start();
-  int left() {
-    final ms = timeout.inMilliseconds - clock.elapsedMilliseconds;
-    if (ms <= 0) {
-      throw const SppTransportException('timeout', 'SPP job timed out');
-    }
-    return ms;
-  }
-
-  final request = await buildSppSdpRequest();
-  final response = await Isolate.run(
-    () => _sdpExchange(address, request, left()),
-  );
-  final channel = await rfcommChannelFromSdpResponse(response);
-  if (channel == null) {
-    throw const SppTransportException(
-      'sdp',
-      'the printer did not publish an SPP RFCOMM channel',
-    );
-  }
-  final settleMs = settle.inMilliseconds;
-  return Isolate.run(
-    () => _jobExchange(
-      address,
-      channel,
-      payload,
-      settleMs,
-      left(),
-      frameLength,
-      stopOffset,
-      stopValues,
-    ),
-  );
-}
-
-/// The RFCOMM channel [address] publishes the service [uuid] on, or null when
-/// it publishes no such service.
 Future<int?> linuxRfcommChannel(
   String address,
   String uuid,
@@ -117,7 +39,7 @@ Future<int?> linuxRfcommChannel(
   final request = await serviceSdpRequest(transactionId: 1, serviceUuid: uuid);
   final ms = timeout.inMilliseconds;
   final response = await Isolate.run(() => _sdpExchange(address, request, ms));
-  return rfcommChannelFromSdpResponse(response);
+  return rfcommChannelFromSdpResponse(response: response);
 }
 
 /// Open an RFCOMM stream that stays open.
@@ -228,53 +150,12 @@ Uint8List? _readNow(int fd) {
   }
 }
 
-List<Uint8List> _jobExchange(
-  String address,
-  int channel,
-  List<int> payload,
-  int settleMs,
-  int timeoutMs,
-  int frameLength,
-  int stopOffset,
-  Set<int> stopValues,
-) {
-  final clock = Stopwatch()..start();
-  int left() {
-    final ms = timeoutMs - clock.elapsedMilliseconds;
-    if (ms <= 0) {
-      throw const SppTransportException('timeout', 'SPP job timed out');
-    }
-    return ms;
-  }
-
-  var serial = -1;
-  try {
-    serial = _openSocket(_SocketKind.rfcomm, address, channel, left());
-    if (settleMs > 0) sleep(Duration(milliseconds: settleMs));
-    _writeAll(serial, payload, left);
-    final frames = <Uint8List>[];
-    final pending = BytesBuilder();
-    while (true) {
-      pending.add(_readSome(serial, left));
-      while (pending.length >= frameLength) {
-        final bytes = pending.takeBytes();
-        final frame = Uint8List.fromList(bytes.sublist(0, frameLength));
-        pending.add(bytes.sublist(frameLength));
-        frames.add(frame);
-        if (stopValues.contains(frame[stopOffset])) return frames;
-      }
-    }
-  } finally {
-    if (serial >= 0) _close(serial);
-  }
-}
-
 Uint8List _sdpExchange(String address, List<int> payload, int timeoutMs) {
   final clock = Stopwatch()..start();
   int left() {
     final ms = timeoutMs - clock.elapsedMilliseconds;
     if (ms <= 0) {
-      throw const SppTransportException('timeout', 'SPP probe timed out');
+      throw const SppTransportException('timeout', 'the SDP lookup timed out');
     }
     return ms;
   }
@@ -288,48 +169,6 @@ Uint8List _sdpExchange(String address, List<int> payload, int timeoutMs) {
     if (sdp >= 0) _close(sdp);
   }
 }
-
-Uint8List _serialExchange(
-  String address,
-  int channel,
-  List<int> payload,
-  int timeoutMs,
-) {
-  final clock = Stopwatch()..start();
-  int left() {
-    final ms = timeoutMs - clock.elapsedMilliseconds;
-    if (ms <= 0) {
-      throw const SppTransportException('timeout', 'SPP probe timed out');
-    }
-    return ms;
-  }
-
-  var serial = -1;
-  try {
-    serial = _openSocket(_SocketKind.rfcomm, address, channel, left());
-    _writeAll(serial, payload, left);
-    final reply = BytesBuilder();
-    while (reply.length < 32) {
-      reply.add(_readSome(serial, left));
-    }
-    final status = reply.takeBytes().sublist(0, 32);
-    if (status[0] != 0x80 || status[1] != 0x20 || status[2] != 0x42) {
-      throw const SppTransportException(
-        'status',
-        'the SPP reply was not a Brother status frame',
-      );
-    }
-    return Uint8List.fromList(status);
-  } finally {
-    if (serial >= 0) _close(serial);
-  }
-}
-
-Future<Uint8List> buildSppSdpRequest({int transactionId = 1}) =>
-    sppSdpRequest(transactionId: transactionId);
-
-Future<int?> rfcommChannelFromSdpResponse(List<int> response) =>
-    sppRfcommChannelFromSdpResponse(response: response);
 
 enum _SocketKind { l2cap, rfcomm }
 

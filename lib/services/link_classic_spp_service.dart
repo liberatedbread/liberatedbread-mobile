@@ -8,23 +8,34 @@ import 'byte_link.dart';
 import 'classic_link_service.dart';
 import 'classic_spp_service.dart';
 
-/// Classic printers over a [ClassicLinkService]: one connection an exchange,
-/// as [BluezClassicSppService] makes them.
+/// Classic printers over a [ClassicLinkService], a connection an exchange.
 class LinkClassicSppService implements ClassicSppService {
   /// Brother's status frame, the one reply either request waits for.
   static const _statusLength = 32;
   static const _pairingTimeout = Duration(seconds: 90);
+  static const _secure = ClassicEndpoint(
+    serviceUuid: sppServiceUuid,
+    secure: true,
+  );
+
+  /// Brother opens some models without asking for authentication and some
+  /// with. A paired printer that wants it asks for it itself, so not asking
+  /// comes first.
   static const _endpoints = [
-    ClassicEndpoint(serviceUuid: sppServiceUuid, secure: true),
+    ClassicEndpoint(serviceUuid: sppServiceUuid),
+    _secure,
   ];
 
   final ClassicLinkService _links;
+  final Future<void> Function(String address)? _pair;
 
-  const LinkClassicSppService(this._links);
+  /// [pair] is the platform's own way to pair. Without one, opening a secure
+  /// link is what makes the system do it.
+  const LinkClassicSppService(this._links, {this._pair});
 
-  /// Opening a secure link is what makes the system pair.
   @override
   Future<void> pair(String address) async {
+    if (_pair case final pair?) return pair(address);
     final paired = await _guard(
       address,
       'The system could not list its paired devices. Try again.',
@@ -37,11 +48,9 @@ class LinkClassicSppService implements ClassicSppService {
       'The system could not pair with the printer. Press its Bluetooth '
       'button, watch for a pairing request, and try again.',
       () async {
-        final link = await _links.connect(
-          address,
-          _endpoints,
-          timeout: _pairingTimeout,
-        );
+        final link = await _links.connect(address, const [
+          _secure,
+        ], timeout: _pairingTimeout);
         await link.close();
       },
     );
@@ -56,13 +65,20 @@ class LinkClassicSppService implements ClassicSppService {
     address,
     'The printer is paired, but its SPP status request failed. Turn '
     'Bluetooth off and on at the printer, then try again.',
-    () async => (await _exchange(
-      address,
-      payload,
-      timeout: timeout,
-      settle: Duration.zero,
-      last: (_) => true,
-    )).last,
+    () async {
+      final frames = await _exchange(
+        address,
+        payload,
+        timeout: timeout,
+        settle: Duration.zero,
+        last: (_) => true,
+      );
+      final status = frames.last;
+      if (status[0] != 0x80 || status[1] != 0x20 || status[2] != 0x42) {
+        throw StateError('the reply was not a Brother status frame');
+      }
+      return status;
+    },
   );
 
   @override

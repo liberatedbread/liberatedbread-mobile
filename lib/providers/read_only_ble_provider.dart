@@ -10,11 +10,7 @@ import '../services/pax_ble_client.dart';
 import '../services/spec_codec.dart';
 import '../services/yummly_ble_client.dart';
 import 'ble_provider.dart';
-import 'classic_printer_provider.dart';
 import 'device_spec_match_provider.dart';
-import 'saved_device_provider.dart';
-import 'scan_match_provider.dart';
-import 'spec_choice_provider.dart';
 
 const yummlyHandler = 'yummly_xw2_tlv';
 const acInfinityHandler = 'acinfinity_a5';
@@ -55,34 +51,6 @@ ReadOnlyBleProfile? readOnlyProfileOf(CatalogueSpec entry) {
     category: category,
   );
 }
-
-/// The same choice the Enphase panel makes: what the user says it is, then
-/// the recorded match, then the scan's own, decided before anything calls
-/// connect.
-final readOnlyBleProfileProvider = Provider.autoDispose
-    .family<ReadOnlyBleProfile?, ClassicPrinterRequest>((ref, request) {
-      final catalogue = ref.watch(specCatalogueProvider).valueOrNull;
-      if (catalogue == null) return null;
-      final byKey = specEntriesByKey(catalogue.specs);
-      final picked = byKey[ref.watch(specChoicesProvider)[request.deviceId]];
-      if (picked != null) return readOnlyProfileOf(picked);
-      final saved = ref
-          .watch(savedDevicesProvider)
-          .where((d) => d.id == request.deviceId)
-          .firstOrNull;
-      final recorded = byKey[saved?.specKey];
-      if (recorded != null) {
-        final profile = readOnlyProfileOf(recorded);
-        if (profile != null) return profile;
-      }
-      final guess = ref.watch(scanGuessProvider(request.identity)).valueOrNull;
-      final index = guess?.specIndex;
-      if (guess == null || !guess.namesAProduct) return null;
-      if (index == null || index < 0 || index >= catalogue.specs.length) {
-        return null;
-      }
-      return readOnlyProfileOf(catalogue.specs[index]);
-    });
 
 final yummlyClientProvider = Provider<YummlyClient Function(String)>(
   (ref) =>

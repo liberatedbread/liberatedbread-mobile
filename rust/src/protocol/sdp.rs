@@ -14,12 +14,7 @@ fn malformed(reason: impl Into<String>) -> ProtocolError {
     ProtocolError::MalformedReply(reason.into())
 }
 
-/// Search SPP (UUID 0x1101) for its ProtocolDescriptorList (attribute 0x0004).
-pub fn spp_search_attribute_request(transaction_id: u16) -> Vec<u8> {
-    search_attribute_request(transaction_id, &[0x19, 0x11, 0x01])
-}
-
-/// The same search for any service: a UUID of the Bluetooth base in its
+/// Search a service for its ProtocolDescriptorList (attribute 0x0004): a UUID of the Bluetooth base in its
 /// short form, which is how records spell those, and any other in full.
 pub fn service_search_attribute_request(
     transaction_id: u16,
@@ -239,10 +234,12 @@ mod tests {
         ]
     }
 
+    const SPP: &str = "00001101-0000-1000-8000-00805F9B34FB";
+
     #[test]
     fn spp_request_uses_search_attribute_and_asks_for_protocol_descriptors() {
         assert_eq!(
-            spp_search_attribute_request(1),
+            service_search_attribute_request(1, SPP).unwrap(),
             vec![
                 0x06, 0x00, 0x01, 0x00, 0x0d, 0x35, 0x03, 0x19, 0x11, 0x01, 0x00, 0xff, 0x35, 0x03,
                 0x09, 0x00, 0x04, 0x00,
@@ -252,8 +249,6 @@ mod tests {
 
     #[test]
     fn a_vendor_service_is_searched_for_by_its_whole_uuid() {
-        let spp = service_search_attribute_request(1, "00001101-0000-1000-8000-00805F9B34FB");
-        assert_eq!(spp.unwrap(), spp_search_attribute_request(1));
         let own = "0ef0f502-f0ee-46c9-986c-54ed027807fb";
         let request = service_search_attribute_request(2, own).unwrap();
         assert_eq!(request[3..8], [0, 27, 0x35, 17, 0x1c]);
