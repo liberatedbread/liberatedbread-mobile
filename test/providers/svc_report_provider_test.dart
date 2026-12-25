@@ -72,14 +72,17 @@ CatalogueSpec _wifiEntry() => CatalogueSpec(
   gattServiceUuids: const [],
 );
 
-NetworkDevice _netDevice({List<String> types = const []}) => NetworkDevice(
+NetworkDevice _netDevice({
+  List<String> types = const [],
+  List<String> ssdpTargets = const ['uuid:serial-1234', 'upnp:rootdevice'],
+}) => NetworkDevice(
   host: '192.168.1.40',
   name: "Someone's living room hub",
   hostname: 'acme-hub-00a1b2.local',
   sources: const {NetworkDiscoverySource.mdns},
   discoveredAt: DateTime(2026),
   serviceTypes: types,
-  ssdpTargets: const ['uuid:serial-1234', 'upnp:rootdevice'],
+  ssdpTargets: ssdpTargets,
   txt: const {'mac': '00:11:22:33:44:55'},
 );
 
@@ -162,10 +165,18 @@ void main() {
     test('reports an extra mDNS type and leaks no identifier', () {
       final report = buildWifiSvcReport(
         entry: _wifiEntry(),
-        device: _netDevice(types: ['_acme._tcp.local', '_matter._tcp.local']),
+        device: _netDevice(
+          types: ['_acme._tcp.local', '_acme-setup._tcp.local'],
+          ssdpTargets: const [
+            'uuid:serial-1234',
+            'upnp:rootdevice',
+            'acme:helper-1234567890',
+          ],
+        ),
       )!;
       expect(report.unexpected.map((e) => '${e.kind}:${e.id}'), [
-        'mdns:_matter._tcp',
+        'mdns:_acme-setup._tcp',
+        'ssdp:acme:helper-<id>',
       ]);
       final wire = jsonEncode(report.toJson());
       // PRIVACY: none of what identifies this unit or its owner goes out.
@@ -175,6 +186,7 @@ void main() {
         'acme-hub-00a1b2',
         '00:11:22:33:44:55',
         'serial-1234',
+        '1234567890',
       ]) {
         expect(wire, isNot(contains(secret)), reason: secret);
       }
@@ -186,12 +198,14 @@ void main() {
 
       buildWifiSvcReport(
         entry: _wifiEntry(),
-        device: _netDevice(types: ['_acme._tcp.local', '_matter._tcp.local']),
+        device: _netDevice(
+          types: ['_acme._tcp.local', '_acme-setup._tcp.local'],
+        ),
       );
 
       expect(
         records.map((r) => r.message),
-        contains('unexpected mdns service _matter._tcp for Hub'),
+        contains('unexpected mdns service _acme-setup._tcp for Hub'),
       );
       expect(
         records.map((r) => r.format()).join('\n'),

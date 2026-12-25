@@ -21,27 +21,75 @@ import 'hex.dart';
 const Set<String> ubiquitousGattServices = {'1800', '1801', '180a'};
 
 /// mDNS service types that say nothing about what a device IS: a web admin
-/// page, an SSH daemon, Apple's device-info record, a printer's sharing stack
-/// riding on a general-purpose box. Real devices announce these alongside the
-/// one that identifies them, and a spec that does not list them is not wrong.
+/// page, an SSH daemon, a whole ecosystem's receiver (AirPlay, HomeKit, Cast,
+/// Spotify). Real devices announce these alongside the one that identifies
+/// them, and a spec that does not list them is not wrong.
+///
+/// Holds every mDNS row of upstream's `registries/shared-service-types.tsv`
+/// (a test checks that) plus a few the registry does not list.
 /// In [normalizeServiceType] form.
 const Set<String> genericMdnsTypes = {
+  '_airplay._tcp',
+  '_companion-link._tcp',
+  '_device-info._tcp',
+  '_googlecast._tcp',
+  '_hap._tcp',
   '_http._tcp',
   '_https._tcp',
-  '_device-info._tcp',
+  '_ipp._tcp',
+  '_ipps._tcp',
+  '_matter._tcp',
+  '_meshcop._udp',
+  '_pdl-datastream._tcp',
+  '_printer._tcp',
+  '_raop._tcp',
+  '_services._dns-sd._udp',
   '_workstation._tcp',
-  '_ssh._tcp',
+  // Not in the registry.
+  '_afpovertcp._tcp',
   '_sftp-ssh._tcp',
   '_smb._tcp',
-  '_afpovertcp._tcp',
-  '_services._dns-sd._udp',
+  '_spotify-connect._tcp',
+  '_ssh._tcp',
 };
 
-/// The UPnP search targets every UPnP device answers to, whatever it is.
+/// SSDP targets that name a protocol or an installed app, not a device. Same
+/// registry, same test. In [normalizeSsdpTarget] form.
+const Set<String> genericSsdpTargets = {
+  'ssdp:all',
+  'upnp:rootdevice',
+  'urn:dial-multiscreen-org:device:dial:1',
+  'urn:dial-multiscreen-org:service:dial:1',
+  'urn:schemas-upnp-org:device:basic:1',
+  'urn:schemas-upnp-org:device:mediarenderer:1',
+  'urn:schemas-upnp-org:device:mediaserver:1',
+  // Not in the registry: the Netflix app's second-screen responder on smart
+  // TVs, and the target every Roku answers beside `roku:ecp`.
+  'roku:rtvaccel-<id>',
+  'urn:mdx-netflix-com:service:target:3',
+  'urn:schemas-upnp-org:device:mdxdevice:1',
+};
+
 bool _isGenericSsdpTarget(String target) =>
-    target == 'upnp:rootdevice' ||
-    target == 'ssdp:all' ||
-    target.startsWith('uuid:');
+    genericSsdpTargets.contains(target) || target.startsWith('uuid:');
+
+/// A run that numbers one unit: six or more digits, or eight or more hex
+/// digits with a digit among them.
+final RegExp _unitId = RegExp(
+  r'(?<![0-9a-z])(?:\d{6,}|(?=[a-f]*\d)[0-9a-f]{8,})(?![0-9a-z])',
+);
+
+/// An SSDP target in comparison form: trimmed, lowercase, and with any
+/// per-unit number replaced by `<id>`.
+///
+/// A Roku answers `roku:rtvaccel-1234567890`, and the number is different on
+/// every TV. Left in, it identifies the TV in a report that promises not to,
+/// and brings a dismissed banner back for each one.
+String normalizeSsdpTarget(String target) {
+  final t = target.trim().toLowerCase();
+  // Dropped whole by every caller, so not worth reshaping.
+  return t.startsWith('uuid:') ? t : t.replaceAll(_unitId, '<id>');
+}
 
 /// An mDNS type in comparison form: lowercase, no trailing dot, no `.local`
 /// domain. `_Hue._tcp.local.` and `_hue._tcp` are the same announcement.
@@ -83,16 +131,17 @@ List<String> unexpectedMdnsTypes({
   }.toList()..sort();
 }
 
-/// Answered SSDP search targets the spec does not declare, lowercased, sorted
-/// and de-duplicated. `upnp:rootdevice` and per-unit `uuid:` targets are
-/// never reported: one is universal, the other is a serial number.
+/// Answered SSDP search targets the spec does not declare, in
+/// [normalizeSsdpTarget] form, sorted and de-duplicated. [genericSsdpTargets]
+/// and per-unit `uuid:` targets are never reported: the first name no device,
+/// the second is a serial number.
 List<String> unexpectedSsdpTargets({
   required Iterable<String> declared,
   required Iterable<String> answered,
 }) {
-  final known = {for (final t in declared) t.trim().toLowerCase()};
+  final known = {for (final t in declared) normalizeSsdpTarget(t)};
   return {
-    for (final t in answered.map((t) => t.trim().toLowerCase()))
+    for (final t in answered.map(normalizeSsdpTarget))
       if (!known.contains(t) && !_isGenericSsdpTarget(t)) t,
   }.toList()..sort();
 }
