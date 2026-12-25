@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/constants.dart';
 
-/// One house ad. The global promotion shown on the scan screen, or — when
+/// One house ad. The global promotion, which suits anyone, or — when
 /// [match] is non-null — a promotion targeted at a device of a particular
 /// category or matched spec (e.g. label-roll supplies for a label printer,
 /// filter kits for a Rabbit Air).
@@ -32,7 +32,8 @@ class AdBanner {
   final Uri url;
 
   /// What device this promotion is for, or null for the global banner. A
-  /// targeted banner is only ever shown against a device it matches.
+  /// targeted banner is only ever shown on the screen of a device it matches,
+  /// or on a scan screen to someone who has saved such a device.
   final AdBannerMatch? match;
 
   /// Ranks a targeted banner against other targeted banners that also match
@@ -239,16 +240,28 @@ class AdBannerConfig {
   );
 
   /// Every banner that may be shown for a device with [category]/[specKey],
-  /// most relevant first.
+  /// most relevant first. See [candidatesForAny].
+  List<AdBanner> candidatesFor({
+    String? category,
+    String? specKey,
+    Set<String> exclude = const {},
+  }) => candidatesForAny(
+    categories: {?category},
+    specKeys: {?specKey},
+    exclude: exclude,
+  );
+
+  /// Every banner that suits at least one of several devices, given the
+  /// [categories] and [specKeys] they have between them, most relevant first.
   ///
   /// Spec-key-targeted banners come before category-targeted ones (a product
   /// beats its class); within each axis, higher [AdBanner.priority] comes
   /// first, then config order. The global [banner] is always last: it suits
   /// any device. Ids in [exclude] (banners the user dismissed) are left out,
   /// and an id appears once however many ways it matches.
-  List<AdBanner> candidatesFor({
-    String? category,
-    String? specKey,
+  List<AdBanner> candidatesForAny({
+    required Set<String> categories,
+    required Set<String> specKeys,
     Set<String> exclude = const {},
   }) {
     List<AdBanner> ranked(bool Function(AdBannerMatch match) matches) {
@@ -264,8 +277,8 @@ class AdBannerConfig {
     final seen = {...exclude};
     return [
       for (final b in [
-        ...ranked((m) => m.matchesSpecKey(specKey)),
-        ...ranked((m) => m.matchesCategory(category)),
+        ...ranked((m) => specKeys.any(m.matchesSpecKey)),
+        ...ranked((m) => categories.any(m.matchesCategory)),
         ?banner,
       ])
         if (seen.add(b.id)) b,

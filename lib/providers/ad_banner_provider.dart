@@ -14,6 +14,7 @@ import '../models/ad_banner.dart';
 import '../services/ad_banner_service.dart';
 import 'ble_provider.dart' show isMockMode;
 import 'saved_device_provider.dart';
+import 'saved_network_device_provider.dart';
 
 /// The banner-config fetcher. Tests override with a service on a mocked
 /// http client.
@@ -25,7 +26,7 @@ final adBannerServiceProvider = Provider<AdBannerService>((ref) {
 
 /// The full ad state: the parsed config (global banner + targeted banners) and
 /// the set of promotion ids the user has dismissed. Held whole so both the
-/// global scan-screen banner and any device-targeted banner derive from one
+/// scan-screen banners and any device-targeted banner derive from one
 /// source and react together to a refresh or a dismissal.
 @immutable
 class AdBannerState {
@@ -33,13 +34,6 @@ class AdBannerState {
   final Set<String> dismissed;
 
   const AdBannerState({required this.config, required this.dismissed});
-
-  /// The global banner for the scan screen, or null when there is none or the
-  /// user dismissed it.
-  AdBanner? get globalBanner {
-    final b = config.banner;
-    return (b == null || dismissed.contains(b.id)) ? null : b;
-  }
 
   /// The banners for a device with [category]/[specKey], most relevant first
   /// and without the dismissed ones. See [AdBannerConfig.candidatesFor].
@@ -79,13 +73,37 @@ final adBannerStateProvider = NotifierProvider<AdBannerNotifier, AdBannerState>(
   AdBannerNotifier.new,
 );
 
-/// The banner to show at the bottom of the scan screen, or null for none.
+/// The banners to show in turn on the scan screens: those that suit any device
+/// the user has saved, most relevant first, then the global one. Empty for
+/// none.
 ///
-/// A thin view over [adBannerStateProvider] kept at its old name and type so
-/// the scan screen and its tests read it unchanged.
-final adBannerProvider = Provider<AdBanner?>(
-  (ref) => ref.watch(adBannerStateProvider).globalBanner,
-);
+/// Worked out on the phone from the spec each saved device matched. What the
+/// user owns is never sent anywhere.
+final scanAdBannersProvider = Provider<List<AdBanner>>((ref) {
+  final state = ref.watch(adBannerStateProvider);
+  final owned = _savedMatches(ref);
+  return state.config.candidatesForAny(
+    categories: {for (final d in owned) ?d.category},
+    specKeys: {for (final d in owned) ?d.specKey},
+    exclude: state.dismissed,
+  );
+});
+
+/// What the saved devices of both transports matched. Empty where storage is
+/// not wired, for the reason given on [AdBannerNotifier._prefsOrNull].
+List<({String? category, String? specKey})> _savedMatches(Ref ref) {
+  try {
+    ref.watch(sharedPreferencesProvider);
+  } catch (_) {
+    return const [];
+  }
+  return [
+    for (final d in ref.watch(savedDevicesProvider))
+      (category: d.category, specKey: d.specKey),
+    for (final d in ref.watch(savedNetworkDevicesProvider))
+      (category: d.category, specKey: d.specKey),
+  ];
+}
 
 /// The banners to show in turn against a specific device (its device screen),
 /// most relevant first; empty for none.

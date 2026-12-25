@@ -13,6 +13,7 @@ import 'package:liberated_bread_mobile/providers/ad_banner_provider.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/services/ad_banner_service.dart';
+import 'package:liberated_bread_mobile/services/saved_device_store.dart';
 import 'package:liberated_bread_mobile/widgets/ad_banner_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -221,6 +222,23 @@ void main() {
       expect(tester, shows('global'));
       await tester.pump(adRotationInterval);
       expect(tester, shows('a'));
+    });
+
+    testWidgets('the scan bar turns through the ads of a saved device', (
+      tester,
+    ) async {
+      await SavedDeviceStore(_prefs).save(
+        SavedDevice(
+          id: 'p',
+          name: 'P',
+          lastSeen: DateTime(2026),
+          category: 'printer',
+        ),
+      );
+      await tester.pumpWidget(_wrap(opened: []));
+      expect(tester, shows('a'));
+      await tester.pump(adRotationInterval * 2);
+      expect(tester, shows('global'));
     });
 
     testWidgets('all the potential ads are logged, at debug', (tester) async {

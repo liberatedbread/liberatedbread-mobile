@@ -11,7 +11,9 @@ import '../models/ad_banner.dart';
 import '../providers/ad_banner_provider.dart';
 import '../providers/ha_provider.dart';
 
-/// The small house-ad bar docked under the scan screen — the GLOBAL promotion.
+/// The small house-ad bar docked under the scan screens — the promotions for
+/// the devices the user has saved in turn with the global one, or that alone
+/// when nothing saved has one.
 ///
 /// Renders nothing while there is nothing to show, so it can sit permanently in
 /// the Scaffold's bottomNavigationBar slot. Everything about it is non-blocking:
@@ -22,8 +24,10 @@ class AdBannerBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final banner = ref.watch(adBannerProvider);
-    return _RotatingAds(placement: 'any device', banners: [?banner]);
+    return _RotatingAds(
+      placement: 'the saved devices',
+      banners: ref.watch(scanAdBannersProvider),
+    );
   }
 }
 
