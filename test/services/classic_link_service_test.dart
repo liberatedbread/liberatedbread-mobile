@@ -40,7 +40,9 @@ class _Port implements SerialLink {
   Future<void> close() async => closed = true;
 }
 
-Uint8List _status(int type) => Uint8List(32)..[18] = type;
+Uint8List _status(int type) => Uint8List(32)
+  ..setAll(0, const [0x80, 0x20, 0x42])
+  ..[18] = type;
 
 void main() {
   final messenger =
@@ -199,6 +201,49 @@ void main() {
       ).sendJob(_address, [1], stopOffset: 18, stopValues: {1, 2});
       expect(got.map((f) => f[18]), [6, 1]);
       expect(links.link!.closed, isTrue);
+    });
+
+    test('a platform that pairs its own way does', () async {
+      final links = FakeClassicLinks();
+      final paired = <String>[];
+      await LinkClassicSppService(
+        links,
+        pair: (address) async => paired.add(address),
+      ).pair(_address);
+      expect(paired, [_address]);
+      expect(links.connects, isEmpty);
+    });
+
+    test('a status is asked for either way, and has to be one', () async {
+      final links = FakeClassicLinks(reply: (_) => [_status(0)]);
+      final service = LinkClassicSppService(links);
+      expect(await service.request(_address, [1]), _status(0));
+      expect(links.connects.single.map((e) => e.secure), [false, true]);
+      links.reply = (_) => [Uint8List(32)];
+      await expectLater(
+        service.request(_address, [1]),
+        throwsA(isA<ClassicSppException>()),
+      );
+    });
+
+    test('a job that never finishes says so', () async {
+      final service = LinkClassicSppService(FakeClassicLinks());
+      await expectLater(
+        service.sendJob(
+          _address,
+          [1],
+          stopOffset: 18,
+          stopValues: const {1},
+          timeout: const Duration(milliseconds: 30),
+        ),
+        throwsA(
+          isA<ClassicSppException>().having(
+            (e) => e.message,
+            'message',
+            contains('never said it had finished'),
+          ),
+        ),
+      );
     });
 
     test('a silent printer is a failure in words, and is let go', () async {

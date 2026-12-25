@@ -12,7 +12,6 @@ import 'classic_link_service.dart';
 import 'direct_att/bluez_view.dart';
 import 'external_accessory_spp_service.dart';
 import 'link_classic_spp_service.dart';
-import 'linux_spp_transport.dart';
 
 abstract interface class ClassicSppService {
   Future<void> pair(String address);
@@ -35,12 +34,13 @@ abstract interface class ClassicSppService {
     Duration timeout,
   });
 
-  factory ClassicSppService.system() {
+  /// The platform's own, over [links] where it has RFCOMM sockets.
+  factory ClassicSppService.system(ClassicLinkService links) {
     // iOS has no RFCOMM socket; what it has is ExternalAccessory, for the
     // printers that are Apple-certified. See ExternalAccessorySppService.
     if (Platform.isIOS) return ExternalAccessorySppService();
     if (Platform.isAndroid) {
-      return LinkClassicSppService(ClassicLinkService.system());
+      return LinkClassicSppService(links);
     }
     if (!Platform.isLinux) {
       return const ClassicSppService.unavailable(
@@ -50,10 +50,11 @@ abstract interface class ClassicSppService {
       );
     }
     final view = BluezView();
-    return BluezClassicSppService((address) async {
+    final pairing = BluezPairing((address) async {
       final device = await view.device(address);
       return device == null ? null : _BluezDevice(device);
     });
+    return LinkClassicSppService(links, pair: pairing.pair);
   }
 
   /// Answers everything it is asked with [why] it cannot.
@@ -142,38 +143,17 @@ class _BluezDevice implements ClassicBluetoothDevice {
   Future<void> cancelPairing() => inner.cancelPairing();
 }
 
-typedef SppProbe =
-    Future<Uint8List> Function(
-      String address,
-      List<int> payload,
-      Duration timeout,
-    );
-
-typedef SppJob =
-    Future<List<Uint8List>> Function(
-      String address,
-      List<int> payload, {
-      required Duration timeout,
-      Duration settle,
-      int frameLength,
-      required int stopOffset,
-      required Set<int> stopValues,
-    });
-
-class BluezClassicSppService implements ClassicSppService {
+/// Pairs a printer through BlueZ. A plain secure connection would pair it
+/// too, but only while the adapter happens to be pairable.
+class BluezPairing {
   final ClassicDeviceLoader _loadDevice;
-  final SppProbe _probe;
-  final SppJob _job;
   final Duration pairingTimeout;
 
-  BluezClassicSppService(
+  BluezPairing(
     this._loadDevice, {
-    this._probe = linuxSppProbe,
-    this._job = linuxSppJob,
     this.pairingTimeout = const Duration(seconds: 90),
   });
 
-  @override
   Future<void> pair(String address) async {
     final device = await _device(address);
     if (device.paired) return;
@@ -223,62 +203,5 @@ class BluezClassicSppService implements ClassicSppService {
       );
     }
     return device;
-  }
-
-  @override
-  Future<Uint8List> request(
-    String address,
-    List<int> payload, {
-    Duration timeout = const Duration(seconds: 12),
-  }) async {
-    try {
-      return await _probe(address, payload, timeout);
-    } on ClassicSppException {
-      rethrow;
-    } on Object catch (e) {
-      Log.ble.warning('SPP request failed for $address', error: e);
-      throw const ClassicSppException(
-        'The printer is paired, but its SPP status request failed. Turn '
-        'Bluetooth off and on at the printer, then try again.',
-      );
-    }
-  }
-
-  @override
-  Future<List<Uint8List>> sendJob(
-    String address,
-    List<int> job, {
-    required int stopOffset,
-    required Set<int> stopValues,
-    Duration settle = Duration.zero,
-    Duration timeout = const Duration(seconds: 60),
-  }) async {
-    try {
-      return await _job(
-        address,
-        job,
-        timeout: timeout,
-        settle: settle,
-        stopOffset: stopOffset,
-        stopValues: stopValues,
-      );
-    } on ClassicSppException {
-      rethrow;
-    } on SppTransportException catch (e) {
-      Log.ble.warning('SPP job failed for $address', error: e);
-      throw ClassicSppException(
-        e.stage == 'timeout'
-            ? 'The printer took the label but never said it had finished. '
-                  'Check the tape and the printer, then try again.'
-            : 'Could not send the label to the printer. Turn Bluetooth off '
-                  'and on at the printer, then try again.',
-      );
-    } on Object catch (e) {
-      Log.ble.warning('SPP job failed for $address', error: e);
-      throw const ClassicSppException(
-        'Could not send the label to the printer. Turn Bluetooth off and on '
-        'at the printer, then try again.',
-      );
-    }
   }
 }

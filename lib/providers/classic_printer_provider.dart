@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
 import '../services/spec_codec.dart';
+import 'classic_link_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'saved_device_provider.dart';
 import 'scan_match_provider.dart';
@@ -102,7 +103,7 @@ final classicPrinterProfileProvider = Provider.autoDispose
     });
 
 final classicSppServiceProvider = Provider<ClassicSppService>(
-  (ref) => ClassicSppService.system(),
+  (ref) => ClassicSppService.system(ref.watch(classicLinkServiceProvider)),
 );
 
 /// Apple-certified accessories the phone is connected to that this build can
