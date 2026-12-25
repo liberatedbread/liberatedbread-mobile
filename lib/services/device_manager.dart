@@ -332,6 +332,7 @@ class DeviceManager {
     serviceUuids: device.serviceUuids,
     companyIds: device.companyIds,
     manufacturerData: device.manufacturerData,
+    serviceData: device.serviceData,
   );
 }
 

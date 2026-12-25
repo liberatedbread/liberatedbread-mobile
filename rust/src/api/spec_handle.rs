@@ -511,6 +511,7 @@ impl CatalogueHandle {
             company_ids: Vec::new(),
             manufacturer_data: Vec::new(),
             mac_address: None,
+            service_data: vec![],
         };
         self.entries
             .iter()

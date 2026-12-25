@@ -56,6 +56,9 @@ export '../src/rust/api/device_api.dart'
         ManufacturerMaskDto,
         ManufacturerPrefixDto,
         ManufacturerRecordDto,
+        ServiceDataEvidence,
+        ServiceDataRecordDto,
+        ServiceDataShapeDto,
         ScanMatch,
         ScannedDeviceDto,
         NetworkDeviceDto,
@@ -1505,13 +1508,27 @@ class SpecMatch {
   /// the codec's own match can say: see `withScanEvidence`.
   final bool advertised;
 
+  /// How far the device's service data bears this spec out. Only ever breaks
+  /// a tie.
+  final ServiceDataEvidence serviceDataEvidence;
+
   const SpecMatch({
     required this.entry,
     required this.matchedByNamePrefix,
     required this.confidence,
     required this.matchedServiceUuids,
     this.advertised = false,
+    this.serviceDataEvidence = ServiceDataEvidence.none,
   });
+
+  SpecMatch withServiceData(ServiceDataEvidence evidence) => SpecMatch(
+    entry: entry,
+    matchedByNamePrefix: matchedByNamePrefix,
+    confidence: confidence,
+    matchedServiceUuids: matchedServiceUuids,
+    advertised: advertised,
+    serviceDataEvidence: evidence,
+  );
 }
 
 /// A [SpecCatalogue] built out of a codec's per-spec calls: one
@@ -1780,6 +1797,16 @@ List<ManufacturerRecordDto> manufacturerRecordsOf(Map<int, List<int>> data) => [
     ),
 ];
 
+/// [manufacturerRecordsOf] for service data.
+List<ServiceDataRecordDto> serviceDataRecordsOf(Map<String, List<int>> data) =>
+    [
+      for (final record in data.entries)
+        ServiceDataRecordDto(
+          uuid: record.key,
+          data: Uint8List.fromList(record.value),
+        ),
+    ];
+
 /// The identifying projection of a parsed spec — the fields both scan
 /// matchers rank against.
 ///
@@ -1800,6 +1827,9 @@ SpecIdentityDto specIdentityOf(DeviceSpecDto spec) => SpecIdentityDto(
   localNamePrefixes: spec.localNamePrefixes,
   localNames: spec.localNames,
   serviceUuids: spec.serviceUuids,
+  requireNameAndService: spec.requireNameAndService,
+  localNameAdvisory: spec.localNameAdvisory,
+  serviceData: spec.serviceData,
   companyIds: spec.companyIds,
   manufacturerDataPrefixes: spec.manufacturerDataPrefixes,
   manufacturerDataMasks: spec.manufacturerDataMasks,

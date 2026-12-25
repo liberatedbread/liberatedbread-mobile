@@ -125,6 +125,7 @@ fn masked_manufacturer_rules_reach_catalogue_ranking() {
                 data: bytes,
             }],
             mac_address: None,
+            service_data: vec![],
         });
         assert_eq!(!found.is_empty(), expected);
         if expected {
@@ -349,6 +350,7 @@ fn a_failed_mask_vetoes_the_company_id_match() {
                 company_ids: vec![220],
                 manufacturer_data: records,
                 mac_address: None,
+                service_data: vec![],
             })
         };
         // An Oral-B toothbrush's device-type byte, an empty payload, a

@@ -111,4 +111,65 @@ void main() {
       );
     }
   });
+
+  group('service data', () {
+    const uuid = '0000fe95-0000-1000-8000-00805f9b34fb';
+    final declared = {
+      uuid: [
+        ServiceDataShapeDto(
+          uuid: uuid,
+          pattern: Uint8List.fromList([0, 0, 0x98, 0]),
+          mask: Uint8List.fromList([0, 0, 0xff, 0xff]),
+        ),
+        ServiceDataShapeDto(
+          uuid: uuid,
+          pattern: Uint8List(0),
+          mask: Uint8List(0),
+        ),
+      ],
+    };
+    ScanIdentity of(Map<String, List<int>> data) => ScanIdentity.of(
+      IoTDevice(
+        id: 'no-address',
+        name: '',
+        rssi: -50,
+        isConnectable: true,
+        discoveredAt: DateTime(2026),
+        serviceData: data,
+      ),
+      declaredServiceData: declared,
+    );
+
+    test('a sensor whose readings change is still the same row', () {
+      final first = of({
+        uuid: [0x71, 0x20, 0x98, 0, 1, 40],
+      });
+      final next = of({
+        uuid: [0x31, 0x02, 0x98, 0, 2, 55],
+      });
+      expect(first.serviceData, {
+        uuid: [0, 0, 0x98, 0],
+      });
+      expect(next, first);
+      expect(next.hashCode, first.hashCode);
+    });
+
+    test('another product keeps the UUID and none of the bytes', () {
+      expect(
+        of({
+          uuid: [0x71, 0x20, 0x5b, 5],
+        }).serviceData,
+        {uuid: <int>[]},
+      );
+    });
+
+    test('a UUID no spec declares is dropped', () {
+      expect(
+        of({
+          '0000fe2c-0000-1000-8000-00805f9b34fb': [1],
+        }).serviceData,
+        isEmpty,
+      );
+    });
+  });
 }
