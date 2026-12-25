@@ -69,6 +69,11 @@ device:
     observations on real hardware.
 
   identification:
+    service_data:
+      - uuid: "0000fd3d-0000-1000-8000-00805f9b34fb"
+        notes: "Firmware 6.4 and later. Byte 0 is the device type."
+      - uuid: "00000d00-0000-1000-8000-00805f9b34fb"
+        notes: "Older firmware."
     service_uuids:
       - "cba20d00-224d-11e6-9fb8-0002a5d5c51b"
     local_name_prefix: "Wo"
@@ -97,12 +102,10 @@ device:
         notes: >
           Newer firmware can omit the complete 128-bit communication-service
           UUID list from SCAN_RSP, so this method requires only the supported
-          SwitchBot company-ID matcher. The 0xFD3D service-data UUID is not a
-          discovery key: the schema and mobile matcher have no `service_data`
-          field. Its payload still carries the battery layout in
+          SwitchBot company-ID matcher. The 0xFD3D service-data UUID only breaks ties
+          (identification.service_data). Its payload also carries the battery layout in
           protocol_details. If a unit does not advertise company 0x0969 or the
-          legacy service UUID below, select it manually rather than adding an
-          invisible service-data filter.
+          legacy service UUID below, select it manually.
       - type: "ble_scan"
         ble:
           service_uuids:
@@ -790,11 +793,10 @@ entities:
 
 protocol_details:
   discovery_limitations:
-    service_data_matching: false
+    service_data_matching: "tie_breaker"
     notes: >
-      `service_data` is not a declared BLE discovery matcher in the schema or
-      mobile consumer. Do not move the 0xFD3D UUID back into `ble_scan` as if
-      it were executable. Newer firmware uses the company-ID method above;
+      Service data only breaks ties. Do not move the 0xFD3D UUID back into
+      `ble_scan` as if it could find a unit. Newer firmware uses the company-ID method above;
       legacy firmware uses the communication-service UUID method. Anything
       else requires manual selection. The decoders below remain useful after
       identification, including for clients that can read service data.

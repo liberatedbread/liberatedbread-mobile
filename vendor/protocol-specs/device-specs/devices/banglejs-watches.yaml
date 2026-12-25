@@ -67,6 +67,7 @@ device:
     One active BLE connection is typical: disconnect the Web IDE before Gadgetbridge
     and disconnect Gadgetbridge before the App Loader/Web IDE.
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_name_prefix: "Bangle.js "
     notes: >
       Default names are Bangle.js plus a short suffix shown on the watch and are

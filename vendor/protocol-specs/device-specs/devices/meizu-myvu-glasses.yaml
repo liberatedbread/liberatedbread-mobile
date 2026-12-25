@@ -549,6 +549,12 @@ initialization:
       bursts that refer to sockets already gone. See
       protocol_details.classic_relay.
 
+keep_alive:
+  - characteristic: "00002022-0000-1000-8000-00805f9b34fb"
+    command: "heartbeat"
+    every_ms: 3000
+    notes: "The glasses drop a quiet link within a few seconds."
+
 services:
   - uuid: "00000bd1-0000-1000-8000-00805f9b34fb"
     name: "MYVU link service (upstream: StarryNet)"

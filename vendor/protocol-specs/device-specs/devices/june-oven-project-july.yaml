@@ -72,7 +72,7 @@ device:
       The oven runs community replacement firmware, and this spec is not
       affiliated with June or Project July; the oven's own safety
       instructions govern its use.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     default_port: 443

@@ -14,9 +14,11 @@ device:
       64x64 unit for a device-information query, a reversible brightness
       7-to-6-to-7 test, a read-only telecontrol query, and static plus
       eight-frame raw-GIF uploads. All required ACKs were sequence-matched,
-      checksum-valid and status zero. Power, rotation, playback and deletion
-      commands, password behavior, factory reset and the secondary maintenance
-      service were not exercised.
+      checksum-valid and status zero. On 2026-11-08 a 64x64 unit with
+      firmware V2.8.8#V01 also took power on and off, and answered the power
+      and brightness queries. Rotation, playback and deletion commands,
+      password behavior, factory reset and the secondary maintenance service
+      were not exercised.
   protocol: "ble"
   category: "display"
   category_hierarchy: ["display", "led_matrix"]
@@ -184,6 +186,7 @@ services:
         name: "Write"
         properties: ["write_without_response"]
         framing:
+          scheme: "popled_frame"
           length_prefix: false
         notes: >
           Display-command writes. Live GATT discovery confirmed only
@@ -197,44 +200,58 @@ services:
           route used 243-byte writes at MTU 247; the maximum is unknown, so no
           fixed max_chunk_size is declared.
         commands:
+          # The wire form of each command is the packet inside the AA55
+          # frame: C1, then 02 to set or 03 to ask, then the TLVs.
+          turn_on:
+            description: 'Screen on. JSON: {"cmd":{"power":{"type":1}},"sno":N}'
+            verification: "confirmed"
+            value: [0xC1, 0x02, 0x04, 0x02, 0x00, 0x01]
+          turn_off:
+            description: 'Screen off. JSON: {"cmd":{"power":{"type":0}},"sno":N}'
+            verification: "confirmed"
+            value: [0xC1, 0x02, 0x04, 0x02, 0x00, 0x00]
+          # The name is the vendor's and is wrong: this states the power. The
+          # same value sent twice changes nothing the second time.
           power_toggle:
-            description: 'Toggle screen power. JSON: {"cmd":{"power":{"type":0}},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.power.type"
-              value_type: "int"
+            description: 'Set screen power to the state given; not a toggle. turn_on and turn_off are this with the state filled in.'
+            verification: "confirmed"
+            template: [0xC1, 0x02, 0x04, 0x02, 0x00, "{state}"]
+            parameters:
+              state:
+                type: "uint8"
+                min: 0
+                max: 1
+                default: 1
+                labels: ["off", "on"]
           set_brightness:
             description: 'Set fixed brightness 1-15. JSON: {"cmd":{"light":{"type":0,"value_fix":N}},"sno":N}. Values 6 and 7 were hardware-confirmed; the app maps zero to 15, but zero was not tested.'
-            encoding: "json"
             verification: "confirmed"
-            payload:
-              key: "cmd.light.value_fix"
-              value_type: "int"
+            command_id: 6
+            template: [0xC1, 0x02, 0x06, 0x02, 0x00, "{brightness}"]
+            parameters:
+              brightness:
+                type: "uint8"
+                min: 1
+                max: 15
+                default: 15
+                description: "Level 1-15. The app sends 15 in place of 0; 0 itself was never tried."
           get_device_info:
             description: 'Query device, panel, power and brightness information. The source-derived dev_info_all query and little-endian geometry reply were hardware-confirmed. JSON: {"cmd":{"get":"dev_info"},"sno":N}'
-            encoding: "json"
             verification: "confirmed"
-            payload:
-              key: "cmd.get"
-              value_type: "string"
+            value: [0xC1, 0x03, 0x0A, 0x00, 0x1B, 0x00, 0x04, 0x00, 0x06, 0x00]
           get_power_state:
             description: 'Query power state. JSON: {"cmd":{"get":"power"},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.get"
-              value_type: "string"
+            verification: "confirmed"
+            value: [0xC1, 0x03, 0x04, 0x00]
           get_brightness:
             description: 'Query brightness. JSON: {"cmd":{"get":"light"},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.get"
-              value_type: "string"
+            verification: "confirmed"
+            value: [0xC1, 0x03, 0x06, 0x00]
           delete_all_programs:
             description: 'Delete all programs. JSON: {"cmd":{"delete":{"del_all":1}},"sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.delete.del_all"
-              value_type: "int"
+            value: [0xC1, 0x02, 0x08, 0x02, 0x00, 0xFF]
+            advanced: true
+            advanced_reason: "Deletes every program stored on the panel. Nothing brings them back; upload them again from the original files."
           set_rotation:
             description: 'Set screen rotation. JSON: {"cmd":{"rotate":N},"sno":N}'
             encoding: "json"
@@ -328,6 +345,13 @@ protocol_details:
     set_6_example_hex: "aa 55 ff ff 0a 00 02 00 c1 02 06 02 00 06 da 03"
     restore_7_example_hex: "aa 55 ff ff 0a 00 03 00 c1 02 06 02 00 07 dc 03"
     ack: "Mode 82 with matching sequence and status 0; a later information reply confirmed the restored value 7."
+  # Measured 2026-11-08 on a 64x64 panel with firmware V2.8.8#V01.
+  power_and_brightness_readback:
+    verification: "confirmed"
+    set_power: {tlv: "04 02 00 <state>", states: {0: "off", 1: "on"}, notes: "States the power. Repeating it changes nothing."}
+    get_power: {query_body_hex: "c1 03 04 00", reply_body: "81 83 04 02 00 <state>"}
+    get_brightness: {query_body_hex: "c1 03 06 00", reply_body: "81 83 06 02 00 <level>"}
+    accepted_reply_body: "81 82 <status>, 0 being success"
   raw_gif_upload:
     verification: "confirmed"
     mtu: 247
@@ -372,6 +396,8 @@ entities:
     name: "LED Screen"
     features: ["brightness"]
     commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
       set_brightness: "set_brightness"
 
 remaining_unknowns:
@@ -382,7 +408,7 @@ remaining_unknowns:
     YSP-001 unit's advertisement exists to compare against. Until one does,
     this spec is the family fallback and a YS*/TL* panel resolves here.
     The dev_info reply (dev_model) after connect is the likely discriminator.
-  - "Exact controller revision, official-app initialization and maximum MTU, complete accepted brightness range, power/rotation/playback/deletion behavior, and status-code meanings beyond success 0."
+  - "Exact controller revision, official-app initialization and maximum MTU, complete accepted brightness range, rotation/playback/deletion behavior, and status-code meanings beyond success 0."
   - "The official richer TLV/BMP resource dialect, maximum raw-GIF size, special telecontrol-record meanings, and color-channel/orientation behavior on other firmware. Static and animated raw GIFs are confirmed only on the tested 64x64 unit."
   - "Whether a password is configured, and the authentication flow when one is. The pwd capability token alone does not answer this."
   - "The 5833ff service is shared with unrelated products and is not an AUTOBABA identifier. SBH OTA and authenticated/ELS roles are described on other hardware, but this backpack's role, commands, accepted images and recovery path are unknown."

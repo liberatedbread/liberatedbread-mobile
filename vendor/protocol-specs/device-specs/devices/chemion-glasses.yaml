@@ -61,9 +61,9 @@ device:
                                          wire bytes as msgId 16 (MEDIUM:
                                          legacy alias / delete slot)
       5  request [01 00 05]              heartbeat — the app sends this every
-                                         5 s per connected device; send it or
-                                         expect the link to drop (MEDIUM:
-                                         requirement unverified on air)
+                                         5 s per connected device (keep_alive);
+                                         what happens without it has not been
+                                         tested
       6  stream  [01 00 06 <data…>]      realtime frame streaming, glasses
                                          only (HAT gets an empty payload from
                                          this path — its realtime route is
@@ -220,6 +220,16 @@ device:
         local_name_prefix: "HAT"
         service_uuids:
           - "4b0d67ea-2faf-4b3c-8c53-f6af0f0171f5"
+
+keep_alive:
+  - characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    command: "heartbeat"
+    every_ms: 5000
+    notes: "Glasses. The vendor app's interval. What happens without it has not been tested. The name alone does not identify the glasses, so confirm the model with battery_query first."
+  - characteristic: "4b0d67eb-2faf-4b3c-8c53-f6af0f0171f5"
+    command: "heartbeat"
+    every_ms: 5000
+    notes: "Hat. The same frame and interval."
 
 services:
   # CHEMION Original glasses — Nordic UART Service

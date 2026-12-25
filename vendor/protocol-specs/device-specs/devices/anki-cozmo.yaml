@@ -76,7 +76,7 @@ device:
       fall off an edge, pinch fingers, and its motors may keep running after
       the link drops.
     detail: >-
-      Drive, turn, head and lift commands are advanced. Send
+      Drive, turn, head and lift commands move the robot at once. Send
       enable_stop_on_cliff before any drive command and keep watching for a
       cliff event, because the robot will otherwise drive straight off a
       table edge. Keep fingers clear of the head and lift while either is
@@ -538,6 +538,7 @@ commands:
     description: "Enable (0x25): power the body. Needed before drive, head, lift, SyncTime and EnableAnimationState. pycozmo sends it twice after FirmwareSignature arrives."
     transport: "udp"
     body: "04 01 00 25"
+    body_encoding: "hex"
     example_body: "434f5a035245010710001000070004010025"
     verification: "reported"
   set_origin:
@@ -556,6 +557,7 @@ commands:
     description: "EnableAnimationState (0x9F): enable audio/image playback and AnimationState events. Requires Enable."
     transport: "udp"
     body: "04 01 00 9f"
+    body_encoding: "hex"
     example_body: "434f5a03524501071000100007000401009f"
     verification: "reported"
   drive_wheels:
@@ -565,6 +567,7 @@ commands:
       pycozmo's timed drive is a client-side sleep followed by StopAllMotors.
     transport: "udp"
     body: "04 11 00 32 {lwheel_speed_mmps} {rwheel_speed_mmps} {lwheel_accel_mmps2} {rwheel_accel_mmps2}"
+    body_encoding: "hex"
     parameters:
       lwheel_speed_mmps: {type: "float32", required: true, min: -200, max: 200, unit: "mm/s", description: "Left tread speed, f32 LE. Negative drives backwards. 200 mm/s is pycozmo's maximum."}
       rwheel_speed_mmps: {type: "float32", required: true, min: -200, max: 200, unit: "mm/s", description: "Right tread speed, f32 LE."}
@@ -572,8 +575,7 @@ commands:
       rwheel_accel_mmps2: {type: "float32", default: 0.0, unit: "mm/s2", description: "Right tread acceleration, f32 LE."}
     example_body: "434f5a035245010710001000070004110032000048420000c8410000c8420000c842"
     example_notes: "Left 50.0 mm/s, right 25.0 mm/s, both accelerations 100.0."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Starts the treads and they keep turning until stopped. Cozmo lives on
       tables and will drive straight off an edge unless cliff stop is on
       (enable_stop_on_cliff) or the client watches CLIFF_DETECTED. A dropped
@@ -584,14 +586,14 @@ commands:
     description: "TurnInPlaceAtSpeed (0x33): spin in place. Which sign of direction is clockwise is not documented."
     transport: "udp"
     body: "04 0b 00 33 {wheel_speed_mmps} {wheel_accel_mmps2} {direction}"
+    body_encoding: "hex"
     parameters:
       wheel_speed_mmps: {type: "float32", required: true, min: 0, max: 200, unit: "mm/s", description: "Tread speed, f32 LE."}
       wheel_accel_mmps2: {type: "float32", default: 0.0, unit: "mm/s2", description: "Tread acceleration, f32 LE."}
       direction: {type: "int16", required: true, min: -1, max: 1, description: "i16 LE; the sign selects the direction (pycozmo does not say which)."}
     example_body: "434f5a0352450107100010000700040b0033000020420000a0420100"
     example_notes: "Speed 40.0 mm/s, acceleration 80.0, direction 1."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Spins the robot until stopped; near a table edge a spin can carry it
       off. Send stop_all_motors to recover.
     verification: "reported"
@@ -599,6 +601,7 @@ commands:
     description: "StopAllMotors (0x3B): stop treads, head and lift."
     transport: "udp"
     body: "04 01 00 3b"
+    body_encoding: "hex"
     example_body: "434f5a03524501071000100007000401003b"
     verification: "reported"
   enable_stop_on_cliff:
@@ -609,12 +612,14 @@ commands:
       advanced disable_stop_on_cliff command.
     transport: "udp"
     body: "04 02 00 60 01"
+    body_encoding: "hex"
     example_body: "434f5a03524501071000100007000402006001"
     verification: "reported"
   disable_stop_on_cliff:
     description: "EnableStopOnCliff (0x60), enable=0: disable the automatic cliff stop. Ordinary enable_stop_on_cliff cannot emit this value."
     transport: "udp"
     body: "04 02 00 60 00"
+    body_encoding: "hex"
     example_body: "434f5a03524501071000100007000402006000"
     advanced: true
     advanced_reason: >
@@ -626,12 +631,12 @@ commands:
     description: "MoveHead (0x35): drive the head motor at a speed until stopped or at its end stop."
     transport: "udp"
     body: "04 05 00 35 {speed_rad_per_sec}"
+    body_encoding: "hex"
     parameters:
       speed_rad_per_sec: {type: "float32", required: true, unit: "rad/s", description: "f32 LE; positive raises the head (pycozmo's convention, not independently confirmed)."}
     example_body: "434f5a0352450107100010000700040500350000803f"
     example_notes: "1.0 rad/s."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Runs the head motor until stopped or its end stop, which can pinch
       fingers or strain the mechanism. Send stop_all_motors to halt it and
       recover before moving to a safe angle.
@@ -640,6 +645,7 @@ commands:
     description: "SetHeadAngle (0x37): move the head to an absolute angle. The robot answers with AcknowledgeAction (0xC4) before it moves."
     transport: "udp"
     body: "04 12 00 37 {angle_rad} {max_speed_rad_per_sec} {accel_rad_per_sec2} {duration_sec} {action_id}"
+    body_encoding: "hex"
     parameters:
       angle_rad: {type: "float32", required: true, min: -0.436, max: 0.777, unit: "rad", description: "f32 LE; -25 to 44.5 degrees."}
       max_speed_rad_per_sec: {type: "float32", default: 10.0, unit: "rad/s", description: "f32 LE. pycozmo's client sends 10.0 (its declaration default is 15.0)."}
@@ -648,8 +654,7 @@ commands:
       action_id: {type: "uint8", default: 0, description: "Echoed in AcknowledgeAction. Omit the byte (length 0x11) for firmware 2214 and older."}
     example_body: "434f5a0352450107100010000700041200370000003f00002041000020410000000000"
     example_notes: "0.5 rad, max speed 10.0, accel 10.0, duration 0, action id 0."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Drives the head toward an end stop and can pinch fingers or strain the
       mechanism. Send stop_all_motors to halt it before recovering with a
       safer angle.
@@ -658,12 +663,12 @@ commands:
     description: "MoveLift (0x34): drive the lift motor at a speed until stopped or at its end stop."
     transport: "udp"
     body: "04 05 00 34 {speed_rad_per_sec}"
+    body_encoding: "hex"
     parameters:
       speed_rad_per_sec: {type: "float32", required: true, unit: "rad/s", description: "f32 LE; positive raises the lift (pycozmo's convention, not independently confirmed)."}
     example_body: "434f5a035245010710001000070004050034000000c0"
     example_notes: "-2.0 rad/s."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Runs the lift until stopped or its end stop, which can pinch fingers or
       strain the mechanism. Send stop_all_motors to halt it and recover before
       moving to a safe height.
@@ -672,6 +677,7 @@ commands:
     description: "SetLiftHeight (0x36): move the lift to an absolute height. The robot answers with AcknowledgeAction (0xC4) before it moves."
     transport: "udp"
     body: "04 12 00 36 {height_mm} {max_speed_rad_per_sec} {accel_rad_per_sec2} {duration_sec} {action_id}"
+    body_encoding: "hex"
     parameters:
       height_mm: {type: "float32", required: true, min: 32, max: 92, unit: "mm", description: "f32 LE; lift height above the ground."}
       max_speed_rad_per_sec: {type: "float32", default: 10.0, unit: "rad/s", description: "f32 LE. pycozmo's client sends 10.0 (declaration default 3.0)."}
@@ -680,8 +686,7 @@ commands:
       action_id: {type: "uint8", default: 0, description: "Echoed in AcknowledgeAction. Omit the byte (length 0x11) for firmware 2214 and older."}
     example_body: "434f5a0352450107100010000700041200360000704200002041000020410000000000"
     example_notes: "60.0 mm, max speed 10.0, accel 10.0, duration 0, action id 0."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Drives the lift toward an end stop and can pinch fingers or strain the
       mechanism. Send stop_all_motors to halt it before recovering with a
       safer height.
@@ -690,6 +695,7 @@ commands:
     description: "DisplayImage (0x97) with the two-byte blank image 3f 3f: clear the face."
     transport: "udp"
     body: "04 05 00 97 02 00 3f 3f"
+    body_encoding: "hex"
     example_body: "434f5a03524501071000100007000405009702003f3f"
     verification: "reported"
   output_audio:
@@ -700,6 +706,7 @@ commands:
       protocol_details.cozmo_udp.audio.
     transport: "udp"
     body: "04 e9 02 8e {samples}"
+    body_encoding: "hex"
     parameters:
       samples: {type: "bytes", required: true, min_length: 744, max_length: 744, description: "744 8-bit u-law samples."}
     verification: "reported"
@@ -707,12 +714,14 @@ commands:
     description: "OutputSilence (0x8F): a tick with no sound, sent in place of OutputAudio."
     transport: "udp"
     body: "04 01 00 8f"
+    body_encoding: "hex"
     example_body: "434f5a03524501071000100007000401008f"
     verification: "reported"
   set_robot_volume:
     description: "SetRobotVolume (0x64): speaker volume."
     transport: "udp"
     body: "04 03 00 64 {level}"
+    body_encoding: "hex"
     parameters:
       level: {type: "uint16", required: true, min: 0, max: 65535, description: "u16 LE, 0 silent to 65535 loudest."}
     example_body: "434f5a035245010710001000070004030064204e"
@@ -722,6 +731,7 @@ commands:
     description: "Disconnect packet (type 0x03, no body) in an engine frame: the graceful close pycozmo uses. Send nothing afterwards."
     transport: "udp"
     body: "03 00 00"
+    body_encoding: "hex"
     example_body: "434f5a0352450107100010000700030000"
     verification: "reported"
   firmware_update_chunk:
@@ -732,6 +742,7 @@ commands:
       10.
     transport: "udp"
     body: "04 03 04 af {chunk_id} {data}"
+    body_encoding: "hex"
     parameters:
       chunk_id: {type: "uint16", required: true, min: 0, max: 65535, description: "u16 LE, from 0; 65535 marks completion."}
       data: {type: "bytes", required: true, min_length: 1024, max_length: 1024, description: "1024 bytes of the image (zeros on the completion chunk)."}

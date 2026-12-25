@@ -60,11 +60,11 @@ def test_every_declared_command_is_exactly_15_bytes():
             ) == 15, name
 
 
-def test_stop_is_the_only_unadvanced_motion_command():
+def test_motion_commands_are_ordinary_and_say_how_to_start():
     assert "advanced" not in COMMANDS["stop"]
     for name in ("move", "spin"):
-        assert COMMANDS[name]["advanced"] is True
-        assert COMMANDS[name]["advanced_reason"]
+        assert not COMMANDS[name].get("advanced")
+        assert "stop" in COMMANDS[name]["notes"]
 
 
 ONE_DIGIT = {"stop": 0, "spin": 1, "move": 2, "reset_heading": 3, "turn_off": 9}

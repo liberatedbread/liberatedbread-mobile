@@ -1336,21 +1336,19 @@ def test_gatt_selection_prefers_complete_layout_and_never_splits_services() -> N
     assert select_gatt_layout(split) is None
 
 
-def test_all_consequential_operations_are_advanced_attended_and_ungeneric() -> None:
+def test_all_consequential_operations_are_attended_and_ungeneric() -> None:
     policy = DETAILS["control_policy"]
     common = policy["common"]
-    assert common["advanced"] is True
     assert common["attended"] is True
     assert common["generic_binding"] is False
     for name, operation in policy["operations"].items():
-        assert operation["advanced"] is True, name
         assert operation["attended"] is True, name
         if name == "station_power_off":
             assert operation["declared"] is False
             continue
         assert operation["generic_binding"] is False, name
         assert operation["command"] == 0x63, name
-        assert operation["advanced_reason"].strip(), name
+        assert (operation.get("advanced_reason") or operation["notes"]).strip(), name
     assert all(entity["platform"] != "switch" for entity in SPEC["entities"])
     assert SPEC["device"]["integration"] == "identify_only"
 

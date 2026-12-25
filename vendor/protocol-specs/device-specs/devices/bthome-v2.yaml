@@ -66,6 +66,9 @@ device:
       bthome.io/format for the complete, authoritative object-id list.
 
   identification:
+    service_data:
+      - uuid: "0000fcd2-0000-1000-8000-00805f9b34fb"
+        notes: "Every BTHome device sends this, whatever its brand."
     manufacturer_data:
       description: >
         BTHome v2 is carried in BLE SERVICE DATA (not manufacturer data) under

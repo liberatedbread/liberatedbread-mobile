@@ -7,8 +7,7 @@
 
 !!! warning "Live fire"
     These commands light and run a wood-pellet fire, and the protocol has no
-    password: anyone on the same network can do it. Power-on and set-point
-    changes are flagged `advanced` in the spec. Power-off always runs the
+    password: anyone on the same network can do it. Power-off always runs the
     grill's own fan cool-down, and nothing in this document skips or
     shortens it. Do not unplug a grill to hurry it.
 
@@ -106,11 +105,11 @@ probe 2.
 | `UL!` | Identify; broadcast for discovery | `GMG` + serial | |
 | `UN!` | Firmware string | e.g. `UNJB02SUF0_2.3` | |
 | `UR001!` | Status | Binary status frame | |
-| `UT<ddd>!` | Grill set point, 150-500 °F | `OK` | `advanced` |
-| `UF<ddd>!` | Probe 1 target, 32-257 °F | `OK` | `advanced` |
-| `Uf<ddd>!` | Probe 2 target, 32-257 °F | `OK` | `advanced` |
-| `UK001!` | Power on (ignite) | `OK` | `advanced` |
-| `UK002!` | Power on, cold-smoke mode | `OK` | `advanced` |
+| `UT<ddd>!` | Grill set point, 150-500 °F | `OK` | |
+| `UF<ddd>!` | Probe 1 target, 32-257 °F | `OK` | |
+| `Uf<ddd>!` | Probe 2 target, 32-257 °F | `OK` | |
+| `UK001!` | Power on (ignite) | `OK` | |
+| `UK002!` | Power on, cold-smoke mode | `OK` | |
 | `UK004!` | Power off, runs the fan cool-down | `OK` | |
 
 The write reply is an acknowledgement, not a state readout; read the next

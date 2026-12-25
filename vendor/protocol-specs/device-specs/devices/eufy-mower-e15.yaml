@@ -84,7 +84,7 @@ device:
     strict DP parser and mower-safety handler is not shipped. There are no
     generic entities or generic commands. A future handler starts observe-only;
     the owner must explicitly enable control. Start, resume and dock are
-    advanced, attended operations; pause remains an ordinary control only while
+    attended operations; pause remains an ordinary control only while
     mowing. Every actuation requires subsequent DP confirmation and no blind
     replay is permitted. DP 3 is not dock and no established LAN stop-in-place
     command exists.
@@ -239,7 +239,7 @@ protocol_details:
         - "Tuya 3.5 session negotiation and 0x6699 AES-128-GCM framing"
         - "One persistent session with serialized writes and command-8 push handling"
         - "Strict DP 107/108 Base64/varint parsing and ambiguity-preserving activity derivation"
-        - "Observe-only default, DP 118/activity guards and attended advanced-control UX"
+        - "Observe-only default, DP 118/activity guards and attended-control UX"
         - "Post-write DP confirmation, stale state on reconnect and zero blind actuation retries"
       forbidden_shortcuts:
         - "Generic TCP-JSON without Tuya 3.5 encryption/session handling"
@@ -550,8 +550,7 @@ protocol_details:
     commands:
       start:
         dp_write: {"1": true}
-        advanced: true
-        advanced_reason: "Starts blade and drive actuation; requires owner confirmation, a clear lawn, direct observation and immediate physical STOP access."
+        notes: "Starts blade and drive actuation; requires owner confirmation, a clear lawn, direct observation and immediate physical STOP access."
         attended: true
         required_activity: "Known non-paused state eligible to start; unknown/stale state is refused"
         paused_start_selection: "If derived activity is paused, do not send this command; select resume with DP 2=false instead."
@@ -567,16 +566,14 @@ protocol_details:
         confirmation: {source: "subsequent valid pushed DP report", require: "DP 107 establishes paused; refusal whenever activity is not mowing"}
       resume:
         dp_write: {"2": false}
-        advanced: true
-        advanced_reason: "Resumes blade and drive actuation; requires owner confirmation, a clear lawn, direct observation and immediate physical STOP access."
+        notes: "Resumes blade and drive actuation; requires owner confirmation, a clear lawn, direct observation and immediate physical STOP access."
         attended: true
         required_activity: "paused"
         guards: ["owner_control_opt_in", "not_map_saving", "activity_is_paused", "fresh_state", "clear_lawn", "direct_observation", "physical_stop_access"]
         confirmation: {source: "subsequent valid pushed DP report", require: "DP 107 establishes mowing; also selected by a start request while paused"}
       dock:
         dp_write: {"1": false}
-        advanced: true
-        advanced_reason: "Ends the current task and drives the mower home; movement and map saving make this attended-only, never a stop-in-place substitute."
+        notes: "Ends the current task and drives the mower home; movement and map saving make this attended-only, never a stop-in-place substitute."
         attended: true
         required_activity: "Known state eligible to end the task; unknown/stale state is refused"
         guards: ["owner_control_opt_in", "not_map_saving", "fresh_state", "clear_lawn", "direct_observation", "physical_stop_access"]

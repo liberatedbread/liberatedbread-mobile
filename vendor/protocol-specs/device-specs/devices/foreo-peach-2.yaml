@@ -847,6 +847,15 @@ protocol_details:
       No framing: no header, length or checksum. Writes to FFF1 are raw
       `opcode || payload`. First byte 0A = write/set, 0B = read/query; second
       byte = sub-opcode.
+    read_back:
+      verification: "confirmed"
+      length: 18
+      busy: {every_byte: 0xFF}
+      acknowledged: {first_byte: 0x01}
+      busy_after_query: "Read again, up to max_reads times."
+      busy_after_write: "The write was not applied: send it again, then read."
+      max_reads: 5
+      removal_mode: {query_hex: "0b d0", basic: 1, pro_from: 6}
     query_model: >
       Write `0B xx` to FFF1, then READ FFF1 back and parse the returned
       bytes. A read-back of all FF bytes means the device was busy; the app
@@ -1011,6 +1020,17 @@ protocol_details:
       subscription flag and an active subscription state. A separate vendor
       test-device flag bypasses the inactive-subscription UI branch; that is
       a vendor-test exception, not an ordinary registration requirement.
+    # Which models the vendor app offers the Basic/Pro switch on, by the
+    # variant's model name.
+    pro_switch_visibility:
+      verification: "reported"
+      always: ["Peach 2 go", "Peach 2 Pro MAX"]
+      never: ["Peach 2 Duo"]
+      by_software_revision:
+        models: ["Peach 2"]
+        characteristic: "00002a28-0000-1000-8000-00805f9b34fb"
+        trim: "trailing NULs and whitespace"
+        hidden_when_matches: "[A-Ga-g]$"
     gated_features:
       - "Pro removal mode and its five additional boost intensities (Peach 2 family UI)"
     enforcement: >

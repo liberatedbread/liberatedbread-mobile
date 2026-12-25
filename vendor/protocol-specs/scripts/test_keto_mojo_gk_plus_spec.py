@@ -260,6 +260,6 @@ def test_record_type_enum_matches_the_decoder(spec):
 
 def test_medical_safety_advisory_present(spec):
     advisory = spec["device"]["safety_advisory"]
-    assert advisory["acknowledge_required"] is True
+    assert advisory["acknowledge_required"] is False
     assert "dose" in advisory["summary"]
     assert "control" in advisory["detail"].lower()

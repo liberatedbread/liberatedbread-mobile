@@ -71,8 +71,8 @@ def test_examples_match_their_stated_contents(spec):
     assert spec["payload_formats"]["Frame"]["example"] == build(CLIENT, GATEWAY, 2, 0, 0x26)
 
 
-def test_impulse_is_advanced(spec):
-    assert spec["commands"]["send_impulse"]["advanced"] is True
+def test_impulse_warns_about_the_moving_door(spec):
+    assert "trap" in spec["commands"]["send_impulse"]["notes"]
 
 
 def test_discovery_probe_is_the_documented_text(spec):

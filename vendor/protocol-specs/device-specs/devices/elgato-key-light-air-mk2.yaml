@@ -708,9 +708,8 @@ commands:
     action: "post.elgato.restart"
     body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.restart","params":{}}'
     example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.restart","params":{}}'
-    advanced: true
     generic_binding: false
-    advanced_reason: "Interrupts light control and every active connection. Attend the device, send once, wait for rediscovery and verify identity/PKI before further writes; recovery from a failed boot is not established."
+    notes: "Interrupts light control and every active connection. Attend the device, send once, wait for rediscovery and verify identity/PKI before further writes; recovery from a failed boot is not established."
     verification: "reported"
   factory_reset:
     description: "Request factory reset once from an authenticated session. Wi-Fi, PKI and verification-setting restoration are unknown and must be established after reboot."

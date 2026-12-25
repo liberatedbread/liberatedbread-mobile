@@ -79,6 +79,11 @@ device:
         00000000-0000-5749-5448-494e47530000 and WPP characteristic
         00000004-0000-5749-5448-494e47530000. No SYNC_OK.
   identification:
+    service_data:
+      - uuid: "0000fd77-0000-1000-8000-00805f9b34fb"
+        pattern: "0012"
+        mask: "0fff"
+        notes: "WBS12 only: the low 12 bits of the first big-endian u16 are the model."
     local_name_prefixes: ["Body Smart", "Body Comp"]
     notes: >
       Names are candidate filters only; select WBS13 versus WBS12 from the

@@ -171,15 +171,15 @@ All four robot commands use `channel_name: user_command` and
 |-----------|---------------------|----------------------------|
 | **Stop** | `7a040a022200` | Ordinary, always accessible without map/room/geometry proof. Ends the task; firmware may retain a graceful stop/dock countdown. Do not immediately follow it blindly with DOCK. |
 | **Pause** | `4801880101` | Ordinary. Pauses in place; read fresh paused status. |
-| **Resume** | `4801880100` | **Advanced, attended.** Require fresh paused status, clear surroundings and no pending STOP settlement. This is not a full-floor start. |
-| **Dock** | `12042a020800` | **Advanced, attended.** Apply the full native-activity predicate below, then require a final fresh idle snapshot. DOCK during an active/paused/returning or unresolved-error task can become recharge-and-resume. After STOP, use that predicate; `activity=ready` alone is not permission. |
+| **Resume** | `4801880100` | **Attended.** Require fresh paused status, clear surroundings and no pending STOP settlement. This is not a full-floor start. |
+| **Dock** | `12042a020800` | **Attended.** Apply the full native-activity predicate below, then require a final fresh idle snapshot. DOCK during an active/paused/returning or unresolved-error task can become recharge-and-resume. After STOP, use that predicate; `activity=ready` alone is not permission. |
 
 The three binary settings write `08 00` (disabled) or `08 01` (enabled), then
 poll the corresponding property every 250 ms for at most eight seconds. One
 fresh pinned-channel **read** retry is allowed; never resend the setting write.
 A 16-byte opaque tombstone also decodes disabled; malformed state is unknown.
 
-| Setting | Command channel | State property | Why advanced/attended |
+| Setting | Command channel | State property | Why attended |
 |---------|-----------------|----------------|-----------------------|
 | Child lock | `child_lock_enabled_command` | `child_lock_enabled_state` | Changes how a person can operate the robot physically |
 | Pet-waste avoidance | `petwaste_enabled_command` | `petwaste_enabled_state` | Changes obstacle-avoidance behavior; attend the next clean |

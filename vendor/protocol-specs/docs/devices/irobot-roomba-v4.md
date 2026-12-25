@@ -149,7 +149,7 @@ Payloads have the same shape as the legacy command envelope:
 | `dock` | Return to dock |
 | `find` | Audible locate beep |
 | `evac` | Empty bin into a compatible Clean Base |
-| `reset` | Soft reset; advanced because it interrupts the mission/session |
+| `reset` | Soft reset; interrupts the mission/session |
 | `StartOnDemandOta` | Request a vendor OTA check/update; advanced |
 
 **V4 commands do not go to `shadow/update`.** Shadow topics remain for reading:

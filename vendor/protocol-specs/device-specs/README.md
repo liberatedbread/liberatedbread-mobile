@@ -159,6 +159,9 @@ value in `schema.json`, not as a place to leave the device.
 |-------|----------|-------------|
 | `local_name_prefix` | No | BLE advertisement local name prefix. Omit it rather than setting `""` — an empty prefix matches every device. |
 | `service_uuids` | No | BLE service UUIDs (full 128-bit format) |
+| `require_name_and_service` | No | A name and a UUID are both needed; for a UUID unrelated devices share |
+| `service_data` | No | Service data that breaks ties: a UUID, with byte patterns (strict) or without (loose) |
+| `local_name_advisory` | No | The owner can rename the device: a name match breaks ties, a mismatch means nothing |
 
 ### `setup` (optional)
 
@@ -337,7 +340,9 @@ display-unit select, `values` code tables), `devices/inkbird-bbq-thermometer.yam
 
 Any command may set `advanced: true` with an `advanced_reason` string. This marks an
 opcode that goes further than a typical consumer app would — it can damage hardware, void
-a warranty, or change a vehicle's legal classification.
+a warranty, or change a vehicle's legal classification. A command that does what the
+product is for is not advanced, even a powerful one: lighting a grill or opening a garage
+door has an evident result. The flag is for results that would surprise the owner.
 
 The project default is to **expose everything the protocol supports**; this flag labels
 the capability, it does not withhold it. See

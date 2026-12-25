@@ -117,8 +117,15 @@ device:
       cut-out, but do not rely on them. Do not raise the current/temperature
       thresholds or edit the power-measurement calibration states. This project
       is unaffiliated with Crownstone and has not driven the hardware.
-    acknowledge_required: true
+    acknowledge_required: false
   identification:
+    service_data:
+      - uuid: "0000c001-0000-1000-8000-00805f9b34fb"
+        pattern: "06"
+        notes: "Service data v3, first byte 6."
+      - uuid: "0000c001-0000-1000-8000-00805f9b34fb"
+        pattern: "07"
+        notes: "Service data v3, first byte 7."
     service_uuids:
       - "0000c001-0000-1000-8000-00805f9b34fb"
     notes: >
@@ -358,8 +365,7 @@ services:
             description: "Switch value 100: fully on (relay, or dimmer at 100 % on a dimming unit). Levels admin, member, basic."
             value: [0x05, 0x14, 0x00, 0x01, 0x00, 0x64]
             verification: "reported"
-            advanced: true
-            advanced_reason: "Energises a mains load. Make sure whatever is plugged in or wired to it is safe to start; switch_off undoes it."
+            notes: "Energises a mains load. Make sure whatever is plugged in or wired to it is safe to start; switch_off undoes it."
           switch_off:
             description: "Switch value 0: off. Levels admin, member, basic."
             value: [0x05, 0x14, 0x00, 0x01, 0x00, 0x00]
@@ -375,14 +381,12 @@ services:
                 unit: "%"
                 description: "0 = off, 100 = full, in between dimmed. The firmware also takes special values on the same byte (253 toggle, 254 follow behaviour rules, 255 smart-on; 101..252 reserved, do not send); they are not percentages and are outside this parameter: 253 is the toggle command, and 254 and 255 have no declared command yet."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Switches or dims a mains load. Dimming a non-dimmable or inductive load can damage it and the dimmer; use 0 or 100 unless the load is a dimmable lamp."
+            notes: "Switches or dims a mains load. Dimming a non-dimmable or inductive load can damage it and the dimmer; use 0 or 100 unless the load is a dimmable lamp."
           toggle:
             description: "Switch value 253: off when on, otherwise smart-on. Levels admin, member, basic."
             value: [0x05, 0x14, 0x00, 0x01, 0x00, 0xfd]
             verification: "reported"
-            advanced: true
-            advanced_reason: "Changes the power state of a mains load without the client knowing which way it went; read the switch state afterwards."
+            notes: "Changes the power state of a mains load without the client knowing which way it went; read the switch state afterwards."
           get_switch_state:
             description: "Get state 129 (switch state, current value). Result payload ends in one switch-state byte: bit 7 relay, bits 0..6 dimmer percent. Levels admin, member."
             value: [0x05, 0x02, 0x00, 0x06, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00]

@@ -136,7 +136,7 @@ void main() {
     expect(ble.writes.single.value, [0x80, 0x38, 0x80, 0x80, 0x80, 0x80, 0x80]);
   });
 
-  testWidgets('an advanced heat level gets no slider but Off is one tap', (
+  testWidgets('heated gear gets a slider for its level, and Off is one tap', (
     tester,
   ) async {
     if (!rustReady) {
@@ -149,7 +149,7 @@ void main() {
     await tester.runAsync(() async {
       await tester.pumpWidget(card(ble, entity, hotwiredYaml));
       await tester.pump();
-      expect(find.byType(Slider), findsNothing);
+      expect(find.byType(Slider), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('unclaimed-action:turn_off')));
       await tester.pump();

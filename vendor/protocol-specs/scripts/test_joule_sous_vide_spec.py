@@ -226,8 +226,8 @@ def test_export_reset_migration_and_radio_claims_are_bounded(
 def test_stop_first_and_high_temperature_safety_are_unchanged(spec: dict) -> None:
     request_commands = spec["services"][0]["characteristics"][0]["commands"]
     assert "stop_cooking" in request_commands
-    assert request_commands["start_cook_above_85c"]["advanced"] is True
-    assert "button" in request_commands["start_cook_above_85c"]["advanced_reason"]
+    assert not request_commands["start_cook_above_85c"].get("advanced")
+    assert "button" in request_commands["start_cook_above_85c"]["notes"]
     assert "request_button_press" in request_commands
 
     assert spec["entities"][0]["name"] == "Stop Cooking"

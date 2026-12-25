@@ -688,11 +688,9 @@ fn undeclared_characteristic_still_returns_none() {
 }
 
 #[test]
-fn hotwired_climate_entity_offers_off_and_not_the_advanced_heat_level() {
-    // Heated gear worn against the body: the spec flags set_heat advanced, so
-    // it must not become a one-gesture slider, and adds a plain heat_off so
-    // stopping the heat stays one tap. set_heat remains a typed command, with
-    // the level as a parameter and its reason shown before it is sent.
+fn hotwired_climate_entity_offers_its_heat_level_and_off() {
+    // Heat is what heated gear is for, so the level is a slider. The spec adds
+    // a plain heat_off beside it, so stopping the heat stays one tap.
     let yaml = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -707,10 +705,11 @@ fn hotwired_climate_entity_offers_off_and_not_the_advanced_heat_level() {
         .find(|e| e.name == "Heat Level")
         .expect("the climate entity");
     let actions = liberated_bread_core::spec::bindings::resolve_entity_actions(&spec, entity);
-    assert!(
-        actions.iter().all(|a| a.role != "set_value"),
-        "an advanced heat level must not resolve a one-gesture setpoint"
-    );
+    let level = actions
+        .iter()
+        .find(|a| a.role == "set_value")
+        .expect("the heat level is a control");
+    assert_eq!(level.command_name, Some("set_heat"));
     let off = actions
         .iter()
         .find(|a| a.role == "turn_off")

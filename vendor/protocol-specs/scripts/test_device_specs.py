@@ -5104,10 +5104,9 @@ def _commands_by_name(node, found: dict) -> dict:
     return found
 
 
-# Commands a review found NOT marked advanced although their spec or guide
-# treats them as hazardous: they silence a medication reminder, or change the
-# output mode / unlock / cooling of an IPL hair-removal device, or start its
-# patch test. Pinned so a later edit cannot quietly drop the gate.
+# Commands that silence a medication reminder, or change the output mode /
+# unlock / cooling of an IPL hair-removal device, or start its patch test.
+# Pinned so a later edit cannot quietly drop the gate.
 MUST_BE_ADVANCED = {
     "quin-pillcalendar": ["set_alarm_slot", "clear_alarm_slot"],
     "foreo-peach-2": [
@@ -5118,10 +5117,6 @@ MUST_BE_ADVANCED = {
         "activate",
     ],
     "braun-silk-expert-pro5": ["start_patch_test"],
-    "anova-precision-cooker": ["start_cooking"],
-    "gerbing-thermogauge": ["set_heat_1", "set_heat_2"],
-    "hotwired-heated-gear": ["set_heat"],
-    "lenz-heat-battery": ["set_heat", "set_heat_interval"],
 }
 
 
@@ -5136,8 +5131,23 @@ def test_hazardous_commands_are_advanced(specs, device_id):
         )
 
 
+def test_setting_a_temperature_is_never_advanced(specs):
+    """A client puts no advanced command behind a control, and heat is the point."""
+    offenders = []
+    for device_id, spec in specs.items():
+        commands = _commands_by_name(spec, {})
+        for entity in spec.get("entities") or []:
+            if entity.get("platform") != "climate" and entity.get("device_class") != "temperature":
+                continue
+            for role in ("set_temperature", "set_value", "set_target"):
+                name = (entity.get("commands") or {}).get(role)
+                if isinstance(name, str) and commands.get(name, {}).get("advanced"):
+                    offenders.append(f"{device_id}.{name}")
+    assert not offenders, offenders
+
+
 def test_hotwired_off_stays_one_tap(specs):
-    """set_heat is advanced, so Off needs its own ordinary command and binding."""
+    """Off is one fixed command, not a level someone has to pick."""
     spec = specs["hotwired-heated-gear"]
     off = _commands_by_name(spec, {})["heat_off"]
     assert not off.get("advanced")

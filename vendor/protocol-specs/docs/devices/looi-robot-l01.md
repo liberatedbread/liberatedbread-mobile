@@ -129,16 +129,16 @@ mapping produces `-127..127`, not `-128`.
 
 - Absolute: one byte `trunc((1-a) * 255)` for normalized `a` in `0..1`.
 - Angular speed: `[00, int8(trunc(-s * 127))]` for normalized `s` in `-1..1`.
-  The fixed `00 00` form is the non-advanced head-speed stop; it does not move
+  The fixed `00 00` form is the head-speed stop; it does not move
   to a calibrated center or stop the tracks.
 
 Physical angle/speed units, directions, calibrated limits and reliable head
 position feedback are unknown. The community's observed `5a` center is not a
 current-app center command.
 
-Movement and both head actuation forms are **advanced, attended operations**.
+Movement and both head actuation forms are **attended operations**.
 The fixed movement stop `00 00` and head-speed stop `00 00` remain
-non-advanced recovery actions. Use a clear level surface away from edges,
+always-available recovery actions. Use a clear level surface away from edges,
 pets, liquids and fragile objects. Keep a hand near the base, start
 neutral/low, provide a visible deadman stop, and send movement neutral on
 shutdown or write/heartbeat failure. Do not hard-block the tracks.
@@ -154,15 +154,15 @@ version-dependent observation and is not exposed as a current brightness
 command.
 
 For `0000feda-0000-1000-8000-00805f9b34fb`, current byte `03` enables and `04`
-disables wireless charging. Enable is an advanced attended command, not
-connection activation. Disable is a fixed non-advanced recovery action.
+disables wireless charging. Enable is an attended command, not
+connection activation. Disable is a fixed recovery action.
 Confirm the phone is correctly seated and the charging surface unobstructed;
 monitor initial use and disable charging if placement, temperature or behavior
 is unexpected. No charging-state readback or persistence behavior is
 established.
 
 The profile requires these fixed recovery commands to remain immediately
-accessible during attended sessions, without advanced confirmation or
+accessible during attended sessions, without extra confirmation or
 caller-supplied parameters:
 
 | Recovery action | Exact payload |
@@ -246,7 +246,7 @@ This special stop payload is not passed through ordinary record
 fragmentation. Send movement neutral separately when motor stop is required.
 
 The complete action catalog, record-field meanings, LED colors and firmware
-compatibility are unknown. Playback is therefore advanced, attended,
+compatibility are unknown. Playback is therefore attended,
 allowlisted dedicated-handler behavior only. Arbitrary user- or model-generated
 records and generic unfragmented writes are not supported.
 

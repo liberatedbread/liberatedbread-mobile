@@ -120,6 +120,8 @@ device:
     local_name_prefix: "MXW01"
     service_uuids:
       - "0000ae30-0000-1000-8000-00805f9b34fb"
+      - "0000af30-0000-1000-8000-00805f9b34fb"  # the same service as Apple platforms may report it
+    require_name_and_service: true
 
   discovery:
     methods:
@@ -130,6 +132,8 @@ device:
             value: "MXW01"
           service_uuids:
             - "0000ae30-0000-1000-8000-00805f9b34fb"
+            - "0000af30-0000-1000-8000-00805f9b34fb"  # the same service as Apple platforms may report it
+          require_name_and_service: true
     identity:
       stable_keys: ["address"]
       display: "local_name"

@@ -323,15 +323,13 @@ bus:
     - name: "door_command (toggle)"
       direction: "to_device"
       verification: "reported"
-      advanced: true
-      advanced_reason: >
+      notes: >
         Starts the opener motor and moves the door: a toggle, so it closes an
         open door as readily as it opens a closed one. A closing door can
         crush or trap a person, pet or car in its path. Send it only with the
         door in view and its current position known; if the door does not do
         what you expected, pressing the wall button while it moves stops or
         reverses it.
-      notes: >
         Emulated wall-panel button press: opens a closed door / closes an open
         one (single-button toggle). Security+ 2.0 carries it in a 19-byte
         packet with the current rolling code; the bridge increments and

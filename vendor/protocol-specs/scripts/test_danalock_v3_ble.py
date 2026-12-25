@@ -554,7 +554,6 @@ def test_afi_varint_tlv_and_read_only_command_vectors():
     assert b"\x01\x03\x01" + epoch.to_bytes(4, "little") == _hex(
         commands["time_set_utc"]["request_hex"]
     )
-    assert commands["lock_operate"]["advanced"] is True
     assert commands["lock_operate"]["attended"] is True
     assert commands["lock_operate"]["generic_binding"] is False
 

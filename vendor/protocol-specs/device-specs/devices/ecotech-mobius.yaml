@@ -425,8 +425,7 @@ services:
                 unit: "s"
                 endianness: "little"
                 description: "Explicit run time, or zero for the previous SceneTimeout semantics described above."
-            advanced: true
-            advanced_reason: >
+            notes: >
               A tank scene changes lights and pumps and can interrupt normal
               circulation. Enumerate ConfiguredScenes and GroupBitmap, have the
               owner confirm the scene and duration, and keep
@@ -454,8 +453,7 @@ services:
               cancelling the active scene. This is the only documented scene
               cancel; there is no separate cancel opcode.
             command_id: 0x18
-            advanced: true
-            advanced_reason: >
+            notes: >
               Returning the whole tank to schedule can restart or change pumps
               and lighting immediately. Confirm the intended tank group with
               the owner and read CurrentScene/OperationState afterwards rather
@@ -475,8 +473,7 @@ services:
                 unit: "s"
                 endianness: "little"
                 description: "Current Unix seconds at the instant of the single intentional write."
-            advanced: true
-            advanced_reason: >
+            notes: >
               Changing the tank clock changes when schedules run on every mesh
               device. Read existing Epoch and time-zone state, confirm the
               controller clock with the owner, send once with group 1, then
@@ -489,8 +486,7 @@ services:
               gateway confirms before restarting; peer confirmations are not
               supplied. This is not factory reset and clears no known state.
             command_id: 0x18
-            advanced: true
-            advanced_reason: >
+            notes: >
               Restart interrupts every device in the selected tank group and
               drops the BLE gateway. Confirm the group and owner intent, then
               allow devices to reboot and rediscover them. Do not use restart
@@ -507,7 +503,7 @@ protocol_details:
       A dedicated Mobius handler must implement fragment/final reassembly,
       strict frame/CRC validation, narrow/wide attribute codecs, capability
       filtering, per-connection serialization, model and GroupBitmap guards,
-      token-matched relay, and explicit attended gates for every advanced Set.
+      token-matched relay, and explicit attended gates for every Set.
     protocol_handler_declared: false
     generic_light_controls: false
     discovery_writes: false
@@ -747,7 +743,7 @@ protocol_details:
         encoding: "UTF-8, NUL-padded to returned element length; user-assigned and private."
       - id: 6
         name: "Reset"
-        encoding: "u8 write; 0 = soft restart only. Tank-group use is advanced restart_tank, never factory reset."
+        encoding: "u8 write; 0 = soft restart only. Tank-group use is restart_tank, never factory reset."
       - id: 8
         name: "PrimitiveType"
         encoding: "u8; 1 = VisualV1 lights, 4 = VorTechV1, 5 = VectraV1. Other values do not inherit light controls."
@@ -762,7 +758,7 @@ protocol_details:
         encoding: "u8 Boolean; zero is false, nonzero true."
       - id: 201
         name: "Epoch"
-        encoding: "u32 LE Unix seconds. Write only with group 1; advanced set_clock."
+        encoding: "u32 LE Unix seconds. Write only with group 1; see set_clock."
       - id: 400
         name: "ConfiguredScenes"
         encoding: "List. Each element starts id:u16 + timeout_seconds:u16 + 16-byte NUL-padded UTF-8 name, followed by device-specific primitive bytes. Read the common prefix only; do not infer or write the primitive."
@@ -818,7 +814,7 @@ protocol_details:
       - "Use narrow Set opcode 0x18, index 0 and count 1 for the operations below; build the full frame/CRC before fragmentation."
       - "Derive the tank group from a current exact-eight-byte GroupBitmap with an eligible bit 1-30. Abort the write on missing, malformed or no-eligible-bit data; Epoch alone uses group 1. Never substitute captured group 2 or an unknown-mask group-1 fallback."
       - "Require model, capability, scene and owner-intent checks before any Set. No operation is a discovery probe, generic light command or unattended locate."
-      - "Do not blindly retry an advanced write after a timeout: it may have been applied. Reconcile state with the owner and subsequent reads first."
+      - "Do not blindly retry a write after a timeout: it may have been applied. Reconcile state with the owner and subsequent reads first."
       - "A direct group Set is not a per-target CoAP relay. Only the connected gateway confirms a group write."
     start_scene:
       attribute_id: 401
@@ -893,7 +889,7 @@ protocol_details:
           - "Reject an empty inner payload for Content 205, a nonempty invalid inner payload for an error, and every trailing byte after a valid response."
     retry_and_size:
       read_retry: "For a read-only relay, wait 5 seconds and send the SAME CoAP payload with the SAME token once more, but build a new outer frame with a FRESH outer messageId. Accept a late response to either send by token during the second wait; the outer frames are not byte-identical."
-      write_retry: "Do not automatically retry an advanced Set. A late response may mean the first actuation succeeded."
+      write_retry: "Do not automatically retry a Set. A late response may mean the first actuation succeeded."
       observed_sizes: "One XR15 G6-through-MP40 case succeeded at about 1.05 KB and failed at about 2 KB. These are observations, not protocol limits."
       timeout_rule: "An oversized reply can look like an unreachable peer. Split reads and retain small batches; never infer a universal byte or batch limit."
       route_rule: "A gateway can lose one peer route while others work. There is no recovered mesh-rebuild command; use another gateway after read-only diagnosis."

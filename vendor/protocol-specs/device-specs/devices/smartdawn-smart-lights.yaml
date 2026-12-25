@@ -403,6 +403,12 @@ features:
         service is the device's whole control surface. A generic client must
         never write mt 2912-2914 to it.
 
+keep_alive:
+  - characteristic: "02020074-1972-1925-3022-077119514e44"
+    value: [0x00, 0x00, 0x00, 0x00]
+    every_ms: 5000
+    notes: "Written bare, without the fragment header. The vendor app sends it when nothing has been written for 5 s, and captures show it at that interval. What happens without it is unknown. The device sends the same four zero bytes on BIN Notify about once a second; ignore them."
+
 services:
   - uuid: "00000074-1972-1925-3022-077119514e44"
     name: "Daniao DDP Service"

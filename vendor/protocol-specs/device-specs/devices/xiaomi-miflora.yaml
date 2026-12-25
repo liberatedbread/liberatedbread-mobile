@@ -77,6 +77,11 @@ device:
     community-documented.
 
   identification:
+    service_data:
+      - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+        offset: 2
+        pattern: "9800"
+        notes: "MiBeacon product ID 0x0098, little-endian after the 2-byte frame control."
     local_name_prefix: "Flower"
     service_uuids:
       - "0000fe95-0000-1000-8000-00805f9b34fb"

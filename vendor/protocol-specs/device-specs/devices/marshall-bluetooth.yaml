@@ -103,6 +103,7 @@ device:
     been run against hardware here.
 
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_name_prefixes: ["MOTIF II A.N.C.", "MONITOR III A.N.C."]
     manufacturer_data:
       company_id: 1626

@@ -25,8 +25,7 @@ app-to-Mini compatibility, command framing or a successful hardware connection.
 Nobody on this project has driven a Mini from this document.
 
 !!! warning "Remote immersion heating"
-    Starting a cook and changing the setpoint are **advanced** commands in the
-    spec. Confirm the current unit, value, timer and physical setup with the
+    Before starting a cook or changing the setpoint, confirm the current unit, value, timer and physical setup with the
     owner present, and keep stop immediately available. No authentic Mini manual
     was recovered, so this page gives no safe temperature range or water-depth
     rule. Follow the cooker's own vendor instructions. A successful BLE write is

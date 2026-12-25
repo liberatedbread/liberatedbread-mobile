@@ -82,9 +82,11 @@ device:
     rbaron/catprinter, mazoqui/thermy and the vendor iPrint APK.
 
   identification:
-    local_name_prefix: "GB"
+    local_name_prefixes: ["GB0", "GT01", "YT01", "MX05", "MX06", "MX08", "MX09", "MX10", "MX11", "PD01", "SC03h", "MXTP"]
     service_uuids:
       - "0000ae30-0000-1000-8000-00805f9b34fb"
+      - "0000af30-0000-1000-8000-00805f9b34fb"  # the same service as Apple platforms may report it
+    require_name_and_service: true
 
   discovery:
     methods:
@@ -92,9 +94,11 @@ device:
         ble:
           local_name:
             match: "prefix"
-            value: "GB"
+            values: ["GB0", "GT01", "YT01", "MX05", "MX06", "MX08", "MX09", "MX10", "MX11", "PD01", "SC03h", "MXTP"]
           service_uuids:
             - "0000ae30-0000-1000-8000-00805f9b34fb"
+            - "0000af30-0000-1000-8000-00805f9b34fb"  # the same service as Apple platforms may report it
+          require_name_and_service: true
     identity:
       stable_keys: ["address"]
       display: "local_name"

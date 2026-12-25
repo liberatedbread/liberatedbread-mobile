@@ -316,10 +316,10 @@ def test_varint_encoding_is_not_fixed_width_little_endian():
         encode_varint(-1)
 
 
-def test_start_and_setpoint_are_advanced_but_stop_is_not(commands, logical_commands):
+def test_start_setpoint_and_stop_are_ordinary(commands, logical_commands):
     for name in ("start_cooking", "set_target_temperature"):
-        assert commands[name]["advanced"] is True
-        assert commands[name]["advanced_reason"]
+        assert not commands[name].get("advanced")
+        assert commands[name]["notes"]
     assert "advanced" not in commands["stop_cooking"]
     assert logical_commands["start_cooking"]["packet_hex"] == "00 0a"
     assert logical_commands["stop_cooking"]["packet_hex"] == "00 0b"
@@ -364,7 +364,7 @@ def test_model_scope_and_unverified_boundaries(spec):
         assert subject.lower() in unknowns.lower()
 
 
-def test_unit_change_is_advanced_and_not_for_a_running_cook(commands):
+def test_unit_change_is_ordinary_and_not_for_a_running_cook(commands):
     command = commands["set_temperature_unit"]
-    assert command["advanced"] is True
-    assert "not cooking" in command["advanced_reason"]
+    assert not command.get("advanced")
+    assert "not cooking" in command["notes"]

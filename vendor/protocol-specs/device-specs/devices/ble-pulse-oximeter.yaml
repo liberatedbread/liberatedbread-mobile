@@ -70,12 +70,13 @@ device:
       reported to overestimate on darker skin; the frame shows none of
       that. The vendor is gone, so no instructions for use are maintained;
       this spec and any client built from it are experimental.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     local_name_prefix: "F7"
     service_uuids:
       - "6e40f431-b5a3-f393-e0a9-e50e24dcca9e"
+    require_name_and_service: true
 
   setup:
     required: false

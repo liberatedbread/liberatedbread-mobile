@@ -58,6 +58,7 @@ device:
   identification:
     ssid_prefix: "YS"
     default_port: 9090
+    lan_protocols: ["popled_json"]
     # The Bluetooth variant of this board family advertises "YS"/"TL" plus
     # a serial and service 0xFFF0 -- exactly what the AUTOBABA backpack and
     # the NYAN bag advertise -- so no BLE signal is claimed here: a scanner
@@ -75,22 +76,37 @@ device:
         udp_broadcast:
           port: 9090
           broadcast_address: "255.255.255.255"
+          # u16le 14, then the 14-byte frame for sequence 1:
+          # aa 55 ff ff | 08 00 | 01 00 | c1 03 0a 00 | d4 03. The leading
+          # length is what protocol_details...udp.framing says a datagram
+          # carries. Nobody has sent this to a Wi-Fi panel; if one stays
+          # silent, try the frame without it.
+          probe_hex: "0e00aa55ffff08000100c1030a00d403"
           passive_ok: false
           response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "popled:id_dev"
+                key: "id_dev"
+            display:
+              source: "popled:id_dev"
         notes: >
           After joining the panel's "YS…" AP the app broadcasts the
           TLV-serialised {"cmd":{"get":"dev_info"}} frame (0xAA55 framing,
           see protocol_details) to 255.255.255.255:9090 and binds to the
           sender of the first reply, expected to be the AP gateway
-          192.168.4.1. The probe bytes depend on the frame's sequence
-          number and checksum, so they are given as a builder rather than a
-          fixed probe_hex. App-derived, not replayed against hardware.
+          192.168.4.1. The bytes above are that frame at sequence 1, the
+          first a client sends; a later sequence number changes the checksum
+          with it. The `popled:` sources name fields of the binary dev_info
+          answer (protocol_details.popled_wifi_protocol.dev_info_reply).
+          App-derived, not replayed against hardware.
     identity:
       stable_keys: ["id_dev"]
-      display: "name"
+      display: "id_dev"
       notes: >
-        id_dev and name come from the dev_info reply, not from anything on
-        the air.
+        id_dev comes from the dev_info reply, not from anything on the air.
+        The reply has no name in it, so the id is also what there is to show,
+        with the model beside it.
     static_ip_required: false
 
   setup:
@@ -245,7 +261,17 @@ remaining_unknowns:
     claims the BLE signals as the family fallback; this spec claims only
     the Wi-Fi path.
   - >
-    The exact bytes of the UDP dev_info probe and the reply sender address
+    Whether a datagram really carries the u16 length in front. The BLE side
+    of the same app was read the same way, and the one panel measured over
+    BLE (AUTOBABA) takes frames without it.
+  - >
+    Whether a Wi-Fi panel accepts the raw GIF upload the AUTOBABA takes. The
+    program structure this app sends instead is known only as JSON, not as
+    TLV bytes, so it cannot be built from this spec.
+  - >
+    What the 180 of a 180-byte datagram chunk counts (framing above).
+  - >
+    The UDP dev_info probe on the wire and the reply sender address
     (192.168.4.1 expected) -- taken from the app's UDP/TLV code path, not
     captured.
 
@@ -269,6 +295,8 @@ protocol_details:
           that many bytes of 0xAA55-framed TLV payload
           (the app's packet builder). Large sends are split into 180-byte
           chunks (120 on the app's other send path) at ~5 ms intervals.
+          Whether the 180 includes the 2-byte prefix, and whether each later
+          piece of a split frame carries a prefix of its own, is not known.
           Replies decode through the same TLV layer to JSON.
         retry: "Vendor app: up to 10 resends at 8 s intervals until an ACK-shaped reply (matching sno) arrives; error replies are {\"cmd\":\"err\"} / {\"cmd\":\"failed\"}."
         receive_buffer: 1024
@@ -288,6 +316,14 @@ protocol_details:
         (next = counter + 1) and the wire sno wraps every 65536.
         The app tracks reply sno values and accepts the next sequential one.
     response_envelope: '{"ack":{...},"sno":N}'
+    dev_info_reply:
+      verification: "reported"
+      tlv: "0a"
+      value: "One comma-separated ASCII record. Field 0 is id_dev, field 1 the model, field 2 the firmware version; later fields vary."
+      basis: >
+        Measured over BLE on an AUTOBABA backpack, the same board family and
+        frame (see that spec's panel_discovery block). No
+        Wi-Fi panel's answer has been captured.
     commands_seen_only_in_this_app:
       set_wifi_params:
         description: >
@@ -345,6 +381,7 @@ services:
         name: "Write"
         properties: ["write_without_response"]
         framing:
+          scheme: "popled_frame"
           length_prefix: true
           max_chunk_size: 180
         notes: >
@@ -356,43 +393,55 @@ services:
           unprefixed exception, not a family-wide rule. The UDP datagram
           prefix remains declared above. Notifications carry no outer prefix.
         commands:
+          # The wire form of each command is the packet inside the AA55
+          # frame: C1, then 02 to set or 03 to ask, then the TLVs.
+          turn_on:
+            description: 'Screen on. JSON: {"cmd":{"power":{"type":1}},"ids_dev":"<id_dev>","sno":N}'
+            verification: "reported"
+            value: [0xC1, 0x02, 0x04, 0x02, 0x00, 0x01]
+          turn_off:
+            description: 'Screen off. JSON: {"cmd":{"power":{"type":0}},"ids_dev":"<id_dev>","sno":N}'
+            verification: "reported"
+            value: [0xC1, 0x02, 0x04, 0x02, 0x00, 0x00]
+          # The name is the vendor's and is wrong: this states the power. The
+          # same value sent twice changes nothing the second time.
           power_toggle:
-            description: 'Toggle screen power. JSON: {"cmd":{"power":{"type":0}},"ids_dev":"<id_dev>","sno":N} (this app also emits {"type":1}).'
-            encoding: "json"
-            payload:
-              key: "cmd.power.type"
-              value_type: "int"
+            description: 'Set screen power to the state given; not a toggle. turn_on and turn_off are this with the state filled in.'
+            verification: "reported"
+            template: [0xC1, 0x02, 0x04, 0x02, 0x00, "{state}"]
+            parameters:
+              state:
+                type: "uint8"
+                min: 0
+                max: 1
+                default: 1
+                labels: ["off", "on"]
           set_brightness:
             description: 'Set brightness 1-15. JSON: {"cmd":{"light":{"type":0,"value_fix":N}},"ids_dev":"<id_dev>","sno":N}. The shared app maps zero to 15; this BLE variant is source-derived and not independently capture-verified.'
-            encoding: "json"
             verification: "reported"
-            payload:
-              key: "cmd.light.value_fix"
-              value_type: "int"
+            command_id: 6
+            template: [0xC1, 0x02, 0x06, 0x02, 0x00, "{brightness}"]
+            parameters:
+              brightness:
+                type: "uint8"
+                min: 1
+                max: 15
+                default: 15
+                description: "Level 1-15. The app sends 15 in place of 0; 0 itself was never tried."
           get_device_info:
             description: 'Query device info. JSON: {"cmd":{"get":"dev_info"}} (no ids_dev on the bare discovery probe)'
-            encoding: "json"
-            payload:
-              key: "cmd.get"
-              value_type: "string"
+            value: [0xC1, 0x03, 0x0A, 0x00, 0x1B, 0x00, 0x04, 0x00, 0x06, 0x00]
           get_power_state:
             description: 'Query power state. JSON: {"cmd":{"get":"power"},"ids_dev":"<id_dev>","sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.get"
-              value_type: "string"
+            value: [0xC1, 0x03, 0x04, 0x00]
           get_brightness:
             description: 'Query brightness. JSON: {"cmd":{"get":"light"},"ids_dev":"<id_dev>","sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.get"
-              value_type: "string"
+            value: [0xC1, 0x03, 0x06, 0x00]
           delete_all_programs:
             description: 'Delete all programs. JSON: {"cmd":{"delete":{"del_all":1}},"ids_dev":"<id_dev>","sno":N}'
-            encoding: "json"
-            payload:
-              key: "cmd.delete.del_all"
-              value_type: "int"
+            value: [0xC1, 0x02, 0x08, 0x02, 0x00, 0xFF]
+            advanced: true
+            advanced_reason: "Deletes every program stored on the panel. Nothing brings them back; upload them again from the original files."
           set_rotation:
             description: 'Set screen rotation. JSON: {"cmd":{"rotate":N},"ids_dev":"<id_dev>","sno":N}'
             encoding: "json"
@@ -429,6 +478,8 @@ entities:
     name: "LED Screen"
     features: ["brightness"]
     commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
       set_brightness: "set_brightness"
 
 helpful_urls:

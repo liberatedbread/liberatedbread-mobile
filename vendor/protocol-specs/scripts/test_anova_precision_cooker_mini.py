@@ -155,7 +155,7 @@ def test_missing_or_non_finite_temperature_never_becomes_zero():
         finite_number({}.get("current"), "current")
 
 
-def test_commands_require_the_outer_encoder_and_gate_heater_writes(spec, characteristics):
+def test_commands_require_the_outer_encoder_and_heater_writes_are_ordinary(spec, characteristics):
     assert spec["protocol_handler"] == "anova_mini_base64_json"
     commands = {
         name: command
@@ -166,8 +166,8 @@ def test_commands_require_the_outer_encoder_and_gate_heater_writes(spec, charact
     for command in commands.values():
         assert command["encoding"] == "json"
     for name in ("start_cooking", "set_target_temperature"):
-        assert commands[name]["advanced"] is True
-        assert commands[name]["advanced_reason"]
+        assert not commands[name].get("advanced")
+        assert commands[name]["notes"]
     assert "advanced" not in commands["stop_cooking"]
     assert commands["stop_cooking"]["payload"]["key"] == "command"
     assert "min" not in commands["set_target_temperature"]["parameters"]["setpoint"]
@@ -228,7 +228,7 @@ def test_mini_pairing_requirement_does_not_prove_bonding(spec):
     assert spec["device"]["pairing"]["bonding"] == "unknown"
 
 
-def test_unit_change_is_advanced_and_not_for_a_running_cook(spec):
+def test_unit_change_is_ordinary_and_not_for_a_running_cook(spec):
     found = [
         characteristic["commands"]["set_temperature_unit"]
         for service in spec["services"]
@@ -237,5 +237,5 @@ def test_unit_change_is_advanced_and_not_for_a_running_cook(spec):
     ]
     assert len(found) == 1
     command = found[0]
-    assert command["advanced"] is True
-    assert "not cooking" in command["advanced_reason"]
+    assert not command.get("advanced")
+    assert "not cooking" in command["notes"]

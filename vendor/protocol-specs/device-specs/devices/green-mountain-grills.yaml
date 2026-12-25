@@ -129,7 +129,7 @@ device:
       controller itself is not known to reject out-of-range values. This spec
       is not affiliated with Green Mountain Grills, and the grill's own
       manual governs its use.
-    acknowledge_required: true
+    acknowledge_required: false
 
   openness:
     status: "undocumented"
@@ -289,10 +289,12 @@ device:
               action: "UH wifi join"
               arguments:
                 - name: "ssid"
+                  role: "ssid"
                   type: "string"
                   required: true
                   description: "Home 2.4 GHz SSID, sent after a one-byte length."
                 - name: "password"
+                  role: "passphrase"
                   type: "string"
                   required: true
                   description: "Home Wi-Fi passphrase, sent after a one-byte length."
@@ -685,8 +687,7 @@ commands:
       - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
     example_body: "UT225!"
     example_notes: "Target 225 F."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Makes the fire burn hotter or cooler with nobody necessarily at the
       grill. A high set point near something flammable, or with grease built
       up in the drip tray, can start a grease fire. Only send it while the
@@ -714,8 +715,7 @@ commands:
       - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
     example_body: "UF203!"
     example_notes: "Target 203 F."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Changes when the grill says the food is done. A target set too low ends
       the alert early and can leave meat (poultry especially) under a safe
       internal temperature. It does not change the fire. Read the target back
@@ -741,8 +741,7 @@ commands:
       - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
     example_body: "Uf165!"
     example_notes: "Target 165 F."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Changes when the grill says the food is done. A target set too low ends
       the alert early and can leave meat under a safe internal temperature.
       It does not change the fire. Read it back and set it again if wrong.
@@ -756,8 +755,7 @@ commands:
     body: "UK001!"
     returns:
       - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
-    advanced: true
-    advanced_reason: >
+    notes: >
       Lights a wood-pellet fire remotely. Nobody has to be at the grill, so
       nobody checks the lid, the hopper, the firepot or what is around it. A
       firepot left full of unburnt pellets from a failed start can flare on
@@ -772,8 +770,7 @@ commands:
     body: "UK002!"
     returns:
       - {name: "ack", type: "string", description: "WriteReply: 'OK'."}
-    advanced: true
-    advanced_reason: >
+    notes: >
       Lights a wood-pellet fire remotely, as power_on does, with the same
       risks. The cold-smoke accessory and the grill's manual decide whether
       cold smoking suits the setup. To undo, send power_off and let the
@@ -837,8 +834,8 @@ entities:
       turn_off: "power_off"
     notes: >
       power_state 1 = heating, 3 = cold smoke, 2 = fan cool-down (the grill
-      is shutting down, not idle), 0 = off. turn_on and set_temperature are
-      advanced (live fire); see client_interlocks for when each may be sent.
+      is shutting down, not idle), 0 = off. turn_on lights
+      a fire; see client_interlocks for when each may be sent.
       turn_off always runs the grill's own cool-down.
   - platform: "number"
     name: "Probe 1 Target"

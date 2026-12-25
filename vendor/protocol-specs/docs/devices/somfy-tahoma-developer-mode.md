@@ -18,12 +18,12 @@ are not claimed. The source of truth is
 README/OpenAPI at `3eae7a51`.
 
 The generic mobile consumer is **`identify_only`**, because it has no
-`auth_schemes` support, vendor-CA handler, advanced network-action gate, DELETE
+`auth_schemes` support, vendor-CA handler, network-action gate, DELETE
 transport, or resolver for named State records inside a device. The official
 operations are documented below for a dedicated client; they are not fake working
 bindings in the current generic app. There is no generic cover entity/state or
-DELETE cancellation command. The `cover_stop` POST remains documentary and
-non-advanced; open/close remain advanced documentary operations whose attended
+DELETE cancellation command. The `cover_stop` POST remains documentary;
+open/close are documentary operations whose attended
 confirmation is future dedicated-handler behavior.
 
 ## Activation and credentials
@@ -150,9 +150,9 @@ and use the documented cancel endpoint or `stop` command to halt movement. The
 current generic app has no DELETE cancellation binding.
 
 Opening and closing require attended confirmation of the device URL, direction
-and clear travel path. That advanced confirmation and named-state resolution are
+and clear travel path. That confirmation and named-state resolution are
 **future dedicated support**, not current generic behavior. Stop and cancellation
-remain non-advanced in the documentary API. The spec does not infer position,
+must stay available without one. The spec does not infer position,
 tilt, or arbitrary commands for every Somfy product; a dedicated client must use
 the installation's actual controllable and state support.
 

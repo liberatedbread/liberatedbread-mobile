@@ -41,7 +41,7 @@ device:
       uses VanMoofKit's awaiting-unlock command (2): bounded readback may
       observe 2 transiently but must reach unlocked (0). Keep the owner's
       existing recovery method available.
-    acknowledge_required: true
+    acknowledge_required: false
   notes: >
     SCOPE IS THE S3/X3 LEGACY 6acc55 PROFILE ONLY. Do not infer support for
     S2/X2, S4/X4, S5/A5, S6 or any other model from a VanMoof name or from the
@@ -236,14 +236,12 @@ services:
           unlock:
             description: "Attended owner-confirmed unlock using VanMoofKit's awaiting-unlock command_data 02. Poll authenticated readback at one-second intervals, accepting 02 only as intermediate and requiring 00 within five attempts; never resend on timeout."
             value: [0x02]
-            advanced: true
-            advanced_reason: "Changes the physical bicycle lock through awaiting-unlock (2). Use only with the owner present and stationary, preserve recovery, and require eventual authenticated readback of unlocked (0) within five one-second polls; transitional 2 is not final success and timeout is not a reason to resend blindly."
+            notes: "Changes the physical bicycle lock through awaiting-unlock (2). Use only with the owner present and stationary, preserve recovery, and require eventual authenticated readback of unlocked (0) within five one-second polls; transitional 2 is not final success and timeout is not a reason to resend blindly."
             verification: "reported"
           lock:
             description: "Attended owner-confirmed lock: command_data 01 through the encrypted-session codec, followed by authenticated readback of state 1."
             value: [0x01]
-            advanced: true
-            advanced_reason: "Changes the physical bicycle lock. Use only with the owner present and the bicycle stationary, preserve owner recovery, and require an authenticated readback of locked (1); otherwise report failure rather than retrying blindly."
+            notes: "Changes the physical bicycle lock. Use only with the owner present and the bicycle stationary, preserve owner recovery, and require an authenticated readback of locked (1); otherwise report failure rather than retrying blindly."
             verification: "reported"
         verification: "reported"
 
@@ -340,8 +338,7 @@ services:
                 max: 24
                 labels: ["bell", "party", "boat"]
                 description: "Persistent bell tone to select and then verify by reading this characteristic."
-            advanced: true
-            advanced_reason: "Changes the bicycle's bell tone. Select only while the owner is present and observing the bicycle, then require authenticated readback of the selected tone; a delivered GATT write alone is not success."
+            notes: "Changes the bicycle's bell tone. Select only while the owner is present and observing the bicycle, then require authenticated readback of the selected tone; a delivered GATT write alone is not success."
             verification: "reported"
         verification: "reported"
 

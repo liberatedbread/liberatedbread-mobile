@@ -83,6 +83,7 @@ device:
     attribute IDs 49 and 50 under the names KEY_EXCHANGE and ENCRYPTED_PACKET
     — app-confirmed, not hardware-tested.
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_name_prefix: "PAX"
     service_uuids:
       - "8e320200-64d2-11e6-bdf4-0800200c9a66"

@@ -310,17 +310,43 @@ commands:
     description: "Read properties (power, bright, ct, rgb, hue, sat, color_mode)."
     transport: "tcp-json"
     body: '{"id":1,"method":"get_prop","params":["power","bright","ct","rgb","hue","sat","color_mode"]}'
+    returns_from: "result"
+    returns:
+      - name: "power"
+        type: "string"
+        description: "\"on\" or \"off\"; empty when unavailable, as every entry here is."
+      - name: "bright"
+        type: "string"
+        unit: "%"
+        description: "Decimal-string brightness 1-100."
+      - name: "ct"
+        type: "string"
+        unit: "K"
+        description: "Decimal-string colour temperature."
+      - name: "rgb"
+        type: "string"
+        description: "Decimal string of R*65536 + G*256 + B."
+      - name: "hue"
+        type: "string"
+        unit: "°"
+        description: "Decimal-string hue 0-359."
+      - name: "sat"
+        type: "string"
+        unit: "%"
+        description: "Decimal-string saturation 0-100."
+      - name: "color_mode"
+        type: "string"
+        description: "1 = RGB, 2 = colour temperature, 3 = HSV."
     verification: "reported"
 
 entities:
   - platform: "light"
     name: "Yeelight"
     features: ["brightness", "rgb", "color_temp"]
-    # The reply to get_prop is positional: {"id":1,"result":["on","100",...]}
-    # lines up with the request's own params and names nothing. The paths
-    # below name the property as it was requested, as yeelight-cube-lamp.yaml
-    # does; a consumer zips the result onto the request's order. Every element
-    # is a JSON string, "" meaning unavailable rather than zero.
+    # The reply is positional: {"id":1,"result":["on","100",...]} names
+    # nothing. get_state's `returns_from` and `returns` say what each element
+    # is, and the roles below name those entries. Every element is a JSON
+    # string, "" meaning unavailable rather than zero.
     state_command: "get_state"
     state_mapping:
       is_on: "power"

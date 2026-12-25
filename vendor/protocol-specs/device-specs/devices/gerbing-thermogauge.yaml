@@ -101,7 +101,7 @@ device:
 
   safety_advisory:
     severity: "warning"
-    acknowledge_required: true
+    acknowledge_required: false
     summary: >-
       This controls heated clothing worn against the body. Too high a level,
       or heat left on unattended, can burn skin.
@@ -291,17 +291,14 @@ services:
         properties: ["read", "write"]
         commands:
           heat_off_1:
-            description: "Turn heat output 1 off (one byte, 0). Ordinary, so the wearer can always stop the heat in one tap."
+            description: "Turn heat output 1 off (one byte, 0)."
             verification: "reported"
             value: [0x00]
           set_heat_1:
             description: "Set heat output 1. One raw byte, no header or checksum. The outputs are independent."
             verification: "reported"
-            advanced: true
-            advanced_reason: >-
-              Turns on or raises heating worn against the body, which can burn
-              at a high level or if left on. Confirm the level with the wearer
-              and keep heat_off_1 in reach; it undoes this.
+            # Not advanced: warming the wearer is what the garment is for, and
+            # an advanced command cannot sit behind the Heat Level slider.
             template: ["{level}"]
             parameters:
               level:
@@ -332,17 +329,14 @@ services:
         properties: ["read", "write"]
         commands:
           heat_off_2:
-            description: "Turn heat output 2 off (one byte, 0). Ordinary, so the wearer can always stop the heat in one tap."
+            description: "Turn heat output 2 off (one byte, 0)."
             verification: "reported"
             value: [0x00]
           set_heat_2:
             description: "Set heat output 2. One raw byte, no header or checksum. The outputs are independent."
             verification: "reported"
-            advanced: true
-            advanced_reason: >-
-              Turns on or raises heating worn against the body, which can burn
-              at a high level or if left on. Confirm the level with the wearer
-              and keep heat_off_2 in reach; it undoes this.
+            # Not advanced: warming the wearer is what the garment is for, and
+            # an advanced command cannot sit behind the Heat Level slider.
             template: ["{level}"]
             parameters:
               level:

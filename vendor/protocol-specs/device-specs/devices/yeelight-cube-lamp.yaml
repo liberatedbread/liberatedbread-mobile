@@ -492,6 +492,7 @@ commands:
     transport: "tcp-json"
     body: '{"id":1,"method":"get_prop","params":["power","bright","ct","rgb","hue","sat","color_mode","name"]}'
     example_body: '{"id":1,"method":"get_prop","params":["power","bright","ct","rgb","hue","sat","color_mode","name"]}'
+    returns_from: "result"
     returns:
       - name: "power"
         type: "string"
@@ -705,10 +706,9 @@ entities:
       set_color: "set_rgb"
       set_color_temperature: "set_color_temp"
     notes: >
-      get_prop replies are POSITIONAL — the result array lines up with the
-      requested property order — so a consumer must zip results with the
-      request's own property list (or request one property per call), then
-      decimal-parse the numeric strings. Empty strings are unavailable, not
+      get_prop replies are POSITIONAL: get_prop's `returns_from` names the
+      array and its `returns` the order, and the state_mapping above names
+      those entries. Decimal-parse the numeric strings. Empty strings are unavailable, not
       zero. A consumer whose state_mapping only accepts JSON numbers needs a
       Yeelight-specific normalization step; do not change the wire types to
       hide that gap. Normal operation also pushes {"method":"props",...}

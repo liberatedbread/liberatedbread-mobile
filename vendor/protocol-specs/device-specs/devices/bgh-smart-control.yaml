@@ -221,10 +221,12 @@ device:
                   action: "wifi_join (161/3)"
                   arguments:
                     - name: "ssid"
+                      role: "ssid"
                       type: "string"
                       required: true
                       description: "Home 2.4 GHz SSID, UTF-8, at most 32 bytes so a NUL fits."
                     - name: "password"
+                      role: "passphrase"
                       type: "string"
                       required: true
                       description: "Home Wi-Fi passphrase, UTF-8, at most 32 bytes."
@@ -912,8 +914,7 @@ commands:
       offset_raw: {type: "int16", endianness: "little", scale: 0.01, unit: "C", required: true, min: -1000, max: 1000, description: "Offset x 100 added to the IR unit's reading. The kit guide gives the x 100 scale; arpena passes a raw signed int16. The range is a guard, not a documented limit."}
     example_body: "0000000000000000005e0053010f0000a265ceff"
     example_notes: "Sequence 15: -0.50 °C (-50 = 0xffce)."
-    advanced: true
-    advanced_reason: "Shifts the room temperature every later report shows. Recover by sending 0."
+    notes: "Shifts the room temperature every later report shows. Recover by sending 0."
     verification: "reported"
   get_cloud_ip:
     description: "Join (161) subcommand 7: read the cloud notification IP (reply: 161, subcommand byte, NUL-terminated ASCII)."

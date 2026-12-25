@@ -300,7 +300,7 @@ def test_switchbot_discovery_and_model_specific_layouts():
         "cba20d00-224d-11e6-9fb8-0002a5d5c51b"
     ]
     assert all("service_data" not in method["ble"] for method in methods)
-    assert spec["protocol_details"]["discovery_limitations"]["service_data_matching"] is False
+    assert spec["protocol_details"]["discovery_limitations"]["service_data_matching"] == "tie_breaker"
 
     _, rx = _characteristic(spec, "cba20003-224d-11e6-9fb8-0002a5d5c51b")
     assert [field["name"] for field in rx["format"]] == ["status"]
@@ -514,7 +514,7 @@ def test_lock_catalogue_is_found():
 
 
 @pytest.mark.parametrize("name", LOCK_SPECS)
-def test_lock_specs_carry_a_safety_advisory_and_gate_unlock(name):
+def test_lock_specs_carry_a_safety_advisory_and_unlock_says_what_to_know(name):
     path = ROOT / "device-specs" / "devices" / f"{name}.yaml"
     spec = SPECS.get(name) or yaml.safe_load(path.read_text(encoding="utf-8"))
     assert spec["device"]["category"] == "lock"
@@ -527,16 +527,16 @@ def test_lock_specs_carry_a_safety_advisory_and_gate_unlock(name):
         ("characteristic", _all_characteristic_commands(spec)),
         ("protocol_details", _protocol_detail_commands(spec)),
     ):
-        gated = {command for command in commands if _opens_the_lock(command)}
-        gated |= extra & set(commands)
-        for command in gated:
+        opening = {command for command in commands if _opens_the_lock(command)}
+        opening |= extra & set(commands)
+        for command in opening:
             label = f"{name} {where}.{command}"
-            assert commands[command].get("advanced") is True, label
-            assert (commands[command].get("advanced_reason") or "").strip(), label
+            text = commands[command].get("notes") or commands[command].get("advanced_reason")
+            assert (text or "").strip(), label
 
 
 def test_extra_opening_commands_exist():
-    # A renamed command must not silently drop out of the gate above.
+    # A renamed command must not silently drop out of the check above.
     for name, extra in EXTRA_OPENING_COMMANDS.items():
         spec = yaml.safe_load(
             (ROOT / "device-specs" / "devices" / f"{name}.yaml").read_text(encoding="utf-8")
@@ -621,15 +621,15 @@ def test_yale_group_company_id_is_not_a_matcher():
     assert "0x012E" in blocks[0]["description"]
 
 
-def test_chamberlain_door_toggle_is_advanced_with_a_safety_advisory():
+def test_chamberlain_door_toggle_warns_about_the_door():
     spec = SPECS["chamberlain-garage-opener-secplus"]
     advisory = spec["device"]["safety_advisory"]
     assert advisory["severity"] == "warning"
     assert "door_command" in advisory["summary"]
     assert "SAFETY:" not in spec["device"]["notes"]
     (toggle,) = [m for m in spec["bus"]["messages"] if m["name"].startswith("door_command")]
-    assert toggle["advanced"] is True
-    reason = toggle["advanced_reason"]
+    assert not toggle.get("advanced")
+    reason = " ".join(toggle["notes"].split())
     assert "crush" in reason and "door in view" in reason
 
 

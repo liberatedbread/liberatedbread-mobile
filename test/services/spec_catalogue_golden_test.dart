@@ -21,6 +21,7 @@ import 'package:liberated_bread_mobile/src/rust/api/device_api.dart' as rust;
 import 'package:liberated_bread_mobile/src/rust/api/spec_handle.dart'
     as handles;
 
+import '../helpers/catalogue_units.dart';
 import '../helpers/host_rust_lib.dart';
 
 /// Every bundled device spec, read straight out of the asset manifest rather
@@ -203,8 +204,18 @@ services: []
         final prefix = entry.identity.localNamePrefixes.firstOrNull;
         final uuids = entry.identity.serviceUuids;
         if (prefix == null && uuids.isEmpty) continue;
+        // A name known only as a pattern cannot be made up here, and without it
+        // these are not to match.
+        final wantsUnknownName =
+            entry.identity.requireNameAndService &&
+            nameOfUnit(entry.identity).isEmpty;
         devicesTried++;
-        final name = '${prefix ?? ''}unit-1';
+        // By its exact name where that is all the spec gives: some need the name
+        // and the service both, and an exact name is not one with a serial.
+        final exact = entry.identity.localNames.firstOrNull;
+        final name = prefix == null && exact != null
+            ? exact
+            : '${prefix ?? ''}unit-1';
         final a = await handled.matchDevice(
           deviceName: name,
           serviceUuids: uuids,
@@ -226,9 +237,9 @@ services: []
               'handle catalogue and the by-value catalogue',
         );
         expect(
-          a,
-          isNotEmpty,
-          reason: '${entry.key} does not match its own device',
+          a.any((m) => m.entry.index == entry.index),
+          !wantsUnknownName,
+          reason: '${entry.key} and its own device',
         );
 
         // R-073: and in the dialect the APP actually speaks. Specs write the

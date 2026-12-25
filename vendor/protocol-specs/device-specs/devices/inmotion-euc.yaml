@@ -58,8 +58,8 @@ device:
       drives, sent while someone is riding, can throw the rider.
     detail: >-
       The controls this spec exposes by default are lights, sounds and
-      volume. Lock and unlock, ride mode, calibration, transport mode and
-      power-off are marked advanced, and a client should send them only with
+      volume. Lock, calibration, transport mode and power-off are marked
+      advanced. Send those, unlock and ride-mode changes only with
       the wheel stationary and nobody on it. WheelLog refuses power-off and
       calibration unless the wheel reports it is standing still (under
       0.1 km/h), and asks for confirmation first. What the wheel does if it receives lock, power-off or
@@ -544,8 +544,7 @@ services:
           legacy_ride_mode_classic:
             description: "Ride mode classic (RideMode ID 0x0F550115, data 0A 00 00 00 01 00 00 00). V8F/V8S and V10 family."
             value: [0xaa, 0xaa, 0x15, 0x01, 0xa5, 0x55, 0x0f, 0x0a, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08, 0x05, 0x00, 0x00, 0x92, 0x55, 0x55]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changes how the wheel responds to the rider's lean. Change it only
               when stationary, then ride slowly until used to it. Send
               legacy_ride_mode_comfort to go back.
@@ -553,8 +552,7 @@ services:
           legacy_ride_mode_comfort:
             description: "Ride mode comfort (RideMode ID 0x0F550115, data 0A 00 00 00 00 00 00 00). V8F/V8S and V10 family."
             value: [0xaa, 0xaa, 0x15, 0x01, 0xa5, 0x55, 0x0f, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x05, 0x00, 0x00, 0x91, 0x55, 0x55]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changes how the wheel responds to the rider's lean. Change it only
               when stationary. Send legacy_ride_mode_classic to go back.
             verification: "reported"
@@ -778,8 +776,7 @@ services:
           v2_unlock:
             description: "Unlock the wheel (data 31 00)."
             value: [0xaa, 0xaa, 0x14, 0x03, 0x60, 0x31, 0x00, 0x46]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Makes a locked wheel rideable again, overriding the owner's lock.
               Anyone in radio range can send it, which is why it is signposted.
             verification: "reported"
@@ -804,8 +801,7 @@ services:
           v2_classic_mode_on:
             description: "Classic ride mode on (Control 0x60, sub-command 0x23, data 23 01). WheelLog's ride-mode switch."
             value: [0xaa, 0xaa, 0x14, 0x03, 0x60, 0x23, 0x01, 0x55]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changes how the wheel responds to the rider's lean. Change it only
               when stationary, then ride slowly until used to it.
               v2_classic_mode_off goes back.
@@ -813,8 +809,7 @@ services:
           v2_classic_mode_off:
             description: "Classic ride mode off (data 23 00)."
             value: [0xaa, 0xaa, 0x14, 0x03, 0x60, 0x23, 0x00, 0x54]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changes how the wheel responds to the rider's lean. Change it only
               when stationary. v2_classic_mode_on goes back.
             verification: "reported"
@@ -1617,7 +1612,7 @@ entities:
     commands:
       turn_on: "v2_lock"
       turn_off: "v2_unlock"
-    notes: "Both commands are advanced. Lock state is in the V11 settings reply; not located for other models."
+    notes: "Locking is advanced: what it does mid-ride is unknown. Lock state is in the V11 settings reply; not located for other models."
 
 features:
   - type: "firmware_update"
@@ -1714,7 +1709,7 @@ protocol_details:
       notes: "Data[0] of a Control (0x60) message, then its arguments. 'declared' names the command in services; the rest are recorded so the next person knows they exist, not so they get sent."
       "0x21": "Max speed (tilt-back): speed x 100 as uint16 LE; the V13/V14 family, V11Y, V9 and V12S add a second uint16 LE, the alarm speed x 100. Not declared (speed limit)."
       "0x22": "Pedal tilt: tenths of a degree x 10 (hundredths of a degree) as int16 LE. Not declared."
-      "0x23": "Classic ride mode: declared (v2_classic_mode_on/off), advanced."
+      "0x23": "Classic ride mode: declared (v2_classic_mode_on/off)."
       "0x24": "'Fancier' ride mode flag. Not declared."
       "0x25": "Pedal sensitivity: the same byte twice. Not declared."
       "0x26": "Speaker volume: declared (v2_set_speaker_volume)."
@@ -1724,7 +1719,7 @@ protocol_details:
       "0x2D": "Daytime running light: declared (v2_drl_on/off)."
       "0x2E": "Handle button: 1 disables the lift cut-off. Not declared (safety cut-off)."
       "0x2F": "Auto headlight on/off (V12 family, V13). Not declared; harmless, left for a later pass."
-      "0x31": "Lock: declared (v2_lock/v2_unlock), advanced."
+      "0x31": "Lock: declared (v2_lock/v2_unlock); locking is advanced."
       "0x32": "Transport mode: declared, advanced."
       "0x37": "Go-home mode (V11, V11Y). Not declared."
       "0x38": "Fan quiet mode (V11). Not declared (cooling)."

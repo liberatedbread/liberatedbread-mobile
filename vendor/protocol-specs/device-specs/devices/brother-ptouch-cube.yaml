@@ -402,6 +402,9 @@ device:
 
   variants:
     - model: "PT-P300BT"
+      # Of the Classic inquiry name, PT-<model><four digits>.
+      identification:
+        local_name_prefix: "PT-P300BT"
       notes: >
         P-touch CUBE. TZe 3.5, 6, 9 and 12 mm; 180 dpi; 128-dot raster line
         of which about 64 dots print (Ircama README; the stecman gist saw the
@@ -421,6 +424,9 @@ device:
         its advertised name are not established. Unlike the PT-P300BT, the
         vendor SDK opens a SECURE socket to it.
     - model: "PT-P710BT"
+      # Of the Classic inquiry name, PT-<model><four digits>.
+      identification:
+        local_name_prefix: "PT-P710BT"
       notes: >
         P-touch CUBE Plus. TZe 3.5 to 24 mm; 180 dpi (180 x 360 in
         high-resolution mode); 128-dot head; automatic full cutter (no half
@@ -430,12 +436,18 @@ device:
         does not give its status model byte. Does not support ESC i A, ESC/P
         or P-touch Template mode. Vendor SDK: insecure socket, 500 ms wait.
     - model: "PT-P715eBT"
+      # Of the Classic inquiry name, PT-<model><four digits>.
+      identification:
+        local_name_prefix: "PT-P715eBT"
       notes: >
         Unverified. A PT-P710BT sibling (24 mm, same cutter class) in the
         vendor app and SDK, where it shares the P710BT's command family and
         its insecure socket. Listed on Brother's pairing FAQ. Nobody in the
         evidence has driven one.
     - model: "PT-P910BT"
+      # Of the Classic inquiry name, PT-<model><four digits>.
+      identification:
+        local_name_prefix: "PT-P910BT"
       notes: >
         Unverified here, but Brother publishes its raster reference and a
         user's guide: P-touch CUBE XP, TZe 3.5 to 36 mm, 360 dpi, 560-dot
@@ -613,6 +625,8 @@ initialization:
       with status_type 00. Refuse to print if either error byte is non-zero
       or phase_type is not 00 (what Ircama and dogtopus do), and take
       media_width and media_type for print_information from it.
+
+protocol_handler: "brother_pt_raster"
 
 commands:
   # ---- job framing -------------------------------------------------------
@@ -1225,6 +1239,11 @@ features:
       min_length_dots: 57
       max_length_dots: 14173
       feed_margin_dots: 14
+      last_page_value: 2
+      # On every size below the two margins differ by 16 dots, so counting
+      # from the wrong edge shifts the print by 16 dots, 1.1 mm. No source
+      # says which edge right_margin_dots is counted from here.
+      margin_origin: "unknown"
     media:
       - name: "3.5 mm TZe tape"
         kind: "continuous"
@@ -1642,6 +1661,9 @@ protocol_details:
       - {hex: "1B 69 7A 84 01 18 00 02 00 00 00 00 00", meaning: "print_information: width+recovery valid, laminated, 24 mm, 2 lines, first page"}
       - {hex: "1B 69 7A 84 01 0C 00 2C 01 00 00 00 00", meaning: "print_information: 12 mm, 300 lines"}
       - {hex: "1B 69 64 0E 00", meaning: "set_margin 14 dots (2 mm at 180 dpi)"}
+    job_two_lines_scope: >
+      The job below shows the bytes and their order. It is too short to print
+      on the PT-P710BT, whose shortest label is 31 lines (min_length_dots).
     job_24mm_two_lines: >
       100 x 00, then 1B 40 1B 69 61 01 1B 69 21 00 1B 69 7A 84 01 18 00 02 00
       00 00 00 00 1B 69 4D 40 1B 69 4B 08 1B 69 64 0E 00 4D 02 47 06 00 FB 00

@@ -220,13 +220,15 @@ def test_output_audio_and_firmware_templates_have_the_stated_sizes(commands):
     assert 3 + 1 + 2 + 1024 <= 1037
 
 
-def test_motion_commands_are_advanced(commands):
+def test_motion_commands_name_the_stop_and_only_the_cliff_override_is_advanced(commands):
     for name in (
         "drive_wheels", "turn_in_place_at_speed", "move_head", "set_head_angle",
-        "move_lift", "set_lift_height", "disable_stop_on_cliff",
+        "move_lift", "set_lift_height",
     ):
-        assert commands[name]["advanced"] is True, name
-        assert "stop_all_motors" in commands[name]["advanced_reason"], name
+        assert not commands[name].get("advanced"), name
+        assert "stop_all_motors" in commands[name]["notes"], name
+    assert commands["disable_stop_on_cliff"]["advanced"] is True
+    assert "stop_all_motors" in commands["disable_stop_on_cliff"]["advanced_reason"]
     for name in ("stop_all_motors", "enable_stop_on_cliff"):
         assert not commands[name].get("advanced", False), name
     assert commands["enable_stop_on_cliff"]["body"] == "04 02 00 60 01"

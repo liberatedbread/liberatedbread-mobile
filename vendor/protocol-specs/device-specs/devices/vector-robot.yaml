@@ -118,10 +118,12 @@ device:
               action: "RtsWifiConnectRequest"
               arguments:
                 - name: "wifi_ssid_hex"
+                  role: "ssid"
                   type: "string"
                   required: true
                   description: "SSID hex-encoded, not raw text — the field carries the hex string itself."
                 - name: "password"
+                  role: "passphrase"
                   type: "string"
                   required: true
                   description: "Passphrase in the clear inside the already-encrypted BLE channel."

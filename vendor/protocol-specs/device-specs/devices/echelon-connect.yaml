@@ -441,8 +441,7 @@ services:
                 auto: "checksum"
                 checksum_start: 0
                 description: "Sum of bytes 0-3 modulo 256."
-            advanced: true
-            advanced_reason: >
+            notes: >
               Tilts the treadmill deck under the user. Change it only at the
               user's request; set_incline 0 or the console's controls lower
               it again.
@@ -469,8 +468,7 @@ services:
                 auto: "checksum"
                 checksum_start: 0
                 description: "Sum of bytes 0-4 modulo 256."
-            advanced: true
-            advanced_reason: >
+            notes: >
               Changes the belt speed under the user. A wrong value can throw
               them off. Send only at the user's request; stop_belt or the
               console's stop key stops the belt.

@@ -114,7 +114,11 @@ invented meanings. The unit reported `remote` but not `car_linkage`, so this is 
 button configuration evidence, not proof of accelerometer or vehicle-triggered
 animations.
 
-Power, rotation, playback, deletion, password, reset, official-app MTU behavior and the
+Power on, power off and the power and brightness queries were also run, on a
+64×64 unit (2026-11-08). `power` states the power, whatever the vendor calls it:
+sending the same value twice changes nothing.
+
+Rotation, playback, deletion, password, reset, official-app MTU behavior and the
 secondary maintenance protocol remain unverified.
 
 ## References

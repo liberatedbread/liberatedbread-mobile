@@ -65,7 +65,7 @@ device:
       if placement, temperature or behavior is unexpected. Firmware transfer
       is advanced and its image verification/recovery properties are unknown.
       This independent document is not a substitute for the L-01 manual.
-    acknowledge_required: true
+    acknowledge_required: false
     advisory_url: "https://fccid.io/2BLAY-01/User-Manual/Users-Manual-7711148.pdf"
   identification:
     notes: >
@@ -82,7 +82,7 @@ device:
     none: >
       Automatic discovery is deliberately not declared. The only observed
       scan signal is the non-unique `LOOI` name prefix, this spec carries
-      advanced motor/OTA commands, and no current advertisement capture
+      motor and OTA commands, and no current advertisement capture
       proves a product-specific service filter. Manually select an L-01 and
       confirm the full GATT table before use; never write from a name match.
     identity:
@@ -267,8 +267,7 @@ services:
               as signed int8/two's complement. Reject out-of-range input rather
               than allowing integer wrap. Send neutral on every exit path.
             verification: "reported"
-            advanced: true
-            advanced_reason: >
+            notes: >
               Commands the motorized tracks and can drive the base off an edge
               or into nearby objects. Use only while attending on a clear level
               surface with a deadman stop; recover with stop_movement `00 00`
@@ -301,8 +300,7 @@ services:
               trunc((1 - a) * 255), cast to uint8. Physical angle limits and
               direction are not calibrated here; reject a outside 0..1.
             verification: "reported"
-            advanced: true
-            advanced_reason: >
+            notes: >
               Moves the head and attached phone, which can pinch or unbalance
               the dock. Attend the mechanism, begin near the existing position,
               and stop/disconnect if travel or direction is unexpected; no
@@ -317,7 +315,7 @@ services:
           stop_head_angular_speed:
             description: >
               Fixed neutral angular-speed form, immediately accessible during
-              attended sessions without advanced confirmation. This stops the
+              attended sessions without extra confirmation. This stops the
               speed command; it does not move to a calibrated center, stop the
               tracks or stop an FE00 sequence.
             verification: "reported"
@@ -329,8 +327,7 @@ services:
               s, the second byte is signed trunc(-s * 127). The first byte is
               zero; do not confuse this with the one-byte absolute form.
             verification: "reported"
-            advanced: true
-            advanced_reason: >
+            notes: >
               Continuous head motion can pinch or strain the phone dock and
               has no verified feedback-based stop. Attend it, use a short
               deadman interval, and recover with zero speed or disconnect.
@@ -429,8 +426,7 @@ services:
           enable_wireless_charging:
             description: "Current-app wireless-charge enable byte 03. Attended, dedicated-handler command only; not a connection activation."
             verification: "reported"
-            advanced: true
-            advanced_reason: >
+            notes: >
               Enables the 15 W wireless charger and can heat a misaligned phone
               or obstructed charging surface. Confirm correct dock placement
               and attend the first charge; recover with disable byte 04 and
@@ -440,7 +436,7 @@ services:
             description: >
               Current-app wireless-charge disable byte 04, immediately
               accessible during attended sessions without advanced
-              confirmation. Charging stops until advanced enable byte 03 or
+              confirmation. Charging stops until enable byte 03 or
               the vendor path restores it; this is not a connection teardown.
             verification: "reported"
             advanced: false

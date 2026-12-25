@@ -217,6 +217,7 @@ services:
           algorithm: "aes-128-ecb"
           key_derivation: "static"
           static_key: "32672f7974ad43451d9c6c894a0e8764"
+          padding: "filler"
         notes: >
           onEncrypt() AES-128-ECB with a fixed key is applied before every write to
           this characteristic. The key is published verbatim in four independent

@@ -36,8 +36,7 @@ to a board.
 !!! danger "A ride-mode write changes a moving vehicle"
     These boards reach about 38 km/h. A ride-mode write changes acceleration
     and top speed the moment it lands. The spec documents only what the
-    vendor app did, which is picking one of the firmware's own modes, and marks it
-    `advanced`. Send it only with the board stopped and nobody on it.
+    vendor app did, which is picking one of the firmware's own modes. Send it only with the board stopped and nobody on it.
     Speed-cap changes, battery limits and the firmware-flashing protocol are
     deliberately left out.
 
@@ -236,7 +235,7 @@ no checksum.
 
 | Command | Characteristic | Bytes | Notes |
 |---|---|---|---|
-| `set_ride_mode` | `7dc55f22-…` | `[mode]`, 0–4 | **advanced**. Only indices below `modes_count`, only while stationary. Read first to be able to undo |
+| `set_ride_mode` | `7dc55f22-…` | `[mode]`, 0–4 | Only indices below `modes_count`, only while stationary. Read first to be able to undo |
 | `set_units` | `7dc5c19d-…` | `[0]` US / `[1]` metric | |
 | `rename_vehicle` | `7dc5bb39-…` | raw UTF-8, no terminator | Must not be blank. Maximum length not recorded |
 | `set_lights_power` | `ea32dcac-…` | `[0]` / `[1]` | The remote's double press also switches the lights. That it is the same state is an inference |

@@ -1,6 +1,6 @@
 # Wyze Bulb Color / Light Strip (encrypted LAN)
 
-> **Status**: Spec available (untested, reported); identify-only in this project
+> **Status**: Spec available (untested, reported)
 > **Protocol**: WiFi, encrypted JSON over HTTP port 88
 > **Manufacturer**: Wyze Labs
 > **Manufacturer Status**: Active
@@ -18,7 +18,7 @@ It does **not** cover Bulb Color v2, BR30, white bulbs, Light Strip Pro (`HL_LSL
 
 Cloud inventory must also establish that the exact reported firmware supports the encrypted port-88 API. The minimum compatible firmware is not established, so this spec does not invent a version range: unknown firmware stops at identification. A client needs the cloud MAC, `enr`, firmware and last-known IP, and must confirm the current IP against the router's lease for that MAC. Port 88 is not an identity or discovery signal.
 
-The local endpoint supports ordinary attended light writes. This project remains `identify_only` because it has no handler for the custom encryption; a generic HTTP client must not post plaintext or pretend to have a state-reading integration.
+The spec's `commands` give each write's properties, and `protocol_handler: "wyze_mesh_lan"` names the encryption around them. A client without that handler must not post them as they stand, and no client can read state here.
 
 ## Initial Setup
 

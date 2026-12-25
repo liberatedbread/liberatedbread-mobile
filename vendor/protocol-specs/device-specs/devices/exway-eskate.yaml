@@ -54,7 +54,8 @@ device:
       standstill and the rider off it: the vendor app refuses to open its
       board-settings page unless the board reports less than 2 km/h. Several
       settings the app exposes (safe mode and its gear cap, cruise control,
-      free mode, gear changes while moving) are marked advanced here. This
+      free mode, gear changes while moving) are here; the last two are
+      marked advanced because they change what the remote does mid-ride. This
       spec deliberately leaves out writes to per-gear speed limits,
       acceleration and brake curves and currents, turbo, wheel size, gearing,
       the power-system type, the mileage counters and anything on the
@@ -545,38 +546,32 @@ services:
           safe_mode_on:
             description: "Safe mode on (0x94 = 148 := 1): caps the rider at the gear in 0x95. Follow with save_parameters."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Changes which gears the board allows. Write it with the board stopped and the rider off, then save. Undo with safe_mode_off."
+            notes: "Changes which gears the board allows. Write it with the board stopped and the rider off, then save. Undo with safe_mode_off."
             value: [0x75, 0x00, 0x94, 0x01, 0xb5]
           safe_mode_off:
             description: "Safe mode off (0x94 := 0). Follow with save_parameters."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Removes the gear cap safe mode applies, so the full gear range becomes available. Write it with the board stopped, then save. Undo with safe_mode_on."
+            notes: "Removes the gear cap safe mode applies, so the full gear range becomes available. Write it with the board stopped, then save. Undo with safe_mode_on."
             value: [0x75, 0x00, 0x94, 0x00, 0x74]
           safe_mode_max_gear_1:
             description: "Highest gear safe mode allows: 1 (0x95 = 149 := 1). Follow with save_parameters."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Sets the gear cap safe mode applies. Write with the board stopped, then save; read page 0x90 first to note the old value."
+            notes: "Sets the gear cap safe mode applies. Write with the board stopped, then save; read page 0x90 first to note the old value."
             value: [0x75, 0x00, 0x95, 0x01, 0xb4]
           safe_mode_max_gear_2:
             description: "Highest gear safe mode allows: 2 (0x95 := 2)."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Sets the gear cap safe mode applies. Write with the board stopped, then save; read page 0x90 first to note the old value."
+            notes: "Sets the gear cap safe mode applies. Write with the board stopped, then save; read page 0x90 first to note the old value."
             value: [0x75, 0x00, 0x95, 0x02, 0xf4]
           safe_mode_max_gear_3:
             description: "Highest gear safe mode allows: 3 (0x95 := 3)."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Sets the gear cap safe mode applies. Write with the board stopped, then save; read page 0x90 first to note the old value."
+            notes: "Sets the gear cap safe mode applies. Write with the board stopped, then save; read page 0x90 first to note the old value."
             value: [0x75, 0x00, 0x95, 0x03, 0x35]
           safe_mode_max_gear_4:
             description: "Highest gear safe mode allows: 4 (0x95 := 4), i.e. no cap."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Sets the gear cap safe mode applies; 4 removes it. Write with the board stopped, then save; read page 0x90 first to note the old value."
+            notes: "Sets the gear cap safe mode applies; 4 removes it. Write with the board stopped, then save; read page 0x90 first to note the old value."
             value: [0x75, 0x00, 0x95, 0x04, 0x74]
           gear_change_while_moving_on:
             description: "Allow gear changes while moving (0x96 = 150 := 1). Off means the board must be stopped to change gear. Follow with save_parameters."
@@ -605,14 +600,12 @@ services:
           cruise_control_on:
             description: "Cruise control available (0x98 = 152 := 1): below 20 km/h a double press of the remote button holds speed. Follow with save_parameters. Hidden for the Wave in the app."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Enables a mode that holds speed without the throttle. Write it with the board stopped, then save. Undo with cruise_control_off."
+            notes: "Enables a mode that holds speed without the throttle. Write it with the board stopped, then save. Undo with cruise_control_off."
             value: [0x75, 0x00, 0x98, 0x01, 0xb0]
           cruise_control_off:
             description: "Cruise control unavailable (0x98 := 0). Follow with save_parameters."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Changes what a double press of the remote button does. Write it with the board stopped, then save."
+            notes: "Changes what a double press of the remote button does. Write it with the board stopped, then save."
             value: [0x75, 0x00, 0x98, 0x00, 0x71]
       - uuid: "0000f1f2-0000-1000-8000-00805f9b34fb"
         name: "Reply (notify)"
@@ -1119,11 +1112,11 @@ protocol_details:
       - {address: 133, width: 1, meaning: "remote radio frequency or channel", status: "read only"}
       - {address: 145, width: 1, meaning: "pairing count", status: "read only"}
       - {address: 146, width: 2, meaning: "legacy mileage counter, uint16, 0.1 km", status: "read (read_legacy_mileage); writes left out"}
-      - {address: 148, width: 1, meaning: "safe mode, 1 = on", status: "declared, advanced"}
-      - {address: 149, width: 1, meaning: "safe mode's highest gear, 1-4", status: "declared, advanced"}
+      - {address: 148, width: 1, meaning: "safe mode, 1 = on", status: "declared"}
+      - {address: 149, width: 1, meaning: "safe mode's highest gear, 1-4", status: "declared"}
       - {address: 150, width: 1, meaning: "gear change while moving, 1 = allowed", status: "declared, advanced"}
       - {address: 151, width: 1, meaning: "free mode (reverse spin), 1 = on", status: "declared, advanced"}
-      - {address: 152, width: 1, meaning: "cruise control, 1 = available", status: "declared, advanced"}
+      - {address: 152, width: 1, meaning: "cruise control, 1 = available", status: "declared"}
       - {address: 153, width: 1, meaning: "advanced mode: 0 default, 1 novice, 2 race, 3 custom (the app writes a preset table into 154-193 for 0-2)", status: "left out"}
       - {address: 154, width: 8, meaning: "speed limit, gears 1-4, four uint16; percent = raw / 20450 x 100", status: "left out"}
       - {address: 162, width: 8, meaning: "acceleration curve, gears 1-4, four uint16; percent = raw / 31000 x 100", status: "left out"}

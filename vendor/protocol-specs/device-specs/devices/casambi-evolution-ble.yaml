@@ -23,7 +23,7 @@ device:
   category: "light"
   category_hierarchy: ["light", "other"]
   type: "lighting-mesh-network"
-  integration: "identify_only"
+  integration: "supported"
   aliases: ["Casambi Evolution", "Casambi EVO", "Casambi Ready Evolution"]
   companion_apps:
     - name: "Casambi"
@@ -61,24 +61,57 @@ device:
     Evolution encrypts and authenticates its session with P-256 ECDH,
     AES-128-CTR and AES-CMAC. Classic is a different, plaintext-plus-CMAC
     protocol in casambi-classic-ble.yaml; never reuse this key exchange or CTR
-    packet layout there. Generic mobile GATT writes cannot execute this bespoke
-    stateful protocol, so integration remains identify_only until a dedicated
-    Evolution consumer exists.
+    packet layout there. protocol_handler names the session; a consumer without
+    it must not write the commands below as they stand.
   identification:
+    service_uuids:
+      - "0000fe4d-0000-1000-8000-00805f9b34fb"
     notes: >
-      FE4D and company 0x03c3 are deliberately NOT automatic matchers: they are
-      shared with Classic and a generic scanner cannot apply the low-five-bit
-      generation rule. Manually select the Casambi family and intended
-      generation, then require the post-connect node-information packet to report protocol 10 or 11 before
-      any key-exchange write. The legacy 5a ca marker and CA5C info advert do
-      not establish this new-scheme Evolution session.
+      FE4D and company 0x03c3 are shared with Classic: they say Casambi and
+      not which generation. The masked records under discovery.methods do, by
+      the protocol number in the advertisement, and outrank the service. After
+      connecting, the node-information packet must report protocol 10-11
+      before the first authenticated write.
+
+      A unit's record has its fixture type at byte 6, where a network's has
+      the protocol, so a unit can match a byte-6 method of either
+      generation. Its byte 19 is the one to believe.
   discovery:
-    none: >
-      Manual family/generation selection is required because this spec and the
-      Classic spec would otherwise both match FE4D plus company 963. The
-      protocol_details.advertisements grammar is for a bespoke client after
-      that selection, not an automatic registry selector. Confirm the node-information packet
-      protocol 10–11 post-connect; never select both generations from one scan.
+    methods:
+      # A network record: the protocol is five bits of byte 6.
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000a"
+            mask: "0000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000b"
+            mask: "0000000000001f"
+        verification: "reported"
+      # A unit's record: the protocol is five bits of byte 19.
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "000000000000000000000000000000000000000a"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "000000000000000000000000000000000000000b"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
     identity:
       stable_keys: ["network_id"]
       display: "network_name_from_warm_cache"
@@ -218,12 +251,7 @@ device:
       exchange supplies transport encryption only; the network key and verified
       auth response supply network authorization.
 
-initialization:
-  - description: "Request ATT MTU 158 where supported, then read and validate the 23-byte node-information packet on c9ffde48-ca5a-0001-ab83-8f519b482f77; mask raw version with 0x1f and accept only 10 or 11."
-  - characteristic: "c9ffde48-ca5a-0001-ab83-8f519b482f77"
-    subscribe: true
-    notes: "Subscribe before the node sends its type-2 P-256 public key. All later handshake and encrypted-packet rules are bespoke protocol_details, not generic fixed writes."
-  - description: "Validate the node P-256 point, send the client point with capability 0x0d, await one-byte type 3, derive the transport key, send encrypted type-4 authentication at counter 1, and verify type-5 role/digest before sending type-7 invocations from counter 2."
+protocol_handler: "casambi_evolution"
 
 services:
   - uuid: "0000fe4d-0000-1000-8000-00805f9b34fb"
@@ -232,8 +260,8 @@ services:
       Selected by company id 0x03c3. Characteristics use the
       c9ffde48-ca5a-xxxx-ab83-8f519b482f77 namespace. Evolution normally writes
       without response and targets 158-byte ATT MTU, but must honor the actual
-      negotiated MTU and the node-information packet's limit. No characteristic command is exposed
-      to a generic renderer: session crypto, counters and batching are mandatory.
+      negotiated MTU and the node-information packet's limit. The commands on the session characteristic
+      need its crypto, counters and target, which protocol_handler adds.
     characteristics:
       - uuid: "c9ffde48-ca5a-0001-ab83-8f519b482f77"
         name: "Evolution session, authentication, invocation and state"
@@ -245,6 +273,41 @@ services:
           Notifications include auth result 5, states 6, invocations 7,
           configuration 9, reload 10, signature-auth result 12 and debug 255;
           unsupported types are not state updates.
+        framing:
+          scheme: "casambi_operation"
+        # Each body is an operation and its values, the same for both
+        # generations. It is not a GATT write: the session named by
+        # protocol_handler gives it a target, a sequence or counter, and its
+        # signature or encryption. A node ignores one sent bare.
+        commands:
+          turn_on:
+            description: "Turn on, at the level the light last had."
+            value: [2]
+            verification: "reported"
+          turn_off:
+            description: "Turn off."
+            value: [1, 0]
+            verification: "reported"
+          set_brightness:
+            description: "Set the level."
+            template: [1, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          set_color_temperature:
+            description: "Set the white's colour temperature. The range is this project's choice: each fixture has its own, in its definition, and one that reaches less far is expected to clamp."
+            template: [3, "{kelvin}"]
+            parameters:
+              kelvin: {type: "uint8", min: 54, max: 130, scale: 50, unit: "K"}
+            verification: "reported"
+          set_color:
+            description: "Set the colour as RGB. A fixture without colour ignores it."
+            template: [4, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
       - uuid: "c9ffde48-ca5a-0002-ab83-8f519b482f77"
         name: "Evolution management"
         properties: ["write", "write_without_response"]
@@ -270,10 +333,9 @@ protocol_details:
     protocol_12: "Unsupported: the app has an acceptance branch but the pinned Evolution reference client declares maximum 11 and no protocol-12 live validation exists."
     dedicated_consumer_required: true
     generic_mobile_execution: false
-    automatic_selection: false
-    post_connect_confirmation: "Manually select generation, then require the node-information packet's masked protocol 10 or 11 before key-exchange writes"
+    automatic_selection: true
+    post_connect_confirmation: "Require the node-information packet's masked protocol 10 or 11 before key-exchange writes"
   advertisements:
-    generic_matcher: false
     company_id: 963
     company_id_hex: "0x03C3"
     on_air_company_bytes: "c3 03"
@@ -495,6 +557,19 @@ protocol_details:
           - {name: "y", type: "xy", offset: 36, length: 11, default: 0, readonly: false, min: 0, max: 2047}
         notes: "The public RGB control is 18 bits and XY is 22 bits, split into Y at offset 36 and X at offset 47, matching the pinned client's high-X/low-Y packing."
   cloud_provisioning:
+    json_paths:
+      verification: "reported"
+      basis: "Both pinned public clients read the same document this way."
+      root: "network"
+      fields:
+        name: "network.name"
+        protocol: "network.protocolVersion"
+        revision: "network.revision"
+        keys: "network.keyStore.keys[]: id, type, role, name, key (32 hex digits). Use the one with the highest role."
+        units: "network.units[]: deviceID (what a command addresses), uuid, address, name, type (the fixture id for GET /fixture/<id>), firmware"
+        groups: "network.grid.cells[] where type is 2: groupID, name, and cells[] where type is 1, whose `unit` is a deviceID"
+        scenes: "network.scenes[]: sceneID, name"
+      login_failure: "Both clients treat any status but 200 from POST /network/<id>/session as a refused login. Which one a wrong password gets is not recorded."
     current_public_base: "https://api.casambi.com"
     app_generation_base: "https://api.casambi.com/api/"
     route_difference: "The pinned public client uses the no-/api flow below. The reviewed Android generation separately constructs the same calls beneath /api/; do not combine an /api/ base with these already-rooted paths or describe its full sync as GET."
@@ -729,15 +804,20 @@ local_access:
   notes: "Local protocol availability does not mean this project's generic mobile app can operate it; a bespoke consumer is still required."
 
 entities:
+  # One light stands for whatever the session is aimed at: the whole network,
+  # a group, or one unit out of the cached document.
   - platform: "light"
-    name: "Evolution mesh light (per cached unit)"
-    instances: {keyed_by: "device_id", label_path: "name"}
+    name: "Lights"
+    features: ["brightness", "color", "color_temperature"]
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+      set_color: "set_color"
     notes: >
-      Descriptive only while identify_only. A bespoke consumer enumerates units
-      from the warm cache, decodes type-6 state using each fixture's controls,
-      and sends encrypted type-7 invocations. There are deliberately no generic
-      command bindings, because a fixed GATT write cannot supply session keys,
-      counters, targets or fixture state.
+      No state is bound. A unit's state is packed by its own fixture
+      definition, so it reads only with that definition in hand.
 
 evidence:
   app_static_analysis: >

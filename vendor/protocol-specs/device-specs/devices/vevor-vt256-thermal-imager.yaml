@@ -337,14 +337,17 @@ commands:
       recompute length-independent fields (length is unchanged) and the CRC.
       The app's send cadence was not recovered.
     body: "fb 17 00 00 00 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 bf 85"
+    body_encoding: "hex"
     verification: "reported"
   get_version_info:
     description: "Read camera version information (param 0x10). Reply layout not recovered."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 b0 2b"
+    body_encoding: "hex"
     verification: "reported"
   get_palette:
     description: "Read the active palette (param 0x01); the value byte in the reply maps per ht_w01_protocol.palette_values."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 a0 29"
+    body_encoding: "hex"
     verification: "reported"
   set_palette:
     description: >
@@ -353,22 +356,27 @@ commands:
       ht_w01_protocol.palette_values at offset 24 and recompute the length
       (unchanged) and CRC.
     body: "fb 18 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 43 a0"
+    body_encoding: "hex"
     verification: "reported"
   get_measuring_range:
     description: "Read the active measuring range (param 0x03): 0 = Large (120..550 C), 1 = Small (-20..120 C)."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 e2 09"
+    body_encoding: "hex"
     verification: "reported"
   set_measuring_range_small:
     description: "Select the Small measuring range, -20..120 C (param 0x03, value 1)."
     body: "fb 18 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 01 21 c6"
+    body_encoding: "hex"
     verification: "reported"
   set_measuring_range_large:
     description: "Select the Large measuring range, 120..550 C (param 0x03, value 0)."
     body: "fb 18 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 03 00 00 d6"
+    body_encoding: "hex"
     verification: "reported"
   get_emissivity:
     description: "Read emissivity (param 0x04); the reply value byte is emissivity x 100."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 05 79"
+    body_encoding: "hex"
     verification: "reported"
   set_emissivity:
     description: >
@@ -376,10 +384,12 @@ commands:
       frame below sets 0.95 (0x5F). The app converts with (int)(value * 100),
       so the representable range is 0.00-1.00 in 0.01 steps (bytes 0-100).
     body: "fb 18 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 5f 8d e4"
+    body_encoding: "hex"
     verification: "reported"
   get_distance:
     description: "Read the target-distance parameter (param 0x08), used in temperature compensation."
     body: "fb 17 00 00 00 33 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 89 b8"
+    body_encoding: "hex"
     verification: "reported"
   set_distance:
     description: >
@@ -387,6 +397,7 @@ commands:
       frame below sets 100 (the unit — metres, decimetres — was not
       recovered; check against the app's UI labels before exposing).
     body: "fb 19 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 64 00 10 d9"
+    body_encoding: "hex"
     verification: "reported"
   set_wifi_channel:
     description: >
@@ -394,10 +405,12 @@ commands:
       1-8 = channel). The frame below selects automatic. Changing the channel
       drops every connected client onto a new channel — expect to reconnect.
     body: "fb 18 00 00 00 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 11 00 11 b3"
+    body_encoding: "hex"
     verification: "reported"
   action_refresh_shutter:
     description: "Trigger a shutter / flat-field correction cycle (ACTION 0x01). The routine 'tap to recalibrate' action."
     body: "fb 18 00 00 00 35 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 d1 85"
+    body_encoding: "hex"
     verification: "reported"
   action_reset_config:
     description: >
@@ -405,10 +418,12 @@ commands:
       the closest thing to a factory reset in the recovered protocol; see
       device.setup.factory_reset for what is NOT known about it.
     body: "fb 18 00 00 00 35 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 e0 b6"
+    body_encoding: "hex"
     verification: "reported"
   action_restart_device:
     description: "Reboot the camera (ACTION 0x02); the AP drops and comes back."
     body: "fb 18 00 00 00 35 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 82 d0"
+    body_encoding: "hex"
     verification: "reported"
 
 camera:

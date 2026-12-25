@@ -122,10 +122,9 @@ minutes, and one that did not got `Zbleoff` after 43.7 s.
 ### What the YAML drives, and what it cannot
 
 A spec-driven client can subscribe to `f154`, send init, show each reading with
-its display unit, and trigger a measurement from the spec alone. The schema has
-no way to say "when this notification arrives, write that", so answering
-`Ztest02` needs client code. Without it, expect the meter to close the session
-after about 44 s. The spec picks out readings by the decimal point at byte 3;
+its display unit, trigger a measurement and answer `Ztest02` (`keep_alive`)
+from the spec alone. A client that does not read `keep_alive` should expect the
+meter to close the session after about 44 s. The spec picks out readings by the decimal point at byte 3;
 a reading of 100 m or more may not have it there, and has not been captured.
 
 ### Notifications (device → app, `f154`, 10-byte ASCII, NUL-padded)

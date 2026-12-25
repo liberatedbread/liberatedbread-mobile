@@ -3794,6 +3794,7 @@
     "category": "printer",
     "manufacturer": "Brother Industries, Ltd.",
     "manufacturer_status": "active",
+    "protocol_handler": "brother_pt_raster",
     "openness": "documented_api",
     "testing_status": "untested",
     "helpful_urls": [
@@ -4074,6 +4075,7 @@
         "notes": "Still contains the full Classic path in the reviewed release; used for authorized provisioning and ownership operations."
       }
     ],
+    "protocol_handler": "casambi_classic",
     "openness": "undocumented",
     "testing_status": "untested",
     "helpful_urls": [
@@ -4153,6 +4155,7 @@
         "notes": "Used for authorized first-time cloud provisioning and fixture ownership operations; steady-state BLE control can use a complete warm cache."
       }
     ],
+    "protocol_handler": "casambi_evolution",
     "openness": "undocumented",
     "testing_status": "untested",
     "helpful_urls": [
@@ -5224,7 +5227,7 @@
         "title": "EcoFlow downloads: app, user manuals and support documents",
         "url": "https://us.ecoflow.com/pages/download",
         "kind": "manual",
-        "description": "Vendor index of user manuals for every RIVER, DELTA and DELTA Pro model. Pick the exact model; the panel buttons used to recover from the advanced commands are described there."
+        "description": "Vendor index of user manuals for every RIVER, DELTA and DELTA Pro model. Pick the exact model; the panel buttons used to turn a unit back on are described there."
       },
       {
         "title": "rabits/ha-ef-ble",
@@ -6182,6 +6185,7 @@
     "category": "wearable",
     "manufacturer": "Even Realities",
     "manufacturer_status": "active",
+    "protocol_handler": "even_g1_bmp",
     "openness": "documented_api",
     "testing_status": "untested",
     "helpful_urls": [
@@ -9670,6 +9674,7 @@
       "display",
       "led_matrix"
     ],
+    "protocol_handler": "ipixel_windowed",
     "openness": "undocumented",
     "testing_status": "untested",
     "helpful_urls": [
@@ -14435,7 +14440,7 @@
         "title": "Official Remootio WebSocket API v3 specification (pinned)",
         "url": "https://github.com/remootio/remootio-api-documentation/blob/d5f3cdd1f51711571065f363081db4295ec76f58/websocket_api_v3_specification.md",
         "kind": "protocol_writeup",
-        "description": "Vendor documentation for API versioning, mDNS, encrypted frames, sessions, QUERY and advanced actions."
+        "description": "Vendor documentation for API versioning, mDNS, encrypted frames, sessions, QUERY and actions."
       },
       {
         "title": "ivgg-me/aioremootio (pinned Python LAN client)",
@@ -16141,6 +16146,7 @@
       "display",
       "led_matrix"
     ],
+    "protocol_handler": "spotled",
     "testing_status": "verified",
     "testing_detail": "minimally-verified",
     "helpful_urls": [
@@ -18153,6 +18159,7 @@
       "light",
       "led"
     ],
+    "protocol_handler": "wyze_mesh_lan",
     "openness": "undocumented",
     "testing_status": "untested",
     "helpful_urls": [

@@ -221,6 +221,12 @@ initialization:
       exact total length and XOR before payload parsing. A two-second response
       timeout is the cited client's policy, not a protocol constant.
 
+keep_alive:
+  - characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    command: "read_runtime"
+    every_ms: 25000
+    notes: "The battery drops an idle link after about 30-35 s by one client's test, 60 s by its other notes. That client reads a characteristic every 25 s. The Home Assistant client's telemetry polling also keeps the link busy, so this uses the same read-only request; it has not been tried at exactly this interval."
+
 services:
   - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
     name: "Marstek normal command service"

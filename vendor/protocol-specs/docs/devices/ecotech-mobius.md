@@ -274,7 +274,7 @@ operation deliberately uses it.
 
 ## Documentary Tank Operations
 
-Every operation in this table is `advanced`, attended and non-executable by the
+Every operation in this table is attended and non-executable by the
 generic consumer. None is a discovery probe, generic light action or
 unattended locate. Do not blindly retry a possibly applied write.
 
@@ -289,8 +289,7 @@ unattended locate. Do not blindly retry a possibly applied write.
 Built-in scene IDs reported publicly are 1 Feed Mode, 2 Battery Backup,
 3 All Off, 4 Color Cycle, 5 Disco, 6 Thunderstorm, 7 Cloud Cover, 8 All On and
 9 All 50. ID 0 is an unused slot, not a startable scene. User-created IDs must
-be enumerated. Starting any scene is advanced because a tank can include pumps,
-not only lights.
+be enumerated. A scene can change pumps, not only lights.
 
 Attribute 7 is called Identify upstream, but its duration, target and
 self-termination behavior are not established. No Identify or other actuation
@@ -331,7 +330,7 @@ FSCI status; an empty success or malformed nonempty inner payload is rejected.
 For a read-only relay, wait 5 seconds and resend the **same CoAP payload and
 token** once, but allocate a **fresh outer message ID** and rebuild the outer
 frame/CRC. Accept a late response to either send by token during the second
-wait; the outer frames are not byte-identical. Do not blindly retry an advanced
+wait; the outer frames are not byte-identical. Do not blindly retry a
 Set. A relayed Set reaches one target; group writes are a different mechanism.
 
 One XR15-through-MP40 case succeeded at about 1.05 KB and failed at about

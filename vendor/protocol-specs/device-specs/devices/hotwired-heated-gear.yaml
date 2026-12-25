@@ -46,7 +46,7 @@ device:
     2AVJJBT7124CHS, BT-1100 is 2AVJJBT110040CHS. All are Bluetooth LE 4.2.
   safety_advisory:
     severity: "warning"
-    acknowledge_required: true
+    acknowledge_required: false
     summary: >-
       This controls a heated garment worn against the body. Too high a level,
       or heat left on unattended, can burn skin.
@@ -215,8 +215,7 @@ services:
               retransmits after 3 s if no echo arrives, and at once if an
               echo arrives that differs from what it sent.
             verification: "reported"
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Turns on or raises a heating element worn against the body. A
               high level, or heat left on after the link drops, can burn skin.
               Confirm the level with the wearer, display it unambiguously, and
@@ -240,9 +239,8 @@ services:
           heat_off:
             description: >
               Turn the heating element off (status 0, level 0). The stock app's
-              OFF frame, AA00000000000055. Ordinary rather than advanced, so a
-              wearer can always stop the heat in one tap; only set_heat, which
-              can turn heat on or raise it, is advanced.
+              OFF frame, AA00000000000055. One fixed frame, so a
+              wearer can always stop the heat in one tap.
             verification: "reported"
             value: [0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55]
       - uuid: "0000ffb2-0000-1000-8000-00805f9b34fb"

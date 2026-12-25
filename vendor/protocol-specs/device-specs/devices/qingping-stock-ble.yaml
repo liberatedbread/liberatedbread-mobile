@@ -56,6 +56,9 @@ device:
       maintained open parser and its fixtures are the protocol evidence.
 
   identification:
+    service_data:
+      - uuid: "0000fdcd-0000-1000-8000-00805f9b34fb"
+        notes: "The second byte is the model; see protocol_details.device_types."
     service_uuids:
       - "0000fdcd-0000-1000-8000-00805f9b34fb"
     notes: >

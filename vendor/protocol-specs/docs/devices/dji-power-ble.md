@@ -207,7 +207,7 @@ periods remain valid.
 
 ### Write lifecycle and safety
 
-**Every control below is advanced, attended and outside generic entity
+**Every control below is attended and outside generic entity
 bindings.** Discovery never writes. Obtain explicit owner confirmation and
 keep loads, premises wiring and vehicles attended with a physical recovery
 available. Under one operation lock:

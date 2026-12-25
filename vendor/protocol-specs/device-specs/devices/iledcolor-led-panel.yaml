@@ -120,6 +120,7 @@ device:
     local_name_prefixes: ["iledcolor-"]
     service_uuids:
       - "0000af30-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
     manufacturer_data:
       description: >
         Advertisement match is a sliding-window substring search over the raw
@@ -146,11 +147,27 @@ device:
             value: "iledcolor-"
           service_uuids:
             - "0000af30-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
         notes: >
-          Match the name prefix, advertised AF30, or raw scan-record bytes
-          containing [01 54 59 00 01] or [01 54 42 44 xx] (see
-          device.identification.manufacturer_data for the layout and funCode
-          bits). Do not require all three signals on every advertisement.
+          Both are needed: unrelated devices advertise AF30 too. AF30 is absent
+          from the GATT table, so once connected check for A950 instead.
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 0x5401
+            match: "prefix"
+            pattern: "4244"
+            description: >
+              Devil-eye / color panels. On the air 01 54 42 44 xx; the first
+              two bytes are the company ID, so the payload starts 42 44.
+        notes: "Enough without the name, so a renamed panel is still found."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 0x5401
+            match: "prefix"
+            pattern: "590001"
+            description: "Hat / mini-show panels, on the air 01 54 59 00 01. From the vendor app; not captured."
     identity:
       stable_keys: ["address"]
       display: "local_name"
