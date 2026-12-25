@@ -31,21 +31,30 @@ STROKE = 2
 
 # name -> (code point, SVG path data stroked on the 24x24 grid)
 GLYPHS = {
-    # A tower purifier: louvred cabinet, with clean air curling out of it.
-    "air_purifier": (
+    # The filter itself: dust going in, a pleated panel, clean air coming out.
+    "air_filter": (
         0xE000,
+        "M9 3H15V21H9Z"
+        "M9 9L15 6M9 14L15 11M9 19L15 16"
+        "M19 8H22M19 12H22M19 16H22"
+        "M5.5 7H5.51M2.5 10H2.51M5.5 13H5.51M2.5 16H2.51",
+    ),
+    # A tower purifier: louvred cabinet, with clean air curling out of it.
+    "tower_purifier": (
+        0xE001,
         "M5 3H8A2 2 0 0 1 10 5V19A2 2 0 0 1 8 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z"
         "M6.5 7V11"
         "M14 9.5H18A2.5 2.5 0 1 0 15.5 7"
         "M14 13.5H18.5A2.5 2.5 0 1 1 16 16",
     ),
-    # The filter itself: dust going in, a pleated panel, clean air coming out.
-    "air_filter": (
-        0xE001,
-        "M9 3H15V21H9Z"
-        "M9 9L15 6M9 14L15 11M9 19L15 16"
-        "M19 8H22M19 12H22M19 16H22"
-        "M5.5 7H5.51M2.5 10H2.51M5.5 13H5.51M2.5 16H2.51",
+    # The air filter's panel laid flat, with a drop of clean water below it.
+    "water_filter": (
+        0xE002,
+        "M3 8H21V14H3Z"
+        "M7 14L10 8M12 14L15 8M17 14L20 8"
+        "M7 3H7.01M12 3H12.01M17 3H17.01"
+        "M12 17.5C12 17.5 9.75 19.2 9.75 20.5A2.25 1.75 0 0 0 14.25 20.5"
+        "C14.25 19.2 12 17.5 12 17.5Z",
     ),
 }
 

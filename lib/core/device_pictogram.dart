@@ -135,7 +135,10 @@ abstract final class DevicePictogram {
     'air-conditioner': Icons.ac_unit_outlined,
     // Not `air`, which is the climate category's own glyph, nor `filter_alt`,
     // which is the funnel that filters a list.
-    'air-purifier': CustomGlyphs.airPurifier,
+    'air-purifier': CustomGlyphs.airFilter,
+    // Only where the device is known to be a tower, not any purifier.
+    'tower-air-purifier': CustomGlyphs.towerPurifier,
+    'water-filter': CustomGlyphs.waterFilter,
     'oven': Icons.microwave_outlined,
     'mug': Icons.coffee_outlined,
     'kettle': Icons.coffee_maker_outlined,
@@ -245,6 +248,10 @@ abstract final class DevicePictogram {
   /// as substrings of the lower-cased spec name; the more specific rule
   /// comes first within a category.
   static const List<(DeviceCategory?, List<String>, String)> _inferenceRules = [
+    // Whatever category a spec files it under; before the air purifiers,
+    // whose "purifier" would claim a water purifier too.
+    (null, ['water filter', 'water purifier'], 'water-filter'),
+    (null, ['tower purifier', 'tower air purifier'], 'tower-air-purifier'),
     (DeviceCategory.light, ['tv backlight'], 'tv-backlight'),
     (DeviceCategory.light, ['fairy', 'curtain', 'string'], 'string-lights'),
     (

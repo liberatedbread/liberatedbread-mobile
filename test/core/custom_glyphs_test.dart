@@ -9,9 +9,9 @@ import 'package:liberated_bread_mobile/core/icons/custom_glyphs.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('air filter and purifier entities draw the app\'s own glyphs', () {
+  test('air filter and purifier entities draw the app\'s own glyph', () {
     expect(entityIconFor(icon: 'mdi:air-filter'), CustomGlyphs.airFilter);
-    expect(entityIconFor(icon: 'mdi:air-purifier'), CustomGlyphs.airPurifier);
+    expect(entityIconFor(icon: 'mdi:air-purifier'), CustomGlyphs.airFilter);
   });
 
   test('the bundled font maps every custom code point', () async {
@@ -19,8 +19,9 @@ void main() {
     final font = await rootBundle.load('assets/fonts/LiberatedBreadIcons.ttf');
     final mapped = _codePoints(font);
     for (final IconData glyph in [
-      CustomGlyphs.airPurifier,
       CustomGlyphs.airFilter,
+      CustomGlyphs.towerPurifier,
+      CustomGlyphs.waterFilter,
     ]) {
       expect(glyph.fontFamily, 'LiberatedBreadIcons');
       expect(mapped, contains(glyph.codePoint));

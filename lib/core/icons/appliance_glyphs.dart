@@ -12,7 +12,7 @@ import 'custom_glyphs.dart';
 const Map<String, IconData> applianceGlyphs = {
   'mdi:lightbulb': Icons.lightbulb_outline,
   'mdi:fan': Icons.air_outlined,
-  'mdi:air-purifier': CustomGlyphs.airPurifier,
+  'mdi:air-purifier': CustomGlyphs.airFilter,
   'mdi:air-filter': CustomGlyphs.airFilter,
   'mdi:power-plug': Icons.power_outlined,
   'mdi:radiator': Icons.thermostat_auto,

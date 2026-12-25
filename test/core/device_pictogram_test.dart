@@ -24,7 +24,7 @@ void main() {
       );
       expect(DevicePictogram.iconFor('co2-sensor'), Icons.co2_outlined);
       expect(DevicePictogram.iconFor('garage-door'), Icons.garage_outlined);
-      expect(DevicePictogram.iconFor('air-purifier'), CustomGlyphs.airPurifier);
+      expect(DevicePictogram.iconFor('air-purifier'), CustomGlyphs.airFilter);
     });
 
     test('is case- and whitespace-insensitive', () {
@@ -177,6 +177,18 @@ void main() {
           reason: token,
         );
       });
+    });
+
+    test('tells water filters and tower purifiers from other purifiers', () {
+      expect(infer('Acme Water Purifier', 'appliance'), 'water-filter');
+      expect(infer('Acme Under-sink Water Filter', 'sensor'), 'water-filter');
+      expect(infer('Acme Tower Air Purifier', 'climate'), 'tower-air-purifier');
+      expect(infer('Acme Air Purifier', 'climate'), 'air-purifier');
+      expect(DevicePictogram.iconFor('water-filter'), CustomGlyphs.waterFilter);
+      expect(
+        DevicePictogram.iconFor('tower-air-purifier'),
+        CustomGlyphs.towerPurifier,
+      );
     });
 
     test('keeps a word inside its category', () {
