@@ -156,6 +156,21 @@ device:
     hardware generation (see features.firmware_update).
 
   identification:
+    local_name_advisory: true  # the owner can rename it
+    service_data:
+      # Both formats open with the unit's own MAC, whose first three bytes are
+      # A4:C1:38 unless its owner changed them; hence the loose entry too.
+      - uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+        pattern: "a4c138"
+        notes: "atc1441 format: MAC in display order."
+      - uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+        offset: 3
+        pattern: "38c1a4"
+        notes: "pvvx custom format: MAC least-significant byte first."
+      - uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+        notes: "Any other 0x181A payload, encrypted ones included."
+      - uuid: "0000fcd2-0000-1000-8000-00805f9b34fb"
+        notes: "BTHome v2 format, shared by every BTHome sensor."
     local_name_prefix: "ATC"
     service_uuids:
       - "0000181a-0000-1000-8000-00805f9b34fb"

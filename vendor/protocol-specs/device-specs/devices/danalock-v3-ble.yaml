@@ -58,7 +58,7 @@ device:
     Consumer integration is identify_only: this project does not ship the
     dedicated frame/RPD/TLS/certificate/AFI session handler. There are no
     generic lock entities or plaintext commands. LockOperate is documented as
-    advanced and attended only after a validated session and explicit owner
+    attended only after a validated session and explicit owner
     confirmation; discovery or an automatic scan must never invoke it.
 
     Two separate cloud-issued credentials have different jobs. The opaque AFI
@@ -261,7 +261,7 @@ protocol_details:
     integration: "identify_only"
     generic_commands: false
     generic_entities: false
-    required_handler: "Manual variant selection + DMI frame/RPD + TLS 1.2 + full certificate validation + AFI token login + advanced attended actuation gate."
+    required_handler: "Manual variant selection + DMI frame/RPD + TLS 1.2 + full certificate validation + AFI token login + attended actuation gate."
     insecure_tls_permitted: false
   broadcast:
     company_id: 456
@@ -442,11 +442,10 @@ protocol_details:
         function: 1
         direction: "physical actuation"
         operations: {unlock: "varint 2 -> request 01 04 01 02", lock: "varint 3 -> request 01 04 01 03"}
-        advanced: true
         attended: true
         generic_binding: false
         verification: "reported"
-        advanced_reason: "Moves a real lock. Only after manual selection, full certificate validation, valid login and an attending person; send once and require result/state, never auto-replay."
+        notes: "Moves a real lock. Only after manual selection, full certificate validation, valid login and an attending person; send once and require result/state, never auto-replay."
     statuses: {0: "OK", 5: "busy", 6: "argument error", 7: "nothing changed", 9: "unsupported argument", 11: "critical battery", 21: "bad state", 22: "invalid data", 23: "blocked", 24: "hardware failure", 25: "timeout", 64: "not permitted", 65: "not logged in", "94..115": "login token validity failures"}
     primitive_vectors:
       varints: [{"value": 0, "hex": "00"}, {"value": 127, "hex": "7f"}, {"value": 128, "hex": "80 01"}, {"value": 300, "hex": "ac 02"}, {"value": 16384, "hex": "80 80 01"}]
@@ -512,7 +511,7 @@ local_access:
     - "C0/C1 framing, CCITT-FALSE, escaping and arbitrary GATT reassembly"
     - "RPD sequence/ack/retry state machine"
     - "TLS 1.2 with empty client-certificate list, EMS and mandatory DMI chain validation"
-    - "AFI login, read-only device/state/settings/power requests and documentary advanced LockOperate"
+    - "AFI login, read-only device/state/settings/power requests and documentary LockOperate"
     - "Z-Wave/Zigbee/HomeKit survival-route notes, without claiming additional implementations"
   not_covered:
     - "Generic discovery/actuation, insecure TLS, token minting, enrollment or a replacement signing authority"

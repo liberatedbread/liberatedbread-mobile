@@ -128,7 +128,7 @@ device:
         description: >
           Scan for a "Kano-Wand" name, connect, enable notifications on the
           button and quaternion characteristics, write the orientation
-          reset once, then write the keep-alive byte periodically so the
+          reset once, then write the keep-alive byte every 20 s so the
           wand does not sleep. Button presses and the orientation stream
           then arrive as notifications; LED colour and vibration are plain
           writes.
@@ -148,7 +148,7 @@ device:
           - action: "Write 01 to 64a70004-f691-4b93-a6f4-0968f5b648f8 so the orientation stream is zeroed to the wand's current pose."
             actor: "client"
             expect: "Eight-byte quaternion notifications begin; the button characteristic notifies 01 on press and 00 on release."
-          - action: "Write 01 to 64a7000f-f691-4b93-a6f4-0968f5b648f8 periodically to keep the wand awake; it otherwise disconnects after inactivity without notice."
+          - action: "Write 01 to 64a7000f-f691-4b93-a6f4-0968f5b648f8 every 20 s to keep the wand awake; it otherwise disconnects after inactivity without notice."
             actor: "client"
     factory_reset:
       applicable: "unknown"
@@ -192,6 +192,12 @@ device:
       parameters and read and write every characteristic on a bare
       connection. One central at a time is the ordinary BLE peripheral
       limit, assumed rather than observed.
+
+keep_alive:
+  - characteristic: "64a7000f-f691-4b93-a6f4-0968f5b648f8"
+    command: "keep_alive"
+    every_ms: 20000
+    notes: "The vendor app's interval, from connect to disconnect; a community client uses 30 s. The wand drops an idle link after an unknown time, and one client's author doubted that this write prevents it."
 
 services:
   - uuid: "64a70010-f691-4b93-a6f4-0968f5b648f8"
@@ -372,8 +378,8 @@ services:
         name: "Keep-alive"
         properties: ["write", "write_without_response"]
         notes: >
-          Write 01 periodically to stop the wand sleeping. The vendor SDK
-          exposes exactly this write; the Python client's author doubted it
+          Write 01 every 20 s, as the vendor app does, to stop the wand
+          sleeping; the Python client's author doubted it
           works. The inactivity timeout itself is not documented, and the
           wand gives no notification when it drops the link.
         commands:
@@ -532,8 +538,7 @@ services:
                 min_length: 1
                 max_length: 20
                 description: "ASCII name the bootloader will advertise."
-            advanced: true
-            advanced_reason: >
+            notes: >
               Sets the name the bootloader will advertise on the next
               bootloader entry. Nothing breaks, but it changes how the wand
               appears mid-update, so send it only as the first half of a

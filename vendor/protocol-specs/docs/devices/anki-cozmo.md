@@ -174,10 +174,8 @@ rebooted robots or sent them back to factory firmware.
 **Safety**: the treads keep turning until the next drive command or
 `StopAllMotors`. Cozmo usually sits on a table, and it will drive off the edge
 unless cliff stop is on or the client watches the `CLIFF_DETECTED` flag. The
-spec marks drive, spin, all four head/lift motion commands, and cliff-stop
-disable `advanced`. Head/lift reasons cover end-stop and pinch risk and name
-`stop_all_motors` as recovery. Cliff-stop enable and `stop_all_motors` itself
-remain non-advanced.
+spec marks only cliff-stop disable `advanced`. The notes on the motion commands
+cover end-stop and pinch risk and name `stop_all_motors` as recovery.
 
 **Face and speaker**: the 128×64 OLED is used as a 128×32 image, because
 alternate rows are interleaved to limit burn-in. Images use a column-wise

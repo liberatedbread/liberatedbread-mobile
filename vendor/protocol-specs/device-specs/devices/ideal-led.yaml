@@ -212,6 +212,7 @@ services:
           algorithm: "aes-128-ecb"
           key_derivation: "static"
           static_key: "34522a5b7a6e492c08090a9d8d2a23f8"
+          padding: "zero"
         notes: >
           Main command channel. Plaintext is a 16-byte block
           [payload_len][ASCII opcode][params][zero pad]; the block is

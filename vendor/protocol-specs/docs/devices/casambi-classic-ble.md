@@ -1,6 +1,6 @@
 # Casambi Classic BLE lighting networks (protocols 5–9)
 
-> **Status**: Spec Available — reported/untested; identify-only until a dedicated full-session consumer exists
+> **Status**: Spec Available — reported/untested
 > **Protocol**: BLE GATT, plaintext application frames with AES-CMAC
 > **Manufacturer**: Casambi Technologies Oy (active)
 
@@ -39,17 +39,15 @@ type-7 invocations do not belong on this API.
 | Companion app | Casambi, Android package `casambi.ambi`; the reviewed release still has the Classic path |
 | FCC ID | Check each partner fixture/module; no family-wide id is asserted |
 
-FE4D and company `0x03C3` are shared with Evolution, so **neither Casambi spec
-is independently auto-selected from them.** Manually select the family and
-intended generation, then require the post-connect connection-info protocol byte
-(or a trusted cache and subsequent read) to confirm 5–9 before any signed write.
-One scan must never select both generations.
+FE4D and company `0x03C3` say Casambi, not which generation. The network protocol
+in the advertisement does: the low five bits of byte 6 after the company id in a
+network's record, and of byte 19 in a unit's longer one. The spec matches each
+with a mask, for protocols 5–9. A unit's byte 6 is its fixture type and can look
+like a protocol number, so where both match, believe byte 19. After connecting,
+confirm the protocol before the first authenticated write.
 
-For a bespoke client after selection, a short network advert has network protocol
-in the low five bits of byte 6 after the company-id bytes; long unit adverts use
-offset 19. These are post-selection checks, not a generic discovery matcher. The
-direct client's reversed-address passive-beacon parser is not this full-session
-discovery grammar or an OUI.
+The direct client's reversed-address passive-beacon parser is not this
+full-session discovery grammar or an OUI.
 
 ## Initial setup and warm-cache boundary
 

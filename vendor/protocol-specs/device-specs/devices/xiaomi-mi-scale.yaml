@@ -92,6 +92,11 @@ device:
     advertisement Service Data parsing) are MEDIUM confidence.
 
   identification:
+    service_data:
+      - uuid: "0000181b-0000-1000-8000-00805f9b34fb"
+        notes: "v2 weight and impedance frames."
+      - uuid: "0000181d-0000-1000-8000-00805f9b34fb"
+        notes: "v1 weight frames."
     local_name_prefixes: ["MIBCS", "MIBFS", "MI_SCALE"]
     local_names: ["MI SCALE2"]
     notes: >

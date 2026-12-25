@@ -416,6 +416,16 @@ device:
         model year. No open implementation reports testing an original
         (non-S) Pearl. See protocol_details.first_generation.
 
+keep_alive:
+  - characteristic: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+    command: "heartbeat"
+    every_ms: 3000
+    notes: "Newer scales. The vendor app's interval; every client that works keeps this going."
+  - characteristic: "00002a80-0000-1000-8000-00805f9b34fb"
+    command: "heartbeat"
+    every_ms: 3000
+    notes: "Older scales. The same frame and interval."
+
 services:
   - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
     name: "ISSC Transparent UART (Microchip BM70/BM71)"

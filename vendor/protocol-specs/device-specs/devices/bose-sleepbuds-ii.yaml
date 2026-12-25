@@ -90,6 +90,7 @@ device:
       on that single source until someone replays it.
 
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_name_prefixes:
       - "Bose"
       - "Sleepbuds"

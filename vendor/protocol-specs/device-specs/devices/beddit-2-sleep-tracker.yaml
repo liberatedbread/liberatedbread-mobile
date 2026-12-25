@@ -108,7 +108,7 @@ device:
       or to change medication or treatment. Keep the sensor and its cable
       positioned according to the manufacturer's instructions, and do not
       start or stop a recording while someone is adjusting the bed.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     mac_prefixes:

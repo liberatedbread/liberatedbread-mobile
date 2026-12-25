@@ -85,6 +85,7 @@ device:
   identification:
     mdns_service_type: "_aqara._tcp.local."
     default_port: 10008
+    lan_protocols: ["aqara-lan-whois"]
     notes: >
       On the LAN a hub (or any unprovisioned Aqara Wi-Fi device) advertises
       `_aqara._tcp` with TXT keys md (model string, e.g. the lumi.* model
@@ -119,15 +120,21 @@ device:
       - type: "udp_broadcast"
         udp_broadcast:
           port: 10008
-          broadcast_address: "230.0.0.1"
+          multicast_group: "230.0.0.1"
+          probe_template: '{"command":"whois","address":"{local_ip}","port":"{listen_port}"}'
           passive_ok: false
+          response_format: "json"
+          # The reply is a JSON array with one entry per device.
+          response_match:
+            - source: "json:[0].command"
+              match: "exact"
+              value: "iam"
           identity_mapping:
             stable_keys:
-              - source: "payload"
+              - source: "json:[0].address"
                 key: "address"
             display:
-              source: "payload"
-              key: "model"
+              source: "json:[0].model"
         notes: >
           Multicast (not subnet-broadcast) discovery: send plaintext JSON
           {"command":"whois","address":"<your LAN IP>","port":"<your UDP

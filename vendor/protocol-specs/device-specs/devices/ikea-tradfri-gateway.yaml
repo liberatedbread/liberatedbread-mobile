@@ -909,8 +909,7 @@ commands:
     transport: "coap"
     method: "POST"
     path: "/15011/9030"
-    advanced: true
-    advanced_reason: "Drops every DTLS session and observation for about a minute; clients must reconnect and re-observe."
+    notes: "Drops every DTLS session and observation for about a minute; clients must reconnect and re-observe."
     verification: "reported"
 
   factory_reset:

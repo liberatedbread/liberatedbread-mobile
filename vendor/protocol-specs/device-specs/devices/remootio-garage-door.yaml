@@ -261,7 +261,8 @@ services:
         notes: >
           Reported app constants: request 512-byte MTU, 20-byte raw chunks,
           16-byte IV/block size, 32-byte keys and 68-byte minimum encrypted
-          message; PNG keepalive no more often than every 15 seconds. These are
+          message; keep-alive of the plain ASCII bytes "PNG", at least
+          15 seconds apart and only to firmware number 211 or later. These are
           source-derived app constants, not capture-verified on-air limits. No
           commands are declared.
       - uuid: "9fb4ffe2-1cc1-4023-a656-5f055d30d35a"
@@ -331,18 +332,15 @@ protocol_details:
           relayTriggered: "always false for QUERY"
           errorCode: "error text when success is false"
       trigger:
-        advanced: true
-        advanced_reason: "Pulses or holds the physical control output and can move the gate. Optional duration is integer minutes; omitted in this spec's tests and examples."
+        notes: "Pulses or holds the physical control output and can move the gate. Optional duration is integer minutes; omitted in this spec's tests and examples."
         inner_shape: '{"action":{"type":"TRIGGER","id":<next-id>}}'
         response: "Check success, state, relayTriggered and errorCode (including ERR_RELAY_BUSY)."
       open:
-        advanced: true
-        advanced_reason: "Commands a physical opening action when state is closed; can move a gate/garage door."
+        notes: "Commands a physical opening action when state is closed; can move a gate/garage door."
         inner_shape: '{"action":{"type":"OPEN","id":<next-id>}}'
         response: "No sensor gives ERR_NO_SENSOR. Already open may succeed with relayTriggered false. State alone is not a safety check."
       close:
-        advanced: true
-        advanced_reason: "Commands a physical closing action when state is open; crush/pinch risk requires direct observation."
+        notes: "Commands a physical closing action when state is open; crush/pinch risk requires direct observation."
         inner_shape: '{"action":{"type":"CLOSE","id":<next-id>}}'
         response: "No sensor gives ERR_NO_SENSOR. Already closed may succeed with relayTriggered false."
       excluded: "TRIGGER_SECONDARY, RESTART, duration/latch behavior and all key-management operations are outside this spec."
@@ -371,7 +369,7 @@ entities:
       through protocol_details.websocket_api_v3: open, closed or unavailable
       (no sensor). Actuation is deliberately not bound as a generic plain JSON
       command; a client must implement the encrypted session and show the
-      advanced safety warning before offering OPEN/CLOSE/TRIGGER.
+      safety warning before offering OPEN/CLOSE/TRIGGER.
   - platform: "sensor"
     name: "Controller Uptime"
     device_class: "duration"
@@ -382,7 +380,7 @@ evidence:
   documentation_review: >
     Official API v3 at d5f3cdd1f51711571065f363081db4295ec76f58 supplied the
     endpoint, one-client limit, mDNS identity, frame authentication, action
-    counter, QUERY and advanced action/event shapes. Official manual supplied
+    counter, QUERY and action/event shapes. Official manual supplied
     owner setup and LED outcomes.
   public_implementation: >
     ivgg-me/aioremootio at 7bf2b4856fe7494d52b2d048e06725504cb366f4
@@ -406,7 +404,7 @@ helpful_urls:
   - title: "Official Remootio WebSocket API v3 specification (pinned)"
     url: "https://github.com/remootio/remootio-api-documentation/blob/d5f3cdd1f51711571065f363081db4295ec76f58/websocket_api_v3_specification.md"
     kind: "protocol_writeup"
-    description: "Vendor documentation for API versioning, mDNS, encrypted frames, sessions, QUERY and advanced actions."
+    description: "Vendor documentation for API versioning, mDNS, encrypted frames, sessions, QUERY and actions."
   - title: "ivgg-me/aioremootio (pinned Python LAN client)"
     url: "https://github.com/ivgg-me/aioremootio/tree/7bf2b4856fe7494d52b2d048e06725504cb366f4"
     kind: "implementation"

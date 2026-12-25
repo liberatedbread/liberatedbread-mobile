@@ -164,7 +164,10 @@ def test_multi_channel_startup_pulse_and_get_state_units():
 def test_safety_reset_credential_and_ota_boundaries():
     assert SPEC["device"]["integration"] == "identify_only"
     assert SPEC["device"]["testing"]["status"] == "untested"
-    for name in ("stock_switch_on", "stock_switch_off", "stock_switches_set", "stock_startup", "stock_pulse", "diy_switch_on", "diy_switch_off", "diy_ota_unlock", "diy_ota_flash"):
+    for name in ("stock_switch_on", "stock_switch_off", "stock_switches_set", "stock_startup", "stock_pulse", "diy_switch_on", "diy_switch_off"):
+        assert not SPEC["commands"][name].get("advanced"), name
+        assert SPEC["commands"][name]["notes"], name
+    for name in ("diy_ota_unlock", "diy_ota_flash"):
         assert SPEC["commands"][name]["advanced"] is True, name
         assert SPEC["commands"][name]["advanced_reason"]
     reset = SPEC["device"]["setup"]["factory_reset"]["procedures"][0]
@@ -221,10 +224,13 @@ def test_http_endpoints_that_write_are_advanced_like_their_commands():
         for command in SPEC["commands"].values()
         if command.get("advanced") and command.get("path")
     }
-    assert {"/zeroconf/switch", "/zeroconf/switches", "/zeroconf/startup", "/zeroconf/pulse"} <= advanced_paths
+    assert {"/zeroconf/ota_unlock", "/zeroconf/ota_flash"} <= advanced_paths
     for endpoint in SPEC["http_endpoints"]:
         if endpoint["path"] in advanced_paths or endpoint["path"] == "/ap":
             assert endpoint.get("advanced") is True, endpoint["name"]
             assert endpoint.get("advanced_reason"), endpoint["name"]
     plain = {e["path"] for e in SPEC["http_endpoints"] if not e.get("advanced")}
-    assert plain == {"/zeroconf/getState", "/device"}
+    assert plain == {
+        "/zeroconf/getState", "/device",
+        "/zeroconf/switch", "/zeroconf/switches", "/zeroconf/startup", "/zeroconf/pulse",
+    }

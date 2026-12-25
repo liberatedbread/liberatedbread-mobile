@@ -239,7 +239,7 @@ the opcode are echoed, so `0x10009` and `0x20009` look alike in a refusal.
 | `0x2000d` | play treat sound | 4 × `00` | status |
 
 The spec lists all 45 V3 entries (requests, notifications and the refusal), the older V2 set in the `0x900` range (Furbo
-2 / 2.5T, first Mini; no pan), and the advanced ones (upgrade, reboot, upload
+2 / 2.5T, first Mini; no pan), and the disruptive ones (upgrade, reboot, upload
 logs, remote reset). The app turns 60° per pan press, or 50° on a Mini 3.
 ha-furbo verified these on hardware: the state read, setting the volume, a pan,
 and one treat toss.

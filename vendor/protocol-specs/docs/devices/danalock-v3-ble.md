@@ -16,7 +16,7 @@ broadcast key.
 This catalogue entry is `identify_only`: no generic entity, no plaintext
 command, no insecure TLS mode, and no automatic actuation. A dedicated client
 must implement the complete transport and certificate checks. `LockOperate` is
-documentary for an **advanced, attended** operation only.
+documentary for an **attended** operation only.
 
 The public implementation author reports live verification on **BTZE only**.
 Compatibility with BT, BTZB/BTZBE and dual-mode BTHK is not independently
@@ -259,7 +259,7 @@ Status `0x41` means not logged in and `0x5E..0x73` covers token-validity
 failures. Expiry requires a fresh grant.
 
 `LockOperate` is class 4, function 1: varint 2 unlocks and 3 locks. It is
-**advanced and attended**, never bound to a generic entity. Send one intentional
+**attended**, never bound to a generic entity. Send one intentional
 operation only after manual selection, full validation and successful login;
 require its result/state and never auto-replay.
 

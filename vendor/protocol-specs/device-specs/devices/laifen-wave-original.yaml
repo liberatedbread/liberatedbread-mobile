@@ -213,8 +213,7 @@ protocol_details:
         security: "Accidental-corruption detection only; no identity, authorization or cryptographic integrity."
       verification: "reported"
     combined_mode_settings:
-      advanced: true
-      advanced_reason: "Changes the motor's vibration strength together with range and speed; an unexpected strength while brushing can hurt gums. Send only attended, with all current values read and preserved."
+      notes: "Changes the motor's vibration strength together with range and speed; an unexpected strength while brushing can hurt gums. Send only attended, with all current values read and preserved."
       command: 4
       report_or_direction: 1
       payload_length: 4
@@ -246,8 +245,7 @@ protocol_details:
     power:
       start:
         frame_hex: "aa 0f 01 01 01 a4"
-        advanced: true
-        advanced_reason: "Starts the toothbrush motor; require an attended, exact-dialect session and keep the matching stop available."
+        notes: "Starts the toothbrush motor; require an attended, exact-dialect session and keep the matching stop available."
         verification: "reported"
       stop:
         frame_hex: "aa 0f 01 01 00 a5"

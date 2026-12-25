@@ -627,6 +627,14 @@
           "type": "string",
           "pattern": "^[0-9a-fA-F]+$",
           "description": "Hex-encoded static key, present only when key_derivation is 'static'."
+        },
+        "padding": {
+          "type": "string",
+          "enum": [
+            "zero",
+            "filler"
+          ],
+          "description": "What fills the last cipher block of a block mode (aes-128-ecb) after the plaintext runs out. 'zero' = 0x00 bytes; 'filler' = bytes that mean nothing (the vendor app draws them at random), which the device ignores because the packet states its own length; a sender may use any. No length is appended in either case, so neither is PKCS#7. Absent means the spec does not know, which is a question for a capture and not permission to choose. When it is inferred from a sibling and not observed, the characteristic's notes say so."
         }
       }
     },
@@ -869,6 +877,14 @@
                   },
                   "required": {
                     "type": "boolean"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "ssid",
+                      "passphrase"
+                    ],
+                    "description": "Which of the two things a person types this argument carries: 'ssid', the name of the home network the device is to join, or 'passphrase', that network's password. The field's own `name` cannot say it (WLED's are CS and PW0). A consumer fills a tagged argument from its Wi-Fi form and must not log or store a 'passphrase'. An argument with no role is something else, and its description says what. Not for the credentials of the device's OWN setup network."
                   }
                 }
               }
@@ -1063,7 +1079,7 @@
       "properties": {
         "length_prefix": {
           "type": "boolean",
-          "description": "Whether each frame is prefixed with its length."
+          "description": "Whether each frame on the wire starts with its length. On its own this DESCRIBES the wire and is not an instruction: with no `scheme`, a command's `value`/`template` already holds the length bytes and is written as it stands (iPixel, iDotMatrix and LED helmet panels). An encoder adds a length only where a `scheme` tells it to."
         },
         "checksum": {
           "type": "string",
@@ -1085,9 +1101,13 @@
             "daniao_fragment",
             "seeblue_envelope",
             "length_prefixed_le16",
-            "orba_sysex_ble_midi"
+            "orba_sysex_ble_midi",
+            "popled_frame",
+            "coolledx_frame",
+            "spotled_record",
+            "casambi_operation"
           ],
-          "description": "Named fragmentation scheme wrapping every logical packet written to (or notified by) this characteristic. `orba_sysex_ble_midi` (Artiphon Orba 2): the logical packet is the command payload [op, domain, address, values]. Wrap as 82 01 <message id> <payload length u16be> <payload> <crc u16be>, using CRC-16 reflected polynomial A001 with initial zero over 82 through the last payload byte; LSB-first 8-to-7-bit pack it, prefix 00 and delimit with F0/F7. BLE-MIDI first writes are 80 80 plus at most 18 stream bytes, continuations are 80 plus at most 19, and the final write is 80 80 F7. `max_chunk_size` states the whole GATT write size (20 in the common case), not a payload fragment size. `length_prefixed_le16` (Rabbit Air purifiers' GATT command channel): each logical packet is preceded by a two-byte LITTLE-ENDIAN uint16 length of the packet alone (the prefix is not counted), and the prefixed packet is then split into consecutive writes of at most `max_chunk_size` bytes, sent in order; the device answers in the same shape, so a reader takes the first two bytes of the first fragment as the total and accumulates fragment bodies until that many packet bytes have arrived. The chunk size is (negotiated ATT MTU - 5) in the vendor app, which requests MTU 515 and so writes 510-byte chunks — `max_chunk_size` states that common case. VERIFIED on hardware (MinusA2 gen2, 2026-08-15): cleartext setup and encrypted control conversations both ran framed this way. `seeblue_envelope` (LEDGlow/SEEBlue motorcycle lighting): each write is [0x95][message_length u8][message_index u8][protocol_id u8][packet bytes][checksum u8], where message_length counts message_index through the last packet byte, message_index is a per-connection sequence number the client owns, protocol_id comes from the command's `protocol_id`, and the checksum is the 8-bit two's complement of message_length through the last packet byte. Protocol ids: 0x00 INTERNAL (post-connect auth handshake), 0x01 LIGHTING, 0x02 RESPONSE (the device answers on this one), 0x03 BOOTLOADER (latent OTA: flashes an Intel HEX over BLE; no firmware HEX is public), 0x04 GENERIC, 0x10 LEDGlow snapshot and the v2 UI-change commands. `daniao_fragment` (Hangzhou Daniao DDP/DNX platform): each BLE write/notification carries a 4-byte header [packet serial u8][total fragments u8][fragments remaining after this one u8, counting down to 0][channel tag u8] followed by up to (ATT payload - 4) packet bytes; reassembly keys on the first three bytes, and a single-fragment packet is [serial, 0x01, 0x00, tag] + packet. The device honors only the first write of a bulk (tag != 0) transfer, so each such packet must fit one write. VERIFIED on hardware (JY25CUT curtain controller, 2026-08-08): the controller silently ignores unframed writes and answers framed ones."
+          "description": "Named fragmentation scheme wrapping every logical packet written to (or notified by) this characteristic. `orba_sysex_ble_midi` (Artiphon Orba 2): the logical packet is the command payload [op, domain, address, values]. Wrap as 82 01 <message id> <payload length u16be> <payload> <crc u16be>, using CRC-16 reflected polynomial A001 with initial zero over 82 through the last payload byte; LSB-first 8-to-7-bit pack it, prefix 00 and delimit with F0/F7. BLE-MIDI first writes are 80 80 plus at most 18 stream bytes, continuations are 80 plus at most 19, and the final write is 80 80 F7. `max_chunk_size` states the whole GATT write size (20 in the common case), not a payload fragment size. `length_prefixed_le16` (Rabbit Air purifiers' GATT command channel): each logical packet is preceded by a two-byte LITTLE-ENDIAN uint16 length of the packet alone (the prefix is not counted), and the prefixed packet is then split into consecutive writes of at most `max_chunk_size` bytes, sent in order; the device answers in the same shape, so a reader takes the first two bytes of the first fragment as the total and accumulates fragment bodies until that many packet bytes have arrived. The chunk size is (negotiated ATT MTU - 5) in the vendor app, which requests MTU 515 and so writes 510-byte chunks — `max_chunk_size` states that common case. VERIFIED on hardware (MinusA2 gen2, 2026-08-15): cleartext setup and encrypted control conversations both ran framed this way. `seeblue_envelope` (LEDGlow/SEEBlue motorcycle lighting): each write is [0x95][message_length u8][message_index u8][protocol_id u8][packet bytes][checksum u8], where message_length counts message_index through the last packet byte, message_index is a per-connection sequence number the client owns, protocol_id comes from the command's `protocol_id`, and the checksum is the 8-bit two's complement of message_length through the last packet byte. Protocol ids: 0x00 INTERNAL (post-connect auth handshake), 0x01 LIGHTING, 0x02 RESPONSE (the device answers on this one), 0x03 BOOTLOADER (latent OTA: flashes an Intel HEX over BLE; no firmware HEX is public), 0x04 GENERIC, 0x10 LEDGlow snapshot and the v2 UI-change commands. `daniao_fragment` (Hangzhou Daniao DDP/DNX platform): each BLE write/notification carries a 4-byte header [packet serial u8][total fragments u8][fragments remaining after this one u8, counting down to 0][channel tag u8] followed by up to (ATT payload - 4) packet bytes; reassembly keys on the first three bytes, and a single-fragment packet is [serial, 0x01, 0x00, tag] + packet. The device honors only the first write of a bulk (tag != 0) transfer, so each such packet must fit one write. VERIFIED on hardware (JY25CUT curtain controller, 2026-08-08): the controller silently ignores unframed writes and answers framed ones. `popled_frame` (LOY SPACE / popled.cn panels): the logical packet is [0xC1, operation, TLVs]. Wrap as AA 55 FF FF | u16le (packet length + 4) | u16le sequence | packet | u16le checksum, the checksum being the additive sum of every byte before it. Where the characteristic also says `length_prefix: true`, a further u16le count of the whole frame goes in front of it. `coolledx_frame` (basic-protocol CoolLED signs): wrap as 01 | escape(u16be packet length || packet) | 03, where escape replaces 01 with 02 05, 02 with 02 06 and 03 with 02 07 and leaves every other byte, 00 included, alone. The length counts the packet before escaping, and is itself escaped. `spotled_record` (SPOTLED panels' data characteristic): the logical packet is one record's fields, and the command's `command_id` is the record type. The record is u32be record length | u16be type | fields | checksum, its length counting all of it. Records follow a 15-byte header (00 00 00 0F | 80 04 | u32be serial | u32be content length | checksum). Each checksum is the byte sum of what precedes it, two's-complemented when the sum exceeds 0xFF. It is a conversation, not a write: announce the payload with `sending_data_start` on the command characteristic and wait for its reply, write header and records, then send `sending_data_finish` and wait again. A consumer that cannot hold that exchange must not offer these commands. `casambi_operation` (Casambi networks): the logical packet is [operation, value bytes], operation 1 being level, 2 the level last had, 3 colour temperature and 4 RGB. The session addresses it to a unit, group or the whole network and seals it under per-connection keys and counters, as the spec's `protocol_details` lays out; the packet alone is never written. A scheme a consumer does not implement makes that characteristic's commands unsendable."
         },
         "channel_tag": {
           "type": "integer",
@@ -2277,7 +2297,7 @@
             "acknowledge_required": {
               "type": "boolean",
               "default": false,
-              "description": "When true, the consumer makes the user acknowledge the hazard once per device before the controls become interactive -- an informed-consent gate that still leads to FULL control, unlike security_advisory which withholds control. Omit or false for a persistent banner with no gate."
+              "description": "When true, the consumer makes the user acknowledge the hazard once per device before the controls become interactive -- an informed-consent gate that still leads to FULL control, unlike security_advisory which withholds control. Omit or false for a persistent banner with no gate. Gate only on a hazard the owner would not expect; an evident one (a grill makes fire, a reading is not a diagnosis) is a banner."
             },
             "advisory_url": {
               "type": "string",
@@ -2292,6 +2312,7 @@
         "identification": {
           "type": "object",
           "description": "How to identify this device during scanning. This is the canonical machine-readable summary of the signals a scanner can see BEFORE connecting: local name, advertised service UUIDs, manufacturer-data company ID and MAC OUI. `device.discovery` carries the full evidence and the payload-level matching rules; anything here should also be derivable from there. Kept separate because a scanner needs a cheap answer to \"is this thing worth showing the user?\" on every advertisement, and the signals differ sharply in strength -- see `mac_prefixes`.",
+          "allOf": [{"if": {"properties": {"require_name_and_service": {"const": true}}, "required": ["require_name_and_service"]}, "then": {"required": ["service_uuids"], "properties": {"local_name_advisory": {"const": false}}}}],
           "properties": {
             "local_name_prefix": {
               "type": "string",
@@ -2322,6 +2343,9 @@
               },
               "description": "BLE service UUIDs advertised by the device. BLE-advertised services only; a Classic device's SDP service-class UUIDs go in a `bt_classic_inquiry` method's `service_uuids`."
             },
+            "require_name_and_service": {"type": "boolean", "default": false, "description": "When true, a name match and a `service_uuids` match are BOTH needed; either alone is no match at all. For a UUID that unrelated devices also use, such as ff00 or af30. Ties only those two: manufacturer data and MAC prefixes keep their own weight. State it here and on the matching `ble_scan` method. The name may be one only that method can express, such as a regex. Before connecting, the UUID must be in the advertisement. Once connected, advertised UUIDs may be gone, so the name plus any service listed in `service_uuids` or declared under the spec's top-level `services` is enough."},
+            "service_data": {"type": "array", "minItems": 1, "description": "Service data this device advertises (AD types 0x16, 0x20 and 0x21): a UUID followed by bytes. TIE-BREAKER ONLY: it orders specs that already match on another signal, and never adds or rules out a spec by itself. An entry with no `pattern` is loose: it holds when the UUID is present in service data at all. An entry with a `pattern` is strict: the bytes must fit. A strict entry that holds outranks a loose one. Entries are alternatives. This is not the advertised service UUID list; a UUID may be in either or both.", "items": {"type": "object", "additionalProperties": false, "required": ["uuid"], "properties": {"uuid": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "description": "128-bit lowercase form."}, "pattern": {"type": "string", "pattern": "^([0-9a-fA-F]{2})+$", "description": "Hex bytes compared with the service data AFTER its UUID, starting at `offset`, in on-air order: a little-endian product ID 0x0098 is `9800`."}, "mask": {"type": "string", "pattern": "^([0-9a-fA-F]{2})+$", "description": "Hex bytes as long as `pattern`, ANDed with both sides before comparing."}, "offset": {"type": "integer", "minimum": 0, "maximum": 255, "default": 0, "description": "Where in the bytes after the UUID `pattern` starts."}, "notes": {"type": "string"}}, "dependentRequired": {"mask": ["pattern"], "offset": ["pattern"]}}},
+            "local_name_advisory": {"type": "boolean", "default": false, "description": "The owner can change the device's name. A name that matches counts as it always does, and breaks a tie between specs that otherwise match equally well. A name that does not match says nothing, so a client must not hold it against the device. Not for a name that merely varies by model: list those. Cannot be combined with `require_name_and_service`."},
             "manufacturer_data": {
               "type": "object",
               "description": "BLE manufacturer-specific advertisement data (AD type 0xFF). Recorded here so a scanner can recognise a device that advertises no usable local name and no service UUID -- common on sensors that broadcast their readings and never expect a connection. Payload layout, byte offsets and prefix patterns belong in `device.discovery`; this block only carries the identifying company ID(s) plus whatever free-form description helps a reader.",
@@ -2677,10 +2701,11 @@
                       },
                       "ble": {
                         "type": "object",
+                        "allOf": [{"if": {"properties": {"require_name_and_service": {"const": true}}, "required": ["require_name_and_service"]}, "then": {"required": ["service_uuids", "local_name"]}}],
                         "properties": {
                           "local_name": {
                             "type": "object",
-                            "description": "Match the advertised BLE local name. With `match: regex`, `value` is a regular expression tested against the full name (use anchors ^...$ to require a full match). local_name and service_uuids are an EITHER/OR within a ble_scan method: a device matches if its name matches OR it advertises one of the service_uuids — a consumer ORs whichever of the two are present. Give both when a family spans models that are cleanest to catch one way or the other.",
+                            "description": "Match the advertised BLE local name. With `match: regex`, `value` is a regular expression tested against the full name (use anchors ^...$ to require a full match). local_name and service_uuids are an EITHER/OR within a ble_scan method: a device matches if its name matches OR it advertises one of the service_uuids — a consumer ORs whichever of the two are present, unless `require_name_and_service` is true. Give both when a family spans models that are cleanest to catch one way or the other.",
                             "properties": {
                               "match": {
                                 "type": "string",
@@ -2712,6 +2737,7 @@
                               "$ref": "#/$defs/uuid"
                             }
                           },
+                          "require_name_and_service": {"type": "boolean", "default": false, "description": "When true, a name match and a `service_uuids` match are BOTH needed; either alone is no match at all. For a UUID that unrelated devices also use, such as ff00 or af30. Other methods on the spec remain alternatives to this one. Before connecting, the UUID must be in the advertisement. Once connected, advertised UUIDs may be gone, so the name plus any service listed in `service_uuids` or declared under the spec's top-level `services` is enough."},
                           "manufacturer_data": {
                             "type": "object",
                             "properties": {
@@ -3253,6 +3279,28 @@
                           "port"
                         ],
                         "description": "Discovery by a UDP datagram exchange on the local segment: send a probe to a broadcast address (or just listen for the periodic unsolicited beacons many of these protocols emit). Covers Ubiquiti device discovery (port 10001), MikroTik MNDP (5678), TP-Link Kasa (9999), LIFX (56700) and similar. The reply is usually a TLV blob whose fields carry the device's model, name and firmware.",
+                      "allOf": [
+                        {
+                          "$comment": "A probe is either fixed bytes or a template; carrying both has no defined reading.",
+                          "not": {
+                            "required": ["probe_hex", "probe_template"]
+                          }
+                        },
+                        {
+                          "$comment": "Delimited text cannot be split without its delimiter.",
+                          "if": {
+                            "properties": {
+                              "response_format": {
+                                "const": "delimited"
+                              }
+                            },
+                            "required": ["response_format"]
+                          },
+                          "then": {
+                            "required": ["delimiter"]
+                          }
+                        }
+                      ],
                         "properties": {
                           "port": {
                             "type": "integer",
@@ -3279,6 +3327,22 @@
                             "pattern": "^[0-9a-fA-F]*$",
                             "description": "The probe datagram as hex, if the protocol is request/response (Ubiquiti v1 '01000000', MNDP an empty/zero datagram). Omit or leave empty for listen-only protocols that beacon on their own."
                           },
+                          "probe_template": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The probe datagram as UTF-8 text, for one that has to carry something only the sender knows. '{local_ip}' is the sender's IPv4 address on the interface the probe leaves by, and '{listen_port}' is the UDP port it reads replies on, in decimal; nothing else is substituted, and the other braces of a JSON probe are literal. Aqara's whois is the case: the hub answers to the address written inside the probe. Use `probe_hex` for a fixed datagram, and never both."
+                          },
+                          "delimiter": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "For `response_format: delimited`, the character between fields (',' for a Hi-Flying module, ';' for SenseME)."
+                          },
+                          "enclosure": {
+                            "type": "string",
+                            "minLength": 2,
+                            "maxLength": 2,
+                            "description": "For `response_format: delimited`, the opening and closing characters around the whole reply, stripped before splitting: '()' for SenseME."
+                          },
                           "passive_ok": {
                             "type": "boolean",
                             "default": false,
@@ -3293,9 +3357,10 @@
                               "json_aes",
                               "binary",
                               "http",
-                              "xml"
+                              "xml",
+                              "delimited"
                             ],
-                            "description": "Shape of the reply. 'tlv' = type/length/value records (Ubiquiti, MNDP); 'json' = plain JSON; 'json_xor' = JSON under the 0xAB autokey cipher (Kasa); 'json_aes' = JSON under AES (Tuya's 6667 beacon is AES-128-ECB under a fixed, published discovery key); 'binary' = a packed struct (LIFX, KNXnet/IP DIB); 'http' = HTTP-style header lines (an SSDP-flavoured reply on a non-1900 port, e.g. Yeelight's UDP 1982); 'xml' = one XML element (BiSecur's LogicBox discovery reply)."
+                            "description": "Shape of the reply. 'tlv' = type/length/value records (Ubiquiti, MNDP); 'json' = plain JSON; 'json_xor' = JSON under the 0xAB autokey cipher (Kasa); 'json_aes' = JSON under AES (Tuya's 6667 beacon is AES-128-ECB under a fixed, published discovery key); 'binary' = a packed struct (LIFX, KNXnet/IP DIB); 'http' = HTTP-style header lines (an SSDP-flavoured reply on a non-1900 port, e.g. Yeelight's UDP 1982); 'xml' = one XML element (BiSecur's LogicBox discovery reply); 'delimited' = one line of text split on `delimiter`, after stripping `enclosure` if there is one. A source of `field:<n>` or `csv:<n>` is the nth field counting from 0; `csv:` is the older spelling, for a comma-separated reply, and reads the same."
                           },
                           "identity_mapping": {
                             "type": "object",
@@ -4305,6 +4370,63 @@
     "initialization": {
       "$ref": "#/$defs/initialization"
     },
+    "keep_alive": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What a BLE client must keep sending, for as long as the link is up, so that the device does not drop it. Each entry sends one existing `command`, or literal bytes (`value`), either on a timer (`every_ms`) or as the answer to a notification (`on_notify`). It starts once `initialization` has run and ends with the link. An entry whose characteristic the connected device does not have is skipped, so a spec covering two generations lists one for each. Declare only what holds for every connection: a heartbeat needed just while one screen or stream is open stays in that command's description. Sockets have their own keys (`websocket.connect.heartbeat_seconds`, `camera.keepalive`).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["characteristic"],
+        "allOf": [
+          { "oneOf": [ { "required": ["every_ms"] }, { "required": ["on_notify"] } ] },
+          { "oneOf": [ { "required": ["command"] }, { "required": ["value"] } ] }
+        ],
+        "properties": {
+          "characteristic": {
+            "$ref": "#/$defs/uuid",
+            "description": "The characteristic written to."
+          },
+          "command": {
+            "type": "string",
+            "description": "Key of the entry in that characteristic's `commands` to send. It must need nothing from the user: a fixed `value`, or a template whose parameters are all `auto` or have a `default`. It must not be `advanced`."
+          },
+          "value": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+            "description": "The exact bytes to write, for a keep-alive that is not a command: no `framing`, length or checksum is added. Use it where the characteristic's commands are wrapped but the keep-alive goes out bare."
+          },
+          "every_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Send this often, in milliseconds. Sending sooner is fine, later may lose the link."
+          },
+          "on_notify": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["characteristic", "starts_with"],
+            "description": "Send once each time this notification arrives, however long since the last. The client must hold a subscription to it.",
+            "properties": {
+              "characteristic": {
+                "$ref": "#/$defs/uuid",
+                "description": "The characteristic that notifies."
+              },
+              "starts_with": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "integer", "minimum": 0, "maximum": 255},
+                "description": "The bytes the notification begins with. Give enough of them that no other frame on the characteristic matches."
+              }
+            }
+          },
+          "notes": {
+            "type": "string",
+            "description": "What happens without it, and how that is known."
+          }
+        }
+      }
+    },
     "helpful_urls": {
       "type": "array",
       "description": "Human-oriented references for this device: teardowns, protocol write-ups, vendor documentation, forum threads and working open implementations. This is not a proof chain for every field; it is the short list that helps the next person understand or reproduce the work without spelunking through notes.",
@@ -4547,7 +4669,7 @@
           },
           "print_geometry": {
             "type": "object",
-            "description": "How a raster printer's head maps a row of bytes to paper, in the units a job builder needs. Every key is an integer; a consumer that renders a label reads all of them from here rather than from constants. Declared on the `image_upload` entry (the `raster_print` entry is a marker). Brother QL-1110NWB: 300 dpi, 162 bytes per row, 1296 head dots, 200 invalidate bytes, 301-35434 dots of length, 44 unprintable dots on the right.",
+            "description": "How a raster printer's head maps a row of bytes to paper, in the units a job builder needs. Counts are integers in dots, bytes or dpi; a consumer that renders a label reads all of them from here rather than from constants. Declared on the `image_upload` entry (the `raster_print` entry is a marker). Brother QL-1110NWB: 300 dpi, 162 bytes per row, 1296 head dots, 200 invalidate bytes, 301-35434 dots of length, 44 unprintable dots on the right.",
             "properties": {
               "dpi": {
                 "type": "integer",
@@ -4598,6 +4720,16 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Default feed/margin amount in dots the job builder sends (Brother ESC i d; 35 on continuous DK rolls)."
+              },
+              "last_page_value": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "What the page field of the per-page print information command holds on the last page of a job, a single-page job included, where the model wants something other than the ordinary first/later value. The PT-P910BT wants 2."
+              },
+              "margin_origin": {
+                "type": "string",
+                "enum": ["first_bit", "last_bit", "unknown"],
+                "description": "Which end of a raster line `media[].right_margin_dots` is counted from: 'first_bit' is bit 7 of byte 0, 'last_bit' the far end. 'unknown' says that nobody has established it, which only matters for tape whose two margins differ."
               },
               "mirror_rows": {
                 "type": "boolean",
@@ -5143,7 +5275,7 @@
                       "advanced": {
                         "type": "boolean",
                         "default": false,
-                        "description": "Marks an opcode as advanced: it goes further than a typical consumer app would, because it can damage hardware, void a warranty, alter a vehicle's legal classification, or otherwise carry consequences a casual user would not expect. This is a SIGNPOST, NOT A GATE. Consumers SHOULD keep the capability available and put it behind a deliberate action (a toggle, a confirmation) so nobody trips into it by accident, and SHOULD surface `advanced_reason` at that moment. Consumers SHOULD NOT hide it, require an account for it, or nag: the intended users include repair cafes, independent technicians and owners doing their own maintenance. Absent or false means an ordinary command.",
+                        "description": "Marks an opcode as advanced: it goes further than a typical consumer app would, because it can damage hardware, void a warranty, alter a vehicle's legal classification, or otherwise carry serious consequences a casual user would not expect. Doing what the product is for is not advanced: setting a heater's temperature or switching a plug is an ordinary command, with anything worth knowing in `notes`. This is a SIGNPOST, NOT A GATE. Consumers SHOULD keep the capability available and put it behind a deliberate action (a toggle, a confirmation) so nobody trips into it by accident, and SHOULD surface `advanced_reason` at that moment. Consumers SHOULD NOT hide it, require an account for it, or nag: the intended users include repair cafes, independent technicians and owners doing their own maintenance. Absent or false means an ordinary command.",
                         "$comment": "Advisory metadata: it does not change how the command is encoded or transmitted. Orthogonal to confidence -- `advanced` says what happens if the command works, not how sure we are that it works."
                       },
                       "verification": {
@@ -5218,6 +5350,10 @@
                         "description": "Declares this command a locator -- 'make the device noticeable so I can find it' -- and says by which modality: 'sound' for a beep or buzzer, 'flash' for an LED, 'both' when the device does whichever it has. It is the spec-command analogue of the SIG Immediate Alert service (0x1802), for the many devices that implement the same idea with a vendor opcode instead. State it ONLY for a command whose entire effect is to be noticeable and which stops on its own or on user action: not for one that configures an alert (`set_alarm`, `set_flash_count`), reads one back (`get_alarm_mode`), silences one (`silence_alarm`), or changes any persistent setting. Without this key a consumer has nothing to go on but the command's name, and the names in this catalogue do not support that: `play_effect`, `set_mode` and `identify` all read as locators and none is one, while `flash_firmware` reads as one and must never be a tap away. A command marked `advanced` may not carry this key.",
                         "$comment": "Advisory metadata: it does not change how the command is encoded. Sensible on a fixed `value` command; a consumer offering one-tap locate has no user to supply parameters, so a templated command carrying `locate` is only usable if every parameter has a default."
                       },
+                      "notes": {
+                        "type": "string",
+                        "description": "Anything worth knowing before sending an ordinary command: what it interrupts, what to check first, how to undo it."
+                      },
                       "advanced_reason": {
                         "type": "string",
                         "description": "Short human-readable explanation shown to the user at the opt-in point. State what changes, the realistic consequence, and how to recover -- concrete beats scary. Good: 'Raises the motor current limit; above the motor's rating this can overheat the primary gear. Read and save the current block first so you can restore it.' Bad: 'Dangerous - advanced users only.' Do not moralise or tell the user not to proceed; note the consequence once, factually. Required when `advanced` is true."
@@ -5242,6 +5378,29 @@
                         ],
                         "default": "bytes",
                         "description": "How the command payload is serialized. 'bytes' is a raw byte sequence (value/template); 'json' and 'tlv' commands describe their payload via the `payload` object. NOTE: the mobile Rust parser currently assumes 'bytes'; json/tlv require dedicated handler code."
+                      },
+                      "retry": {
+                        "type": "object",
+                        "required": ["attempts"],
+                        "additionalProperties": false,
+                        "description": "How often to send this command again when its reply does not come, for a step the vendor's own client is known to repeat. Absent means the spec knows of no repeat, and a consumer sends once. Only for a command that is safe to send twice.",
+                        "properties": {
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 2,
+                            "description": "Most times the command is sent in all, the first included."
+                          },
+                          "timeout_ms": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "How long to wait for the reply to one attempt."
+                          },
+                          "interval_ms": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Pause between one attempt giving up and the next being sent."
+                          }
+                        }
                       },
                       "payload": {
                         "type": "object",
@@ -7797,6 +7956,16 @@
             "type": "string",
             "description": "The literal request body this command sends, for transports whose invocation IS a document rather than a service/action or a path -- a `tcp-json` command's JSON (`{\"system\":{\"set_relay_state\":{\"state\":1}}}`). May contain '{name}' placeholders substituted from `parameters`, exactly as `arguments` values and `path` segments are. What `arguments` is for SOAP and `path` is for HTTP, `body` is for a JSON-over-socket protocol: the one place an invocation's chosen value has to live. For an rfcomm/l2cap command on a text protocol (an ELM327 dongle, a Parrot Zik), `body` is the ASCII text written as-is, `{name}` placeholders rendered as text, followed by the serial block's `command_terminator`."
           },
+          "body_encoding": {
+            "type": "string",
+            "enum": [
+              "text",
+              "hex",
+              "json"
+            ],
+            "default": "text",
+            "description": "How `body` becomes bytes. 'text' (the default) sends it as written. 'hex' says it is a byte string written as space-separated two-digit hex, '71 23 0F A3' being the four bytes 71 23 0F A3; a '{name}' between the spaces is that parameter as raw bytes in its declared type, one byte for a uint8, never its decimal digits. Magic Home and SP108E controllers speak binary over a plain socket, and sending their bodies as text would send the letters. 'json' says `body` is one JSON document and nothing goes round it: no length, terminator, checksum or encryption, so the document is the whole UDP datagram or MQTT payload (Sengled, WiZ). A '{name}' inside quotes is replaced by the value as JSON-escaped text, one outside them by a bare JSON value. Leave it off when a `protocol_handler` or a key wraps the document."
+          },
           "parameters": {
             "type": "object",
             "description": "Values the caller supplies, keyed by the placeholder name used in `arguments`. Same role as a BLE command's `parameters`, and the same rule applies: a command is only sendable when every parameter is either owned by the control invoking it or defaulted here. A consumer building a generic control surface draws controls only for parameters that carry neither `default` nor `source` -- protocol filler and stored credentials are the client's business, never a knob a user is handed.",
@@ -7952,6 +8121,11 @@
               "$comment": "Closed: an undeclared key here is a typo or a fact no consumer reads, never a harmless extra. `min`/`max` bound the value a client will send, so `mx: 100` used to validate while the bound silently vanished, leaving a consumer to offer the type's whole range. `unevaluatedProperties` rather than `additionalProperties` because `number_semantics` (scale, unit, ...) is declared through the allOf `$ref`, which `additionalProperties` cannot see.",
               "unevaluatedProperties": false
             }
+          },
+          "returns_from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "For a reply that is an array of bare values in the order they were asked for: the dotted path of that array ('result'). `returns` then lists the elements in order, element 0 first, and an entity's `state_mapping` names a `returns` entry where it would otherwise give a path. Yeelight's get_prop is the case: {\"id\":1,\"result\":[\"on\",\"100\"]} answers params [\"power\",\"bright\"] and names nothing."
           },
           "returns": {
             "type": "array",
@@ -8311,7 +8485,7 @@
           },
           "state_mapping": {
             "type": "object",
-            "description": "How this entity's state is read out of what the transport returns. Deliberately open: the useful key set differs per platform and the vocabulary is still growing, so the keys below are the ones the catalogue uses rather than a closed list. Role keys name a field of the bound characteristic's `format:` block -- `value` (the reading itself), `is_on`, `brightness`, `color_rgb`, `state`, `effect`, `rgb`, and the climate quartet `current_temperature`/`target_temperature`/`hvac_mode`/`fan_mode`. On an HTTP entity the role values are dotted JSON paths into what `state_command` returns ('state.on', 'state.bri' for a reply that nests them under `state`) -- resolved from the root of what THIS entity's own `state_command` or `state_topic` returns, never from a wider envelope another endpoint wraps the same object in (WLED's GET /json/state answers `on` and `bri` at its root; only GET /json nests them under `state`), or, when the entity declares `instances:`, from inside the current child's object. `scale` is an entity-level linear factor that REPLACES the bound field's own transform rather than compounding with it -- an entity-level scale is that layer's complete statement about its value. `on_when`/`on_value` say which raw value counts as on. `options`/`states` enumerate a `select`'s choices and a device's named states. A bare integer key is a code table mapping a raw value to a label. A `<role>_fallback` key -- `value_fallback` for `value` -- is a SECOND source for that same role, for a firmware or hardware revision that reports the identical reading under a different field name: an object with `path` (resolved exactly as the role's own value is) and an optional `scale` applied to whatever `path` yields. Read the role's primary source first and fall back only when that key is absent from the reply; a consumer that ignores the key still works on current firmware, which is why this is a fallback rather than a variant split -- splitting a renamed field across two entities makes a consumer that ignores `variants` draw the tile twice. NOTE: consumers vary in what they implement; an entity should still be identifiable from `platform`/`device_class`/`unit` when a consumer understands none of these. When `state_command` names a top-level command on a byte-stream transport (rfcomm/l2cap), role values name a field of that command's `response.format`; an entity fed by a frame the device sends on its own names the `bluetooth_classic.serial.unsolicited` entry in `state_field` instead."
+            "description": "How this entity's state is read out of what the transport returns. Deliberately open: the useful key set differs per platform and the vocabulary is still growing, so the keys below are the ones the catalogue uses rather than a closed list. Role keys name a field of the bound characteristic's `format:` block -- `value` (the reading itself), `is_on`, `brightness`, `color_rgb`, `state`, `effect`, `rgb`, and the climate quartet `current_temperature`/`target_temperature`/`hvac_mode`/`fan_mode`. On an HTTP entity the role values are dotted JSON paths into what `state_command` returns ('state.on', 'state.bri' for a reply that nests them under `state`) -- resolved from the root of what THIS entity's own `state_command` or `state_topic` returns, never from a wider envelope another endpoint wraps the same object in (WLED's GET /json/state answers `on` and `bri` at its root; only GET /json nests them under `state`), or, when the entity declares `instances:`, from inside the current child's object. `scale` is an entity-level linear factor that REPLACES the bound field's own transform rather than compounding with it -- an entity-level scale is that layer's complete statement about its value. `on_when`/`on_value` say which raw value counts as on. `options`/`states` enumerate a `select`'s choices and a device's named states. A bare integer key is a code table mapping a raw value to a label. A `<role>_fallback` key -- `value_fallback` for `value` -- is a SECOND source for that same role, for a firmware or hardware revision that reports the identical reading under a different field name: an object with `path` (resolved exactly as the role's own value is) and an optional `scale` applied to whatever `path` yields. Read the role's primary source first and fall back only when that key is absent from the reply; a consumer that ignores the key still works on current firmware, which is why this is a fallback rather than a variant split -- splitting a renamed field across two entities makes a consumer that ignores `variants` draw the tile twice. Three forms cover a reading that is not one path into one reply. A command that declares `returns_from` answers with a bare array, and a role value then names one of its `returns` entries. A role may be an object {command, path}: that role alone is read by sending `command`, for a device that answers brightness to a different question than power (Sengled). And `is_on_any` is a list of paths in place of `is_on`: the entity is on when ANY of them holds `on_value`, a path missing from the reply counting as not. `color_temp` is the reading's role here and `set_color_temperature` the control's role in `commands`; they are spelled differently on purpose and refer to the same thing. NOTE: consumers vary in what they implement; an entity should still be identifiable from `platform`/`device_class`/`unit` when a consumer understands none of these. When `state_command` names a top-level command that declares a `response.format` (rfcomm/l2cap, or a `body_encoding: hex` command), role values name a field of that command's `response.format`; an entity fed by a frame the device sends on its own names the `bluetooth_classic.serial.unsolicited` entry in `state_field` instead."
           },
           "options_source": {
             "type": "object",

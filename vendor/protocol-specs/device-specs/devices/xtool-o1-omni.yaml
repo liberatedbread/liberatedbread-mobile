@@ -71,6 +71,7 @@ device:
     the confirmed control surface.
   identification:
     default_port: 28900
+    lan_protocols: ["xtool-ws-v2-find"]
     notes: >
       Require deviceCode DT002 or deviceName xTool Omni Printer O1 from encrypted
       discovery or machine-info. Do not identify an O1 merely by an open port;

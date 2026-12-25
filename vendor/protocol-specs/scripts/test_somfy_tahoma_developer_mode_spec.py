@@ -272,9 +272,7 @@ def test_identify_only_tls_bearer_and_documentary_command_contract():
                 "required": True,
                 "source": "credential:owner_token",
             }, name
-    assert COMMANDS["cover_open"]["advanced"] is True
-    assert COMMANDS["cover_close"]["advanced"] is True
-    assert "advanced" not in COMMANDS["cover_stop"]
+    assert not any(command.get("advanced") for command in COMMANDS.values())
     assert "cancel_execution" not in COMMANDS
     assert "cancel_all_executions" not in COMMANDS
 
@@ -300,8 +298,7 @@ def test_movement_hazard_covers_every_deviceurl_not_only_shades():
         for endpoint in SPEC["http_endpoints"]
         if endpoint["path"].endswith("/exec/apply")
     )
-    assert apply["advanced"] is True
-    assert "garage door" in apply["advanced_reason"]
+    assert "garage door" in apply["notes"]
     for name in ("cover_open", "cover_close"):
-        assert "garage door" in SPEC["commands"][name]["advanced_reason"]
+        assert "garage door" in SPEC["commands"][name]["notes"]
     assert not SPEC["commands"]["cover_stop"].get("advanced")

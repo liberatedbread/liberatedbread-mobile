@@ -440,8 +440,7 @@ services:
             description: "Unlock the cargo latch (79)."
             value: [0x4F, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
             verification: "reported"
-            advanced: true
-            advanced_reason: "Physically unlatches the cargo compartment. Confirm the robot is stationary and the area is clear."
+            notes: "Physically unlatches the cargo compartment. Confirm the robot is stationary and the area is clear."
           update_gita:
             description: "Install downloaded OTA V2 firmware (80); use download_new_software (85) first."
             value: [0x50, 0x7F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]

@@ -22,9 +22,9 @@ shut down, and that the Android app left Google Play in 2024. The
 hardware never needed the cloud to switch anything. The problem is the keys.
 
 !!! warning "Mains voltage"
-    Crownstones switch real loads. The commands that switch a load on, dim
-    it, toggle it, lock the switch or clear a safety trip are flagged
-    `advanced`; plain Off stays one tap. Locking is persistent and blocks
+    Crownstones switch real loads. The commands that allow dimming,
+    lock the switch or clear a safety trip are flagged `advanced`; plain
+    switching is not. Locking is persistent and blocks
     every switch command, Off included, until an admin unlocks it. Built-in modules sit behind a wall plate on mains
     wiring: only a qualified person should open that up. Power-cycle a
     built-in at the breaker, never at the module.

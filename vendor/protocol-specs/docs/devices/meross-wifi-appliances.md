@@ -18,8 +18,8 @@ The authoritative details and synthetic vectors are in
 !!! warning "Garage doors and mains loads"
     `GarageDoor.State` can move a door without line of sight. Its contact sensor
     is not a safety interlock. Closing requires an attended user, a clear and
-    watched opening, and working opener safety systems. ToggleX writes are also
-    advanced, attended operations because they energize or remove mains power.
+    watched opening, and working opener safety systems. ToggleX writes
+    energize or remove mains power, so know what is plugged in.
 
 ## Discovery
 

@@ -217,8 +217,7 @@ services:
             description: "Optional StopExecution recovery with request ID 0. It is NOT required for normal open, memory reads or watchers; invoke only after explicit owner confirmation. Response 121 echoes request ID 0."
             verification: "reported"
             value: [0x78, 0x00, 0x00, 0x00, 0x00, 0x00]
-            advanced: true
-            advanced_reason: "Stops any current robot program, motion or audio. Confirm this deliberate recovery action with the owner; never use it as mandatory setup or a hidden telemetry poll."
+            notes: "Stops any current robot program, motion or audio. Confirm this deliberate recovery action with the owner; never use it as mandatory setup or a hidden telemetry poll."
   - uuid: "8903136c-5f13-4548-a885-c58779136701"
     name: "Legacy Evo service (negotiation boundary only)"
     notes: >

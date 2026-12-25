@@ -160,6 +160,12 @@ device:
     bonding: "none"
     enter_pairing_mode:
       required: false
+keep_alive:
+  - characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    command: "keep_alive"
+    every_ms: 2000
+    notes: "The vendor app's interval. What the light does without it is not recorded."
+
 services:
   - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
     name: "Govee Legacy Backlight Service"

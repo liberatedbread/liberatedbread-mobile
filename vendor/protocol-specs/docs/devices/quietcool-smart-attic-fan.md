@@ -304,17 +304,16 @@ Temperature fields use the vendor-documented 20–140 °F setting range. Cutout 
 0–100%; trigger accepts exactly 0–100% or sentinel 255, rejecting 101–254.
 Read back after writing.
 
-**Timer start, TH activation, and threshold writes are advanced operations.**
-They can energize a mains-powered fan or change later automatic behavior and
-need deliberate confirmation plus current-state readback.
+Timer start, TH activation, and threshold writes can energize a mains-powered fan or change later automatic behavior and
+need current-state readback.
 
-**Idle is the ordinary stop**, not an advanced operation:
+**Idle is the stop:**
 
 | V1 | V2 |
 |----|----|
 | `{"Api":"SetMode","Mode":"Idle"}` | `{"A":9,"M":"Idle"}` |
 
-Keep Idle available independently of advanced-start opt-ins. Do not substitute
+Keep Idle available whatever else is gated. Do not substitute
 an unvalidated direct-speed operation for stop.
 
 ## Firmware catalog
@@ -348,7 +347,7 @@ FanType gate, humidity rules, and command sequences. It covers:
   overflow, invalid measurements, and invalid states;
 - V1/V2 90.8 °F and 23% work state, compact-key scoping, cutout/trigger order,
   and exact `THREE` gating;
-- timer-save versus gated timer-start, complete thresholds, advanced/ordinary
+- timer-save versus gated timer-start, complete thresholds, start/stop
   classifications, and the absence of executable or light surfaces.
 
 These are offline consistency checks, not hardware verification.

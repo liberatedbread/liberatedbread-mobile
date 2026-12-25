@@ -45,6 +45,7 @@ device:
     local_names: ["Artiphon Orba 2"]
     service_uuids:
       - "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    require_name_and_service: true
     notes: >
       Name and service are a narrowing pair: an advertisement is this
       instrument when its name is exactly "Artiphon Orba 2" AND it carries
@@ -62,12 +63,13 @@ device:
           local_name:
             match: "exact"
             value: "Artiphon Orba 2"
+          service_uuids:
+            - "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+          require_name_and_service: true
         notes: >
-          Exact advertised name only. The BLE-MIDI service
-          (03b80e5a-ede8-4b33-a751-6ce34ec4c700) is deliberately not listed
-          here: within a ble_scan method a name and a service are
-          alternatives, and the service alone would match every BLE-MIDI
-          device. Confirm the service is present before any SysEx write.
+          Exact advertised name and the BLE-MIDI service together; the service
+          alone would match every BLE-MIDI device. Confirm the service is
+          present before any SysEx write.
           The name does not select other Artiphon models. A unit under
           another name is chosen by the user, not matched.
     identity:

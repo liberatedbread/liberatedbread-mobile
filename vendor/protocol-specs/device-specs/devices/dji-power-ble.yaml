@@ -42,7 +42,7 @@ device:
     require a bespoke handler. No generic supported claim, fixed-write command
     or automatic write during discovery is made. Safe decoded telemetry may be
     ordinary. Every control operation under protocol_details.control_policy is
-    advanced and attended, requires fresh state and matching readback, and is
+    attended, requires fresh state and matching readback, and is
     never a generic entity binding.
 
     SCOPE: only manufacturer model codes 0x94 (Power 2000), 0x97 (Power 1000
@@ -557,7 +557,6 @@ protocol_details:
       exclusions: "0x3035 -> 0x3036 consumer rows and unrecognized SDC/HMS semantics stay private raw diagnostics, never guessed sensors. Cell-level BMS is not present on this app-facing path."
   control_policy:
     common:
-      advanced: true
       attended: true
       generic_binding: false
       verification: "reported"
@@ -572,26 +571,23 @@ protocol_details:
         command: 0x63
         keys: [0x0d, 0x0e]
         targets: "AC type 2 (main sequence 1), USB-A/C types 3/4, SDC/SDC Lite types 5/6, car outlet type 7; use reported sequence."
-        advanced: true
         attended: true
         generic_binding: false
-        advanced_reason: "Cuts or energizes mains/DC outputs and everything connected. Recover with the opposite setting or the physical port control after inspecting the load."
+        notes: "Cuts or energizes mains/DC outputs and everything connected. Recover with the opposite setting or the physical port control after inspecting the load."
         policy: "Change only switch byte 1 on / 2 off in a fresh row. USB/SDC require rule 11; all writes need known rules. Rule 21 sends the full list, otherwise one row. Require matching targeted 0x0d readback."
       set_charge_limits:
         command: 0x63
         keys: [0x05, "0x06 when present", 0x0e]
-        advanced: true
         attended: true
         generic_binding: false
-        advanced_reason: "Changes battery charge/discharge limits and can alter backup reserve, runtime and charging behavior. Preserve the old limits and restore them if behavior is unexpected."
+        notes: "Changes battery charge/discharge limits and can alter backup reserve, runtime and charging behavior. Preserve the old limits and restore them if behavior is unexpected."
         policy: "Use reported bounds; discharge must remain below recharge. Preserve four bound fields. If fresh 0x06 exists, include it with level clamped to discharge+5..recharge while preserving flags/tail; malformed reserve blocks the write. Require matching 0x05 and included 0x06 readback."
       set_backup_reserve:
         command: 0x63
         keys: [0x06, 0x0e]
-        advanced: true
         attended: true
         generic_binding: false
-        advanced_reason: "Changes energy held back versus supplied to loads. Restore the previous switch and level from the saved snapshot."
+        notes: "Changes energy held back versus supplied to loads. Restore the previous switch and level from the saved snapshot."
         policy: "Only when offered; change requested switch/level in a fresh record and preserve other bytes. Level uses fresh 0x05-derived bounds. Require matching 0x06 readback."
       set_car_charger:
         command: 0x63
@@ -613,10 +609,9 @@ protocol_details:
       set_recharge_speed:
         command: 0x63
         keys: [0x1e, 0x0e]
-        advanced: true
         attended: true
         generic_binding: false
-        advanced_reason: "Changes AC charging power, heat, noise and recharge time. Restore the previously selected reported speed and follow the manual's ventilation limits."
+        notes: "Changes AC charging power, heat, noise and recharge time. Restore the previously selected reported speed and follow the manual's ventilation limits."
         policy: "Only among fresh reported speeds with rule 8 and exactly one current selection. Preserve complete child records, set chosen switch 1 and all others 2, and require matching 0x1e readback."
       set_energy_saver:
         command: 0x63
@@ -636,7 +631,6 @@ protocol_details:
         policy: "Require valid eco/rules, fresh schedule/eco snapshots, no outgoing overlap, max eight per type and conflict detection against the edit snapshot. Never clear the last period in active scheduled/grid mode. Require exact 0x16 readback; codec success is not proof of physical execution."
       station_power_off:
         declared: false
-        advanced: true
         attended: true
         reason: "No local BLE station power-off operation is established in the retained implementation. Do not alias AC-output off, display timeout or disconnect to station power-off. Physical power cycling is attended and cuts outputs."
     firmware_update:

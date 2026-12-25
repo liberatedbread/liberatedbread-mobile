@@ -460,8 +460,7 @@ commands:
         min: 1
         max: 9999
         description: "Major channel number."
-    advanced: true
-    advanced_reason: "Can cancel a recording that is in progress."
+    notes: "Can cancel a recording that is in progress."
     verification: "reported"
 
 entities:

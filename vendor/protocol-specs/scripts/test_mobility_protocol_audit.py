@@ -83,8 +83,8 @@ def test_bluetti_identity_output_gates_and_serial_scrubbing():
     assert "read-only model/serial confirmation is mandatory" in text
     for alias in ("ac_output_on", "ac_output_off", "dc_output_on", "dc_output_off"):
         block = text.split(f"          {alias}:\n", 1)[1].split("            template:", 1)[0]
-        assert "advanced: true" in block
-        assert "advanced_reason:" in block
+        assert "advanced: true" not in block
+        assert "notes:" in block
 
 
 def test_victron_second_ctr_block_and_sentinel_before_sign_rules():
@@ -461,7 +461,7 @@ def test_rideable_open_control_specs_carry_a_safety_advisory():
         assert "stationary" in advisory["detail"], name
 
 
-def test_m365_register_writes_are_advanced():
+def test_m365_register_writes_say_they_act_mid_ride():
     """A T=0x03 register write changes the scooter mid-ride; reads stay plain."""
     import yaml
 
@@ -471,10 +471,8 @@ def test_m365_register_writes_are_advanced():
     assert "cruise_on" in writes
     for name, command in commands.items():
         if name in writes:
-            assert command.get("advanced") is True, name
-            assert command.get("advanced_reason"), name
-        else:
-            assert not command.get("advanced"), name
+            assert "mid-ride" in command["notes"], name
+        assert not command.get("advanced"), name
         frame = bytes(command["value"])
         checksum = (sum(frame[2:-2]) ^ 0xFFFF) & 0xFFFF
         assert frame[-2:] == checksum.to_bytes(2, "little"), name

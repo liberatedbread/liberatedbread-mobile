@@ -32,7 +32,7 @@ the status block returned live telemetry (SOC 50 %, AC output on under a
 Auto-discovery requires that complete model+serial name; `0xFF00` is shared
 with JBD and is never identity evidence. Manually select a renamed unit and
 confirm model and serial with read-only register reads before any output write.
-All constant AC/DC on/off commands are advanced because they switch real loads.
+The AC/DC on/off commands switch real loads.
 
 ## Initial Setup
 

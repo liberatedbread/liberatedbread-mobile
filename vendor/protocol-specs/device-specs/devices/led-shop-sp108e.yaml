@@ -386,16 +386,19 @@ commands:
   check_device:
     description: "Handshake probe; expects keyed 6-byte reply, key at reply[5]."
     body: "38 00 00 00 D5 83"
+    body_encoding: "hex"
     verification: "reported"
   get_device_name:
     description: "Discovery/name query; reply[0] must equal the derived handshake key, name from reply[1]."
     body: "38 00 00 00 77 83"
+    body_encoding: "hex"
     verification: "reported"
   toggle_power:
     description: >
       Toggle power (the protocol has no discrete on/off). Read sync byte [1]
       first and only toggle when it disagrees with the desired state.
     body: "38 00 00 00 AA 83"
+    body_encoding: "hex"
     verification: "reported"
   sync_state:
     description: >
@@ -405,10 +408,33 @@ commands:
       segment field — needs hardware capture) [10..12]=adapter RGB
       [13]=ic_model [14]=record/custom count [15]=white_brightness [16]=0x83.
     body: "38 00 00 00 10 83"
+    body_encoding: "hex"
+    response:
+      prefix: "38"
+      length: 17
+      verification: "reported"
+      notes: "Discard a frame that does not open 0x38 and close 0x83; the frame has no checksum."
+      format:
+        - {offset: 0, length: 1, name: "start_flag", type: "uint8", role: "framing"}
+        - {offset: 1, length: 1, name: "is_on", type: "uint8", values: {0: "off", 1: "on"}}
+        - {offset: 2, length: 1, name: "mode", type: "uint8"}
+        - {offset: 3, length: 1, name: "speed", type: "uint8"}
+        - {offset: 4, length: 1, name: "brightness", type: "uint8"}
+        - {offset: 5, length: 1, name: "rgb_order", type: "uint8"}
+        - {offset: 6, length: 2, name: "segment_count", type: "uint16", endianness: "big", notes: "Read 0 as 1."}
+        - {offset: 8, length: 2, name: "second_count", type: "uint16", endianness: "big", notes: "LEDs per segment, or a second segment field; not settled without hardware."}
+        - {offset: 10, length: 1, name: "red", type: "uint8"}
+        - {offset: 11, length: 1, name: "green", type: "uint8"}
+        - {offset: 12, length: 1, name: "blue", type: "uint8"}
+        - {offset: 13, length: 1, name: "ic_model", type: "uint8"}
+        - {offset: 14, length: 1, name: "record_count", type: "uint8"}
+        - {offset: 15, length: 1, name: "white_brightness", type: "uint8"}
+        - {offset: 16, length: 1, name: "end_flag", type: "uint8", role: "framing"}
     verification: "reported"
   set_mode:
     description: "Select mode/effect index."
     body: "38 {mode} 00 00 2C 83"
+    body_encoding: "hex"
     parameters:
       mode:
         type: "integer"
@@ -419,6 +445,7 @@ commands:
   set_speed:
     description: "Set animation speed."
     body: "38 {speed} 00 00 03 83"
+    body_encoding: "hex"
     parameters:
       speed:
         type: "integer"
@@ -429,6 +456,7 @@ commands:
   set_brightness:
     description: "Set brightness."
     body: "38 {level} 00 00 2A 83"
+    body_encoding: "hex"
     parameters:
       level:
         type: "integer"
@@ -439,6 +467,7 @@ commands:
   set_white_brightness:
     description: "Set white-channel brightness (RGBW strips)."
     body: "38 {level} 00 00 08 83"
+    body_encoding: "hex"
     parameters:
       level:
         type: "integer"
@@ -449,6 +478,7 @@ commands:
   set_color:
     description: "Set static RGB colour (params occupy all three nonce slots)."
     body: "38 {red} {green} {blue} 22 83"
+    body_encoding: "hex"
     parameters:
       red:
         type: "integer"
@@ -469,10 +499,12 @@ commands:
   set_auto_cycle:
     description: "Enable auto mode cycling."
     body: "38 00 00 00 06 83"
+    body_encoding: "hex"
     verification: "reported"
   set_rgb_order:
     description: "Set RGB byte order for the strip."
     body: "38 {order} 00 00 3C 83"
+    body_encoding: "hex"
     parameters:
       order:
         type: "integer"
@@ -483,6 +515,7 @@ commands:
   set_ic_model:
     description: "Set LED chipset model (WS2811, SK6812, etc. — index table not recovered)."
     body: "38 {model} 00 00 1C 83"
+    body_encoding: "hex"
     parameters:
       model:
         type: "integer"
@@ -493,6 +526,7 @@ commands:
   set_pixel_count:
     description: "Set pixel (dot) count; 2-byte big-endian hypothesis — confirm on hardware."
     body: "38 {count_hi} {count_lo} 00 2D 83"
+    body_encoding: "hex"
     parameters:
       count_hi:
         type: "integer"
@@ -508,6 +542,7 @@ commands:
   set_segment_count:
     description: "Set segment count; 2-byte big-endian hypothesis — confirm on hardware."
     body: "38 {count_hi} {count_lo} 00 2E 83"
+    body_encoding: "hex"
     parameters:
       count_hi:
         type: "integer"
@@ -525,20 +560,32 @@ commands:
       Two-step rename: send this frame, await the 0x31 ACK, then send the new
       name as a raw UTF-8 payload.
     body: "38 00 00 00 14 83"
+    body_encoding: "hex"
     verification: "reported"
   set_ap_mode:
     description: "Drop the device back to SoftAP/provisioning mode."
     body: "38 00 00 00 88 83"
+    body_encoding: "hex"
     verification: "reported"
   check_busy:
     description: "Busy check; reply[0] must be 0x31 before streaming."
     body: "38 00 00 00 2F 83"
+    body_encoding: "hex"
     verification: "reported"
 
 entities:
   - platform: "light"
     name: "LED Strip"
     features: ["brightness", "color", "effect"]
+    state_command: "sync_state"
+    state_mapping:
+      is_on: "is_on"
+      on_value: 1
+      brightness: "brightness"
+      red: "red"
+      green: "green"
+      blue: "blue"
+      effect: "mode"
     notes: >
       State comes from sync_state (CMD_SYNC, 0x10): device_on at byte [1],
       mode [2], speed [3], brightness [4], white brightness [15]. Power is a

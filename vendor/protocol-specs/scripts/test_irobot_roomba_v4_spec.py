@@ -121,7 +121,7 @@ def test_command_topics_examples_and_advanced_boundaries():
             assert isinstance(body["time"], int)
     assert SPEC["commands"]["find"]["locate"] == "sound"
     assert "advanced" not in SPEC["commands"]["find"]
-    assert SPEC["commands"]["reset"]["advanced"] is True
+    assert not SPEC["commands"]["reset"].get("advanced")
     assert SPEC["commands"]["start_on_demand_ota"]["advanced"] is True
 
 

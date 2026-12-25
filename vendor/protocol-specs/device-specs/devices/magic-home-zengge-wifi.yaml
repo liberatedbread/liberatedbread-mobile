@@ -62,27 +62,48 @@ device:
   identification:
     default_port: 5577
     ssid_prefix: "LEDnet"
+    # What a controller that answered the UDP 48899 probe below, and passed
+    # its response_match, is matched back by.
+    lan_protocols: ["zengge-hf-a11"]
 
   discovery:
     methods:
-      - type: "mdns"
-        mdns:
-          # Zengge controllers do NOT advertise a dedicated mDNS service; they
-          # are found by the UDP 48899 "HF-A11ASSISTHREAD" config handshake
-          # documented in protocol_details.zengge_lan_protocol below. This block is a formal
-          # placeholder — treat the UDP probe as the real discriminator.
-          service_type: "_http._tcp.local."
-          port: 5577
+      # There is no mDNS advertisement. The Hi-Flying Wi-Fi module answers
+      # this probe whatever product it is soldered into, so response_match is
+      # what makes a reply a Zengge one.
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 48899
+          # Modules with older firmware only answer a probe sent FROM 48899
+          # (flux_led), so bind it before sending.
+          listen_port: 48899
+          broadcast_address: "255.255.255.255"
+          # ASCII "HF-A11ASSISTHREAD".
+          probe_hex: "48462D4131314153534953544852454144"
+          passive_ok: false
+          response_format: "delimited"
+          delimiter: ","
+          response_match:
+            - source: "csv:2"
+              match: "regex"
+              value: "^(AK001-ZJ|HF-[A-Z0-9]+-ZJ)[0-9]"
+              description: "The module name, field 3 of the reply. ZJ is Zengge's own suffix on a Hi-Flying part number."
           identity_mapping:
             stable_keys:
-              - source: "udp:48899#mac"
+              - source: "csv:1"
                 key: "mac"
             display:
-              source: "udp:48899#model"
+              source: "csv:2"
+        verification: "reported"
         notes: >
-          Discovery in practice is the Hi-Flying module's UDP 48899 config
-          channel: broadcast the ASCII "HF-A11ASSISTHREAD", to which modules
-          answer "+ok" and then report IP/MAC/model. See protocol_details.zengge_lan_protocol.
+          The reply is one ASCII line, `ip,mac,module`, for example
+          192.0.2.40,001122334455,AK001-ZJ2145. flux_led's model table lists
+          AK001-ZJ100 to AK001-ZJ21413 and HF-A11-ZJ002 to HF-LPB100-ZJ2001.
+          Some old controllers answer with the bare module name HF-LPB100,
+          which other makers' products do as well: such a reply is not
+          claimed here, and those units are reached by address. Mi-Light
+          bridges answer the same probe (limitlessled-milight-bridge).
+          Reported by flux_led and zengge-lightcontrol, not run here.
     identity:
       stable_keys: ["mac"]
       display: "model"
@@ -223,7 +244,7 @@ protocol_details:
         the inner command in an outer frame beginning B0 B1 B2 B3 00 01.
     discovery:
       transport: "UDP, port 48899"
-      handshake: "Broadcast ASCII 'HF-A11ASSISTHREAD'; module answers '+ok', then reports IP/MAC/model. Same channel configures the home SSID/passphrase."
+      handshake: "Broadcast ASCII 'HF-A11ASSISTHREAD'; module answers with one line, 'ip,mac,module' (see device.discovery). '+ok' prefixes the replies to the AT commands that may follow on the same port. Same channel configures the home SSID/passphrase."
     cloud_note: >
       Cloud path (not needed locally): bulbs tunnel to wifi.magichue.net:8805,
       AES256 with a shared secret. Local TCP 5577 is wholly independent of it.
@@ -243,11 +264,13 @@ commands:
     description: "Power on. Frame: 71 23 0F <checksum>."
     transport: "tcp-json"
     body: "71 23 0F A3"
+    body_encoding: "hex"
     verification: "reported"
   turn_off:
     description: "Power off. Frame: 71 24 0F <checksum>."
     transport: "tcp-json"
     body: "71 24 0F A4"
+    body_encoding: "hex"
     verification: "reported"
   set_color:
     description: >
@@ -256,6 +279,7 @@ commands:
       white-only, 0xFF both) per flux_led.
     transport: "tcp-json"
     body: "31 {red} {green} {blue} {white} F0 0F {checksum}"
+    body_encoding: "hex"
     parameters:
       red:
         type: "uint8"
@@ -268,7 +292,8 @@ commands:
         description: "Blue 0-255."
       white:
         type: "uint8"
-        description: "White channel 0-255 (0 for RGB-only fixtures)."
+        default: 0
+        description: "White channel 0-255. 0 when only a colour is being set, and on RGB-only fixtures; the F0 write mode after it leaves the white channel alone either way."
       checksum:
         type: "uint8"
         # Additive sum over the WHOLE frame -- the 0x31 opcode is covered
@@ -282,15 +307,51 @@ commands:
     description: "Query power/colour state. Frame: 81 8A 8B <checksum>. Reply begins 0x81 (modern) or 0x66 (original)."
     transport: "tcp-json"
     body: "81 8A 8B 96"
+    body_encoding: "hex"
+    response:
+      prefix: "81"
+      length: 14
+      verification: "reported"
+      notes: >
+        The modern frame, as flux_led reads it. Byte 13 is the sum of bytes
+        0-12, mod 256; discard a frame where it is not. Boards that answer
+        0x66 use an 11-byte frame with another layout, which is not given
+        here. flux_led's example frame, from a five-channel controller:
+        81 25 23 61 21 06 38 05 06 f9 01 00 0f 9d.
+      format:
+        - {offset: 0, length: 1, name: "header", type: "uint8", role: "framing", notes: "Always 0x81."}
+        - {offset: 1, length: 1, name: "model_number", type: "uint8", role: "identity"}
+        # The byte is 0x23 on and 0x24 off, the same two that turn_on and
+        # turn_off send, and bit 0 is what separates them.
+        - {offset: 2, length: 1, name: "is_on", type: "uint8", mask: 1, values: {0: "off", 1: "on"}, notes: "Whole byte: 0x23 on, 0x24 off."}
+        - {offset: 3, length: 1, name: "preset_pattern", type: "uint8"}
+        - {offset: 4, length: 1, name: "mode", type: "uint8", notes: "1 warm white, 2 warm and cool white, 3 RGB, 4 RGBW, 5 RGB and both whites, per flux_led. Its own example reads 0x21, so other bits can be set above these."}
+        - {offset: 5, length: 1, name: "speed", type: "uint8", notes: "0x01 fastest, 0x1F slowest."}
+        - {offset: 6, length: 1, name: "red", type: "uint8"}
+        - {offset: 7, length: 1, name: "green", type: "uint8"}
+        - {offset: 8, length: 1, name: "blue", type: "uint8"}
+        - {offset: 9, length: 1, name: "warm_white", type: "uint8"}
+        - {offset: 10, length: 1, name: "firmware_version", type: "uint8", role: "identity"}
+        - {offset: 11, length: 1, name: "cool_white", type: "uint8"}
+        - {offset: 12, length: 1, name: "color_mode", type: "uint8", notes: "0xF0 colours were set, 0x0F whites, 0x00 both."}
+        - {offset: 13, length: 1, name: "checksum", type: "uint8", role: "framing"}
     verification: "reported"
 
 entities:
   - platform: "light"
     name: "LED Controller"
     features: ["rgb"]
+    state_command: "query_state"
+    state_mapping:
+      is_on: "is_on"
+      on_value: 1
+      red: "red"
+      green: "green"
+      blue: "blue"
     commands:
       turn_on: "turn_on"
       turn_off: "turn_off"
+      set_color: "set_color"
 
 helpful_urls:
   - title: "Danielhiversen/flux_led"

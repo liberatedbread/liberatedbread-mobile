@@ -399,7 +399,6 @@ def test_safety_scope_advanced_surfaces_and_full_state_commands():
     advanced_names = {
         "disable_client_verification",
         "enable_client_verification",
-        "restart",
         "factory_reset",
         "firmware_prepare",
         "firmware_execute",
@@ -418,7 +417,9 @@ def test_safety_scope_advanced_surfaces_and_full_state_commands():
         for entity in SPEC["entities"]
         for binding in entity.get("commands", {}).values()
     }
-    assert bound.isdisjoint(advanced_names)
+    assert bound.isdisjoint(advanced_names | {"restart"})
+    assert not SPEC["commands"]["restart"].get("advanced")
+    assert SPEC["commands"]["restart"]["generic_binding"] is False
     assert DETAILS["advanced"] is True
     assert DETAILS["attended"] is True
     assert DETAILS["generic_binding"] is False

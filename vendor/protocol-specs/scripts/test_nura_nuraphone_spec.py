@@ -763,8 +763,8 @@ def test_declared_command_boundary(spec):
         assert command["upstream_status"] == "CONFIRMED", name
         assert command["verification"] == "reported", name
         if command["access"] == "write":
-            assert command["advanced"] is True, name
-            assert command["advanced_reason"], name
+            assert not command.get("advanced"), name
+            assert command["notes"], name
             assert command["attended"], name
     for name in ("anc_set", "immersion_set", "personalisation_set", "profile_set"):
         assert "off-head" in catalog[name]["attended"]

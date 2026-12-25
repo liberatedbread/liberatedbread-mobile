@@ -34,10 +34,11 @@ def test_override_command_bodies(command_name: str, expected: dict) -> None:
 
 
 @pytest.mark.parametrize("command_name", ["set_current", "resume"])
-def test_active_state_commands_are_advanced(command_name: str) -> None:
+def test_active_state_commands_say_they_start_charging(command_name: str) -> None:
+    """Resuming is ordinary; the mains current limit is the hazard."""
     command = COMMANDS[command_name]
-    assert command["advanced"] is True
-    reason = command["advanced_reason"].lower()
+    assert bool(command.get("advanced")) is (command_name == "set_current")
+    reason = (command.get("advanced_reason") or command["notes"]).lower()
     assert "active" in reason
     assert "start" in reason
     assert "charging" in reason

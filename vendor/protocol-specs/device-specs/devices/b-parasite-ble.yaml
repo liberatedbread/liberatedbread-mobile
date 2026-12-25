@@ -47,6 +47,9 @@ device:
       restated here.
 
   identification:
+    service_data:
+      - uuid: "0000fcd2-0000-1000-8000-00805f9b34fb"
+        notes: "Default firmware. Shared by every BTHome sensor."
     manufacturer_data:
       description: >
         Default firmware broadcasts BTHome v2 in BLE SERVICE DATA under UUID

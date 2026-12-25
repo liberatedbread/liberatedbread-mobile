@@ -45,7 +45,7 @@ device:
     brand Sana uses the same protocol, with G as the second name character.
   safety_advisory:
     severity: "warning"
-    acknowledge_required: true
+    acknowledge_required: false
     summary: >-
       This controls heating worn against the skin. Too high a level, or heat
       left on unattended, can burn.
@@ -179,7 +179,7 @@ services:
           heat_off:
             description: >
               Heat level 0, status lights on, interval off: the text
-              "0,0,0,0,1,1,0,0,0". Ordinary rather than advanced, so the
+              "0,0,0,0,1,1,0,0,0". One fixed text, so the
               wearer can always stop the heat in one tap.
             verification: "reported"
             value: [0x30, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x31, 0x2C, 0x31, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30]
@@ -189,8 +189,7 @@ services:
               "0,<level>,0,0,1,1,0,0,0". Also turns the status lights on and
               interval heating off, because the record carries every setting.
             verification: "reported"
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Turns on or raises heating worn against the skin, which can burn
               at a high level or if left on. Confirm the level with the wearer
               and keep Off (heat_off) in reach; it undoes this.
@@ -210,8 +209,7 @@ services:
               Limited here to one-digit times; the app also offers 10, 15 and
               20, which are two ASCII digits and make the record longer.
             verification: "reported"
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Turns on heating worn against the skin, and it comes back on by
               itself after each pause. Confirm level and times with the wearer
               and keep Off (heat_off) in reach; it undoes this.

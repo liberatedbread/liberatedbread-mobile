@@ -88,9 +88,8 @@ whichever the toy obeys.
 Only commands with an established payload are declared in the YAML.
 Auto-mode offsets, debug-log transfer, calibration, driver assist, set time
 and bootloader entry are listed so they can be captured, but their payloads
-cannot be inferred from a code number alone. Move and spin are flagged
-`advanced` because they drive a robot with no established physical scaling;
-sleep, turn off and reset heading are ordinary app controls and are not.
+cannot be inferred from a code number alone. Nobody has
+established how move and spin values scale to real speed, so start small.
 
 ### Drive vector
 

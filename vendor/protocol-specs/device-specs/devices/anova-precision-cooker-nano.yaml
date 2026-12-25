@@ -52,7 +52,7 @@ device:
     summary: >-
       This spec documents commands that can start and retarget an immersion
       heater. Start and setpoint require a deliberate action by a dedicated
-      client; stop remains ordinary/non-advanced in the documentary catalogue.
+      client; stop is always available.
     detail: >-
       Use only a correctly installed cooker with the water and vessel conditions
       required by its own vendor instructions. No authentic Nano manual was
@@ -286,8 +286,7 @@ services:
                   6: "C"
                   7: "F"
                 description: "Non-negative raw tenths of a degree in the current unit (65.5 becomes 655). UnitTypes 0/4/6 map to C and 1/5/7 to F, while setpoint scale remains 0.1. A future dedicated encoder truncates temperature x 10 toward zero and emits unsigned protobuf varint; no safe maximum is asserted."
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changing the target can heat an active bath, and the same number
               means different temperatures in C and F. Read the current unit and
               confirm physical setup with the owner present; read target/sensors
@@ -313,8 +312,7 @@ services:
                 labels: ["0.1 Celsius", "0.1 Fahrenheit"]
                 description: "UnitType enum value placed in IntegerValue.value. The reference client uses only 0 and 1 for writes."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Changes the unit every temperature on this link is read and written in. Send only while the cooker is not cooking: whether the device converts a running setpoint across the change is not established, and a setpoint read in the wrong unit can leave food undercooked or overheat the bath."
+            notes: "Changes the unit every temperature on this link is read and written in. Send only while the cooker is not cooking: whether the device converts a running setpoint across the change is not established, and a setpoint read in the wrong unit can leave food undercooked or overheat the bath."
           get_temperature_unit:
             description: "Domain 0, type 7, empty payload, pre-COBS. Required before temperature interpretation. Expected IntegerValue carries a UnitType; 0/4/6 mean C and 1/5/7 mean F for display, with scale 10/100/1 respectively. Documentary only; no executable value or entity binding."
             command_id: 7
@@ -322,8 +320,7 @@ services:
           start_cooking:
             description: "Domain 0, type 10 (0x0a), empty payload, pre-COBS. The reference sets a local flag after any raw response; that is not evidence of actual heating. Confirm state through real responses once a capture establishes them. No generic turn_on binding exists: advanced confirmation and outcome-unknown semantics require a dedicated UI. Stop remains documented separately, not a success proof."
             command_id: 10
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               This can start an immersion heater. Confirm the unit, setpoint,
               timer and physical setup with the owner present. No validated
               cooking-state response exists here, so stop immediately on any
@@ -331,7 +328,7 @@ services:
               There is deliberately no generic action binding for this command.
             verification: "reported"
           stop_cooking:
-            description: "Domain 0, type 11 (0x0b), empty payload, pre-COBS. Ordinary recovery command, deliberately not advanced and not exposed as a generic turn_off action. A raw response, cleared local flag or write result does not prove the heater stopped."
+            description: "Domain 0, type 11 (0x0b), empty payload, pre-COBS. Recovery command, not exposed as a generic turn_off action. A raw response, cleared local flag or write result does not prove the heater stopped."
             command_id: 11
             verification: "reported"
           set_cooking_timer:
@@ -579,10 +576,10 @@ protocol_details:
     state_and_alerts: "ASYNC, DeviceState and alert vectors are schema candidates only; no live state machine is claimed."
 
 # No entities block is declared. Without a real COBS handler and a dedicated UI
-# that preserves advanced confirmation and outcome-unknown state, generic
+# that preserves outcome-unknown state, generic
 # consumer bindings could emit malformed writes or invent on/off success. This
-# covers start/stop as well as setpoint, unit, timer and read actions. Stop stays
-# ordinary/non-advanced in the documentary catalogue, never proof of stopped state.
+# covers start/stop as well as setpoint, unit, timer and read actions. A stop
+# reply is never proof of stopped state.
 
 evidence:
   documentation_review: >-

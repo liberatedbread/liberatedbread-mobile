@@ -104,6 +104,7 @@ device:
 
   identification:
     default_port: 9080
+    lan_protocols: ["sengled-udp-json"]
 
   discovery:
     methods:
@@ -291,6 +292,7 @@ device:
                   required: true
                   description: "Time zone name; the bulb later reports it back as the timeZone status attribute."
                 - name: "payload.routerInfo.ssid"
+                  role: "ssid"
                   type: "string"
                   required: true
                   description: "Home 2.4 GHz SSID (ASCII). Empty string when bssid is used instead."
@@ -299,6 +301,7 @@ device:
                   required: false
                   description: "Uppercase colon-separated BSSID, only when the SSID is not ASCII."
                 - name: "payload.routerInfo.password"
+                  role: "passphrase"
                   type: "string"
                   required: true
                   description: "Home Wi-Fi passphrase, in the clear inside the RC4 envelope."
@@ -685,21 +688,26 @@ mqtt_topics:
     payload_format:
       encoding: "json"
 
+# `body_encoding: json`: the body is the whole datagram or MQTT payload, with
+# nothing wrapped around it. That is why there is no protocol_handler to name.
 commands:
   turn_on:
     description: "Turn the bulb on (UDP)."
     transport: "udp"
     body: '{"func":"set_device_switch","param":{"switch":1}}'
+    body_encoding: "json"
     verification: "reported"
   turn_off:
     description: "Turn the bulb off (UDP)."
     transport: "udp"
     body: '{"func":"set_device_switch","param":{"switch":0}}'
+    body_encoding: "json"
     verification: "reported"
   set_brightness:
     description: "Set brightness as a percentage (UDP)."
     transport: "udp"
     body: '{"func":"set_device_brightness","param":{"brightness":{level}}}'
+    body_encoding: "json"
     parameters:
       level:
         type: "integer"
@@ -713,6 +721,7 @@ commands:
     description: "Set an RGB colour; switches the bulb to its RGB engine (UDP). Colour bulbs only."
     transport: "udp"
     body: '{"func":"set_device_color","param":{"red":{red},"green":{green},"blue":{blue}}}'
+    body_encoding: "json"
     parameters:
       red:
         type: "uint8"
@@ -737,6 +746,7 @@ commands:
     description: "Set colour temperature on the bulb's 1-100 warm-to-cool scale; switches the bulb to its white engine (UDP)."
     transport: "udp"
     body: '{"func":"set_device_colortemp","param":{"colorTemperature":{level}}}'
+    body_encoding: "json"
     parameters:
       level:
         type: "integer"
@@ -754,21 +764,25 @@ commands:
     description: "Read the bulb's identity and channel state (search_devices); also the discovery probe. Reply: payload_formats.SearchDevicesReply."
     transport: "udp"
     body: '{"func":"search_devices","param":{}}'
+    body_encoding: "json"
     verification: "reported"
   get_brightness:
     description: "Read brightness 0-100 (result.brightness)."
     transport: "udp"
     body: '{"func":"get_device_brightness","param":{}}'
+    body_encoding: "json"
     verification: "reported"
   get_software_version:
     description: "Read the firmware version string (result.version)."
     transport: "udp"
     body: '{"func":"get_software_version","param":{}}'
+    body_encoding: "json"
     verification: "reported"
   set_pwm:
     description: "Drive the four LED channels directly, 0-100 each; volatile, exits on any persistent setter. For testing and effects, not for state a client expects to read back."
     transport: "udp"
     body: '{"func":"set_device_pwm","param":{"r":{r},"g":{g},"b":{b},"w":{w}}}'
+    body_encoding: "json"
     parameters:
       r:
         type: "integer"
@@ -799,11 +813,13 @@ commands:
     description: "Reboot the bulb (UDP). Credentials survive."
     transport: "udp"
     body: '{"func":"reboot","param":{}}'
+    body_encoding: "json"
     verification: "reported"
   factory_reset:
     description: "Factory-reset the bulb over UDP: clears Wi-Fi and cloud URLs and returns it to the setup AP."
     transport: "udp"
     body: '{"func":"factory_reset","param":{}}'
+    body_encoding: "json"
     advanced: true
     advanced_reason: "Drops the bulb off the network; recovery is the provisioning exchange over its setup AP (setup.methods[0]), which needs someone within Wi-Fi range of the bulb."
     verification: "reported"
@@ -811,6 +827,7 @@ commands:
     description: "Enter the firmware's factory/test mode (set_factory_mode). What it changes is not documented; get_factory_mode reads it back."
     transport: "udp"
     body: '{"func":"set_factory_mode","param":{}}'
+    body_encoding: "json"
     advanced: true
     advanced_reason: "Undocumented mode on production firmware. Read get_factory_mode first so the previous value is known; a reboot is the only recovery anyone has reported."
     verification: "reported"
@@ -818,6 +835,7 @@ commands:
     description: "Tell the bulb to fetch a firmware image from an HTTP URL and write it to its OTA slot (UDP). The MQTT 'update' type does the same."
     transport: "udp"
     body: '{"func":"update_led_firmware","param":{"ota_url":"{ota_url}"}}'
+    body_encoding: "json"
     parameters:
       ota_url:
         type: "string"
@@ -831,6 +849,7 @@ commands:
     transport: "mqtt"
     path: "wifielement/{mac}/update"
     body: '[{"dn":"{mac}","type":"switch","value":"1","time":{time}}]'
+    body_encoding: "json"
     parameters:
       mac:
         type: "string"
@@ -847,6 +866,7 @@ commands:
     transport: "mqtt"
     path: "wifielement/{mac}/update"
     body: '[{"dn":"{mac}","type":"switch","value":"0","time":{time}}]'
+    body_encoding: "json"
     parameters:
       mac:
         type: "string"
@@ -863,6 +883,7 @@ commands:
     transport: "mqtt"
     path: "wifielement/{mac}/update"
     body: '[{"dn":"{mac}","type":"brightness","value":"{level}","time":{time}}]'
+    body_encoding: "json"
     parameters:
       mac:
         type: "string"
@@ -886,6 +907,7 @@ commands:
     transport: "mqtt"
     path: "wifielement/{mac}/update"
     body: '[{"dn":"{mac}","type":"color","value":"{red}:{green}:{blue}","time":{time}}]'
+    body_encoding: "json"
     parameters:
       mac:
         type: "string"
@@ -920,6 +942,7 @@ commands:
     transport: "mqtt"
     path: "wifielement/{mac}/update"
     body: '[{"dn":"{mac}","type":"colorTemperature","value":"{level}","time":{time}},{"dn":"{mac}","type":"switch","value":"1","time":{time}}]'
+    body_encoding: "json"
     parameters:
       mac:
         type: "string"
@@ -942,6 +965,7 @@ commands:
     transport: "mqtt"
     path: "wifielement/{mac}/update"
     body: '[{"dn":"{mac}","type":"reset","value":"1","time":{time}}]'
+    body_encoding: "json"
     parameters:
       mac:
         type: "string"
@@ -1000,6 +1024,13 @@ entities:
     name: "Sengled Wi-Fi Light"
     features: ["brightness", "rgb", "color_temp"]
     state_command: "get_state"
+    state_mapping:
+      # A channel is lit when its `freq` is 0, and the bulb is on when any
+      # channel is. A white bulb reports W alone and a colour one R, G and B.
+      is_on_any: ["result.R.freq", "result.G.freq", "result.B.freq", "result.W.freq"]
+      on_value: 0
+      # Brightness is the answer to a question of its own.
+      brightness: {command: "get_brightness", path: "result.brightness"}
     commands:
       turn_on: "turn_on"
       turn_off: "turn_off"

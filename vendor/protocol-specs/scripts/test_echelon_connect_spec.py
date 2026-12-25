@@ -149,13 +149,16 @@ def test_set_speed_vector_is_big_endian_thousandths():
     assert built[3:5] == (8500).to_bytes(2, "big")
 
 
-def test_treadmill_writes_are_flagged():
+def test_writes_that_do_more_than_they_say_are_flagged():
     cmds = commands()
     # set_resistance shares opcode 0xb1 with treadmill incline.
-    for name in ("set_speed", "set_incline", "set_resistance", "start_stream_or_belt",
+    for name in ("set_resistance", "start_stream_or_belt",
                  "treadmill_start_d0_00", "treadmill_start_d0_11"):
         assert cmds[name]["advanced"] is True
         assert cmds[name]["advanced_reason"]
+    for name in ("set_speed", "set_incline"):
+        assert not cmds[name].get("advanced")
+        assert cmds[name]["notes"]
     assert SPEC["device"]["safety_advisory"]["severity"] in {"warning", "danger"}
 
 

@@ -128,7 +128,8 @@ device:
 
     SAFETY: these units drive real mains AC outputs. Switching AC output off
     cuts whatever is plugged in, and switching it on energises sockets that
-    somebody may be wiring. The AC and power-off commands are advanced.
+    somebody may be wiring. Once powered off, a
+    unit only comes back from its front panel.
   safety_advisory:
     severity: "warning"
     summary: "These commands switch a mains AC inverter on and off remotely; an unexpected change can cut power to a load or energise a socket."
@@ -404,38 +405,32 @@ services:
           v2_ac_output_on:
             description: "V2 RIVER 2 / DELTA 2 / DELTA 3 1500 class units, not DELTA Pro and not DELTA 2 Max (R351/R354): switch AC on at destination 0x05, set 0x20, id 0x42. Payload [01, FF×6]: enable, X-Boost, output voltage u32, output frequency; FF leaves a setting unchanged."
             value: [0xAA, 0x02, 0x07, 0x00, 0xDE, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x05, 0x20, 0x42, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x6B, 0x11]
-            advanced: true
-            advanced_reason: "Energises the unit's mains AC sockets. Anything plugged in starts, and the sockets become live. Recover by sending v2_ac_output_off or pressing the AC button on the front panel."
+            notes: "Energises the unit's mains AC sockets. Anything plugged in starts, and the sockets become live. Recover by sending v2_ac_output_off or pressing the AC button on the front panel."
             verification: "reported"
           v2_ac_output_off:
             description: "V2 RIVER 2 / DELTA 2 / DELTA 3 1500 class units, not DELTA Pro and not DELTA 2 Max (R351/R354): switch AC off with the same destination-0x05 frame and enable 00."
             value: [0xAA, 0x02, 0x07, 0x00, 0xDE, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x05, 0x20, 0x42, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7B, 0xD1]
-            advanced: true
-            advanced_reason: "Cuts mains power to every AC load plugged into the unit. Recover by sending v2_ac_output_on or pressing the AC button on the front panel."
+            notes: "Cuts mains power to every AC load plugged into the unit. Recover by sending v2_ac_output_on or pressing the AC button on the front panel."
             verification: "reported"
           v2_delta_pro_ac_output_on:
             description: "DELTA Pro only: switch AC on at destination 0x04 (not the generic V2 destination 0x05), set 0x20, id 0x42, payload [01, FF×6]."
             value: [0xAA, 0x02, 0x07, 0x00, 0xDE, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x04, 0x20, 0x42, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x3A, 0xD4]
-            advanced: true
-            advanced_reason: "Energises the DELTA Pro's mains AC sockets. Recover by sending v2_delta_pro_ac_output_off or pressing the AC button on the front panel."
+            notes: "Energises the DELTA Pro's mains AC sockets. Recover by sending v2_delta_pro_ac_output_off or pressing the AC button on the front panel."
             verification: "reported"
           v2_delta_pro_ac_output_off:
             description: "DELTA Pro only: switch AC off with the same destination-0x04 frame and enable 00."
             value: [0xAA, 0x02, 0x07, 0x00, 0xDE, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x04, 0x20, 0x42, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x2A, 0x14]
-            advanced: true
-            advanced_reason: "Cuts mains power to every DELTA Pro AC load. Recover by sending v2_delta_pro_ac_output_on or pressing the AC button on the front panel."
+            notes: "Cuts mains power to every DELTA Pro AC load. Recover by sending v2_delta_pro_ac_output_on or pressing the AC button on the front panel."
             verification: "reported"
           v2_delta_2_max_ac_output_on:
             description: "DELTA 2 Max (serial R351/R354) only: switch AC on at destination 0x04 (not the generic V2 destination 0x05), set 0x20, id 0x42, payload [01, FF×6]. Same bytes as the DELTA Pro frame; a separate row so each model's scope stays exact."
             value: [0xAA, 0x02, 0x07, 0x00, 0xDE, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x04, 0x20, 0x42, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x3A, 0xD4]
-            advanced: true
-            advanced_reason: "Energises the DELTA 2 Max's mains AC sockets. Anything plugged in starts. Recover by sending v2_delta_2_max_ac_output_off or pressing the AC button on the front panel."
+            notes: "Energises the DELTA 2 Max's mains AC sockets. Anything plugged in starts. Recover by sending v2_delta_2_max_ac_output_off or pressing the AC button on the front panel."
             verification: "reported"
           v2_delta_2_max_ac_output_off:
             description: "DELTA 2 Max (serial R351/R354) only: switch AC off with the same destination-0x04 frame and enable 00."
             value: [0xAA, 0x02, 0x07, 0x00, 0xDE, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x04, 0x20, 0x42, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x2A, 0x14]
-            advanced: true
-            advanced_reason: "Cuts mains power to every DELTA 2 Max AC load. Recover by sending v2_delta_2_max_ac_output_on or pressing the AC button on the front panel."
+            notes: "Cuts mains power to every DELTA 2 Max AC load. Recover by sending v2_delta_2_max_ac_output_on or pressing the AC button on the front panel."
             verification: "reported"
           v2_dc_12v_output_on:
             description: "V2 units except R511: switch the 12 V car-socket output on (destination 0x05, set 0x20, id 0x51, payload 01). R511 uses v2_r511_dc_12v_output_on instead."
@@ -492,38 +487,32 @@ services:
           v3_ac_output_on:
             description: "V3 RIVER 3 / DELTA 3 class units, not DELTA Pro 3: switch AC on with a settings write (destination 0x02, set 0xFE, id 0x11, version 0x13) whose protobuf payload is generic field 76 = true."
             value: [0xAA, 0x13, 0x03, 0x00, 0x43, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0xE0, 0x04, 0x01, 0x32, 0x42]
-            advanced: true
-            advanced_reason: "Energises the unit's mains AC sockets. Anything plugged in starts, and the sockets become live. Recover by sending v3_ac_output_off or pressing the AC button on the front panel."
+            notes: "Energises the unit's mains AC sockets. Anything plugged in starts, and the sockets become live. Recover by sending v3_ac_output_off or pressing the AC button on the front panel."
             verification: "reported"
           v3_ac_output_off:
             description: "V3 RIVER 3 / DELTA 3 class units, not DELTA Pro 3: switch AC off with generic field 76 = false."
             value: [0xAA, 0x13, 0x03, 0x00, 0x43, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0xE0, 0x04, 0x00, 0xF3, 0x82]
-            advanced: true
-            advanced_reason: "Cuts mains power to every AC load plugged into the unit. Recover by sending v3_ac_output_on or pressing the AC button on the front panel."
+            notes: "Cuts mains power to every AC load plugged into the unit. Recover by sending v3_ac_output_on or pressing the AC button on the front panel."
             verification: "reported"
           v3_delta_pro_3_ac_high_voltage_on:
             description: "DELTA Pro 3 only: switch the high-voltage AC outlet bank on with bank-specific field 15 = true; do not substitute generic field 76."
             value: [0xAA, 0x13, 0x02, 0x00, 0x56, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0x78, 0x01, 0xCC, 0x52]
-            advanced: true
-            advanced_reason: "Energises the DELTA Pro 3 high-voltage mains outlet bank. Recover by sending v3_delta_pro_3_ac_high_voltage_off or pressing the AC button on the front panel."
+            notes: "Energises the DELTA Pro 3 high-voltage mains outlet bank. Recover by sending v3_delta_pro_3_ac_high_voltage_off or pressing the AC button on the front panel."
             verification: "reported"
           v3_delta_pro_3_ac_high_voltage_off:
             description: "DELTA Pro 3 only: switch the high-voltage AC outlet bank off with bank-specific field 15 = false."
             value: [0xAA, 0x13, 0x02, 0x00, 0x56, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0x78, 0x00, 0x0D, 0x92]
-            advanced: true
-            advanced_reason: "Cuts mains power to the DELTA Pro 3 high-voltage outlet bank. Recover by sending v3_delta_pro_3_ac_high_voltage_on or pressing the AC button on the front panel."
+            notes: "Cuts mains power to the DELTA Pro 3 high-voltage outlet bank. Recover by sending v3_delta_pro_3_ac_high_voltage_on or pressing the AC button on the front panel."
             verification: "reported"
           v3_delta_pro_3_ac_low_voltage_on:
             description: "DELTA Pro 3 only: switch the low-voltage AC outlet bank on with bank-specific field 16 = true; do not substitute generic field 76."
             value: [0xAA, 0x13, 0x03, 0x00, 0x43, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0x80, 0x01, 0x01, 0x31, 0x0C]
-            advanced: true
-            advanced_reason: "Energises the DELTA Pro 3 low-voltage mains outlet bank. Recover by sending v3_delta_pro_3_ac_low_voltage_off or pressing the AC button on the front panel."
+            notes: "Energises the DELTA Pro 3 low-voltage mains outlet bank. Recover by sending v3_delta_pro_3_ac_low_voltage_off or pressing the AC button on the front panel."
             verification: "reported"
           v3_delta_pro_3_ac_low_voltage_off:
             description: "DELTA Pro 3 only: switch the low-voltage AC outlet bank off with bank-specific field 16 = false."
             value: [0xAA, 0x13, 0x03, 0x00, 0x43, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0x80, 0x01, 0x00, 0xF0, 0xCC]
-            advanced: true
-            advanced_reason: "Cuts mains power to the DELTA Pro 3 low-voltage outlet bank. Recover by sending v3_delta_pro_3_ac_low_voltage_on or pressing the AC button on the front panel."
+            notes: "Cuts mains power to the DELTA Pro 3 low-voltage outlet bank. Recover by sending v3_delta_pro_3_ac_low_voltage_on or pressing the AC button on the front panel."
             verification: "reported"
           v3_dc_12v_output_on:
             description: "V3 RIVER 3 / DELTA 3 / DELTA Pro 3, never DELTA Pro Ultra (Y711, own messages): switch the 12 V car-socket output on (field 18 = true)."
@@ -572,8 +561,7 @@ services:
           v3_power_off:
             description: "V3 RIVER 3 / DELTA 3 only: switch the whole unit off (field 3 = true). ha-ef-ble ships it disabled by default and sends it from those two clients only, not DELTA Pro 3 or DELTA Pro Ultra."
             value: [0xAA, 0x13, 0x02, 0x00, 0x56, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x02, 0x01, 0x01, 0xFE, 0x11, 0x18, 0x01, 0xE4, 0x52]
-            advanced: true
-            advanced_reason: "Turns the power station off, which cuts every AC, DC and USB output and ends the BLE link. Nothing can switch it back on over BLE. Recover with the power button on the front panel."
+            notes: "Turns the power station off, which cuts every AC, DC and USB output and ends the BLE link. Nothing can switch it back on over BLE. Recover with the power button on the front panel."
             verification: "reported"
         verification: "reported"
       - uuid: "00000003-0000-1000-8000-00805f9b34fb"
@@ -1192,7 +1180,7 @@ helpful_urls:
   - title: "EcoFlow downloads: app, user manuals and support documents"
     url: "https://us.ecoflow.com/pages/download"
     kind: "manual"
-    description: "Vendor index of user manuals for every RIVER, DELTA and DELTA Pro model. Pick the exact model; the panel buttons used to recover from the advanced commands are described there."
+    description: "Vendor index of user manuals for every RIVER, DELTA and DELTA Pro model. Pick the exact model; the panel buttons used to turn a unit back on are described there."
   - title: "rabits/ha-ef-ble"
     url: "https://github.com/rabits/ha-ef-ble"
     kind: "implementation"

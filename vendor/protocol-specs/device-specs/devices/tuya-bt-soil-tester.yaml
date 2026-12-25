@@ -45,8 +45,8 @@ device:
     PROTOCOL: this is a Tuya BLE "single-point" device — connectable GATT,
     NOT BLE mesh and NOT a passive beacon. Advertisements carry device
     identity only, never sensor readings; the ble_monitor project confirms
-    SGS01 cannot be supported passively. Selection is manual because the
-    generic matcher has no service_data key: classic <=3 advertisements use
+    SGS01 cannot be supported passively. Selection is manual because service
+    data names only the Tuya platform: classic <=3 advertisements use
     A201 and protocol-4 advertisements use FD50 service data, both with
     company ID 0x07D0. Protocol <=3 uses GATT service 0x1910 with write
     0x2B11 and notify 0x2B10. Protocol 4 instead uses service 0xFD50 with
@@ -129,12 +129,9 @@ device:
 
   discovery:
     none: >
-      Manual selection is required until the generic BLE schema/mobile matcher
-      supports service data. Protocol-4 advertisements use FD50 service data;
+      Manual selection is required: service data names only the platform. Protocol-4 advertisements use FD50 service data;
       classic protocol <=3 falls back to A201, both with company 0x07D0.
-      Neither is an advertised GATT service UUID or product-specific identity,
-      and putting either in an invisible discovery.service_data key would make
-      the spec look matched when no consumer can match it. Confirm the product
+      Neither is an advertised GATT service UUID or product-specific identity. Confirm the product
       ID and protocol-specific GATT layout before starting a session.
     identity:
       stable_keys: ["address"]
@@ -189,8 +186,7 @@ device:
               - action: >
                   Put the tester in pairing mode (per the vendor quick-start:
                   batteries in / reset pin held), then manually select the
-                  product rather than relying on an unsupported service_data
-                  matcher. Expect A201 for classic <=3 or FD50 for protocol 4,
+                  product by hand; service data cannot identify it. Expect A201 for classic <=3 or FD50 for protocol 4,
                   plus manufacturer company ID 0x07D0.
                 actor: "user"
               - action: >
@@ -409,8 +405,8 @@ protocol_details:
       protocol_4:
         service_data_uuid: "0xFD50"
         role: "Protocol-4 identity record; the maintained implementation tries FD50 before the classic fallback"
-      service_data_matching_supported: false
-      selection: "Manual product-ID and protocol/GATT confirmation is required because the generic BLE schema/mobile matcher has no service_data key; neither service-data UUID is an advertised GATT service UUID or soil-specific identity."
+      service_data_identifies_product: false
+      selection: "Manual product-ID and protocol/GATT confirmation is required; neither service-data UUID is an advertised GATT service UUID or soil-specific identity."
       notes: "Reported identity only; no sensor readings are ever broadcast."
     gatt:
       protocol_le_3:

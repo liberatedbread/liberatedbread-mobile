@@ -128,7 +128,9 @@ device:
           unit/firmware/state-dependent: some units only start streaming
           after the data-gather system command (0x88 0x06 to address 0xA0),
           and the vendor app sends a login command (0x13 sub 0x07) before
-          notifications flow. A consumer must be prepared to send the start
+          notifications flow. One open client repeats AA 13 EC 07 01 F1 A2 5D
+          every 2 s and calls it a keep-alive; others send nothing after the
+          start, so it is not established that any unit needs it. A consumer must be prepared to send the start
           command.
         verified: false
     factory_reset:

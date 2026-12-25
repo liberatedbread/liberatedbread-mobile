@@ -141,6 +141,19 @@ We do not withhold a capability because it is powerful, and we do not quietly na
 device to its read-only surface. Withholding does not make anyone safer — it just sends
 people to a worse-documented source with no warning attached.
 
+**Keep it for real hazards.** The test is surprise: would someone who pressed the button
+and got what its name says still be caught out? That means it can brick the device, erase
+something for good, lock the owner out, move a safety limit nobody can see (the current
+house wiring can carry), or do something other than what it says. SwitchBot's "find
+device" moves the arm and presses whatever it is mounted on; a tilt command shares its
+bytes with bike resistance. An effect nobody has established counts too.
+
+A powerful command with an evident result does not. Lighting a grill, opening a garage
+door or a lock, starting a mower, setting a heated jacket's temperature, switching a plug
+and rebooting a hub are ordinary commands. A flag on those hides the main control and teaches
+people to click through the warning that matters. Put anything worth knowing in `notes`,
+and a hazard of the whole product in `device.safety_advisory`.
+
 **A signpost, not a gate.** Consumers should put an advanced command behind a deliberate
 action (a toggle, a confirmation) so nobody trips into one by accident, and show
 `advanced_reason` at that moment. They should **not** hide the capability, require an

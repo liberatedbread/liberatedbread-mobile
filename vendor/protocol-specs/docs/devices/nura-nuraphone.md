@@ -54,7 +54,7 @@ an authenticated session.
 3. Supply exactly 16 existing owner-key bytes through secure storage and generate
    a fresh random 12-byte nonce. Neither value belongs in source or logs.
 4. Complete challenge validation below. Only then issue battery/profile reads.
-   Keep every sound-changing write advanced, attended and off-head.
+   Keep every sound-changing write attended and off-head.
 
 Fresh key recovery is different. Reviewed clients relay an owner-authenticated
 vendor-backend exchange with the headset and accept only a returned 16-byte key.

@@ -453,7 +453,6 @@ def test_direct_state_layout_and_fixture_requirement():
         unpack_fixture_state(fixture["controls"], b"")
     with SPEC_PATH.open(encoding="utf-8") as handle:
         document = yaml.safe_load(handle)
-    assert document["device"]["integration"] == "identify_only"
     assert document["device"]["testing"]["status"] == "untested"
     protocol = details()
     assert protocol["scope"]["network_protocols"] == [5, 6, 7, 8, 9]
@@ -463,11 +462,13 @@ def test_direct_state_layout_and_fixture_requirement():
     assert protocol["security"]["payload_encryption"] == "none"
     assert protocol["security"]["integrity"] == "aes-128-cmac"
     assert protocol["exclusions"]["direct_service_uuid"] == "0000fe3d-0000-1000-8000-00805f9b34fb"
-    assert all(
-        "commands" not in characteristic
-        for service in document["services"]
-        for characteristic in service["characteristics"]
-    )
+    assert document["protocol_handler"] == "casambi_classic"
+    session, *others = document["services"][0]["characteristics"]
+    assert session["framing"]["scheme"] == "casambi_operation"
+    (light,) = document["entities"]
+    assert set(light["commands"].values()) == set(session["commands"])
+    # Management and firmware stay with whoever runs the network.
+    assert all("commands" not in characteristic for characteristic in others)
 
 
 def test_cloud_provisioning_methods_headers_and_revision():

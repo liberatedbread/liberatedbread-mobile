@@ -94,6 +94,9 @@ device:
     charging behaviour; treat as advanced.
 
     Cloud dependency: none for anything documented here.
+  identification:
+    local_name_advisory: true  # the owner can rename it
+
   discovery:
     methods:
       - type: "ble_scan"
@@ -244,8 +247,7 @@ services:
           set_ac_output:
             description: "AC inverter output on/off: Write Single Register 3007 (0x0BBF) = 1 on / 0 off (function 0x06). Response is an 8-byte echo."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Cuts or restores mains power to every AC load plugged into the unit. Recover by writing the opposite value or using the front panel."
+            notes: "Cuts or restores mains power to every AC load plugged into the unit. Recover by writing the opposite value or using the front panel."
             template: [0x01, 0x06, 0x0B, 0xBF, 0x00, "{on}", "{crc}"]
             parameters:
               "on":
@@ -260,8 +262,7 @@ services:
           set_dc_output:
             description: "DC output on/off: Write Single Register 3008 (0x0BC0) = 1 on / 0 off (function 0x06)."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Cuts or restores DC power to connected loads. Recover by writing the opposite value or using the front panel."
+            notes: "Cuts or restores DC power to connected loads. Recover by writing the opposite value or using the front panel."
             template: [0x01, 0x06, 0x0B, 0xC0, 0x00, "{on}", "{crc}"]
             parameters:
               "on":
@@ -276,8 +277,7 @@ services:
           ac_output_on:
             description: "AC inverter output ON: set_ac_output with the value fixed at 1 — Write Single Register 3007 (0x0BBF) = 1. The AC Output switch entity is the intended surface; restores mains power to plugged-in loads."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Restores mains power to connected loads. Recover by using the parameterized set_ac_output command or front panel to select the intended state."
+            notes: "Restores mains power to connected loads. Recover by using the parameterized set_ac_output command or front panel to select the intended state."
             template: [0x01, 0x06, 0x0B, 0xBF, 0x00, 0x01, "{crc}"]
             parameters:
               crc:
@@ -288,8 +288,7 @@ services:
           ac_output_off:
             description: "AC inverter output OFF: set_ac_output with the value fixed at 0 — Write Single Register 3007 (0x0BBF) = 0. Cuts mains power to every AC load plugged into the unit."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Cuts mains power to every connected AC load. Recover by using the parameterized set_ac_output command or front panel to restore output."
+            notes: "Cuts mains power to every connected AC load. Recover by using the parameterized set_ac_output command or front panel to restore output."
             template: [0x01, 0x06, 0x0B, 0xBF, 0x00, 0x00, "{crc}"]
             parameters:
               crc:
@@ -300,8 +299,7 @@ services:
           dc_output_on:
             description: "DC output ON: set_dc_output with the value fixed at 1 — Write Single Register 3008 (0x0BC0) = 1."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Restores DC power to connected loads. Recover by using the parameterized set_dc_output command or front panel to select the intended state."
+            notes: "Restores DC power to connected loads. Recover by using the parameterized set_dc_output command or front panel to select the intended state."
             template: [0x01, 0x06, 0x0B, 0xC0, 0x00, 0x01, "{crc}"]
             parameters:
               crc:
@@ -312,8 +310,7 @@ services:
           dc_output_off:
             description: "DC output OFF: set_dc_output with the value fixed at 0 — Write Single Register 3008 (0x0BC0) = 0. Cuts DC power to connected loads."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Cuts DC power to connected loads. Recover by using the parameterized set_dc_output command or front panel to restore output."
+            notes: "Cuts DC power to connected loads. Recover by using the parameterized set_dc_output command or front panel to restore output."
             template: [0x01, 0x06, 0x0B, 0xC0, 0x00, 0x00, "{crc}"]
             parameters:
               crc:

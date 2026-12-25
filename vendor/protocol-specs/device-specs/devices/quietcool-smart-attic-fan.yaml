@@ -35,19 +35,19 @@ device:
       documentation, not an official API or a copy of that implementation.
   safety_advisory:
     severity: "warning"
-    acknowledge_required: true
+    acknowledge_required: false
     summary: >-
       This controls a mains-powered attic fan. Timer, TH-mode and threshold
       writes can start the fan now or later with nobody watching it.
     detail: >-
       Starting a timer, enabling thermostat/humidity (TH) mode and writing
-      thresholds are advanced because each can run a hard-wired fan
+      thresholds can each run a hard-wired fan
       unattended, immediately or when a later temperature or humidity reading
       crosses a stored threshold. Use only an installation that meets the
       manufacturer's own wiring, venting and clearance instructions, confirm
       the live FanType and current values before any write, and read the
       state back afterwards. Idle is the ordinary stop for both Timer and TH
-      operation and must stay available independently of the advanced gates.
+      operation and must always stay available.
       This spec is not affiliated with QuietCool, whose instructions govern.
     advisory_url: "https://quietcoolsystems.com/wp-content/uploads/2024/08/IT-AF-SMT-Owners-Guide-6-30-23-Web.pdf"
   companion_apps:
@@ -356,8 +356,7 @@ services:
                 description: "LOW/HIGH on reported two-speed fans; MEDIUM only after exact live FanType THREE, for timer and humidity speed alike."
           start_timer:
             description: "Advanced two-step start: send SetTime, then require V1 Result=Success on the sole in-flight SetTime (any present Api must also match) or V2 A=7,F=TRUE before SetMode Timer. Failure, malformed, wrong-operation and timeout outcomes emit no Timer activation."
-            advanced: true
-            advanced_reason: "Starts a mains-powered fan at the selected speed and duration. Confirm the installation, current FanType and values, and keep ordinary Idle stop available for recovery."
+            notes: "Starts a mains-powered fan at the selected speed and duration. Confirm the installation, current FanType and values, and keep ordinary Idle stop available for recovery."
             verification: "reported"
             parameters:
               hours:
@@ -375,13 +374,11 @@ services:
                 description: "Wire enum LOW, MEDIUM or HIGH; MEDIUM only after exact live FanType THREE."
           activate_th:
             description: "Activate thermostat+humidity mode with V1 SetMode Mode=TH or V2 A=9,M=TH after reading current thresholds."
-            advanced: true
-            advanced_reason: "Enables automatic fan operation now or later from environmental readings and stored thresholds. Verify those settings and use Idle to leave TH mode."
+            notes: "Enables automatic fan operation now or later from environmental readings and stored thresholds. Verify those settings and use Idle to leave TH mode."
             verification: "reported"
           write_thresholds:
             description: "Write the complete six-field temperature/humidity block with SetTempHumidity; partial writes are reported ignored and are forbidden."
-            advanced: true
-            advanced_reason: "Changes when the fan automatically starts, stops or changes speed. Read and preserve all current values, send the complete intended block, then read it back; Idle stops active smart-mode operation."
+            notes: "Changes when the fan automatically starts, stops or changes speed. Read and preserve all current values, send the complete intended block, then read it back; Idle stops active smart-mode operation."
             verification: "reported"
             parameters:
               temp_h:
@@ -417,10 +414,14 @@ services:
                 type: "string"
                 description: "Speed for humidity-triggered runs, subject to the same exact FanType THREE gate as timer speed."
           stop_idle:
-            description: "Ordinary stop: V1 SetMode Mode=Idle or V2 A=9,M=Idle. This is the recovery action for Timer and TH; it is not advanced."
+            description: "Ordinary stop: V1 SetMode Mode=Idle or V2 A=9,M=Idle. This is the recovery action for Timer and TH."
             verification: "reported"
 
 protocol_details:
+  idle_disconnect:
+    seconds: 25
+    verification: "reported"
+    notes: "The controller drops the link after about 25 s of silence. The vendor app and the open client both ask for the work state every 10 s, which holds it. The request differs between V1 and V2 firmware and that is only known after login, so there is no keep_alive entry."
   consumer_limitations:
     integration: "identify_only"
     generic_commands: false
@@ -434,8 +435,8 @@ protocol_details:
       A dedicated handler must implement bounded fragmented/coalesced JSON,
       optional QQ prefixes, login and dialect detection, request serialization,
       response validation, exact FanType THREE gating, complete threshold
-      read-modify-write, and attended advanced-write gates. It must expose
-      ordinary Idle independently of those advanced gates.
+      read-modify-write, and attended-write gates. It must expose
+      ordinary Idle independently of those gates.
   discovery_matcher:
     method_semantics: >
       The two ble_scan methods are alternatives. Within the manufacturer

@@ -314,11 +314,8 @@ services:
               Sync the clock AND query device info (opcode 0x8001 — the
               same frame serves both: the panel answers on the notify
               characteristic with its device-info record). Byte 4 of the
-              response is the device-type byte: 128=64x64, 129=32x32,
-              130=32x16, 131=64x16, 132=96x16, 133=64x20, 134=128x32,
-              135=144x16, 136=192x16, 137=48x24, 138=64x32, 139/141=96x32,
-              140/142=128x32 per the community map (some entries collide;
-              treat the map as approximate and measure when in doubt).
+              response is the device-type byte; the panel size for each is
+              in protocol_details.panel_sizes.
               Byte 10 of the response is the password flag (255 = no
               password).
             template: [0x08, 0x00, 0x01, 0x80, "{hour}", "{minute}", "{second}", "{language}"]
@@ -520,6 +517,15 @@ local_access:
     - "Wi-Fi variant control path (app has a WifiSend interface; undocumented)"
 
 features:
+  - type: "image_upload"
+    format: "png"
+    resolution_source: "device_reported"
+    animation: true
+    verification: "reported"
+    notes: >
+      send_png for a still and send_gif for an animation, in the windows
+      protocol_details.windowed_upload lays out. The size comes from the
+      device-type byte of the sync_time reply.
   - type: "firmware_update"
     dfu:
       mechanisms: ["jieli_ota"]
@@ -555,6 +561,59 @@ features:
         The 0000ae00 service's presence on this family is inferred from the
         app, not seen on-air. A captured image can in principle be flashed
         without the cloud via the JieLi OTA service.
+
+protocol_handler: "ipixel_windowed"
+
+protocol_details:
+  panel_sizes:
+    verification: "reported"
+    source: "Byte 4 of the sync_time reply. Several types share a size."
+    by_device_type:
+      128: "64x64"
+      129: "32x32"
+      130: "32x16"
+      131: "64x16"
+      132: "96x16"
+      133: "64x20"
+      134: "128x32"
+      135: "144x16"
+      136: "192x16"
+      137: "48x24"
+      138: "64x32"
+      139: "96x32"
+      140: "128x32"
+      141: "96x32"
+      142: "160x32"
+      143: "192x32"
+      144: "256x32"
+      145: "320x32"
+      146: "384x32"
+      147: "448x32"
+  windowed_upload:
+    verification: "reported"
+    window_bytes: 12288
+    header:
+      - {offset: 0, length: 2, name: "frame_length", type: "uint16", endianness: "little", notes: "The whole frame, these two bytes included."}
+      - {offset: 2, length: 2, name: "opcode", hex: {png: "02 00", gif: "03 00"}}
+      - {offset: 4, length: 1, name: "window", hex: {first: "00", later: "02"}}
+      - {offset: 5, length: 4, name: "file_size", type: "uint32", endianness: "little", notes: "The whole file, not this window."}
+      - {offset: 9, length: 4, name: "file_crc32", type: "uint32", endianness: "little", notes: "zlib CRC-32 of the whole file."}
+      - {offset: 13, length: 1, name: "file_kind", hex: {png: "00", gif: "02"}}
+      - {offset: 14, length: 1, name: "save_slot", notes: "0 shows the image without storing it."}
+      - {offset: 15, name: "data", notes: "Up to window_bytes of the file."}
+    attribute_write_bytes: 244
+    acknowledgement:
+      length: 5
+      first_byte: 0x05
+      status_offset: 4
+      status: {0: "window received", 1: "window received", 3: "whole file received"}
+      timeout_ms: 8000
+      rule: "Send the next window only after the acknowledgement of the last one. The timeout is the client's, not the panel's."
+    test_vector:
+      provenance: "Computed from the layout above; the file is four invented bytes, not an image a panel would show."
+      file_hex: "89 50 4e 47"
+      frame_hex: "13 00 02 00 00 04 00 00 00 a5 be eb 5b 00 00 89 50 4e 47"
+    basis: "pypixelcolor's sender and acknowledgement handler; reported working on real panels, not run here."
 
 entities:
   # No entity binds `state_characteristic`. The command channel 0000fa02 is
@@ -652,9 +711,9 @@ evidence:
       url: "https://github.com/DonKracho/ESPHome-component-iPixel-ble"
       description: "ESPHome component; independent confirmation that the protocol needs no encryption or pairing."
 remaining_unknowns:
-  - "Notify characteristic: FA03 vs vendor 128-bit d44bc439-… is firmware-revision dependent; ACK payload format not fully documented"
+  - "Notify characteristic: FA03 vs vendor 128-bit d44bc439-… is firmware-revision dependent; which panels have which is unknown"
   - "show_slot opcode discrepancy (0x8008 7-byte vs 0x8007 5-byte) — likely firmware-revision dependent, untested by us"
-  - "Device-type byte to geometry map has collisions (139/141 both 96x32, 140/142 both 128x32); treat as approximate"
+  - "The device-type to size map is one client's (pypixelcolor); no panel of any type was measured here"
   - "Password mechanism: wire format unknown (password_flag 255 = none is the norm)"
   - "Wi-Fi variant control path (WifiSend interface in the app) is undocumented"
   - "clear (0x8003) exact effect — what survives a wipe — is inferred from client docs, not observed"

@@ -220,6 +220,41 @@ a consumer reports it and does not pretend to have run it. `notes` sits
 beside an executable step. The step object is closed — an undeclared key
 is an error, because every key here changes what the step *is*.
 
+### `keep_alive` — what holds the link open
+
+Some BLE devices hang up on a client that goes quiet. Top-level `keep_alive`
+lists what to send, and when, for as long as the connection lasts:
+
+```yaml
+keep_alive:
+  - characteristic: "0000f151-0000-1000-8000-00805f9b34fb"
+    command: "link_keepalive"       # a key in that characteristic's `commands`
+    on_notify:                      # answer each of these ...
+      characteristic: "0000f154-0000-1000-8000-00805f9b34fb"
+      starts_with: [0x5A, 0x74, 0x65, 0x73, 0x74, 0x30, 0x32]
+  - characteristic: "00002022-0000-1000-8000-00805f9b34fb"
+    command: "heartbeat"
+    every_ms: 3000                  # ... or send on a timer
+  - characteristic: "02020074-1972-1925-3022-077119514e44"
+    value: [0x00, 0x00, 0x00, 0x00] # exact bytes, with no framing added
+    every_ms: 5000
+```
+
+An entry has `every_ms` or `on_notify`, never both. Sending starts after
+`initialization` and stops with the link. Skip an entry whose characteristic
+the device lacks: Acaia's two scale generations have one each. The command must
+need no user input and must not be `advanced`. Use `value` instead of `command`
+only when the keep-alive skips the framing the characteristic's commands use.
+
+`notes` says how sure we are. For JLX the drop was measured. For most others we
+know what the vendor app sends, not what happens without it.
+
+List only what every connection needs. A heartbeat that belongs to one open
+stream or screen (Joule's live feed, Exway's idle loop) stays in the command's
+description, where the condition can be explained. When a device drops idle
+links and nothing fixed can hold it, say so in `protocol_details.idle_disconnect`
+(SOMA V2, QuietCool, Wyze Lock Bolt).
+
 ### `identification` — what a scanner sees before connecting
 
 `device.discovery` says how to go looking. `device.identification` is the
@@ -231,6 +266,9 @@ device:
   identification:
     local_name_prefix: "Ember"          # BLE advertised name
     service_uuids: [...]                # advertised GATT service UUIDs
+    require_name_and_service: true      # both needed, not either (shared UUIDs)
+    local_name_advisory: false          # true when the owner can rename the device
+    service_data: [...]                 # tie-breaker only: UUID, optional pattern/mask/offset
     manufacturer_data:
       company_id: 961                   # decimal, AD type 0xFF header
       company_id_hex: "0x03C1"          # same value, for readers
@@ -445,6 +483,18 @@ rather than described in prose:
   which `ssdp` now also accepts. Yeelight's cube lists `set_segment_rgb` in
   the reply's `support` header, and `yeelight-wifi` is the fallback for
   every other Yeelight.
+
+    A reply that is one line of text with separators is
+    `response_format: "delimited"`, with the `delimiter` and, where the line is
+    wrapped, the `enclosure`. A source then counts fields from 0: `csv:1` or
+    `field:1` is the second. Escaping is not described here; a name that
+    contains the separator is the device's problem and the spec's `notes`.
+
+    A probe that has to carry the sender's own address is a `probe_template`
+    in place of `probe_hex`, with `{local_ip}` and `{listen_port}` filled from
+    the socket it goes out on (Aqara's `whois`). Every `udp_broadcast` spec
+    states a `lan_protocols` token, or is listed with its reason in
+    `scripts/test_consumer_stated_facts.py`.
 - **`ws_discovery`** — the OASIS WS-Discovery Probe ONVIF cameras answer, a
   SOAP-over-UDP multicast to `239.255.255.250:3702` with `probe_types`
   (`dn:NetworkVideoTransmitter`), whose ProbeMatch carries a `urn:uuid`
@@ -791,6 +841,11 @@ looks like:
 someone has to hold a button — so a client rendering these as a wizard knows
 where to stop and prompt. `expect` is the success signal: an LED pattern, a
 response value, a state transition.
+
+An argument that carries what the person typed says which half it is:
+`role: "ssid"` or `role: "passphrase"`. Field names do not (`CS`, `PW0`,
+`wifi_ssid_hex`), and the value still goes in the form the argument's own
+`description` gives, hex or encrypted included.
 
 #### `token_flow` — making a `cloud_account` flow executable
 
@@ -1284,7 +1339,8 @@ live. So the two blocks divide as:
 
 `advanced` and `advanced_reason` mean the same on a top-level command as on a
 BLE characteristic's command: a signpost, not a gate, that a consumer puts
-behind a deliberate action with the reason shown there. The schema requires
+behind a deliberate action with the reason shown there. It is for real
+hazards, not for a command that does what the product is for. The schema requires
 the reason wherever the flag is true; the JuiceBox current-limit commands are
 the worked case.
 
@@ -1447,6 +1503,38 @@ paths resolve *inside that child's object*, `label_path` names it for the
 human, and the id fills the `instance:` placeholder of every command the
 entity binds. `device-specs/devices/hue-bridge.yaml` is the worked example.
 
+#### What a body is, and replies that are not JSON objects
+
+- **`body_encoding: "json"`** on a command says `body` is one JSON document and
+  that it is all that is sent: one UDP datagram, or one MQTT payload. A spec
+  whose commands say so needs no `protocol_handler`. Sengled and WiZ bulbs work
+  this way:
+
+  ```yaml
+  set_brightness:
+    transport: "udp"
+    body: '{"func":"set_device_brightness","param":{"brightness":{level}}}'
+    body_encoding: "json"
+  ```
+
+  A `{name}` inside quotes becomes escaped text; outside them it becomes a JSON
+  value. Leave the key off if something wraps the document, as Gree's AES and
+  Kasa's cipher do.
+- **`body_encoding: "hex"`** on a command says `body` is bytes written in hex,
+  `"71 23 0F A3"` being four of them. Without it a body is text, and the
+  letters are what goes out. A `{name}` between the spaces is that parameter's
+  raw bytes, not its digits.
+- **`response.format`** on such a command lays the reply out by offset, in the
+  shape a characteristic's `format` has. `state_mapping` then names its fields
+  (`red: "red"`).
+- **`returns_from`** is for a reply that is a bare array in the order asked:
+  it gives the path of the array, `returns` lists the entries in order, and
+  `state_mapping` names those. Yeelight's `get_prop` is the case.
+- **`is_on_any`** lists several paths and means "on when any of them equals
+  `on_value`", for a lamp that reports each colour channel and no power. A
+  role may also be `{command, path}`, when a value is the answer to a
+  question of its own.
+
 #### A role that binds a command *and* an argument
 
 A role's value is normally the command's name. It may instead be an object
@@ -1573,6 +1661,19 @@ features:
   instead of it: it says the device's control surface is the byte stream and
   resolves no entities, so a consumer keeps the printer rather than dropping
   it as empty. The five raster printers in the catalogue declare both.
+- **`last_page_value`** and **`margin_origin`** in `print_geometry` are for the
+  printers where the ordinary answer is wrong or unknown: the value the page
+  field takes on a job's last page, and which end of the raster line the
+  margins count from (`unknown` is an answer).
+
+A characteristic's `framing.scheme` names an envelope the consumer has to
+build round each command, and `schema.json` spells every one out:
+`popled_frame`, `coolledx_frame`, `spotled_record` and `casambi_operation`
+among them. The last two are conversations and not single writes, so a
+consumer without the exchange must not offer the commands. Two more keys
+belong to a write: `encryption.padding` (`zero` or `filler`) says what fills
+the last cipher block, and `retry` on a command says how many times to send it,
+how long to wait for the reply and how long to pause.
 
 Three smaller keys belong to the same wave. A characteristic may carry
 **`role: command | bulk | stream | notify`** so a consumer picks the upload

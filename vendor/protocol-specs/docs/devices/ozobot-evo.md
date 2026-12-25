@@ -29,7 +29,7 @@ Manually verify the Evo advertisement product before connecting, then confirm
 native GATT endpoints before invoking any future handler. Its first operation
 must be a bounded `watchersInfo` MemRead whose response validates before other
 RPC, watchers or staging. Normal setup does not send stop-execution. Request ID
-0 stops current programs and is only an **optional advanced recovery action
+0 stops current programs and is only an **optional recovery action
 after explicit owner confirmation**, never a mandatory open step, hidden read or
 factory reset.
 

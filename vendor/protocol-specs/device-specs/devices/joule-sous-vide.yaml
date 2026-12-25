@@ -65,8 +65,8 @@ device:
       protocol_details.enums.stop_reason), and a client must never try to work
       around those stops. Unplugging the Joule stops it immediately and
       overrides any program (instruction book). This spec only declares what
-      the vendor app does: setpoints of 20-85 °C are ordinary commands, 85.5-98
-      °C is `advanced` (near-boiling water; UL-listed units demand a
+      the vendor app does: setpoints of 20-85 °C are one command and 85.5-98
+      °C another (near-boiling water; UL-listed units demand a
       button-press confirmation first), delayed start and holding temperature
       are documented but not declared, and firmware flashing is overview only.
       This project is not affiliated with ChefSteps or Breville.
@@ -164,8 +164,8 @@ device:
     firmware-flashing byte sequences.
 
     SAFETY. See safety_advisory. The device enforces its own maximum
-    (get_limits) and stops on its own faults. Setpoints above 85 °C are
-    `advanced`; delayed start and holding temperature are documented in
+    (get_limits) and stops on its own faults. Setpoints above 85 °C
+    have their own command; delayed start and holding temperature are documented in
     protocol_details only.
 
   identification:
@@ -675,8 +675,7 @@ services:
                   0x42c40000).
                 allowed: [0x42ab0000, 0x42ac0000, 0x42ad0000, 0x42ae0000, 0x42af0000, 0x42b00000, 0x42b10000, 0x42b20000, 0x42b30000, 0x42b40000, 0x42b50000, 0x42b60000, 0x42b70000, 0x42b80000, 0x42b90000, 0x42ba0000, 0x42bb0000, 0x42bc0000, 0x42bd0000, 0x42be0000, 0x42bf0000, 0x42c00000, 0x42c10000, 0x42c20000, 0x42c30000, 0x42c40000]
                 labels: ["85.5 °C", "86.0 °C", "86.5 °C", "87.0 °C", "87.5 °C", "88.0 °C", "88.5 °C", "89.0 °C", "89.5 °C", "90.0 °C", "90.5 °C", "91.0 °C", "91.5 °C", "92.0 °C", "92.5 °C", "93.0 °C", "93.5 °C", "94.0 °C", "94.5 °C", "95.0 °C", "95.5 °C", "96.0 °C", "96.5 °C", "97.0 °C", "97.5 °C", "98.0 °C"]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Water within a few degrees of boiling: scalding risk, heavy
               evaporation, and at altitude the setpoint can sit above the
               local boiling point. UL-listed Joules require an on-device button

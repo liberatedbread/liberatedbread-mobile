@@ -279,6 +279,10 @@ services:
       - {uuid: "00002a29-0000-1000-8000-00805f9b34fb", name: "Manufacturer Name String", properties: ["read"], verification: "reported"}
 
 protocol_details:
+  idle_disconnect:
+    seconds: 5
+    verification: "reported"
+    notes: "The lock drops the link after about 5 s of silence. A community client can hold it for a while by reading the encrypted state characteristic every 2-4 s, but the lock still ends long connections and the reads cost battery. Connect, act and disconnect instead."
   consumer_limitations:
     integration: "identify_only"
     manual_selection_required: true

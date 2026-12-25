@@ -126,6 +126,7 @@ device:
       # 366048ae-… in a scan result identifies a Rabbit Air purifier.
       - "366048ae-9f36-43cf-8004-010c0c9fa52e"
       - "53ef7d7d-c244-42bd-9064-a1569a521ca9"
+    require_name_and_service: true
 
   discovery:
     methods:
@@ -159,6 +160,7 @@ device:
         ble:
           service_uuids:
             - "366048ae-9f36-43cf-8004-010c0c9fa52e"
+          require_name_and_service: true
           local_name:
             match: "prefix"
             value: "RabbitAir"

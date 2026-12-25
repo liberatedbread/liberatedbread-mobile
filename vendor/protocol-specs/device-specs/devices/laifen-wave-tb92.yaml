@@ -261,8 +261,7 @@ protocol_details:
       payload: "One byte: 01 starts and 00 stops."
       start:
         frame_hex: "aa 01 08 00 00 01 01 a3"
-        advanced: true
-        advanced_reason: "Starts the toothbrush motor; require an attended, exact-dialect session and keep the matching stop available."
+        notes: "Starts the toothbrush motor; require an attended, exact-dialect session and keep the matching stop available."
         verification: "reported"
       stop:
         frame_hex: "aa 01 08 00 00 01 00 a2"
@@ -285,7 +284,7 @@ protocol_details:
       command_hex: "0109"
       layouts:
         - { operation: "select_mode", payload_length: 1, payload: "[mode_index]" }
-        - { operation: "set_combined_mode", payload_length: 4, payload: "[mode_index, vibration_strength, oscillation_range, oscillation_speed]", advanced: true, advanced_reason: "Changes the motor's vibration strength; an out-of-range or unexpected strength while brushing can hurt gums. Send only attended, with the current values read and preserved." }
+        - { operation: "set_combined_mode", payload_length: 4, payload: "[mode_index, vibration_strength, oscillation_range, oscillation_speed]", notes: "Changes the motor's vibration strength; an out-of-range or unexpected strength while brushing can hurt gums. Send only attended, with the current values read and preserved." }
       write_rule: "Use only the layout matching the established firmware; preserve all combined values rather than inventing independent setting writes."
       attended_only: true
       verification: "reported"

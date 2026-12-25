@@ -56,7 +56,7 @@ device:
       and do not drive contactors, chargers, loads or alarms solely from this
       document. Parameter/FET/factory writes can damage a lithium pack and
       are intentionally excluded.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     local_name_prefixes: ["ANT-BLE", "ANT@BLE", "ANT~BLE"]

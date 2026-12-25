@@ -61,6 +61,7 @@ device:
 
   identification:
     default_port: 8883
+    lan_protocols: ["bambu-ssdp-notify"]
 
   discovery:
     methods:

@@ -25,7 +25,7 @@ Android app 3.6.6 corroborates all four UUIDs, but not the framing or live model
 compatibility. No Nano was driven by this project.
 
 !!! warning "Remote immersion heating"
-    Starting a cook and changing its setpoint are **advanced** commands. Confirm
+    Before starting a cook or changing its setpoint, confirm
     the current unit, value, timer and physical setup with the owner present and
     keep stop available. No authentic Nano manual was recovered, so no safe
     temperature range or water-depth rule is asserted. A raw response or the
@@ -130,7 +130,7 @@ on/off state.
 | Get sensors | `0x05` | Empty request; SensorValueList |
 | Set unit | `0x06` | IntegerValue `0` = 0.1 °C, `1` = 0.1 °F |
 | Get unit | `0x07` | Empty request; IntegerValue UnitType |
-| Start | `0x0a` | Empty; advanced, no validated state response |
+| Start | `0x0a` | Empty; no validated state response |
 | Stop | `0x0b` | Empty; ordinary recovery command |
 | Set timer | `0x10` | IntegerValue **minutes** |
 | Get timer | `0x12` | Empty request; IntegerValue minutes |

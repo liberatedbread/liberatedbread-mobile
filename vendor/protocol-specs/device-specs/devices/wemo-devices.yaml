@@ -614,6 +614,7 @@ device:
               action: "ConnectHomeNetwork"
               arguments:
                 - name: "ssid"
+                  role: "ssid"
                   type: "string"
                   required: true
                   description: "Target network SSID, exactly as reported by GetApList."
@@ -622,6 +623,7 @@ device:
                   required: true
                   description: "Auth mode from the ApList entry, e.g. WPA2PSK."
                 - name: "password"
+                  role: "passphrase"
                   type: "string"
                   required: true
                   description: "Encrypted passphrase blob (see credential_encryption)."

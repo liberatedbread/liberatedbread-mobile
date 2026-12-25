@@ -67,6 +67,16 @@ device:
           # by v6 bridges. Hardware-verified against the observed unit.
           probe_hex: "48462D4131314153534953544852454144"
           passive_ok: false
+          response_format: "delimited"
+          delimiter: ","
+          # Every Hi-Flying Wi-Fi module answers this probe. Zengge's
+          # controllers (magic-home-zengge-wifi) put a -ZJ<n> suffix on the
+          # module name; the bridges measured here answer the bare part number.
+          response_match:
+            - source: "csv:2"
+              match: "regex"
+              value: "^HF-[A-Z0-9]+$"
+              description: "A Hi-Flying module name with no product suffix. Still not unique to Mi-Light."
           identity_mapping:
             stable_keys:
               - source: "csv:1"
@@ -77,8 +87,6 @@ device:
           Reply is a single ASCII CSV line from source port 48899:
           `ip,mac,module` — verified live: `192.0.2.194,34EAE7AABBCC,HF-LPB130`.
           Collect replies for ~1 s; each bridge on the segment answers once.
-          (The schema's response_format enum has no ASCII-CSV value, so the
-          shape is documented here.)
       - type: "udp_broadcast"
         udp_broadcast:
           port: 48899
@@ -89,6 +97,8 @@ device:
           # inconclusive and always try both probes.
           probe_hex: "4C696E6B5F57692D4669"
           passive_ok: false
+          response_format: "delimited"
+          delimiter: ","
           identity_mapping:
             stable_keys:
               - source: "csv:1"
@@ -243,11 +253,25 @@ protocol_details:
       disco_faster: "44 00 55"
       disco_slower: "43 00 55"
       set_brightness: "4E <level> 55 — level 0x02 (min) .. 0x1B (max)"
-      set_color: "40 <hue> 55 — hue 0x00=violet .. 0xF0=lavender in 0x10 steps (0xB0 red, 0x60 green, 0x10 royal blue); color wheel starts at violet"
+      set_color: "40 <hue> 55 — any hue 0x00-0xFF on a wheel that starts at violet; the published table names a colour every 0x10 (0x00 violet, 0x10 royal blue, 0x60 green, 0xB0 red, 0xF0 lavender)"
       zone_on: ["45 00 55", "47 00 55", "49 00 55", "4B 00 55"]
       zone_off: ["46 00 55", "48 00 55", "4A 00 55", "4C 00 55"]
       zone_to_white: ["C5 00 55", "C7 00 55", "C9 00 55", "CB 00 55"]
       zone_nightmode: ["C6 00 55", "C8 00 55", "CA 00 55", "CC 00 55"]
+    # The command byte per zone, as data. The top-level commands spell the
+    # same bytes in one string ("0x42 (all) or 0x45/... (zone 1-4)");
+    # scripts/test_limitlessled_milight_bridge.py holds the two together.
+    # `zones` is in order, zone 1 first. A command with a fixed byte
+    # (brightness, colour) reaches a zone by sending that zone's `on` first.
+    zone_command_bytes:
+      rgbw:
+        turn_on: {all: 0x42, zones: [0x45, 0x47, 0x49, 0x4B]}
+        turn_off: {all: 0x41, zones: [0x46, 0x48, 0x4A, 0x4C]}
+        white: {all: 0xC2, zones: [0xC5, 0xC7, 0xC9, 0xCB]}
+        night_mode: {all: 0xC1, zones: [0xC6, 0xC8, 0xCA, 0xCC]}
+      dual_white:
+        turn_on: {all: 0x35, zones: [0x38, 0x3D, 0x37, 0x32]}
+        turn_off: {all: 0x39, zones: [0x3B, 0x33, 0x3A, 0x36]}
     dual_white_commands:
       notes: >
         Dual-white (warm/cool white) bulbs use a different command page.

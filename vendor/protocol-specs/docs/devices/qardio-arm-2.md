@@ -27,11 +27,11 @@ application login, per-connection credential storage and the status
 dispatcher. There are no generic entities.
 
 !!! warning "Attended inflation only"
-    `f1 01` inflates a real cuff and is **advanced and attended**. Use it only
+    `f1 01` inflates a real cuff. Use it only
     after correct fitting on a consenting adult who is sitting still, and stay
     until deflation. It is never a discovery or connectivity probe.
 
-    `f1 02` requests cancellation and is deliberately **not advanced**. A
+    `f1 02` requests cancellation. A
     bespoke handler must keep it immediately accessible throughout a
     measurement. A write acknowledgement is not proof that pressure was
     released; if the link fails, follow the A200 manual rather than repeatedly
@@ -107,8 +107,8 @@ security gates:
 
 | Bytes | Meaning | Consumer boundary |
 |-------|---------|-------------------|
-| `f1 01` | Start measurement | Advanced, attended inflation; bespoke handler only |
-| `f1 02` | Cancel measurement | Non-advanced safe-stop request; keep accessible |
+| `f1 01` | Start measurement | Attended inflation; bespoke handler only |
+| `f1 02` | Cancel measurement | Safe-stop request; keep accessible |
 | `03 01` | Request cuff size | Returns `00 03 <value>` |
 | `05 01` | Request charging state | Returns `00 05 <value>` |
 
@@ -183,7 +183,7 @@ The application registers `0xfe59`, but no device-specific entry command is
 asserted. In particular, do not copy the generic Nordic buttonless opcode from
 stack documentation and call it established A200 behavior. No upload or reboot
 operation is exposed; any future implementation must keep the whole operation
-advanced and attended.
+attended.
 
 The installed bootloader, public verification key, signature enforcement,
 anti-rollback policy, bank layout, update-mode name/address/services,

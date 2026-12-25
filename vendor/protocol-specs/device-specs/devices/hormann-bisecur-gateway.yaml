@@ -514,8 +514,7 @@ commands:
         description: "Port id from the groups list."
     example_body: "0000000000065410EC000001000B061A2B3C4D3300FF1179"
     example_notes: "Port 0, tag 6."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Moves a motorised door or gate, which can trap or injure. Send only as
       a deliberate action with the door in view; see device.safety_advisory.
     verification: "reported"
