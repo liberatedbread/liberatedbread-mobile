@@ -400,8 +400,11 @@ mod tests {
             "{}/../vendor/protocol-specs/device-specs/devices/even-g1-glasses.yaml",
             env!("CARGO_MANIFEST_DIR")
         );
-        let yaml = std::fs::read_to_string(path).unwrap() + "\nprotocol_handler: \"other\"\n";
-        let spec = parse_device_spec(&yaml).unwrap();
+        // Set, not appended: the vendored spec may name a handler already.
+        let mut yaml: serde_yaml::Value =
+            serde_yaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        yaml["protocol_handler"] = "other".into();
+        let spec = parse_device_spec(&serde_yaml::to_string(&yaml).unwrap()).unwrap();
         assert_eq!(spec.protocol_handler.as_deref(), Some("other"));
     }
 

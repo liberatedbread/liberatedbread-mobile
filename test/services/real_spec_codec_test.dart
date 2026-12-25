@@ -392,15 +392,49 @@ void main() {
       markTestSkipped('Rust lib not loaded');
       return;
     }
-    // Gerbing is the direct-write setpoint: the raw byte IS the percentage, so
-    // a mis-passed argument shows up as a wrong number rather than as a
-    // plausible-looking blob.
-    final gerbing = await rootBundle.loadString(
-      'vendor/protocol-specs/device-specs/devices/gerbing-thermogauge.yaml',
-    );
+    // Two direct-write setpoints whose raw byte IS the percentage, so a
+    // mis-passed argument shows up as a wrong number rather than as a
+    // plausible-looking blob. Written here, not vendored: whether a real spec
+    // binds its heat level this way is the catalogue's to change.
+    const channels = '''
+device:
+  name: Two Channel Heater
+  manufacturer: Test
+  manufacturer_status: active
+  protocol: ble
+services:
+  - uuid: "0000aa00-0000-1000-8000-00805f9b34fb"
+    name: Heat
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: Heat 1
+        properties: [read, write]
+        format:
+          - {offset: 0, length: 1, name: heat_1, type: uint8, min: 0, max: 100, unit: "%"}
+      - uuid: "0000aa02-0000-1000-8000-00805f9b34fb"
+        name: Heat 2
+        properties: [read, write]
+        format:
+          - {offset: 0, length: 1, name: heat_2, type: uint8, min: 0, max: 100, unit: "%"}
+entities:
+  - platform: number
+    name: Heat Level 1
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    command_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+  - platform: number
+    name: Heat Level 2
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    command_characteristic: "0000aa02-0000-1000-8000-00805f9b34fb"
+''';
 
     final write = await codec.encodeEntityValue(
-      specYaml: gerbing,
+      specYaml: channels,
       entityName: 'Heat Level 1',
       value: 60,
     );
@@ -409,7 +443,7 @@ void main() {
     // Channel 2 is a different characteristic, and sending channel 2's value to
     // channel 1 is the failure a swapped entity name would produce.
     final other = await codec.encodeEntityValue(
-      specYaml: gerbing,
+      specYaml: channels,
       entityName: 'Heat Level 2',
       value: 60,
     );

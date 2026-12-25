@@ -28,6 +28,25 @@ fn spec_yaml(file: &str) -> String {
     fs::read_to_string(path).expect("the spec is vendored")
 }
 
+/// `file` with its `device` block changed by `edit`. The catalogue words and
+/// orders its specs as it likes, so a test that needs one to say something
+/// else sets the key and never edits the text.
+fn spec_with_device(file: &str, edit: impl FnOnce(&mut serde_yaml::Value)) -> String {
+    let mut spec: serde_yaml::Value = serde_yaml::from_str(&spec_yaml(file)).expect("yaml");
+    edit(&mut spec["device"]);
+    serde_yaml::to_string(&spec).expect("still yaml")
+}
+
+/// The `udp_broadcast` block of each discovery method that has one.
+fn probes_of(device: &mut serde_yaml::Value) -> Vec<&mut serde_yaml::Mapping> {
+    device["discovery"]["methods"]
+        .as_sequence_mut()
+        .expect("discovery methods")
+        .iter_mut()
+        .filter_map(|method| method.get_mut("udp_broadcast")?.as_mapping_mut())
+        .collect()
+}
+
 fn identity(file: &str) -> SpecIdentityDto {
     SpecIdentityDto::from(&load_device_spec(spec_yaml(file)).expect("the spec loads"))
 }
@@ -229,20 +248,29 @@ fn a_bridge_that_answered_its_probe_finds_its_spec_by_its_token() {
 /// whatever answered any probe, so one narrowed probe is not enough.
 #[test]
 fn a_narrowed_probe_lets_the_handler_name_stand_in() {
-    let token = "    lan_protocols: [\"limitlessled_legacy_8899\"]\n";
-    let yaml = spec_yaml("limitlessled-milight-bridge.yaml");
-    assert_eq!(yaml.matches(token).count(), 1);
-    let yaml = yaml.replace(token, "");
-    let anchor = "          passive_ok: false\n          identity_mapping:";
-    assert_eq!(yaml.matches(anchor).count(), 2);
-    let narrowing = "          passive_ok: false\n          response_match:\n            \
-         - source: \"csv:2\"\n              match: \"prefix\"\n              \
-         value: \"HF-LPB\"\n          identity_mapping:";
-    let bridge = |yaml: String| {
+    // The vendored bridge without its token, its first `narrowed` probes
+    // asking for a module name and the rest for nothing.
+    let bridge = |narrowed: usize| {
+        let yaml = spec_with_device("limitlessled-milight-bridge.yaml", |device| {
+            let identification = device["identification"].as_mapping_mut().unwrap();
+            assert!(identification.remove("lan_protocols").is_some());
+            let probes = probes_of(device);
+            assert_eq!(probes.len(), 2);
+            for (i, probe) in probes.into_iter().enumerate() {
+                probe.remove("response_match");
+                if i < narrowed {
+                    let condition = "[{source: 'csv:2', match: prefix, value: HF-LPB}]";
+                    probe.insert(
+                        "response_match".into(),
+                        serde_yaml::from_str(condition).unwrap(),
+                    );
+                }
+            }
+        });
         SpecIdentityDto::from(&load_device_spec(yaml).expect("the narrowed spec loads"))
     };
 
-    let unnarrowed = bridge(yaml.clone());
+    let unnarrowed = bridge(0);
     assert!(
         unnarrowed.lan_protocols.is_empty(),
         "{:?}",
@@ -251,10 +279,10 @@ fn a_narrowed_probe_lets_the_handler_name_stand_in() {
     let matches = match_network_device(vec![unnarrowed], answered("limitlessled_legacy_8899"));
     assert!(matches.is_empty());
 
-    let one_narrowed = bridge(yaml.replacen(anchor, narrowing, 1));
+    let one_narrowed = bridge(1);
     assert!(one_narrowed.lan_protocols.is_empty());
 
-    let both_narrowed = bridge(yaml.replace(anchor, narrowing));
+    let both_narrowed = bridge(2);
     assert_eq!(
         both_narrowed.lan_protocols,
         vec!["limitlessled_legacy_8899"]
@@ -485,7 +513,7 @@ fn a_panel_that_answered_its_probe_finds_its_spec() {
 }
 
 /// `response_match` is read, not dropped: the cube lamp's probe narrows on
-/// the reply's `support` header, the bridge's on nothing.
+/// the reply's `support` header, and one that states no condition has none.
 #[test]
 fn a_probes_response_match_is_parsed() {
     let cube = liberated_bread_core::spec::parser::parse_device_spec(&spec_yaml(
@@ -501,12 +529,14 @@ fn a_probes_response_match_is_parsed() {
     assert_eq!(conditions[0].kind, "contains");
     assert_eq!(conditions[0].value, "set_segment_rgb");
 
-    let bridge = liberated_bread_core::spec::parser::parse_device_spec(&spec_yaml(
-        "limitlessled-milight-bridge.yaml",
-    ))
-    .unwrap();
-    let probes = bridge.device.udp_broadcast_probes();
-    assert_eq!(probes.len(), 2);
+    let unnarrowed = spec_with_device("yeelight-cube-lamp.yaml", |device| {
+        for probe in probes_of(device) {
+            probe.remove("response_match");
+        }
+    });
+    let unnarrowed = liberated_bread_core::spec::parser::parse_device_spec(&unnarrowed).unwrap();
+    let probes = unnarrowed.device.udp_broadcast_probes();
+    assert!(!probes.is_empty());
     assert!(probes.iter().all(|p| !p.declares_response_match()));
 }
 
