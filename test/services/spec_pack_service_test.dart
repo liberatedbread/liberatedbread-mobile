@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -121,6 +124,142 @@ void main() {
       expect(packs.single.version, '2.0.0');
       final cached = await service.loadCachedSpecs();
       expect(cached['pack:test_pack/bulb.yaml'], 'v2.0.0');
+    });
+  });
+
+  group('install - weekly bundle', () {
+    final builtAt = DateTime.utc(2026, 12, 21, 7, 23);
+    const pointerPath = '/spec-pack/bundle.json';
+    const payloadPath = '/spec-pack/specs-1.json.gz';
+
+    late List<String> fetched;
+    setUp(() => fetched = []);
+
+    Uint8List pack(Map<String, String> specs) => Uint8List.fromList(
+      gzip.encode(utf8.encode(jsonEncode({'format': 1, 'specs': specs}))),
+    );
+
+    /// A server with a manifest listing a.yaml and b.yaml, both as raw files
+    /// and, for whatever [specs] holds, in a bundle.
+    SpecPackService serve({
+      Map<String, String> specs = const {
+        'a.yaml': 'bundled a é',
+        'b.yaml': 'bundled b',
+      },
+      String? sha,
+      String reference = '..$pointerPath',
+      String file = 'specs-1.json.gz',
+      int pointerStatus = 200,
+      SpecValidator? specValidator,
+    }) {
+      final payload = pack(specs);
+      return _service(tempDir, specValidator: specValidator, (request) async {
+        fetched.add(request.url.path);
+        return switch (request.url.path) {
+          '/packs/pack.json' => http.Response(
+            jsonEncode({
+              'name': 'Test Pack',
+              'version': '2',
+              'bundle': reference,
+              'specs': ['a.yaml', 'b.yaml'],
+            }),
+            200,
+          ),
+          pointerPath => http.Response(
+            jsonEncode({
+              'format': 1,
+              'version': '1',
+              'built_at': builtAt.toIso8601String(),
+              'file': file,
+              'sha256': sha ?? '${sha256.convert(payload)}',
+            }),
+            pointerStatus,
+          ),
+          payloadPath => http.Response.bytes(payload, 200),
+          final p => http.Response('raw ${p.split('/').last}', 200),
+        };
+      });
+    }
+
+    Future<Map<String, String>> installed(
+      SpecPackService service, {
+      Duration age = const Duration(days: 3),
+    }) async {
+      final result = await withClock(
+        Clock.fixed(builtAt.add(age)),
+        () => service.install(_manifestUrl),
+      );
+      expect(result, isA<InstallOk>());
+      return service.loadCachedSpecs();
+    }
+
+    const raw = {
+      'pack:test_pack/a.yaml': 'raw a.yaml',
+      'pack:test_pack/b.yaml': 'raw b.yaml',
+    };
+
+    test('a bundle under a week old replaces the per-spec fetches', () async {
+      expect(await installed(serve()), {
+        'pack:test_pack/a.yaml': 'bundled a é',
+        'pack:test_pack/b.yaml': 'bundled b',
+      });
+      expect(fetched, ['/packs/pack.json', pointerPath, payloadPath]);
+    });
+
+    test('a bundle over a week old is not downloaded', () async {
+      expect(await installed(serve(), age: const Duration(days: 8)), raw);
+      expect(fetched, isNot(contains(payloadPath)));
+    });
+
+    test('a spec listed since the bundle was built is fetched raw', () async {
+      final service = serve(specs: {'a.yaml': 'bundled a'});
+      expect(await installed(service), {
+        'pack:test_pack/a.yaml': 'bundled a',
+        'pack:test_pack/b.yaml': 'raw b.yaml',
+      });
+    });
+
+    test('a spec the manifest no longer lists is not installed', () async {
+      final service = serve(
+        specs: {'a.yaml': 'x', 'b.yaml': 'y', 'gone.yaml': 'z'},
+      );
+      expect(await installed(service), hasLength(2));
+    });
+
+    test('a missing, corrupt or cross-origin bundle falls back', () async {
+      expect(await installed(serve(pointerStatus: 404)), raw);
+      expect(await installed(serve(sha: '00')), raw);
+      expect(
+        await installed(serve(reference: 'https://evil.example/bundle.json')),
+        raw,
+      );
+      expect(
+        await installed(serve(file: 'https://evil.example/specs.json.gz')),
+        raw,
+      );
+    });
+
+    test('bundled specs still go through the validator', () async {
+      final service = serve(specValidator: (y) async => y != 'bundled b');
+      expect((await installed(service)).keys, ['pack:test_pack/a.yaml']);
+    });
+
+    test('a payload is refused once it inflates past the cap', () {
+      final bomb = Uint8List.fromList(gzip.encode(Uint8List(1024 * 1024)));
+      expect(
+        () => SpecPackService.unpackBundle(
+          bomb,
+          '${sha256.convert(bomb)}',
+          maxBytes: 100 * 1024,
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('more than allowed'),
+          ),
+        ),
+      );
     });
   });
 

@@ -3,7 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data' show BytesBuilder;
 
+import 'package:clock/clock.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -56,10 +60,23 @@ class SpecPackLimits {
   /// Largest single spec YAML we will accept.
   static const int maxSpecBytes = 512 * 1024;
 
-  /// Largest combined size of all specs in one pack. The default pack is
-  /// ~4.8 MB (203 specs, Sept 2026); a test holds the vendored copy of it
-  /// under both caps, which sat below it and failed every default install.
-  static const int maxTotalBytes = 16 * 1024 * 1024;
+  /// Largest combined size of all specs in one pack, uncompressed. The
+  /// default pack is ~14 MB (382 specs, Dec 2026) and grew by ~2.5 MB that
+  /// month; a test holds the vendored copy of it under both caps, which sat
+  /// below it and failed every default install.
+  static const int maxTotalBytes = 64 * 1024 * 1024;
+
+  /// Largest bundle we will download (compressed; ~4 MB in Dec 2026).
+  static const int maxBundleBytes = 16 * 1024 * 1024;
+
+  /// Largest bundle we will unpack: [maxTotalBytes] plus room for the JSON
+  /// escaping around the specs. Enforced WHILE inflating, so a small file
+  /// that expands without end is dropped rather than held in memory.
+  static const int maxUnpackedBundleBytes = 80 * 1024 * 1024;
+
+  /// Oldest bundle worth using. They are published weekly; the half day is
+  /// for a scheduled build that starts late.
+  static const Duration maxBundleAge = Duration(days: 7, hours: 12);
 
   /// Most specs a single manifest may list.
   static const int maxSpecCount = 1024;
@@ -72,10 +89,16 @@ class SpecPackManifest {
   final String version;
   final List<String> specs;
 
+  /// Where the pack publishes a recent one-file copy of [specs], relative to
+  /// the manifest URL, or null when it does not. Only ever a shortcut: see
+  /// [SpecPackService.install].
+  final String? bundle;
+
   const SpecPackManifest({
     required this.name,
     required this.version,
     required this.specs,
+    this.bundle,
   });
 
   /// Parse and validate manifest JSON. Returns null when the bytes are not
@@ -106,6 +129,11 @@ class SpecPackManifest {
       name: name.trim(),
       version: version.trim(),
       specs: specList,
+      // Optional, so a malformed one is no bundle rather than no pack.
+      bundle: switch (decoded['bundle']) {
+        final String b when b.trim().isNotEmpty => b.trim(),
+        _ => null,
+      },
     );
   }
 }
@@ -676,7 +704,11 @@ class SpecPackService {
       );
     }
 
-    // 2. Download each spec, capping per-file and total size.
+    // 2. Collect each spec, capping per-file and total size. The manifest's
+    // list decides what is installed; a recent bundle only saves fetching
+    // the files it holds one at a time. A spec listed since the bundle was
+    // built is fetched raw, so a new device does not wait for the next one.
+    final bundled = await _fetchBundle(manifest, manifestBase);
     final downloaded = <String, Uint8List>{};
     final failures = <SpecDownloadFailure>[];
     var totalBytes = 0;
@@ -718,7 +750,19 @@ class SpecPackService {
           ? remaining
           : SpecPackLimits.maxSpecBytes;
       try {
-        final bytes = (await _fetch(specUri, cap)).bytes;
+        final fromBundle = bundled[specFile];
+        final Uint8List bytes;
+        if (fromBundle != null) {
+          bytes = utf8.encode(fromBundle);
+          if (bytes.length > cap) {
+            failures.add(
+              SpecDownloadFailure(specFile, 'The file is larger than allowed.'),
+            );
+            continue;
+          }
+        } else {
+          bytes = (await _fetch(specUri, cap)).bytes;
+        }
         // Reject content that is not decodable UTF-8 text (a corrupt/binary
         // "YAML" file); the Rust codec parses YAML later, but must get text.
         final String text;
@@ -831,6 +875,90 @@ class SpecPackService {
       '${pack.specCount} spec(s) cached',
     );
     return InstallOk(pack, partialFailures: failures);
+  }
+
+  /// The specs in [manifest]'s bundle, by manifest path — or an empty map
+  /// when it has none that is recent and intact. Never an error: every spec
+  /// missing from the answer is fetched raw.
+  Future<Map<String, String>> _fetchBundle(
+    SpecPackManifest manifest,
+    Uri manifestBase,
+  ) async {
+    final reference = manifest.bundle;
+    if (reference == null) return const {};
+    try {
+      final pointerUri = manifestBase.resolve(reference);
+      if (!_sameOrigin(manifestBase, pointerUri)) {
+        throw const FormatException('cross-origin bundle');
+      }
+      final pointer = await _fetch(pointerUri, SpecPackLimits.maxManifestBytes);
+      final info = jsonDecode(utf8.decode(pointer.bytes));
+      if (info is! Map ||
+          info['format'] != 1 ||
+          info['file'] is! String ||
+          info['sha256'] is! String ||
+          info['built_at'] is! String) {
+        throw const FormatException('unrecognised bundle description');
+      }
+      // A build "in the future" is a phone whose clock is behind, and is used.
+      final age = clock.now().difference(
+        DateTime.parse(info['built_at'] as String),
+      );
+      if (age > SpecPackLimits.maxBundleAge) {
+        Log.packs.info('bundle is ${age.inDays} days old; fetching raw specs');
+        return const {};
+      }
+      final payloadUri = pointer.uri.resolve(info['file'] as String);
+      if (!_sameOrigin(manifestBase, payloadUri)) {
+        throw const FormatException('cross-origin bundle');
+      }
+      final payload = await _fetch(payloadUri, SpecPackLimits.maxBundleBytes);
+      final specs = await _unpackInBackground(
+        payload.bytes,
+        info['sha256'] as String,
+      );
+      Log.packs.info('using bundle ${info['version']}: ${specs.length} specs');
+      return specs;
+    } on _FetchException catch (e) {
+      Log.packs.info('no bundle (${e.error.message}); fetching raw specs');
+    } on Object catch (e) {
+      Log.packs.warning('bundle unusable; fetching raw specs', error: e);
+    }
+    return const {};
+  }
+
+  /// [unpackBundle] off the UI isolate: inflating and parsing ~14 MB would
+  /// drop frames. Static so the closure cannot capture the service, whose
+  /// HTTP client is not sendable.
+  static Future<Map<String, String>> _unpackInBackground(
+    Uint8List payload,
+    String sha256Hex,
+  ) => Isolate.run(() => unpackBundle(payload, sha256Hex));
+
+  /// Check and unpack a bundle payload: gzipped JSON of the shape
+  /// `{"format": 1, "specs": {path: yaml}}`. Throws a [FormatException] on
+  /// anything else, or past [maxBytes] unpacked.
+  @visibleForTesting
+  static Map<String, String> unpackBundle(
+    Uint8List payload,
+    String sha256Hex, {
+    int maxBytes = SpecPackLimits.maxUnpackedBundleBytes,
+  }) {
+    if (sha256.convert(payload).toString() != sha256Hex.toLowerCase()) {
+      throw const FormatException('bundle checksum mismatch');
+    }
+    final out = _CappedSink(maxBytes);
+    gzip.decoder.startChunkedConversion(out)
+      ..add(payload)
+      ..close();
+    final decoded = jsonDecode(utf8.decode(out.takeBytes()));
+    if (decoded is! Map || decoded['format'] != 1 || decoded['specs'] is! Map) {
+      throw const FormatException('unrecognised bundle');
+    }
+    return {
+      for (final MapEntry(:key, :value) in (decoded['specs'] as Map).entries)
+        if (key is String && value is String) key: value,
+    };
   }
 
   /// A validator's thrown error as one short line for
@@ -1459,6 +1587,27 @@ class SpecPackService {
     final absolute = Directory(path).absolute.path;
     return Uri.file(absolute).normalizePath().toFilePath();
   }
+}
+
+/// Collects inflated bytes, throwing as soon as there are more than [_max].
+class _CappedSink implements Sink<List<int>> {
+  _CappedSink(this._max);
+
+  final int _max;
+  final _bytes = BytesBuilder();
+
+  @override
+  void add(List<int> chunk) {
+    if (_bytes.length + chunk.length > _max) {
+      throw const FormatException('bundle unpacks to more than allowed');
+    }
+    _bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _bytes.takeBytes();
 }
 
 /// Internal control-flow exception; never escapes [SpecPackService].

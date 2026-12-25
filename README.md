@@ -556,6 +556,9 @@ app-store release:
   vendored under `vendor/protocol-specs/`
   (`AppConstants.defaultSpecPackUrl` in `lib/core/constants.dart`);
   the user can override it, and the override persists in `SharedPreferences`.
+  A manifest may also name a `bundle`: a weekly one-file copy of the same
+  specs. The app uses it when it is under a week old and fetches the raw files
+  otherwise, along with any spec listed since the bundle was built.
 - **How** — `lib/services/spec_pack_service.dart` does the fetching: requests
   are same-origin-only (redirects included), size-capped, and every downloaded
   spec is validated through the real Rust codec *before* install, so a spec
