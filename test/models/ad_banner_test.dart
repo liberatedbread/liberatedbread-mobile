@@ -257,6 +257,42 @@ void main() {
       expect(config.bestFor(specKey: 'Brother QL|Brother')?.id, 'high');
     });
 
+    test('candidatesFor lists every match once, most relevant first', () {
+      final printer = {
+        'categories': ['printer'],
+      };
+      final config = AdBannerConfig.tryParse(
+        withTargets([
+          target(id: 'cat-a', match: printer),
+          target(id: 'cat-b', match: printer),
+          target(id: 'cat-high', match: printer, priority: 5),
+          target(
+            id: 'both',
+            match: {
+              'spec_keys': ['Brother QL|Brother'],
+              ...printer,
+            },
+          ),
+          target(
+            id: 'other',
+            match: {
+              'categories': ['light'],
+            },
+          ),
+        ]),
+      )!;
+      List<String> ids({Set<String> exclude = const {}}) => [
+        for (final b in config.candidatesFor(
+          category: 'printer',
+          specKey: 'Brother QL|Brother',
+          exclude: exclude,
+        ))
+          b.id,
+      ];
+      expect(ids(), ['both', 'cat-high', 'cat-a', 'cat-b', 'global']);
+      expect(ids(exclude: {'cat-high', 'global'}), ['both', 'cat-a', 'cat-b']);
+    });
+
     test('exclude skips a tier and falls through', () {
       final config = AdBannerConfig.tryParse(
         withTargets([

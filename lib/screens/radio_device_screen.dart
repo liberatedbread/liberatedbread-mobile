@@ -180,7 +180,7 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
       },
       child: Scaffold(
         // Not while a session runs: a tap on it leaves the app mid-write.
-        bottomNavigationBar: _busy ? null : const AdBannerBar(),
+        bottomNavigationBar: _busy ? null : const DeviceAdBannerBar(),
         appBar: AppBar(
           title: Text(_target.displayName),
           actions: [
