@@ -100,6 +100,15 @@ virtual BlueZ, and the network responder) is documented in
 [CONTRIBUTING.md](CONTRIBUTING.md#testing-ble-without-hardware). Tests are not
 optional here — they're a feature.
 
+## Getting a PR to green
+
+When asked to get a PR to green, **it is OK to skip the iOS build when macOS
+runners are short**: if `ios-build` is still queued with no runner once every
+other check has passed, treat the PR as green and say in the PR that iOS did
+not run. That covers a job that never started, not one that ran and failed: an
+iOS failure is still a failure. Never edit the workflow or its path filter to
+skip it.
+
 ## Load-bearing rules
 
 - **Never edit `vendor/protocol-specs/`.** It is a git subtree vendored
