@@ -22,12 +22,17 @@ import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/providers/adopt_provider.dart';
 import 'package:liberated_bread_mobile/providers/wifi_setup_guide_provider.dart';
 import 'package:liberated_bread_mobile/screens/adopt_device_screen.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
+import 'package:liberated_bread_mobile/screens/eufy_account_screen.dart';
+import 'package:liberated_bread_mobile/screens/ha_settings_screen.dart';
+import 'package:liberated_bread_mobile/screens/irobot_account_screen.dart';
 import 'package:liberated_bread_mobile/services/adopt_service.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/device_api.dart';
 
 import '../fakes/fake_lifx_control_client.dart';
 import '../fakes/fake_spec_codec.dart';
+import '../fakes/in_memory_settings_store.dart';
 import '../fakes/wrapped_socket_failure.dart';
 
 /// A setup AP that answers `/setup.xml` with a WiFiSetup service and an AP
@@ -147,6 +152,7 @@ Widget _wrap({
   AdoptService? service,
 }) => ProviderScope(
   overrides: [
+    settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
     adoptableDevicesProvider.overrideWith((ref) async => devices),
     nearbySetupNetworkProvider.overrideWith((ref) => Stream.value(nearby)),
     bleAdoptableDevicesProvider.overrideWith((ref) async => bleDevices),
@@ -358,6 +364,37 @@ void main() {
     expect(passwordField.autocorrect, isFalse);
     expect(passwordField.enableSuggestions, isFalse);
   });
+
+  // Set up by signing in, not by joining a setup network. Offered here even
+  // when the catalogue has nothing to adopt: they do not come from it.
+  for (final (label, screen) in [
+    ('iRobot sign-in', IRobotAccountScreen),
+    ('eufyMake sign-in', EufyAccountScreen),
+    ('Home Assistant', HaSettingsScreen),
+  ]) {
+    for (final devices in [
+      [_wemo],
+      const <AdoptableDevice>[],
+    ]) {
+      testWidgets('opens $label with ${devices.length} adoptable', (
+        tester,
+      ) async {
+        await tester.pumpWidget(_wrap(devices: devices));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text(label),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(find.byType(screen), findsOneWidget);
+      });
+    }
+  }
 
   // ── The Bluetooth-provisioned families ──────────────────────────────────
   // These have no setup network to join, so they sit in their own section —

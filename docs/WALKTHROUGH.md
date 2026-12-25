@@ -73,9 +73,10 @@ DeviceScreen ┬ (Find device) → FindDeviceScreen
 Characteristics render inline on `DeviceScreen` — there is no separate
 per-characteristic screen. Its connected header pushes `FindDeviceScreen`,
 which measures the connection the device screen owns rather than opening its
-own. The scan screen's AppBar also pushes two settings screens:
-`SpecPackSettingsScreen` (puzzle-piece icon) and `HaSettingsScreen` (gear
-icon).
+own. Every tab's AppBar also has a "More" menu (`AppSettingsMenuButton`) of
+app-wide screens, among them `SpecPackSettingsScreen`, `HaSettingsScreen` and
+the iRobot and eufyMake sign-ins. The last three are on `AdoptDeviceScreen`
+too, under "Set up in this app".
 
 All navigation uses standard `Navigator.push` with `MaterialPageRoute`.
 

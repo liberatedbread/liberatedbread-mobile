@@ -35,7 +35,8 @@ enum AppSettingsDestination {
 
   const AppSettingsDestination(this.icon, this.label);
 
-  Widget _screen() => switch (this) {
+  /// The screen this opens.
+  Widget screen() => switch (this) {
     uvStudio => const UvStudioScreen(),
     homeAssistant => const HaSettingsScreen(),
     specPacks => const SpecPackSettingsScreen(),
@@ -60,6 +61,9 @@ enum AppSettingsDestination {
 /// house icon, which reads as "Home" — so someone who only ever used the
 /// Wi-Fi tab had no way to find them. Every tab's app bar carries this now,
 /// and every entry says what it is in words.
+///
+/// The sign-ins and Home Assistant are also on the Wi-Fi setup screen
+/// (`AdoptDeviceScreen`), where someone setting up a device looks first.
 class AppSettingsMenuButton extends ConsumerWidget {
   const AppSettingsMenuButton({super.key});
 
@@ -73,7 +77,7 @@ class AppSettingsMenuButton extends ConsumerWidget {
       tooltip: tooltip,
       onSelected: (item) => Navigator.push(
         context,
-        MaterialPageRoute<void>(builder: (_) => item._screen()),
+        MaterialPageRoute<void>(builder: (_) => item.screen()),
       ),
       itemBuilder: (_) => [
         for (final item in AppSettingsDestination.values)
