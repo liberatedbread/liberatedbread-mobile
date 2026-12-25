@@ -8,25 +8,31 @@ from reading the other apps' source, not from running them. File and line
 references here will age quickly; re-check them before starting a phase.
 
 "HA apps" is read as the two official Home Assistant companion apps first,
-then the open-source apps closest to what we do. The aim is not to become a
-Home Assistant client. It is to take what they learned about *keeping devices
-reachable, reported and quick to control*, and apply it to every device in the
-catalogue, Bluetooth included.
+then the open-source apps closest to what we do. There are two aims:
+
+- **Control what is registered in Home Assistant from this app**, beside the
+  devices we already drive ourselves, whichever way each is reached.
+- Take what those apps learned about *keeping devices reachable, reported and
+  quick to control*, and apply it to everything, Bluetooth included.
+
+Home Assistant stays optional throughout. Direction set 2026-12-25; the first
+version of this plan treated Home Assistant mostly as a place to send readings.
 
 ## The short version
 
-1. **Fix the Home Assistant forwarder first.** It can report success while
-   Home Assistant discards everything (§2). Small, and clear of today's PRs.
-2. **Move readings out of the widget.** A reading reaches Home Assistant only
-   while the widget that shows it is on screen, and only over BLE. Nearly
-   everything else here needs one stream of readings, whatever the transport.
-3. **Decode advertisements generically.** The largest Bluetooth gain: live
-   sensors with no connection, no pairing and little battery.
-4. **One "quick action" layer**, then thin native surfaces on it: Shortcuts,
-   Siri, Android Device Controls, widgets, NFC.
-5. **Give devices their own identity in Home Assistant**, through MQTT
-   discovery or our own integration. The API we use now cannot do it.
-6. **Do not build a Bluetooth proxy yet.** Home Assistant is proposing its own
+1. **Control Home Assistant devices from the app** (§3, H1). Lights, switches,
+   covers, climate, sensors, shown and used like our own.
+2. **One device, several routes** (§3, H2). Bluetooth or Wi-Fi when near, Home
+   Assistant when away. One entry in the list, not one per route.
+3. **If the user wants it:** add new devices to Home Assistant (H3) and store
+   readings and activity there (H4).
+4. **Fix the Home Assistant forwarder** (§2). It can report success while Home
+   Assistant discards everything. Small, and needed before H4.
+5. **One "quick action" layer** (§6), then thin native surfaces on it:
+   Shortcuts, Siri, Android Device Controls, widgets, NFC.
+6. **Live Bluetooth sensors without connecting** (§5), fed by one stream of
+   readings (§4).
+7. **Do not build a Bluetooth proxy yet.** Home Assistant is proposing its own
    protocol for phones; wait for it.
 
 ## 1. Who we looked at, and what we may copy
@@ -85,12 +91,125 @@ Work:
   it and drop it.
 
 Files: `http_ha_api_client.dart`, `ha_api_client.dart`,
-`ha_sensor_forwarder.dart`, `ha_sensor.dart`, `ha_sensor_mapping.dart`. PRs
-[#160](https://github.com/liberatedbread/liberatedbread-mobile/pull/160) and
-[#161](https://github.com/liberatedbread/liberatedbread-mobile/pull/161) touch
-none of them.
+`ha_sensor_forwarder.dart`, `ha_sensor.dart`, `ha_sensor_mapping.dart`. Today's
+merges touched none of them.
 
-## 3. Phase 1: one stream of readings, both transports
+## 3. Home Assistant devices in this app
+
+[ha-plugins](https://github.com/liberatedbread/ha-plugins) lets *Home
+Assistant* control devices from our specs. This is the other direction: *the
+phone* controls whatever Home Assistant has, including things we have no spec
+for, such as Zigbee, Z-Wave and Matter.
+
+We already do it for one kind of device. `HaRoombaClient` lists Home
+Assistant's vacuums, reads their state, checks what each supports and calls
+its services, and the vacuum screen lets the owner pick direct, a local server
+or Home Assistant. H1 and H2 generalise that.
+
+### H1: list and control
+
+- **One WebSocket connection** while the app is open. `subscribe_entities`
+  sends every state, then only changes, and can be limited to chosen entities.
+  That replaces the vacuum's two-second polling as well.
+- **Names and rooms** from `config/entity_registry/list_for_display`, with the
+  device and area lists beside it. Hide what the user hid there, and keep
+  configuration and diagnostic entities out of the main view.
+- **Let people pick.** A home can have hundreds of entities. Offer them by
+  room and device, and add only what is chosen to Saved Devices.
+- **Start with:** light, switch, button, scene, cover, climate, fan, sensor,
+  binary sensor and vacuum. Then media player. Locks and alarm panels last.
+  An unknown kind shows its state and no controls.
+- **Trust what the entity says it supports**, not its kind: colour modes,
+  `supported_features`, min, max and step. Both official apps do.
+- **Reuse the look, not the plumbing.** Our cards take a spec, YAML and a
+  connection. Pull the drawing out of the light, switch and setpoint cards so
+  a Home Assistant entity can use it. Do not fake a spec for one.
+- **Groups:** a third kind of member, `ha:`, beside `ble:` and `net:`. The
+  same rules hold: locks never act in bulk, and switches ask first.
+- Show "unavailable" and "Home Assistant not reachable" as different things.
+
+### H2: one device, several routes
+
+A lamp might be reachable by Bluetooth in the room, by Wi-Fi at home, and
+through Home Assistant from anywhere. It should be one device with a list of
+routes.
+
+**Linking.** Keep the saved stores as they are and add a small table that says
+which records are the same device. Home Assistant's device list carries
+network and Bluetooth addresses, so a match there can *suggest* a link; the
+user confirms it. iOS hides Bluetooth addresses, so there they choose by hand.
+Never link by name alone.
+
+**Choosing.** Automatic by default, with "always direct" and "always Home
+Assistant" per device:
+
+1. Direct, if there is recent evidence it is in reach: heard on Bluetooth, or
+   answering on this network.
+2. Otherwise Home Assistant, if it is connected and has the device.
+3. **Exception:** if the device takes one connection and Home Assistant holds
+   it, prefer Home Assistant. Taking it over breaks the user's automations.
+   This is the vacuum's rule today.
+
+**Rules that keep it safe:**
+
+- Change route *before* sending, not after a doubtful send. If a command may
+  have arrived, only repeat one that sets a fixed state ("on", "40 %"). Never
+  repeat a toggle, a step, or opening a door by another route.
+- Ask the same confirmation on every route. Being away from home is a reason
+  to ask more, not less.
+- One state on screen, from the newest source, with its age. Home Assistant
+  can lag behind a direct command, so do not let it flip the switch back.
+- Routes differ in what they can do. Home Assistant may offer on and off where
+  Bluetooth has every effect. Show everything, and mark what needs the device
+  nearby.
+- Say which route is in use, quietly, and in the error when one fails.
+- A linked device counts once in a group, and we do not send Home Assistant
+  readings for a device it already reads itself.
+
+**Away from home** only works if Home Assistant has an address reachable from
+there (its cloud service, Tailscale, the user's own). That is the
+several-addresses work in §8, so it goes with H2.
+
+### H3: add devices to Home Assistant (opt-in)
+
+After setting up a device here: "Add to Home Assistant too?"
+
+- Home Assistant adds devices through its own setup flows. An app can start
+  one, answer its questions, and finish ones Home Assistant discovered itself.
+- **First version:** say which integration fits, then open Home Assistant's
+  own page for it. Draw the forms in the app only if that proves clumsy.
+- Which integration: a small reviewed table from our specs. Prefer Home
+  Assistant's built-in one, and `ha-plugins` where only it covers the device.
+- **It needs an administrator's token.** Controlling devices does not. Work
+  with an ordinary user's token, and explain when this one step cannot.
+- Home Assistant must reach the device itself. A Bluetooth device near the
+  phone but far from its radio will not work: say so before starting.
+- Release our own Bluetooth connection first, or it may never be found.
+- When it appears, link it (H2), so it gains the second route at once.
+- Passwords and keys we hold are passed on only after asking, by name.
+
+### H4: store readings and activity (opt-in)
+
+Three different things, each with its own switch, chosen per device:
+
+| What | How | Limits |
+|---|---|---|
+| Live readings | The forwarder we have, after §2 | No time field: a late reading is stored as if taken on arrival |
+| Past readings, taken while away or kept in a device's memory | `recorder/import_statistics` | Administrator only, and whole hours only, so summaries and not each sample. Shown in statistics, not in an entity's history |
+| Activity: "pump started from the phone" | the `logbook.log` action | Logged at arrival time, so put the real time in the text |
+
+- Keep our local history as the original. Home Assistant is a copy, and by
+  default forgets detailed history after some days while keeping statistics.
+- We keep 200 readings per device and only for measuring tools. That is too
+  little to fill a gap from; it needs a larger store first.
+- Health readings are off until turned on by themselves. Everyone who can
+  sign in to that Home Assistant may be able to see them.
+- **Never send the app's debug log.** It has addresses and device traffic. If
+  that is wanted, it stays a file the user shares on purpose.
+- The other way round is useful too: show Home Assistant's history for its
+  devices in our device screen.
+
+## 4. Phase 1: one stream of readings, both transports
 
 Android's `SensorManager` / `SensorUpdater` split is the lesson: producing a
 reading, deciding whether to share it, and delivering it are three jobs. Ours
@@ -120,7 +239,7 @@ This touches `device_screen.dart` and the network screens, which are moving a
 lot. **Land it as a pure refactor when they settle**, BLE first with no
 behaviour change, then Wi-Fi as a second PR.
 
-## 4. Phase 2: Bluetooth sensors without connecting
+## 5. Phase 2: Bluetooth sensors without connecting
 
 Theengs and Home Assistant's own Bluetooth stack are built around broadcasts.
 We already scan continuously and keep `manufacturerData` and `serviceData`,
@@ -142,7 +261,7 @@ into readings.
   Add that count to `spec_coverage`.
 - **UI:** the scan list shows the live value ("21.4 °C, 48 %"), as Theengs does.
 
-## 5. Phase 3: quick actions
+## 6. Phase 3: quick actions
 
 The official apps, openHAB and WLED all put controls outside the app. We
 have none. The work already done for groups is most of what is needed.
@@ -176,7 +295,7 @@ operation by *role* (turn on, set brightness, open), run through `GroupRunner`
   calling the group runner **before** committing to any of them; its start-up
   time decides whether Device Controls feel usable.
 
-## 6. Phase 4: Bluetooth links that last (Android)
+## 7. Phase 4: Bluetooth links that last (Android)
 
 For people with a spare phone or tablet left near their devices. Off by
 default, with a visible notification.
@@ -204,7 +323,7 @@ service UUIDs, so passive sensors identified by manufacturer data cannot be
 followed in the background. Offer a refresh on opening the app, opportunistic
 background refresh as HA iOS does (never a promised interval), and Shortcuts.
 
-## 7. Phase 5: a better Home Assistant connection
+## 8. Phase 5: the Home Assistant connection itself
 
 **Setup.** Today: type a URL and paste a long-lived token.
 
@@ -251,9 +370,11 @@ refresh logic and only one kind of credential to store.
 - Another Android app can claim a custom-scheme callback; PKCE makes the code
   useless to it. Check which Home Assistant versions enforce PKCE.
 - Say plainly in both paths that a token has the full rights of its user, and
-  can be revoked from their Home Assistant profile.
+  can be revoked from their Home Assistant profile. Suggest an ordinary user
+  unless they want H3 or past readings.
 
-**Device identity.** `mobile_app` puts every entity under *the phone*: its
+**When only the phone can hear a device.** This is for devices Home Assistant
+cannot reach itself; for the rest, H3 is better. `mobile_app` puts every entity under *the phone*: its
 `device_info` comes from the registration and there is no field for another
 device. A kitchen thermometer can never be its own device that way, and two
 phones that see it make two copies.
@@ -262,16 +383,12 @@ phones that see it make two copies.
 |---|---|---|---|---|
 | `mobile_app` (now) | no | notifications only | done | Keep: needs no broker |
 | **MQTT discovery** | yes | yes | needs a broker; we have an MQTT client | Good general route |
-| **Our own integration** ([ha-plugins](https://github.com/liberatedbread/ha-plugins)) | yes | possible | needs a new "readings from a phone" input there, and the user to install it | **Strong alternative**, no broker |
+| **Our own integration** ([ha-plugins](https://github.com/liberatedbread/ha-plugins)) | yes | possible | needs a new "readings from a phone" input there, and the user to install it | Possible, but not what it is for |
 | ESPHome proxy emulation | yes, HA decodes | yes | large; protocol and encryption work | Not now |
 | HA's planned phone proxy | yes, HA decodes | no | small once it exists | **Wait for it** |
 
-`ha-plugins` was missed in the first version of this plan. It already reads
-the same specs and makes real devices, over Home Assistant's own Bluetooth and
-network. If it could also accept readings from the app, the token above is all
-the app would need, and the same sensor heard by both could be one device. Its
-README still says untested and not for production, so neither route is ready
-to be the only one.
+None of this is needed for H1 to H4. Leave it until someone needs a
+phone-only sensor to be its own device, then use MQTT discovery.
 
 MQTT discovery is also neutral: openHAB and others read it. Publish state
 first, with availability and an expiry so a phone leaving the house does not
@@ -293,7 +410,7 @@ ESPHome's (Noise) both use constructions that are widely published but may not
 count as standards-body algorithms. AGENTS.md's export-compliance rule applies
 before either is merged. TLS avoids the question.
 
-## 8. Smaller things worth taking
+## 9. Smaller things worth taking
 
 - **Android 17 local network permission.** Mandatory at target SDK 37, for
   mDNS, SSDP and plain TCP/UDP alike: our entire Wi-Fi side. Flutter 3.44.8
@@ -309,31 +426,40 @@ before either is merged. TLS avoids the question.
   WebSocket needing no Firebase. It works while we are connected, so it suits
   phase 4, not a phone in a pocket.
 
-## 9. What not to copy
+## 10. What not to copy
 
 - Phone sensors (steps, location, notifications). The official apps do that,
   and we would inherit the permissions.
-- A web dashboard. Our point is native control with no server.
+- Home Assistant's dashboards, automations and settings. We control devices;
+  link to the official app for the rest.
 - Watch, car and TV apps, voice assistant, or our own push service.
-- Any requirement to have Home Assistant. Every phase except 5 must be useful
-  without it.
+- Any requirement to have Home Assistant. Everything except H1 to H4 and phase 5 must
+  be useful without it.
 
-## 10. Order
+## 11. Order
 
 | Phase | Depends on | Conflicts with current work? | Size |
 |---|---|---|---|
 | 0 Forwarder correctness | nothing | No | S |
+| H1 Control Home Assistant devices | nothing | Some: cards, groups | L |
+| H2 Several routes | H1, 5a addresses | **Yes**: saved devices, screens | L |
+| H3 Add to Home Assistant | H1; H2 to link it | No | S, then M |
+| H4 Readings and activity | 0; 1 for Wi-Fi devices | Some | M |
 | 1 Reading stream | screens settling | **Yes**: `device_screen`, codec | M |
 | 2 Advertisements | upstream schema, except BTHome | Some: bindings, scan screen | M |
 | 3a Quick action + headless prototype | nothing | Little: new files | S |
 | 3b Native surfaces | 3a | Little: native, manifests | M each |
 | 4 Android background | 1, 2 | Some: BLE service | L |
 | 5a HA setup, addresses, sign-in | 0, and a page on our site | No | M |
-| 5b Devices in HA: MQTT or `ha-plugins` | 1 | No | M |
+| 5b Phone-only sensors as devices | 1 | No | M, only if wanted |
 | 5c Proxy | HA core | n/a | revisit |
 
-Start with **0 and 3a** while the tree is busy. Hold 1 until it calms, and
-send the schema ask upstream in the meantime because it has the longest wait.
+Start with **0** and the part of **H1** that is all new files: the WebSocket
+client, the entity list and the picker. **Settle H2's link table early**, even
+if its screens come later, because groups, quick actions and history all need
+to know what "one device" is. 3a can follow.
+
+Hold phase 1 until the tree calms, and send the schema ask upstream in the meantime because it has the longest wait.
 
 **Testing.** Phase 0 goes wrong exactly where a fake is kinder than the
 server, so add recorded replies from a real Home Assistant (empty 200, 410,
@@ -342,14 +468,12 @@ its container. Advertisement decoding gets published test vectors in Rust.
 Screen-off scanning and headless start-up need real phones; emulators will not
 show the behaviour.
 
-## 11. Decisions wanted
+## 12. Decisions wanted
 
-1. **MQTT discovery or our own `ha-plugins` integration first?** MQTT works
-   for anyone with a broker, and beyond Home Assistant. The integration needs
-   no broker but has to be installed, and is still marked untested. Leaning
-   towards the integration, if it is where the project is heading.
+1. **When a device is in reach both ways, which goes first?** Recommended:
+   direct, unless Home Assistant holds the device's only connection (H2).
 2. **Is always-on Bluetooth in scope at all?** It makes this a gateway as well
    as a remote, with the support load that brings. Phases 0 to 3 stand without
    it.
 3. ~~Can we host an OAuth client page?~~ Settled 2026-12-25: yes, on our own
-   site, as an option beside pasting a token (§7).
+   site, as an option beside pasting a token (§8).
