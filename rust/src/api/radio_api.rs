@@ -266,7 +266,8 @@ pub fn radio_handshake_expected_reply(
     Ok(rt950::expected_handshake_reply(model, step_index as usize))
 }
 
-/// Check a reply without confusing the base BT-9000 and the Pro RT-950.
+/// Whether a handshake reply is this model's. True for a model whose replies
+/// are not known.
 pub fn radio_handshake_reply_matches(
     model_id: String,
     step_index: u32,
@@ -278,6 +279,19 @@ pub fn radio_handshake_reply_matches(
         step_index as usize,
         &reply,
     ))
+}
+
+/// What unlocks this model's data channel, written once per connection to its
+/// control characteristic. None for a model that needs no unlocking.
+pub fn radio_bluetooth_unlock(model_id: String) -> anyhow::Result<Option<Vec<u8>>> {
+    let model = model_or_error(&model_id)?;
+    Ok((model.protocol != RadioProtocol::Uv17Pro).then(|| rt950::BLE_UNLOCK.to_vec()))
+}
+
+/// What ends a session with this model, when it is told. It does not answer.
+pub fn radio_end_command(model_id: String) -> anyhow::Result<Option<Vec<u8>>> {
+    let model = model_or_error(&model_id)?;
+    Ok((model.protocol != RadioProtocol::Uv17Pro).then(|| rt950::CMD_END.to_vec()))
 }
 
 /// Every block of a full read, in order.
@@ -324,7 +338,7 @@ pub fn radio_write_plan(model_id: String) -> anyhow::Result<Vec<CodeplugBlockDto
 /// The request that reads `len` bytes from `addr`.
 pub fn radio_read_command(addr: u16, len: u8) -> Vec<u8> {
     if addr == rt950::APRS_ADDR {
-        rt950::aprs_read_command(addr, len)
+        rt950::aprs_read_command(len)
     } else {
         uv17pro::read_command(addr, len)
     }
@@ -340,7 +354,7 @@ pub fn radio_read_reply_len(len: u8) -> u32 {
 /// The payload of a read reply, substitution undone and header checked.
 pub fn radio_parse_read_reply(reply: Vec<u8>, addr: u16, len: u8) -> anyhow::Result<Vec<u8>> {
     if addr == rt950::APRS_ADDR {
-        Ok(rt950::parse_aprs_read_reply(&reply, addr, len)?)
+        Ok(rt950::parse_aprs_read_reply(&reply, len)?)
     } else {
         Ok(uv17pro::parse_read_reply(&reply, addr, len)?)
     }

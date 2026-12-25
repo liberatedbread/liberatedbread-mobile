@@ -42,7 +42,8 @@ Future<Uint8List?> radioHandshakeExpectedReply({
   stepIndex: stepIndex,
 );
 
-/// Check a reply without confusing the base BT-9000 and the Pro RT-950.
+/// Whether a handshake reply is this model's. True for a model whose replies
+/// are not known.
 Future<bool> radioHandshakeReplyMatches({
   required String modelId,
   required int stepIndex,
@@ -52,6 +53,15 @@ Future<bool> radioHandshakeReplyMatches({
   stepIndex: stepIndex,
   reply: reply,
 );
+
+/// What unlocks this model's data channel, written once per connection to its
+/// control characteristic. None for a model that needs no unlocking.
+Future<Uint8List?> radioBluetoothUnlock({required String modelId}) =>
+    RustLib.instance.api.crateApiRadioApiRadioBluetoothUnlock(modelId: modelId);
+
+/// What ends a session with this model, when it is told. It does not answer.
+Future<Uint8List?> radioEndCommand({required String modelId}) =>
+    RustLib.instance.api.crateApiRadioApiRadioEndCommand(modelId: modelId);
 
 /// Every block of a full read, in order.
 Future<List<CodeplugBlockDto>> radioReadPlan({required String modelId}) =>

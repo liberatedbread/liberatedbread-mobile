@@ -55,7 +55,7 @@ enum ProgrammingFamily {
   /// writes re-blocked to 0x80 bytes.
   bleUv17Pro,
 
-  /// The RT-950/BT9000 clone protocol over the stock GATT data channel.
+  /// The RT-950 Pro's clone protocol over the stock GATT data channel.
   bleRt950,
 }
 
@@ -498,30 +498,8 @@ const RadioProfile uv32Profile = RadioProfile(
   ),
 );
 
-/// RT-950: the current BT9000-series layout. Base and Pro are not aliases.
-const RadioProfile rt950Profile = RadioProfile(
-  id: 'rt-950',
-  displayName: 'Radtel RT-950',
-  powerLevels: _threePowerLevels,
-  rxRanges: [_fmBroadcast, _vhfRx, _uhfRx],
-  factoryTxRanges: [
-    FreqRange(144000000, 148000000),
-    FreqRange(420000000, 450000000),
-  ],
-  channelCapacity: 990,
-  nameLength: 12,
-  programmingFamily: ProgrammingFamily.bleRt950,
-  programmerSupport: ProgrammerSupport.unverified,
-  txUnlock: TxUnlock(
-    supported: false,
-    mechanism: TxUnlockMechanism.unsupported,
-    notes:
-        'No adjustable band-limit pair is documented in this clone layout. '
-        'Unverified power-on modes are not used by this app.',
-  ),
-);
-
-/// RT-950 Pro: current 990-channel layout with its own APRS block.
+/// RT-950 Pro. The plain RT-950 is another radio, down to its HF receiver
+/// chip, and is not supported.
 const RadioProfile rt950ProProfile = RadioProfile(
   id: 'rt-950-pro',
   displayName: 'Radtel RT-950 Pro',
@@ -543,7 +521,7 @@ const RadioProfile rt950ProProfile = RadioProfile(
     FreqRange(144000000, 148000000),
     FreqRange(420000000, 450000000),
   ],
-  channelCapacity: 990,
+  channelCapacity: 960,
   nameLength: 12,
   programmingFamily: ProgrammingFamily.bleRt950,
   programmerSupport: ProgrammerSupport.unverified,
@@ -583,7 +561,6 @@ const List<RadioProfile> radioProfiles = [
   uv5rMiniProfile,
   uv5gMiniProfile,
   uv32Profile,
-  rt950Profile,
   rt950ProProfile,
   uv17rPlusProfile,
   uv5gProfile,

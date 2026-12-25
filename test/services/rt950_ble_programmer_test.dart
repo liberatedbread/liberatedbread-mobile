@@ -57,10 +57,8 @@ void main() {
   Future<RadioCodeplug> read(RadioProfile profile) =>
       programmer.readWhole(deviceId: _deviceId, profile: profile);
 
-  test('the catalogue exposes both models over the radio handoff', () {
-    expect(programmer.supports(rt950Profile), isTrue);
+  test('the catalogue offers the Pro over the radio handoff', () {
     expect(programmer.supports(rt950ProProfile), isTrue);
-    expect(rt950Profile.programmingTransport, RadioTransport.ble);
     expect(rt950ProProfile.programmingTransport, RadioTransport.ble);
     expect(programmer.supports(uv5rProfile), isFalse);
   });
@@ -75,27 +73,26 @@ void main() {
     );
 
     expect(identity.reported, 'RT-950');
-    expect(emulated.commands, hasLength(4));
+    expect(emulated.commands, hasLength(5));
     expect(String.fromCharCodes(emulated.commands[0]), 'PROGRAMBT9000U');
     expect(emulated.commands[1], [0x46]);
     expect(emulated.commands[2], [0x4D]);
     expect(emulated.commands[3], hasLength(25));
+    expect(emulated.commands[4], [0x45]);
     expect(emulated.commands.any((c) => c.isNotEmpty && c[0] == 0x52), isFalse);
     expect(emulated.peripheral.isConnected, isFalse);
   });
 
-  test('the base answers as BT-9000, not as a Pro', () async {
+  test('a plain RT-950 is refused before a memory read', () async {
     if (!rustReady) return markTestSkipped('host Rust library unavailable');
-    final emulated = await radio(modelId: 'rt-950');
+    final emulated = await radio()
+      ..corruptHandshakeAt = 1;
 
-    final identity = await programmer.identify(
-      deviceId: _deviceId,
-      profile: rt950Profile,
+    await expectLater(
+      programmer.identify(deviceId: _deviceId, profile: rt950ProProfile),
+      throwsA(isA<RadioProtocolException>()),
     );
-
-    expect(identity.reported, 'BT-9000');
-    expect(emulated.commands, hasLength(4));
-    expect(emulated.peripheral.isConnected, isFalse);
+    expect(emulated.commands.any((c) => c.isNotEmpty && c[0] == 0x52), isFalse);
   });
 
   test('an unexpected Pro fingerprint stops before a memory read', () async {
@@ -129,25 +126,10 @@ void main() {
       for (final command in reads) {
         expect(command[3], 0x80);
       }
-      expect(
-        reads.any((c) => c[0] == 0x54 && c[1] == 0xFF && c[2] == 0xFF),
-        isTrue,
-      );
+      expect(reads.any((c) => c[0] == 0x54 && c[1] == 0 && c[2] == 0), isTrue);
       expect(emulated.peripheral.isConnected, isFalse);
     },
   );
-
-  test('the base reads its own larger image and no APRS block', () async {
-    if (!rustReady) return markTestSkipped('host Rust library unavailable');
-    final emulated = await radio(modelId: 'rt-950');
-
-    final image = await read(rt950Profile);
-
-    expect(image.length, 0xA300);
-    expect(image.image, emulated.image);
-    expect(emulated.commands.any((c) => c.isNotEmpty && c[0] == 0x54), isFalse);
-    expect(emulated.peripheral.isConnected, isFalse);
-  });
 
   for (final (label, uuid) in [
     ('preferred FF32', radtelPreferredDataCharacteristic),
@@ -255,7 +237,7 @@ void main() {
       expect(
         emulated.written.keys.where(
           (addr) =>
-              (addr >= 0x7C00 && addr < 0x8000) ||
+              (addr >= 0x7800 && addr < 0x8000) ||
               (addr >= 0x9080 && addr < 0x9100) ||
               (addr >= 0xE000 && addr != 0xFFFF),
         ),
@@ -266,41 +248,37 @@ void main() {
     },
   );
 
-  for (final (label, profile) in [
-    ('base', rt950Profile),
-    ('Pro', rt950ProProfile),
-  ]) {
-    test('restore puts back the complete $label backup', () async {
-      if (!rustReady) return markTestSkipped('host Rust library unavailable');
-      final emulated = await radio(modelId: profile.id);
-      final backup = await read(profile);
+  test('restore puts back the complete backup', () async {
+    const profile = rt950ProProfile;
+    if (!rustReady) return markTestSkipped('host Rust library unavailable');
+    final emulated = await radio(modelId: profile.id);
+    final backup = await read(profile);
 
-      await programmer
-          .restoreCodeplug(
-            deviceId: _deviceId,
-            profile: profile,
-            codeplug: backup,
-          )
-          .drain<void>();
+    await programmer
+        .restoreCodeplug(
+          deviceId: _deviceId,
+          profile: profile,
+          codeplug: backup,
+        )
+        .drain<void>();
 
-      // Each address against where the READ took it from: the write plan's own
-      // offsets would agree with themselves even if they were wrong.
-      final readFrom = {
-        for (final block in await rust.radioReadPlan(modelId: profile.id))
-          block.addr: block.imageOffset,
-      };
-      final written = await rust.radioWritePlan(modelId: profile.id);
-      expect(written, isNotEmpty);
-      for (final block in written) {
-        final from = readFrom[block.addr]!;
-        expect(
-          await emulated.plaintextWrittenAt(block.addr, block.len),
-          backup.image.sublist(from, from + block.len),
-          reason: '0x${block.addr.toRadixString(16)}',
-        );
-      }
-      expect(emulated.malformedWrites, isEmpty);
-      expect(emulated.peripheral.isConnected, isFalse);
-    });
-  }
+    // Each address against where the READ took it from: the write plan's own
+    // offsets would agree with themselves even if they were wrong.
+    final readFrom = {
+      for (final block in await rust.radioReadPlan(modelId: profile.id))
+        block.addr: block.imageOffset,
+    };
+    final written = await rust.radioWritePlan(modelId: profile.id);
+    expect(written, isNotEmpty);
+    for (final block in written) {
+      final from = readFrom[block.addr]!;
+      expect(
+        await emulated.plaintextWrittenAt(block.addr, block.len),
+        backup.image.sublist(from, from + block.len),
+        reason: '0x${block.addr.toRadixString(16)}',
+      );
+    }
+    expect(emulated.malformedWrites, isEmpty);
+    expect(emulated.peripheral.isConnected, isFalse);
+  });
 }

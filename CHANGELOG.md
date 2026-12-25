@@ -17,10 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
   Beddit sleep trackers have their commands too. None of it has been tried on
   the real devices yet.
-- **Radtel RT-950 and RT-950 Pro over Bluetooth.** Read a radio's channels,
-  write a plan and restore a backup over its own Bluetooth, for the
-  990-channel firmware. The app checks which of the two it is talking to
-  before it reads or writes. Not yet tried on a real radio.
+- **Radtel RT-950 Pro over Bluetooth.** Read a radio's channels,
+  write a plan and restore a backup over its own Bluetooth. It uses
+  channels 1–960: on older
+  firmware, the memory behind 961–990 may hold the radio's calibration. Not yet
+  tried on a real radio. The plain RT-950 is a different radio and is refused.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.

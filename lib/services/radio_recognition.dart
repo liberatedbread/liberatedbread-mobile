@@ -79,9 +79,7 @@ RadioSighting? recogniseRadio({
 /// name carrying two models' tokens is ambiguous, and suggests nothing.
 RadioProfile? _profileNamed(String lowerName) {
   final named = <RadioProfile>{
-    if (lowerName.contains('rt-950') || lowerName.contains('rt950'))
-      if (lowerName.contains('pro')) rt950ProProfile,
-    if (RegExp(r'rt-?950(?!\s*pro)').hasMatch(lowerName)) rt950Profile,
+    if (RegExp(r'rt-?950\s*pro').hasMatch(lowerName)) rt950ProProfile,
     if (lowerName.contains('uv-5g') || lowerName.contains('uv5g'))
       uv5gMiniProfile,
     if (lowerName.contains('uv-32') || lowerName.contains('uv32')) uv32Profile,

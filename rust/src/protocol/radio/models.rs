@@ -11,7 +11,6 @@ use super::uv17pro::{HandshakeExchange, HANDSHAKE_UV17PRO, HANDSHAKE_UV17PRO_GPS
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RadioProtocol {
     Uv17Pro,
-    Rt950Base,
     Rt950Pro,
 }
 
@@ -172,27 +171,9 @@ pub const UV17R_PLUS: RadioModel = RadioModel {
     ble_write_frame: None,
 };
 
-/// RT-950, using the current 990-channel BT9000 layout.
-pub const RT950: RadioModel = RadioModel {
-    protocol: RadioProtocol::Rt950Base,
-    id: "rt-950",
-    display_name: "Radtel RT-950",
-    idents: &[b"PROGRAMBT9000U"],
-    handshake: HANDSHAKE_RT950,
-    regions: &[
-        (0x0000, 0x8000),
-        (0x8000, 0x0100),
-        (0x9000, 0x0100),
-        (0xA000, 0x2100),
-    ],
-    image_len: 0xA300,
-    channel_count: 990,
-    fixed_channels: 0,
-    power_levels: &[Power::High, Power::Medium, Power::Low],
-    ble_write_frame: Some(0x80),
-};
-
-/// RT-950 Pro, using the current 990-channel layout and separate APRS block.
+/// RT-950 Pro. The last 30 of the 990 channels newer firmware has are left
+/// alone: see `rt950::NOT_WRITTEN`. The plain RT-950 is another radio, with
+/// another memory map, and answers the handshake differently.
 pub const RT950_PRO: RadioModel = RadioModel {
     protocol: RadioProtocol::Rt950Pro,
     id: "rt-950-pro",
@@ -210,14 +191,14 @@ pub const RT950_PRO: RadioModel = RadioModel {
         (0xFFFF, 0x0080),
     ],
     image_len: 0x8A80,
-    channel_count: 990,
+    channel_count: 960,
     fixed_channels: 0,
     power_levels: &[Power::High, Power::Medium, Power::Low],
     ble_write_frame: Some(0x80),
 };
 
 /// Every model this codec knows.
-pub const MODELS: &[RadioModel] = &[UV5R_MINI, UV5G_MINI, UV32, UV17R_PLUS, RT950, RT950_PRO];
+pub const MODELS: &[RadioModel] = &[UV5R_MINI, UV5G_MINI, UV32, UV17R_PLUS, RT950_PRO];
 
 /// Look a model up by the id the Dart profile carries.
 pub fn model_by_id(id: &str) -> Option<&'static RadioModel> {
@@ -346,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn medium_power_is_specific_to_the_uv32_and_rt950_family() {
+    fn only_the_uv32_and_rt950_pro_have_a_medium_power_level() {
         for model in MODELS {
             let medium = model.power_levels.contains(&Power::Medium);
             assert_eq!(

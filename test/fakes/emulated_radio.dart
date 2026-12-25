@@ -83,6 +83,7 @@ class EmulatedRadio {
   int? corruptHandshakeAt;
 
   bool _identified = false;
+  bool _unlocked = true;
   int _handshakeStep = 0;
 
   EmulatedRadio._(this.peripheral, this.image, this.dataCharacteristicUuid);
@@ -110,6 +111,11 @@ class EmulatedRadio {
       canWriteWithResponse: true,
       canNotify: true,
     );
+    final unlock = await rust.radioBluetoothUnlock(modelId: modelId);
+    final control = EmulatedCharacteristic(
+      uuid: radtelControlCharacteristic,
+      canWriteWithResponse: true,
+    );
     final peripheral = EmulatedPeripheral(
       id: id,
       name: name,
@@ -119,6 +125,11 @@ class EmulatedRadio {
           uuid: baofengUartService,
           characteristics: [characteristic],
         ),
+        if (unlock != null)
+          EmulatedService(
+            uuid: '0000ff30-0000-1000-8000-00805f9b34fb',
+            characteristics: [control],
+          ),
       ],
     );
 
@@ -155,6 +166,13 @@ class EmulatedRadio {
     }
 
     characteristic.onWrite = radio._onWrite;
+    // Deaf until unlocked, and it answers that on the data channel.
+    radio._unlocked = unlock == null;
+    control.onWrite = (_, value) {
+      if (!_listEquals(value, unlock!)) return;
+      radio._unlocked = true;
+      radio._reply(List<int>.filled(20, 0x21));
+    };
     return radio;
   }
 
@@ -183,6 +201,7 @@ class EmulatedRadio {
   }
 
   void _onWrite(EmulatedPeripheral peripheral, List<int> value) {
+    if (!_unlocked) return;
     commands.add(value);
 
     // The magic re-enters programming mode from wherever the radio was. A
@@ -217,7 +236,11 @@ class EmulatedRadio {
 
     if (value.length < 4) return;
     final opcode = value[0];
-    final addr = (value[1] << 8) | value[2];
+    // The APRS block has an address space to itself, with one address.
+    final aprs = opcode == 0x54 || opcode == 0x58;
+    final wireAddr = (value[1] << 8) | value[2];
+    if (aprs && wireAddr != 0) return;
+    final addr = aprs ? 0xFFFF : wireAddr;
     final len = value[3];
 
     if (opcode == 0x52 || opcode == 0x54) {
@@ -263,8 +286,7 @@ class EmulatedRadio {
     return rust.radioParseReadReply(
       reply: [
         if (addr == 0xFFFF) 0x54 else 0x52,
-        (addr >> 8) & 0xFF,
-        addr & 0xFF,
+        if (addr == 0xFFFF) ...[0, 0] else ...[addr >> 8, addr & 0xFF],
         len,
         ...scrambled,
       ],
