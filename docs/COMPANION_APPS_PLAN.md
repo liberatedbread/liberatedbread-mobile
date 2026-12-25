@@ -143,9 +143,12 @@ Never link by name alone.
 **Choosing.** Automatic by default, with "always direct" and "always Home
 Assistant" per device:
 
-1. Direct, if there is recent evidence it is in reach: heard on Bluetooth, or
-   answering on this network.
-2. Otherwise Home Assistant, if it is connected and has the device.
+1. **Direct, if we are connected or can connect** (decided 2026-12-25). An open
+   connection is used as is. Otherwise try to connect, with a short limit;
+   skip the try when there is no sign of the device (not heard on Bluetooth,
+   not on this network), so being away does not cost a wait on every tap.
+2. Otherwise Home Assistant, if it is connected and has the device. Nothing
+   has been sent yet at this point, so changing route is safe.
 3. **Exception:** if the device takes one connection and Home Assistant holds
    it, prefer Home Assistant. Taking it over breaks the user's automations.
    This is the vacuum's rule today.
@@ -470,8 +473,8 @@ show the behaviour.
 
 ## 12. Decisions wanted
 
-1. **When a device is in reach both ways, which goes first?** Recommended:
-   direct, unless Home Assistant holds the device's only connection (H2).
+1. ~~Which route goes first when both work?~~ Settled 2026-12-25: direct, if
+   we are connected or can connect (H2).
 2. **Is always-on Bluetooth in scope at all?** It makes this a gateway as well
    as a remote, with the support load that brings. Phases 0 to 3 stand without
    it.
