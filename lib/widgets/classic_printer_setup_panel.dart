@@ -14,6 +14,8 @@ import '../providers/spec_codec_provider.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
 
+/// A Classic printer: pairs with it and asks for its status as it opens, and
+/// again on request.
 class ClassicPrinterSetupPanel extends ConsumerStatefulWidget {
   final IoTDevice device;
   final String specYaml;
@@ -40,6 +42,14 @@ class _ClassicPrinterSetupPanelState
   bool _busy = false;
   String? _error;
   _PanelStatus? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_pairAndVerify());
+    });
+  }
 
   /// Ask for and read the status in the printer's own language: a QL's
   /// `ESC i S`, or a P-touch's invalidate + initialize + `ESC i S`.

@@ -20,6 +20,9 @@ import 'typed_command_widget.dart';
 
 /// A device driven over a Bluetooth Classic serial stream, drawn from its
 /// spec: what it reads, what it can be set to, and every command it has.
+///
+/// Opening it connects, once any warning the spec asks for is accepted: the
+/// user has already picked the device.
 class ClassicDevicePanel extends ConsumerStatefulWidget {
   final String address;
   final String name;
@@ -121,9 +124,12 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
       final client = _client;
       final body = client == null
           ? _Unusable(reason: _unusable ?? '')
-          : ListenableBuilder(
-              listenable: client,
-              builder: (context, _) => _controls(context, client),
+          : _OnShown(
+              run: () => unawaited(_connect()),
+              child: ListenableBuilder(
+                listenable: client,
+                builder: (context, _) => _controls(context, client),
+              ),
             );
       final advisory = snapshot.data;
       if (advisory == null) return body;
@@ -155,7 +161,7 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
           textAlign: TextAlign.center,
           style: text.titleLarge,
         ),
-        if (client.state == ClassicState.idle) ...[
+        if (!connected) ...[
           const SizedBox(height: 8),
           Text(
             [
@@ -247,6 +253,30 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
       ],
     );
   }
+}
+
+/// Runs [run] once, when [child] is first on screen.
+class _OnShown extends StatefulWidget {
+  final VoidCallback run;
+  final Widget child;
+
+  const _OnShown({required this.run, required this.child});
+
+  @override
+  State<_OnShown> createState() => _OnShownState();
+}
+
+class _OnShownState extends State<_OnShown> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.run();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _Unusable extends StatelessWidget {

@@ -62,4 +62,23 @@ void main() {
     expect(find.text('Connect'), findsOneWidget);
     expect(links.link!.closed, isTrue);
   });
+
+  testWidgets('with no speed to choose, opens with the screen', (tester) async {
+    final links = FakeClassicLinks();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SerialTerminalScreen(
+          title: 'Module',
+          hasBaudRate: false,
+          open: (_) => links.connect('', const [], timeout: Duration.zero),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Disconnect'), findsOneWidget);
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect'), findsOneWidget);
+    expect(links.connects, hasLength(1));
+  });
 }

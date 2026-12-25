@@ -150,8 +150,6 @@ void main() {
         expect(find.text('Bluetooth Classic printer'), findsOneWidget);
         expect(ble.events.where((e) => e.startsWith('connect')), isEmpty);
 
-        await tester.tap(find.text('Pair & verify'));
-        await tester.pumpAndSettle();
         expect(spp.pairCalls, 1);
         expect(spp.requestCalls, 1);
       },
@@ -232,9 +230,6 @@ void main() {
 
     expect(find.text('Bluetooth Classic printer'), findsOneWidget);
     expect(ble.connectedIds, isEmpty);
-
-    await tester.tap(find.text('Pair & verify'));
-    await tester.pumpAndSettle();
 
     expect(spp.pairCalls, 1);
     expect(spp.requestCalls, 1);

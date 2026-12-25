@@ -391,6 +391,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Set in [_ScreenState.ownPanel], and only then.
   _OwnPanel? _ownPanel;
 
+  /// This screen's own link closing to make way for [_ownPanel], which opens
+  /// another to the same device as soon as it shows.
+  Future<void>? _linkClosing;
+
   /// The type whose connect-time handshake this link has had, or been spared
   /// for having none.
   String? _handshakeOf;
@@ -559,7 +563,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Give up this screen's own link, or its attempt at one, for [panel].
   void _switchToOwnPanel(_OwnPanel panel) {
     _connectGeneration++;
-    unawaited(_cleanupConnection());
+    _linkClosing = _cleanupConnection().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {},
+    );
     // Not left to the panel, which waits for the device to answer it: a group
     // goes by the record.
     unawaited(_recordMatch(panel.specKey, category: panel.category));
@@ -1581,9 +1588,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         final panel = _ownPanel!;
         // Keyed by type: one panel following another must not inherit its
         // session.
-        return KeyedSubtree(
-          key: ValueKey(panel.specKey),
-          child: panel.build(widget.device),
+        return FutureBuilder<void>(
+          future: _linkClosing,
+          builder: (context, closing) =>
+              closing.connectionState == ConnectionState.waiting
+              ? const Center(child: CircularProgressIndicator())
+              : KeyedSubtree(
+                  key: ValueKey(panel.specKey),
+                  child: panel.build(widget.device),
+                ),
         );
 
       // Both dead-end states carry the find affordance too: a failed or lost
