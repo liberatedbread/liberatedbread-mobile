@@ -317,7 +317,8 @@ def test_loy_power_states_the_power(stem):
     assert light["commands"]["turn_off"] == "turn_off"
     # Only the unit that was measured may say confirmed.
     assert (on["verification"] == "confirmed") == (stem == "autobaba-led-backpack")
-    assert commands["delete_all_programs"][1]["notes"]
+    assert commands["delete_all_programs"][1]["advanced"] is True
+    assert commands["delete_all_programs"][1]["advanced_reason"]
 
 
 def test_the_led_space_probe_is_its_own_query_framed():

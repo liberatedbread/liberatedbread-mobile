@@ -250,7 +250,8 @@ services:
           delete_all_programs:
             description: 'Delete all programs. JSON: {"cmd":{"delete":{"del_all":1}},"sno":N}'
             value: [0xC1, 0x02, 0x08, 0x02, 0x00, 0xFF]
-            notes: "Deletes every program stored on the panel. Nothing brings them back; upload them again from the original files."
+            advanced: true
+            advanced_reason: "Deletes every program stored on the panel. Nothing brings them back; upload them again from the original files."
           set_rotation:
             description: 'Set screen rotation. JSON: {"cmd":{"rotate":N},"sno":N}'
             encoding: "json"
