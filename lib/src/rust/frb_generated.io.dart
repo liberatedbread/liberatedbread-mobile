@@ -196,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, double> dco_decode_Map_String_f_64_None(dynamic raw);
 
   @protected
+  Map<int, String> dco_decode_Map_u_32_String_None(dynamic raw);
+
+  @protected
   CatalogueHandle
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     dynamic raw,
@@ -1041,6 +1044,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<(int, String)> dco_decode_list_record_u_32_string(dynamic raw);
+
+  @protected
   List<ReplyWaitDto> dco_decode_list_reply_wait_dto(dynamic raw);
 
   @protected
@@ -1530,6 +1536,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (int, Uint8List) dco_decode_record_u_16_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  (int, String) dco_decode_record_u_32_string(dynamic raw);
+
+  @protected
   RejoinDto dco_decode_rejoin_dto(dynamic raw);
 
   @protected
@@ -1854,6 +1863,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, double> sse_decode_Map_String_f_64_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<int, String> sse_decode_Map_u_32_String_None(
     SseDeserializer deserializer,
   );
 
@@ -2967,6 +2981,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<(int, String)> sse_decode_list_record_u_32_string(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ReplyWaitDto> sse_decode_list_reply_wait_dto(
     SseDeserializer deserializer,
   );
@@ -3598,6 +3617,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (int, String) sse_decode_record_u_32_string(SseDeserializer deserializer);
+
+  @protected
   RejoinDto sse_decode_rejoin_dto(SseDeserializer deserializer);
 
   @protected
@@ -3994,6 +4016,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_f_64_None(
     Map<String, double> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_u_32_String_None(
+    Map<int, String> self,
     SseSerializer serializer,
   );
 
@@ -5457,6 +5485,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_record_u_32_string(
+    List<(int, String)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_reply_wait_dto(
     List<ReplyWaitDto> self,
     SseSerializer serializer,
@@ -6263,6 +6297,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_u_16_list_prim_u_8_strict(
     (int, Uint8List) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_u_32_string(
+    (int, String) self,
     SseSerializer serializer,
   );
 

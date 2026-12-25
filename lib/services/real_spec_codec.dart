@@ -788,6 +788,12 @@ class RealSpecCodec implements SpecCodec {
   }) => rust.plainLanDecodeTaggedReply(payload: payload);
 
   @override
+  Future<PlainLanReplyDto> plainLanDecodeSlipReply({
+    required List<int> payload,
+    required Map<int, String> names,
+  }) => rust.plainLanDecodeSlipReply(payload: payload, names: names);
+
+  @override
   Future<List<LimitlessledFrameDto>> renderNetworkLimitlessledCommand({
     required String specYaml,
     required String commandName,

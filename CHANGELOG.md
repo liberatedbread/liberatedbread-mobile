@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Controls that were listed but missing.** The 94Fifty basketball's drills and
   power buttons, the Parrot Zik's concert hall and auto power off choices, and
   the Anova cooker's timer. Not yet tried on real hardware.
+- **Big Ass Fans i6, es6 and Haiku fans on firmware 3.** Speed, light, Auto
+  Comfort, motion sensing and the rest of the fan's settings, over your own
+  network. Not yet tried on a real fan.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.

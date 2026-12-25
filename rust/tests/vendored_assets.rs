@@ -4444,6 +4444,10 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
         admitted,
         vec![
             (
+                "big-ass-fans-i6.yaml".to_string(),
+                vec![plain_lan::TCP_SLIP]
+            ),
+            (
                 "big-ass-fans-senseme.yaml".to_string(),
                 vec![plain_lan::TCP_TAGGED]
             ),

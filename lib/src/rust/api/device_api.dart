@@ -314,6 +314,15 @@ Future<PlainLanReplyDto> plainLanDecodeTaggedReply({
   payload: payload,
 );
 
+/// Read what a `plain_tcp_slip` device sent back, by the request's names.
+Future<PlainLanReplyDto> plainLanDecodeSlipReply({
+  required List<int> payload,
+  required Map<int, String> names,
+}) => RustLib.instance.api.crateApiDeviceApiPlainLanDecodeSlipReply(
+  payload: payload,
+  names: names,
+);
+
 /// Render one LimitlessLED command to its complete timed sequence: zone
 /// addressing, repeats and pacing included. `values` may carry `zone` (1-4)
 /// beside the command's own parameters; absent addresses all zones.
@@ -5073,8 +5082,9 @@ class PlainLanReplyDto {
 class PlainLanRequestDto {
   /// `plain_udp_json` (one datagram, a JSON reply expected),
   /// `plain_tcp_text` (one line down a socket, terminator included),
-  /// `plain_tcp_hex` (one frame of bytes down a socket, complete) or
-  /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]).
+  /// `plain_tcp_hex` (one frame of bytes down a socket, complete),
+  /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]) or
+  /// `plain_tcp_slip` (numbered properties, named by [`Self::names`]).
   final String transport;
   final Uint8List payload;
 
@@ -5083,13 +5093,17 @@ class PlainLanRequestDto {
 
   /// Bytes to wait for after a `plain_tcp_hex` state request, or zero when
   /// no answer is expected. Read them with
-  /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` one,
-  /// anything but zero means "until it stops talking".
+  /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` or
+  /// `plain_tcp_slip` one, anything but zero means "until it stops talking".
   final int replyLength;
 
   /// What to ask first, on the same socket: [`plain_lan_address`] turns the
   /// answer into the payload to send.
   final PlainLanAskDto? ask;
+
+  /// What the numbers in the answer are called, for
+  /// [`plain_lan_decode_slip_reply`].
+  final Map<int, String> names;
 
   const PlainLanRequestDto({
     required this.transport,
@@ -5097,6 +5111,7 @@ class PlainLanRequestDto {
     required this.port,
     this.replyLength = 0,
     this.ask,
+    this.names = const {},
   });
 
   @override
@@ -5105,7 +5120,8 @@ class PlainLanRequestDto {
       payload.hashCode ^
       port.hashCode ^
       replyLength.hashCode ^
-      ask.hashCode;
+      ask.hashCode ^
+      names.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5116,7 +5132,8 @@ class PlainLanRequestDto {
           payload == other.payload &&
           port == other.port &&
           replyLength == other.replyLength &&
-          ask == other.ask;
+          ask == other.ask &&
+          names == other.names;
 }
 
 /// The framed writes that set a looping playlist of stored effects — the

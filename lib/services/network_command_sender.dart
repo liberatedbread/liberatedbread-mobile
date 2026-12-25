@@ -305,7 +305,8 @@ class NetworkCommandSender {
       transport == PlainLanControlClient.udpJsonTransport ||
       transport == PlainLanControlClient.tcpTextTransport ||
       transport == PlainLanControlClient.tcpHexTransport ||
-      transport == PlainLanControlClient.tcpTaggedTransport;
+      transport == PlainLanControlClient.tcpTaggedTransport ||
+      transport == PlainLanControlClient.tcpSlipTransport;
 
   /// The legacy LimitlessLED transport: write-only 3-byte UDP datagrams. The
   /// spec says `udp`; the resolver replaces that the same way.
@@ -529,6 +530,7 @@ class NetworkCommandSender {
       case PlainLanControlClient.tcpTextTransport:
       case PlainLanControlClient.tcpHexTransport:
       case PlainLanControlClient.tcpTaggedTransport:
+      case PlainLanControlClient.tcpSlipTransport:
         await _sendPlainLan(action, values);
       case limitlessledTransport:
         await _sendLimitlessled(action, values);

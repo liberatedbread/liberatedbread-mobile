@@ -387,4 +387,65 @@ void main() {
       throwsA(isA<PlainLanControlException>()),
     );
   });
+
+  group('a numbered property in a SLIP frame', () {
+    setUpAll(initHostRustLib);
+    const names = {46: 'speed', 86: 'temperature'};
+
+    /// A fan that answers whatever it hears with [reply], in two pieces.
+    Future<({ServerSocket server, List<int> heard})> fan(
+      List<int> reply,
+    ) async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final heard = <int>[];
+      server.listen((socket) {
+        socket.listen((bytes) async {
+          heard.addAll(bytes);
+          for (final piece in [reply.take(5), reply.skip(5)]) {
+            socket.add(piece.toList());
+            await socket.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }, onError: (Object _) {});
+      });
+      addTearDown(server.close);
+      return (server: server, heard: heard);
+    }
+
+    final question = [0xc0, 0x12, 0x04, 0x1a, 0x02, 0x08, 0x00, 0xc0];
+    PlainLanRequestDto request(int port, {int reply = 1}) => PlainLanRequestDto(
+      transport: PlainLanControlClient.tcpSlipTransport,
+      payload: Uint8List.fromList(question),
+      port: port,
+      replyLength: reply,
+      names: names,
+    );
+    final client = PlainLanControlClient(RealSpecCodec());
+
+    test('is read whole, by the names the spec gives', () async {
+      final it = await fan([
+        ...[0xc0, 0x12, 0x07, 0x22, 0x05, 0x12, 0x03, 0xf0, 0x02, 0x03, 0xc0],
+        ...[0xc0, 0x12, 0x08, 0x22, 0x06, 0x12, 0x04],
+        ...[0xb0, 0x05, 0xae, 0x12, 0xc0],
+      ]);
+      final fields = await client.send('127.0.0.1', request(it.server.port));
+      expect(it.heard, question);
+      expect(fields, {'speed': '3', 'temperature': '2350'});
+    });
+
+    test('something else on the port is not taken for a fan', () async {
+      final it = await fan(ascii.encode('HTTP/1.1 400 Bad Request'));
+      await expectLater(
+        client.send('127.0.0.1', request(it.server.port)),
+        throwsA(isA<PlainLanControlException>()),
+      );
+    });
+
+    test('a command nothing answers is still sent', () async {
+      final it = await fan(const []);
+      final sent = request(it.server.port, reply: 0);
+      expect(await client.send('127.0.0.1', sent), isEmpty);
+      expect(it.heard, question);
+    });
+  });
 }

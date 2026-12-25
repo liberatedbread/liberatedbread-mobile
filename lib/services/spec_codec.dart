@@ -617,6 +617,12 @@ abstract class SpecCodec {
     required List<int> payload,
   });
 
+  /// The properties in what a SLIP-framed device sent back, by [names].
+  Future<PlainLanReplyDto> plainLanDecodeSlipReply({
+    required List<int> payload,
+    required Map<int, String> names,
+  });
+
   /// Render a legacy LimitlessLED command to the complete timed sequence one
   /// send puts on the wire. [values] may carry `zone` (1-4) beside the
   /// command's own parameters; absent addresses all zones.
