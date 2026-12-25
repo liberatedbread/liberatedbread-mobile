@@ -140,6 +140,12 @@ flutter:
   config:
     enable-swift-package-manager: false
   uses-material-design: true
+  fonts:
+    # The app's own glyphs, beside Material's. Generated -- see
+    # scripts/regen-icon-font.py and lib/core/icons/README.md.
+    - family: LiberatedBreadIcons
+      fonts:
+        - asset: assets/fonts/LiberatedBreadIcons.ttf
   assets:
     # Everything ships straight out of the vendored protocol-specs subtree.
     # There is no copy under assets/: the subtree is the single source of truth,

@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 
 import 'device_category.dart';
+import 'icons/custom_glyphs.dart';
 
 /// Resolves a spec's `device.pictogram` token to a glyph — a finer-grained
 /// icon than the broad `category`. A NAS, a power strip and a phone are all
@@ -26,7 +27,8 @@ import 'device_category.dart';
 ///
 /// Glyph choices are pinned to names verified present in Flutter's bundled
 /// Material Icons font (not the newer Material Symbols set, which this app
-/// does not ship), in the outlined style the category icons already use. Most
+/// does not ship), in the outlined style the category icons already use, or
+/// drawn in the app's own small font ([CustomGlyphs]) to match them. Most
 /// tokens map to a Material glyph ([iconFor]); a few need a custom painter the
 /// caller draws itself ([isCustom]).
 abstract final class DevicePictogram {
@@ -131,9 +133,9 @@ abstract final class DevicePictogram {
     // A Bluetooth camera-shutter button: the aperture it trips.
     'shutter-remote': Icons.camera_outlined,
     'air-conditioner': Icons.ac_unit_outlined,
-    // Not `air`, which is the climate category's own glyph: a purifier would
-    // gain nothing over its category.
-    'air-purifier': Icons.filter_alt_outlined,
+    // Not `air`, which is the climate category's own glyph, nor `filter_alt`,
+    // which is the funnel that filters a list.
+    'air-purifier': CustomGlyphs.airPurifier,
     'oven': Icons.microwave_outlined,
     'mug': Icons.coffee_outlined,
     'kettle': Icons.coffee_maker_outlined,

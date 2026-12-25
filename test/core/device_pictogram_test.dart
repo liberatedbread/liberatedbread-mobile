@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/device_category.dart';
 import 'package:liberated_bread_mobile/core/device_pictogram.dart';
+import 'package:liberated_bread_mobile/core/icons/custom_glyphs.dart';
 
 void main() {
   group('DevicePictogram.iconFor', () {
@@ -23,6 +24,7 @@ void main() {
       );
       expect(DevicePictogram.iconFor('co2-sensor'), Icons.co2_outlined);
       expect(DevicePictogram.iconFor('garage-door'), Icons.garage_outlined);
+      expect(DevicePictogram.iconFor('air-purifier'), CustomGlyphs.airPurifier);
     });
 
     test('is case- and whitespace-insensitive', () {
