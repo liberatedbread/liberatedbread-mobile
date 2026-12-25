@@ -541,10 +541,12 @@ services:
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "framing"
           - name: "cookware_id"
             offset: 2
             length: 6
             type: "bytes"
+            role: "identity"
             notes: "Address least-significant byte first. The remaining 12 bytes are unused."
 
       - uuid: "00001543-6209-4984-454e-f27d42fb55e3"
@@ -773,6 +775,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "framing"
           - name: "mode"
             offset: 2
             length: 1
@@ -921,6 +924,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "framing"
           - name: "event_code"
             offset: 2
             length: 2
@@ -1113,6 +1117,7 @@ services:
             offset: 0
             length: 1
             type: "uint8"
+            role: "framing"
           - name: "battery_raw"
             offset: 1
             length: 1
@@ -1122,6 +1127,7 @@ services:
             offset: 2
             length: 1
             type: "uint8"
+            role: "framing"
           - name: "cold_junction_raw"
             offset: 3
             length: 1
@@ -1132,6 +1138,7 @@ services:
             length: 4
             type: "uint32"
             endianness: "little"
+            role: "timestamp"
             notes: "The app only logs it. The unit is not recorded."
           - name: "temperature_aux"
             offset: 8
@@ -1206,11 +1213,13 @@ services:
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "identity"
           - name: "device_revision"
             offset: 2
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "identity"
       - uuid: "00001537-1212-efde-1523-785feabcd123"
         name: "firmware_version"
         properties: ["read"]
@@ -1226,6 +1235,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "identity"
 
 payload_formats:
   Local_Name:

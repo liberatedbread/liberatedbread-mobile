@@ -482,6 +482,7 @@ services:
             length: 13
             name: "device_name"
             type: "string"
+            role: "identity"
             notes: "Characters 7-12 are the frame number. Length assumes a six-digit frame number."
 
   - uuid: "331a36f5-2459-45ea-9d95-6142f0c4b307"

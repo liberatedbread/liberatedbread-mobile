@@ -40,7 +40,7 @@ AppType: ALL, MEASURECAM, TargetCAM, OTHER
 This build is `AppName.MeasureUp` / `AppType.MEASURECAM`. Implication: Johnson
 LDM130/LDM330, Starrett STR3-family laser meters, Ronix-branded meters, and
 "Measure Mate"-branded meters likely all speak the same protocol. Only the
-Johnson app was analyzed; the siblings were not fetched or diffed.
+Johnson app was analyzed at first; for the siblings see the last section.
 
 The vendor app's device picker is an **unfiltered BLE scan** — every
 peripheral is listed and the user taps the meter
@@ -170,6 +170,19 @@ or are encrypted), plus GitHub/forum projects.
    protocol; matching app constants do not prove a live sibling implementation.
 5. The role of the secondary fff3/fff4/fff5 service, for which no payload or
    response evidence exists.
+
+## Capture re-read, 2026-12-24
+
+The vendor-app capture was decoded again, frame by frame, against the spec:
+
+- The init write went out 11 ms before the CCCD write, not after it as the
+  code order above suggests, and the app answered neither Ztest01 nor Ztest02.
+- Appearance (0x2a01) is present at handle 0x0005, so the Attribute Not Found
+  the meter returned for a by-type read of it is a firmware fault.
+- All four sibling builds were decompiled this time, not only searched for
+  strings: same init, link and measure bytes, same unit table. The 0xDB link
+  checksum sits in dead code in MeasureMate and both Ronix builds, beside a
+  misspelt Ztest02 literal.
 
 The advertised name, containing service, initialization, keep-alive and normal
 measurement paths are no longer blocked: they were exercised on an LDM330.

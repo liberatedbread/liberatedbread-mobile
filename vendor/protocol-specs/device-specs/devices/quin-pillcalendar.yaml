@@ -493,6 +493,7 @@ commands:
           length: 15
           name: "serial_number"
           type: "string"
+          role: "identity"
           notes: "ASCII (the app decodes it with the platform default, UTF-8). No terminator."
       notes: "A reply split across two reads makes the vendor app throw and drop the rest of the read, which fails its connect handshake."
       verification: "reported"
@@ -509,6 +510,7 @@ commands:
           length: 3
           name: "firmware_version"
           type: "bytes"
+          role: "identity"
           notes: >
             Three single-byte version components, major first; the app
             prints each in decimal joined by dots, so 26 47 06 01 02 03 is
@@ -527,6 +529,7 @@ commands:
           length: 2
           name: "unused"
           type: "bytes"
+          role: "framing"
           notes: "Two bytes the vendor app reads and ignores. Meaning unknown."
         - offset: 5
           length: 1
@@ -874,6 +877,7 @@ commands:
           length: 2
           name: "crc16"
           type: "bytes"
+          role: "framing"
           notes: "The box's CRC of what it received, little-endian like the one sent. Compare, then send firmware_commit on a match or firmware_abort otherwise."
       notes: "The vendor app reads every byte after the prefix to the end of the read as the CRC, so it expects this reply alone in a read."
       verification: "reported"
@@ -1145,6 +1149,7 @@ commands:
           length: 2
           name: "header"
           type: "bytes"
+          role: "framing"
           notes: "Two bytes the app skips. Meaning unknown."
       notes: >
         NOT fixed length. After the two header bytes come entries of one id

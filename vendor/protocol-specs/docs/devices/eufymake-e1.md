@@ -1,7 +1,7 @@
 # eufyMake E1 / AnkerMake M5 / M5C
 
 > **Status**: Identify-only (capture-verified; no independent client driven)
-> **Protocol**: Cloud HTTPS/MQTT + local MQTT over a ThroughTek P2P tunnel
+> **Protocol**: Cloud HTTPS/MQTT + encrypted ThroughTek P2P command/file channels
 > **Manufacturer**: Anker (eufyMake / AnkerMake)
 > **Manufacturer Status**: Active
 
@@ -25,15 +25,17 @@ implementations fill in cloud signing and telemetry.
 - **Enumeration / identity**: cloud. `POST /v1/app/query_fdm_list` after login is
   the only established way to learn a printer's identity, its MQTT key and its
   P2P ID.
-- **Reachability**: local. The ThroughTek **PPPP** (`cs2p2p`) P2P SDK broadcasts
-  a UDP LAN search; a printer on the same segment answers and the session comes
-  up in LAN mode (relay/P2P off-LAN). A reply names the printer only by its P2P
-  ID, so the cloud list is still needed to name and key it.
-- **Control**: local, over the P2P tunnel — **MQTT with AES-CBC payloads**,
-  encrypted under the per-device **`secret_key`** (fixed IV `3DPrintAnkerMake`),
-  not the DSK. The DSK is the P2P **login** key. A cloud MQTT path carries the
-  same format off-LAN; a LAN-direct TLS WebSocket handles file/thumbnail/preview
-  transfer.
+- **Reachability**: the ThroughTek **PPPP** (`cs2p2p`) stack supports LAN search
+  and relay sessions. The captured sessions do not establish which route they
+  used, and UDP 32108 remains a stack-default hypothesis rather than a confirmed
+  E1 assignment. Cloud enumeration still supplies the printer name, ID and keys.
+- **Cloud MQTT control/telemetry**: AES-256-CBC payloads use the per-device
+  **`secret_key`** and fixed IV `3DPrintAnkerMake`, not the DSK. This key/IV
+  applies to cloud MQTT only.
+- **Local P2P control**: the DSK authenticates the P2P login. `XZYH` wraps
+  encrypted `MA` command frames; `AA BB` carries bulk files. Their numeric
+  `commandType` JSON vocabulary is shared with cloud MQTT, but the socket is not
+  MQTT and its session/file encryption keys and IVs remain unresolved.
 
 Store all three per-device credentials by device ID. No route to obtain them
 directly from the printer is established.
@@ -62,11 +64,12 @@ Store, per printer: `secret_key`, `p2p_did` and `dsk_key`. The MQTT username is
 `/v3/pc` `/openapi` key-exchange layer AES-signs bodies on *that* surface only;
 the token grab above does not use it — confirmed live by a 401, not a 463.
 
-Once the keys + P2P ID are cached, the cloud is out of the command path; what
-stays cloud-dependent is first-time bootstrap, off-LAN control, map/project/AI
-("Make It Real") features and firmware. Device sharing and account unbind are
-the revocation surfaces. Whether unbind/reset rotates these credentials is
-unknown.
+Cached keys are intended to support local P2P operation, and local `.empf`
+projects and a restricted AP-hotspot workflow exist. A completely
+cloud-blocked cached session has not been verified. First-time bootstrap,
+cloud content, off-LAN cloud MQTT, map/project/AI features and firmware remain
+cloud-dependent. Device sharing and account unbind are the revocation surfaces;
+whether unbind/reset rotates these credentials is unknown.
 
 ### Desktop password protection
 
@@ -193,9 +196,36 @@ The full algorithm and a synthetic ciphertext vector are in
 ## Local control plane observed on E1
 
 The December sessions used Anker Make Studio 5.2.1 with a V8260 on firmware
-4.0.36. Command `ch0`, status `ch2` and file `ch4` are separate. Commands use
-`XZYH` framing and a handshake; file data moves in acknowledged 1 MiB blocks.
-Most status pushes mirror over both P2P and cloud MQTT.
+4.0.36. Command `ch0`, status `ch2` and file `ch4` are separate. The logging
+hooks capture **pre-encryption plaintext/intermediate buffers**, not raw
+network datagrams; replaying those records is not a valid client. Structural
+checks passed all **6,318** MA frames and all **66** complete AA BB records.
+
+`XZYH 0x3A9C` carries the three-stage handshake, `0x3A99` wraps encrypted MA
+frames, and `0x3A98` carries file control. The XZYH header is 16 bytes:
+magic, command LE, body length LE, fixed/unknown fields, `chan`, cycling
+`sign_code`, inferred response flag and device type. All handshakes report
+`ap_open:0`, so they establish no AP-specific behavior or direct/relay choice.
+
+Studio writes use M5=2 with a 64-byte MA header and M6=4; printer reads use
+M5=6 with a 24-byte header and M6=5. Every captured MA uses packet type `c0`
+and packet number `01 00`. Studio writes carry little-endian epoch seconds;
+printer reads have timestamp/variant data. Every frame ends with an XOR
+checksum. The encryption is AES-CBC-like, but its session/file keys, IV,
+padding and authentication are not established.
+
+Bulk files use a separate `AA BB` family, not MA fragmentation:
+
+```text
+AA BB | type:u8 | index:u8 | pos:u32le | len:u32le | payload | crc:u16le
+```
+
+CRC-16/XMODEM (`0x1021`, initial zero, no reflection/final XOR) covers
+bytes 2 through payload. Type 01 is normal data, 02 completion, 04 metadata,
+80 acknowledgement. Ordinary records total 1 MiB; final chunks vary. All eight
+`15000` transfers request encryption (`enableEncry:1`, `encryRatio:10`).
+`frameSize:1048690` is a hint, not a literal record size. File/session key
+relationships and transfer encryption remain open.
 
 ### Print and maintenance
 
@@ -220,6 +250,20 @@ Most status pushes mirror over both P2P and cloud MQTT.
 
 A maintenance state can arrive without a command from the local Studio
 instance, including work started on another computer.
+
+### App print-quality limits
+
+The official maximum is **1440 DPI**. Draft, High Quality and Ultra High Quality
+are tier labels, while editor `imgQuality` values 100/200/300 are not DPI and
+have no established one-to-one mapping to the captured `printQuality` 1/2.
+Ultra is limited to supported non-Flat craft modes on the flatbed; do not infer
+2880 DPI.
+
+Bidirectional printing offers both, color-only, white-only and unidirectional
+output. The vendor claims roughly 20–40% time savings for the both option, with
+calibration required before use and after reset/head replacement. Android roll
+media, rotary, soft white ink, and unsupported beds/modes/firmware are excluded.
+These are vendor UI claims, not measured speed or quality results.
 
 ### Status and telemetry
 
@@ -264,13 +308,35 @@ The independent monitor expires ordinary live fields after 120 seconds without
 fresh data or on disconnect. It accepts complete single MQTT frames and does
 not reassemble fragmented ones.
 
+## AP hotspot and local projects
+
+Android 5.2.1 documents a restricted offline workflow. While online, use the
+intended bound/shared account and save required projects and processing content
+locally. Press the printer power button **three times quickly** to enter AP
+mode, connect the computer to the printer hotspot, and open the local project
+in Studio. Repeat the three-press sequence to exit.
+
+Only bound/shared accounts can connect; anonymous hotspot printing is not
+established. Cloud content is unavailable in AP mode. Studio can open and edit
+local `.empf` projects without the cloud-project login flow, but its
+application-to-native WebSocket handoff is not itself a printer protocol.
+
+No AP-mode capture exists. AP SSID/DHCP/discovery, authentication/framing,
+automatic exit, credential expiry and reconnect/synchronization behavior remain
+open. Cached-credential startup with every cloud endpoint blocked is also
+unverified. Android recommends restoring power within one hour after an outage
+longer than 15 minutes to protect the printhead, or following the vendor's
+manual printhead-chamber procedure.
+
 ## Firmware
 
 The captured V8260 firmware report was **4.0.36**. Studio offered
 `ANKER_V8260_RELEASE_4.0.36_0001_20261202_8E6E42_ENCRYPT.bin`, 375,210,400
-bytes, MD5 `bf22b2b33c4f3ed9c032e4850920de90`. The package was not downloaded,
-decrypted or installed. No package signature analysis, third-party update
-procedure, rollback or power-loss recovery claim is made.
+bytes, MD5 `bf22b2b33c4f3ed9c032e4850920de90`. The public encrypted package is
+now preserved with SHA-256
+`7bfcbca602dc3e2e03d5eca6a6b6adbab5f47b7be7d25c0e1740b674531be74b`.
+It has not been decrypted or installed. No package signature analysis,
+third-party update procedure, rollback or power-loss recovery claim is made.
 
 ## Reset, rebinding and remaining gaps
 
@@ -280,10 +346,11 @@ Wi-Fi re-provisioning uses the vendor app. Factory-reset steps and their effect
 on DSK/P2P credentials are unknown.
 
 Other open items are the ThroughTek probe/reply bytes and confirmed LAN-search
-port, P2P IV handling, cloud-MQTT fragmentation, a fresh password/key-exchange
-capture, native response-validation behavior, jog units, pre-separated raster,
-and the exact relationship between Studio's cached `secret_key` and the
-`get_dsk_keys` response on every version.
+port, P2P session/file key and IV derivation, authenticated encryption,
+direct/relay selection, AP setup, cloud-MQTT fragmentation, a fresh
+password/key-exchange capture, native response-validation behavior, jog units,
+pre-separated raster, and the exact relationship between Studio's cached
+`secret_key` and the `get_dsk_keys` response on every version.
 
 ## References
 

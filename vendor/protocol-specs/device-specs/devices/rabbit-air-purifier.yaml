@@ -1096,6 +1096,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Power"
+    key: "power"
     icon: "mdi:air-purifier"
     state_command: "get_state"
     state_mapping:

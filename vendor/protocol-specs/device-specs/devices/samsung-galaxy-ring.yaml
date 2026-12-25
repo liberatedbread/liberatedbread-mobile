@@ -293,6 +293,7 @@ services:
             length: 1
             name: "flags"
             type: "uint8"
+            role: "framing"
             notes: "0x06 in the validated notification; bits 1-2 indicate contact supported/detected and bit 0 selects uint8 BPM."
           - offset: 1
             length: 1
@@ -305,6 +306,7 @@ services:
             length: 4
             name: "observed_zero_padding"
             type: "bytes"
+            role: "framing"
             notes: "Four zero octets followed the fields selected by flags 0x06. Preserve this observed-dialect rule; reject nonzero unparsed bytes."
 
 features:

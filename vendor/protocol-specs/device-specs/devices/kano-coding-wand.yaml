@@ -212,6 +212,7 @@ services:
             length: 20
             name: "organisation"
             type: "string"
+            role: "identity"
             notes: "Variable length — 20 is the longest a default-MTU read returns, not a fixed width."
       - uuid: "64a70013-f691-4b93-a6f4-0968f5b648f8"
         name: "Software version"
@@ -222,6 +223,7 @@ services:
             length: 20
             name: "software_version"
             type: "string"
+            role: "identity"
             notes: "Variable length — 20 is the longest a default-MTU read returns, not a fixed width."
       - uuid: "64a70001-f691-4b93-a6f4-0968f5b648f8"
         name: "Hardware build"
@@ -235,6 +237,7 @@ services:
             length: 1
             name: "hardware_build"
             type: "uint8"
+            role: "identity"
 
   - uuid: "64a70012-f691-4b93-a6f4-0968f5b648f8"
     name: "Wand IO service"

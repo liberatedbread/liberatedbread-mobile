@@ -936,6 +936,7 @@ services:
             length: 16
             name: "firmware_revision"
             type: "string"
+            role: "identity"
       - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
         name: "Hardware Revision String"
         properties: ["read"]
@@ -945,6 +946,7 @@ services:
             length: 16
             name: "hardware_revision"
             type: "string"
+            role: "identity"
 
 entities:
   - platform: "light"

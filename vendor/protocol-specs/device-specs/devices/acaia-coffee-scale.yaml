@@ -662,16 +662,19 @@ services:
             length: 1
             name: "command_id"
             type: "uint8"
+            role: "framing"
             notes: "0x0c (event) for a weight notification."
           - offset: 3
             length: 1
             name: "payload_length"
             type: "uint8"
+            role: "framing"
             notes: "Counts itself: 8 for a lone weight event, so the frame is 13 bytes."
           - offset: 4
             length: 1
             name: "event_type"
             type: "uint8"
+            role: "framing"
             values: {5: "weight", 6: "battery", 7: "timer", 8: "key", 9: "setting", 10: "countdown", 11: "ack"}
           - offset: 5
             length: 4
@@ -687,6 +690,7 @@ services:
             length: 1
             name: "decimal_places"
             type: "uint8"
+            role: "framing"
             values: {1: "divide by 10", 2: "divide by 100", 3: "divide by 1000", 4: "divide by 10000"}
           - offset: 10
             length: 1
@@ -713,6 +717,7 @@ services:
             length: 2
             name: "checksum"
             type: "bytes"
+            role: "framing"
             notes: "Even-offset payload sum, then odd-offset payload sum, each mod 256."
 
   - uuid: "00001820-0000-1000-8000-00805f9b34fb"

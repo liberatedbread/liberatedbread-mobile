@@ -271,11 +271,11 @@ bluetooth_classic:
         prefix: "ff ff fd 00"
         length: 20
         format:
-          - {offset: 4, length: 1, name: "identify_minor", type: "uint8", notes: "Identify minor; accept 0 or 1. Not part of the prefix, which stops at Identify major 0 so a minor-0 sensor still matches."}
-          - {offset: 5, length: 1, name: "identify_command", type: "uint8", values: {0: "sensor Identify command 0"}, notes: "Must be 0 for this message; 1 and 2 are the client's own ACK and request."}
-          - {offset: 6, length: 1, name: "atcap_major", type: "uint8", values: {0: "supported ATCAP major"}}
-          - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", notes: "Accept only values below 0x17 (23); the stock client emits 0x16 (22)."}
-          - {offset: 16, length: 1, name: "reserved_unchecked", type: "uint8", notes: "Zero in app-built Identify frames, but the recovered receive path does not check this byte."}
+          - {offset: 4, length: 1, name: "identify_minor", type: "uint8", role: "framing", notes: "Identify minor; accept 0 or 1. Not part of the prefix, which stops at Identify major 0 so a minor-0 sensor still matches."}
+          - {offset: 5, length: 1, name: "identify_command", type: "uint8", role: "framing", values: {0: "sensor Identify command 0"}, notes: "Must be 0 for this message; 1 and 2 are the client's own ACK and request."}
+          - {offset: 6, length: 1, name: "atcap_major", type: "uint8", role: "framing", values: {0: "supported ATCAP major"}}
+          - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", role: "framing", notes: "Accept only values below 0x17 (23); the stock client emits 0x16 (22)."}
+          - {offset: 16, length: 1, name: "reserved_unchecked", type: "uint8", role: "framing", notes: "Zero in app-built Identify frames, but the recovered receive path does not check this byte."}
         notes: >
           Sensor command 0 during Identify. It is also identify_request's
           response. The prefix is only the header and Identify major 0
@@ -286,18 +286,18 @@ bluetooth_classic:
       - name: "vibration_samples_30"
         prefix: "ff ff ff 00 16 30"
         format: &vibration_sample_format
-          - {offset: 7, length: 1, name: "rtc_year", type: "uint8", value_offset: 2000, notes: "Calendar year = raw + 2000."}
-          - {offset: 8, length: 1, name: "rtc_month", type: "uint8", notes: "1-12."}
-          - {offset: 9, length: 1, name: "rtc_day", type: "uint8", notes: "1-31."}
-          - {offset: 10, length: 1, name: "rtc_hour", type: "uint8", unit: "h", notes: "0-23."}
-          - {offset: 11, length: 1, name: "rtc_minute", type: "uint8", unit: "min", notes: "0-59."}
-          - {offset: 12, length: 1, name: "rtc_second", type: "uint8", unit: "s", notes: "0-59."}
-          - {offset: 13, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", unit: "ms", notes: "0-999."}
-          - {offset: 15, length: 3, name: "sequence", type: "uint24", endianness: "big", notes: "24-bit wrapping sequence; reset/gap rules are in protocol_details.raw_samples.sequence."}
-          - {offset: 18, length: 1, name: "time_sample_count", type: "uint8", notes: "T in protocol_details.raw_samples."}
-          - {offset: 19, length: 1, name: "channel_mask", type: "uint8", notes: "C=popcount(mask) for vibration."}
+          - {offset: 7, length: 1, name: "rtc_year", type: "uint8", role: "timestamp", value_offset: 2000, notes: "Calendar year = raw + 2000."}
+          - {offset: 8, length: 1, name: "rtc_month", type: "uint8", role: "timestamp", notes: "1-12."}
+          - {offset: 9, length: 1, name: "rtc_day", type: "uint8", role: "timestamp", notes: "1-31."}
+          - {offset: 10, length: 1, name: "rtc_hour", type: "uint8", role: "timestamp", unit: "h", notes: "0-23."}
+          - {offset: 11, length: 1, name: "rtc_minute", type: "uint8", role: "timestamp", unit: "min", notes: "0-59."}
+          - {offset: 12, length: 1, name: "rtc_second", type: "uint8", role: "timestamp", unit: "s", notes: "0-59."}
+          - {offset: 13, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", role: "timestamp", unit: "ms", notes: "0-999."}
+          - {offset: 15, length: 3, name: "sequence", type: "uint24", endianness: "big", role: "framing", notes: "24-bit wrapping sequence; reset/gap rules are in protocol_details.raw_samples.sequence."}
+          - {offset: 18, length: 1, name: "time_sample_count", type: "uint8", role: "framing", notes: "T in protocol_details.raw_samples."}
+          - {offset: 19, length: 1, name: "channel_mask", type: "uint8", role: "framing", notes: "C=popcount(mask) for vibration."}
           - {offset: 20, length: 2, name: "sample_rate", type: "uint16", endianness: "big", unit: "Hz"}
-          - {offset: 22, length: 1, name: "encoding", type: "uint8", values: {0: "unsigned 8-bit", 1: "packed unsigned 12-bit pairs", 2: "unsigned 16-bit big-endian"}}
+          - {offset: 22, length: 1, name: "encoding", type: "uint8", role: "framing", values: {0: "unsigned 8-bit", 1: "packed unsigned 12-bit pairs", 2: "unsigned 16-bit big-endian"}}
         notes: >
           Variable decoded length, N at least 16. Sample bytes start at decoded
           offset 23 and are defined under protocol_details.raw_samples, not as
@@ -314,18 +314,18 @@ bluetooth_classic:
       - name: "motion_samples_31"
         prefix: "ff ff ff 00 16 31"
         format: &motion_sample_format
-          - {offset: 7, length: 1, name: "rtc_year", type: "uint8", value_offset: 2000, notes: "Calendar year = raw + 2000."}
-          - {offset: 8, length: 1, name: "rtc_month", type: "uint8", notes: "1-12."}
-          - {offset: 9, length: 1, name: "rtc_day", type: "uint8", notes: "1-31."}
-          - {offset: 10, length: 1, name: "rtc_hour", type: "uint8", unit: "h", notes: "0-23."}
-          - {offset: 11, length: 1, name: "rtc_minute", type: "uint8", unit: "min", notes: "0-59."}
-          - {offset: 12, length: 1, name: "rtc_second", type: "uint8", unit: "s", notes: "0-59."}
-          - {offset: 13, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", unit: "ms", notes: "0-999."}
-          - {offset: 15, length: 3, name: "sequence", type: "uint24", endianness: "big", notes: "24-bit wrapping sequence; reset/gap rules are in protocol_details.raw_samples.sequence."}
-          - {offset: 18, length: 1, name: "time_sample_count", type: "uint8", notes: "T in protocol_details.raw_samples."}
-          - {offset: 19, length: 1, name: "channel_mask", type: "uint8", notes: "R=popcount(mask & 0xf7), A=(mask >> 3) & 1; each regular group has three scalars and auxiliary has four."}
+          - {offset: 7, length: 1, name: "rtc_year", type: "uint8", role: "timestamp", value_offset: 2000, notes: "Calendar year = raw + 2000."}
+          - {offset: 8, length: 1, name: "rtc_month", type: "uint8", role: "timestamp", notes: "1-12."}
+          - {offset: 9, length: 1, name: "rtc_day", type: "uint8", role: "timestamp", notes: "1-31."}
+          - {offset: 10, length: 1, name: "rtc_hour", type: "uint8", role: "timestamp", unit: "h", notes: "0-23."}
+          - {offset: 11, length: 1, name: "rtc_minute", type: "uint8", role: "timestamp", unit: "min", notes: "0-59."}
+          - {offset: 12, length: 1, name: "rtc_second", type: "uint8", role: "timestamp", unit: "s", notes: "0-59."}
+          - {offset: 13, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", role: "timestamp", unit: "ms", notes: "0-999."}
+          - {offset: 15, length: 3, name: "sequence", type: "uint24", endianness: "big", role: "framing", notes: "24-bit wrapping sequence; reset/gap rules are in protocol_details.raw_samples.sequence."}
+          - {offset: 18, length: 1, name: "time_sample_count", type: "uint8", role: "framing", notes: "T in protocol_details.raw_samples."}
+          - {offset: 19, length: 1, name: "channel_mask", type: "uint8", role: "framing", notes: "R=popcount(mask & 0xf7), A=(mask >> 3) & 1; each regular group has three scalars and auxiliary has four."}
           - {offset: 20, length: 2, name: "sample_rate", type: "uint16", endianness: "big", unit: "Hz"}
-          - {offset: 22, length: 1, name: "encoding", type: "uint8", values: {0: "signed 8-bit regular and auxiliary", 1: "signed 8-bit regular then signed 16-bit big-endian auxiliary", 2: "signed 16-bit big-endian regular and auxiliary"}}
+          - {offset: 22, length: 1, name: "encoding", type: "uint8", role: "framing", values: {0: "signed 8-bit regular and auxiliary", 1: "signed 8-bit regular then signed 16-bit big-endian auxiliary", 2: "signed 16-bit big-endian regular and auxiliary"}}
         notes: >
           Variable decoded length, N at least 16. Sample bytes start at decoded
           offset 23. Physical axis names and units are unknown. Opcode 31
@@ -383,10 +383,10 @@ commands:
       prefix: "ff ff fd 00"
       length: 20
       format:
-        - {offset: 4, length: 1, name: "identify_minor", type: "uint8", notes: "Accept 0 or 1; kept out of the prefix so both match."}
-        - {offset: 5, length: 1, name: "identify_command", type: "uint8", values: {0: "sensor Identify command 0"}}
-        - {offset: 6, length: 1, name: "atcap_major", type: "uint8", values: {0: "supported ATCAP major"}}
-        - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", notes: "Must be below 0x17; 0x16 is the stock ATCAP 0.22 minor."}
+        - {offset: 4, length: 1, name: "identify_minor", type: "uint8", role: "framing", notes: "Accept 0 or 1; kept out of the prefix so both match."}
+        - {offset: 5, length: 1, name: "identify_command", type: "uint8", role: "framing", values: {0: "sensor Identify command 0"}}
+        - {offset: 6, length: 1, name: "atcap_major", type: "uint8", role: "framing", values: {0: "supported ATCAP major"}}
+        - {offset: 7, length: 1, name: "atcap_minor", type: "uint8", role: "framing", notes: "Must be below 0x17; 0x16 is the stock ATCAP 0.22 minor."}
       notes: "Also declared as unsolicited identify_sensor_hello because direction/session state matters. The prefix covers only header and Identify major 0, since the Identify minor (offset 4) may be 0 or 1. Apply the initialization compatibility gate, not prefix matching alone."
       verification: "reported"
     notes: "Fixed Identify grammar, not an N-length ATCAP frame and not escaped. This is not a locator/identify-beep command."
@@ -429,7 +429,7 @@ commands:
       prefix: "ff ff ff 00 16 10"
       format:
         - {offset: 7, length: 1, name: "status", type: "uint8", values: {0: "success"}}
-        - {offset: 8, length: 4, name: "unknown_u32", type: "uint32", endianness: "big", notes: "Recovered width and byte order only; semantics and unit are unknown."}
+        - {offset: 8, length: 4, name: "unknown_u32", type: "uint32", endianness: "big", role: "framing", notes: "Recovered width and byte order only; semantics and unit are unknown."}
       notes: "Decoded response payload is exactly five bytes (decoded frame length 16), but the unescaped length prefix and trailer delimit the wire frame."
       verification: "reported"
     advanced: true
@@ -452,9 +452,9 @@ commands:
     response:
       prefix: "ff ff ff 00 16 00"
       format:
-        - {offset: 7, length: 16, name: "model", type: "bytes", notes: "Fixed 16-byte model field; text encoding and padding rules were not established."}
-        - {offset: 23, length: 3, name: "firmware_version", type: "bytes", notes: "Three opaque version bytes; no dotted-decimal formatting is inferred."}
-        - {offset: 26, length: 16, name: "region", type: "bytes", notes: "Fixed 16-byte region field; encoding/padding unknown."}
+        - {offset: 7, length: 16, name: "model", type: "bytes", role: "identity", notes: "Fixed 16-byte model field; text encoding and padding rules were not established."}
+        - {offset: 23, length: 3, name: "firmware_version", type: "bytes", role: "identity", notes: "Three opaque version bytes; no dotted-decimal formatting is inferred."}
+        - {offset: 26, length: 16, name: "region", type: "bytes", role: "identity", notes: "Fixed 16-byte region field; encoding/padding unknown."}
       notes: "Decoded response payload is exactly 35 bytes (decoded frame length 46)."
       verification: "reported"
     verification: "reported"
@@ -465,7 +465,7 @@ commands:
     response:
       prefix: "ff ff ff 00 16 01"
       format:
-        - {offset: 7, length: 16, name: "udid", type: "bytes", notes: "Private per-unit identifier. Never commit, log publicly, or use a real value in a vector."}
+        - {offset: 7, length: 16, name: "udid", type: "bytes", role: "identity", notes: "Private per-unit identifier. Never commit, log publicly, or use a real value in a vector."}
         - {offset: 23, length: 4, name: "storage_size", type: "uint32", endianness: "big", notes: "Exact width/byte order; capacity semantics and unit are not established."}
       notes: "Decoded response payload is exactly 20 bytes (decoded frame length 31)."
       verification: "reported"
@@ -480,13 +480,13 @@ commands:
         - {offset: 7, length: 1, name: "battery_raw", type: "uint8", notes: "Dimensionless raw byte. Percent = floor(battery_raw * 100 / 255), with integer arithmetic; do not divide by 256 or round."}
         - {offset: 8, length: 1, name: "charge_raw", type: "uint8", notes: "The app recognizes 0, 1, and 2, defaulting other values to state 0. Their human meanings were not recovered; no charging labels are asserted."}
         - {offset: 9, length: 4, name: "temperature_raw", type: "uint32", endianness: "big", notes: "Exact 32-bit representation and byte order only. Unit, signed interpretation, and scale are not established; do not label C or F."}
-        - {offset: 13, length: 1, name: "rtc_year", type: "uint8", value_offset: 2000, notes: "Calendar year = raw + 2000."}
-        - {offset: 14, length: 1, name: "rtc_month", type: "uint8", notes: "1-12."}
-        - {offset: 15, length: 1, name: "rtc_day", type: "uint8", notes: "1-31."}
-        - {offset: 16, length: 1, name: "rtc_hour", type: "uint8", unit: "h", notes: "0-23."}
-        - {offset: 17, length: 1, name: "rtc_minute", type: "uint8", unit: "min", notes: "0-59."}
-        - {offset: 18, length: 1, name: "rtc_second", type: "uint8", unit: "s", notes: "0-59."}
-        - {offset: 19, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", unit: "ms", notes: "0-999."}
+        - {offset: 13, length: 1, name: "rtc_year", type: "uint8", role: "timestamp", value_offset: 2000, notes: "Calendar year = raw + 2000."}
+        - {offset: 14, length: 1, name: "rtc_month", type: "uint8", role: "timestamp", notes: "1-12."}
+        - {offset: 15, length: 1, name: "rtc_day", type: "uint8", role: "timestamp", notes: "1-31."}
+        - {offset: 16, length: 1, name: "rtc_hour", type: "uint8", role: "timestamp", unit: "h", notes: "0-23."}
+        - {offset: 17, length: 1, name: "rtc_minute", type: "uint8", role: "timestamp", unit: "min", notes: "0-59."}
+        - {offset: 18, length: 1, name: "rtc_second", type: "uint8", role: "timestamp", unit: "s", notes: "0-59."}
+        - {offset: 19, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", role: "timestamp", unit: "ms", notes: "0-999."}
         - {offset: 21, length: 1, name: "storage_raw", type: "int8", notes: "Signed when marshalled by the app. Meaning and unit are unknown."}
         - {offset: 22, length: 4, name: "voltage_raw", type: "float32", endianness: "big", notes: "IEEE-754 binary32 bit pattern in big-endian order, passed directly as a float with no integer scaling. The source names it voltage but does not establish V or another engineering unit."}
       notes: "Decoded response payload is exactly 19 bytes (decoded frame length 30). See protocol_details.status_decoding for derived values and explicit unit boundaries."

@@ -388,6 +388,7 @@ services:
             length: 1
             type: "uint8"
             mask: 0x0F
+            role: "framing"
             values: {3: "measurement status"}
             notes: "Low nibble of the header. 3 in every measure-now reply seen. The app's full type table is in protocol_details.message_framing."
           - name: "format_version"
@@ -395,6 +396,7 @@ services:
             length: 1
             type: "uint8"
             mask: 0xF0
+            role: "framing"
             notes: "High nibble of the header: 2 (frame 0x23, 11 bytes) on firmware up to 2.2.x, 3 (frame 0x33, 12 bytes) on 2.3.0 (forum post 201). Bytes 1-10 are laid out identically in both."
           - name: "water_temperature"
             offset: 1
@@ -443,6 +445,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "little"
+            no_reading: {values: {0: "no probe", 1: "no probe"}}
             notes: >
               Not linear, so no scale is declared: uS/cm = 1061500 / raw
               (adamantivm parser.py), flagged there as needing review. 0 or 1
@@ -467,6 +470,7 @@ services:
             offset: 11
             length: 1
             type: "uint8"
+            role: "framing"
             notes: "Present only in version-3 (0x33) frames. The app reads it as one extra byte, and its meaning is not established. A forum user guessed battery percent: 0x22 = 34 on a unit reading 3.63 V."
       - uuid: "f3300020-f0a2-9b06-0c59-1bc4763b5c00"
         name: "Command"
@@ -564,36 +568,44 @@ services:
             offset: 0
             length: 1
             type: "uint8"
+            role: "identity"
           - name: "minor"
             offset: 1
             length: 1
             type: "uint8"
+            role: "identity"
           - name: "build_year"
             offset: 2
             length: 2
             type: "uint16"
             endianness: "little"
+            role: "identity"
           - name: "build_day"
             offset: 4
             length: 1
             type: "uint8"
+            role: "identity"
           - name: "build_month"
             offset: 5
             length: 1
             type: "uint8"
+            role: "identity"
           - name: "build_minute"
             offset: 6
             length: 1
             type: "uint8"
+            role: "identity"
           - name: "build_hour"
             offset: 7
             length: 1
             type: "uint8"
+            role: "identity"
             notes: "Build timestamp is UTC. The app reads byte 5 as the month, byte 4 as the day, byte 7 as the hour and byte 6 as the minute, in that order."
           - name: "build_hash"
             offset: 8
             length: 8
             type: "bytes"
+            role: "identity"
             notes: "The rest of the value, rendered as hex, is a source-revision hash. 8 bytes matches the app's reference for its bundled image, but the characteristic's exact length on hardware is not established. The app renders each byte without zero padding, so its display can be shorter than 16 hex digits."
 
   - uuid: "00060000-f8ce-11e4-abf4-0002a5d5c51b"

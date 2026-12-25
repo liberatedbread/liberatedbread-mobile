@@ -504,7 +504,7 @@ services:
           - {offset: 3, length: 2, name: "elapsed", type: "uint16", endianness: "big", unit: "s", notes: "Bike. Workout elapsed seconds (QZ logs it as minutes:seconds). Not established for treadmills."}
           - {offset: 7, length: 2, name: "distance", type: "uint16", endianness: "big", scale: 0.01, notes: "Bike. QZ logs raw/100 but computes its own distance; unit (km or miles) unconfirmed."}
           - {offset: 10, length: 1, name: "cadence", type: "uint8", unit: "rpm", notes: "Bike. Crank cadence; both clients read this byte."}
-          - {offset: 11, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", notes: "Treadmill (from the console's grips or strap). 0 means no reading. Workout telemetry only, not for medical use. Not established for bikes."}
+          - {offset: 11, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", no_reading: {values: {0: "no reading"}}, notes: "Treadmill (from the console's grips or strap). 0 means no reading. Workout telemetry only, not for medical use. Not established for bikes."}
 
 payload_formats:
   Echelon_Frame:

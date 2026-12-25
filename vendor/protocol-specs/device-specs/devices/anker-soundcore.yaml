@@ -776,6 +776,7 @@ commands:
           name: "frame_length"
           type: "uint16"
           endianness: "little"
+          role: "framing"
           unit: "B"
           notes: "Whole frame, header to checksum. 169 (a9 00) on the captured firmware 04.88."
         - offset: 9
@@ -826,16 +827,19 @@ commands:
           length: 5
           name: "firmware_left"
           type: "string"
+          role: "identity"
           notes: "ASCII \"NN.NN\", e.g. \"04.88\"."
         - offset: 20
           length: 5
           name: "firmware_right"
           type: "string"
+          role: "identity"
           notes: "ASCII \"NN.NN\"."
         - offset: 25
           length: 16
           name: "serial_number"
           type: "string"
+          role: "identity"
           notes: >
             16 ASCII characters. On the captured unit it was "3947" followed
             by the unit's own BR/EDR address, byte-reversed, in upper-case
@@ -846,6 +850,7 @@ commands:
           length: 5
           name: "unknown_version"
           type: "string"
+          role: "identity"
           notes: "ASCII \"NN.NN\" (\"01.29\" in the capture). OpenSCQ30 calls it an unknown version number; perhaps the case firmware."
         - offset: 46
           length: 2
@@ -1116,6 +1121,7 @@ commands:
           length: 1
           name: "unknown"
           type: "uint8"
+          role: "framing"
           notes: "Not decoded by OpenSCQ30. 00 in the capture."
         - offset: 13
           length: 1
@@ -1131,11 +1137,13 @@ commands:
           length: 5
           name: "firmware_version"
           type: "string"
+          role: "identity"
           notes: "ASCII \"NN.NN\"; \"80.01\" in the capture. OpenSCQ30 offers the voice-prompt setting only from 38.39 up."
         - offset: 19
           length: 16
           name: "serial_number"
           type: "string"
+          role: "identity"
           notes: "16 ASCII letters and digits. Identifying; the captured value is not reproduced."
         - offset: 35
           length: 1
@@ -1315,6 +1323,7 @@ commands:
           length: 32
           name: "payload"
           type: "bytes"
+          role: "framing"
           notes: >
             Reads naturally as sixteen u16 little-endian values (captured: 11,
             2, 1, 44, 30, 7, 8, 13, 5, 15, 3, 2, 0, 3, 7, 3). Meaning unknown:
@@ -1383,6 +1392,7 @@ commands:
           name: "hear_id_time"
           type: "uint32"
           endianness: "big"
+          role: "timestamp"
           notes: "A timestamp of the HearID test, big-endian (the one big-endian field in the frame). Unit not established."
         - offset: 44
           length: 1
@@ -1419,11 +1429,13 @@ commands:
           length: 5
           name: "firmware_version"
           type: "string"
+          role: "identity"
           notes: "ASCII \"NN.NN\"."
         - offset: 53
           length: 16
           name: "serial_number"
           type: "string"
+          role: "identity"
           notes: "16 ASCII characters. Identifying."
       notes: >
         From OpenSCQ30 (lib/src/devices/soundcore/a3028/packets/state_update_packet.rs),

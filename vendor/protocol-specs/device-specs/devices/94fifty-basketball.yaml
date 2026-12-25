@@ -376,11 +376,11 @@ bluetooth_classic:
       - name: "shooting_record"
         prefix: "83 21"
         format:
-          - {offset: 2, length: 2, name: "token", type: "uint16", endianness: "big", values: {0: "unsolicited live record"}, notes: "0 for a live record during an activity; the request's token when the record answers a stored-record fetch (opcode 0x0321)."}
+          - {offset: 2, length: 2, name: "token", type: "uint16", endianness: "big", role: "framing", values: {0: "unsolicited live record"}, notes: "0 for a live record during an activity; the request's token when the record answers a stored-record fetch (opcode 0x0321)."}
           - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error"}, notes: "Non-zero codes as in protocol_details.error_codes; the fields below are then absent."}
-          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", values: {0: "record", 1: "end of activity"}, notes: "Any non-zero value marks the activity's closing frame. The vendor app does not use the metrics in a frame with this set; it ends the activity on it."}
-          - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", notes: "Opaque handle from the start reply. Match it before using the record."}
-          - {offset: 12, length: 2, name: "record_id", type: "uint16", endianness: "big", notes: "Sequence number of the shot within the activity. The vendor app de-duplicates on it."}
+          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", role: "framing", values: {0: "record", 1: "end of activity"}, notes: "Any non-zero value marks the activity's closing frame. The vendor app does not use the metrics in a frame with this set; it ends the activity on it."}
+          - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", role: "framing", notes: "Opaque handle from the start reply. Match it before using the record."}
+          - {offset: 12, length: 2, name: "record_id", type: "uint16", endianness: "big", role: "framing", notes: "Sequence number of the shot within the activity. The vendor app de-duplicates on it."}
           - {offset: 16, length: 4, name: "samples_to_first_shot", type: "uint32", endianness: "big", notes: "Position in the ball's sample buffer. The sample rate is not established, so no time unit is given."}
           - {offset: 20, length: 4, name: "samples_to_last_shot", type: "uint32", endianness: "big", notes: "Sample-buffer position, as above."}
           - {offset: 24, length: 4, name: "samples_to_buffer_end", type: "uint32", endianness: "big", notes: "Sample-buffer position, as above."}
@@ -405,11 +405,11 @@ bluetooth_classic:
       - name: "dribbling_record"
         prefix: "83 20"
         format:
-          - {offset: 2, length: 2, name: "token", type: "uint16", endianness: "big", values: {0: "unsolicited live record"}, notes: "0 for a live record; the request's token when answering a stored-record fetch (opcode 0x0320)."}
+          - {offset: 2, length: 2, name: "token", type: "uint16", endianness: "big", role: "framing", values: {0: "unsolicited live record"}, notes: "0 for a live record; the request's token when answering a stored-record fetch (opcode 0x0320)."}
           - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error"}, notes: "Non-zero codes as in protocol_details.error_codes."}
-          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", values: {0: "record", 1: "end of activity"}, notes: "Any non-zero value marks the closing frame; the app ignores its metrics."}
-          - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", notes: "Opaque handle from the start reply."}
-          - {offset: 12, length: 2, name: "record_id", type: "uint16", endianness: "big", notes: "Sequence number within the activity."}
+          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", role: "framing", values: {0: "record", 1: "end of activity"}, notes: "Any non-zero value marks the closing frame; the app ignores its metrics."}
+          - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", role: "framing", notes: "Opaque handle from the start reply."}
+          - {offset: 12, length: 2, name: "record_id", type: "uint16", endianness: "big", role: "framing", notes: "Sequence number within the activity."}
           - {offset: 16, length: 4, name: "samples_to_first_dribble", type: "uint32", endianness: "big", notes: "Sample-buffer position; sample rate not established."}
           - {offset: 20, length: 4, name: "samples_to_last_dribble", type: "uint32", endianness: "big", notes: "Sample-buffer position."}
           - {offset: 24, length: 4, name: "samples_to_buffer_end", type: "uint32", endianness: "big", notes: "Sample-buffer position."}
@@ -431,16 +431,16 @@ bluetooth_classic:
       - name: "orientation_data"
         prefix: "83 02"
         format:
-          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", values: {0: "data", 1: "end of stream"}, notes: "Non-zero marks the last frame."}
-          - {offset: 12, length: 2, name: "notification_id", type: "uint16", endianness: "big", notes: "Sequence number."}
+          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", role: "framing", values: {0: "data", 1: "end of stream"}, notes: "Non-zero marks the last frame."}
+          - {offset: 12, length: 2, name: "notification_id", type: "uint16", endianness: "big", role: "framing", notes: "Sequence number."}
           - {offset: 16, length: 8, name: "orientation", type: "bytes", notes: "Opaque to the vendor app, which only counts and saves the bytes. Layout not established (8 bytes suggests four 16-bit components)."}
         notes: "28-byte packet. Bytes 8-11 and 14-15 are not read by the app. Only during an orientation stream (protocol_details.streams)."
         verification: "reported"
       - name: "raw_data"
         prefix: "83 01"
         format:
-          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", values: {0: "data", 1: "end of stream"}, notes: "Non-zero marks the last frame."}
-          - {offset: 12, length: 2, name: "notification_id", type: "uint16", endianness: "big", notes: "Sequence number."}
+          - {offset: 6, length: 2, name: "is_last", type: "uint16", endianness: "big", role: "framing", values: {0: "data", 1: "end of stream"}, notes: "Non-zero marks the last frame."}
+          - {offset: 12, length: 2, name: "notification_id", type: "uint16", endianness: "big", role: "framing", notes: "Sequence number."}
           - {offset: 16, length: 1324, name: "samples", type: "bytes", notes: "Raw sensor samples, opaque to the vendor app (it writes them to a file). Layout not established."}
         notes: "1344-byte packet. Bytes 8-11 and 14-15 are not read by the app. Only during a raw stream (protocol_details.streams)."
         verification: "reported"
@@ -487,15 +487,15 @@ commands:
       timeout_ms: 5000
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error"}, notes: "Non-zero: see protocol_details.error_codes; the payload is then 2 zero bytes."}
-        - {offset: 8, length: 2, name: "release_type", type: "uint16", endianness: "big", values: {1: "OEM", 2: "Debug", 3: "Manufacture"}, notes: "The app shows any other value as unknown."}
-        - {offset: 10, length: 1, name: "protocol_version_major", type: "uint8", notes: "Each version is a u16 whose high byte is the major and low byte the minor number, shown as major.minor."}
-        - {offset: 11, length: 1, name: "protocol_version_minor", type: "uint8"}
-        - {offset: 12, length: 1, name: "bootloader_version_major", type: "uint8"}
-        - {offset: 13, length: 1, name: "bootloader_version_minor", type: "uint8"}
-        - {offset: 14, length: 1, name: "firmware_version_major", type: "uint8", notes: "00 82 at offsets 14-15 is firmware 0.130. The app offers no update to a ball whose major is 72."}
-        - {offset: 15, length: 1, name: "firmware_version_minor", type: "uint8"}
-        - {offset: 16, length: 4, name: "hardware_revision", type: "uint32", endianness: "big", values: {1: "hw1", 2: "hw2"}}
-        - {offset: 20, length: 4, name: "serial_number", type: "uint32", endianness: "big", notes: "The app prints it in decimal."}
+        - {offset: 8, length: 2, name: "release_type", type: "uint16", endianness: "big", role: "identity", values: {1: "OEM", 2: "Debug", 3: "Manufacture"}, notes: "The app shows any other value as unknown."}
+        - {offset: 10, length: 1, name: "protocol_version_major", type: "uint8", role: "identity", notes: "Each version is a u16 whose high byte is the major and low byte the minor number, shown as major.minor."}
+        - {offset: 11, length: 1, name: "protocol_version_minor", type: "uint8", role: "identity"}
+        - {offset: 12, length: 1, name: "bootloader_version_major", type: "uint8", role: "identity"}
+        - {offset: 13, length: 1, name: "bootloader_version_minor", type: "uint8", role: "identity"}
+        - {offset: 14, length: 1, name: "firmware_version_major", type: "uint8", role: "identity", notes: "00 82 at offsets 14-15 is firmware 0.130. The app offers no update to a ball whose major is 72."}
+        - {offset: 15, length: 1, name: "firmware_version_minor", type: "uint8", role: "identity"}
+        - {offset: 16, length: 4, name: "hardware_revision", type: "uint32", endianness: "big", role: "identity", values: {1: "hw1", 2: "hw2"}}
+        - {offset: 20, length: 4, name: "serial_number", type: "uint32", endianness: "big", role: "identity", notes: "The app prints it in decimal."}
       notes: >
         28-byte packet (24 + CRC). An older, 24-byte form without the release
         type exists for protocol revisions 3 and below: protocol, bootloader
@@ -530,7 +530,7 @@ commands:
       prefix: "80 06"
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error"}}
-        - {offset: 8, length: 4, name: "utc_seconds", type: "uint32", endianness: "big", unit: "s", notes: "Seconds since 1970-01-01T00:00:00Z. The app reads it as a signed 32-bit value."}
+        - {offset: 8, length: 4, name: "utc_seconds", type: "uint32", endianness: "big", role: "timestamp", unit: "s", notes: "Seconds since 1970-01-01T00:00:00Z. The app reads it as a signed 32-bit value."}
       notes: "16-byte packet (12 + CRC). Bytes 6-7 are zero padding."
       verification: "reported"
     verification: "reported"
@@ -549,7 +549,7 @@ commands:
       prefix: "80 0b"
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error"}}
-        - {offset: 8, length: 48, name: "ball_name", type: "string", notes: "UTF-8, NUL-padded; read up to the first 00. An empty name is shown as a default by the app."}
+        - {offset: 8, length: 48, name: "ball_name", type: "string", role: "identity", notes: "UTF-8, NUL-padded; read up to the first 00. An empty name is shown as a default by the app."}
       notes: "60-byte packet (56 + CRC). Bytes 6-7 are zero padding."
       verification: "reported"
     verification: "reported"
@@ -598,7 +598,7 @@ commands:
       prefix: "81 20"
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error", 2: "system busy", 8: "low battery", 9: "invalid state"}}
-        - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", notes: "Opaque handle; every record of the activity carries it."}
+        - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", role: "framing", notes: "Opaque handle; every record of the activity carries it."}
       notes: "16-byte packet (12 + CRC). Bytes 6-7 are zero padding."
       verification: "reported"
     verification: "reported"
@@ -611,7 +611,7 @@ commands:
       prefix: "82 20"
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error", 12: "activity not running"}}
-        - {offset: 6, length: 2, name: "highest_record_id", type: "uint16", endianness: "big", notes: "Last record id the activity produced; the stored-record fetch takes ids up to it."}
+        - {offset: 6, length: 2, name: "highest_record_id", type: "uint16", endianness: "big", role: "framing", notes: "Last record id the activity produced; the stored-record fetch takes ids up to it."}
       notes: "12-byte packet (8 + CRC)."
       verification: "reported"
     verification: "reported"
@@ -631,7 +631,7 @@ commands:
       timeout_ms: 2500
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error", 2: "system busy", 8: "low battery", 9: "invalid state"}}
-        - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", notes: "Opaque handle; every record of the activity carries it."}
+        - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", role: "framing", notes: "Opaque handle; every record of the activity carries it."}
       notes: "16-byte packet (12 + CRC). Bytes 6-7 are zero padding."
       verification: "reported"
     verification: "reported"
@@ -648,7 +648,7 @@ commands:
       timeout_ms: 2500
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error", 2: "system busy", 8: "low battery", 9: "invalid state"}}
-        - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", notes: "Opaque handle; every record of the activity carries it."}
+        - {offset: 8, length: 4, name: "activity_id", type: "uint32", endianness: "big", role: "framing", notes: "Opaque handle; every record of the activity carries it."}
       notes: "16-byte packet (12 + CRC). Bytes 6-7 are zero padding."
       verification: "reported"
     verification: "reported"
@@ -661,7 +661,7 @@ commands:
       prefix: "82 21"
       format:
         - {offset: 4, length: 2, name: "error", type: "uint16", endianness: "big", values: {0: "no error", 12: "activity not running"}}
-        - {offset: 6, length: 2, name: "highest_record_id", type: "uint16", endianness: "big", notes: "Last record id the activity produced."}
+        - {offset: 6, length: 2, name: "highest_record_id", type: "uint16", endianness: "big", role: "framing", notes: "Last record id the activity produced."}
       notes: "12-byte packet (8 + CRC)."
       verification: "reported"
     verification: "reported"

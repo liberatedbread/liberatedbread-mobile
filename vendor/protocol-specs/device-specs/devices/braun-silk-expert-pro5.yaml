@@ -510,6 +510,7 @@ services:
             length: 16
             name: "session_uuid"
             type: "bytes"
+            role: "framing"
             notes: "Session identifier as two big-endian 64-bit halves."
           - offset: 17
             length: 1
@@ -561,11 +562,13 @@ services:
             length: 1
             name: "opcode"
             type: "uint8"
+            role: "framing"
             notes: "Echoes the verb: 0xC3 for EXECUTE outcomes (and presumably the SET verbs)."
           - offset: 1
             length: 1
             name: "cmd_id"
             type: "uint8"
+            role: "framing"
           - offset: 2
             length: 1
             name: "status"
@@ -590,6 +593,7 @@ services:
             length: 1
             name: "command"
             type: "uint8"
+            role: "framing"
             notes: "Command value this event relates to. Byte 0 unestablished."
           - offset: 2
             length: 2

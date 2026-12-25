@@ -12,6 +12,10 @@ these tests pin the two things that must NOT drift silently:
   `unit_source: device_setting` without a `unit_reference` is rejected —
   "the unit depends on a setting" is useless without saying where the
   setting lives.
+
+A `format` field adds keys of its own, pinned here too: `role`, for a field
+that is not a reading, and `no_reading`, for the raw numbers and flag bits that
+mean it holds none just now.
 """
 
 from __future__ import annotations
@@ -139,6 +143,50 @@ def test_fixed_unit_source_needs_no_reference(validator):
 def test_unknown_unit_source_is_rejected(validator):
     doc = format_field_spec(unit_source="whatever_the_app_says")
     assert errors(validator, doc), "unit_source outside fixed/device_setting should fail"
+
+
+@pytest.mark.parametrize("role", ["framing", "key_material", "identity", "timestamp"])
+def test_format_field_accepts_each_role(validator, role):
+    assert errors(validator, format_field_spec(role=role)) == []
+
+
+@pytest.mark.parametrize("role", ["reading", "Framing", "checksum", ""])
+def test_unknown_role_is_rejected(validator, role):
+    """A misspelt role hides a reading, and a reading takes no role at all."""
+    assert errors(validator, format_field_spec(role=role))
+
+
+def test_format_field_says_when_it_holds_no_reading(validator):
+    """Raw numbers, flag bits, or both; keys in decimal or in hex."""
+    for no_reading in (
+        {"values": {65535: "not fitted"}},
+        {"values": {"0xFFFF": "not fitted", "-1": "unavailable"}},
+        {"bits": {0x8000: "calibrating"}},
+        {"values": {0: "no probe"}, "bits": {0x8000: "calibrating"}},
+    ):
+        assert errors(validator, format_field_spec(no_reading=no_reading)) == [], no_reading
+
+
+def test_malformed_no_reading_is_rejected(validator):
+    """Each of these reads like a rule and would match nothing."""
+    for no_reading in (
+        {},
+        {"values": {}},
+        {"value": {65535: "not fitted"}},
+        {"values": [65535]},
+        {"values": {65535: ""}},
+        {"values": {"below -500": "no probe"}},
+        {"bits": {"-1": "calibrating"}},
+    ):
+        assert errors(validator, format_field_spec(no_reading=no_reading)), no_reading
+
+
+@pytest.mark.parametrize("wire_type", ["bytes", "string", "float32", "bool"])
+def test_only_an_integer_field_takes_no_reading(validator, wire_type):
+    """There is no one raw number to compare in text, a float or a byte run."""
+    placeholder = {"values": {255: "not set"}}
+    doc = format_field_spec(type=wire_type, no_reading=placeholder)
+    assert errors(validator, doc)
 
 
 def test_number_entity_min_max_step(validator):

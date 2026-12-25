@@ -244,6 +244,7 @@ services:
             length: 1
             name: "workout_duration_type"
             type: "uint8"
+            role: "framing"
           - offset: 18
             length: 1
             name: "drag_factor"
@@ -282,6 +283,7 @@ services:
             type: "uint8"
             unit: "bpm"
             device_class: "heart_rate"
+            no_reading: {values: {255: "no heart-rate source"}}
             notes: "255 means no heart-rate source is paired."
           - offset: 7
             length: 2
@@ -312,6 +314,7 @@ services:
             length: 1
             name: "erg_machine_type"
             type: "uint8"
+            role: "identity"
       - uuid: "ce060033-43e5-11e4-916c-0800200c9a66"
         name: "Additional status 2 (0x0033)"
         properties: ["notify"]

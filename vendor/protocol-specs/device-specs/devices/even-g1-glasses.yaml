@@ -1193,6 +1193,7 @@ services:
             length: 1
             name: "frame_style"
             type: "uint8"
+            role: "identity"
             values: {65: "A", 66: "B"}
             notes: "ASCII 'A' or 'B'. Gadgetbridge reads it as the frame type. Probably the G1A/G1B frame shapes, not established."
           - offset: 2

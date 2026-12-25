@@ -2352,6 +2352,7 @@ entities:
 
   - platform: "switch"
     name: "Slow Cooker"
+    key: "power"
     variants: ["Crock-Pot Smart Slow Cooker"]
     state_endpoint: "/upnp/control/basicevent1"
     state_command: "GetCrockpotState"

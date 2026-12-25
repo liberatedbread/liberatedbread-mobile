@@ -541,17 +541,20 @@ services:
             name: "mesh_id"
             type: "uint16"
             endianness: "little"
+            role: "identity"
             notes: "The timer's own mesh device id."
           - offset: 2
             length: 1
             name: "type"
             type: "uint8"
+            role: "framing"
             notes: "Bits 7-6 command (1 = read reply), bits 5-0 sequence."
           - offset: 5
             length: 4
             name: "device_clock"
             type: "uint32"
             endianness: "little"
+            role: "timestamp"
             unit: "s"
             notes: "The timer's local time, seconds since the Unix epoch in local time."
           - offset: 9

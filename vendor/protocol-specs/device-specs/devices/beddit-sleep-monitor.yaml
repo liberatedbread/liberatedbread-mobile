@@ -404,6 +404,7 @@ services:
             length: 2
             name: "sample_type"
             type: "string"
+            role: "framing"
             notes: "Must be ASCII 'u2' (0x75 0x32), meaning uint16 samples. The app rejects anything else."
       - uuid: "e6807e20-b90a-11e5-a837-0800200c9a66"
         name: "Channel 1 data"
@@ -420,6 +421,7 @@ services:
             length: 1
             name: "sequence"
             type: "uint8"
+            role: "framing"
             notes: "Increments by 1 per packet on this channel and wraps 255 to 0. The app expects 0 for the first packet after notifications open."
           - offset: 1
             length: 2
@@ -443,6 +445,7 @@ services:
             length: 2
             name: "sample_type"
             type: "string"
+            role: "framing"
             notes: "Must be ASCII 'u2'."
       - uuid: "e6807e24-b90a-11e5-a837-0800200c9a66"
         name: "Channel 2 data"
@@ -453,6 +456,7 @@ services:
             length: 1
             name: "sequence"
             type: "uint8"
+            role: "framing"
           - offset: 1
             length: 2
             name: "sample_0"
@@ -513,6 +517,7 @@ services:
             length: 1
             name: "packet_type"
             type: "uint8"
+            role: "framing"
             values:
               128: "type 0x80 (accepted; meaning unknown)"
               144: "type 0x90 (accepted; meaning unknown)"
@@ -521,6 +526,7 @@ services:
             length: 1
             name: "sequence"
             type: "uint8"
+            role: "framing"
             notes: "Same rules as the e6807d20 layout: starts at 0 and wraps 255 to 0."
           - offset: 2
             length: 2

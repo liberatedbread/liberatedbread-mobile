@@ -258,13 +258,13 @@ services:
           Only the kg /100 path is established. Hold the record until the
           following 8a22 feature record, then publish both as one measurement.
         format:
-          - {offset: 0, length: 1, name: "flags", type: "uint8", notes: "Bits 5-6 select 00=kg, 01=lb, 10=st:lb; only kg scaling is established."}
+          - {offset: 0, length: 1, name: "flags", type: "uint8", role: "framing", notes: "Bits 5-6 select 00=kg, 01=lb, 10=st:lb; only kg scaling is established."}
           - {offset: 1, length: 2, name: "weight_kg", type: "uint16", endianness: "little", scale: 0.01, unit: "kg", device_class: "weight", notes: "Valid only when flags select kg; lb/st divisors are unresolved."}
-          - {offset: 3, length: 2, name: "unknown_3", type: "bytes"}
-          - {offset: 5, length: 4, name: "timestamp_raw", type: "uint32", endianness: "little", unit: "s", notes: "Add 1262304000 for BS440/BS444; interpret directly as Unix seconds for BS430."}
-          - {offset: 9, length: 4, name: "unknown_9", type: "bytes", notes: "The wiki associates bytes 9-10 with user scoring in some cases; no parser is asserted."}
-          - {offset: 13, length: 1, name: "user_id", type: "uint8", notes: "1-8; 0xff unset."}
-          - {offset: 14, length: 5, name: "reserved", type: "bytes"}
+          - {offset: 3, length: 2, name: "unknown_3", type: "bytes", role: "framing"}
+          - {offset: 5, length: 4, name: "timestamp_raw", type: "uint32", endianness: "little", role: "timestamp", unit: "s", notes: "Add 1262304000 for BS440/BS444; interpret directly as Unix seconds for BS430."}
+          - {offset: 9, length: 4, name: "unknown_9", type: "bytes", role: "framing", notes: "The wiki associates bytes 9-10 with user scoring in some cases; no parser is asserted."}
+          - {offset: 13, length: 1, name: "user_id", type: "uint8", no_reading: {values: {255: "not set"}}, notes: "1-8; 0xff unset."}
+          - {offset: 14, length: 5, name: "reserved", type: "bytes", role: "framing"}
       - uuid: "00008a22-0000-1000-8000-00805f9b34fb"
         name: "Medisana body-composition feature"
         properties: ["indicate"]
@@ -274,15 +274,15 @@ services:
           value is (u16le & 0x0fff) / 10; mask before scaling. Do not export
           the raw kCal field because its scaling is unresolved.
         format:
-          - {offset: 0, length: 1, name: "flags", type: "uint8"}
-          - {offset: 1, length: 4, name: "timestamp_raw", type: "uint32", endianness: "little", unit: "s", notes: "Use the same model epoch as the preceding weight record."}
+          - {offset: 0, length: 1, name: "flags", type: "uint8", role: "framing"}
+          - {offset: 1, length: 4, name: "timestamp_raw", type: "uint32", endianness: "little", role: "timestamp", unit: "s", notes: "Use the same model epoch as the preceding weight record."}
           - {offset: 5, length: 1, name: "user_id", type: "uint8"}
           - {offset: 6, length: 2, name: "kcal_raw", type: "uint16", endianness: "little", notes: "Raw 3105 in the public example; scale and unit are unresolved, so do not publish as energy."}
           - {offset: 8, length: 2, name: "body_fat", type: "uint16", endianness: "little", mask: 0x0fff, scale: 0.1, unit: "%"}
           - {offset: 10, length: 2, name: "body_water", type: "uint16", endianness: "little", mask: 0x0fff, scale: 0.1, unit: "%"}
           - {offset: 12, length: 2, name: "muscle", type: "uint16", endianness: "little", mask: 0x0fff, scale: 0.1, unit: "%"}
           - {offset: 14, length: 2, name: "bone", type: "uint16", endianness: "little", mask: 0x0fff, scale: 0.1, unit: "kg"}
-          - {offset: 16, length: 3, name: "reserved", type: "bytes"}
+          - {offset: 16, length: 3, name: "reserved", type: "bytes", role: "framing"}
       - uuid: "00008a20-0000-1000-8000-00805f9b34fb"
         name: "Medisana Custom3 (unknown)"
         properties: ["read"]

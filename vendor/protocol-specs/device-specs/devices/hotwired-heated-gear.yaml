@@ -12,6 +12,10 @@ device:
   manufacturer_status: "unsupported"
   testing:
     status: untested
+    notes: >
+      Offline analysis of HOTWIRED 1.1 and MEC Addheat's ADDHEAT 1.1.7 and
+      1.1.8, plus FCC exhibits. The three apps build, acknowledge and parse
+      the same frames. No garment or capture was used.
   protocol: "ble"
   category: "wearable"
   notes: >
@@ -35,7 +39,11 @@ device:
     The cloud backend app.ventureheat.com is still live (probed
     2026-07-31), so this spec likely covers Venture Heat's Bluetooth
     HeatSync/AddHeat line and other MEC Addheat white-labels, not just
-    HOTWIRED.
+    HOTWIRED. The ADDHEAT app also recognises the names BT-1100 and BT-1212
+    and drives them with the same frames.
+    FCC filings name Matsum Inc. (Venture Heated Clothing) as applicant and
+    MEC Addheat (Kaiping) as maker: BT-912 is 2AVJJBT9123CHS, BT-712 is
+    2AVJJBT7124CHS, BT-1100 is 2AVJJBT110040CHS. All are Bluetooth LE 4.2.
   safety_advisory:
     severity: "warning"
     acknowledge_required: true
@@ -62,6 +70,8 @@ device:
     local_names:
       - "BT-912"
       - "BT-712"
+      - "BT-1100"
+      - "BT-1212"
 
   discovery:
     methods:
@@ -69,13 +79,14 @@ device:
         ble:
           local_name:
             match: "exact"
-            values: ["BT-912", "BT-712"]
+            values: ["BT-912", "BT-712", "BT-1100", "BT-1212"]
         notes: >
           The vendor app applies no scan filter of any kind -- no name, no
           service UUID -- it lists everything and the user picks; a paired
           controller is re-found by its stored address. "BT-912" and
           "BT-712" are the advertised device names the app reads back after
-          a scan to colour its UI, i.e. the generic BLE module's model
+          a scan to colour its UI (the ADDHEAT build adds "BT-1100" and
+          "BT-1212"), i.e. the generic BLE module's model
           number, so any product built on the same module advertises one of
           them. Whether 0xFFB0 appears in the advertisement or only in the
           GATT table after connect is not established.
@@ -165,6 +176,14 @@ device:
       uuid_family: "ffb0"
       progress_color: "blue"
       notes: "Secondary variant — same UUIDs, blue progress bar"
+    - model: "BT-1100"
+      uuid_family: "ffb0"
+      progress_color: "blue"
+      notes: "Venture Heat system. Named only in the ADDHEAT app, which treats it like BT-912; no capture."
+    - model: "BT-1212"
+      uuid_family: "ffb0"
+      progress_color: "blue"
+      notes: "Named only in the ADDHEAT app, which treats it like BT-912; no capture or FCC filing found."
     - model: "Unknown (fallback)"
       uuid_family: "fee0"
       progress_color: "yellow"
@@ -193,7 +212,8 @@ services:
               AA01010000000055, ON level 5 = AA01050000000055, ON level 10 =
               AA010A0000000055. The device echoes the exact frame back on the
               notify characteristic as its acknowledgment; the stock app
-              retransmits after 3 s if no matching echo arrives.
+              retransmits after 3 s if no echo arrives, and at once if an
+              echo arrives that differs from what it sent.
             verification: "reported"
             advanced: true
             advanced_reason: >-
@@ -254,6 +274,7 @@ services:
             length: 1
             name: "frame_type"
             type: "uint8"
+            role: "framing"
             values:
               0xCC: "status_report"
               0xAA: "command_echo"
@@ -304,6 +325,7 @@ services:
             length: 1
             name: "control_state"
             type: "uint8"
+            role: "framing"
             notes: "Unused by the app; meaning unknown."
 
 # The set_heat frame lives on the ffb1 characteristic as a real command with a
@@ -504,6 +526,10 @@ helpful_urls:
     description: "The ODM behind the hardware, and the mec in com.hotwired.mec."
 
 remaining_unknowns:
+  - "What a garment does on link loss, above all at full power."
+  - "How often the CC status report is sent."
+  - "Whether fee1 notifies, and in what format. No reviewed app enables it."
+  - "BT-1100 and BT-1212 on the air: their place here rests on the app alone."
   - >
     Which values of the battery byte's upper nibble mean "charging" as
     opposed to merely "present".

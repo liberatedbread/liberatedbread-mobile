@@ -426,6 +426,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Relay Channel 0 (documentary)"
+    device_class: "outlet"
     variants: ["MSS plugs and switches"]
     state_command: "get_system_all"
     state_mapping: { is_on: "all.digest.togglex[0].onoff", on_when: "nonzero" }

@@ -46,21 +46,22 @@ Control rides the same ThroughTek P2P tunnel the cloud-login note describes
 | status (`ch2`) | asynchronous status / notify pushes |
 | file (`ch4`) | bulk file transfer (scan results, the print job) |
 
-- **Command channel framing:** an ASCII magic `XZYH`, then a message id, a
-  numeric message type, a body length, then a JSON body. A session opens with a
-  `handshake` / `handshake_result` exchange before any command. (The `XZYH`
-  magic was confirmed by direct inspection of the plaintext stream.)
-- **File channel framing:** a short fixed header (a 2-byte magic, a 1-byte type —
-  a *file-info/data* value vs an *ack* value — a reserved byte, and a
-  little-endian `uint32` length), a file-info JSON record (`name`, `size`,
-  `md5`, `mode`), then the payload in **1 MiB data blocks**, each acknowledged.
-- **Crypto:** a per-session **ECDH P-256** exchange, then **AES-CBC** per
-  message. This is the local transport's own encryption and is consistent with
-  the AES/CBC tell in the static note; it is applied here at the P2P layer, in
-  addition to the cloud MQTT path.
-- **Push mirroring:** most asynchronous status pushes arrive over **both** the
-  P2P status channel and the cloud MQTT path, in the same JSON shape — so a
-  local-only client sees the full status stream without the cloud.
+- **Command framing:** `XZYH 0x3A9C` carries the session-handshake JSON;
+  `XZYH 0x3A99` wraps encrypted `MA` command frames; `XZYH 0x3A98` carries file
+  control. The older description of every XZYH message ending in a plain JSON
+  body was too broad. See the cross-session layouts below.
+- **File framing:** `AA BB` records carry a type, index, absolute file offset,
+  payload length, payload and CRC16. They are not the `MA` fragment mechanism.
+  Ordinary data chunks make a complete 1 MiB record after the 12-byte header
+  and 2-byte CRC; final chunks vary.
+- **Crypto boundary:** ciphertext alignment and the capture events strongly
+  indicate AES-CBC, but the session key, IV, padding, authentication and
+  derivation are not established. Native ECDH events are not proven to supply
+  the MA key. Do not substitute browser shareKey, cloud-MQTT secret_key or TLS
+  material for the P2P session or per-file keys.
+- **Push mirroring:** many asynchronous status pushes arrive over both P2P and
+  cloud MQTT in the same JSON shape in these sessions. This does not establish
+  equivalent delivery, ordering or availability with the cloud blocked.
 
 ## Message shape
 
@@ -182,7 +183,9 @@ observed job was the RGBA tar — so whether any P2P path streams PRN is open.
   white/gloss-coverage encoding).
 - Units for the `1142` jog values, and confirmation of `1143` as home.
 - Exact meaning of a few pre-print steps (`1164`, the `1181` fields, `1209 value:2`).
-- The exact file-channel magic/type byte values and the AES-CBC IV handling.
+- P2P session/file key and IV derivation, authenticated-encryption rules and
+  direct-versus-relay behavior. The `AA BB` magic and record types are now
+  mapped, but that does not close encryption or session setup.
 - Whether a cached DSK + P2P id drive the printer with the cloud fully blocked
   (the capture host was logged in; not tested here).
 
@@ -239,6 +242,138 @@ or on disconnect. Saved expiration dates persist independently.
 
 The captured V8260 firmware report is **4.0.36**. Studio offered
 `ANKER_V8260_RELEASE_4.0.36_0001_20261202_8E6E42_ENCRYPT.bin`, 375,210,400
-bytes, MD5 `bf22b2b33c4f3ed9c032e4850920de90`. This is offer metadata only:
-the package was not downloaded, decrypted or installed, and no update or
-rollback procedure is established.
+bytes, MD5 `bf22b2b33c4f3ed9c032e4850920de90`. The public package is now
+preserved with SHA-256
+`7bfcbca602dc3e2e03d5eca6a6b6adbab5f47b7be7d25c0e1740b674531be74b`.
+It has not been decrypted or installed, and no update or rollback procedure
+is established.
+
+
+## 2026-12-22 — Cross-session wire layouts and offline boundaries
+
+A new structural pass over all four sessions validated **6,318/6,318** `MA`
+frames for declared length, AES-block alignment and XOR checksum, and
+**66/66** complete `AA BB` records for CRC16. These hooks intentionally log
+before transport encryption. They reveal record structure, not replayable
+network datagrams, key material, direct-versus-relay routing or an independent
+client.
+
+### XZYH envelope
+
+The outer header is 16 bytes:
+
+| Offset | Size | Meaning |
+|---:|---:|---|
+| 0 | 4 | `XZYH` |
+| 4 | 2 | Command LE: `0x3A99` MA wrapper, `0x3A9C` handshake, `0x3A98` file control |
+| 6 | 4 | Body length LE; for `0x3A99`, the complete following MA frame |
+| 10 | 1 | Fixed `03`, role unknown |
+| 11 | 1 | Fixed `00` |
+| 12 | 1 | `chan`, zero here; not the PPCS API channel |
+| 13 | 1 | `sign_code`, cycling frame/index value |
+| 14 | 1 | Inferred response flag: 0 request/wrapper, 1 complete response |
+| 15 | 1 | `dev_type`, zero here |
+
+Every session opens with `handshake` (timeout 10, millisecond timestamp and
+redacted task ID), a printer response carrying matching IDs, `ap_open:0` and
+three interface entries, then `handshake_result` with result 0. No captured
+session is an AP-hotspot example, and the records do not prove direct LAN versus
+relay routing.
+
+### MA variants and the cloud distinction
+
+| Field | Studio write | Printer read |
+|---|---:|---:|
+| M3 | 1 | 5 |
+| M4 | 1 | 2 |
+| M5 | 2 | 6 |
+| M6 | **4** | **5** |
+| M7 | `0x46` | `0x46` |
+| Header | 64 bytes | 24 bytes |
+| Packet type | `0xC0` | `0xC0` |
+| Packet number | `01 00` | `01 00` |
+
+Studio writes carry epoch seconds at offset 12 LE; printer reads carry
+timestamp/variant data. The final byte XORs every preceding byte. No MB or
+C1–C3 variant appeared. P2P's M6 direction pair is
+different from the older cloud summary, so do not apply the cloud mapping
+blindly. The 48 post-timestamp bytes in the 64-byte form remain incompletely
+decoded.
+
+Ciphertext is AES-block aligned and AES-CBC-like. The session key, IV,
+padding/streaming and authentication rules remain unknown. Eight native ECDH
+events are 32 bytes each but are not proven to be MA keys; TLS-derived secrets
+are unrelated.
+
+### AA BB records and checksum
+
+```text
+AA BB | type:u8 | index:u8 | pos:u32le | len:u32le | payload[len] | crc:u16le
+```
+
+The CRC is **CRC-16/XMODEM**: polynomial `0x1021`, initial value zero, no
+reflection and no final XOR, covering bytes 2 through the payload (not the AA BB
+magic). A complete record is `12 + len + 2` bytes. Some capture entries contain
+only the header; those are logging omissions, not malformed network records.
+
+Observed types are `01` normal data, `02` completion, `03` transfer boundary,
+`04` metadata (redacted task ID and sensitive 65-byte hex key), `05` a 240-byte
+control block, `06` large content, and `80` acknowledgement with status 00 in
+all 36 examples. Ordinary `01` records have `len = 1,048,562`, making a complete
+1 MiB record. The `15000 frameSize` hint is 1,048,690, not a literal record
+size. Final size must come from the completion record rather than the largest
+chunk.
+
+A synthetic vector with no owner data is:
+
+```text
+CRC input: 01 01 00 00 00 00 03 00 00 00 01 02 03
+CRC:       ffa5, transmitted a5 ff
+Frame:     aa bb 01 01 00 00 00 00 03 00 00 00 01 02 03 a5 ff
+```
+
+All eight `15000` transfers have `enableEncry:1`, `encryRatio:10`,
+`frameSize:1048690`, `timeout:50` and `retryCount:1`. Mode 0 uploads a print;
+mode 1 downloads an autofill/scan TAR. File/session key relationships,
+authenticated encryption, type 03/05/06 semantics, retry timing and transfer
+boundary overhead remain open. There is still no implementation-ready P2P
+client specification: discovery/session setup, DSK login encoding, key/IV
+negotiation and an independent read-only query must come first.
+
+### AP hotspot and local-content operation
+
+Android 5.2.1 documents a restricted offline path:
+
+1. While online, use the intended bound/shared account and save required
+   projects and processing content locally, including independent `.empf`
+   backups.
+2. Press the printer power button **three times quickly** to enter AP mode.
+3. Connect the computer to the printer hotspot and open the local project in
+   Studio.
+4. Repeat the three-press sequence to leave AP mode.
+
+Only bound/shared accounts may connect. Cloud content is unavailable after AP
+mode starts. Studio can open/edit local `.empf` projects without the
+cloud-project login flow; its application-to-native WebSocket handoff is not a
+raw printer protocol. AP SSID/DHCP/discovery, AP-specific authentication and
+wire formats, automatic exit, credential expiry and reconnect/synchronization
+behavior remain uncaptured. Cached startup with every cloud endpoint blocked is
+also unverified.
+
+For printhead maintenance during an outage, Android says to restore power
+within one hour after an outage longer than 15 minutes, or follow the vendor's
+manual printhead-chamber procedure.
+
+### App print-quality boundaries
+
+The official maximum remains **1440 DPI**. Draft, High Quality and Ultra High
+Quality are tier names; editor `imgQuality` values 100/200/300 are not DPI and
+have no established one-to-one mapping to captured `printQuality` 1/2. Ultra is
+gated to supported non-Flat craft modes on the flatbed. Do not infer 2880 DPI.
+
+Bidirectional options include both, color-only, white-only and unidirectional.
+The relevant vendor UI claims about 20–40% time savings for the both option,
+with calibration required before use and after reset/head replacement. Roll
+media in Android, rotary, soft white ink, and unsupported beds/modes/firmware
+are excluded. These are vendor claims and gating rules, not measured print-time
+or output-quality results.

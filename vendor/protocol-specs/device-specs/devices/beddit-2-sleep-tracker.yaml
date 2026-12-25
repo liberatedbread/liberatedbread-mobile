@@ -400,12 +400,14 @@ bluetooth_classic:
             name: "counter"
             type: "uint32"
             endianness: "little"
+            role: "framing"
             notes: "0 for the first frame after START, then up by exactly 1 per frame."
           - offset: 4
             length: 2
             name: "payload_length"
             type: "uint16"
             endianness: "little"
+            role: "framing"
             unit: "bytes"
             notes: "Payload bytes L. The CRC-32 follows at offset 6 + L; the whole frame is L + 10 bytes."
         notes: >

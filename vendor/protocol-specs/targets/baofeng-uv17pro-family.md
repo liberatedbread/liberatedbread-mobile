@@ -19,6 +19,34 @@ UV-21Pro, UV-25, BF-F8HP-PRO, K6, and several rebadges (Radioddity GM-30 Plus
 and Pro, Baofeng GM-21). They differ in memory extent and in which ident
 string they answer to; the framing and the channel record are shared.
 
+> [!CAUTION]
+> **Emergency or authorised MARS/CAP use only**
+>
+> Unlocking transmit does **not** give you permission to transmit. Outside the
+> bands your own licence covers, do not key up unless one of these is true:
+>
+> 1. **It is a real emergency.** Someone's life is in immediate danger and normal
+>    communications are down, as after a major earthquake. The US amateur rules
+>    then set aside their own band, mode and power limits (47 CFR 97.403 and
+>    97.405). If a phone works, call 911 or your local emergency number instead.
+> 2. **You hold current authority for that exact frequency**, such as a MARS
+>    assignment, and the programme accepts your radio. Being a MARS or CAP member
+>    is not enough by itself. The US permission to use modified ham gear covers
+>    HF only, on MARS and SHARES networks, and CAP requires radios that meet
+>    federal (NTIA) standards.
+>
+> A test, a drill, a radio check and curiosity do not count. These frequencies
+> carry police, fire, ambulance, aircraft, marine and military traffic, and your
+> signal can bury a call for help. In the US, wilful unlicensed transmission is a
+> federal crime (47 U.S.C. 301 and 501), and the FCC fined a licensed ham $34,000
+> for breaking in on a wildfire crew's channel, although they said they were
+> trying to help. Test into a dummy load, and lock the range again when you are
+> done.
+
+Three radios in this family can have their transmit range changed: the K6 by a
+selector in its memory, and the UV-17 Pro GPS and BF-F8HP Pro by keys held at
+switch-on. See the guardrail section below.
+
 ## Known facts (public + observed)
 Derived from CHIRP's published drivers (see References). None of it has been
 read off a radio by this project — that gap is the point of the evidence
@@ -65,8 +93,10 @@ checklist below.
   - A record whose first byte is 0xFF is an empty slot.
   - A transmit frequency field of all 0xFF or all 0x00 means transmit is
     inhibited — the receive-only marker.
-- **No adjustable band limits.** There is no lower/upper/enable field group
-  anywhere in this family's codeplug. See the guardrail section.
+- **No lower/upper/enable band-limit fields**, unlike the UV-5R family. One
+  member has something else in their place: for the K6, CHIRP's driver shows a
+  range selector ("Factory Modes": the factory setting and five amateur ones)
+  and two switches, "220M TX" and "520M TX". See the guardrail section.
 
 ## Device discovery signals
 - BLE (the models that have it): see
@@ -93,13 +123,23 @@ checklist below.
   manufacturer's own included, writes the frequency of every channel.
   So this target documents channel programming, deliberately, and treats the
   operator's licence as the operator's business.
-  That said, **this family turns out to have no software transmit-range
-  unlock to document.** Its transmit limits are not in the codeplug. Widening
-  them is not something this protocol can express, and any tool claiming
-  otherwise for these models is worth doubting. The older UV-5R serial family
-  is different — see
-  [baofeng-uv5r-family.md](baofeng-uv5r-family.md), where the fields do
-  exist and the guardrail is argued in full.
+  That said, **most of this family has no transmit-range field to document.**
+  For those models the limits are not in the codeplug, this protocol cannot
+  widen them, and a codeplug tool that claims to is worth doubting. The
+  exceptions are the reason for the warning at the top of this page:
+  - The **K6** has the selector and the two switches described above.
+  - The **UV-17 Pro GPS** and the **BF-F8HP Pro** change range with keys held
+    at switch-on, outside the codeplug, as Miklor reports
+    ([UV-17 Pro GPS](https://miklor.com/UV17pro/BandSet.php),
+    [BF-F8HP Pro](https://miklor.com/F8HPPRO/BandSet.php)).
+
+  The steps and their sources are in
+  [MARS/CAP Mods and Transmit Unlocks](../docs/mars-cap-mods.md). Replacement
+  firmware for the UV-5R Mini and the UV-32 brings limits of its own, listed in
+  [Custom Firmware You Can Load Yourself](../docs/custom-firmware.md#fm-handhelds).
+  In the older UV-5R serial family the limits *are* codeplug fields, and
+  [baofeng-uv5r-family.md](baofeng-uv5r-family.md) argues the guardrail in
+  full.
 - Non-goal: nothing about defeating a security control. The byte substitution
   above is a transport quirk, published for a decade, and describing it
   circumvents no protection.

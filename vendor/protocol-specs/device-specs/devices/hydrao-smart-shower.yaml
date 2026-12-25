@@ -365,6 +365,7 @@ services:
             length: 8
             name: "firmware_revision"
             type: "string"
+            role: "identity"
       - uuid: "0000ca24-0000-1000-8000-00805f9b34fb"
         name: "Hardware Version"
         properties: ["read"]
@@ -377,6 +378,7 @@ services:
             name: "hardware_version"
             type: "uint16"
             endianness: "little"
+            role: "identity"
       - uuid: "0000ca28-0000-1000-8000-00805f9b34fb"
         name: "Device ID"
         properties: ["read"]
@@ -390,6 +392,7 @@ services:
             length: 12
             name: "device_id"
             type: "bytes"
+            role: "identity"
       - uuid: "0000ca27-0000-1000-8000-00805f9b34fb"
         name: "Turbine Voltage"
         properties: ["read"]

@@ -251,15 +251,15 @@ services:
         role: "notify"
         format_match: {offset: 3, value: 0x02, notes: "Final common fields only; type/version/length/checksum validation is in protocol_details."}
         format:
-          - {offset: 0, length: 1, name: "leader", type: "uint8", notes: "0x0d."}
-          - {offset: 1, length: 1, name: "protocol_version", type: "uint8", notes: "<0x1e => 18-byte final; 0x1e/0x1f => 20; >=0x20 unsupported."}
-          - {offset: 2, length: 1, name: "packet_size", type: "uint8", unit: "bytes", notes: "Whole response length including leader and XOR."}
-          - {offset: 3, length: 1, name: "response_type", type: "uint8", values: {1: "live/unstable (ignored)", 2: "final measurement"}}
-          - {offset: 4, length: 1, name: "reserved", type: "uint8", notes: "0x00 in documented final layout."}
-          - {offset: 5, length: 4, name: "timestamp", type: "uint32", endianness: "big", unit: "s", notes: "UNIX seconds; values before 1980-01-01 UTC are implausible and fall back to host time."}
+          - {offset: 0, length: 1, name: "leader", type: "uint8", role: "framing", notes: "0x0d."}
+          - {offset: 1, length: 1, name: "protocol_version", type: "uint8", role: "framing", notes: "<0x1e => 18-byte final; 0x1e/0x1f => 20; >=0x20 unsupported."}
+          - {offset: 2, length: 1, name: "packet_size", type: "uint8", role: "framing", unit: "bytes", notes: "Whole response length including leader and XOR."}
+          - {offset: 3, length: 1, name: "response_type", type: "uint8", role: "framing", values: {1: "live/unstable (ignored)", 2: "final measurement"}}
+          - {offset: 4, length: 1, name: "reserved", type: "uint8", role: "framing", notes: "0x00 in documented final layout."}
+          - {offset: 5, length: 4, name: "timestamp", type: "uint32", endianness: "big", role: "timestamp", unit: "s", notes: "UNIX seconds; values before 1980-01-01 UTC are implausible and fall back to host time."}
           - {offset: 9, length: 4, name: "target_user_id", type: "uint32", endianness: "big", notes: "Must equal the stored 16-bit ID zero-extended; mismatch requires profile resynchronization."}
-          - {offset: 13, length: 2, name: "weight", type: "uint16", endianness: "big", scale: 0.01, unit: "kg", device_class: "weight", notes: "Reject zero/non-finite decoded weight."}
-          - {offset: 15, length: 2, name: "impedance", type: "uint16", endianness: "big", unit: "ohm", notes: "Raw resistance; zero is not a valid composition input."}
+          - {offset: 13, length: 2, name: "weight", type: "uint16", endianness: "big", scale: 0.01, unit: "kg", device_class: "weight", no_reading: {values: {0: "no weight"}}, notes: "Reject zero/non-finite decoded weight."}
+          - {offset: 15, length: 2, name: "impedance", type: "uint16", endianness: "big", unit: "ohm", no_reading: {values: {0: "not measured"}}, notes: "Raw resistance; zero is not a valid composition input."}
   - uuid: "0000ffe5-0000-1000-8000-00805f9b34fb"
     name: "Mini / SE command service"
     characteristics:

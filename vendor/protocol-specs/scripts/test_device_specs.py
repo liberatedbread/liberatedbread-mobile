@@ -1313,7 +1313,8 @@ def test_entity_names_are_unique_per_variant(specs):
 # spec first uses it.
 ENTITY_KEY_VOCABULARY = frozenset(
     {
-        # Remote-shaped surfaces (TVs, streaming boxes).
+        # Remote-shaped surfaces (TVs, streaming boxes). `power` is wider than
+        # that: any device's own on/off switch, a remote's or not.
         "power", "power_on", "power_off",
         "back", "home", "up", "down", "left", "right", "ok",
         "replay", "options", "exit", "menu", "info",
@@ -1338,6 +1339,32 @@ ENTITY_KEY_VOCABULARY = frozenset(
         "start", "pause", "stop", "speed",
     }
 )
+
+
+# A switch by one of these names turns the device, or something it feeds, on
+# and off. The names do not cover every such switch (a kettle's is "Kettle").
+POWER_SWITCH_NAME = re.compile(r"\b(?:power|outlets?|output|plug|relay)\b", re.IGNORECASE)
+
+
+def test_power_switches_say_what_they_switch(specs):
+    """`key: power` for the device itself, `device_class: outlet` for a load.
+
+    A consumer that turns a group off has only these to go by. Without them it
+    presses every switch it finds, and Mute and Child Lock are switches too.
+    """
+    for device_id, spec in specs.items():
+        for entity in spec.get("entities") or []:
+            if entity.get("platform") != "switch":
+                continue
+            if POWER_SWITCH_NAME.search(entity["name"]):
+                assert (
+                    entity.get("key") == "power"
+                    or entity.get("device_class") == "outlet"
+                ), (
+                    f"{device_id}: switch {entity['name']!r} says neither "
+                    "`key: power` (it is the device's own on/off) nor "
+                    "`device_class: outlet` (it feeds something else)."
+                )
 
 
 def _ble_name_matchers(spec):
@@ -1737,6 +1764,187 @@ def test_format_field_device_class_matches_the_bound_entity(specs):
                 f"{mapping.get('value')!r}, says {bound!r}."
             )
     print(f"format-field device classes in use: {sorted(used) or 'none'}")
+
+
+# ---------------------------------------------------------------------------
+# What a decoded field is for
+# ---------------------------------------------------------------------------
+#
+# A `format` lays out a whole frame, so an opcode and a checksum are decoded
+# beside the temperature. `role` says which fields are not readings. A
+# consumer that logs readings or forwards them to Home Assistant depends on it
+# to leave the rest out, a session nonce above all.
+
+
+def _decoded_fields(spec: dict):
+    """Yield (source, field) for every decoded field of a spec.
+
+    The source is what an entity names to read it: a characteristic's UUID,
+    or on a serial device the command or unprompted frame that carries it.
+    """
+    for characteristic in _characteristics(spec):
+        for field in characteristic.get("format") or []:
+            yield characteristic["uuid"].lower(), field
+    for name, command in (spec.get("commands") or {}).items():
+        for field in ((command or {}).get("response") or {}).get("format") or []:
+            yield name, field
+    serial = (spec.get("bluetooth_classic") or {}).get("serial") or {}
+    for message in serial.get("unsolicited") or []:
+        for field in message.get("format") or []:
+            yield message["name"], field
+
+
+def _strings(node):
+    """Yield every string value inside a nested mapping or list."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for child in node.values():
+            yield from _strings(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _strings(child)
+
+
+def _entity_field_bindings(entity: dict) -> set[tuple[str, str]]:
+    """The (source, field name) pairs an entity may read its state from."""
+    bindings = set()
+    for key in ("state_characteristic", "fallback_state_characteristic"):
+        if entity.get(key):
+            for name in _strings(entity.get("state_mapping")):
+                bindings.add((entity[key].lower(), name))
+    source, dot, name = str(entity.get("state_field") or "").rpartition(".")
+    if dot:
+        bindings.add((source, name))
+    return bindings
+
+
+def test_no_entity_shows_framing_or_a_key(specs):
+    """An entity is drawn, logged and forwarded; these two roles must not be.
+
+    `identity` and `timestamp` fields may be bound: a firmware version and
+    the time of the last weighing are worth a line on screen.
+    """
+    for device_id, spec in specs.items():
+        hidden = {
+            (source, field["name"]): field["role"]
+            for source, field in _decoded_fields(spec)
+            if field.get("role") in ("framing", "key_material")
+        }
+        for entity in spec.get("entities") or []:
+            shown = {b: hidden[b] for b in _entity_field_bindings(entity) if b in hidden}
+            assert not shown, (
+                f"{device_id}: entity {entity['name']!r} reads {shown}. Bind a "
+                "reading, or drop the role if the field really is one."
+            )
+
+
+# Words that name a part of the packet wherever they stand in a field's name.
+# Short on purpose: `flags`, `type` or `index` can each name a reading.
+PACKET_WORD = re.compile(
+    r"(?:^|_)(?:checksum|crc|filler|header|magic|nonce|opcode|padding|preamble|"
+    r"reserved|rfu|terminator|trailing|unknown|unused)\d*(?:_|$)"
+)
+
+
+def test_fields_named_for_the_packet_state_a_role(specs):
+    """`checksum` and `reserved` cannot be left to look like readings.
+
+    With no `role` a field IS a reading, so a consumer publishes it. These
+    names say it is not, and forgetting the key is the easy mistake.
+    """
+    for device_id, spec in specs.items():
+        for source, field in _decoded_fields(spec):
+            if PACKET_WORD.search(field["name"].lower()):
+                assert field.get("role"), (
+                    f"{device_id}: field {field['name']!r} of {source} is named "
+                    "for a part of the packet but states no `role`, so a "
+                    "consumer takes it for a reading. Say what it is: framing, "
+                    "key_material, identity or timestamp. If it is a reading, "
+                    "give it a name that says so."
+                )
+
+
+def test_only_readings_and_timestamps_state_a_device_class(specs):
+    """`device_class` names a kind of reading, so it contradicts these roles."""
+    for device_id, spec in specs.items():
+        for source, field in _decoded_fields(spec):
+            if field.get("role") in ("framing", "key_material", "identity"):
+                assert "device_class" not in field, (
+                    f"{device_id}: field {field['name']!r} of {source} has role "
+                    f"{field['role']!r} and device_class "
+                    f"{field['device_class']!r}; it is one or the other."
+                )
+
+
+# A device fills a sensor it does not have with 0xFFFF, and the scale turns
+# that into something plausible. `no_reading` says which raw numbers and which
+# flag bits those are. The schema keeps it to integer fields; these tests check
+# that what it names can occur, because an entry that never matches lets the
+# placeholder through and nothing reports it.
+
+
+def _raw_numbers(table: dict | None) -> set[int]:
+    """The integer keys of a raw-number table, written in decimal or in hex."""
+    numbers = set()
+    for key in table or {}:
+        try:
+            numbers.add(key if isinstance(key, int) else int(str(key), 0))
+        except ValueError:
+            continue  # `default`, or a byte string in a table that is not ours
+    return numbers
+
+
+def _raw_range(field: dict) -> range:
+    """Every number an integer field can hold after `mask`, before `scale`."""
+    bits = 8 * field["length"]
+    if field.get("mask"):
+        mask = field["mask"]
+        return range((mask >> ((mask & -mask).bit_length() - 1)) + 1)
+    if field["type"].startswith("int"):
+        return range(-(1 << (bits - 1)), 1 << (bits - 1))
+    return range(1 << bits)
+
+
+def test_no_reading_names_raw_values_the_field_can_hold(specs):
+    """65535 on an `int16` never matches: that field reads it as -1."""
+    for device_id, spec in specs.items():
+        for source, field in _decoded_fields(spec):
+            placeholders = _raw_numbers((field.get("no_reading") or {}).get("values"))
+            impossible = sorted(n for n in placeholders if n not in _raw_range(field))
+            assert not impossible, (
+                f"{device_id}: field {field['name']!r} of {source} has type "
+                f"{field['type']} and can never hold {impossible}, which its "
+                "no_reading.values name. State the number the field decodes to "
+                "before scaling: 0xFFFF is -1 on an int16."
+            )
+
+
+def test_no_reading_bits_are_some_of_the_fields_bits(specs):
+    """A mask outside the field never matches; one covering it matches all."""
+    for device_id, spec in specs.items():
+        for source, field in _decoded_fields(spec):
+            whole = (1 << 8 * field["length"]) - 1
+            for mask in _raw_numbers((field.get("no_reading") or {}).get("bits")):
+                assert 0 < mask < whole, (
+                    f"{device_id}: field {field['name']!r} of {source} has "
+                    f"no_reading.bits {mask:#x}, which is not some of the bits "
+                    f"of its {field['length']} bytes. ANY bit of a mask means no "
+                    "reading, so a placeholder like 0xFFFF belongs in "
+                    "no_reading.values."
+                )
+
+
+def test_a_raw_value_is_a_code_or_a_placeholder_not_both(specs):
+    for device_id, spec in specs.items():
+        for source, field in _decoded_fields(spec):
+            placeholders = _raw_numbers((field.get("no_reading") or {}).get("values"))
+            both = sorted(placeholders & _raw_numbers(field.get("values")))
+            assert not both, (
+                f"{device_id}: field {field['name']!r} of {source} gives {both} "
+                "a meaning in `values` and says in no_reading.values that it "
+                "has none."
+            )
 
 
 def _command_schema_keys() -> set[str]:
@@ -4213,10 +4421,12 @@ MUST_CARRY_SAFETY_ADVISORY = {
     "blisslights-sky-lite-2": "caution",
     "blisslights-sky-lite-evolve": "caution",
     "ecotech-mobius": "caution",
+    "gerbing-thermogauge": "warning",
     "green-mountain-grills": "warning",
     "hotwired-heated-gear": "warning",
     "laifen-wave-original": "caution",
     "laifen-wave-tb92": "caution",
+    "lenz-heat-battery": "warning",
     "openevse": "warning",
     "quietcool-smart-attic-fan": "warning",
 }
@@ -4909,7 +5119,9 @@ MUST_BE_ADVANCED = {
     ],
     "braun-silk-expert-pro5": ["start_patch_test"],
     "anova-precision-cooker": ["start_cooking"],
+    "gerbing-thermogauge": ["set_heat_1", "set_heat_2"],
     "hotwired-heated-gear": ["set_heat"],
+    "lenz-heat-battery": ["set_heat", "set_heat_interval"],
 }
 
 

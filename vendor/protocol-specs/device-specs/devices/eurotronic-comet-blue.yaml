@@ -408,28 +408,33 @@ services:
             length: 1
             name: "minute"
             type: "uint8"
+            role: "timestamp"
             unit: "min"
             notes: "0-59."
           - offset: 1
             length: 1
             name: "hour"
             type: "uint8"
+            role: "timestamp"
             unit: "h"
             notes: "0-23."
           - offset: 2
             length: 1
             name: "day"
             type: "uint8"
+            role: "timestamp"
             notes: "Day of month, 1-31."
           - offset: 3
             length: 1
             name: "month"
             type: "uint8"
+            role: "timestamp"
             notes: "1-12."
           - offset: 4
             length: 1
             name: "year"
             type: "uint8"
+            role: "timestamp"
             value_offset: 2000
             notes: "Two-digit year: raw 26 = 2026."
         commands:
@@ -492,6 +497,7 @@ services:
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
             notes: "Minutes since midnight. 0xFF = pair unused (do not scale it)."
           - offset: 1
             length: 1
@@ -499,42 +505,49 @@ services:
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
           - offset: 2
             length: 1
             name: "period_2_start"
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
           - offset: 3
             length: 1
             name: "period_2_end"
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
           - offset: 4
             length: 1
             name: "period_3_start"
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
           - offset: 5
             length: 1
             name: "period_3_end"
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
           - offset: 6
             length: 1
             name: "period_4_start"
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
           - offset: 7
             length: 1
             name: "period_4_end"
             type: "uint8"
             scale: 10
             unit: "min"
+            no_reading: {values: {255: "not used"}}
         commands:
           set_schedule_monday:
             description: &day_command_description >-
@@ -647,6 +660,7 @@ services:
             name: "start_hour"
             type: "uint8"
             unit: "h"
+            no_reading: {values: {128: "not set, or already under way"}}
             notes: "0-23; 128 = unset, or (rikroe) holiday already in progress."
           - offset: 1
             length: 1
@@ -666,6 +680,7 @@ services:
             name: "end_hour"
             type: "uint8"
             unit: "h"
+            no_reading: {bits: {0x80: "empty or expired"}}
             notes: "0-23; 128 or above = slot empty or expired."
           - offset: 5
             length: 1
@@ -687,6 +702,7 @@ services:
             scale: 0.5
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {128: "not set"}}
             notes: "15 = OFF, 16-56 = 8.0-28.0 °C, 57 = ON; 0x80 = unset."
         commands:
           set_holiday_1:
@@ -885,11 +901,13 @@ services:
             length: 1
             name: "flags_1"
             type: "uint8"
+            role: "framing"
             notes: "Meaning unknown; write back what was read."
           - offset: 2
             length: 1
             name: "flags_2"
             type: "uint8"
+            role: "framing"
             notes: "Meaning unknown; write back what was read."
         commands:
           write_flags:
@@ -955,6 +973,7 @@ services:
             scale: 0.5
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {128: "not set"}}
             notes: >-
               The setpoint the valve is regulating to right now (rikroe's and
               Home Assistant's reading): in AUTO it follows comfort/eco per the
@@ -968,6 +987,7 @@ services:
             scale: 0.5
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {128: "not set"}}
             notes: "Eco (energy-saving) setpoint, used outside schedule periods. im-0's target_temp_l. Factory 16 °C (32)."
           - offset: 3
             length: 1
@@ -976,6 +996,7 @@ services:
             scale: 0.5
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {128: "not set"}}
             notes: "Comfort setpoint, used inside schedule periods. im-0's target_temp_h. Factory 21 °C (42)."
           - offset: 4
             length: 1
@@ -983,6 +1004,7 @@ services:
             type: "int8"
             scale: 0.5
             unit: "C"
+            no_reading: {values: {-128: "not set"}}
             notes: "Calibration offset, signed, -10..10 = -5.0..+5.0 °C. 0x80 (-128) = unset."
           - offset: 5
             length: 1
@@ -992,6 +1014,7 @@ services:
               4: "high"
               8: "medium"
               12: "low"
+            no_reading: {values: {128: "not set"}}
             notes: >-
               The codes the vendor app writes. The manual gives medium as the
               factory setting, yet im-0's example unit reads 4; rikroe treats
@@ -1002,6 +1025,7 @@ services:
             name: "window_open_minutes"
             type: "uint8"
             unit: "min"
+            no_reading: {values: {128: "not set"}}
             notes: "How long the valve stays closed after detecting an open window: 10-60 in steps of 10 in the vendor app. Factory 10."
         commands:
           set_manual_temperature:
@@ -1081,6 +1105,7 @@ services:
             type: "uint8"
             unit: "%"
             device_class: "battery"
+            no_reading: {values: {255: "not measured yet"}}
             notes: "0-100; 255 = unknown."
 
       - uuid: "47e9ee2d-47e9-11e4-8939-164230d1df67"

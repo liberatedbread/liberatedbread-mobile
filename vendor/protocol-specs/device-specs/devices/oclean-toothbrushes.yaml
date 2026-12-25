@@ -154,11 +154,11 @@ services:
         properties: ["read", "notify"]
         format_match: { offset: 1, value: 0x03, notes: "0303 status only; 0302/0307/0308 and XX03 use payload_formats instead" }
         format:
-          - { offset: 0, length: 1, name: "response_type_high", type: "uint8", values: { 3: "standard response" } }
-          - { offset: 1, length: 1, name: "response_type_low", type: "uint8", values: { 3: "status" } }
+          - { offset: 0, length: 1, name: "response_type_high", type: "uint8", role: "framing", values: { 3: "standard response" } }
+          - { offset: 1, length: 1, name: "response_type_low", type: "uint8", role: "framing", values: { 3: "status" } }
           - { offset: 2, length: 1, name: "status_raw", type: "uint8", notes: "Do not infer reliable active-brushing state from this polling byte" }
-          - { offset: 3, length: 1, name: "reserved_1", type: "uint8" }
-          - { offset: 4, length: 1, name: "reserved_2", type: "uint8" }
+          - { offset: 3, length: 1, name: "reserved_1", type: "uint8", role: "framing" }
+          - { offset: 4, length: 1, name: "reserved_2", type: "uint8", role: "framing" }
           - { offset: 5, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery" }
         notes: >
           0303 status requires at least 6 bytes total; payload byte 3 (absolute

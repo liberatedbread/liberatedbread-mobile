@@ -554,27 +554,32 @@ services:
             length: 1
             name: "outer_size"
             type: "uint8"
+            role: "framing"
             notes: "0x07: index of the last byte of the outer value (the 6-byte address)."
           - offset: 1
             length: 1
             name: "outer_type"
             type: "uint8"
+            role: "framing"
             values:
               0x07: "probe-wrapped frame"
           - offset: 2
             length: 6
             name: "probe_mac_reversed"
             type: "bytes"
+            role: "identity"
             notes: "Probe address, least-significant byte first; aa:bb:cc:dd:ee:ff arrives as ff ee dd cc bb aa."
           - offset: 8
             length: 1
             name: "inner_size"
             type: "uint8"
+            role: "framing"
             notes: "0x04 for the core frame: three value bytes."
           - offset: 9
             length: 1
             name: "inner_type"
             type: "uint8"
+            role: "framing"
             values:
               0x01: "core temperature (probe tip)"
           - offset: 10

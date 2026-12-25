@@ -1043,16 +1043,19 @@ services:
             offset: 0
             length: 4
             type: "bytes"
+            role: "framing"
             notes: "Always 1e ff 02 09. It reads like a manufacturer-data AD header for company 0x0902, but the length byte does not match the frame."
           - name: "frame_kind"
             offset: 4
             length: 1
             type: "uint8"
+            role: "framing"
             notes: "0x07 on upstream's Controller 69 Pro and 0x0c on its power strip. Meaning not established."
           - name: "body_length"
             offset: 5
             length: 1
             type: "uint8"
+            role: "framing"
             notes: "Bytes after this one; frame length = 6 + body_length (48 on a 4-port controller)."
           - name: "display_celsius"
             offset: 6
@@ -1092,6 +1095,7 @@ services:
             scale: 0.01
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-32768: "no probe"}}
             notes: "Probe temperature, always °C × 100 on the wire. -32768 = no probe."
           - name: "humidity"
             offset: 10
@@ -1101,6 +1105,7 @@ services:
             scale: 0.01
             unit: "%"
             device_class: "humidity"
+            no_reading: {values: {-32768: "no probe"}}
             notes: "Probe relative humidity × 100. -32768 = no probe."
           - name: "vpd"
             offset: 12
@@ -1109,6 +1114,7 @@ services:
             endianness: "big"
             scale: 0.01
             unit: "kPa"
+            no_reading: {values: {-32768: "no probe"}}
             notes: "Measured VPD in hundredths of a kPa, unlike the tenths the trigger settings use. -32768 = no probe."
           - name: "root_load_id"
             offset: 14
@@ -1134,6 +1140,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "big"
+            no_reading: {values: {65535: "nothing plugged in"}}
             notes: "Identifier of the UIS device plugged into port 1; 65535 (ff ff) = nothing plugged in, and the rest of the block is then meaningless. Upstream saw 10000 and 12000 on a fan and a humidifier; the id-to-product table is not published."
           - name: "port1_run_state"
             offset: 24
@@ -1214,6 +1221,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "big"
+            no_reading: {values: {65535: "nothing plugged in"}}
             notes: "Identifier of the UIS device plugged into port 2; 65535 (ff ff) = nothing plugged in, and the rest of the block is then meaningless. Upstream saw 10000 and 12000 on a fan and a humidifier; the id-to-product table is not published."
           - name: "port2_run_state"
             offset: 32
@@ -1294,6 +1302,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "big"
+            no_reading: {values: {65535: "nothing plugged in"}}
             notes: "Identifier of the UIS device plugged into port 3; 65535 (ff ff) = nothing plugged in, and the rest of the block is then meaningless. Upstream saw 10000 and 12000 on a fan and a humidifier; the id-to-product table is not published."
           - name: "port3_run_state"
             offset: 40
@@ -1374,6 +1383,7 @@ services:
             length: 2
             type: "uint16"
             endianness: "big"
+            no_reading: {values: {65535: "nothing plugged in"}}
             notes: "Identifier of the UIS device plugged into port 4; 65535 (ff ff) = nothing plugged in, and the rest of the block is then meaningless. Upstream saw 10000 and 12000 on a fan and a humidifier; the id-to-product table is not published."
           - name: "port4_run_state"
             offset: 48
@@ -1672,6 +1682,7 @@ entities:
     notes: "On while port 4 is energising its load. A port in OFF mode can still be on at a non-zero OFF level."
   - platform: "switch"
     name: "Outlet 1"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1688,6 +1699,7 @@ entities:
     notes: "Relay outlet 1. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 2"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1704,6 +1716,7 @@ entities:
     notes: "Relay outlet 2. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 3"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1720,6 +1733,7 @@ entities:
     notes: "Relay outlet 3. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 4"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1736,6 +1750,7 @@ entities:
     notes: "Relay outlet 4. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 5"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1752,6 +1767,7 @@ entities:
     notes: "Relay outlet 5. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 6"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1768,6 +1784,7 @@ entities:
     notes: "Relay outlet 6. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 7"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:
@@ -1784,6 +1801,7 @@ entities:
     notes: "Relay outlet 7. No state is bound, because the strip's status stream is not the controller layout. Read it from read_everything item 0x07 or protocol_details.power_strip_stream."
   - platform: "switch"
     name: "Outlet 8"
+    device_class: "outlet"
     variants: ["UIS power strip (OUTLET AI / AI+)"]
     command_characteristic: "70d51001-2c7f-4e75-ae8a-d758951ce4e0"
     commands:

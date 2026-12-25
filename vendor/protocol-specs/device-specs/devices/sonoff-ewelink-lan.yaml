@@ -484,6 +484,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Stock Relay (documentary)"
+    device_class: "outlet"
     variants: ["Stock single-channel relay"]
     state_command: "stock_get_state"
     state_mapping: { is_on: "switch", on_when: "on" }
@@ -493,6 +494,7 @@ entities:
     notes: "identify_only and advanced: stock custom envelope/decryption and attended gate required."
   - platform: "switch"
     name: "Stock Outlets (documentary)"
+    device_class: "outlet"
     variants: ["Stock multi-channel relay"]
     instances: { keyed_by: "outlet", label_path: "name" }
     state_command: "stock_get_state"
@@ -503,6 +505,7 @@ entities:
     notes: "outlet remains a required instance parameter; no universal channel count is inferred."
   - platform: "switch"
     name: "DIY Relay (documentary)"
+    device_class: "outlet"
     variants: ["DIY Basic R3/RFR3/Mini"]
     commands:
       turn_on: "diy_switch_on"

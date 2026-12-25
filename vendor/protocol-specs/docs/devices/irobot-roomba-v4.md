@@ -169,10 +169,15 @@ schedules remain open.
 
 `StartOnDemandOta` is identified by public implementations. The related
 `irobot-explore` research documents signed `aPKG` packages with a Starfield
-Class 2 CA in the metapackage. No package was downloaded or verified by this
-project, and no third-party update, rollback or power-loss recovery procedure
-is asserted. The command is advanced because a vendor update can change
-protocol behavior and take the robot offline.
+Class 2 CA in the metapackage. Public W155040 production 8.6.2 artifacts are
+now preserved: the 154,677,454-byte package has SHA-256
+`432492ac01ca5182e1f39c9433890013387510d8bbbca3bd5c7b3fa51060511d`,
+and the 1,956-byte metapackage has SHA-256
+`d80b19eb551ca2f72af3e401dfd8291ae846fa6749c2b15db445722a9e893bcd`.
+Both have `aPKG` magic. This establishes public bytes and hashes, not
+cryptographic signature validity, model compatibility or a third-party update,
+rollback or power-loss recovery procedure. The command is advanced because a
+vendor update can change protocol behavior and take the robot offline.
 
 ## Reset, rebinding and open questions
 

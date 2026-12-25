@@ -326,6 +326,7 @@ bluetooth_classic:
             length: 1
             name: "control_id"
             type: "uint8"
+            role: "framing"
             values:
               13: "listening mode"
           - offset: 7
@@ -341,6 +342,7 @@ bluetooth_classic:
             length: 3
             name: "padding"
             type: "bytes"
+            role: "framing"
             notes: "Must be exactly 00 00 00."
         notes: >
           Device-originated mode report and the shape required for a write echo.
@@ -402,12 +404,14 @@ commands:
           name: "major"
           type: "uint16"
           endianness: "little"
+          role: "identity"
           notes: "Retained successful response: 1."
         - offset: 8
           length: 2
           name: "minor"
           type: "uint16"
           endianness: "little"
+          role: "identity"
           notes: "Retained successful response: 3."
         - offset: 10
           length: 8

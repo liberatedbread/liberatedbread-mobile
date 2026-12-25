@@ -234,11 +234,11 @@ services:
           subjects instead of consuming them as the current response.
         format_match: {offset: 1, value: 0x02, notes: "Serial response only; other subjects use protocol_details layouts."}
         format:
-          - {offset: 0, length: 1, name: "preamble", type: "uint8", notes: "0x6f."}
-          - {offset: 1, length: 1, name: "subject", type: "uint8", values: {2: "serial"}}
-          - {offset: 2, length: 1, name: "type", type: "uint8", values: {128: "watch response"}}
-          - {offset: 3, length: 2, name: "payload_length", type: "uint16", endianness: "little", unit: "bytes", notes: "12 for serial; reject inconsistent frame length."}
-          - {offset: 5, length: 12, name: "serial", type: "string", notes: "ASCII, no terminator. Example vectors use an invented serial."}
+          - {offset: 0, length: 1, name: "preamble", type: "uint8", role: "framing", notes: "0x6f."}
+          - {offset: 1, length: 1, name: "subject", type: "uint8", role: "framing", values: {2: "serial"}}
+          - {offset: 2, length: 1, name: "type", type: "uint8", role: "framing", values: {128: "watch response"}}
+          - {offset: 3, length: 2, name: "payload_length", type: "uint16", endianness: "little", role: "framing", unit: "bytes", notes: "12 for serial; reject inconsistent frame length."}
+          - {offset: 5, length: 12, name: "serial", type: "string", role: "identity", notes: "ASCII, no terminator. Example vectors use an invented serial."}
       - uuid: "00008003-0000-1000-8000-00805f9b34fb"
         name: "Answers to watch-initiated requests"
         properties: ["write_without_response"]

@@ -26,11 +26,18 @@ device:
       no Zbleoff, and Device Information read fine via plain by-handle reads —
       manufacturer "Precaster", model "BT A8105", hw "A810501", fw "0001",
       sw "1000", serial "00001", battery 100% — so the hardware platform is a
-      Precaster BLE module, and what fails is narrower than "reads": the
-      vendor-app capture shows the meter answering every Read By Type it was
-      sent, so the broken path is the one by-type read bluetoothd opens with,
-      Server Supported Features (0x2b3a), not the by-type opcode in general
-      (see BLUEZ QUIRK and device.host_compatibility).
+      Precaster BLE module. What fails is narrower than "reads": the
+      vendor-app capture shows the meter answering every Read By Type for
+      GATT declarations, but no by-type read of a characteristic's value has
+      been seen to work, and Server Supported Features (0x2b3a), the one
+      bluetoothd opens with, gets silence (see BLUEZ QUIRK and
+      device.host_compatibility).
+
+      Evidence on file is the vendor-app capture. The raw-ATT sessions were
+      not logged, so their results (the 'm' reply, the unit code d frame, the
+      Device Information strings, the three-minute hold) rest on these notes.
+      No display reading was written down beside a frame, so "always meters"
+      rests on the vendor app's conversion code, not on a comparison.
 
       `minimally-verified` because the LDM130 was never in the room, a repeat
       'm' sixty seconds later (display presumably re-slept) returned nothing,
@@ -60,8 +67,8 @@ device:
     variants (MeasureBox / MeasureCam / TargetCam). Four of those sibling
     builds were also examined: all four carry the same f151/f154 UUIDs and
     the same Ztest01/Zbleoff frame literals, so they speak the protocol
-    below, and the Ronix builds sit on an older package root with
-    byte-identical protocol constants. No cloud service or OTA/firmware-
+    below, and the MeasureMate and Ronix builds sit on an older package root
+    with byte-identical protocol constants. No cloud service or OTA/firmware-
     update mechanism exists in any build — the protocol is fully local.
 
     Originally desk research: recovered by static analysis of the vendor's
@@ -101,10 +108,15 @@ device:
     indicating which unit the device DISPLAY is set to (the app re-converts
     from meters for its own display); bytes 8-9 are NUL padding. Unit codes:
     a=m, b=ft, c=in, d=ft'in" 1/32, e=in 1/32, f=in 1/16, g=in 1/8,
-    h=in 1/4, i=in 1/2, j=Taiwanese/Chinese foot. The app also guards
+    h=in 1/4, i=in 1/2, j=Taiwanese/Chinese foot. The LDM330 manual lists
+    seven units, which are codes a-g; h, i and j are known from the app only.
+    b (capture) and d (live) have been seen on the wire. The app also guards
     against the literal strings "error1".."error6", so the device likely
     reports measurement failures as ASCII error frames (those strings are
-    only compared against, never produced, in the app). Two parser quirks a
+    only compared against, never produced, in the app). The manual's on-screen
+    codes ERR 1 to ERR 6 (out of range, weak signal, display overflow, low
+    battery, temperature, ambient light) match in number, but no error frame
+    has been captured. Two parser quirks a
     replacement client must handle explicitly (verified in the app's code):
     a literal "errorN" frame makes the app's Float.parseFloat on bytes 1-6
     throw an UNCAUGHT NumberFormatException, so this build silently drops
@@ -116,10 +128,18 @@ device:
     HARDWARE, 2026-08-19, session behaviour: Ztest01 is NOT guaranteed — one
     live session got it ~7 s after subscribing, another skipped it entirely
     and went straight to Ztest02, so a client must not block on the
-    handshake. Ztest02 arrives every ~5.5 s. In the vendor-app capture the
-    client answered no keep-alives and the meter announced Zbleoff and
-    dropped ~44 s in; a live session that answered every Ztest02 with the
-    Link frame was still up at 66+ s, so answer them. The meter also refuses
+    handshake. Ztest02 came every ~5.5 s in the live sessions. In the capture
+    the gap was 5.0-5.2 s when nothing was measured in between and 6.0-8.5 s
+    when a reading was, so do not treat a late one as a lost link. In the
+    vendor-app capture the client answered neither Ztest01 nor any Ztest02,
+    and the meter announced Zbleoff 43.7 s after notifications were enabled
+    (the capture ends 4 s later with no disconnect event in it); a live
+    session that answered every Ztest02 with the Link frame was still up at
+    66+ s, so answer them. The order of the first two writes is not critical:
+    the vendor app's init frame went out 11 ms BEFORE its CCCD write, and
+    Ztest01 followed 19 ms after the CCCD was acknowledged. The meter then
+    asks for a 480-500 ms connection interval (6 s supervision timeout);
+    Android accepted, so frames can arrive up to half a second late. The meter also refuses
     connections outright while its BLE is transitioning (le-connection-abort
     / immediate errors); retry rather than diagnose. When the meter's display
     has auto-slept, the radio may keep advertising while sessions get cut
@@ -143,10 +163,14 @@ device:
     NARROWER THAN IT LOOKS (from the vendor-app HCI capture, re-read
     2026-08-20): in that capture the meter answered EVERY Read By Type it was
     sent — 29 by-type plus 9 by-group-type requests, 38 responses, no
-    silences — including correct "Attribute Not Found" (0x0a) errors for
-    by-type reads of UUIDs it does not carry (0x2a01, 0x2802). So the
-    firmware's Read By Type handler is not broken across the board, and the
-    Android stack drives it fine. What that capture never contains is a read
+    silences. All but one asked for GATT declarations (0x2803, and 0x2802,
+    correctly answered "Attribute Not Found", 0x0a, as it has no included
+    services). The one by-type read of a VALUE, Appearance (0x2a01), also got
+    Attribute Not Found, and that answer is wrong: the same capture lists
+    0x2a01 as readable at handle 0x0005. So by-type discovery works, which is
+    all the Android stack needs, but by-type reads of values have only ever
+    failed: a false error for 0x2a01, silence for 0x2a00 and 0x2b3a. Read
+    values by handle. What that capture never contains is a read
     of 0x2b3a (or 0x2b2a): Android skips both for a peer like this one, which
     reports LL version 0x01 and no LE features. No bluetoothd setting helps:
     `[GATT] Cache = no` in /etc/bluetooth/main.conf suppresses only the
@@ -169,7 +193,8 @@ device:
     reads (see BLUEZ QUIRK for the by-type caveat): manufacturer "Precaster",
     model "BT A8105", hardware "A810501", firmware "0001", software "1000",
     serial "00001" — so the radio module is a Precaster platform under the
-    Winho app branding, the DI identifies the BLE module rather than the
+    Winho app branding (the radio itself is AMICCOM: Bluetooth company id
+    0x00C0 in its version reply, and the 18:7A:93 address prefix), the DI identifies the BLE module rather than the
     meter model, and the serial is not unique-looking. Battery read 100%.
     f151's properties are write AND write-without-response; the working
     clients use write-without-response.
@@ -183,11 +208,12 @@ device:
     Prefixes 'A', 'B' and 'C' were all seen on plain button-press distance
     readings in the capture, so the prefix does not simply mean "distance".
 
-    CHECKSUM VARIANT: the Ronix build carries a dead, unreferenced second
-    copy of the BLE service class that writes the identical "Link" payload
-    with checksum 0xDB instead of 0xBB. The live path uses
-    0xBB, but the duplicate hints a firmware/revision variant with a
-    different checksum may exist — flag for hardware testing.
+    CHECKSUM 0xDB: the MeasureMate and Ronix builds carry a dead,
+    unreferenced second copy of the BLE service class that writes the
+    identical "Link" payload with checksum 0xDB instead of 0xBB. Do not send
+    it. 0xDB is not the sum of the frame, the same dead copy also misspells
+    the Ztest02 literal, and 0xBB held a live session, so it reads as an
+    unfinished draft rather than a sign of a firmware variant.
 
     IDENTIFICATION: the vendor app scans with NO name or service-UUID filter
     and shows every BLE peripheral for the user to pick. HARDWARE: the meter
@@ -202,8 +228,8 @@ device:
     notes: >
       HARDWARE 2026-08-19 (live scan + vendor-app capture, previously
       unknown): advertises local name "Laser Distance Meter" and 16-bit
-      service UUID 0xf150 in the same advertisement, public address, no
-      manufacturer data. The name is generic Winho-OEM wording, so expect the
+      service UUID 0xf150 in the same advertisement (the scan response
+      repeats only the name), public address, no manufacturer data. The name is generic Winho-OEM wording, so expect the
       rebadged siblings to advertise it too — treat a match as "a Winho LDM",
       not "a Johnson LDM330". Post-connect, confirm by the 0000f151/0000f154
       characteristic pair; the "Ztest01" handshake corroborates but is not
@@ -235,8 +261,8 @@ device:
     confidence: "high"
     notes: >
       No provisioning, pairing, bonding or account. Enable Bluetooth on the
-      meter (press-and-hold the Bluetooth button per the quick-start guide),
-      scan, connect, enable f154 notifications, write the init frame.
+      meter (press-and-hold the Bluetooth button per the quick-start guide;
+      the manual says it is off again after every power-on), scan, connect, enable f154 notifications, write the init frame.
       HARDWARE 2026-08-19: run end-to-end against an LDM330 (over a raw ATT
       channel — see the BLUEZ QUIRK in device.notes for why bluetoothd-based
       Linux clients cannot complete the discovery step at all).
@@ -312,14 +338,14 @@ device:
         skips that request (`[GATT] Cache = no` only suppresses the cached
         Database Hash read). Android reads 0x2b3a only after discovery, if at
         all, which is why the vendor app works. Unscoped although only the
-        LDM330 was tested: the LDM130 is the same Precaster BLE module and
-        firmware family behind the same generic advertised name, so a client
-        cannot tell them apart before connecting anyway.
+        LDM330 was tested: the LDM130 uses the same vendor app and is assumed,
+        not shown, to carry the same BLE module and advertised name, in which
+        case a client could not tell them apart before connecting.
   variants:
     - model: "LDM330 (40-6013)"
       notes: "330 ft range, integrated angle sensor. Angle is not exposed over the recovered BLE protocol."
     - model: "LDM130"
-      notes: "130 ft sibling without the angle sensor; same Measure-Up app and protocol per the vendor app listing."
+      notes: "130 ft sibling without the angle sensor; same Measure-Up app per the vendor app listing, so the same protocol is expected. Never tested."
 
 payload_formats:
   Precaster_Command_Frame:
@@ -350,17 +376,17 @@ payload_formats:
     fields:
       - index: 0
         name: "prefix"
-        description: "Type/prefix character; the vendor app discards it. Meaning unknown (possibly distinguishes length/area/volume/angle readings)."
+        description: "Prefix character; the vendor app discards it. Meaning unknown. Five button-press readings in one capture carried A, B, C, B, C in that order, so do not reject or classify a frame by it."
       - index: 1
         name: "value_m"
-        description: "Bytes 1-6, fixed 6-character ASCII decimal, ALWAYS meters (e.g. '12.345'). Parse as float."
+        description: "Bytes 1-6, fixed 6-character ASCII decimal, ALWAYS meters, zero-padded (e.g. '02.509'). Parse as float; do not assume where the point falls, since no reading of 10 m or more has been captured."
       - index: 7
         name: "unit_code"
         description: "ASCII a-j: a=m, b=ft, c=in, d=ft'in\" 1/32, e=in 1/32, f=in 1/16, g=in 1/8, h=in 1/4, i=in 1/2, j=Taiwanese/Chinese foot. Display preference only — value stays meters."
       - index: 8
         name: "padding"
         description: "Bytes 8-9 NUL."
-    example: "3f 31 32 2e 33 34 35 61 00 00   ('?12.345a' = 12.345 m, device display in m)"
+    example: "41 30 32 2e 35 30 39 62 00 00   ('A02.509b' = 2.509 m, device display in ft)"
     parse_rules:
       - "value_m = float(ascii bytes 1-6)  # meters, regardless of unit_code"
       - "control frames instead of a measurement: 'Ztest01', 'Ztest02', 'Zbleoff' (7 chars + 3 NUL)"
@@ -382,6 +408,13 @@ services:
       response, handles 0x0060..0x0065) mirrors this one's shape; the vendor
       app never touched it and its purpose is unknown.
     verification: "confirmed"
+    initialization:
+      - characteristic: "0000f154-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        notes: "Open for the whole connection: keep-alive requests and readings both arrive here."
+      - characteristic: "0000f151-0000-1000-8000-00805f9b34fb"
+        write: [0x03, 0x0D, 0x0A, 0x03, 0x0D, 0x0A]
+        notes: "The init frame. Do not wait for Ztest01 before going on; it is not guaranteed."
     characteristics:
       - uuid: "0000f151-0000-1000-8000-00805f9b34fb"
         name: "command_rx"
@@ -394,9 +427,12 @@ services:
         commands:
           init:
             description: >
-              Fixed 6-byte init/handshake write sent right after enabling
-              f154 notifications, and again whenever the device notifies
-              "Ztest01". From the app's BLE service init path.
+              Fixed 6-byte init/handshake write sent when enabling f154
+              notifications, and again whenever the device notifies
+              "Ztest01". From the app's BLE service init path. In the
+              vendor-app capture it reached the meter just before the CCCD
+              write, and the app did not repeat it for Ztest01; live sessions
+              sent it after the CCCD. Both orders were followed by readings.
             value: [0x03, 0x0D, 0x0A, 0x03, 0x0D, 0x0A]
           link_keepalive:
             description: >
@@ -426,6 +462,43 @@ services:
           "Zbleoff" (device BLE powering down — treat as a clean
           disconnect), or a measurement frame (see
           payload_formats.Precaster_Measurement_Frame).
+        format_match:
+          offset: 3
+          value: 0x2E
+          notes: >
+            The decimal point. Every captured reading has it here ("02.509")
+            and no Z control frame or errorN text does. A reading of 100 m or
+            more may put it elsewhere, and would then not be decoded.
+        format:
+          - offset: 0
+            length: 1
+            name: "frame_prefix"
+            type: "uint8"
+            role: "framing"
+            notes: "ASCII A, B or C on captured readings; meaning unknown."
+          - offset: 1
+            length: 6
+            name: "distance_m"
+            type: "string"
+            unit: "m"
+            device_class: "distance"
+            notes: "ASCII decimal, zero-padded; parse as a float. Meters whatever the display unit."
+          - offset: 7
+            length: 1
+            name: "display_unit"
+            type: "uint8"
+            values:
+              0x61: "m"
+              0x62: "ft"
+              0x63: "in"
+              0x64: "ft'in\" 1/32"
+              0x65: "in 1/32"
+              0x66: "in 1/16"
+              0x67: "in 1/8"
+              0x68: "in 1/4"
+              0x69: "in 1/2"
+              0x6A: "Taiwanese/Chinese foot"
+            notes: "The unit on the meter's own screen, not the unit of distance_m."
 
   - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
     name: "Secondary vendor channel (purpose unknown)"
@@ -445,6 +518,21 @@ services:
         name: "Secondary writes (role unknown)"
         properties: ["write", "write_without_response"]
         notes: "Both properties confirmed; no command assigned."
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access"
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device Name"
+        properties: ["read"]
+        notes: "Read by attribute handle; a Read By Type got no answer."
+      - uuid: "00002a01-0000-1000-8000-00805f9b34fb"
+        name: "Appearance"
+        properties: ["read"]
+        notes: "Read by attribute handle; a Read By Type got a false Attribute Not Found."
+      - uuid: "00002a04-0000-1000-8000-00805f9b34fb"
+        name: "Peripheral Preferred Connection Parameters"
+        properties: ["read"]
+        notes: "Standard SIG characteristic; no value recorded."
   - uuid: "00001802-0000-1000-8000-00805f9b34fb"
     name: "Immediate Alert"
     characteristics:
@@ -538,6 +626,9 @@ entities:
     name: "Distance"
     device_class: "distance"
     unit: "m"
+    state_characteristic: "0000f154-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "distance_m"
     notes: >
       From the f154 measurement frame, bytes 1-6 as ASCII float, always
       meters. unit_code (byte 7) is the device display preference; a client
@@ -545,9 +636,20 @@ entities:
   - platform: "sensor"
     name: "Display Unit"
     device_class: "none"
+    state_characteristic: "0000f154-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "display_unit"
     notes: >
       Measurement frame byte 7, enumerated a-j (m / ft / in / ft'in" 1/32 /
       in 1/32 / in 1/16 / in 1/8 / in 1/4 / in 1/2 / Taiwanese foot).
+  - platform: "button"
+    name: "Measure"
+    command_characteristic: "0000f151-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "measure"
+    notes: >
+      Fires the laser (Class II), so point the meter before pressing. Works
+      only while the meter's display is awake; the reading arrives on f154.
   - platform: "sensor"
     name: "Battery"
     device_class: "battery"
@@ -558,9 +660,40 @@ entities:
     notes: >
       Standard Battery Service (0x180f / 0x2a19). HARDWARE 2026-08-19: reads
       via a plain by-handle Read Request (100% on a fresh unit). Use that
-      path on this firmware because the separate Server Supported Features
-      (0x2b3a) read can stall bluetoothd; other by-type reads were answered
-      in the vendor-app capture.
+      path on this firmware: no Read By Type of a characteristic value has
+      been seen to work (see BLUEZ QUIRK).
+
+protocol_details:
+  test_vectors:
+    description: >
+      Every f154 notification in the 2026-08-19 vendor-app capture of an
+      LDM330, in order. `at_s` is seconds after the CCCD write was
+      acknowledged. The client answered none of them.
+    notifications:
+      - {at_s: 0.02, hex: "5a 74 65 73 74 30 31 00 00 00", control: "Ztest01"}
+      - {at_s: 5.27, hex: "5a 74 65 73 74 30 32 00 00 00", control: "Ztest02"}
+      - {at_s: 10.75, hex: "41 30 32 2e 35 30 39 62 00 00", prefix: "A", value_m: 2.509, unit: "ft"}
+      - {at_s: 11.75, hex: "5a 74 65 73 74 30 32 00 00 00", control: "Ztest02"}
+      - {at_s: 16.74, hex: "5a 74 65 73 74 30 32 00 00 00", control: "Ztest02"}
+      - {at_s: 22.22, hex: "42 30 32 2e 35 37 32 62 00 00", prefix: "B", value_m: 2.572, unit: "ft"}
+      - {at_s: 24.22, hex: "43 30 32 2e 34 39 38 62 00 00", prefix: "C", value_m: 2.498, unit: "ft"}
+      - {at_s: 25.22, hex: "5a 74 65 73 74 30 32 00 00 00", control: "Ztest02"}
+      - {at_s: 30.21, hex: "42 30 32 2e 37 30 38 62 00 00", prefix: "B", value_m: 2.708, unit: "ft"}
+      - {at_s: 32.70, hex: "5a 74 65 73 74 30 32 00 00 00", control: "Ztest02"}
+      - {at_s: 36.19, hex: "43 30 32 2e 35 35 35 62 00 00", prefix: "C", value_m: 2.555, unit: "ft"}
+      - {at_s: 38.68, hex: "5a 74 65 73 74 30 32 00 00 00", control: "Ztest02"}
+      - {at_s: 43.67, hex: "5a 62 6c 65 6f 66 66 00 00 00", control: "Zbleoff"}
+
+remaining_unknowns:
+  - "Not declarable in the schema yet: that a client must answer each Ztest02 with link_keepalive, that a string field holds a decimal number, and that Zbleoff means the meter is going away. A client reading only `initialization`, `format` and `commands` gets readings but sends no keep-alive answers."
+  - "What byte 0 of a measurement frame means. Capture length, area, volume, Pythagoras and angle readings in turn, noting the mode; the manual tells app users to stay in length mode."
+  - "Whether the value is meters on the wire in every display unit. Read the same distance in m, ft and in, noting the display beside each frame."
+  - "How a reading of 10 m or more, and of 100 m or more, fits the six characters."
+  - "What the meter sends when a measurement fails (ERR 1-6 on its screen)."
+  - "Whether unanswered Ztest02 frames cause the Zbleoff at about 44 s. Hold two sessions, with and without Link answers, and log both."
+  - "Why a second 'm' a minute after the first returned nothing: a sleeping display, or a press that only switched the laser back on."
+  - "Anything about the LDM130 or a Starrett, Ronix or Precaster-branded meter over the air."
+  - "What fff3/fff4/fff5 is for."
 
 helpful_urls:
   - title: "Precaster Enterprises (OEM)"

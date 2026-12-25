@@ -974,6 +974,77 @@ sign-in. Deferred: a `query`-parameter vocabulary (the iRobot discovery call
 smuggles `country_code` through a `{placeholder}` in the path for now), and a
 second handshake shape if a vendor needs one beyond `ecdh_seal`.
 
+### P19 — What a decoded field is for { #p19 }
+
+**Status: landed.** `role` is on `format` items in `schema.json`, and 84 specs
+state it on 526 fields. The mobile app does not read it yet.
+
+**Problem.** A `format` lays out every byte of a frame, and only prose said
+which of them are readings. A command parameter had `auto`, which keeps a
+checksum from being drawn as a slider. A decoded field had nothing of the kind,
+so a consumer that shows or forwards what it decodes had to go by the name.
+
+**Evidence.** The mobile app forwards decoded values to Home Assistant. A review
+in December 2026 found headers and checksums among them and, for a few devices,
+a nonce or a device key. The app now holds fields back by a list of telltale
+names. Of the catalogue's 1,674 decoded fields 526 are not readings, and that
+list finds 159 of them. It cannot know that `token`, `session_id`, `flags_1` or
+`year` is not a measurement, and every word added to it risks hiding one that
+is.
+
+**Proposal, as landed.** An optional `role`: `framing`, `key_material`,
+`identity` or `timestamp`. Absent means a reading, so the other 1,148 fields
+needed no edit. `key_material` is apart from `framing` because it must not reach
+a log either. `identity` is apart because a serial number is worth showing to
+its owner, though it measures nothing and is often private. The
+[spec-format guide](../api/spec-format.md#fields-that-are-not-readings-role)
+says where the line falls.
+
+**Compatibility.** Additive. A consumer that predates the key shows what it
+showed before. One that reads it treats an unknown role as "not a reading", so a
+fifth can be added without breaking anybody.
+
+**Effort.** Schema, catalogue, tests and docs: done. Consumer: the mobile app
+reads the key in place of its list of names.
+
+### P20 — When a field holds no reading { #p20 }
+
+**Status: landed.** `no_reading` is on integer `format` fields in `schema.json`,
+and 15 specs state it. The mobile app does not read it yet.
+
+**Problem.** Devices say "nothing here" in the same bytes as a reading: 0xFFFF
+for a sensor that is not fitted, -2000 for a probe that is unplugged, the top
+bit while calibrating. Only `notes` said so, and a generic decoder scaled the
+placeholder and passed it on.
+
+**Evidence.** From the specs alone, a consumer shows 65535 ppm of CO₂ and
+131070 Pa for an Airthings Wave 2, 65535 seconds of brushing left on an Oral-B
+iO, and 2550 minutes for every unused period of a Comet Blue's schedule. The
+mobile app has one rule of its own, for one device: raw -10 on an iBBQ probe.
+Eight specs had made up keys of their own for it under `protocol_details`, which
+a generic decoder does not read: `sentinels`, `sentinel_min_raw`,
+`setpoint_sentinel`, `absent_sentinel`, `energy_unavailable` and
+`runtime_unavailable` among them.
+
+**Proposal, as landed.** `no_reading`, with `values` (raw number to reason),
+`bits` (mask to reason), or both. `bits` exists because an Aranet4 marks a bad
+reading with a spare bit of the word, whatever the other bits say. The reason is
+there because it is what a client shows in place of the number. The
+[spec-format guide](../api/spec-format.md#fields-with-nothing-to-report-no_reading)
+has the rules.
+
+Two cases are left in `notes` on purpose. A few placeholders are ranges
+(weber-igrill's "below -500"), and a few fields count only when another says so
+(the Mi Scale's impedance). Either would need a small expression language for a
+handful of fields.
+
+**Compatibility.** Additive. A consumer that predates the key shows the
+placeholder, as it did before.
+
+**Effort.** Schema, catalogue, tests and docs: done. Consumer: small. The mobile
+app can already show a status in place of a number, and its rule for the iBBQ
+becomes the spec's.
+
 ## Strategic / optional
 
 ### P7 — A normalized capability vocabulary { #p7 }
@@ -1082,6 +1153,8 @@ this page classifiable.
 | [P16](#p16) | Scope a surface to the discovery method that proves it | Medium | Very low | With consumer — the IPP printer spec needs it today |
 | [P17](#p17) | A home for Bluetooth Classic | High | Low | **Landed** |
 | [P18](#p18) | An executable account-token flow | High | Low | **Landed (schema)** — mobile consumer in flight |
+| [P19](#p19) | What a decoded field is for | High | Very low | **Landed (schema)** — needs the mobile consumer |
+| [P20](#p20) | When a field holds no reading | High | Very low | **Landed (schema)** — needs the mobile consumer |
 | [P7](#p7) | Normalized capability vocabulary | High | Medium | Needs a design pass |
 | [P8](#p8) | Rename `command_class` → `adapter_class` | Low | Low | Governance |
 | [P9](#p9) | SemVer the schema | Medium | Low | Governance — enables the rest |

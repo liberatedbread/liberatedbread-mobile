@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Lenz heated-wear battery packs (`lenz-heat-battery`).** Socks, gloves,
+  vests and insoles powered by rcB 1200, 1400, 1800 and 2000 packs: a
+  nine-field ASCII control record, a polled status string, the older
+  three-field generation, and the manual's pairing-mode sequence. From static
+  analysis; nobody here has driven a pack. Gerbing and HOTWIRED also gain a
+  docs page each.
+
+- **Two guides for radio owners: custom firmware, and MARS/CAP mods.**
+  `docs/custom-firmware.md` lists firmware people can load themselves, radios
+  first and then the rest of the house, with the exact hardware each build is
+  for, whether there is a way back, and what it does to the transmit limits.
+  `docs/mars-cap-mods.md` covers extended-transmit mods and software unlocks
+  radio by radio, says how far to trust each report, and sets out what a real
+  emergency changes under the US amateur rules. This project has tried none of
+  it on hardware, and both pages say so.
+  `scripts/test_radio_transmit_warnings.py` holds one emergency and MARS/CAP
+  warning to the same words on every page that describes a transmit unlock, and
+  fails if a section of unlock steps has no warning box above it.
+
 - **`token_flow`: a cloud-account login written so a client can execute it.**
   A new optional block on a `cloud_account` setup method (schema P18) turns the
   prose `steps` of an account-token route into an ordered, runnable sequence:
@@ -24,7 +43,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `scripts/test_token_flow.py` drives both flows from the YAML against canned
   replies. Documented in the spec-format guide and spec-evolution P18.
 
+- **`role`: which decoded fields are not readings.** A `format` lays out a whole
+  frame, so opcodes, checksums and session nonces are decoded beside the
+  temperature, and a consumer that forwards what it decodes had only the name to
+  go by. A field can now say that it is `framing`, `key_material`, `identity` or
+  `timestamp` (schema P19). One that says nothing is a reading, as before. 84
+  specs state it, on 526 of the catalogue's 1,674 decoded fields. Tests keep
+  entities off `framing` and `key_material`, and require a role on a field named
+  for the packet, such as `checksum` or `reserved`.
+
+- **`no_reading`: when a decoded field holds nothing.** An Airthings Wave 2 fills
+  the CO₂ sensor it does not have with 0xFFFF, and a consumer going by the spec
+  showed 65535 ppm. An integer field can now list the raw `values` and the flag
+  `bits` that mean there is no reading, each with a short reason to show instead
+  (schema P20). 15 specs state it where their own notes already said so:
+  acinfinity-uis-controller, airthings-wave-family, aranet4,
+  blueriiot-blue-connect, brother-ptouch-cube, concept2-pm5, echelon-connect,
+  eurotronic-comet-blue, ibbq-meat-thermo, inkbird-ibs-th, openscale-body-scales,
+  oral-b-io-smartbrush, weber-igrill, xiaomi-mi-scale and yunmai-scales. Tests
+  check that what a field lists can occur in it and has no other meaning.
+
+- **Switches say whether they are the device's own power.** A consumer that
+  turns off a group could not tell a receiver's Power from its Mute. `key: power`
+  is now documented for any device's own on/off, not only a remote's, and eleven
+  more switches carry it: denon-avr-s720w, ember-mug (its heating, which has an
+  off and no on), frontier-silicon-fsapi, iledcolor-led-panel,
+  ipixel-color-led-panel, led-helmet-display, meural-canvas, rabbit-air-purifier,
+  smarter-ikettle, wemo-devices (the slow cooker) and yogasleep-dohm-connect.
+  Eighteen that feed something else gained `device_class: outlet`:
+  acinfinity-uis-controller (eight outlets), bluetti-power-station (AC and DC),
+  govee-h5080-plug, homewizard-energy-socket, ikea-tradfri-gateway,
+  meross-wifi-appliances, sonoff-ewelink-lan (three) and tplink-tapo-klap. A test
+  holds switches named for power, an outlet, an output, a plug or a relay to one
+  mark or the other.
+
 ### Fixed
+
+- **JLX laser meter: rechecked against the vendor-app capture.** The spec said
+  the meter lacks Appearance (0x2a01) and that by-type reads work. It has
+  0x2a01 and wrongly denies it, and no by-type read of a value has been seen to
+  work. The 0xDB link checksum is a mistake in dead app code, not a firmware
+  variant; the first two writes may go in either order; LDM130 claims are marked
+  as assumed. The captured frames are now test vectors. The spec also gains the
+  connect steps, the reading's layout, bound Distance and Display Unit entities
+  and a Measure button, so a client can run the meter from the YAML; answering
+  the meter's keep-alive still needs client code.
+- **Gerbing Thermogauge no longer claims a Snooz.** The spec matched on service
+  UUIDs that were never seen in a Gerbing advertisement, one of which the Snooz
+  sound machine does advertise. It now matches by name only. It also gains a
+  safety advisory, one-tap Off commands beside advanced set-heat commands, and
+  the setpoint reading of the heat byte.
+- **HOTWIRED heated gear covers two more modules.** `BT-1100` and `BT-1212` come
+  from the maker's own ADDHEAT app, which drives them with the same frames.
+
+- **Aranet4: the current readings state their scale and unit.** Two fields of
+  f0cd3001 had their scale only in their names, `temperature_c_x20` and
+  `pressure_hpa_x10`, so a consumer showed 470 for 23.5 °C, and no field had a
+  `unit`. Now each reading has its unit and class, and those two their `scale`.
+  The scales would have made a calibrating sensor read 819 °C or more, which is
+  what `no_reading` on the CO₂, temperature and pressure is for. Found by
+  liberatedbread-mobile's December 2026 audit of what it forwards to Home
+  Assistant and what its groups switch, like `role`, `no_reading` and the switch
+  marks under Added.
+
+- **Baofeng targets: who may widen a transmit range, and which radios can.**
+  The UV-5R page said a wider range was legal to configure and unlawful only to
+  use. That depends on the radio: a GMRS or FRS radio loses its certification
+  when transmit frequencies are added (47 CFR 95.337), and a Part 90 licensee
+  may not program frequencies they are not authorised for (47 CFR 90.427(b)).
+  It also linked a CHIRP wiki page that no longer exists, and said the maker's
+  software writes the band-limit fields, which is disputed. The UV-17Pro page
+  said no radio in the family has an adjustable range. The K6 has a selector
+  for it, and two other models change range with keys held at switch-on.
 
 - **eufyMake E1: the MQTT key and the DSK are two different keys.** The spec
   (and research note) previously said the per-device **DSK** was the symmetric

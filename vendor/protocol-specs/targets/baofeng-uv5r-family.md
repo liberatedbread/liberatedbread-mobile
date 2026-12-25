@@ -17,6 +17,34 @@ This is the *older* family. It is not the UV-17Pro protocol and shares none of
 its framing. Documented here because it is the family with a software transmit
 range, and the one a cable, rather than the radio's own Bluetooth, programs.
 
+> [!CAUTION]
+> **Emergency or authorised MARS/CAP use only**
+>
+> Unlocking transmit does **not** give you permission to transmit. Outside the
+> bands your own licence covers, do not key up unless one of these is true:
+>
+> 1. **It is a real emergency.** Someone's life is in immediate danger and normal
+>    communications are down, as after a major earthquake. The US amateur rules
+>    then set aside their own band, mode and power limits (47 CFR 97.403 and
+>    97.405). If a phone works, call 911 or your local emergency number instead.
+> 2. **You hold current authority for that exact frequency**, such as a MARS
+>    assignment, and the programme accepts your radio. Being a MARS or CAP member
+>    is not enough by itself. The US permission to use modified ham gear covers
+>    HF only, on MARS and SHARES networks, and CAP requires radios that meet
+>    federal (NTIA) standards.
+>
+> A test, a drill, a radio check and curiosity do not count. These frequencies
+> carry police, fire, ambulance, aircraft, marine and military traffic, and your
+> signal can bury a call for help. In the US, wilful unlicensed transmission is a
+> federal crime (47 U.S.C. 301 and 501), and the FCC fined a licensed ham $34,000
+> for breaking in on a wildfire crew's channel, although they said they were
+> trying to help. Test into a dummy load, and lock the range again when you are
+> done.
+
+What each radio's unlock is, who reports it and how far to trust it is in
+[MARS/CAP Mods and Transmit Unlocks](../docs/mars-cap-mods.md), including
+[what a real emergency changes](../docs/mars-cap-mods.md#the-emergency-option).
+
 ## Known facts (public + observed)
 Derived from CHIRP's published driver. Nothing here has been read off a radio
 by this project — every value below is what the driver does, precise enough
@@ -108,9 +136,19 @@ otherwise.
   A firmware string with `BFB` and no readable number after it should stop a
   limit write, not guess a layout: the layout decides which bytes change.
   These fields are what a "MARS/CAP modification done in software" actually
-  edits, and ordinary programming tools expose them. Whether the radio
-  treats the upper megahertz as allowed — 174 meaning up to 174.995 or only
-  174.000 — is not established.
+  edits, and CHIRP exposes them. Four things to know before writing one:
+  - An upper limit of N probably allows everything up to N.9975. A CHIRP
+    developer gives the factory limits as 130.0000–180.9975 and
+    400.0000–520.9975
+    ([#5953](https://chirpmyradio.com/issues/5953)). Not measured here.
+  - The field accepts far more than the radio can do. One bench test found an
+    expanded UV-5R transmits only on 128–176 and 384–524 MHz
+    ([Miklor](https://www.miklor.com/UV5R/UV5R-Expand.php)).
+  - Do not set the UHF lower limit to 2xx. CHIRP then takes the radio for a
+    220 MHz model and refuses 70 cm channels
+    ([#9776](https://chirpmyradio.com/issues/9776)).
+  - One owner who typed 100–200 and 300–500 was left with transmit stuck on
+    until the radio was switched off (also #5953). Keep the values you read.
 
 ## Device discovery signals
 - USB: a K-plug cable presenting a generic USB-serial bridge. Common bridge
@@ -139,19 +177,28 @@ otherwise.
   rather than leaving a reader to find two documents that appear to
   contradict each other.
   What follows from that, for anything built on this:
-  - Widening a transmit range is legal to *configure*. Transmitting outside
-    one's own licence or authorization is not, and that is the operator's
-    responsibility alone — MARS or CAP membership, or another lawful
-    authority.
+  - Whether widening a transmit range is lawful to *configure* depends on the
+    radio. In the US no Part 97 rule stops a licensed amateur changing their
+    own amateur radio. A radio certified for GMRS or FRS loses that
+    certification as soon as it is changed to add transmit frequencies
+    ([47 CFR 95.337](https://www.law.cornell.edu/cfr/text/47/95.337)), and a
+    Part 90 licensee may not program frequencies they are not authorised for
+    ([47 CFR 90.427(b)](https://www.law.cornell.edu/cfr/text/47/90.427)).
+    *Transmitting* outside one's own licence or authorisation is unlawful
+    whatever the radio is, and that is the operator's responsibility alone.
   - The expanded ranges reach spectrum allocated to public safety, commercial
-    and government users. A tool should say so, in those words, before it
-    offers the option.
+    and government users. A tool should say so before it offers the option.
+    The warning at the top of this page is the wording to show, in full.
   - It should be off by default, offered only where the fields actually
-    exist (they do not exist in the UV-17Pro family at all), and paired with
-    a way back to the factory values.
-  - None of this is about evading anything. These fields are written by every
-    mainstream programming tool including the manufacturer's; documenting
-    them defeats no protection and hides nothing that is not already public.
+    exist, and paired with a way back to the factory values. The UV-17Pro
+    family has no such fields; its K6 has a range selector instead.
+  - None of this is about evading anything. CHIRP has read and written these
+    fields for years, so documenting them defeats no protection and hides
+    nothing that is not already public. Whether the maker's own software
+    writes them is disputed: a CHIRP developer says the ordinary Baofeng
+    program leaves that block alone
+    ([#10505](https://chirpmyradio.com/issues/10505)), and Miklor says its
+    "VIP" version can set the limits.
 
 ## First experiments (do these first)
 1. Identify the cable's bridge chip and confirm the host enumerates it.
@@ -210,4 +257,4 @@ no vocabulary for a memory image.
 ## References (URLs only)
 - https://chirpmyradio.com/projects/chirp/repository/github/revisions/master/entry/chirp/drivers/uv5r.py
 - https://chirpmyradio.com/issues/9755
-- https://chirpmyradio.com/projects/chirp/wiki/Baofeng_UV5R
+- https://chirpmyradio.com/projects/chirp/wiki/BaofengUV5R

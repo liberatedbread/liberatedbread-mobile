@@ -13,9 +13,13 @@
 device:
   name: "Gerbing / GYDE ThermoGauge Heated Clothing Controller"
   manufacturer: "GYDE (Gerbing Heated Clothing)"
-  manufacturer_status: "active"
+  manufacturer_status: "unsupported"
   testing:
     status: untested
+    notes: >
+      Offline analysis of the vendor's Android app 1.07, repeated 2026-12-23
+      for the heat, battery and temperature paths. No controller, garment or
+      GATT capture was used.
   protocol: "ble"
   category: "wearable"
   notes: >
@@ -40,6 +44,9 @@ device:
       Units: inferred °F (raw=0→85, raw=142≈156, raw=255≈215).
       TempControl mode active when 60 <= raw < 142 (~115-155°F) AND
       heat outputs > 0 (the app's temperature-control-mode predicate).
+      In that mode the app shows the HEAT byte through the same formula, so
+      the same 0-100 write reads as a setpoint of 85-135. There is no
+      separate temperature-lock command.
 
     BATTERY: 1 byte, 0-100%, standard SIG Battery Level (0x2A19).
 
@@ -92,25 +99,37 @@ device:
     GATT dump. Remaining unknowns: actual temp units (inferred °F),
     notify support vs poll-only, firmware heat clamping above 100.
 
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: true
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Never write above 100: the app does not clamp the value and the
+      controller's response is unknown. What the controller does when the link
+      drops is also unknown, so turn the heat off before disconnecting and
+      never re-apply a level on reconnect without asking. Try a new client on
+      an unworn garment first. This spec is not affiliated with Gerbing or
+      Gyde, whose instructions govern.
   identification:
-    # No name key here on purpose: the app's scan filter is a case-sensitive
-    # SUBSTRING test for "Gerbing" or "Gyde", and identification has no
-    # contains form -- the discovery matcher below carries it.
-    service_uuids:
-      - "ab06bd90-cc16-11e4-8830-0800200c9a66"
-      - "729f0608-496a-47fe-a124-3a62aaa3fbc0"
+    # The app's scan filter is a case-sensitive SUBSTRING test for "Gerbing"
+    # or "Gyde", and identification has no contains form -- the discovery
+    # matcher below carries it.
+    notes: >
+      Match by name only. What the controller advertises was never captured,
+      and the Snooz sound machine advertises the same heat-service UUID, so
+      a service match would offer heat controls for a Snooz.
 
   discovery:
     methods:
       - type: "ble_scan"
         ble:
           local_name:
-            match: "contains"
-            values:
-              - "Gerbing"
-              - "Gyde"
-          service_uuids:
-            - "ab06bd90-cc16-11e4-8830-0800200c9a66"
+            match: "regex"
+            value: "Gerbing|Gyde"
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -270,6 +289,27 @@ services:
       - uuid: "90759319-1668-44da-9ef3-492d593bd1e5"
         name: "Heat Channel 1"
         properties: ["read", "write"]
+        commands:
+          heat_off_1:
+            description: "Turn heat output 1 off (one byte, 0). Ordinary, so the wearer can always stop the heat in one tap."
+            verification: "reported"
+            value: [0x00]
+          set_heat_1:
+            description: "Set heat output 1. One raw byte, no header or checksum. The outputs are independent."
+            verification: "reported"
+            advanced: true
+            advanced_reason: >-
+              Turns on or raises heating worn against the body, which can burn
+              at a high level or if left on. Confirm the level with the wearer
+              and keep heat_off_1 in reach; it undoes this.
+            template: ["{level}"]
+            parameters:
+              level:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+                description: "Heat level. The app truncates to a whole number and does not clamp; never send more than 100."
         notes: >
           1 byte: (byte)heat_level where heat_level is a float 0-100.
           Write: new byte[1] { (byte)value }. Same byte format for read.
@@ -290,6 +330,27 @@ services:
       - uuid: "80c37f00-cc16-11e4-8830-0800200c9a66"
         name: "Heat Channel 2"
         properties: ["read", "write"]
+        commands:
+          heat_off_2:
+            description: "Turn heat output 2 off (one byte, 0). Ordinary, so the wearer can always stop the heat in one tap."
+            verification: "reported"
+            value: [0x00]
+          set_heat_2:
+            description: "Set heat output 2. One raw byte, no header or checksum. The outputs are independent."
+            verification: "reported"
+            advanced: true
+            advanced_reason: >-
+              Turns on or raises heating worn against the body, which can burn
+              at a high level or if left on. Confirm the level with the wearer
+              and keep heat_off_2 in reach; it undoes this.
+            template: ["{level}"]
+            parameters:
+              level:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+                description: "Heat level. The app truncates to a whole number and does not clamp; never send more than 100."
         notes: >
           Same format as Channel 1. Only active on dual-output devices.
           Same property-bits caveat as Channel 1 (on Snooz this UUID is
@@ -336,6 +397,30 @@ payload_formats:
         name: "battery_percent"
         description: "1 unsigned byte, 0-100 percent."
 
+protocol_details:
+  temperature_control:
+    display_formula: "ceil((raw / 2 + 85) / 5) * 5"
+    active_when: "The controller has a heat output and 60 <= measured raw < 142."
+    applies_to: "The measured temperature byte and, in this mode, the heat byte shown as a setpoint."
+    vectors:
+      - {raw: 0, displayed: 85}
+      - {raw: 60, displayed: 115}
+      - {raw: 100, displayed: 135}
+      - {raw: 141, displayed: 160}
+      - {raw: 255, displayed: 215}
+    notes: "Computed from the app's arithmetic. The unit is inferred to be °F."
+  level_labels:
+    7v: "LO up to 25, MED up to 50, HI up to 75, EXTRM above."
+    12v: "Shown as ceil(level / 10), 0-10."
+    notes: "Labels only. The byte on the wire is the 0-100 level in every case."
+
+remaining_unknowns:
+  - "Real characteristic properties, and whether temperature and battery notify."
+  - "What the controller does on link loss while heating."
+  - "The temperature unit, and what a heat byte above 100 does."
+  - "Whether the controller accepts an OS bond. The app never asks for one."
+  - "No firmware update path or image was found."
+
 entities:
   - platform: "number"
     name: "Heat Level 1"
@@ -346,6 +431,8 @@ entities:
     step: 1
     state_characteristic: "90759319-1668-44da-9ef3-492d593bd1e5"
     command_characteristic: "90759319-1668-44da-9ef3-492d593bd1e5"
+    commands:
+      set_value: "set_heat_1"
 
   - platform: "number"
     name: "Heat Level 2"
@@ -356,6 +443,8 @@ entities:
     step: 1
     state_characteristic: "80c37f00-cc16-11e4-8830-0800200c9a66"
     command_characteristic: "80c37f00-cc16-11e4-8830-0800200c9a66"
+    commands:
+      set_value: "set_heat_2"
 
   - platform: "sensor"
     name: "Temperature 1"
@@ -378,6 +467,10 @@ entities:
       value: "battery_percent"
 
 helpful_urls:
+  - title: "Gyde: Thermogauge Bluetooth controller operation (PDF)"
+    url: "https://web.archive.org/web/20190915164123/https://www.gerbing.com/Content/Images/uploaded/Gyde_How_it_works_PG3_bluetooth.pdf"
+    kind: "manual"
+    description: "Archived vendor page for the 7 V Thermogauge: how it plugs between garment and battery, and pairing in the app."
   - title: "Home Assistant: snooz integration manifest"
     url: "https://github.com/home-assistant/core/blob/dev/homeassistant/components/snooz/manifest.json"
     description: >-

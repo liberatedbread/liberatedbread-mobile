@@ -338,8 +338,8 @@ services:
           their command-specific layouts. Require the complete 16-byte
           measurement payload; one client’s shorter length guard is a bug.
         format:
-          - {offset: 0, length: 1, name: "response_command", type: "uint8", notes: "0x50 for this measurement layout."}
-          - {offset: 1, length: 1, name: "payload_length", type: "uint8", notes: "16 for a complete V1 measurement."}
+          - {offset: 0, length: 1, name: "response_command", type: "uint8", role: "framing", notes: "0x50 for this measurement layout."}
+          - {offset: 1, length: 1, name: "payload_length", type: "uint8", role: "framing", notes: "16 for a complete V1 measurement."}
           - {offset: 2, length: 4, name: "current_radon", type: "float32", endianness: "little", unit: "pCi/L"}
           - {offset: 6, length: 4, name: "one_day_average", type: "float32", endianness: "little", unit: "pCi/L"}
           - {offset: 10, length: 4, name: "one_month_average", type: "float32", endianness: "little", unit: "pCi/L"}

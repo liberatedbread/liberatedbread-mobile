@@ -269,7 +269,7 @@ devices: [`docs/protocols/device-setup.md`](../docs/protocols/device-setup.md).
 | `name` | Yes | Human-readable name |
 | `properties` | Yes | Array of: `read`, `write`, `write_without_response`, `notify`, `indicate` |
 | `commands` | No | Named commands for writable characteristics |
-| `format` | No | Binary format for readable/notifiable characteristics |
+| `format` | No | Binary format for readable/notifiable characteristics. A field that is not a reading (an opcode, a key, a serial number, a clock) says so with [`role`](../docs/api/spec-format.md#fields-that-are-not-readings-role). One that sends a placeholder when it has nothing to report says which with [`no_reading`](../docs/api/spec-format.md#fields-with-nothing-to-report-no_reading) |
 
 ### Number semantics — what a numeric value *means*
 

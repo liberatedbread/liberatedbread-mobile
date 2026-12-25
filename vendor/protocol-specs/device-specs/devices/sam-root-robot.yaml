@@ -448,6 +448,7 @@ services:
             name: "timestamp_ms"
             type: "uint32"
             endianness: "big"
+            role: "timestamp"
             unit: "ms"
             notes: "Milliseconds since the robot powered on."
           - offset: 7

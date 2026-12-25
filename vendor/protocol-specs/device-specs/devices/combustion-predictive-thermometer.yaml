@@ -215,11 +215,13 @@ services:
             name: "min_log_sequence"
             type: "uint32"
             endianness: "little"
+            role: "framing"
           - offset: 4
             length: 4
             name: "max_log_sequence"
             type: "uint32"
             endianness: "little"
+            role: "framing"
           - offset: 8
             length: 13
             name: "raw_temperature_data"
@@ -236,12 +238,14 @@ services:
             name: "color_id"
             type: "uint8"
             mask: 0x1c
+            role: "identity"
             values: {"0": "yellow", "1": "grey"}
           - offset: 21
             length: 1
             name: "probe_id_zero_based"
             type: "uint8"
             mask: 0xe0
+            role: "identity"
             notes: "Displayed probe ID is this value + 1 (0..7 maps to IDs 1..8)."
           - offset: 22
             length: 1
@@ -299,6 +303,7 @@ services:
             name: "session_id"
             type: "uint32"
             endianness: "little"
+            role: "framing"
             notes: "Only present in 100-byte form. Zero is a normal unspecified value, not an error."
           - offset: 98
             length: 2

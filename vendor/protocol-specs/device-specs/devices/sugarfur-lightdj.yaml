@@ -255,15 +255,15 @@ services:
           and validate the checksum; the app ignores opcode, sequence and
           checksum. JSON replies are not this binary format.
         format:
-          - {offset: 0, length: 1, name: "reply_flags", type: "uint8", values: {4: "reply"}}
-          - {offset: 1, length: 1, name: "sequence", type: "uint8"}
-          - {offset: 2, length: 2, name: "segment", type: "uint16", endianness: "big", values: {32768: "complete"}}
-          - {offset: 4, length: 2, name: "raw_length", type: "uint16", endianness: "big", values: {14: "remote reply"}}
-          - {offset: 6, length: 1, name: "raw_length_plus_one", type: "uint8", values: {15: "remote reply"}}
-          - {offset: 7, length: 1, name: "cmd_id", type: "uint8", values: {21: "binary remote reply"}}
-          - {offset: 8, length: 1, name: "opcode", type: "uint8", values: {43: "remote mode (0x2b)"}}
+          - {offset: 0, length: 1, name: "reply_flags", type: "uint8", role: "framing", values: {4: "reply"}}
+          - {offset: 1, length: 1, name: "sequence", type: "uint8", role: "framing"}
+          - {offset: 2, length: 2, name: "segment", type: "uint16", endianness: "big", role: "framing", values: {32768: "complete"}}
+          - {offset: 4, length: 2, name: "raw_length", type: "uint16", endianness: "big", role: "framing", values: {14: "remote reply"}}
+          - {offset: 6, length: 1, name: "raw_length_plus_one", type: "uint8", role: "framing", values: {15: "remote reply"}}
+          - {offset: 7, length: 1, name: "cmd_id", type: "uint8", role: "framing", values: {21: "binary remote reply"}}
+          - {offset: 8, length: 1, name: "opcode", type: "uint8", role: "framing", values: {43: "remote mode (0x2b)"}}
           - {offset: 9, length: 1, name: "mode", type: "uint8", values: {1: "app only", 2: "any remote", 3: "paired remotes only"}}
-          - {offset: 10, length: 12, name: "trailing", type: "bytes", notes: "Includes a checksum that stricter clients can validate; the app ignores it."}
+          - {offset: 10, length: 12, name: "trailing", type: "bytes", role: "framing", notes: "Includes a checksum that stricter clients can validate; the app ignores it."}
 
 protocol_details:
   packet_header:

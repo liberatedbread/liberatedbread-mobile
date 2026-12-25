@@ -351,7 +351,7 @@ bluetooth_classic:
         prefix: "43 F0 00 01 ?? 03 02"
         length: 34
         format:
-          - {offset: 4, length: 1, name: "product_code", type: "uint8", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
+          - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
           - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "image accepted", 33: "print data error", 34: "cover opened during print", 35: "paper exhausted during print", 36: "wrong Smart Sheet during print"}}
           - {offset: 8, length: 1, name: "battery_voltage_raw", type: "uint8", notes: "High byte of the big-endian power word; raw unit and exact meaning uncertain."}
           - {offset: 9, length: 1, name: "battery_percent", type: "uint8", mask: 127, unit: "%", device_class: "battery"}
@@ -398,9 +398,9 @@ commands:
       length: 34
       timeout_ms: 5000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "no error"}}
-        - {offset: 8, length: 1, name: "session_unknown", type: "uint8", values: {1: "observed value; possibly protocol version, meaning unknown"}}
+        - {offset: 8, length: 1, name: "session_unknown", type: "uint8", role: "framing", values: {1: "observed value; possibly protocol version, meaning unknown"}}
         - {offset: 9, length: 1, name: "battery_voltage_raw", type: "uint8", notes: "High byte of power word p[1-2]; raw unit and exact meaning uncertain."}
         - {offset: 10, length: 1, name: "battery_percent", type: "uint8", mask: 127, unit: "%", device_class: "battery"}
         - {offset: 10, length: 1, name: "on_mains", type: "uint8", mask: 128, values: {0: "battery", 1: "mains / charging"}}
@@ -421,7 +421,7 @@ commands:
       length: 34
       timeout_ms: 5000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "no error", 17: "busy", 18: "high temperature", 19: "low temperature", 20: "battery too low", 21: "cover open", 22: "paper empty", 23: "wrong Smart Sheet", 33: "print data error", 34: "cover opened during print", 35: "paper exhausted during print", 36: "wrong Smart Sheet during print"}}
         - {offset: 8, length: 1, name: "battery_voltage_raw", type: "uint8", notes: "High byte of big-endian power word; assumed raw battery-voltage unit, unconfirmed."}
         - {offset: 9, length: 1, name: "battery_percent", type: "uint8", mask: 127, unit: "%", device_class: "battery", notes: "Power-word bits 0-6; no additional scale."}
@@ -454,11 +454,11 @@ commands:
       length: 34
       timeout_ms: 5000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "no error"}}
-        - {offset: 8, length: 6, name: "bluetooth_address", type: "bytes", notes: "Six address octets, most significant first; conventionally displayed colon-separated in the same order."}
-        - {offset: 14, length: 1, name: "serial_length", type: "uint8", unit: "B", notes: "Length n of the UTF-8 serial at payload p[7]. Model length and model follow the n serial bytes; parse dynamically using protocol_details.get_info_payload, not fixed offsets."}
-        - {offset: 15, length: 19, name: "serial_and_model", type: "bytes", notes: "Remainder of the shared 26-byte payload: n serial bytes, one model-length byte m, m model bytes, then zero padding. n + m <= 18; observed serial length is 12 and model is PV223."}
+        - {offset: 8, length: 6, name: "bluetooth_address", type: "bytes", role: "identity", notes: "Six address octets, most significant first; conventionally displayed colon-separated in the same order."}
+        - {offset: 14, length: 1, name: "serial_length", type: "uint8", role: "framing", unit: "B", notes: "Length n of the UTF-8 serial at payload p[7]. Model length and model follow the n serial bytes; parse dynamically using protocol_details.get_info_payload, not fixed offsets."}
+        - {offset: 15, length: 19, name: "serial_and_model", type: "bytes", role: "identity", notes: "Remainder of the shared 26-byte payload: n serial bytes, one model-length byte m, m model bytes, then zero padding. n + m <= 18; observed serial length is 12 and model is PV223."}
       verification: "reported"
     notes: >
       Owner-specific address and serial values must remain local to a client.
@@ -475,15 +475,15 @@ commands:
       length: 34
       timeout_ms: 5000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity", values: {32: "PV-223 family revision 0x20", 33: "Zoemini 2 / PV-223 family revision 0x21", 34: "PV-223 family revision 0x22"}}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "no error"}}
         - {offset: 8, length: 1, name: "auto_power_off_minutes", type: "uint8", unit: "min", values: {3: "3 minutes", 5: "5 minutes", 10: "10 minutes"}}
-        - {offset: 9, length: 3, name: "firmware_version", type: "bytes", notes: "Three independent bytes a b c displayed a.b.c; 01 04 0D is 1.4.13. These are version digits, not a multi-byte integer."}
-        - {offset: 12, length: 1, name: "settings_unknown_4", type: "uint8", values: {5: "observed value; meaning unknown"}}
-        - {offset: 13, length: 1, name: "tmd_version", type: "uint8", notes: "Displayed 0.0.x in decimal; 0x18 is 0.0.24. Single byte, so no byte order applies."}
+        - {offset: 9, length: 3, name: "firmware_version", type: "bytes", role: "identity", notes: "Three independent bytes a b c displayed a.b.c; 01 04 0D is 1.4.13. These are version digits, not a multi-byte integer."}
+        - {offset: 12, length: 1, name: "settings_unknown_4", type: "uint8", role: "framing", values: {5: "observed value; meaning unknown"}}
+        - {offset: 13, length: 1, name: "tmd_version", type: "uint8", role: "identity", notes: "Displayed 0.0.x in decimal; 0x18 is 0.0.24. Single byte, so no byte order applies."}
         - {offset: 14, length: 2, name: "photos_printed", type: "uint16", endianness: "big", notes: "Lifetime printed-photo counter; blue calibration sheets are not counted."}
-        - {offset: 16, length: 1, name: "colour_id", type: "uint8", values: {0: "observed value; body colour is encoded in the serial instead"}}
-        - {offset: 17, length: 2, name: "settings_unknown_9_10", type: "uint16", endianness: "big", notes: "Increases slowly with use; possibly a calibration counter, unconfirmed."}
+        - {offset: 16, length: 1, name: "colour_id", type: "uint8", role: "identity", values: {0: "observed value; body colour is encoded in the serial instead"}}
+        - {offset: 17, length: 2, name: "settings_unknown_9_10", type: "uint16", endianness: "big", role: "framing", notes: "Increases slowly with use; possibly a calibration counter, unconfirmed."}
       verification: "reported"
     verification: "reported"
   set_auto_power_off:
@@ -505,15 +505,15 @@ commands:
       length: 34
       timeout_ms: 5000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8"}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity"}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "setting applied"}}
         - {offset: 8, length: 1, name: "auto_power_off_minutes", type: "uint8", unit: "min", values: {3: "3 minutes", 5: "5 minutes", 10: "10 minutes"}, notes: "Must equal the requested value; otherwise treat the write as not applied."}
-        - {offset: 9, length: 3, name: "firmware_version", type: "bytes", notes: "Three bytes a b c displayed a.b.c."}
-        - {offset: 12, length: 1, name: "settings_unknown_4", type: "uint8"}
-        - {offset: 13, length: 1, name: "tmd_version", type: "uint8", notes: "Displayed 0.0.x."}
+        - {offset: 9, length: 3, name: "firmware_version", type: "bytes", role: "identity", notes: "Three bytes a b c displayed a.b.c."}
+        - {offset: 12, length: 1, name: "settings_unknown_4", type: "uint8", role: "framing"}
+        - {offset: 13, length: 1, name: "tmd_version", type: "uint8", role: "identity", notes: "Displayed 0.0.x."}
         - {offset: 14, length: 2, name: "photos_printed", type: "uint16", endianness: "big"}
-        - {offset: 16, length: 1, name: "colour_id", type: "uint8"}
-        - {offset: 17, length: 2, name: "settings_unknown_9_10", type: "uint16", endianness: "big"}
+        - {offset: 16, length: 1, name: "colour_id", type: "uint8", role: "identity"}
+        - {offset: 17, length: 2, name: "settings_unknown_9_10", type: "uint16", endianness: "big", role: "framing"}
       notes: "A read and a write return the same full-settings layout. Non-zero response_status means refusal; do not send image data or assume persistence."
       verification: "reported"
     notes: "The setting persists across power cycles according to the public protocol. Verify the returned minutes byte before reporting success."
@@ -537,7 +537,7 @@ commands:
       length: 34
       timeout_ms: 5000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8"}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity"}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "ready for JPEG bytes", 17: "busy", 18: "high temperature", 19: "low temperature", 20: "battery too low", 21: "cover open", 22: "paper empty", 23: "wrong Smart Sheet"}, notes: "Non-zero refuses the print; send no JPEG bytes."}
         - {offset: 8, length: 1, name: "battery_voltage_raw", type: "uint8", notes: "Raw unit, uncertain."}
         - {offset: 9, length: 1, name: "battery_percent", type: "uint8", mask: 127, unit: "%", device_class: "battery"}
@@ -567,7 +567,7 @@ commands:
       length: 34
       timeout_ms: 30000
       format:
-        - {offset: 4, length: 1, name: "product_code", type: "uint8"}
+        - {offset: 4, length: 1, name: "product_code", type: "uint8", role: "identity"}
         - {offset: 7, length: 1, name: "response_status", type: "uint8", values: {0: "whole image accepted", 33: "print data error", 34: "cover opened during print", 35: "paper exhausted during print", 36: "wrong Smart Sheet during print"}}
         - {offset: 8, length: 1, name: "battery_voltage_raw", type: "uint8", notes: "Raw unit, uncertain."}
         - {offset: 9, length: 1, name: "battery_percent", type: "uint8", mask: 127, unit: "%", device_class: "battery"}
