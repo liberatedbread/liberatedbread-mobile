@@ -263,3 +263,22 @@ fn values(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
         .collect()
 }
+
+/// The SSDP reply says `roku:ecp` and an address; "Living Room TV" is one GET
+/// away.
+#[test]
+fn the_spec_says_where_a_roku_keeps_its_name() {
+    let mut catalogue = liberated_bread_core::api::spec_handle::new_catalogue();
+    let failed = catalogue
+        .add_specs(vec!["roku-ecp.yaml".into()], vec![ROKU.into()])
+        .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+
+    let queries = catalogue.ssdp_name_queries();
+    assert_eq!(queries.len(), 1);
+    let query = &queries[0];
+    assert_eq!(query.search_targets, ["roku:ecp"]);
+    assert_eq!(query.path, "/query/device-info");
+    assert_eq!(query.name_path, ["device-info", "user-device-name"]);
+    assert_eq!(query.default_port, Some(8060));
+}

@@ -43,6 +43,10 @@ class _SilentLink implements SerialLink {
       );
 
   @override
+  Future<Uint8List> readAvailable({required Duration timeout}) =>
+      Future.delayed(timeout, () => Uint8List(0));
+
+  @override
   Future<void> discardInput() async {}
 
   @override

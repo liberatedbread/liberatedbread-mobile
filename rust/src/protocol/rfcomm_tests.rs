@@ -1,0 +1,341 @@
+// Copyright 2026 Pigs Can Fly Labs LLC
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use crate::spec::parser::parse_device_spec;
+
+fn read(yaml: &str, name: &str) -> Result<ClassicSpec, String> {
+    ClassicSpec::read(&parse_device_spec(yaml).unwrap(), yaml, name)
+}
+
+fn device(serial: &str, rest: &str) -> String {
+    format!(
+        r#"
+device:
+  name: "Box"
+  manufacturer: "Test"
+  manufacturer_status: active
+  protocol: bluetooth_classic
+  transport: rfcomm
+  variants:
+    - {{ model: "One", identification: {{ local_name_prefix: "BOX1" }} }}
+    - {{ model: "Two", identification: {{ local_name_prefix: "BOX2" }} }}
+bluetooth_classic:
+  profiles:
+    - {{ profile: a2dp, role: audio }}
+    - {{ profile: vendor, uuid: "0EF0F502-0000-0000-0000-000000000001", role: control, secure: true, variants: ["One"] }}
+    - {{ profile: spp, uuid: "{SPP_UUID}", channel: 4, role: control, secure: false, variants: ["Two"] }}
+  serial:
+{serial}
+{rest}
+"#
+    )
+}
+
+const PLAIN: &str = r#"
+    correlation: prefix
+    inter_write_delay_ms: 50
+    framing:
+      length_prefix: false
+      rx_start_bytes: ["26", "40"]
+    unsolicited:
+      - name: low_battery
+        prefix: "?? 47 02"
+        length: 4
+        format: [{ offset: 3, length: 1, name: low, type: uint8 }]
+"#;
+
+const COMMANDS: &str = r#"
+initialization:
+  - { command: serial, expect_response: true, delay_ms: 100 }
+commands:
+  serial:
+    description: "Serial"
+    value: [0x23, 0x47, 0x04, 0x00]
+    response:
+      prefix: "26 47 04"
+      length: 6
+      format: [{ offset: 3, length: 3, name: number, type: string }]
+  ring:
+    description: "Ring"
+    value: [0x23, 0x47, 0x05, 0x00]
+    response:
+      prefix: "26 47 05"
+      length: 5
+      format:
+        - { offset: 3, length: 1, name: tone, type: uint8, values: { 1: "Bell" } }
+        - { offset: 4, length: 1, name: volume, type: uint8 }
+  names:
+    description: "No stated length"
+    value: [0x23, 0x47, 0x09, 0x00]
+    response: { prefix: "26 47 09" }
+  set_tone:
+    description: "Tone"
+    template: [0x23, 0x53, 0x05, "{tone}", "{volume}"]
+    parameters:
+      tone: { type: uint8, min: 1, max: 3 }
+      volume: { type: uint8, source: "state:ring.volume" }
+    response: { expected: unknown }
+  wipe:
+    description: "Wipe"
+    value: [0x23, 0x53, 0x07, 0x01]
+    advanced: true
+    response: { expected: false }
+  upload:
+    description: "Upload"
+    template: [0x23, "{image}"]
+    parameters: { image: { type: bytes } }
+  only_two:
+    description: "Two's"
+    value: [0x23, 0x53, 0x15, 0x00]
+entities:
+  - platform: select
+    name: Tone
+    state_command: ring
+    state_field: ring.tone
+    state_mapping: { options: { "1": "Bell", "2": "Chime" } }
+    commands: { select_option: set_tone }
+  - { platform: button, name: Wipe, commands: { press: wipe } }
+  - { platform: button, name: Two, variants: ["Two"], commands: { press: only_two } }
+"#;
+
+fn frames(got: Vec<Frame>) -> Vec<(Vec<u8>, String)> {
+    got.into_iter()
+        .map(|f| (f.bytes, f.names.join(",")))
+        .collect()
+}
+
+#[test]
+fn a_spec_reads_into_a_plan_for_the_model_in_front_of_us() {
+    let one = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
+    assert_eq!(
+        one.endpoints,
+        [Endpoint {
+            service_uuid: Some("0ef0f502-0000-0000-0000-000000000001".into()),
+            channel: None,
+            secure: true
+        }]
+    );
+    assert_eq!(one.write_delay_ms, 50);
+    assert!(!one.wake_required);
+    assert_eq!(
+        one.handshake,
+        [Step {
+            command: "serial".into(),
+            expect_response: true,
+            delay_ms: 100
+        }]
+    );
+    // What only the other model's entity sends is gone, and so is its card.
+    assert!(one.commands.iter().all(|c| c.name != "only_two"));
+    // The wipe is asked about first, so no card sends it.
+    let cards: Vec<_> = one.entities.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(cards, ["Tone"]);
+    let action = &one.entities[0].actions[0];
+    assert_eq!(action.value_parameter.as_deref(), Some("tone"));
+    let command = |name: &str| one.commands.iter().find(|c| c.name == name).unwrap();
+    assert_eq!(command("set_tone").read_back[0].field, "volume");
+    assert_eq!(command("set_tone").reply, Reply::Unknown);
+    assert_eq!(command("wipe").reply, Reply::Silent);
+    assert!(command("upload").unsupported.is_some());
+
+    // A name that is neither model's keeps everything.
+    let unknown = read(&device(PLAIN, COMMANDS), "Something").unwrap();
+    assert_eq!(unknown.endpoints.len(), 2);
+    assert!(unknown.commands.iter().any(|c| c.name == "only_two"));
+}
+
+#[test]
+fn a_value_read_back_must_be_supplied_not_guessed() {
+    let spec = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
+    let mut params = HashMap::from([("tone".to_string(), 2.0)]);
+    assert!(spec.encode("set_tone", &params).is_err());
+    params.insert("volume".into(), 1.0);
+    assert_eq!(
+        spec.encode("set_tone", &params).unwrap(),
+        [0x23, 0x53, 5, 2, 1]
+    );
+}
+
+#[test]
+fn frames_split_across_reads_and_glued_together_come_out_whole() {
+    let mut s = read(&device(PLAIN, COMMANDS), "BOX1").unwrap().splitter();
+    assert!(s.receive(&[0x26]).is_empty());
+    assert!(s.receive(&[0x47, 0x04, b'a', b'b']).is_empty());
+    let got = s.receive(&[b'c', 0x40, 0x47, 0x02, 0xA2, 0x26, 0x47, 0x05, 1]);
+    assert_eq!(
+        frames(got),
+        [
+            (vec![0x26, 0x47, 4, b'a', b'b', b'c'], "serial".into()),
+            (vec![0x40, 0x47, 2, 0xA2], "low_battery".into()),
+        ]
+    );
+    assert_eq!(frames(s.receive(&[0]))[0].1, "ring");
+}
+
+#[test]
+fn an_undocumented_answer_does_not_cost_the_reply_behind_it() {
+    let mut s = read(&device(PLAIN, COMMANDS), "BOX1").unwrap().splitter();
+    let got = s.receive(&[0x26, 0x53, 0x05, 1, 0x26, 0x47, 0x05, 1, 0]);
+    assert_eq!(
+        frames(got),
+        [
+            (vec![0x26, 0x53, 5, 1], String::new()),
+            (vec![0x26, 0x47, 5, 1, 0], "ring".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_reply_of_no_stated_length_ends_when_the_line_goes_quiet() {
+    let mut s = read(&device(PLAIN, COMMANDS), "BOX1").unwrap().splitter();
+    assert!(s.receive(&[0x26, 0x47, 0x09, 7]).is_empty());
+    assert!(s.receive(&[8]).is_empty());
+    assert_eq!(
+        frames(s.idle()),
+        [(vec![0x26, 0x47, 9, 7, 8], "names".into())]
+    );
+    // Half a frame that will never be finished is not passed off as one.
+    assert!(s.receive(&[0x26, 0x47, 0x05]).is_empty());
+    assert_eq!(frames(s.idle())[0].1, "");
+}
+
+#[test]
+fn a_length_field_ends_frames_and_a_nonsense_one_is_skipped() {
+    let serial = r#"
+    framing:
+      length_prefix: true
+      length_offset: 1
+      length_size: 2
+      length_endianness: big
+      length_adjust: 3
+      max_frame_bytes: 64
+      rx_start_bytes: ["aa"]
+"#;
+    let rest = r#"
+commands:
+  ask: { description: "Ask", value: [1], response: { prefix: "aa ?? ?? 09" } }
+"#;
+    let mut s = read(&device(serial, rest), "x").unwrap().splitter();
+    let got = s.receive(&[
+        0x00, 0xaa, 0xff, 0xff, 0xaa, 0, 2, 9, 1, 0xaa, 0, 1, 7, 0xaa, 0,
+    ]);
+    assert_eq!(
+        frames(got),
+        [
+            (vec![0, 0xaa, 0xff, 0xff], String::new()),
+            (vec![0xaa, 0, 2, 9, 1], "ask".into()),
+            (vec![0xaa, 0, 1, 7], String::new()),
+        ]
+    );
+    // The two bytes held back were the start of the shortest frame there is.
+    assert_eq!(
+        frames(s.receive(&[0, 0xaa])),
+        [(vec![0xaa, 0, 0], String::new())]
+    );
+}
+
+#[test]
+fn arbitrary_bytes_never_stall_or_grow_the_buffer() {
+    let mut s = read(&device(PLAIN, COMMANDS), "BOX1").unwrap().splitter();
+    let mut seed = 7u32;
+    let mut out = 0;
+    let mut fed = 0;
+    for _ in 0..2_000 {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let chunk = seed.to_be_bytes();
+        fed += chunk.len();
+        out += s
+            .receive(&chunk)
+            .iter()
+            .map(|f| f.bytes.len())
+            .sum::<usize>();
+    }
+    out += s.idle().iter().map(|f| f.bytes.len()).sum::<usize>();
+    out += s.idle().iter().map(|f| f.bytes.len()).sum::<usize>();
+    assert_eq!(out, fed);
+}
+
+#[test]
+fn what_the_engine_would_get_wrong_is_refused() {
+    let prose = "initialization: [{ description: 'Prove yourself' }]";
+    let commands = "commands: { go: { description: Go, value: [1] } }";
+    let refused = |serial: &str, rest: &str| read(&device(serial, rest), "x").unwrap_err();
+    assert!(refused(PLAIN, &format!("{prose}\n{commands}")).contains("handshake"));
+    let stuffed = r#"
+    framing: { rx_start_bytes: ["7e"] }
+    unsolicited: [{ name: shot, prefix: "83 21" }]
+"#;
+    assert!(refused(stuffed, commands).contains("wrapped"));
+    assert!(refused("    encoding: binary", "").contains("no command"));
+    assert!(refused(PLAIN, &format!("protocol_handler: own\n{commands}")).contains("handler"));
+}
+
+fn vendored(name: &str) -> String {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/protocol-specs/device-specs/devices/"
+    );
+    std::fs::read_to_string(format!("{dir}{name}.yaml")).unwrap()
+}
+
+#[test]
+fn an_a170_is_driven_over_its_insecure_serial_port() {
+    let yaml = vendored("quin-pillcalendar");
+    let parsed = parse_device_spec(&yaml).unwrap();
+    assert!(found_over_ble(&parsed));
+    let spec = ClassicSpec::read(&parsed, &yaml, "A170").unwrap();
+    assert_eq!(spec.endpoints.len(), 1);
+    assert_eq!(spec.endpoints[0].service_uuid.as_deref(), Some(SPP_UUID));
+    assert!(!spec.endpoints[0].secure);
+    assert!(spec.wake_required);
+    assert!(spec.commands.iter().all(|c| c.name != "set_horn_volume"));
+
+    // The spec's own worked example of a clock.
+    let clock = [
+        ("year", 26.0),
+        ("month", 9.0),
+        ("day", 27.0),
+        ("hour", 14.0),
+        ("minute", 5.0),
+        ("second", 9.0),
+    ]
+    .map(|(k, v)| (k.to_string(), v));
+    assert_eq!(
+        spec.encode("set_clock", &HashMap::from(clock)).unwrap(),
+        [0x23, 0x53, 0x01, 0x1A, 0x09, 0x1B, 0x0E, 0x05, 0x09]
+    );
+    let mut s = spec.splitter();
+    let got = s.receive(&[0x26, 0x47, 0x08, 0, 0, 0x5A]);
+    assert_eq!(got[0].names, ["query_battery"]);
+    let values = spec.decode_value("query_battery", &got[0].bytes).unwrap();
+    assert_eq!(values.get("battery").unwrap().as_int(), Some(90));
+}
+
+#[test]
+fn an_elm327_answers_in_text_up_to_its_prompt() {
+    let yaml = vendored("obd2-bluetooth-adapter");
+    let parsed = parse_device_spec(&yaml).unwrap();
+    // Its Low Energy relatives are driven over GATT.
+    assert!(!found_over_ble(&parsed));
+    let spec = ClassicSpec::read(&parsed, &yaml, "OBDII").unwrap();
+    assert_eq!(spec.encode("reset", &HashMap::new()).unwrap(), b"ATZ\r");
+    // What it asks the car is the spec's, and only what needs no header set.
+    assert_eq!(spec.encode("read_vin", &HashMap::new()).unwrap(), b"0902\r");
+    assert!(spec.encode("read_vin_uds", &HashMap::new()).is_err());
+    let mut s = spec.splitter();
+    assert!(s.receive(b"ATZ\r\r\rELM327 ").is_empty());
+    assert!(s.idle().is_empty());
+    let got = s.receive(b"v1.5\r\r>");
+    assert!(got[0].text);
+    assert_eq!(got[0].bytes, b"ATZ\r\r\rELM327 v1.5\r\r");
+}
+
+#[test]
+fn every_obd_adapter_asks_the_car_the_same_way() {
+    let yaml = vendored("obdlink-mx-plus");
+    let spec = read(&yaml, "OBDLink MX+ 1").unwrap();
+    assert_eq!(spec.encode("read_vin", &HashMap::new()).unwrap(), b"0902\r");
+    let vin = spec.commands.iter().find(|c| c.name == "read_vin").unwrap();
+    assert_eq!(vin.reply, Reply::Text);
+}

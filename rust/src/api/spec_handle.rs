@@ -35,6 +35,7 @@ use flutter_rust_bridge::frb;
 use crate::spec::parser::parse_device_spec;
 use crate::spec::types::DeviceSpec;
 
+use super::classic_api::ClassicEntryDto;
 use super::device_api::{
     ble_provisioning_profiles_over, decode_with_protocol, encode_command_with_spec,
     encode_command_writes_with_spec, encode_entity_value_with_spec,
@@ -305,6 +306,7 @@ struct CatalogueSpec {
     protocol_handler: Option<String>,
     gatt_service_uuids: Vec<String>,
     gatt_characteristics: Vec<GattCharacteristicDto>,
+    classic: Option<ClassicEntryDto>,
 }
 
 /// An empty catalogue, ready for [`CatalogueHandle::add_specs`].
@@ -313,6 +315,8 @@ pub fn new_catalogue() -> CatalogueHandle {
         entries: Vec::new(),
     }
 }
+
+type ParsedSpec = (DeviceSpec, Option<ClassicEntryDto>);
 
 /// Parse a chunk of the catalogue across every core the device has, keeping
 /// the caller's order.
@@ -331,7 +335,15 @@ pub fn new_catalogue() -> CatalogueHandle {
 fn parse_chunk(
     keys: Vec<String>,
     yamls: Vec<String>,
-) -> Vec<(String, Result<DeviceSpec, crate::error::SpecError>)> {
+) -> Vec<(String, Result<ParsedSpec, crate::error::SpecError>)> {
+    // The Classic side is read here because it needs the text, which is
+    // dropped with the chunk.
+    let parse = |yaml: &str| {
+        parse_device_spec(yaml).map(|spec| {
+            let classic = ClassicEntryDto::of(&spec, yaml);
+            (spec, classic)
+        })
+    };
     let items: Vec<(String, String)> = keys.into_iter().zip(yamls).collect();
     let workers = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -341,7 +353,7 @@ fn parse_chunk(
         return items
             .into_iter()
             .map(|(key, yaml)| {
-                let parsed = parse_device_spec(&yaml);
+                let parsed = parse(&yaml);
                 (key, parsed)
             })
             .collect();
@@ -354,7 +366,7 @@ fn parse_chunk(
                 scope.spawn(move || {
                     slice
                         .iter()
-                        .map(|(key, yaml)| (key.clone(), parse_device_spec(yaml)))
+                        .map(|(key, yaml)| (key.clone(), parse(yaml)))
                         .collect::<Vec<_>>()
                 })
             })
@@ -401,6 +413,8 @@ pub struct CatalogueEntryDto {
     /// Every characteristic those services declare. Services are shared far
     /// more often than what is in them is.
     pub gatt_characteristics: Vec<GattCharacteristicDto>,
+    /// Its Bluetooth Classic side, for a spec that has one.
+    pub classic: Option<ClassicEntryDto>,
 }
 
 /// One declared characteristic, as much of it as says which device it is on.
@@ -458,7 +472,7 @@ impl CatalogueHandle {
         let mut failures = Vec::new();
         for (key, parsed) in parse_chunk(keys, yamls) {
             match parsed {
-                Ok(spec) => {
+                Ok((spec, classic)) => {
                     // The identity projection and the GATT service list are
                     // built here, once, off the UI isolate. They come from
                     // the same `DeviceSpecDto` the by-value path would have
@@ -496,6 +510,7 @@ impl CatalogueHandle {
                                     })
                             })
                             .collect(),
+                        classic,
                         spec: Arc::new(spec),
                     });
                 }
@@ -520,6 +535,7 @@ impl CatalogueHandle {
                 protocol_handler: entry.protocol_handler.clone(),
                 gatt_service_uuids: entry.gatt_service_uuids.clone(),
                 gatt_characteristics: entry.gatt_characteristics.clone(),
+                classic: entry.classic.clone(),
             })
             .collect()
     }
@@ -751,6 +767,91 @@ device:
             .unwrap();
         assert!(failures.is_empty(), "{failures:?}");
         catalogue.udp_broadcast_probes()
+    }
+
+    /// One-spec catalogue identified by `acme:tv` whose single `ssdp` method
+    /// is asked with `target` and names the device at `path` / `source`.
+    fn name_queries_for(target: &str, path: &str, source: &str) -> Vec<SsdpNameQueryDto> {
+        let yaml = format!(
+            r#"
+device:
+  name: "Named Thing"
+  manufacturer: "Acme"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  identification:
+    ssdp_search_targets: ["acme:tv"]
+    default_port: 8060
+    advertised_port_unreliable: true
+  discovery:
+    methods:
+      - type: ssdp
+        ssdp:
+          search_targets: ["{target}"]
+          query_path: "{path}"
+          response_mapping:
+            location:
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys: [{{source: "xml://info/serial"}}]
+                  display: {{source: "{source}"}}
+"#
+        );
+        let mut catalogue = new_catalogue();
+        let failures = catalogue
+            .add_specs(vec!["named.yaml".into()], vec![yaml])
+            .unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+        catalogue.ssdp_name_queries()
+    }
+
+    #[test]
+    fn a_spec_that_says_where_the_name_is_yields_the_request_for_it() {
+        assert_eq!(
+            name_queries_for("acme:tv", "/query/info", "xml://info/name"),
+            vec![SsdpNameQueryDto {
+                search_targets: vec!["acme:tv".into()],
+                path: "/query/info".into(),
+                default_port: Some(8060),
+                advertised_port_unreliable: true,
+                name_path: vec!["info".into(), "name".into()],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_name_query_that_should_not_be_sent_is_left_out() {
+        let shared = "urn:schemas-upnp-org:device:MediaRenderer:1";
+        for (target, path, source, why) in [
+            (
+                shared,
+                "/info",
+                "xml://info/name",
+                "not an identifying target",
+            ),
+            (
+                "acme:tv",
+                "//evil.example/x",
+                "xml://info/name",
+                "another host",
+            ),
+            (
+                "acme:tv",
+                "http://evil.example/",
+                "xml://info/name",
+                "a URL",
+            ),
+            (
+                "acme:tv",
+                "/info",
+                "jsonrpc://system/name",
+                "not in the document",
+            ),
+            ("acme:tv", "/info", "xml://info//name", "a path with a hole"),
+        ] {
+            assert!(name_queries_for(target, path, source).is_empty(), "{why}");
+        }
     }
 
     /// A pack's `broadcast_address` is a free string: a public unicast
@@ -1136,6 +1237,52 @@ impl CatalogueHandle {
                     } else {
                         mapping.display.as_ref().map(field)
                     },
+                });
+            }
+        }
+        out
+    }
+}
+
+/// One request that turns an SSDP reply into the name a device's owner gave
+/// it, ready for a caller to send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SsdpNameQueryDto {
+    /// Send it to a device that answered one of these, compared without case.
+    pub search_targets: Vec<String>,
+    /// The path to GET over plain HTTP.
+    pub path: String,
+    /// The spec's port for the device's API, when it states one.
+    pub default_port: Option<u16>,
+    /// Use [`Self::default_port`] whatever the reply's LOCATION says: a Roku
+    /// has been seen advertising 7250 and serves ECP only on 8060.
+    pub advertised_port_unreliable: bool,
+    /// Element names from the XML reply's root down to the name.
+    pub name_path: Vec<String>,
+}
+
+impl CatalogueHandle {
+    /// Every "ask the device its name" request the catalogue declares.
+    ///
+    /// Plain HTTP only. A spec whose API is behind TLS has a certificate
+    /// policy to honour first, which a scan is no place for.
+    pub fn ssdp_name_queries(&self) -> Vec<SsdpNameQueryDto> {
+        let mut out = Vec::new();
+        for entry in &self.entries {
+            let device = &entry.spec.device;
+            let Some(ident) = device.identification.as_ref() else {
+                continue;
+            };
+            if ident.default_scheme.as_deref().is_some_and(|s| s != "http") {
+                continue;
+            }
+            for query in device.ssdp_name_queries() {
+                out.push(SsdpNameQueryDto {
+                    search_targets: query.search_targets,
+                    path: query.path,
+                    default_port: ident.default_port,
+                    advertised_port_unreliable: ident.advertised_port_unreliable,
+                    name_path: query.name_path,
                 });
             }
         }

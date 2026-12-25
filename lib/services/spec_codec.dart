@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../src/rust/api/classic_api.dart' show ClassicEntryDto;
 import '../src/rust/api/device_api.dart';
 import '../src/rust/api/readonly_api.dart' show ReadOnlySurfaceDto;
 import '../src/rust/api/print_api.dart'
@@ -18,6 +19,7 @@ import '../src/rust/api/spec_handle.dart'
         CatalogueEntryDto,
         GattCharacteristicDto,
         SpecLoadFailureDto,
+        SsdpNameQueryDto,
         UdpProbeDto;
 
 // Re-export the flutter_rust_bridge DTOs so widgets and tests depend on this
@@ -26,6 +28,7 @@ import '../src/rust/api/spec_handle.dart'
 // without the native library. (Their generated `==` compares List fields by
 // reference, not deeply — see device_spec_match_provider for where the match
 // lookup works around that.)
+export '../src/rust/api/classic_api.dart' show ClassicEntryDto;
 export '../src/rust/api/readonly_api.dart' show ReadOnlySurfaceDto;
 export '../src/rust/protocol/readonly.dart' show ReadOnlyCommandDto;
 export '../src/rust/api/device_api.dart'
@@ -162,6 +165,7 @@ export '../src/rust/api/spec_handle.dart'
         CatalogueEntryDto,
         GattCharacteristicDto,
         SpecLoadFailureDto,
+        SsdpNameQueryDto,
         UdpIdentityFieldDto,
         UdpProbeDto;
 
@@ -1407,6 +1411,10 @@ abstract class SpecCatalogue {
   /// then takes a spec and nothing else (SPECS_TO_FIX.md S-10).
   Future<List<UdpProbeDto>> udpBroadcastProbes();
 
+  /// Every request the catalogue declares for reading a device's name after
+  /// it answers SSDP, whose reply carries none.
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries();
+
   /// Rank the catalogue against one device seen during a BLE scan, best
   /// first; `specIndex` is a [specs] index.
   ///
@@ -1468,6 +1476,9 @@ class CatalogueSpec {
   /// `withCharacteristicEvidence`.
   final List<GattCharacteristicDto> gattCharacteristics;
 
+  /// Its Bluetooth Classic side, for a spec that has one.
+  final ClassicEntryDto? classic;
+
   const CatalogueSpec({
     required this.index,
     required this.key,
@@ -1476,6 +1487,7 @@ class CatalogueSpec {
     required this.protocolHandler,
     required this.gattServiceUuids,
     this.gattCharacteristics = const [],
+    this.classic,
   });
 
   /// From the projection Rust hands back, joined to the text Dart already
@@ -1489,6 +1501,7 @@ class CatalogueSpec {
         protocolHandler: dto.protocolHandler,
         gattServiceUuids: dto.gattServiceUuids,
         gattCharacteristics: dto.gattCharacteristics,
+        classic: dto.classic,
       );
 
   String get deviceName => identity.deviceName;
@@ -1604,6 +1617,9 @@ class EmptySpecCatalogue implements SpecCatalogue {
 
   @override
   Future<List<UdpProbeDto>> udpBroadcastProbes() async => const [];
+
+  @override
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries() async => const [];
 
   @override
   Future<List<ScanMatch>> matchScanned(ScannedDeviceDto device) async =>
@@ -1735,6 +1751,9 @@ class FallbackSpecCatalogue implements SpecCatalogue {
   /// "none" costs only the probes the dedicated transports send anyway.
   @override
   Future<List<UdpProbeDto>> udpBroadcastProbes() async => const [];
+
+  @override
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries() async => const [];
 
   // The by-value codec doors, over this catalogue's own entries: this
   // catalogue has no Rust-side parse to match against.

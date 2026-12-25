@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/log.dart';
 import '../models/network_device.dart';
 import '../services/mock_network_scan_service.dart';
+import '../services/network_name_cache.dart';
 import '../services/network_scan_service.dart';
 import '../services/real_network_scan_service.dart';
 import '../services/spec_codec.dart';
 import 'ble_provider.dart' show isMockMode;
 import 'device_spec_match_provider.dart';
+import 'saved_device_provider.dart' show sharedPreferencesProvider;
 import 'scan_match_provider.dart';
 import 'spec_codec_provider.dart';
 
@@ -38,6 +40,9 @@ final networkScanServiceProvider = Provider<NetworkScanService>((ref) {
         return const [];
       }
     },
+    nameQuerySource: () async =>
+        (await ref.read(specCatalogueProvider.future)).ssdpNameQueries(),
+    nameCache: _nameCache(ref),
     delimitedFieldReader: (datagram) => ref
         .read(specCodecProvider)
         .parseSensemeDiscoveryReply(datagram: datagram),
@@ -50,6 +55,17 @@ final networkScanServiceProvider = Provider<NetworkScanService>((ref) {
   ref.onDispose(() => service.stopScan());
   return service;
 });
+
+/// The names earlier scans heard, or null where the app has no preferences
+/// (a harness that did not supply them): a scan needs none.
+NetworkNameCache? _nameCache(Ref ref) {
+  try {
+    return NetworkNameCache(ref.read(sharedPreferencesProvider));
+  } catch (e) {
+    Log.net.debug('no store for device names: $e');
+    return null;
+  }
+}
 
 /// The identifying half of a device found on the network.
 ///

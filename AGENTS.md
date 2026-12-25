@@ -151,6 +151,8 @@ skip it.
   Radios live in `rust/src/protocol/radio/` (codecs), `*_programmer.dart`
   (sessions: serial, and the radio's own BLE in `baofeng_ble_programmer.dart`,
   all implementing `RadioProgrammer`) and `*serial_port_service.dart` (cables).
+  Bluetooth Classic serial devices live in `rust/src/protocol/rfcomm.rs` (what
+  a spec says) and `*classic_link_service.dart` (sockets, Android and Linux).
 - **Nothing about one make of UV printer goes in the screens.** A driver
   extends `UvPrinterController`: it declares what its printer has (beds,
   layers, options, tasks, calibrations), `report`s how it is and `send`s what

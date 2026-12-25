@@ -7,8 +7,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
+import 'package:liberated_bread_mobile/providers/device_type_options_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -63,6 +66,38 @@ void main() {
       expect(scanned, [contains('Pill Box')], reason: service);
       expect(opened, [contains('Pill Box')], reason: service);
     }
+  });
+
+  test('an A170 is driven over its serial stream, not over GATT', () async {
+    final specs = await catalogue();
+    if (specs == null) return markTestSkipped('Rust lib not loaded');
+    final box = specs.specs.singleWhere(
+      (s) => s.identity.localNamePrefixes.contains('A170'),
+    );
+    expect(classicStreamFoundOverBle(box), isNotNull);
+    final offered = deviceTypeOptions(specs.specs, discoveredUuids: const []);
+    expect(offered.map((o) => o.spec.key), contains(box.key));
+  });
+
+  test('a paired device is known by its name, a bare module by nothing', () {
+    return catalogue().then((specs) {
+      if (specs == null) return markTestSkipped('Rust lib not loaded');
+      CatalogueSpec? type(String name) => specForPairedDevice(
+        ClassicDevice(
+          address: '00:00:5E:00:53:01',
+          name: name,
+          serviceUuids: const [sppServiceUuid],
+        ),
+        specs.specs,
+      );
+      final reader = type('OBDII');
+      expect(reader?.deviceName, contains('OBD'));
+      expect(classicStreamOf(reader!), isNotNull);
+      // Found over BLE it is another make of adapter, driven over GATT.
+      expect(classicStreamFoundOverBle(reader), isNull);
+      expect(type('OBDLink MX+ 12345')?.deviceName, contains('MX+'));
+      expect(type('Some serial module'), isNull);
+    });
   });
 
   test('a name given as a pattern counts as the name', () async {

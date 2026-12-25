@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/hex.dart';
 import '../services/spec_codec.dart';
 import 'ble_pairing_guide_provider.dart' show isOffered;
+import 'classic_link_provider.dart' show classicStreamFoundOverBle;
 import 'classic_printer_provider.dart' show classicProfileOf;
 import 'device_spec_match_provider.dart';
 
@@ -34,8 +35,7 @@ class DeviceTypeOption {
 /// with a device that shows [discoveredUuids], the most shared leading, then
 /// the rest by name.
 ///
-/// A type with neither a GATT service nor a printer's Classic link is left
-/// out: there would be nothing to send. So is what the pairing guide leaves
+/// A type with neither a GATT service nor a Classic link is left out: there would be nothing to send. So is what the pairing guide leaves
 /// out ([isOffered]). A pack's copy stands for the bundled one it replaces.
 List<DeviceTypeOption> deviceTypeOptions(
   List<CatalogueSpec> specs, {
@@ -45,7 +45,9 @@ List<DeviceTypeOption> deviceTypeOptions(
   final options = [
     for (final spec in specEntriesByKey(specs).values)
       if (isOffered(spec) &&
-          (spec.gattServiceUuids.isNotEmpty || classicProfileOf(spec) != null))
+          (spec.gattServiceUuids.isNotEmpty ||
+              classicProfileOf(spec) != null ||
+              classicStreamFoundOverBle(spec) != null))
         DeviceTypeOption(
           spec: spec,
           declared: tellingServicesOf(spec).length,

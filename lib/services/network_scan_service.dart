@@ -62,8 +62,10 @@ abstract class NetworkScanService {
   /// Discover devices, emitting each as it is found (and again as more is
   /// learned about it, the same way the BLE scan re-emits on change).
   ///
-  /// Passive in the sense that matters: it sends multicast queries that any
-  /// device may answer, and never opens a connection to a specific host.
+  /// Asks the network, not hosts: it sends queries that any device may answer.
+  /// The one connection it opens is to a device that just answered, whose
+  /// spec names a document to read its name from (a Roku's
+  /// `/query/device-info`), and that is a plain GET.
   ///
   /// [extraSearchTargets] are vendor-specific SSDP search targets to query
   /// alongside the standard `ssdp:all`, deduplicated by the implementation.

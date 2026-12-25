@@ -1647,6 +1647,9 @@ class RustSpecCatalogue implements SpecCatalogue {
   Future<List<UdpProbeDto>> udpBroadcastProbes() =>
       _handle.udpBroadcastProbes();
 
+  @override
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries() => _handle.ssdpNameQueries();
+
   // Only the device crosses: the identities and parses stay in Rust.
   @override
   Future<List<ScanMatch>> matchScanned(ScannedDeviceDto device) =>

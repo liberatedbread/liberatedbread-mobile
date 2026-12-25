@@ -101,6 +101,19 @@ pub fn read_exact(handle: u32, len: usize, timeout_ms: u32) -> anyhow::Result<Re
     with_port(handle, |p| imp::read_exact(p, len, timeout_ms))
 }
 
+/// Read whatever has arrived, up to `max` bytes, waiting up to `timeout_ms`
+/// for the first of them. Nothing by then is an empty read, not an error.
+pub fn read_available(handle: u32, max: usize, timeout_ms: u32) -> anyhow::Result<Vec<u8>> {
+    let first = read_exact(handle, 1, timeout_ms)?;
+    if first.timed_out || max <= 1 {
+        return Ok(first.data);
+    }
+    let waiting = with_port(handle, imp::waiting)?.min(max - 1);
+    let mut data = first.data;
+    data.extend(read_exact(handle, waiting, 50)?.data);
+    Ok(data)
+}
+
 /// Forget anything received and not yet read.
 pub fn discard_input(handle: u32) -> anyhow::Result<()> {
     with_port(handle, imp::discard_input)
@@ -253,6 +266,11 @@ mod imp {
         })
     }
 
+    /// How many bytes have arrived and not been read.
+    pub fn waiting(port: &mut Port) -> anyhow::Result<usize> {
+        Ok(port.0.bytes_to_read()? as usize)
+    }
+
     pub fn discard_input(port: &mut Port) -> anyhow::Result<()> {
         port.0.clear(ClearBuffer::Input)?;
         Ok(())
@@ -283,6 +301,10 @@ mod imp {
     }
 
     pub fn read_exact(_port: &mut Port, _len: usize, _timeout_ms: u32) -> anyhow::Result<Read> {
+        unsupported()
+    }
+
+    pub fn waiting(_port: &mut Port) -> anyhow::Result<usize> {
         unsupported()
     }
 
@@ -322,6 +344,20 @@ mod tests {
         #[cfg(target_os = "macos")]
         let handle = register(imp::from_tty(near)).expect("register the near end");
         (radio, handle)
+    }
+
+    #[test]
+    fn a_read_of_what_there_is_takes_it_all_and_no_more() {
+        let (mut far, handle) = pair();
+        assert!(read_available(handle, 64, 20).unwrap().is_empty());
+        far.write_all(b"hello").unwrap();
+        far.flush().unwrap();
+        let mut got = Vec::new();
+        while got.len() < 5 {
+            got.extend(read_available(handle, 3, 500).unwrap());
+        }
+        assert_eq!(got, b"hello");
+        close(handle).unwrap();
     }
 
     #[test]

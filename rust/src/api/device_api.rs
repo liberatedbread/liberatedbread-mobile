@@ -5330,7 +5330,7 @@ fn regex_for(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
 /// An empty needle is treated as absent rather than as a wildcard, the same
 /// rule an empty prefix gets: a matcher that claims every device is never
 /// what the author meant.
-fn value_matches(kind: &str, needle: &str, haystack: &str) -> bool {
+pub(crate) fn value_matches(kind: &str, needle: &str, haystack: &str) -> bool {
     if needle.is_empty() {
         return false;
     }

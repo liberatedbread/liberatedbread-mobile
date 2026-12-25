@@ -7,12 +7,13 @@
 
 import '../frb_generated.dart';
 import '../spec/types.dart';
+import 'classic_api.dart';
 import 'device_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `decode_hex`, `entry_at`, `identities`, `parse_chunk`, `permitted_probe_destination`, `popled_field`, `specs_at`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CatalogueSpec`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Parse a spec and keep it, returning the handle that addresses it.
 ///
@@ -110,6 +111,12 @@ abstract class CatalogueHandle implements RustOpaqueInterface {
   /// This is how a screen goes from "spec 41 matched" to driving the
   /// device: no re-parse, and no YAML crossing in either direction.
   Future<LoadedSpec> specAt({required int index});
+
+  /// Every "ask the device its name" request the catalogue declares.
+  ///
+  /// Plain HTTP only. A spec whose API is behind TLS has a certificate
+  /// policy to honour first, which a scan is no place for.
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries();
 
   /// Every UDP discovery probe the catalogue declares.
   ///
@@ -238,6 +245,9 @@ class CatalogueEntryDto {
   /// more often than what is in them is.
   final List<GattCharacteristicDto> gattCharacteristics;
 
+  /// Its Bluetooth Classic side, for a spec that has one.
+  final ClassicEntryDto? classic;
+
   const CatalogueEntryDto({
     required this.index,
     required this.key,
@@ -245,6 +255,7 @@ class CatalogueEntryDto {
     this.protocolHandler,
     required this.gattServiceUuids,
     required this.gattCharacteristics,
+    this.classic,
   });
 
   @override
@@ -254,7 +265,8 @@ class CatalogueEntryDto {
       identity.hashCode ^
       protocolHandler.hashCode ^
       gattServiceUuids.hashCode ^
-      gattCharacteristics.hashCode;
+      gattCharacteristics.hashCode ^
+      classic.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -266,7 +278,8 @@ class CatalogueEntryDto {
           identity == other.identity &&
           protocolHandler == other.protocolHandler &&
           gattServiceUuids == other.gattServiceUuids &&
-          gattCharacteristics == other.gattCharacteristics;
+          gattCharacteristics == other.gattCharacteristics &&
+          classic == other.classic;
 }
 
 /// One catalogue entry's match against a connected device.
@@ -372,6 +385,53 @@ class SpecLoadFailureDto {
           runtimeType == other.runtimeType &&
           key == other.key &&
           message == other.message;
+}
+
+/// One request that turns an SSDP reply into the name a device's owner gave
+/// it, ready for a caller to send.
+class SsdpNameQueryDto {
+  /// Send it to a device that answered one of these, compared without case.
+  final List<String> searchTargets;
+
+  /// The path to GET over plain HTTP.
+  final String path;
+
+  /// The spec's port for the device's API, when it states one.
+  final int? defaultPort;
+
+  /// Use [`Self::default_port`] whatever the reply's LOCATION says: a Roku
+  /// has been seen advertising 7250 and serves ECP only on 8060.
+  final bool advertisedPortUnreliable;
+
+  /// Element names from the XML reply's root down to the name.
+  final List<String> namePath;
+
+  const SsdpNameQueryDto({
+    required this.searchTargets,
+    required this.path,
+    this.defaultPort,
+    required this.advertisedPortUnreliable,
+    required this.namePath,
+  });
+
+  @override
+  int get hashCode =>
+      searchTargets.hashCode ^
+      path.hashCode ^
+      defaultPort.hashCode ^
+      advertisedPortUnreliable.hashCode ^
+      namePath.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SsdpNameQueryDto &&
+          runtimeType == other.runtimeType &&
+          searchTargets == other.searchTargets &&
+          path == other.path &&
+          defaultPort == other.defaultPort &&
+          advertisedPortUnreliable == other.advertisedPortUnreliable &&
+          namePath == other.namePath;
 }
 
 /// One field a UDP reply is read for, with its dialect split out.

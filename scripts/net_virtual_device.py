@@ -181,6 +181,28 @@ DEFAULT_SCENARIO = [
             },
         ],
     },
+    # Three TVs announcing the SAME type, as every AirPlay house has. This
+    # responder answers each question alone, with no additional records, so
+    # resolving them one after another takes three scan windows and a scan
+    # that does names only the first. Each has its own instance name to lose.
+    *(
+        {
+            'name': f'{room} TV',
+            'address': f'198.51.100.{host}',
+            'mdns': [
+                {
+                    'instance': f'{room} TV',
+                    'type': '_lbtv._tcp.local',
+                    'target': f'tv-{host}.local',
+                    'port': 7000,
+                    'hide_from_meta_query': True,
+                    'txt': {'model': 'Virtual TV'},
+                },
+            ],
+        }
+        for room, host in (('Living Room', 21), ('Bedroom', 22),
+                           ('Kitchen', 23))
+    ),
 ]
 
 

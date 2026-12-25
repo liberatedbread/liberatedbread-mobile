@@ -181,6 +181,7 @@ class DeviceListTile extends StatelessWidget {
 
   /// What [onConfigure] does, for its tooltip and semantics. Required with it.
   final String? configureTooltip;
+  final IconData configureIcon;
 
   /// Print an asset label for this device (name, address, QR code) on a
   /// saved label printer. Drawn before [onConfigure] when set.
@@ -233,6 +234,7 @@ class DeviceListTile extends StatelessWidget {
     this.onForget,
     this.onConfigure,
     this.configureTooltip,
+    this.configureIcon = Icons.tune,
     this.onPrintLabel,
     this.badge,
     this.badgeIsClaim = false,
@@ -393,7 +395,7 @@ class DeviceListTile extends StatelessWidget {
                 ),
               if (onConfigure != null)
                 IconButton(
-                  icon: const Icon(Icons.tune),
+                  icon: Icon(configureIcon),
                   iconSize: 18,
                   tooltip: configureTooltip,
                   onPressed: onConfigure,
