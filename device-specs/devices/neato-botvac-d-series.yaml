@@ -453,20 +453,13 @@ bus:
       direction: "to_device"
       writes: true
       verification: "reported"
-      notes: "Starts, pauses, resumes and stops house or spot cleaning and sends the robot to base. An autonomous clean drives the robot with its own navigation and cliff sensors in charge; that is the product's normal function and is not flagged advanced here. The manual-drive events are a separate message."
+      notes: "Starts, pauses, resumes and stops house or spot cleaning and sends the robot to base. An autonomous clean drives the robot with its own navigation and cliff sensors in charge; that is the product's normal function and is an ordinary command here. The manual-drive events are a separate message."
     - name: "set_event_manual_drive"
       description: "D3-D7 manual-drive events (forward, backwards, turn, arc; key down / key up)."
       direction: "to_device"
       writes: true
-      advanced: true
-      advanced_reason: >
-        Moves the robot under remote control: a key-down event keeps it
-        driving until the matching key-up or the button-timeout event
-        arrives. A dropped key-up over a flaky link leaves it moving toward
-        whatever is in front. Drive only with the robot in view; to stop, send
-        the key-up, then STOP_CLEANING, or press the robot's Start button.
       verification: "reported"
-      notes: "Event names in protocol_details.neato_serial.set_event.manual_drive_events. Implemented by fang as buttons; whether the firmware enforces its own key-up timeout is not documented."
+      notes: "Event names in protocol_details.neato_serial.set_event.manual_drive_events. Implemented by fang as buttons; whether the firmware enforces its own key-up timeout is not documented. A key-down keeps the robot driving until the key-up arrives, so a dropped key-up over a flaky link leaves it moving. Drive with the robot in view; to stop, send the key-up, then STOP_CLEANING, or press Start on the robot."
     - name: "clean_house"
       description: "Classic command: start a house clean. The Botvac Connected's (gen2) way to start; listed on D3-D7 but SetEvent is preferred there."
       direction: "to_device"
@@ -579,8 +572,7 @@ bus:
       direction: "to_device"
       request: "53 65 74 53 79 73 74 65 6d 4d 6f 64 65 20 50 6f 77 65 72 43 79 63 6c 65 0a"
       writes: true
-      advanced: true
-      advanced_reason: >
+      notes: >
         Reboots the robot, abandoning any cleaning run and dropping the serial
         console for about a minute (OpenNeato allows up to 2 minutes for the
         boot). Harmless otherwise; the robot comes back on its own.
@@ -590,8 +582,7 @@ bus:
       direction: "to_device"
       request: "53 65 74 53 79 73 74 65 6d 4d 6f 64 65 20 53 68 75 74 64 6f 77 6e 0a"
       writes: true
-      advanced: true
-      advanced_reason: >
+      notes: >
         Turns the robot off. It cannot be turned back on over the console —
         someone has to press Start, or put it on its charge base — so a
         remote shutdown strands a robot nobody is near.

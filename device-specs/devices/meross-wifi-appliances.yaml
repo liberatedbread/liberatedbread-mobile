@@ -34,7 +34,7 @@ device:
       door and photo-eye/obstruction systems. Never treat GarageDoor.State.open
       as proof that unattended closing is safe. This project's integration is
       experimental and unaffiliated with Meross.
-    acknowledge_required: true
+    acknowledge_required: false
     advisory_url: "https://d386u2e9lj99mt.cloudfront.net/public/staticfile/1688608956001/6946162.pdf"
   notes: >
     SCOPE: Meross Wi-Fi plugs/switches using Appliance.Control.ToggleX and the
@@ -339,8 +339,7 @@ commands:
     parameters:
       account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
       device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
-    advanced: true
-    advanced_reason: "Attended mains relay write: onoff=1 can energize equipment. Confirm the channel and attached load, then read back System.All."
+    notes: "Attended mains relay write: onoff=1 can energize equipment. Confirm the channel and attached load, then read back System.All."
     verification: "reported"
   togglex_off:
     description: "SET ToggleX channel 0 onoff=0 through the signed/encrypted Meross transform."
@@ -354,8 +353,7 @@ commands:
     parameters:
       account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
       device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
-    advanced: true
-    advanced_reason: "Attended mains relay write: removing power may interrupt equipment or its shutdown sequence. Confirm the load and read back System.All."
+    notes: "Attended mains relay write: removing power may interrupt equipment or its shutdown sequence. Confirm the load and read back System.All."
     verification: "reported"
   get_garage_state:
     description: "GET GarageDoor.State channel 0; use actual contact/digest state rather than assuming the last command succeeded."
@@ -385,8 +383,7 @@ commands:
     parameters:
       account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
       device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
-    advanced: true
-    advanced_reason: "The door may open immediately and remain unattended. Confirm identity, location and obstructions; monitor actual contact state to completion."
+    notes: "The door may open immediately and remain unattended. Confirm identity, location and obstructions; monitor actual contact state to completion."
     verification: "reported"
   garage_close:
     description: "Attended SET GarageDoor.State channel 0 open=0 with the bound UUID; never an unattended-close automation."
@@ -400,8 +397,7 @@ commands:
     parameters:
       account_key: { type: "string", required: true, source: "credential:account_key", description: "The existing stock Meross account key, or the different key deliberately selected during supported legacy Config.Key provisioning." }
       device_uuid: { type: "string", required: true, source: "credential:device_uuid", description: "The bound appliance UUID read from UDP discovery or Appliance.System.All and matched to that account key." }
-    advanced: true
-    advanced_reason: "The door can close onto a person, animal or vehicle without line of sight. Keep the opening clear and watched until physically closed; the contact sensor is not an interlock."
+    notes: "The door can close onto a person, animal or vehicle without line of sight. Keep the opening clear and watched until physically closed; the contact sensor is not an interlock."
     verification: "reported"
   owner_config_key:
     description: "Legacy setup-AP-only Config.Key provisioning with deliberately selected account/broker material."

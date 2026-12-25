@@ -231,6 +231,7 @@ services:
         properties: ["write", "notify"]
         framing:
           length_prefix: true
+          scheme: "coolledx_frame"
         notes: >
           Every command is wrapped as 0x01 | escape(uint16_be length || payload) | 0x03.
           The `value`/`template` byte sequences below are the UNWRAPPED payloads: apply
@@ -277,8 +278,9 @@ services:
             parameters:
               mode:
                 type: "uint8"
-                min: 0
-                max: 255
+                min: 1
+                max: 8
+                labels: ["static", "left", "right", "up", "down", "snowflake", "picture", "laser"]
           set_speed:
             description: "Set animation speed, 0x00-0xFF."
             template: [0x07, "{speed}"]
@@ -391,6 +393,17 @@ features:
         rides the advanced protocol, whose command table this spec does not
         map, so the mechanism is `custom` until it is. Sniffing an app-driven
         update is the known way to learn it.
+
+protocol_details:
+  framing:
+    layout: "01 | escaped(length:u16be || payload) | 03"
+    length: "Bytes of the payload alone, counted before escaping."
+    escape: {"01": "02 05", "02": "02 06", "03": "02 07"}
+    test_vector:
+      provenance: "Computed from the rule above, not captured."
+      payload_hex: "08 03"
+      frame_hex: "01 00 02 06 08 02 07 03"
+      notes: "The 2 in the length is escaped too."
 
 entities:
   - platform: "light"

@@ -685,8 +685,7 @@ commands:
         source: "credential:admin_password"
         description: "The base station password set in Apple's tool."
     example_body: "61637070000300015db1129a13d7015d00000010000000000000000000000015000000000000000000000000000000006b419968b46d306263dbeb18f4a7c5603e09c835f431657f3c9cb56d969aa50700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000061635242000000000000000400000000"
-    advanced: true
-    advanced_reason: >
+    notes: >
       Takes the whole network offline while the base station restarts, and
       the client loses its own connection. A Time Capsule restarting in the
       middle of a backup interrupts it. It comes back on its own with the

@@ -111,7 +111,7 @@ device:
       synced record. This spec and any client built from it are
       experimental and unaffiliated with Beurer; the manufacturer's
       instructions for use govern.
-    acknowledge_required: true
+    acknowledge_required: false
     advisory_url: "https://www.manualslib.com/manual/2178319/Beurer-Po-60.html"
 
   identification:

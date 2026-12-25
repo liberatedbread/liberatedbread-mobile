@@ -46,7 +46,7 @@ device:
     self-test outcomes and is mandatory for a safe integration.
 
     There is intentionally no generic cover/valve command binding. OPEN and
-    CLOSE are documented below as advanced, attended operations for a dedicated
+    CLOSE are documented below as attended operations for a dedicated
     Zigbee handler. A coordinator may host an explicitly owner-configured
     leak-to-close automation, but discovery, an On/Off transition, a monthly
     self-test or a readback must never itself trigger a motor command.
@@ -280,9 +280,8 @@ protocol_details:
           direction: "client_to_server"
           payload_hex: ""
           example_frame_hex: "01 21 01"
-          advanced: true
           attended: true
-          advanced_reason: "Restores water flow and can mask an unresolved obstruction or leak. Send only while attending the installation, after alerts are clear."
+          notes: "Restores water flow and can mask an unresolved obstruction or leak. Send only while attending the installation, after alerts are clear."
           verification: "reported"
         close:
           cluster_id: "0x0006"
@@ -290,9 +289,8 @@ protocol_details:
           direction: "client_to_server"
           payload_hex: ""
           example_frame_hex: "01 21 00"
-          advanced: true
           attended: true
-          advanced_reason: "Stops the whole home's water and moves a mechanism that can seize. Send only while attending, never from detection alone; read back after 5 s and require clear alerts."
+          notes: "Stops the whole home's water and moves a mechanism that can seize. Send only while attending, never from detection alone; read back after 5 s and require clear alerts."
           verification: "reported"
         read_onoff:
           cluster_id: "0x0006"

@@ -147,7 +147,7 @@ device:
       the clock, so timestamps may be wrong until the next time sync. This
       spec and any client built from it are experimental and unaffiliated
       with Omron.
-    acknowledge_required: true
+    acknowledge_required: false
     advisory_url: "https://www.manualslib.com/manual/928334/Omron-Hem-7322.html"
 
   identification:

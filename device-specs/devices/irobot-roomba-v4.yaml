@@ -476,8 +476,7 @@ commands:
     verification: "reported"
   reset:
     description: "Request a soft reset, not a factory reset."
-    advanced: true
-    advanced_reason: "Reboots the robot, interrupts any active mission and drops the current cloud session. Reconnect and refresh credentials afterward."
+    notes: "Reboots the robot, interrupts any active mission and drops the current cloud session. Reconnect and refresh credentials afterward."
     transport: "mqtt"
     path: "{irbtTopics}/things/{blid}/cmd"
     arguments: {command: "reset", time: "{time}", initiator: "localApp"}

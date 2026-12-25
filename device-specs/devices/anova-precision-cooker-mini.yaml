@@ -279,8 +279,7 @@ services:
                 unit_values:
                   C: "C"
                   F: "F"
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changing the target can heat an already-running bath, and a value
               interpreted in the wrong current unit can produce an unsafe cook.
               Read STATE first, confirm the unit and vessel conditions, then read
@@ -332,8 +331,7 @@ services:
                 labels: ["Celsius", "Fahrenheit"]
                 description: "UI enum only: 0 becomes JSON string C; 1 becomes JSON string F."
             verification: "reported"
-            advanced: true
-            advanced_reason: "Changes the unit every temperature on this link is read and written in. Send only while the cooker is not cooking: whether the device converts a running setpoint across the change is not established, and a setpoint read in the wrong unit can leave food undercooked or overheat the bath."
+            notes: "Changes the unit every temperature on this link is read and written in. Send only while the cooker is not cooking: whether the device converts a running setpoint across the change is not established, and a setpoint read in the wrong unit can leave food undercooked or overheat the bath."
           start_cooking:
             description: >-
               Write the complete documented start object with setpoint, timer in
@@ -367,8 +365,7 @@ services:
               cookable_type:
                 type: "string"
                 description: "Opaque cookableType string. The official offline example value is recipe; supply it explicitly rather than inferring device-side omission behavior."
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               This can start an immersion heater. Confirm the current temperature
               unit, setpoint, timer and physical setup with the owner present, and
               keep stop_cooking immediately available. A write acknowledgment is
@@ -576,7 +573,7 @@ entities:
       turn_off: "stop_cooking"
     notes: >-
       STATE supplies the state object and current unit; no fixed unit or safe
-      setpoint bounds are asserted. Start and setpoint are advanced commands.
+      setpoint bounds are asserted.
       There is no generic turn_on binding: start_cooking requires setpoint,
       cookableId, cookableType and an explicit timer, and a no-argument action
       cannot supply them. A dedicated start action must gather every field.

@@ -186,16 +186,19 @@ commands:
     description: "Turn the light on."
     transport: "udp"
     body: '{"method":"setPilot","params":{"state":true}}'
+    body_encoding: "json"
     verification: "reported"
   turn_off:
     description: "Turn the light off."
     transport: "udp"
     body: '{"method":"setPilot","params":{"state":false}}'
+    body_encoding: "json"
     verification: "reported"
   set_rgb:
     description: "Set RGB colour."
     transport: "udp"
     body: '{"method":"setPilot","params":{"r":{red},"g":{green},"b":{blue}}}'
+    body_encoding: "json"
     parameters:
       red:
         type: "uint8"
@@ -211,6 +214,7 @@ commands:
     description: "Set brightness (dimming), 10-100."
     transport: "udp"
     body: '{"method":"setPilot","params":{"dimming":{level}}}'
+    body_encoding: "json"
     parameters:
       level:
         type: "integer"
@@ -222,6 +226,7 @@ commands:
     description: "Select a built-in scene by id (1-35)."
     transport: "udp"
     body: '{"method":"setPilot","params":{"sceneId":{scene}}}'
+    body_encoding: "json"
     parameters:
       scene:
         type: "integer"
@@ -233,6 +238,7 @@ commands:
     description: "Read current state (getPilot)."
     transport: "udp"
     body: '{"method":"getPilot","params":{}}'
+    body_encoding: "json"
     verification: "reported"
 
 entities:

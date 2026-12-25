@@ -553,8 +553,7 @@ protocol_details:
         direction: "client_to_device (read by lock from COMMAND characteristic)"
         description: "Toggle lock/unlock — the touch-to-open command"
         verification: "reported"
-        advanced: true
-        advanced_reason: "Unlocks a locked deadbolt the next time the lock reads COMMAND (it is the touch-to-open command). Queue it only as one deliberate act with a person at the door, and clear COMMAND back to the null command afterwards; unreplayed against hardware."
+        notes: "Unlocks a locked deadbolt the next time the lock reads COMMAND (it is the touch-to-open command). Queue it only as one deliberate act with a person at the door, and clear COMMAND back to the null command afterwards; unreplayed against hardware."
       bolt_position_query:
         id: 18
         hex: "0x12"
@@ -576,8 +575,7 @@ protocol_details:
         direction: "client_to_device"
         description: "Unlock the deadbolt"
         verification: "reported"
-        advanced: true
-        advanced_reason: "Opens the deadbolt the next time the lock reads COMMAND. Queue it only as one deliberate act with a person at the door, and clear COMMAND back to the null command afterwards; unreplayed against hardware."
+        notes: "Opens the deadbolt the next time the lock reads COMMAND. Queue it only as one deliberate act with a person at the door, and clear COMMAND back to the null command afterwards; unreplayed against hardware."
       tap_to_enroll:
         id: 21
         hex: "0x15"

@@ -199,11 +199,12 @@ def test_session_key_example_is_pbkdf2(acp):
     assert ex["server_key"] == hashlib.pbkdf2_hmac("sha1", k, salt1, 7, 16).hex()
 
 
-def test_writes_and_reboot_are_advanced(spec):
+def test_set_name_is_advanced_and_reboot_is_not(spec):
     cmds = spec["commands"]
-    for name in ("set_name", "reboot"):
-        assert cmds[name]["advanced"] is True
-        assert cmds[name]["advanced_reason"].strip()
+    assert cmds["set_name"]["advanced"] is True
+    assert cmds["set_name"]["advanced_reason"].strip()
+    assert not cmds["reboot"].get("advanced")
+    assert cmds["reboot"]["notes"].strip()
     for name in ("get_name", "get_status", "get_wan_ip", "get_log", "get_features", "authenticate_start"):
         assert not cmds[name].get("advanced")
 

@@ -187,14 +187,37 @@ def test_http_200_is_ack_only_and_cloud_state_poll_remains(spec, api):
     assert response["body_schema"] is None
     assert response["local_state_read_schema"] is None
     assert "cloud" in response["actual_state_source"]
-    assert spec["device"]["integration"] == "identify_only"
-    assert "commands" not in spec
-    assert "entities" not in spec
-    assert "protocol_handler" not in spec
+    # Write-only: a light that binds no state, because there is none to read.
+    (light,) = spec["entities"]
+    assert not [key for key in light if key.startswith("state")]
     endpoint = spec["http_endpoints"][0]
     assert endpoint["path"] == "/device_request"
     assert endpoint.get("advanced", False) is False
     assert "response_body" not in endpoint
+
+
+def test_each_command_is_the_plist_of_its_vector(spec, api):
+    assert spec["protocol_handler"] == "wyze_mesh_lan"
+    vectors = api["test_vectors"]["properties"]
+    for name, vector, values in (
+        ("turn_on", "power_on", {}),
+        ("turn_off", "power_off", {}),
+        ("set_brightness", "brightness", {"brightness": "100"}),
+        ("set_color_temperature", "white_4000k", {"kelvin": "4000"}),
+        ("set_color", "color_00ff80", {"red": "00", "green": "FF", "blue": "80"}),
+    ):
+        command = spec["commands"][name]
+        plist = [{"pid": pid, "pvalue": value.format(**values)} for pid, value in command["arguments"].items()]
+        assert plist == vectors[vector]["plist"], name
+        assert command["path"] == api["path"]
+        # The gates are asked for by every command, so none can skip them.
+        asked = {p["source"] for p in command["parameters"].values() if "source" in p}
+        assert asked == {
+            "credential:wyze_mac",
+            "credential:wyze_enr",
+            "credential:wyze_model",
+            "credential:wyze_firmware_checked",
+        }
 
 
 def test_reset_procedures_are_exactly_model_scoped(spec):

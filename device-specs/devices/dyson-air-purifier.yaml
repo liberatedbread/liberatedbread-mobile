@@ -135,9 +135,11 @@ device:
               action: "JOIN-NETWORK"
               arguments:
                 - name: "ssid"
+                  role: "ssid"
                   required: true
                   description: "Home network SSID."
                 - name: "password"
+                  role: "passphrase"
                   required: true
                   description: "Home network passphrase."
                 - name: "requestId"

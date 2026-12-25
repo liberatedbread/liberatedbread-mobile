@@ -97,13 +97,13 @@ The spec carries a complete synthetic `QUERY` vector made from sequential
 invented keys and a fixed IV. It contains no official example credentials or
 real session material.
 
-### Status and advanced actions
+### Status and actions
 
 `QUERY` returns `open`, `closed` or `no sensor`, a success flag, matching id,
 `relayTriggered: false` and `t100ms` uptime in 100-millisecond units. Authenticated
 `StateChange` events use the same state values and an independent event counter.
 
-`TRIGGER`, `OPEN` and `CLOSE` are recorded only in `protocol_details` as advanced
+`TRIGGER`, `OPEN` and `CLOSE` are recorded only in `protocol_details` as
 actions. They must run through the encrypted session, display the physical-
 movement warning and check `success`, `relayTriggered`, state and `errorCode`.
 `ERR_NO_SENSOR` and `ERR_RELAY_BUSY` are not transport failures. Secondary relay,

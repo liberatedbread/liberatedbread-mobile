@@ -54,6 +54,7 @@ device:
 
   identification:
     default_port: 50222
+    lan_protocols: ["weatherflow-udp"]
 
   discovery:
     methods:

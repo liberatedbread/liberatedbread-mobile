@@ -160,6 +160,12 @@ device:
     bonding: "none"
     enter_pairing_mode:
       required: false
+keep_alive:
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d2b11"
+    command: "keep_alive"
+    every_ms: 2000
+    notes: "The vendor app's interval. What the light does without it is not recorded."
+
 services:
   - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
     name: "Govee Legacy Bulb Service"

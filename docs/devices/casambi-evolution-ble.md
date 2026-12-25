@@ -1,6 +1,6 @@
 # Casambi Evolution BLE lighting networks (protocols 10–11)
 
-> **Status**: Spec Available — reported/untested; identify-only until a dedicated consumer exists
+> **Status**: Spec Available — reported/untested
 > **Protocol**: BLE GATT, encrypted application session
 > **Manufacturer**: Casambi Technologies Oy (active)
 
@@ -32,18 +32,14 @@ ECDH/CTR packets.
 | Companion app | Casambi, Android package `casambi.ambi` |
 | FCC ID | Not generalized across partner products; check the exact fixture/module |
 
-FE4D and company `0x03C3` are only family-level facts shared with Classic;
-**neither Casambi spec is independently auto-selected from them.** A generic
-matcher cannot apply the generation field, so the user manually selects the
-Casambi family and intended generation. After connecting, the node-information packet must confirm
-protocol 10 or 11 before any key-exchange write. One scan must never select both
-specs.
+FE4D and company `0x03C3` say Casambi, not which generation. The network protocol
+in the advertisement does: the low five bits of byte 6 after the company id in a
+network's record, and of byte 19 in a unit's longer one. The spec matches each
+with a mask, for protocols 10–11. A unit's byte 6 is its fixture type and can look
+like a protocol number, so where both match, believe byte 19. After connecting,
+confirm the protocol before the first authenticated write.
 
-For a bespoke client after that selection, a short network advert has variant
-flags in byte 6's upper three bits and network protocol in its low five bits.
-Long unit adverts put that byte at offset 19 after the company id. These rules
-are post-selection validation, not a generic discovery matcher. The six-byte
-network id identifies the mesh; it is not a public IEEE OUI.
+The six-byte network id identifies the mesh; it is not a public IEEE OUI.
 
 The legacy `5a ca` marker selects another UUID scheme. `ca 5c` information
 adverts are a separate authenticated-advert mechanism, not the node-information packet or a session

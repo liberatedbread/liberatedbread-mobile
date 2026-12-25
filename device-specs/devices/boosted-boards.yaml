@@ -69,7 +69,7 @@ device:
 
     SAFETY. The ride-mode write changes acceleration and top speed on a
     vehicle that reaches 38 km/h. It is documented exactly as the vendor
-    app does it (one of the firmware's own modes) and is marked advanced.
+    app does it (one of the firmware's own modes).
     Speed-cap changes, battery limits and the firmware-flashing flow over
     the serial characteristics are deliberately left out.
 
@@ -446,8 +446,7 @@ services:
               chooses among them. Send only indices below
               vehicle_modes_count, and only while the board is stationary.
               The vendor app writes it with no preceding handshake.
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Changes the board's acceleration and top speed the moment it
               lands, up to about 38 km/h in Hyper. A jump in throttle
               response on a moving board can throw the rider, so send it

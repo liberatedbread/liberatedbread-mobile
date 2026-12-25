@@ -204,10 +204,9 @@ def test_zcl_request_frames_rebuild_from_declared_rules():
     assert ZCL["requests"]["close"]["example_frame_hex"] == "01 21 00"
     for name in ("open", "close"):
         command = ZCL["requests"][name]
-        assert command["advanced"] is True
         assert command["attended"] is True
         assert command["verification"] == "reported"
-        assert command["advanced_reason"]
+        assert command["notes"]
 
 
 def test_zcl_readback_voltage_units_and_invalid_sentinel():

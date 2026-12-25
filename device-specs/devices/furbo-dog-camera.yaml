@@ -1050,7 +1050,7 @@ protocol_details:
       - {opcode: "0x1003e", name: "set_treat_troubleshoot", request: "not traced", reply: "status"}
       - {opcode: "0x10040", name: "get_network_info", request: "4 x 0x00", reply: "not recorded"}
       - {opcode: "0x20001", name: "upgrade_firmware", advanced: true, advanced_reason: "Starts a firmware update; an interrupted update may leave the camera unusable. Not documented further.", request: "-", reply: "-"}
-      - {opcode: "0x20003", name: "reboot", advanced: true, advanced_reason: "Drops every session and takes the camera offline for its boot time.", request: "4 x 0x00", reply: "status"}
+      - {opcode: "0x20003", name: "reboot", notes: "Drops every session and takes the camera offline for its boot time.", request: "4 x 0x00", reply: "status"}
       - {opcode: "0x20005", name: "upload_logs", advanced: true, advanced_reason: "Sends the camera's logs to the vendor.", request: "4 x 0x00", reply: "status"}
       - {opcode: "0x20007", name: "toss_treat", request: "4 x 0x00", reply: "status; a treat-tossing notification (0x30005) follows", notes: "Physical actuator with a consumable. The app sends one per press, in one path preceded by play_treat_sound. Verified by ha-furbo: one treat dispensed."}
       - {opcode: "0x20009", name: "pan", request: "6 bytes: [direction (1 left, 2 right), degrees (uint8), 0, 0, 0, 0]", reply: "status; a pan notification (0x30007) follows", notes: "Relative. The app turns 60 degrees per press (50 on the Mini 3) and in one case sends 0 degrees, probably a stop. ha-furbo accepts 1-180. The sixth byte is a third argument the app passes as 0. Verified by ha-furbo: moves and returns."}
@@ -1089,7 +1089,7 @@ protocol_details:
       - {opcode: "0x921", name: "get_time_zone"}
       - {opcode: "0x923", name: "set_treat_sound", request: "NUL-terminated sound URL"}
       - {opcode: "0x925", name: "get_treat_sound", reply: "[0 status, 0 default / 1 custom / 2 mute]"}
-      - {opcode: "0x927", name: "reboot", advanced: true, advanced_reason: "Drops every session and takes the camera offline for its boot time."}
+      - {opcode: "0x927", name: "reboot", notes: "Drops every session and takes the camera offline for its boot time."}
       - {opcode: "0x929", name: "get_device_info", request: "[force (1/0), 0, 0, 0]", reply: "JSON"}
       - {opcode: "0x92b", name: "set_device_token", request: "the account's DeviceToken, NUL-terminated; sent once after the AV channel opens"}
       - {opcode: "0x931", name: "get_av_info", reply: "[0 status, first I-frame sent, fps at 1080p, fps at 720p, fps at 360p, resend buffer %, send fps, lost count (uint16 BE at 7-8), -, send kbps (uint16 BE at 10-11), max CPU %, max free memory]"}

@@ -33,7 +33,7 @@ blade and bystander warnings, physical STOP, app onboarding and app reset.
 
 - Keep people, pets and obstacles off the lawn.
 - Start, resume and dock require direct observation and immediate access to the
-  mower's physical **STOP** control. They are advanced, attended operations.
+  mower's physical **STOP** control. They are attended operations.
 - Pause is an ordinary safety control, but only while the derived state is
   mowing.
 - **Dock is not stop-in-place.** DP 1=false ends the task and drives home. No

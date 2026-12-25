@@ -86,7 +86,7 @@ device:
       they do. Cruise, KERS/regen level, lock and taillight are ESC register
       writes that take effect immediately, including mid-ride, and Zimperium
       demonstrated sudden braking and acceleration over BLE. The one write
-      this spec declares, cruise_on, is marked advanced. Send setting writes
+      this spec declares is cruise_on. Send setting writes
       only with the scooter stationary and nobody on it. Turning the
       taillight off at night takes it off for the rider too. This spec is
       not affiliated with Xiaomi or Ninebot, whose own instructions govern
@@ -243,8 +243,7 @@ services:
             encoding: "bytes"
             verification: "reported"
             value: [0x55, 0xAA, 0x04, 0x20, 0x03, 0x7C, 0x01, 0x00, 0x5B, 0xFF]
-            advanced: true
-            advanced_reason: "Changes how the scooter rides: it writes an ESC register that takes effect immediately, mid-ride included, and the bus does not authenticate it. Send only with the scooter stationary and nobody on it."
+            notes: "Changes how the scooter rides: it writes an ESC register that takes effect immediately, mid-ride included, and the bus does not authenticate it. Send only with the scooter stationary and nobody on it."
       - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
         name: "TX (notify)"
         properties: ["notify"]

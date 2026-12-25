@@ -552,14 +552,14 @@ def test_public_simple_fixture_and_scope():
     assert 12 in protocol["scope"]["unsupported_versions"]
     with SPEC_PATH.open(encoding="utf-8") as handle:
         document = yaml.safe_load(handle)
-    assert document["device"]["integration"] == "identify_only"
     assert document["device"]["testing"]["status"] == "untested"
-    assert all("commands" not in service for service in document["services"])
-    assert all(
-        "commands" not in characteristic
-        for service in document["services"]
-        for characteristic in service["characteristics"]
-    )
+    assert document["protocol_handler"] == "casambi_evolution"
+    session, *others = document["services"][0]["characteristics"]
+    assert session["framing"]["scheme"] == "casambi_operation"
+    (light,) = document["entities"]
+    assert set(light["commands"].values()) == set(session["commands"])
+    # Management and firmware stay with whoever runs the network.
+    assert all("commands" not in characteristic for characteristic in others)
 
 
 def test_cloud_provisioning_methods_headers_and_revision():
@@ -585,22 +585,18 @@ def test_cloud_provisioning_methods_headers_and_revision():
     assert flow[3]["path"] == "/fixture/<id>"
 
 
-def test_no_dual_automatic_generation_selection():
-    paths = [
-        SPEC_PATH,
-        SPEC_PATH.with_name("casambi-classic-ble.yaml"),
-    ]
-    for path in paths:
-        with path.open(encoding="utf-8") as handle:
+def test_each_generation_is_matched_by_its_own_protocols():
+    # What each matcher accepts is executed in test_consumer_stated_facts.py.
+    # The company id or service alone would claim both generations.
+    for name in ("casambi-evolution-ble.yaml", "casambi-classic-ble.yaml"):
+        with SPEC_PATH.with_name(name).open(encoding="utf-8") as handle:
             document = yaml.safe_load(handle)
-        identification = document["device"]["identification"]
-        assert "service_uuids" not in identification
-        assert "manufacturer_data" not in identification
+        assert "manufacturer_data" not in document["device"]["identification"]
         discovery = document["device"]["discovery"]
-        assert "methods" not in discovery
-        assert "never select both" in discovery["none"]
-        assert document["protocol_details"]["scope"]["automatic_selection"] is False
-        assert document["protocol_details"]["advertisements"]["generic_matcher"] is False
+        assert "none" not in discovery
+        accepted = document["protocol_details"]["advertisements"]["network_record"]["accepted_versions"]
+        assert accepted == document["protocol_details"]["scope"]["network_protocols"]
+        assert all(m["ble"]["manufacturer_data"]["match"] == "masked" for m in discovery["methods"])
 
 
 # Vendor-app internal names this spec used to carry, kept as (length,

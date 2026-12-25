@@ -22,8 +22,11 @@ infrastructure).
   (`53 59 4E 4F`): plaintext `12 34 56 78 53 59 4E 4F`, encrypted
   `12 34 55 66 53 59 4E 4F`. This magic is Synology-specific, so a reply
   carrying it is an unambiguous identification.
-- Payload after the magic is TLV records carrying **MAC**, **serial**,
-  **model** and **hostname**. Stable key: MAC/serial. Display: hostname.
+- Payload after the magic is records of a one-byte type, a one-byte length and
+  the value. The reply carries MAC, serial, model and hostname, but **no public
+  source says which type is which**: only the packet type (`01`) and the two
+  MAC addresses of a request (`19` and `7c`) are published. So a NAS can be
+  recognised by the magic, and not yet told apart from another one.
 - findhostd answers a solicitation (it does not beacon). The spec ships **no
   probe_hex** — the exact valid query TLV is not in our captures, so we do not
   publish unverified probe bytes; a consumer listens for broadcast replies or

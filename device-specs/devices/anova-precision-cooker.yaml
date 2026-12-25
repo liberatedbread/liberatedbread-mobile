@@ -166,6 +166,7 @@ device:
     (41.0-211.8 °F), and the vendor manual gives 99 °C as the maximum.
 
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_name_prefix: "Anova"
     notes: >-
       Match the advertised local name "Anova". SousVide looks for exactly
@@ -535,8 +536,7 @@ services:
               confirm with read_status. circulate also says starting the
               cooker starts a set timer.
             value: [0x73, 0x74, 0x61, 0x72, 0x74, 0x0d]
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Starts the immersion heater and circulator. Confirm the cooker is
               in water above its minimum line and the setpoint is intended,
               then confirm with read_status; stop_cooking stays an ordinary,

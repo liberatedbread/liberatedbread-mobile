@@ -292,29 +292,25 @@ http_endpoints:
     name: "Stock single relay"
     description: "Stock envelope with encrypted Base64 data or plaintext JSON string; never a DIY data object in stock mode."
     request_body: { content_type: "application/json;charset=UTF-8", example: '{"sequence":"1700000000000","deviceid":"10000000d0","selfApikey":"00000000-0000-4000-8000-020000000002","iv":"MDAwMTAyMDMwNDA1MDYwNw==","encrypt":true,"data":"tUOIrBZ+KEED0usmFbA12g=="}' }
-    advanced: true
-    advanced_reason: "Attended mains relay write, as for the stock switch commands: confirm the intended device and load before energizing or cutting it, then read back state."
+    notes: "Attended mains relay write, as for the stock switch commands: confirm the intended device and load before energizing or cutting it, then read back state."
     verification: "reported"
   - method: "POST"
     path: "/zeroconf/switches"
     name: "Stock multi-channel relay"
     description: "Stock envelope around switches array with outlet index."
-    advanced: true
-    advanced_reason: "Changes a selected mains channel. Require attended selection and confirm outlet/state to avoid actuating a different load."
+    notes: "Changes a selected mains channel. Require attended selection and confirm outlet/state to avoid actuating a different load."
     verification: "reported"
   - method: "POST"
     path: "/zeroconf/startup"
     name: "Power-on startup state"
     description: "Stock or DIY startup on/off/stay, using the variant's distinct envelope."
-    advanced: true
-    advanced_reason: "Changes what the mains load does after a later power cut; on/stay can energize it without anyone present."
+    notes: "Changes what the mains load does after a later power cut; on/stay can energize it without anyone present."
     verification: "reported"
   - method: "POST"
     path: "/zeroconf/pulse"
     name: "Pulse / inching"
-    description: "Attended relay pulse with pulseWidth in milliseconds; advanced because it changes output automatically."
-    advanced: true
-    advanced_reason: "Pulse mode energizes then de-energizes a real load after the configured delay; verify attached equipment and pulse width."
+    description: "Attended relay pulse with pulseWidth in milliseconds."
+    notes: "Pulse mode energizes then de-energizes a real load after the configured delay; verify attached equipment and pulse width."
     verification: "reported"
   - method: "POST"
     path: "/zeroconf/getState"
@@ -326,8 +322,7 @@ http_endpoints:
     name: "DIY single relay"
     description: "Official DIY only: {deviceid,data:{switch:on|off}} with no stock fields."
     request_body: { content_type: "application/json", example: '{"deviceid":"10000000d0","data":{"switch":"on"}}' }
-    advanced: true
-    advanced_reason: "Attended mains relay write on a verified type=diy_plug device; confirm the attached load before energizing or removing power."
+    notes: "Attended mains relay write on a verified type=diy_plug device; confirm the attached load before energizing or removing power."
     verification: "reported"
   - method: "GET"
     path: "/device"
@@ -370,8 +365,7 @@ commands:
       deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
       devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
       self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
-    advanced: true
-    advanced_reason: "Attended mains relay write: confirms the intended stock device and load before energizing it, then reconcile actual state/TXT."
+    notes: "Attended mains relay write: confirms the intended stock device and load before energizing it, then reconcile actual state/TXT."
     verification: "reported"
   stock_switch_off:
     description: "Stock single-channel switch=off; attended mains write."
@@ -384,8 +378,7 @@ commands:
       deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
       devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
       self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
-    advanced: true
-    advanced_reason: "Attended mains relay write: removing power can interrupt the attached appliance; confirm identity and read back state."
+    notes: "Attended mains relay write: removing power can interrupt the attached appliance; confirm identity and read back state."
     verification: "reported"
   stock_switches_set:
     description: "Set one outlet in a stock multi-channel switches array."
@@ -400,8 +393,7 @@ commands:
       self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
       state: { type: "string", required: true, values: { "on": "energize", "off": "de-energize" } }
       outlet: { type: "integer", required: true, min: 0, max: 31, description: "Zero-based channel index from the device template." }
-    advanced: true
-    advanced_reason: "Changes a selected mains channel. Require attended selection and confirm outlet/state to avoid actuating a different load."
+    notes: "Changes a selected mains channel. Require attended selection and confirm outlet/state to avoid actuating a different load."
     verification: "reported"
   stock_startup:
     description: "Set stock power-recovery behavior on/off/stay, not an immediate relay toggle."
@@ -415,8 +407,7 @@ commands:
       devicekey: { type: "string", required: true, source: "credential:devicekey", description: "Stock per-device key from the owner's eWeLink account device list, or the apikey a supported setup-AP /device response exposes." }
       self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
       startup: { type: "string", required: true, values: { "on": "on after power recovery", "off": "off after power recovery", "stay": "restore prior state" } }
-    advanced: true
-    advanced_reason: "Changes what the mains load does after a later power cut; on/stay can energize it without anyone present."
+    notes: "Changes what the mains load does after a later power cut; on/stay can energize it without anyone present."
     verification: "reported"
   stock_pulse:
     description: "Set stock inching pulse and width in milliseconds; automatic relay action follows."
@@ -431,8 +422,7 @@ commands:
       self_apikey: { type: "string", required: true, source: "credential:self_apikey", description: "The owner's eWeLink account API key, sent as selfApikey in stock envelopes." }
       pulse: { type: "string", required: true, values: { "on": "enable inching", "off": "disable inching" } }
       pulse_width: { type: "integer", required: true, min: 500, max: 36000000, unit: "ms", description: "DIY-documented range, multiples of 500; verify stock UIID limits." }
-    advanced: true
-    advanced_reason: "Configures automatic energize/de-energize behavior on a mains load. Confirm the width and equipment before enabling."
+    notes: "Configures automatic energize/de-energize behavior on a mains load. Confirm the width and equipment before enabling."
     verification: "reported"
   diy_switch_on:
     description: "Official DIY Basic R3/RFR3/Mini keyless switch=on with data object, never stock metadata."
@@ -442,8 +432,7 @@ commands:
     body: '{"deviceid":"{deviceid}","data":{"switch":"on"}}'
     parameters:
       deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
-    advanced: true
-    advanced_reason: "Attended mains relay write on a verified type=diy_plug device; do not route stock devices to this command."
+    notes: "Attended mains relay write on a verified type=diy_plug device; do not route stock devices to this command."
     verification: "reported"
   diy_switch_off:
     description: "Official DIY Basic R3/RFR3/Mini keyless switch=off with data object."
@@ -453,8 +442,7 @@ commands:
     body: '{"deviceid":"{deviceid}","data":{"switch":"off"}}'
     parameters:
       deviceid: { type: "string", required: true, source: "credential:deviceid", description: "Ten-hex-character stock device ID from the eWeLink account device list, the eWeLink_<id> mDNS instance suffix, or the setup-AP /device response." }
-    advanced: true
-    advanced_reason: "Attended mains relay write on a verified type=diy_plug device; confirm the attached load before removing power."
+    notes: "Attended mains relay write on a verified type=diy_plug device; confirm the attached load before removing power."
     verification: "reported"
   diy_ota_unlock:
     description: "Official DIY OTA unlock; older firmware may need the vendor unlock service."

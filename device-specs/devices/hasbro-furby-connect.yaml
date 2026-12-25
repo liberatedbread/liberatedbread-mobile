@@ -209,6 +209,12 @@ initialization:
     when: "connect"
     notes: "RSSI listen. Both clients subscribe; bluefluff saw no data arrive. Optional."
 
+keep_alive:
+  - characteristic: "dab91383-b5a1-e29c-b041-bcd562613bde"
+    command: "keep_quiet"
+    every_ms: 3000
+    notes: "Holds the Furby still rather than the link: without it the Furby starts talking and moving by itself. The vendor app sends im_here_poll at the same interval. Pause it during a file transfer, and skip it to let the Furby play."
+
 services:
   - uuid: "00001800-0000-1000-8000-00805f9b34fb"
     name: "Generic Access"
@@ -324,7 +330,7 @@ services:
             value: [0x00]
             verification: "reported"
           im_here_poll:
-            description: "FurbyMessage 20 06. The vendor app's keepalive per bluefluff; the Furby answers with an ImHereSignal (22 + 18 bytes, undecoded)."
+            description: "FurbyMessage 20 06. The vendor app sends it every 3 s while a Furby is selected, confirmed in the app itself; the Furby answers with an ImHereSignal (22 + 18 bytes, undecoded)."
             value: [0x20, 0x06]
             verification: "reported"
           trigger_action_by_input:

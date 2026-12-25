@@ -56,7 +56,7 @@ device:
       devices and a qualified electrician's installation as the safety layer;
       telemetry and a third-party client must not be used to guarantee
       protection against overheating, fire or vehicle damage.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     service_uuids:
@@ -340,8 +340,7 @@ commands:
     description: "COMMAND 29 with Value string true. Confirm code 1 and Config isEnabled=1."
     characteristic: "f4ef9f9e-540e-0497-1449-84fe940045be"
     body: '{"Id":29,"Arguments":[{"Id":1,"Value":"true"}]}'
-    advanced: true
-    advanced_reason: "Re-enables charging, so a connected vehicle can start drawing current with nobody at the charger, the same consequence as a positive dynamic current. Confirm the cable, vehicle and installation limits first, then verify command code 1 and Config isEnabled=1."
+    notes: "Re-enables charging, so a connected vehicle can start drawing current with nobody at the charger, the same consequence as a positive dynamic current. Confirm the cable, vehicle and installation limits first, then verify command code 1 and Config isEnabled=1."
     verification: "reported"
   set_charger_disabled:
     description: "COMMAND 29 with Value string false. Confirm code 1 and Config isEnabled absent/0. Does not replace emergency electrical isolation."
@@ -360,8 +359,7 @@ commands:
         max: 40
         unit: "A"
         description: "Serializer bound only. Before sending, clamp to min(current Config circuit/charger maxima, State cable rating and owner continuous limit); never raise an installer setting."
-    advanced: true
-    advanced_reason: "Changes the current a vehicle may draw. 0 A pauses; a positive value resumes and can energize the vehicle. Read Config/State first and enforce the lowest installation limit, then verify command code 1 and the fresh dynamic current. This is not an emergency stop or protective interlock."
+    notes: "Changes the current a vehicle may draw. 0 A pauses; a positive value resumes and can energize the vehicle. Read Config/State first and enforce the lowest installation limit, then verify command code 1 and the fresh dynamic current. This is not an emergency stop or protective interlock."
     verification: "reported"
   set_led_brightness:
     description: "COMMAND 40, LED strip brightness 0-100 percent."

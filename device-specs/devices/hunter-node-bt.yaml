@@ -305,8 +305,7 @@ commands:
         max: 300
         unit: "s"
         description: "Positive finite run time. 300 s is a client safety bound, not a discovered device maximum."
-    advanced: true
-    advanced_reason: "Opens a physical irrigation valve. Confirm station mapping and duration. If the acknowledgement is lost after transmission, read live state before deciding anything; never blindly repeat the start. Stop-all is available and the controller closes at the deadline even after disconnect."
+    notes: "Opens a physical irrigation valve. Confirm station mapping and duration. If the acknowledgement is lost after transmission, read live state before deciding anything; never blindly repeat the start. Stop-all is available and the controller closes at the deadline even after disconnect."
     verification: "reported"
   start_station_2:
     description: "Start one-based station 2 for a bounded number of seconds, with the same rules as station 1."
@@ -314,29 +313,25 @@ commands:
     body: '{"Manual":{"StationNumber":2,"RunTime":{seconds}}}'
     parameters:
       seconds: *runtime_seconds
-    advanced: true
-    advanced_reason: "Opens a physical irrigation valve. Confirm station mapping and duration; inspect live state after an ambiguous acknowledgement instead of retransmitting. Stop-all or the controller's own deadline ends the run."
+    notes: "Opens a physical irrigation valve. Confirm station mapping and duration; inspect live state after an ambiguous acknowledgement instead of retransmitting. Stop-all or the controller's own deadline ends the run."
     verification: "reported"
   run_program_a:
     description: "Run stored Program A manually. App-derived, not run by this project."
     characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
     body: '{"Manual":{"ProgramLetter":"A"}}'
-    advanced: true
-    advanced_reason: "Starts every enabled station in stored Program A. Verify its starts and runtimes first; stop-all ends the manual run."
+    notes: "Starts every enabled station in stored Program A. Verify its starts and runtimes first; stop-all ends the manual run."
     verification: "reported"
   run_program_b:
     description: "Run stored Program B manually. App-derived, not run by this project."
     characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
     body: '{"Manual":{"ProgramLetter":"B"}}'
-    advanced: true
-    advanced_reason: "Starts every enabled station in stored Program B. Verify its starts and runtimes first; stop-all ends the manual run."
+    notes: "Starts every enabled station in stored Program B. Verify its starts and runtimes first; stop-all ends the manual run."
     verification: "reported"
   run_program_c:
     description: "Run stored Program C manually. App-derived, not run by this project."
     characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
     body: '{"Manual":{"ProgramLetter":"C"}}'
-    advanced: true
-    advanced_reason: "Starts every enabled station in stored Program C. Verify its starts and runtimes first; stop-all ends the manual run."
+    notes: "Starts every enabled station in stored Program C. Verify its starts and runtimes first; stop-all ends the manual run."
     verification: "reported"
   stop_all:
     description: "Stop all stations. Tested on the two-station controller; safe to send without cached state."
@@ -473,12 +468,12 @@ entities:
     name: "Start Station 1 (timed)"
     commands:
       press: "start_station_1"
-    notes: "Duration parameter defaults to 60 s and is capped at 300 s as client policy; command is advanced."
+    notes: "Duration parameter defaults to 60 s and is capped at 300 s as client policy."
   - platform: "button"
     name: "Start Station 2 (timed)"
     commands:
       press: "start_station_2"
-    notes: "Duration parameter defaults to 60 s and is capped at 300 s as client policy; command is advanced."
+    notes: "Duration parameter defaults to 60 s and is capped at 300 s as client policy."
   - platform: "button"
     name: "Stop All Stations"
     commands:

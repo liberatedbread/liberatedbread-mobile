@@ -119,15 +119,12 @@ def test_framing_constants(spec, serial):
     assert spec["bus"]["checksum"]["algorithm"] == "none"
 
 
-def test_moving_and_power_commands_are_advanced_with_reasons(messages):
+def test_commands_that_bypass_the_robots_own_safety_are_advanced(messages):
     must = [
-        "set_event_manual_drive",
         "set_motor_wheels",
         "set_motor_wheels_enable",
         "set_motor_brush_vacuum",
         "test_mode_on",
-        "set_system_mode_shutdown",
-        "set_system_mode_power_cycle",
         "maintenance_writes",
     ]
     for name in must:

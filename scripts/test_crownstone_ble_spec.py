@@ -222,12 +222,15 @@ def test_vector_messages_are_the_declared_commands(spec, vectors):
     assert by_name["switch_off in setup mode with the setup session key"] == bytes(cmds["switch_off"]["value"])
 
 
-def test_actuation_and_destructive_commands_are_advanced(spec):
+def test_only_locking_and_destructive_commands_are_advanced(spec):
     cmds = characteristic(spec, CONTROL_UUID)["commands"]
-    for name in ("switch_on", "set_switch", "toggle", "allow_dimming", "lock_switch", "reset_errors", "factory_reset", "goto_dfu"):
+    for name in ("allow_dimming", "lock_switch", "reset_errors", "factory_reset", "goto_dfu"):
         assert cmds[name].get("advanced") is True, name
         assert cmds[name].get("advanced_reason"), name
-    # Ordinary Off stays one tap, as on every other switchable spec here.
+    # Switching is what the plug is for.
+    for name in ("switch_on", "set_switch", "toggle"):
+        assert not cmds[name].get("advanced"), name
+        assert cmds[name].get("notes"), name
     assert not cmds["switch_off"].get("advanced")
     assert "advanced_reason" not in cmds["switch_off"]
     # The lock blocks Off too and persists, so its reason must say how to undo it.

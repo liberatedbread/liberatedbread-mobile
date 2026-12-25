@@ -522,7 +522,7 @@ def test_session_framing_and_reconnect_contract() -> None:
     assert TUYA["session_negotiation"]["required_before_status"] is True
 
 
-def test_exact_command_set_advanced_flags_and_no_dp3() -> None:
+def test_exact_command_set_guards_and_no_dp3() -> None:
     assert set(COMMANDS) == {"start", "pause", "resume", "dock"}
     assert COMMANDS["start"]["dp_write"] == {"1": True}
     assert COMMANDS["pause"]["dp_write"] == {"2": True}
@@ -530,9 +530,8 @@ def test_exact_command_set_advanced_flags_and_no_dp3() -> None:
     assert COMMANDS["dock"]["dp_write"] == {"1": False}
     for name in ("start", "resume", "dock"):
         command = COMMANDS[name]
-        assert command["advanced"] is True
         assert command["attended"] is True
-        assert command["advanced_reason"]
+        assert command["notes"]
         assert {
             "clear_lawn",
             "direct_observation",

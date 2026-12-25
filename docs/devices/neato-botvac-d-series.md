@@ -161,9 +161,9 @@ Example with the documentation MAC `00005e005301`:
 | `TestMode On` / `Off` | Direct motor control mode | **advanced** (On) |
 | `SetMotor LWheelDist <mm> RWheelDist <mm> Speed <mm/s>` | Drive wheels; ±10000 mm, ≤300 mm/s | **advanced** |
 | `SetMotor LWheelDisable RWheelDisable` | Immediate wheel stop (0/0 is ignored and the robot coasts) | — |
-| `SetEvent … DRIVE_MANUAL_*` | App-style manual drive (D3–D7) | **advanced** |
+| `SetEvent … DRIVE_MANUAL_*` | App-style manual drive (D3–D7) | — |
 | `SetMotor Brush…` / `Vacuum…` / `SideBrush…` | Run cleaning motors directly | **advanced** |
-| `SetSystemMode PowerCycle` / `Shutdown` | Reboot / power off (after `TestMode On`) | **advanced** |
+| `SetSystemMode PowerCycle` / `Shutdown` | Reboot / power off (after `TestMode On`) | — |
 
 Manual drive follows this sequence: `TestMode On`, then optionally
 `SetLDSRotation On`, then `SetMotor` moves. Stop with

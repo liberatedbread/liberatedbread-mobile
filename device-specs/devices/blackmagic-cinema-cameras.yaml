@@ -356,8 +356,7 @@ services:
           power_off:
             description: "Write 00 to power a connected camera off."
             value: [0x00]
-            advanced: true
-            advanced_reason: "Powering off can interrupt recording or an in-progress write to camera media. Confirm the camera is idle first; recovery is to power it on locally or with 01."
+            notes: "Powering off can interrupt recording or an in-progress write to camera media. Confirm the camera is idle first; recovery is to power it on locally or with 01."
             verification: "reported"
       - uuid: "ffac0c52-c9fb-41a0-b063-cc76282eb89c"
         name: "Device Name"

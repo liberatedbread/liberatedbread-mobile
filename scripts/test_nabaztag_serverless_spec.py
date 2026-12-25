@@ -427,12 +427,12 @@ def test_revised_bindings_are_consumable(spec):
             assert command_name in spec["commands"]
 
 
-def test_reboot_and_forth_are_advanced_and_status_entities_are_not_invented(spec, endpoints):
-    assert endpoints[("GET", "/reboot")]["advanced"] is True
-    assert endpoints[("GET", "/reboot")]["advanced_reason"]
+def test_forth_is_advanced_and_reboot_is_not_and_status_entities_are_not_invented(spec, endpoints):
+    assert not endpoints[("GET", "/reboot")].get("advanced")
+    assert endpoints[("GET", "/reboot")]["notes"]
     assert endpoints[("POST", "/forth")]["advanced"] is True
     assert endpoints[("POST", "/forth")]["advanced_reason"]
-    assert spec["commands"]["reboot_rabbit"]["advanced"] is True
+    assert not spec["commands"]["reboot_rabbit"].get("advanced")
     entity_names = {entity["name"] for entity in spec["entities"]}
     assert "Device status" not in entity_names
     assert "Left ear position" in entity_names

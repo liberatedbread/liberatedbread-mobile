@@ -248,8 +248,8 @@ def test_commands_and_lifecycle_keep_documented_safety_boundaries():
     assert SPEC["device"]["testing"]["status"] == "untested"
     for name in ("plug_on", "plug_off"):
         command = SPEC["commands"][name]
-        assert command["advanced"] is True
-        assert command["advanced_reason"]
+        assert not command.get("advanced")
+        assert command["notes"]
         assert command["transport"] == "http"
         assert "never send this plaintext body directly" in command["body_transform"]
         assert command["parameters"]["seq"]["required"] is True

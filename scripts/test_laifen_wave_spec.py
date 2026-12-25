@@ -314,10 +314,11 @@ def test_no_generic_entities_or_executable_writes():
                 assert "format" not in characteristic
 
 
-def test_motor_stop_is_distinct_from_advanced_motor_start():
+def test_motor_start_is_ordinary_and_names_the_stop():
     for block in (ORIGINAL_AA, NEWER_AA):
         power = block["power"]
-        assert power["start"]["advanced"] is True
+        assert not power["start"].get("advanced")
+        assert "stop" in power["start"]["notes"]
         assert power["stop"]["advanced"] is False
         assert "not exposed" in power["stop"]["notes"]
 
@@ -443,7 +444,7 @@ def test_pairing_reset_and_rejoin_answer_explicitly():
         assert spec["device"]["setup"]["credentials"]["issued_to_client"] == []
 
 
-def test_vibration_strength_and_driver_update_writes_are_advanced():
+def test_vibration_strength_is_ordinary_and_driver_update_is_advanced():
     combined = next(
         row for row in NEWER_AA["mode_settings"]["layouts"]
         if row["operation"] == "set_combined_mode"
@@ -451,9 +452,11 @@ def test_vibration_strength_and_driver_update_writes_are_advanced():
     assert "vibration_strength" in combined["payload"]
     original_combined = ORIGINAL_AA["combined_mode_settings"]
     driver = NEWER["protocol_details"]["driver_update_boundary"]
-    for row in (combined, original_combined, driver):
-        assert row["advanced"] is True
-        assert str(row["advanced_reason"]).strip()
+    for row in (combined, original_combined):
+        assert not row.get("advanced")
+        assert str(row["notes"]).strip()
+    assert driver["advanced"] is True
+    assert str(driver["advanced_reason"]).strip()
 
 
 def test_both_dialects_carry_a_motor_safety_advisory():

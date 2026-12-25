@@ -124,6 +124,7 @@ device:
     service_uuids:
       - "00000100-e984-11e7-b78e-ffd6fcc3450f"
       - "00000100-e984-11e7-b78e-ffd6fcc34510"
+    require_name_and_service: true
     notes: >
       Identified by the product's own 0100 service UUIDs. The advertised
       name is "pix <12-hex-MAC>", but no name prefix is declared here:
@@ -140,6 +141,7 @@ device:
           service_uuids:
             - "00000100-e984-11e7-b78e-ffd6fcc3450f"
             - "00000100-e984-11e7-b78e-ffd6fcc34510"
+          require_name_and_service: true
         notes: >
           Advertised name is "pix <12-hex-MAC>" (the app lowercases the name
           first; the regex above covers either case as seen on air). Scan

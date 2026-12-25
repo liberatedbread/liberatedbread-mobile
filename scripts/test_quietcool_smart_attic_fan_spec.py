@@ -703,10 +703,10 @@ def test_th_and_idle_bodies(vectors):
         assert build_set_mode(protocol, "Idle") == vectors["commands"][f"stop_{protocol}"]
 
 
-def test_advanced_start_th_thresholds_but_idle_is_ordinary(commands):
+def test_fan_commands_are_ordinary_and_starts_carry_notes(commands):
     for name in ("start_timer", "activate_th", "write_thresholds"):
-        assert commands[name]["advanced"] is True
-        assert commands[name]["advanced_reason"]
+        assert not commands[name].get("advanced")
+        assert commands[name]["notes"]
     assert commands["stop_idle"].get("advanced", False) is False
     assert commands["save_timer"].get("advanced", False) is False
 

@@ -15,7 +15,7 @@ HTTP API (`/status`, `/config`, `/override`) + WebSocket + MQTT (`openevse-xxxx/
 
 ## Control safety
 
-`set_current`, `resume`, and generic `POST /override` are advanced controls: their active-state bodies can start or resume EV charging. `pause` remains an ordinary safe-stop control and sends the API-documented force-stop body `{"state":"disabled"}`.
+`set_current` and generic `POST /override` are advanced controls because they set the mains current. `resume` is an ordinary command, but it can start EV charging. `pause` remains an ordinary safe-stop control and sends the API-documented force-stop body `{"state":"disabled"}`.
 
 Clamp requested current to the lower of the installation's approved continuous-current limit and the device's configured or rated capacity; the 48 A family maximum is not an installation rating. After every `POST /override`, require `GET /override` or `GET /status` readback and check the resulting state and current before reporting success or retrying. HTTP 200 alone is not confirmation.
 

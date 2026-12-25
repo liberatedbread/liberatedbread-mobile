@@ -157,6 +157,16 @@ device:
           # ASCII "<ALL;DEVICE;ID;GET>", 19 bytes, no terminator.
           probe_hex: "3c414c4c3b4445564943453b49443b4745543e"
           passive_ok: false
+          response_format: "delimited"
+          delimiter: ";"
+          enclosure: "()"
+          response_match:
+            - source: "field:1"
+              match: "exact"
+              value: "DEVICE"
+            - source: "field:2"
+              match: "exact"
+              value: "ID"
           identity_mapping:
             stable_keys:
               - source: "field:3"
@@ -166,9 +176,7 @@ device:
         notes: >
           The reply is one ASCII datagram, (name;DEVICE;ID;mac;model). Strip
           the parentheses and split on ';'. field:N counts from 0 in that
-          split. The schema's response_format enum has no value for
-          delimited ASCII, so the shape is in
-          payload_formats.DiscoveryReply. Send the probe from local UDP port
+          split, and payload_formats.DiscoveryReply names each field. Send the probe from local UDP port
           31415 with SO_REUSEADDR and broadcast enabled. aiosenseme, the
           BigAssFansAPI client and the vendor app all bind that port. The
           vendor app falls back to an ephemeral source port after repeated
@@ -381,22 +389,39 @@ device:
       key or code. The Bluetooth wall remote pairs with the fan over BLE,
       but that link is a 3.x-era accessory and out of scope here.
 
+  # state_probe reads the model from the get_device_id reply: "DEVICE;ID" is
+  # the reply's key, and its value is "<mac>;<model>" (SenseMEReply).
   variants:
     - model: "Haiku SenseME fan"
       identification:
         model_prefix: "FAN,HAIKU,SENSEME"
+        state_probe:
+          command: "get_device_id"
+          value_contains: {"DEVICE;ID": ";FAN,HAIKU,SENSEME"}
     - model: "Haiku H fan"
       identification:
         model_prefix: "FAN,HAIKU,HSERIES"
+        state_probe:
+          command: "get_device_id"
+          value_contains: {"DEVICE;ID": ";FAN,HAIKU,HSERIES"}
     - model: "Haiku L fan"
       identification:
         model_prefix: "FAN,LSERIES"
+        state_probe:
+          command: "get_device_id"
+          value_contains: {"DEVICE;ID": ";FAN,LSERIES"}
     - model: "Haiku Light"
       identification:
         model_prefix: "LIGHT,HAIKU"
+        state_probe:
+          command: "get_device_id"
+          value_contains: {"DEVICE;ID": ";LIGHT,HAIKU"}
     - model: "Haiku Wall Control"
       identification:
         model_prefix: "SWITCH,SENSEME"
+        state_probe:
+          command: "get_device_id"
+          value_contains: {"DEVICE;ID": ";SWITCH,SENSEME"}
 
 # Per-connection handshake: what aiosenseme and the Indigo plugin send right
 # after opening the TCP connection. Commands are declared below.

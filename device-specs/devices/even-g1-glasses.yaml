@@ -391,6 +391,14 @@ features:
         teardown. The charging case is updated separately with a desktop tool
         from Even Realities.
 
+protocol_handler: "even_g1_bmp"
+
+keep_alive:
+  - characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    command: "heartbeat"
+    every_ms: 8000
+    notes: "To each temple, on its own link. A quiet link drops after about 30 s."
+
 services:
   - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
     name: "Nordic UART Service (one per temple)"
@@ -720,6 +728,7 @@ services:
               demo retries up to 10 times, 1 s apart, on a 3 s timeout.
             verification: "reported"
             value: [0x20, 0x0D, 0x0E]
+            retry: {attempts: 10, timeout_ms: 3000, interval_ms: 1000}
           bmp_crc:
             description: >
               Integrity check that also shows the image. CRC-32/XZ, the same
@@ -1384,6 +1393,10 @@ protocol_details:
       because single taps are not forwarded.
   bmp:
     image: "Complete 1-bit .bmp file (54-byte header + 8-byte palette + rows), 576 px wide. The vendor's samples are 576 x 135, the README says 576 x 136."
+    image_choices:
+      verification: "hypothesis"
+      height: "Send 136 rows. The README says 136 and the vendor's sample files have 135; which one fills the lens was not compared."
+      palette: "Entry 0 black (off), entry 1 white (lit), rows bottom-up. That is the BMP default; no source states the polarity."
     storage_address: [0x00, 0x1C, 0x00, 0x00]
     chunk_bytes: 194
     sequence: "bmp_first_packet (seq 0, with address), then bmp_packet for chunks 1..n, then bmp_end (wait for 20 C9), then bmp_crc (C9 at byte 5 = shown)."

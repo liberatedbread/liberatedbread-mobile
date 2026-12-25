@@ -206,10 +206,12 @@ device:
               action: "POST /settings/wifi"
               arguments:
                 - name: "CS"
+                  role: "ssid"
                   type: "string"
                   description: "Client SSID — the home network to join."
                   required: true
                 - name: "PW0"
+                  role: "passphrase"
                   type: "string"
                   description: >
                     Client passphrase, sent in the clear. Named CP up to
@@ -221,12 +223,21 @@ device:
                   description: "mDNS name; the device becomes reachable at <CM>.local."
                   required: false
             notes: >
+              A field left out is not left alone: the form handler reads a
+              missing CM as an empty mDNS name, a missing AS as an empty setup
+              network name, and a missing AP as an EMPTY setup network
+              password, which opens the controller's own access point (an AP
+              of asterisks only leaves the password as it was). Send CM, AS
+              and AP as well, or use the JSON route instead:
+              POST /json/cfg with {"nw":{"ins":[{"ssid":"<ssid>","psk":
+              "<passphrase>"}]}} sets that network with DHCP, leaves the names
+              and the setup network alone, and answers {"success":true}, then POST /json/state with {"rb":true}
+              reboots into it (WLED 0.15.0 source; neither run here).
               Field names are those of WLED's own settings form. Treat them as
               a convenience for automation, not as a stable API: the settings
               pages are UI, and unlike the JSON API they carry no compatibility
-              promise across releases. Driving the UI form is the documented
-              path today; /json/cfg is the more durable one where the firmware
-              build supports it.
+              promise across releases. WLED makes no promise for
+              /json/cfg either.
           - action: "Save; the controller reboots and joins the home network."
             actor: "device"
             expect: "WLED-AP disappears; the device answers _wled._tcp.local."

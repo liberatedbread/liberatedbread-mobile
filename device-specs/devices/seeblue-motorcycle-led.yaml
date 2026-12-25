@@ -65,8 +65,11 @@ device:
             actor: "client"
             request:
               protocol: "ble_gatt"
-          - action: "Connect, then send the post-connect handshake on protocol 0x00: 7-byte message [0x00 + last 6 bytes of ANDROID_ID]."
+          - action: "Connect, then send the post-connect handshake on protocol 0x00: 7-byte message [0x00 + 6 bytes identifying this client]."
             actor: "client"
+            request:
+              protocol: "ble_gatt"
+              action: "post_connect_handshake"
     factory_reset:
       confidence: "low"
       effect: >
@@ -169,7 +172,26 @@ services:
             0x07 white-wire (WW), 0x08 interior (IN), 0x09 ABC, 0x0A general
             (TAB). A get-features constant 0x80 exists with no observed
             call site.
+
+            The first message_index of a connection is not known: the app
+            code read here does not show where it starts.
         commands:
+          post_connect_handshake:
+            description: >
+              Protocol 0x00, sent once after every connect and before any
+              other command. The six bytes identify the client: the vendor
+              app sends the last six of the phone's Android id. Generate six
+              random bytes once and keep them. Whether the controller checks
+              them, or needs this at all, is not known.
+            protocol_id: 0x00
+            command_id: 0
+            template: [0x00, "{client_id}"]
+            parameters:
+              client_id:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+            verification: "reported"
           direct_brake_feature:
             description: "Direct protocol 0x01 command 0: brake feature; values 1=brake off, 2=brake light on, 8=brake pulse on (bit flags)"
             protocol_id: 0x01

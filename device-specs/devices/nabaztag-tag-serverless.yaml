@@ -301,8 +301,7 @@ http_endpoints:
   path: /reboot
   name: Reboot rabbit
   description: Restart the rabbit and temporarily interrupt local control.
-  advanced: true
-  advanced_reason: Reboot interrupts all activity and network availability. Confirm the owner intends a restart; this is not a factory reset.
+  notes: Reboot interrupts all activity and network availability. Confirm the owner intends a restart; this is not a factory reset.
 - method: GET
   path: /setup
   name: General settings
@@ -442,12 +441,11 @@ commands:
       state: {type: "integer", required: true, values: {0: "code 0", 1: "code 1", 2: "code 2", 3: "code 3", 4: "code 4"}}
     verification: "reported"
   reboot_rabbit:
-    description: "Restart the rabbit; advanced and disruptive."
+    description: "Restart the rabbit."
     transport: "http"
     method: "GET"
     path: "/reboot"
-    advanced: true
-    advanced_reason: "Interrupts activity and network availability; not a factory reset."
+    notes: "Interrupts activity and network availability; not a factory reset."
     verification: "reported"
 
 entities:

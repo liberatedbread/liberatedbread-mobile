@@ -66,7 +66,7 @@ device:
       Inflation requires an attended, consenting adult; cancellation must stay
       immediately accessible.
     detail: >
-      A bespoke handler must treat start measurement as an advanced, attended
+      A bespoke handler must treat start measurement as an attended
       operation, never as discovery, a probe, an automation trigger or a
       connectivity test. Fit the correct cuff as the A200 manual directs, with
       the adult sitting still and the arm supported at heart level, and remain
@@ -83,7 +83,7 @@ device:
       or care decisions. This experimental, unaffiliated specification has not
       been validated against hardware; the manufacturer's instructions for use
       and the owner's care context govern.
-    acknowledge_required: true
+    acknowledge_required: false
     advisory_url: "https://manuals.plus/m/d1a4a5ac8b485997cfb89dab94947e675089f5de46d7b056df9d5d2dc40f380a"
 
   identification:
@@ -381,17 +381,16 @@ services:
             description: >
               Request cuff inflation and measurement. A bespoke handler may
               send this only after the encrypted/login gates, an explicit
-              advanced confirmation and the attended medical-safety checks.
+              confirmation and the attended medical-safety checks.
               Never use it as a connection probe or replay it after a timeout.
             encoding: "bytes"
             value: [0xf1, 0x01]
-            advanced: true
-            advanced_reason: "Inflates a cuff on a person. Confirm correct fitting and consent, attend until deflation, and keep cancel_measurement immediately available; a timeout is not proof of safety."
+            notes: "Inflates a cuff on a person. Confirm correct fitting and consent, attend until deflation, and keep cancel_measurement immediately available; a timeout is not proof of safety."
             verification: "reported"
           cancel_measurement:
             description: >
               Request cancellation of the active measurement. This safe-stop
-              operation is deliberately not advanced and must remain accessible
+              operation must remain accessible
               during an attended session. A successful write is not proof that
               pressure was released; observe the cuff and follow the A200
               manual if the session fails.
@@ -719,7 +718,7 @@ features:
           registers 0xfe59, but neither fact establishes a device-specific
           entry command. Do not emit the generic Nordic buttonless opcode from
           this spec. No upload/reboot command is declared; any future handler
-          must keep the entire operation advanced and attended.
+          must keep the entire operation attended.
       dfu_mode:
         notes: >
           No live update was run. Bootloader advertisement name, address
@@ -761,7 +760,7 @@ local_access:
     - "Exact-name discovery and A200/1.26.11 Device Information checks"
     - "Standard Blood Pressure Measurement parsing with synthetic vectors"
     - "Battery, cuff-size and charging-state reads/notifications"
-    - "Documentary advanced start, non-advanced cancellation and status requests for a bespoke handler"
+    - "Documentary start, cancellation and status requests for a bespoke handler"
     - "A200-only Nordic Secure DFU package identification and offline integrity metadata"
   not_covered:
     - "Generic provisioning, login, bond management, factory erase or engineering controls"

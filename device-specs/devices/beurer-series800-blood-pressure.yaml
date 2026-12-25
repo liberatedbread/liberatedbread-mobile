@@ -121,12 +121,13 @@ device:
       reconstructed from the sister BM85 and not yet confirmed on a BM92, so
       a field may be wrong. This spec and any client built from it are
       experimental and unaffiliated with Beurer.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     local_name_prefix: "PREMIUM800"
     service_uuids:
       - "00001810-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
     notes: >
       BM92 advertises the local name PREMIUM800; the wrist sister BC54W
       advertises PREMIUM800W, so the prefix catches both. The Pro app's
@@ -150,6 +151,7 @@ device:
             value: "PREMIUM800"
           service_uuids:
             - "00001810-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
     identity:
       stable_keys: ["address"]
       display: "local_name"

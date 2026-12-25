@@ -372,6 +372,10 @@ payload_formats:
     example: "0b 01 3d"
 
 protocol_details:
+  idle_disconnect:
+    v2_seconds: 180
+    verification: "reported"
+    notes: "A V2 shade drops the link 3 minutes after the last write; reads do not count. The community client writes the current time to the clock characteristic (uint32 LE Unix seconds, shifted to local time) every 2 minutes, the one write that moves nothing. The value is the time of day, so it cannot be a fixed keep_alive entry. Nothing is known for V3, whose client connects for each command."
   generation_selection:
     required_before_any_write: true
     company_id: 880

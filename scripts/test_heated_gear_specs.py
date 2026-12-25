@@ -114,6 +114,15 @@ def test_gerbing_heat_commands_are_one_raw_byte():
         assert fill(set_heat, level=55) == bytes([55])
 
 
+def test_gerbing_heat_level_is_an_ordinary_slider():
+    """A client puts no `advanced` command behind an entity control."""
+    cmds = commands(GERBING)
+    sliders = [e for e in GERBING["entities"] if e["platform"] == "number"]
+    assert [e["name"] for e in sliders] == ["Heat Level 1", "Heat Level 2"]
+    for entity in sliders:
+        assert "advanced" not in cmds[entity["commands"]["set_value"]]
+
+
 def test_gerbing_display_temperature_vectors():
     for vector in GERBING["protocol_details"]["temperature_control"]["vectors"]:
         assert math.ceil((vector["raw"] / 2 + 85) / 5) * 5 == vector["displayed"]

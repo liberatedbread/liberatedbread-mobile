@@ -848,8 +848,7 @@ commands:
         description: "Input number; see the model's list in device.variants."
     example_body: "01013c5a85000000040000000000000008000080000000000100000000000000ab87cec20dceee25"
     example_notes: "Input 1, sequence 4. Same ciphertext as start_session because the plaintext is the same (ECB)."
-    advanced: true
-    advanced_reason: >
+    notes: >
       Changes the input the box uses, which it remembers for the next
       session. A number the model does not have can make the box stop
       answering or reboot (Slinger reports this for the M2 with 2 or 3).

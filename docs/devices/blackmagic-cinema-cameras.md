@@ -79,7 +79,7 @@ No camera-side unpair route is established.
 
 Camera Status is a bitmask: power `0x01`, connected `0x02`, paired `0x04`,
 versions verified `0x08`, initial payload `0x10`, ready `0x20`. Writing `00`
-powers off and is deliberately marked advanced in the spec; `01` powers on.
+powers off, which can interrupt a recording; `01` powers on.
 
 ### CCU command framing
 

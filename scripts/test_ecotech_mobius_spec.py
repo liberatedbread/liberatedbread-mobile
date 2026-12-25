@@ -475,7 +475,7 @@ def test_generic_consumer_cannot_emit_documentary_commands(spec, commands):
             generic_consumer_bytes(command)
 
 
-def test_every_tank_write_is_advanced_bounded_and_not_unattended(details, commands):
+def test_every_tank_write_is_bounded_and_only_all_off_is_advanced(details, commands):
     write_names = {
         "start_scene",
         "all_off",
@@ -485,8 +485,8 @@ def test_every_tank_write_is_advanced_bounded_and_not_unattended(details, comman
     }
     for name in write_names:
         command = commands[name]
-        assert command["advanced"] is True, name
-        assert command["advanced_reason"].strip(), name
+        assert bool(command.get("advanced")) is (name == "all_off"), name
+        assert (command.get("advanced_reason") or command["notes"]).strip(), name
         assert command["verification"] == "reported", name
         assert command["command_id"] == 0x18, name
     assert commands["get_model"].get("advanced", False) is False

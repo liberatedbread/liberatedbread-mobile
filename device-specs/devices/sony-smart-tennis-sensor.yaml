@@ -398,12 +398,7 @@ commands:
     response:
       expected: false
       notes: "The next expected stock-session frame is the opcode 10 response to connect_rtc, not a reply to this ACK."
-    advanced: true
-    advanced_reason: >
-      Handshake lifecycle only. Sending this ACK without first accepting a
-      sensor command 0 creates an invalid session state; close and reopen the
-      RFCOMM socket to recover rather than issuing it as a user control.
-    notes: "For a compatibility failure the native ACK uses result 2 in data[0] (offset 6) and the session aborts; that failure ACK is not a standalone command."
+    notes: "For a compatibility failure the native ACK uses result 2 in data[0] (offset 6) and the session aborts; that failure ACK is not a standalone command. Send this only after a sensor command 0: otherwise the session state is invalid and the RFCOMM socket has to be reopened."
     verification: "reported"
   connect_rtc:
     description: "Connect and set the sensor RTC from local wall time (opcode 90)."
@@ -432,11 +427,6 @@ commands:
         - {offset: 8, length: 4, name: "unknown_u32", type: "uint32", endianness: "big", role: "framing", notes: "Recovered width and byte order only; semantics and unit are unknown."}
       notes: "Decoded response payload is exactly five bytes (decoded frame length 16), but the unescaped length prefix and trailer delimit the wire frame."
       verification: "reported"
-    advanced: true
-    advanced_reason: >
-      Writes the sensor clock and changes session state. Use the host's current
-      local wall time after Identify, not an arbitrary timestamp; reconnect and
-      send the correct time to recover from a wrong write.
     notes: >
       The Android client computes epoch milliseconds plus the current default-
       timezone offset and the native encoder serializes that as UTC calendar
@@ -444,6 +434,7 @@ commands:
       intended timezone of every stored sample. The template yields a DECODED
       frame: the dedicated ATCAP sender must apply protocol_details.atcap.escape
       before writing, because valid RTC bytes can contain ff ff.
+      If a wrong time was written, reconnect and send the right one.
     verification: "reported"
   get_sensor_version:
     description: "Read model, firmware-version bytes, and region (empty opcode 80 request)."

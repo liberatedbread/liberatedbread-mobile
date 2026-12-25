@@ -24,8 +24,8 @@ daily with no cloud or account, and this spec is read from them.
 
 This page is scoped to **A100/A101**. [QardioArm 2/A200](qardio-arm-2.md) has
 separate status responses, application-login rules and concrete firmware
-evidence; none of those A200 findings is applied here. Start measurement is an
-advanced, attended command; cancellation remains non-advanced and accessible.
+evidence; none of those A200 findings is applied here. Starting a
+measurement inflates the cuff, so stay with it; cancel stops it at any time.
 
 !!! warning "Medical device"
     Starting a measurement inflates the cuff on whoever is wearing it; only do

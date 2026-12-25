@@ -143,7 +143,7 @@ These are estimates, not readings.
 ## Safety
 
 Treadmill speed, incline and start commands move the belt and deck under the
-user. The spec marks them `advanced` and carries a `safety_advisory`. Send them
+user. The spec marks the start commands `advanced`, since they also start a bike's data stream, and carries a `safety_advisory`. Send them
 only when the user asks, with the safety key attached. Because
 `f0 b0 01 01 a2` and `f0 b1 …` mean different things on bikes and treadmills,
 identify the family from the name before sending anything beyond the shared

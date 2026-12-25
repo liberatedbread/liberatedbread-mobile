@@ -49,8 +49,8 @@ device:
       This controls mains EV charging current. A current or enable write can
       start charging and set how much current flows into the vehicle.
     detail: >-
-      Current-setting and active-state enable commands (HTTP override, MQTT
-      override/set and the RAPI bridge alike) are advanced. Clamp any
+      Current-setting commands (HTTP override, MQTT override/set and the RAPI
+      bridge alike) are advanced; plain resume is not. Clamp any
       requested current to the lower of the installation's circuit rating and
       the station's configured limits before sending it, and read the result
       back through GET /override or GET /status after every write; an
@@ -300,8 +300,7 @@ commands:
     method: "POST"
     path: "/override"
     body: '{"state":"active"}'
-    advanced: true
-    advanced_reason: >
+    notes: >
       Sets state active and can immediately start or resume EV charging without
       changing the current setting. Confirm the intended session and current
       limits first; use pause to force-stop and verify the result through

@@ -278,6 +278,33 @@ services:
           ContinueSending offset resume is mandatory after a receive-window
           pause. Brightness and screen mode are data records, not FF21 commands.
 
+          Each template below is the record's CONTENT and `command_id` its
+          record type. The consumer adds the record envelope
+          (protocol_details.animation_upload.container), then the payload
+          header, and moves the result with sending_data_start and
+          sending_data_finish on FF21.
+        framing:
+          scheme: "spotled_record"
+        commands:
+          set_brightness:
+            description: "Panel brightness in percent, a type-14 record."
+            command_id: 14
+            template: ["{brightness}"]
+            parameters:
+              brightness: {type: "uint8", min: 0, max: 100, unit: "%"}
+            verification: "reported"
+          set_screen_mode:
+            description: "Orientation of the picture, a type-15 record: the mode and two zero bytes."
+            command_id: 15
+            template: ["{mode}", 0x00, 0x00]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 0
+                max: 3
+                labels: ["normal", "upside_down", "mirror", "mirror_upside_down"]
+            verification: "reported"
+
   - uuid: "0000ff10-0000-1000-8000-00805f9b34fb"
     name: "SPOTLED OTA Service"
     verification: "reported"
@@ -325,6 +352,8 @@ services:
           reports five application-MTU units per block and 20 ms pacing, but no
           capture validates those values or image compatibility.
 
+protocol_handler: "spotled"
+
 features:
   - type: "image_upload"
     format: "rgb888"
@@ -371,18 +400,30 @@ entities:
     name: "LED Panel"
     features: ["brightness"]
     state_characteristic: "0000ff21-0000-1000-8000-00805f9b34fb"
-    notes: "Brightness is a type-14 FF22 data record; no generic state decoder or verified brightness write is declared."
+    commands:
+      set_brightness: "set_brightness"
+    notes: "Brightness is a type-14 FF22 data record, taken from the public clients and not tried on the captured panel. No generic state decoder is declared; display_info carries the level."
   - platform: "select"
     name: "Screen Mode"
     state_characteristic: "0000ff21-0000-1000-8000-00805f9b34fb"
     state_mapping:
-      "0": "normal"
-      "1": "upside_down"
-      "2": "mirror"
-      "3": "mirror_upside_down"
+      options:
+        "0": "normal"
+        "1": "upside_down"
+        "2": "mirror"
+        "3": "mirror_upside_down"
+    commands:
+      select_option: "set_screen_mode"
     notes: "Screen mode is a three-byte type-15 FF22 record (value plus two padding bytes); writes remain unverified."
 
 protocol_details:
+  transfer_length:
+    verification: "reported"
+    rule: >
+      The u32 length in sending_data_start and sending_data_finish counts the
+      whole payload, its 15-byte header included, and a ContinueSending
+      offset counts from the first byte of that header.
+    basis: "python-spotled and esp32-spotled agree. The captured 13902-byte transfer fits: 13887 bytes of content and a 15-byte header."
   advertisement:
     verification: "confirmed"
     observed_service_uuid: "00001812-0000-1000-8000-00805f9b34fb"

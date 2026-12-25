@@ -99,8 +99,8 @@ confirming it on a wand is the top open item.
 **Firmware update** is Nordic Secure DFU. The vendor SDK writes the stack's
 set-name opcode (`02 <len> DFU-XX-XX`, the last two address bytes) and then
 `01` to the buttonless characteristic, waits for the disconnect, and
-reconnects to the bootloader by that name. Both writes are `advanced` in the
-spec; whether the bootloader enforces signed images, and where images came
+reconnects to the bootloader by that name. Entering the bootloader is `advanced` in
+the spec; whether the bootloader enforces signed images, and where images came
 from, is not established.
 
 See `device-specs/devices/kano-coding-wand.yaml` for the full machine-readable

@@ -26,10 +26,11 @@ implementation, and live owner-device validation on 2026-11-07.
 | Companion app | iLEDColor (`com.led.iledcolor`) |
 | Reset | Unknown |
 
-Discovery signals are an `iledcolor-` name prefix, advertised
-`0000af30-0000-1000-8000-00805f9b34fb`, or the documented manufacturer-data patterns.
-AF30 is only an advertisement signal: fresh GATT discovery on the tested unit exposed
-A950 and AE00, not AF30. Do not send commands to AF30.
+Discovery needs the `iledcolor-` name prefix **and** an advertised
+`0000af30-0000-1000-8000-00805f9b34fb`, or else one of the documented manufacturer-data
+patterns. AF30 alone is not enough, because unrelated devices advertise it. It is also only
+an advertisement signal: fresh GATT discovery on the tested unit exposed A950 and AE00, not
+AF30. Do not send commands to AF30.
 
 For DreamPanel v3, a horizontal serial-number display selects iLEDColor; vertical
 selects SPOTLED. Always confirm the GATT services rather than assuming from the retail

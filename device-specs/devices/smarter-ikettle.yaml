@@ -280,8 +280,7 @@ commands:
     transport: "tcp-json"
     body: "15 <target_temp?> <keep_warm_min?> 7e"
     verification: "reported"
-    advanced: true
-    advanced_reason: >
+    notes: >
       Heats the element remotely with nobody at the kettle. Confirm it holds
       water and sits on its base first: a dry or off-base boil is not
       guarded by anything in this protocol.
@@ -289,6 +288,7 @@ commands:
     description: "Stop heating (command 0x16 = 22)."
     transport: "tcp-json"
     body: "16 7e"
+    body_encoding: "hex"
     verification: "reported"
   device_info:
     description: >
@@ -297,6 +297,7 @@ commands:
       discovery broadcast.
     transport: "tcp-json"
     body: "64 7e"
+    body_encoding: "hex"
     verification: "reported"
   reset_wifi:
     description: >
@@ -306,6 +307,7 @@ commands:
       `0c 7e 00 00 00 00 00 00` after the name and password frames.
     transport: "tcp-json"
     body: "0c 7e"
+    body_encoding: "hex"
     verification: "reported"
     advanced: true
     advanced_reason: >
@@ -318,6 +320,7 @@ commands:
       notes it also opens TCP port 6000 there.
     transport: "tcp-json"
     body: "6d 7e"
+    body_encoding: "hex"
     verification: "reported"
     advanced: true
     advanced_reason: >

@@ -822,8 +822,7 @@ services:
             parameters:
               seq: *seq_param
               crc: *crc_param
-            advanced: true
-            advanced_reason: >-
+            notes: >-
               Only the GO 3 is reported to answer this code with its battery
               level. The vendor's table names it CALIBRATE_GYRO; on any other
               model or firmware it may run a gyro calibration, which the SDK

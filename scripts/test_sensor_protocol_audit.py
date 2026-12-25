@@ -342,7 +342,7 @@ def test_tuya_soil_protocol_specific_gatt_and_sgs01b_boundary():
     assert advertising["classic_le_3"]["service_data_uuid"] == "0xA201"
     assert advertising["protocol_4"]["service_data_uuid"] == "0xFD50"
     assert advertising["manufacturer_company_id"] == "0x07D0 (Tuya)"
-    assert advertising["service_data_matching_supported"] is False
+    assert advertising["service_data_identifies_product"] is False
     assert "FD50 before the classic fallback" in advertising["protocol_4"]["role"]
 
     mappings = document["protocol_details"]["tuya_ble_protocol"]["gatt"]

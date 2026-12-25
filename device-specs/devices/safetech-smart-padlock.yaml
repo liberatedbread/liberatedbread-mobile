@@ -317,8 +317,7 @@ services:
           unlock:
             description: "Write 0x01 to open the shackle / unlock."
             verification: "reported"
-            advanced: true
-            advanced_reason: >
+            notes: >
               Opens the shackle, door lock or deadbolt, or a Gunbox safe. Send
               it only with the owner present and able to re-secure it; the
               lock re-secures itself after the auto-open time on 0xFFD8, or
@@ -556,8 +555,7 @@ protocol_details:
         direction: "client_to_device"
         description: "Open the shackle / unlock (after successful password exchange)"
         verification: "reported"
-        advanced: true
-        advanced_reason: >
+        notes: >
           Opens the shackle, door lock or deadbolt, or a Gunbox safe. Send it
           only with the owner present and able to re-secure it; the lock
           re-secures itself after the auto-open time on 0xFFD8, or send lock

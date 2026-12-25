@@ -225,6 +225,7 @@ device:
     local_name_prefix: "Laser Distance Meter"
     service_uuids:
       - "0000f150-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
     notes: >
       HARDWARE 2026-08-19 (live scan + vendor-app capture, previously
       unknown): advertises local name "Laser Distance Meter" and 16-bit
@@ -244,11 +245,12 @@ device:
             value: "Laser Distance Meter"
           service_uuids:
             - "0000f150-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
         notes: >
           HARDWARE 2026-08-19: name and advertised service UUID measured live
           and in the vendor-app capture (the vendor app itself scans
-          unfiltered — these filters are ours). Either half suffices; the
-          advertisement carries both. The name is the OEM platform's generic
+          unfiltered — these filters are ours). The advertisement
+          carries both, so require both. The name is the OEM platform's generic
           string, so rebadged siblings (Starrett, Ronix, ...) likely match
           identically.
     identity:
@@ -393,6 +395,20 @@ payload_formats:
       - "measurement failures are likely 'error1'..'error6' ASCII frames; the app compares against these strings but never produces them"
       - "guard the float parse: a literal 'errorN' frame throws uncaught NumberFormatException in the vendor app, silently dropping the frame"
       - "unit_code outside a-j hits the app's default branch and displays as 'Zbleoff' — treat unknown codes as unknown, not power-off"
+
+keep_alive:
+  - characteristic: "0000f151-0000-1000-8000-00805f9b34fb"
+    command: "init"
+    on_notify:
+      characteristic: "0000f154-0000-1000-8000-00805f9b34fb"
+      starts_with: [0x5A, 0x74, 0x65, 0x73, 0x74, 0x30, 0x31]  # "Ztest01"
+    notes: "The meter asks for the init frame again. It does not always ask, so send init at connect without waiting for this."
+  - characteristic: "0000f151-0000-1000-8000-00805f9b34fb"
+    command: "link_keepalive"
+    on_notify:
+      characteristic: "0000f154-0000-1000-8000-00805f9b34fb"
+      starts_with: [0x5A, 0x74, 0x65, 0x73, 0x74, 0x30, 0x32]  # "Ztest02"
+    notes: "The meter asks about every 5 s. A session that answered stayed up; one that did not was told Zbleoff after 43.7 s."
 
 services:
   - uuid: "0000f150-0000-1000-8000-00805f9b34fb"
@@ -685,7 +701,7 @@ protocol_details:
       - {at_s: 43.67, hex: "5a 62 6c 65 6f 66 66 00 00 00", control: "Zbleoff"}
 
 remaining_unknowns:
-  - "Not declarable in the schema yet: that a client must answer each Ztest02 with link_keepalive, that a string field holds a decimal number, and that Zbleoff means the meter is going away. A client reading only `initialization`, `format` and `commands` gets readings but sends no keep-alive answers."
+  - "Not declarable in the schema yet: that a string field holds a decimal number, and that Zbleoff means the meter is going away."
   - "What byte 0 of a measurement frame means. Capture length, area, volume, Pythagoras and angle readings in turn, noting the mode; the manual tells app users to stay in length mode."
   - "Whether the value is meters on the wire in every display unit. Read the same distance in m, ft and in, noting the display beside each frame."
   - "How a reading of 10 m or more, and of 100 m or more, fits the six characters."

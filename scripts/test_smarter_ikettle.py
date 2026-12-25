@@ -36,10 +36,10 @@ def test_ack_result_values_and_layout():
         assert ack["results"][frame[ack["result_offset"]]] == meaning
 
 
-def test_remote_boil_is_advanced_and_stop_is_not():
+def test_remote_boil_is_ordinary_with_the_warning_stated():
     commands = SPEC["commands"]
-    assert commands["boil"]["advanced"] is True
-    assert commands["boil"]["advanced_reason"].strip()
+    assert not commands["boil"].get("advanced")
+    assert commands["boil"]["notes"].strip()
     assert not commands["stop"].get("advanced")
     advisory = SPEC["device"]["safety_advisory"]
     assert advisory["severity"] == "warning"

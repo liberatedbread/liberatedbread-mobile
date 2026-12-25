@@ -117,7 +117,7 @@ device:
       from a reading obtained through this spec alone. Writing the clock,
       clearing cached readings or updating firmware changes device state;
       preserve anything the owner needs before issuing those commands.
-    acknowledge_required: true
+    acknowledge_required: false
 
   identification:
     service_uuids:

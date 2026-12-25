@@ -118,8 +118,8 @@ poll at 20 and short poll at 2, and answers check-ins without fast polling.
 
 | Operation | ZCL request | Example frame | Safety |
 |-----------|-------------|---------------|--------|
-| Open | On/Off command `0x01`, empty payload | `01 21 01` | **Advanced, attended** |
-| Close | On/Off command `0x00`, empty payload | `01 21 00` | **Advanced, attended** |
+| Open | On/Off command `0x01`, empty payload | `01 21 01` | **Attended** |
+| Close | On/Off command `0x00`, empty payload | `01 21 00` | **Attended** |
 | Read state | Read Attributes, OnOff `0x0000` | `00 22 00 00 00` | Read-only |
 | Read battery | Read Attributes, Battery Voltage `0x0020` | `00 23 00 20 00` | Read-only |
 | Get Alerts | Appliance Alerts command `0x00` | `01 24 00` | Read-only |

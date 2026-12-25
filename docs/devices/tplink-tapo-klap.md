@@ -145,7 +145,7 @@ no real account key or credential.
 
 Use `component_nego` to discover capabilities and `get_device_info` to read
 identity and `device_on`. Relay writes use `set_device_info` with a boolean
-`device_on`. They are **advanced, attended operations**: mains equipment can
+`device_on`. Know what is plugged in: mains equipment can
 start, move, heat, or lose power without its own safe shutdown. Read back the
 actual relay state.
 

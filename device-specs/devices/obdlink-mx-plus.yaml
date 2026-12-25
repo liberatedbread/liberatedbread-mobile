@@ -53,6 +53,7 @@ device:
     the vendor says it can stay plugged in — treat that as a claim, not a
     guarantee, on motorcycles and older vehicles.
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_name_prefix: "OBDLink MX+"
   discovery:
     methods:

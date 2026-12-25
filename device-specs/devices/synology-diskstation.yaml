@@ -76,14 +76,12 @@ device:
           broadcast_address: "255.255.255.255"
           passive_ok: true
           response_format: "tlv"
-          identity_mapping:
-            stable_keys:
-              - source: "tlv:mac"
-                key: "mac"
-              - source: "tlv:serial"
-                key: "serial"
-            display:
-              source: "tlv:hostname"
+        # No probe_hex and no identity_mapping: the full query is not
+        # established, and neither are the record types that carry the serial,
+        # model and hostname. Until they are, a consumer can recognise a
+        # findhostd packet by its magic and cannot read who sent it.
+        # passive_ok is about overhearing: findhostd answers another
+        # program's query by broadcast as well as unicast.
     identity:
       stable_keys: ["mac", "serial"]
       display: "hostname"
@@ -179,6 +177,30 @@ local_access:
     DSM is fully locally controllable (the DSM web UI and Web/DSM APIs, no
     vendor cloud required) — deliberately scoped to identify-only here,
     handing the user to DSM rather than managing the NAS.
+
+protocol_details:
+  findhostd:
+    verification: "reported"
+    port: 9999
+    magic:
+      plaintext_hex: "12 34 56 78 53 59 4e 4f"
+      encrypted_hex: "12 34 55 66 53 59 4e 4f"
+    record_layout: "type:u8 | length:u8 | value[length], repeated to the end of the packet"
+    integers: "Four bytes. Every published example reads as little-endian; no source says so in words."
+    # Only the types a published packet dump labels. Both dumps are of
+    # packets a client sends, so these are not a reading of a NAS's reply.
+    known_types:
+      "0x01": "packet type, a 4-byte integer (1 in a discovery query)"
+      "0x19": "MAC address of the unit a packet is addressed to, as 17 characters of text"
+      "0x7c": "MAC address of the sender, as 17 characters of text"
+    unknown_types: "Which types carry the hostname, model, serial number and firmware version."
+    basis: "TALOS-2020-1173 and the 2021 findhostd analysis by cq674350529; read, not replayed."
+
+remaining_unknowns:
+  - >
+    The complete discovery query and the record types of the reply's
+    hostname, model, serial and version. One capture of Synology Assistant
+    finding a NAS on the same network settles both.
 
 helpful_urls:
   - url: "https://kb.synology.com/en-us/DSM/tutorial/What_network_ports_are_used_by_Synology_services"

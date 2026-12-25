@@ -114,6 +114,21 @@ device:
     untested on hardware by us.
 
   identification:
+    service_data:
+      - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+        offset: 2
+        pattern: "d930"
+        notes: "MiBeacon product ID 0x30D9, little-endian after the 2-byte frame control."
+      - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+        offset: 2
+        pattern: "d53b"
+        notes: "Product ID 0x3BD5."
+      - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+        offset: 2
+        pattern: "cf48"
+        notes: "Product ID 0x48CF."
+      - uuid: "0000181b-0000-1000-8000-00805f9b34fb"
+        notes: "Encrypted measurement frames."
     service_uuids:
       - "0000fe95-0000-1000-8000-00805f9b34fb"
     local_name_prefix: "XMTZC"

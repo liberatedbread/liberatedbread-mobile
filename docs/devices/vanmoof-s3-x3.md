@@ -187,7 +187,7 @@ authentication, ordinary-command and telemetry fixtures with OpenSSL. Its
 unlock-specific vector checks the `0x02` command and a decrypted `2, 2, 0`
 readback sequence, plus locked-state rejection and the five-attempt timeout.
 All keys and nonces in those fixtures are invented. The tests also enforce the
-model/write allowlist and attended advanced-command metadata.
+model/write allowlist and attended-command metadata.
 
 The evidence disagreement is explicit: VanMoofKit's named `unlock()` writes
 `awaitingUnlock` (`0x02`), whereas pymoof's generic setter accepts its unlocked

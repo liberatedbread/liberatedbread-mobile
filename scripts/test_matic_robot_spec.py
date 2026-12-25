@@ -1526,8 +1526,8 @@ def test_bounded_scope_identify_only_and_no_dangerous_generic_controls() -> None
     assert controls["stop"]["advanced"] is False
     assert controls["pause"]["advanced"] is False
     for name in ("resume", "dock", "child_lock", "pet_waste_avoidance", "voice"):
-        assert controls[name]["advanced"] is True
-        assert controls[name]["advanced_reason"]
+        assert not controls[name].get("advanced")
+        assert controls[name]["notes"]
     assert "start" not in controls
     assert "reset" not in controls and "reboot" not in controls
     assert "firmware" not in controls and "remove_bond" not in controls

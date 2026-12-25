@@ -51,8 +51,9 @@ device:
     names: IBT-2X / IBT-4XS also exist on the older 0xfff0 "iBBQ/EasyBBQ"
     binary protocol (chars fff1-fff5, fixed-credentials login, s16le temps in
     0.1 °C — uucidl ibbq-thermometer-protocol gist, gleeds/cloudbbq; covered
-    by the sibling spec ibbq-meat-thermo, app com.inkbird.ibbtgo). Discovery
-    must key on the advertised service UUID (ff00 vs fff0), not the name.
+    by the sibling spec ibbq-meat-thermo, app com.inkbird.ibbtgo). The
+    name finds the device; the service (ff00 vs fff0) says which protocol it
+    speaks, so check it before sending anything.
 
     The ASCII-hex 14-char framing documented here is specific to the BBQ line.
     The INT-12-BW / INT-14-BW variant uses binary <LEN><TYPE>[PAYLOAD] framing
@@ -98,9 +99,13 @@ device:
     documented in notes and field annotations.
 
   identification:
-    local_name_prefixes: ["BG-BT1X", "IBBQ-4BW", "BBQ-4BW", "IBT-4XS", "IBT-2X", "IBT-24S", "IBT-26S", "Inkbird@"]
+    local_name_prefixes: ["BG-BT1X", "IBBQ-4BW", "BBQ-4BW", "IBT-", "Inkbird@"]
     service_uuids:
       - "0000ff00-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: >
+      Both are needed. Unrelated devices use the unassigned ff00 UUID, and the
+      older fff0 thermometers (ibbq-meat-thermo) use some of the same names.
 
   discovery:
     methods:
@@ -116,6 +121,7 @@ device:
               - "Inkbird@"
           service_uuids:
             - "0000ff00-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
     identity:
       stable_keys: ["address"]
       display: "local_name"

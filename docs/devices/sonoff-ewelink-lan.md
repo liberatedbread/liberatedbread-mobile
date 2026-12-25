@@ -85,7 +85,7 @@ not call the resulting decode authenticated.
 | `/zeroconf/pulse` | `{"pulse":"on","pulseWidth":500}` | Inching; width in milliseconds |
 | `/zeroconf/getState` | `{}` | Not universal |
 
-Relay, startup, and pulse writes are advanced attended operations. Startup
+Relay, startup, and pulse writes switch a real load. Startup
 `on`/`stay` can energize a load after a future power cut. DIY documents pulse
 widths from 500 through 36,000,000 ms in multiples of 500; stock UIID limits can
 be narrower and must be checked.
@@ -147,7 +147,7 @@ bounded setup source if necessary.
 `scripts/test_sonoff_ewelink_lan_spec.py` reconstructs the raw-MD5 AES key,
 Base64 IV and ciphertext, stock request example, TXT reassembly, SRV-port
 selection, and stock-versus-DIY bodies and rejoin behavior. It checks pulse units,
-advanced relay/OTA gates, bounded reset/credential claims, unauthenticated-CBC
+advanced OTA gates, bounded reset/credential claims, unauthenticated-CBC
 wording and exact-only trailing `0x02` cleanup without contacting a relay.
 
 ## References

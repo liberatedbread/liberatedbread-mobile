@@ -589,8 +589,7 @@ commands:
     description: "REBOOT (0xFFFF): restart the printer. Documented request only; no reply is established."
     transport: "rfcomm"
     value: [0x43, 0x0F, 0x00, 0x01, 0x20, 0xFF, 0xFF, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
-    advanced: true
-    advanced_reason: "Restarts the printer and drops the current session. Use only when idle; interrupting a transfer or mechanical print can waste paper and leave job state uncertain. Reconnect and run START_SESSION afterwards."
+    notes: "Restarts the printer and drops the current session. Use only when idle; interrupting a transfer or mechanical print can waste paper and leave job state uncertain. Reconnect and run START_SESSION afterwards."
     response:
       expected: "unknown"
       notes: "The public protocol documents the request bytes but no response or post-reboot timing. Do not wait for an invented acknowledgement; reconnect and establish a fresh session."

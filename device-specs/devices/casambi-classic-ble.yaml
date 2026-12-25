@@ -22,7 +22,7 @@ device:
   category: "light"
   category_hierarchy: ["light", "other"]
   type: "lighting-mesh-network"
-  integration: "identify_only"
+  integration: "supported"
   aliases: ["Casambi Classic", "Classic Casambi mesh", "Casambi Ready Classic"]
   companion_apps:
     - name: "Casambi"
@@ -59,24 +59,105 @@ device:
 
     A full client needs cloud-provisioned visitor/manager keys, topology and
     fixture controls once, then operates offline only from a complete compatible
-    warm cache. This project's generic mobile app cannot execute the custom
-    session/CMAC/target protocol, hence identify_only.
+    warm cache. protocol_handler names the session, CMAC and target layer; a
+    consumer without it must not write the commands below as they stand.
   identification:
+    service_uuids:
+      - "0000fe4d-0000-1000-8000-00805f9b34fb"
     notes: >
-      FE4D and company 0x03c3 are deliberately NOT automatic matchers: they are
-      shared with Evolution and the generic matcher cannot decode the low-five-
-      bit generation field. Manually select the Casambi family and intended
-      generation, then require the post-connect full-session read to confirm
-      protocol 5–9 before any signed write. FE3D advertisements and legacy
-      5a ca records remain outside this profile.
+      FE4D and company 0x03c3 are shared with Evolution: they say Casambi and
+      not which generation. The masked records under discovery.methods do, by
+      the protocol number in the advertisement, and outrank the service. After
+      connecting, the connection information must report protocol 5-9 before
+      the first authenticated write.
+
+      A unit's record has its fixture type at byte 6, where a network's has
+      the protocol, so a unit can match a byte-6 method of either
+      generation. Its byte 19 is the one to believe.
   discovery:
-    none: >
-      Manual family/generation selection is required because this spec and the
-      Evolution spec would otherwise both match FE4D plus company 963. The
-      protocol_details.advertisements grammar is not an automatic selector.
-      After selection, the 13-byte connection-info protocol byte (or an already
-      trusted cache plus subsequent read) must confirm 5–9; never select both
-      generations from one scan.
+    methods:
+      # A network record: the protocol is five bits of byte 6.
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "00000000000005"
+            mask: "0000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "00000000000006"
+            mask: "0000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "00000000000007"
+            mask: "0000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "00000000000008"
+            mask: "0000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "00000000000009"
+            mask: "0000000000001f"
+        verification: "reported"
+      # A unit's record: the protocol is five bits of byte 19.
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000000000000000000000000000005"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000000000000000000000000000006"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000000000000000000000000000007"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000000000000000000000000000008"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 963
+            match: "masked"
+            pattern: "0000000000000000000000000000000000000009"
+            mask: "000000000000000000000000000000000000001f"
+        verification: "reported"
     identity:
       stable_keys: ["network_id"]
       display: "network_name_from_warm_cache"
@@ -206,12 +287,7 @@ device:
       a unique client identity, and the four-byte visitor tag is short; protect
       keys and do not mistake integrity for confidentiality.
 
-initialization:
-  - description: "Read c9ffde48-ca5a-0001-ab83-8f519b482f77; retain the first eight bytes as connection hash, and when present parse the five gateway fields through byte 13. Reject full-session protocols outside 5–9."
-  - characteristic: "c9ffde48-ca5a-0001-ab83-8f519b482f77"
-    subscribe: true
-    notes: "Notifications are plaintext Classic state/config/response records, not Evolution encrypted packets."
-  - description: "Using sequence 1, sign payload 00 01 0b with the connection hash and the operation's role key, write the new-scheme envelope with response, then increment nonzero 16-bit sequences for later full-session records."
+protocol_handler: "casambi_classic"
 
 services:
   - uuid: "0000fe4d-0000-1000-8000-00805f9b34fb"
@@ -219,8 +295,8 @@ services:
     notes: >
       Classic uses write-with-response by default and the default ATT MTU 23;
       larger frames may switch to write-without-response within the negotiated
-      budget. No characteristic commands are declared because the CMAC,
-      connection hash, sequence, target and fixture context are not generic.
+      budget. The commands on the session characteristic need the CMAC,
+      connection hash, sequence and target that protocol_handler adds.
     characteristics:
       - uuid: "c9ffde48-ca5a-0001-ab83-8f519b482f77"
         name: "Classic full-session control and notifications"
@@ -231,6 +307,41 @@ services:
           unit/flags/MTU/protocol/flags-high. Writes carry selector || CMAC ||
           sequence:u16be || optional type || payload. Notifications are not
           encrypted: 00 config, ff debug, f0 response, or unit-state records.
+        framing:
+          scheme: "casambi_operation"
+        # Each body is an operation and its values, the same for both
+        # generations. It is not a GATT write: the session named by
+        # protocol_handler gives it a target, a sequence or counter, and its
+        # signature or encryption. A node ignores one sent bare.
+        commands:
+          turn_on:
+            description: "Turn on, at the level the light last had."
+            value: [2]
+            verification: "reported"
+          turn_off:
+            description: "Turn off."
+            value: [1, 0]
+            verification: "reported"
+          set_brightness:
+            description: "Set the level."
+            template: [1, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          set_color_temperature:
+            description: "Set the white's colour temperature. The range is this project's choice: each fixture has its own, in its definition, and one that reaches less far is expected to clamp."
+            template: [3, "{kelvin}"]
+            parameters:
+              kelvin: {type: "uint8", min: 54, max: 130, scale: 50, unit: "K"}
+            verification: "reported"
+          set_color:
+            description: "Set the colour as RGB. A fixture without colour ignores it."
+            template: [4, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
       - uuid: "c9ffde48-ca5a-0002-ab83-8f519b482f77"
         name: "Classic management"
         properties: ["write", "write_without_response"]
@@ -258,8 +369,8 @@ protocol_details:
     version_boundary: "Below 5 is unsupported by the conformant full-session client; 10–11 route to Evolution after confirmation; 12 and newer are unsupported pending validation, never Classic"
     evolution_protocols: [10, 11]
     unsupported_from_protocol: 12
-    automatic_selection: false
-    post_connect_confirmation: "Manually select generation, then require full-session connection-info protocol 5–9 before signed writes"
+    automatic_selection: true
+    post_connect_confirmation: "Require full-session connection-info protocol 5–9 before signed writes"
   exclusions:
     direct_service_uuid: "0000fe3d-0000-1000-8000-00805f9b34fb"
     direct_control_uuid: "0000fe3e-0000-1000-8000-00805f9b34fb"
@@ -274,7 +385,6 @@ protocol_details:
       characteristic framing is not asserted. New-scheme facts do not resolve it.
     evolution: "Only protocols 10–11 route to casambi-evolution-ble.yaml after post-connect confirmation; protocol 12 and newer are unsupported pending validation, and no version >=10 is ever Classic"
   advertisements:
-    generic_matcher: false
     company_id: 963
     company_id_hex: "0x03C3"
     on_air_company_bytes: "c3 03"
@@ -320,6 +430,7 @@ protocol_details:
         - "Connection hash is not ECDH material and is not stable across reconnects. Never substitute the node-information packet's 16-byte nonce."
     startup:
       subscribe_characteristic: "c9ffde48-ca5a-0001-ab83-8f519b482f77"
+      # The payload alone. The sequence number is the envelope's, in front.
       initial_payload_hex: "00010b"
       initial_sequence: 1
       write_type: "response"
@@ -460,6 +571,20 @@ protocol_details:
           - {name: "dimmer", type: "dimmer", offset: 0, length: 8, default: 255, readonly: false, min: 0, max: 255, unit: "%", scale: 0.39215686274509803}
         notes: "Anonymous public fixture, not an owner network. A Classic firmware offer does not itself prove the mesh protocol version."
   cloud_provisioning:
+    json_paths:
+      verification: "reported"
+      basis: "Both pinned public clients read the same document this way."
+      root: "network"
+      fields:
+        name: "network.name"
+        protocol: "network.protocolVersion"
+        revision: "network.revision"
+        visitor_key: "network.visitorKey, 32 hex digits"
+        manager_key: "network.managerKey, 32 hex digits; present only for a manager"
+        units: "network.units[]: deviceID (what a command addresses), uuid, address, name, type (the fixture id for GET /fixture/<id>), firmware"
+        groups: "network.grid.cells[] where type is 2: groupID, name, and cells[] where type is 1, whose `unit` is a deviceID"
+        scenes: "network.scenes[]: sceneID, name"
+      login_failure: "Both clients treat any status but 200 from POST /network/<id>/session as a refused login. Which one a wrong password gets is not recorded."
     current_public_base: "https://api.casambi.com"
     app_generation_base: "https://api.casambi.com/api/"
     route_difference: "The pinned public Classic client uses the no-/api flow below; the reviewed Android generation separately uses /api/ with the same ordered methods, not a full-sync GET"
@@ -697,14 +822,20 @@ local_access:
   notes: "Local protocol availability does not imply generic mobile support; a bespoke full-session consumer is required."
 
 entities:
+  # One light stands for whatever the session is aimed at: the whole network,
+  # a group, or one unit out of the cached document.
   - platform: "light"
-    name: "Classic mesh light (per cached unit)"
-    instances: {keyed_by: "device_id", label_path: "name"}
+    name: "Lights"
+    features: ["brightness", "color", "color_temperature"]
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+      set_color: "set_color"
     notes: >
-      Descriptive only while identify_only. A bespoke consumer uses cached
-      targets and fixture controls, wraps each operation in the correct role/
-      sequence/CMAC envelope and parses plaintext state. No direct opcode or
-      fixed generic GATT command is bound.
+      No state is bound. A unit's state is packed by its own fixture
+      definition, so it reads only with that definition in hand.
 
 evidence:
   app_static_analysis: >

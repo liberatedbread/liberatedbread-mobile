@@ -41,7 +41,7 @@ device:
       people, cables and edges. The app-derived drive values have no proven
       physical units. Do not attempt DFU until normal control and charging
       state are established.
-    acknowledge_required: true
+    acknowledge_required: false
   openness:
     status: "undocumented"
     reverse_engineered: true
@@ -50,6 +50,7 @@ device:
       from the recovered official app's packet builders and command metadata,
       not from a live capture.
   identification:
+    local_name_advisory: true  # the owner can rename it
     local_names: ["Mousr"]
     notes: >
       Nordic UART is shared with the Ninebot Z and many unrelated products and
@@ -229,14 +230,12 @@ services:
                 endianness: "little"
                 default: 0.0
                 description: "Raw app control value, not proven degrees."
-            advanced: true
-            advanced_reason: "Drives a moving robot. Use only small values in a clear area after testing the stop command; physical scaling is not established."
+            notes: "Drives a moving robot. Use only small values in a clear area after testing the stop command; physical scaling is not established."
           spin:
             description: "Start the spin action (command 1). Declared in form A (code bytes 30 31); form B would end 31 00."
             verification: "hypothesis"
             value: [0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x31]
-            advanced: true
-            advanced_reason: "Starts movement; use in a clear area after testing the stop command."
+            notes: "Starts movement; use in a clear area after testing the stop command."
           reset_heading:
             description: "Reset the toy's heading reference used by autonomous movement (command 3). Declared in form A (code bytes 30 33); form B would end 33 00."
             verification: "hypothesis"

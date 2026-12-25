@@ -546,7 +546,7 @@ protocol_details:
       metadata: "authorization plus hermes-target equal to channel_name"
       timeout_seconds: 10
       retry_rule: "Do not automatically replay an ambiguous command. A response only records transport acknowledgement; use fresh bounded state for effect. A write timeout is not a refusal."
-      stop_access: "Stop and pause require no map, room names, geometry, active-plan ownership proof or advanced opt-in. Keep stop reachable whenever an authenticated command channel is available."
+      stop_access: "Stop and pause require no map, room names, geometry, active-plan ownership proof or extra opt-in. Keep stop reachable whenever an authenticated command channel is available."
     stop:
       channel_name: "user_command"
       payload_hex: "7a040a022200"
@@ -562,35 +562,30 @@ protocol_details:
     resume:
       channel_name: "user_command"
       payload_hex: "4801880100"
-      advanced: true
-      advanced_reason: "Resumes physical cleaning/movement. Require an attended, unobstructed robot, fresh paused status and no pending STOP settlement. This is not a full-floor start: never substitute it for the omitted coverage command."
+      notes: "Resumes physical cleaning/movement. Require an attended, unobstructed robot, fresh paused status and no pending STOP settlement. This is not a full-floor start: never substitute it for the omitted coverage command."
       verification: "reported"
     dock:
       channel_name: "user_command"
       payload_hex: "12042a020800"
-      advanced: true
-      advanced_reason: "Moves the robot to its dock. Use only while attended after status.active_session proves native inactivity and a final fresh snapshot is idle. Sending DOCK during cleaning, pause, return or unresolved error can be reinterpreted as recharge-and-resume. To end a task, send STOP once and apply that full predicate before DOCK; activity=ready alone and cached state are not permission."
+      notes: "Moves the robot to its dock. Use only while attended after status.active_session proves native inactivity and a final fresh snapshot is idle. Sending DOCK during cleaning, pause, return or unresolved error can be reinterpreted as recharge-and-resume. To end a task, send STOP once and apply that full predicate before DOCK; activity=ready alone and cached state are not permission."
       verification: "reported"
     child_lock:
       channel_name: "child_lock_enabled_command"
       state_property: "child_lock_enabled_state"
       payload: {"false": "0800", "true": "0801"}
-      advanced: true
-      advanced_reason: "Changes the robot's child-lock behavior and therefore how someone can operate it physically. Confirm the requested setting and verify matching fresh readback."
+      notes: "Changes the robot's child-lock behavior and therefore how someone can operate it physically. Confirm the requested setting and verify matching fresh readback."
       verification: "reported"
     pet_waste_avoidance:
       channel_name: "petwaste_enabled_command"
       state_property: "petwaste_enabled_state"
       payload: {"false": "0800", "true": "0801"}
-      advanced: true
-      advanced_reason: "Changes obstacle/pet-waste avoidance behavior. Preserve the previous setting until matching fresh readback succeeds, and attend cleaning after a change."
+      notes: "Changes obstacle/pet-waste avoidance behavior. Preserve the previous setting until matching fresh readback succeeds, and attend cleaning after a change."
       verification: "reported"
     voice:
       channel_name: "voice_enabled_command"
       state_property: "voice_enabled_state"
       payload: {"false": "0800", "true": "0801"}
-      advanced: true
-      advanced_reason: "Enables or disables Matic's separate voice-processing feature. Read the vendor's voice-data explanation before enabling it; this Hermes spec carries no audio/transcript and proves no recording capability."
+      notes: "Enables or disables Matic's separate voice-processing feature. Read the vendor's voice-data explanation before enabling it; this Hermes spec carries no audio/transcript and proves no recording capability."
       verification: "reported"
     readback: "For all three settings send once, then read the corresponding property every 250 ms for at most 8 seconds. One fresh pinned-channel read retry is permitted after a read failure; never resend the setting. A tombstone of 16 opaque bytes decodes disabled; malformed state is unknown."
   status:

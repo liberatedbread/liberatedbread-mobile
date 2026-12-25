@@ -23,7 +23,7 @@ device:
   category: "light"
   category_hierarchy: ["light", "led"]
   type: "mesh-light-lan"
-  integration: "identify_only"
+  integration: "supported"
   notes: >
     SCOPE: only Wyze Bulb Color WLPA19C with cloud product_type MeshLight and
     Wyze Light Strip HL_LSL with cloud product_type LightStrip, on firmware for
@@ -43,11 +43,10 @@ device:
     polling is still required for actual state. Do not invent a GET response,
     state_mapping, optimistic local state cache or local read entity.
 
-    identify_only is deliberate: this project has no consumer handler for the
-    custom AES/padding/outer-JSON encoding. Ordinary power and light controls
-    are documented as normal attended operations, not advanced operations, but
-    a generic HTTP consumer must not send the plaintext endpoint body or render
-    controls until such a handler exists.
+    The commands below are what goes in, not what goes out: protocol_handler
+    names the encoding, and a consumer without it must not send them or show
+    controls. It must also check the model and firmware gates before every
+    write, which is why each command asks for them.
   variants:
     - model: "WLPA19C"
       product_name: "Wyze Bulb Color"
@@ -321,6 +320,176 @@ http_endpoints:
           description: "Standard base64 AES-CBC ciphertext; its outer JSON representation escapes every / as \/."
       example: >-
         {"request":"set_status","isSendQueue":0,"characteristics":"2vHkj5+E+yO5p3zvMwUZ0K+Aivqd68Hp2gUUwzPOBZ1+bLi7j2KUqAnSpR8y5LpM38S9\/i7rZr3DcXKZdD4DPobwiLIfe+6v8Sq42P0Sj4zhNRz4pZ3f81ye7j4xw9sC"}
+
+protocol_handler: "wyze_mesh_lan"
+
+# `arguments` is the plist, one pid/pvalue entry per line and in that order.
+# It is not the request body: the handler builds the inner JSON around it,
+# encrypts that and sends the outer JSON (protocol_details.local_mesh_api).
+commands:
+  turn_on:
+    description: "Power on."
+    transport: "http"
+    method: "POST"
+    path: "/device_request"
+    arguments:
+      P3: "1"
+    parameters:
+      wyze_mac:
+        type: "string"
+        source: "credential:wyze_mac"
+        description: "The light's MAC address: `mac` in the account's device list, Device info in the Wyze app."
+      wyze_enr:
+        type: "string"
+        source: "credential:wyze_enr"
+        description: "The light's 16-character enr key. Only the account's device list has it."
+      wyze_model:
+        type: "string"
+        source: "credential:wyze_model"
+        description: "The exact product_model. Only WLPA19C and HL_LSL take these commands."
+      wyze_firmware_checked:
+        type: "string"
+        source: "credential:wyze_firmware_checked"
+        description: "The owner's own answer, `yes`, that this light's firmware version is known to take local control. Nobody has published which versions those are, so nothing is sent without it."
+    verification: "reported"
+  turn_off:
+    description: "Power off."
+    transport: "http"
+    method: "POST"
+    path: "/device_request"
+    arguments:
+      P3: "0"
+    parameters:
+      wyze_mac:
+        type: "string"
+        source: "credential:wyze_mac"
+        description: "The light's MAC address: `mac` in the account's device list, Device info in the Wyze app."
+      wyze_enr:
+        type: "string"
+        source: "credential:wyze_enr"
+        description: "The light's 16-character enr key. Only the account's device list has it."
+      wyze_model:
+        type: "string"
+        source: "credential:wyze_model"
+        description: "The exact product_model. Only WLPA19C and HL_LSL take these commands."
+      wyze_firmware_checked:
+        type: "string"
+        source: "credential:wyze_firmware_checked"
+        description: "The owner's own answer, `yes`, that this light's firmware version is known to take local control. Nobody has published which versions those are, so nothing is sent without it."
+    verification: "reported"
+  set_brightness:
+    description: "Brightness in percent."
+    transport: "http"
+    method: "POST"
+    path: "/device_request"
+    arguments:
+      P1501: "{brightness}"
+    parameters:
+      wyze_mac:
+        type: "string"
+        source: "credential:wyze_mac"
+        description: "The light's MAC address: `mac` in the account's device list, Device info in the Wyze app."
+      wyze_enr:
+        type: "string"
+        source: "credential:wyze_enr"
+        description: "The light's 16-character enr key. Only the account's device list has it."
+      wyze_model:
+        type: "string"
+        source: "credential:wyze_model"
+        description: "The exact product_model. Only WLPA19C and HL_LSL take these commands."
+      wyze_firmware_checked:
+        type: "string"
+        source: "credential:wyze_firmware_checked"
+        description: "The owner's own answer, `yes`, that this light's firmware version is known to take local control. Nobody has published which versions those are, so nothing is sent without it."
+      brightness:
+        type: "integer"
+        min: 0
+        max: 100
+        unit: "%"
+    verification: "reported"
+  set_color_temperature:
+    description: "White, at a colour temperature."
+    transport: "http"
+    method: "POST"
+    path: "/device_request"
+    arguments:
+      P1502: "{kelvin}"
+      P1508: "2"
+    parameters:
+      wyze_mac:
+        type: "string"
+        source: "credential:wyze_mac"
+        description: "The light's MAC address: `mac` in the account's device list, Device info in the Wyze app."
+      wyze_enr:
+        type: "string"
+        source: "credential:wyze_enr"
+        description: "The light's 16-character enr key. Only the account's device list has it."
+      wyze_model:
+        type: "string"
+        source: "credential:wyze_model"
+        description: "The exact product_model. Only WLPA19C and HL_LSL take these commands."
+      wyze_firmware_checked:
+        type: "string"
+        source: "credential:wyze_firmware_checked"
+        description: "The owner's own answer, `yes`, that this light's firmware version is known to take local control. Nobody has published which versions those are, so nothing is sent without it."
+      kelvin:
+        type: "integer"
+        min: 1800
+        max: 6500
+        unit: "K"
+    verification: "reported"
+  set_color:
+    description: "Colour. The three values are written as one RRGGBB, two upper-case hex digits each."
+    transport: "http"
+    method: "POST"
+    path: "/device_request"
+    arguments:
+      P1507: "{red}{green}{blue}"
+      P1508: "1"
+    parameters:
+      wyze_mac:
+        type: "string"
+        source: "credential:wyze_mac"
+        description: "The light's MAC address: `mac` in the account's device list, Device info in the Wyze app."
+      wyze_enr:
+        type: "string"
+        source: "credential:wyze_enr"
+        description: "The light's 16-character enr key. Only the account's device list has it."
+      wyze_model:
+        type: "string"
+        source: "credential:wyze_model"
+        description: "The exact product_model. Only WLPA19C and HL_LSL take these commands."
+      wyze_firmware_checked:
+        type: "string"
+        source: "credential:wyze_firmware_checked"
+        description: "The owner's own answer, `yes`, that this light's firmware version is known to take local control. Nobody has published which versions those are, so nothing is sent without it."
+      red:
+        type: "integer"
+        min: 0
+        max: 255
+      green:
+        type: "integer"
+        min: 0
+        max: 255
+      blue:
+        type: "integer"
+        min: 0
+        max: 255
+    verification: "reported"
+
+entities:
+  - platform: "light"
+    name: "Light"
+    features: ["brightness", "color", "color_temperature"]
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+      set_color: "set_color"
+    notes: >
+      Write-only. HTTP 200 acknowledges the request and says nothing about
+      the light, so there is no state to bind; the Wyze cloud has it.
 
 protocol_details:
   local_mesh_api:

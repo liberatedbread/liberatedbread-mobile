@@ -249,6 +249,7 @@ commands:
     description: "Send the Hello packet to learn the device id/stamp (and, on some devices, the token)."
     transport: "udp"
     body: "21 31 00 20 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF"
+    body_encoding: "hex"
     verification: "reported"
   get_properties:
     description: "Read device properties (per-device JSON-RPC method, e.g. get_prop / get_properties)."

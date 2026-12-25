@@ -78,7 +78,7 @@ device:
       from this spec, which is experimental and unaffiliated with Keto-Mojo
       or VivaChek. The manufacturer's instructions for use and a healthcare
       professional govern any treatment decision.
-    acknowledge_required: true
+    acknowledge_required: false
     advisory_url: "https://keto-mojo.com/wp-content/uploads/2026/08/Keto-Mojo-GK-Meter-Users-Manual-En-Fr-CAN-WEB.pdf"
 
   openness:

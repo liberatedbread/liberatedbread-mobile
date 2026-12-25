@@ -426,6 +426,10 @@ def test_generic_consumer_cannot_render_unattended_motion_or_ota(spec):
         "set_head_angle",
         "set_head_angular_speed",
         "enable_wireless_charging",
+    ):
+        assert not commands[name].get("advanced")
+        assert commands[name]["notes"]
+    for name in (
         "upload_ota_image",
         "start_ota",
         "end_ota",

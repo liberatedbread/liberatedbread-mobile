@@ -41,7 +41,7 @@ device:
       Keep the first session attended and the volume low. Stop using the headset if
       it emits a loud or unusual noise. Audiometer/tone, capsense/fit, destructive,
       other-model and unconfirmed commands are not included. Only the named writes
-      are documented, each advanced and attended; an empty write acknowledgement is
+      are documented, each attended; an empty write acknowledgement is
       not evidence that an unknown command is safe or implemented.
     acknowledge_required: true
     advisory_url: "https://cdn.nurasound.com/manuals/NuraPhone%20Manual_2.0_eng.pdf"
@@ -123,7 +123,7 @@ device:
           - action: "Perform the GenerateChallenge/ValidateChallengeResponse exchange and require both challenge GMAC and the headset's validation GMAC to match exactly."
             actor: "client"
             expect: "Outbound and inbound authenticated-packet counters both advance from 1 to 2 before the first application command; any mismatch rebuilds the session."
-          - action: "Start with battery/profile reads. Keep any later sound-changing write advanced, attended and off-head with ear tips out."
+          - action: "Start with battery/profile reads. Keep any later sound-changing write attended and off-head with ear tips out."
             actor: "client"
             expect: "Valid authenticated responses with exact declared lengths; timeout or tag failure drops the session rather than continuing on shifted counters."
         troubleshooting:
@@ -474,7 +474,7 @@ protocol_details:
     response_envelope: "Raw command 0x800a (masked 0x000a), outer status 0, authenticated decryption, then remove one plaintext wrapper byte"
     empty_read_rule: "An empty application payload on a read means unsupported/failed, never a successful default. Writes can legitimately acknowledge empty, so the same inference is forbidden for writes."
     profile_id: {type: "uint8", min: 0, max: 7, source: "caller-selected existing slot; do not assume every slot is occupied or create/delete slots"}
-    write_safety: "Every set/select write is advanced and attended. Sound-affecting writes require off-head, ear-tips-out testing and read-back where a corresponding get exists."
+    write_safety: "Every set/select write is attended. Sound-affecting writes require off-head, ear-tips-out testing and read-back where a corresponding get exists."
     persistence_boundary: >
       Jura reports sleep timeout persists across reconnects on firmware 606. ANC
       and immersion are per-profile. The manual stores up to three hearing profiles
@@ -510,8 +510,7 @@ protocol_details:
         upstream_status: "CONFIRMED"
         verification: "reported"
         access: "write"
-        advanced: true
-        advanced_reason: "Changes idle power-down behavior and can keep the headset on unexpectedly; read and save the current timeout first."
+        notes: "Changes idle power-down behavior and can keep the headset on unexpectedly; read and save the current timeout first."
         attended: "user present; read back the timeout"
         plaintext_request_template: "006d {seconds:u16be}"
         parameters: {seconds: {type: "uint16", endianness: "big", scale: 1, unit: "s", min: 0, max: 65535, notes: "65535 is the upstream effectively-disabled value, not infinite time"}}
@@ -531,8 +530,7 @@ protocol_details:
         upstream_status: "CONFIRMED"
         verification: "reported"
         access: "write"
-        advanced: true
-        advanced_reason: "Changes active noise cancellation or passes outside sound into the ears; test off-head and read back the selected profile."
+        notes: "Changes active noise cancellation or passes outside sound into the ears; test off-head and read back the selected profile."
         attended: "off-head with ear tips out"
         plaintext_request_template: "0048 {profile_id:u8} {anc:u8} {passthrough:u8}"
         parameters:
@@ -559,8 +557,7 @@ protocol_details:
         upstream_status: "CONFIRMED"
         verification: "reported"
         access: "write"
-        advanced: true
-        advanced_reason: "Changes bass immersion and perceived loudness; begin low, test off-head with ear tips out, and read back the profile."
+        notes: "Changes bass immersion and perceived loudness; begin low, test off-head with ear tips out, and read back the profile."
         attended: "off-head with ear tips out"
         plaintext_request_template: "004c {profile_id:u8} {drc_raw:u8} {lpf_raw:u8} {gain_raw:u8}"
         parameters:
@@ -580,8 +577,7 @@ protocol_details:
         upstream_status: "CONFIRMED"
         verification: "reported"
         access: "write"
-        advanced: true
-        advanced_reason: "Switches between the existing personalised hearing profile and neutral sound; test off-head and read back. It does not create a profile."
+        notes: "Switches between the existing personalised hearing profile and neutral sound; test off-head and read back. It does not create a profile."
         attended: "off-head with ear tips out"
         plaintext_request_template: "00b3 {enabled:u8}"
         parameters: {enabled: {type: "uint8", allowed: [0, 1], labels: ["neutral", "personalised"], notes: "Original Nuraphone uses 1 for on; newer-model 0x000c/2 is forbidden here"}}
@@ -615,8 +611,7 @@ protocol_details:
         upstream_status: "CONFIRMED"
         verification: "reported"
         access: "write"
-        advanced: true
-        advanced_reason: "Selects another existing hearing profile and changes sound; confirm the slot with profile_name_get and test off-head."
+        notes: "Selects another existing hearing profile and changes sound; confirm the slot with profile_name_get and test off-head."
         attended: "off-head with ear tips out"
         plaintext_request_template: "001b {profile_id:u8}"
         parameters: {profile_id: {type: "uint8", min: 0, max: 7}}

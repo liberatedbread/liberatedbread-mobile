@@ -424,8 +424,7 @@ commands:
     body_transform: "KLAP request_algorithm, or securePassthrough when discovery selects AES; never send this plaintext body directly."
     parameters:
       seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Unsigned sequence for the reviewed-app KLAP variant only, supplied by its custom session handler; this is not python-kasa signed-sequence support." }
-    advanced: true
-    advanced_reason: "Energizes a mains load. Require an attended user action, confirm the intended device, and read back device_on; a relay can start a heater, tool or appliance."
+    notes: "Energizes a mains load. Require an attended user action, confirm the intended device, and read back device_on; a relay can start a heater, tool or appliance."
     verification: "reported"
   plug_off:
     description: "set_device_info device_on=false, sent only through an established encrypted session."
@@ -436,8 +435,7 @@ commands:
     body_transform: "KLAP request_algorithm, or securePassthrough when discovery selects AES; never send this plaintext body directly."
     parameters:
       seq: { type: "integer", required: true, min: 0, max: 4294967295, description: "Unsigned sequence for the reviewed-app KLAP variant only, supplied by its custom session handler; this is not python-kasa signed-sequence support." }
-    advanced: true
-    advanced_reason: "Removes power from the attached equipment without its own shutdown procedure. Require attended operation and read back device_on."
+    notes: "Removes power from the attached equipment without its own shutdown procedure. Require attended operation and read back device_on."
     verification: "reported"
 
 entities:
@@ -449,7 +447,7 @@ entities:
     commands:
       turn_on: "plug_on"
       turn_off: "plug_off"
-    notes: "identify_only: no generic consumer may execute these bindings without the custom session handler and attended advanced-write gate."
+    notes: "identify_only: no generic consumer may execute these bindings without the custom session handler."
 
 local_access:
   status: "native"
