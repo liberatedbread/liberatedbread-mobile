@@ -93,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Wi-Fi lights and purifiers no longer miss each other's replies.** On some
+  systems two conversations could be given the same network port, so a working
+  device could look unreachable.
 - **A pill box is no longer taken for a thermometer or an LED panel.** Some
   service ids are used by many unrelated devices. A spec can now say it needs
   the device's name as well, and the app honours that.
