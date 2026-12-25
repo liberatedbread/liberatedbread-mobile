@@ -56,8 +56,25 @@ IoTDevice unitOf(CatalogueSpec spec, {required bool named}) {
 }
 
 /// What the unit's GATT table shows once connected: the services every
-/// peripheral has, and its spec's own.
-List<BleDiscoveredService> gattTableOf(CatalogueSpec spec) => [
+/// peripheral has, and its spec's own with all the spec says is in them.
+///
+/// Without [characteristics], the services alone.
+List<BleDiscoveredService> gattTableOf(
+  CatalogueSpec spec, {
+  bool characteristics = true,
+}) => [
   for (final uuid in {'1800', '1801', '180a', ...spec.gattServiceUuids})
-    BleDiscoveredService(uuid: uuid, characteristics: const []),
+    BleDiscoveredService(
+      uuid: uuid,
+      characteristics: [
+        for (final c in spec.gattCharacteristics)
+          if (characteristics && c.serviceUuid == uuid)
+            BleDiscoveredCharacteristic(
+              uuid: c.uuid,
+              canRead: c.canRead,
+              canWrite: c.canWrite,
+              canNotify: c.canNotify,
+            ),
+      ],
+    ),
 ];

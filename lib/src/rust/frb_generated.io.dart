@@ -570,6 +570,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FormatFieldDto dco_decode_format_field_dto(dynamic raw);
 
   @protected
+  GattCharacteristicDto dco_decode_gatt_characteristic_dto(dynamic raw);
+
+  @protected
   HandshakeStepDto dco_decode_handshake_step_dto(dynamic raw);
 
   @protected
@@ -749,6 +752,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FormatFieldDto> dco_decode_list_format_field_dto(dynamic raw);
+
+  @protected
+  List<GattCharacteristicDto> dco_decode_list_gatt_characteristic_dto(
+    dynamic raw,
+  );
 
   @protected
   List<HandshakeStepDto> dco_decode_list_handshake_step_dto(dynamic raw);
@@ -2221,6 +2229,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FormatFieldDto sse_decode_format_field_dto(SseDeserializer deserializer);
 
   @protected
+  GattCharacteristicDto sse_decode_gatt_characteristic_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   HandshakeStepDto sse_decode_handshake_step_dto(SseDeserializer deserializer);
 
   @protected
@@ -2450,6 +2463,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FormatFieldDto> sse_decode_list_format_field_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<GattCharacteristicDto> sse_decode_list_gatt_characteristic_dto(
     SseDeserializer deserializer,
   );
 
@@ -4348,6 +4366,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_gatt_characteristic_dto(
+    GattCharacteristicDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_handshake_step_dto(
     HandshakeStepDto self,
     SseSerializer serializer,
@@ -4662,6 +4686,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_format_field_dto(
     List<FormatFieldDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_gatt_characteristic_dto(
+    List<GattCharacteristicDto> self,
     SseSerializer serializer,
   );
 

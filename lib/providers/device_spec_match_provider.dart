@@ -30,10 +30,15 @@ class SpecMatchRequest {
   final String deviceName;
   final List<String> serviceUuids;
 
+  /// What those services were found to hold, sorted by service and UUID. Empty
+  /// when only the services are known.
+  final List<FoundCharacteristic> characteristics;
+
   const SpecMatchRequest({
     required this.deviceId,
     required this.deviceName,
     required this.serviceUuids,
+    this.characteristics = const [],
   });
 
   /// The canonical request for a device whose services have been discovered.
@@ -54,6 +59,7 @@ class SpecMatchRequest {
          deviceName: deviceName,
          serviceUuids: [for (final s in services) normalizeUuid(s.uuid)]
            ..sort(),
+         characteristics: foundCharacteristicsOf(services),
        );
 
   @override
@@ -61,12 +67,41 @@ class SpecMatchRequest {
       other is SpecMatchRequest &&
       other.deviceId == deviceId &&
       other.deviceName == deviceName &&
-      listEquals(other.serviceUuids, serviceUuids);
+      listEquals(other.serviceUuids, serviceUuids) &&
+      listEquals(other.characteristics, characteristics);
 
   @override
-  int get hashCode =>
-      Object.hash(deviceId, deviceName, Object.hashAll(serviceUuids));
+  int get hashCode => Object.hash(
+    deviceId,
+    deviceName,
+    Object.hashAll(serviceUuids),
+    Object.hashAll(characteristics),
+  );
 }
+
+/// A characteristic found on a connected device, its UUIDs normalized.
+typedef FoundCharacteristic = ({
+  String service,
+  String uuid,
+  bool read,
+  bool write,
+  bool notify,
+});
+
+/// Everything [services] hold, in an order discovery has no say in.
+List<FoundCharacteristic> foundCharacteristicsOf(
+  List<BleDiscoveredService> services,
+) => [
+  for (final s in services)
+    for (final c in s.characteristics)
+      (
+        service: normalizeUuid(s.uuid),
+        uuid: normalizeUuid(c.uuid),
+        read: c.canRead,
+        write: c.canWrite,
+        notify: c.canNotify,
+      ),
+]..sort((a, b) => '$a'.compareTo('$b'));
 
 /// A device spec matched to a connected device. The raw [yaml] is retained
 /// because [SpecCodec.encodeCommand]/[SpecCodec.decodeValue] take the YAML, not
@@ -380,6 +415,7 @@ int gattFingerprintOf(
   required List<String> discoveredUuids,
   String? deviceName,
 }) {
+  if (!match.characteristicsFit) return 0;
   final vouchedFor = match.matchedByNamePrefix || match.advertised;
   if (deviceName != null &&
       !vouchedFor &&
@@ -467,6 +503,197 @@ List<SpecMatch> withScanEvidence(
     );
   }
   return byIndex.values.toList();
+}
+
+/// How much of what [entry] declares is on the device, over the services both
+/// have. A characteristic is there when its UUID is, and it can do at least one
+/// of the things the spec says it can.
+///
+/// Null when there is nothing to compare: no such service, a spec that lists
+/// none of its characteristics, or a service that came back empty.
+({int held, int declared, Set<String> contradicted})? _characteristicsHeld(
+  CatalogueSpec entry,
+  Map<String, List<FoundCharacteristic>> found,
+) {
+  final byService = <String, List<GattCharacteristicDto>>{};
+  for (final c in entry.gattCharacteristics) {
+    final service = normalizeUuid(c.serviceUuid);
+    if (_infrastructureServices.contains(service)) continue;
+    if (!found.containsKey(service)) continue;
+    (byService[service] ??= []).add(c);
+  }
+  if (byService.isEmpty) return null;
+  var held = 0, declared = 0;
+  final contradicted = <String>{};
+  for (final MapEntry(key: service, value: characteristics)
+      in byService.entries) {
+    final here = characteristics.where((c) {
+      final uuid = normalizeUuid(c.uuid);
+      final saysNothing = !c.canRead && !c.canWrite && !c.canNotify;
+      return found[service]!.any(
+        (f) =>
+            f.uuid == uuid &&
+            (saysNothing ||
+                f.read && c.canRead ||
+                f.write && c.canWrite ||
+                f.notify && c.canNotify),
+      );
+    }).length;
+    held += here;
+    declared += characteristics.length;
+    if (here == 0) contradicted.add(service);
+  }
+  return (held: held, declared: declared, contradicted: contradicted);
+}
+
+/// [matches] weighed by what is IN the services they rest on.
+///
+/// Cheap modules put unrelated products behind one service UUID: some twenty
+/// types share `fff0`, and a pill box with `ff00` was opened as a thermometer.
+/// What the service holds usually differs. So:
+///
+/// - A service holding none of what a spec declares in it is not that spec's
+///   service. A match that rested on nothing else is dropped, as its controls
+///   could not work either.
+/// - A match by service alone, some of whose characteristics are missing, gives
+///   way to one the name or the advertisement speaks for, and to one that is
+///   there in full and accounts for as many.
+///
+/// Missing some is not held against a match otherwise: firmware differs, and
+/// specs list what other variants have. Nor does listing more count for a spec,
+/// which says how thorough its author was. Those still tie, and the user is
+/// asked.
+List<SpecMatch> withCharacteristicEvidence(
+  List<SpecMatch> matches,
+  List<FoundCharacteristic> characteristics,
+) {
+  if (characteristics.isEmpty) return matches;
+  final found = <String, List<FoundCharacteristic>>{};
+  for (final c in characteristics) {
+    (found[c.service] ??= []).add(c);
+  }
+  bool vouchedFor(SpecMatch m) => m.matchedByNamePrefix || m.advertised;
+
+  final kept = <({SpecMatch match, int held, bool whole})>[];
+  for (final m in matches) {
+    final compared = _characteristicsHeld(m.entry, found);
+    if (compared == null) {
+      kept.add((match: m, held: 0, whole: false));
+      continue;
+    }
+    if (compared.held == 0 && !vouchedFor(m)) continue;
+    final resting = [
+      for (final uuid in m.matchedServiceUuids)
+        if (!compared.contradicted.contains(normalizeUuid(uuid))) uuid,
+    ];
+    final lostAll = resting.isEmpty && m.matchedServiceUuids.isNotEmpty;
+    kept.add((
+      match: m.restingOn(
+        resting,
+        confidence: lostAll && m.confidence == MatchConfidence.strong
+            ? MatchConfidence.likely
+            : m.confidence,
+        characteristicsFit: compared.held > 0,
+      ),
+      held: compared.held,
+      whole: compared.held == compared.declared,
+    ));
+  }
+
+  final discovered = found.keys.toList();
+  bool givesWay(({SpecMatch match, int held, bool whole}) a) =>
+      !vouchedFor(a.match) &&
+      a.held > 0 &&
+      !a.whole &&
+      kept.any(
+        (b) =>
+            !identical(a, b) &&
+            b.match.characteristicsFit &&
+            (vouchedFor(b.match)
+                ? !isContradictedNameOnlyMatch(
+                    b.match,
+                    discoveredUuids: discovered,
+                  )
+                : b.whole &&
+                      b.held >= a.held &&
+                      b.match.confidence.index >= a.match.confidence.index),
+      );
+  return [
+    for (final k in kept)
+      givesWay(k)
+          ? k.match.restingOn(
+              k.match.matchedServiceUuids,
+              confidence: MatchConfidence.possible,
+              characteristicsFit: false,
+            )
+          : k.match,
+  ];
+}
+
+/// [matches] in order, best first, and those of them that tie for best, once
+/// the device's own [characteristics] have had their say.
+///
+/// Ruling the others out is no proof of the one left. A wheel that sent no name
+/// was opened as a motorcycle light, the light being the only type whose few
+/// characteristics it had, among many the light does not. So where the services
+/// alone would have asked, one that neither the name nor the advertisement
+/// speaks for is taken only if it accounts for all the device has, and nothing
+/// else in the [catalogue] does: a type known by its name alone is no match
+/// until the name is heard, and may be the very same table (a Yunmai scale has
+/// that light's).
+({List<SpecMatch> ranked, List<SpecMatch> best}) rankConnectedMatches(
+  List<SpecMatch> matches, {
+  required List<String> discoveredUuids,
+  required List<CatalogueSpec> catalogue,
+  List<FoundCharacteristic> characteristics = const [],
+  String? deviceName,
+}) {
+  ({List<SpecMatch> ranked, List<SpecMatch> best}) rank(List<SpecMatch> of) {
+    final ranked = rankSpecMatches(
+      of,
+      discoveredUuids: discoveredUuids,
+      deviceName: deviceName,
+    );
+    return (
+      ranked: ranked,
+      best: topTiedSpecMatches(
+        ranked,
+        discoveredUuids: discoveredUuids,
+        deviceName: deviceName,
+      ),
+    );
+  }
+
+  final weighed = rank(withCharacteristicEvidence(matches, characteristics));
+  if (weighed.best.length != 1) return weighed;
+  final only = weighed.best.single;
+  if (only.matchedByNamePrefix || only.advertised) return weighed;
+  final own = specKeyOf(only.entry.deviceName, only.entry.manufacturer);
+  final accounting = {
+    for (final entry in catalogue)
+      if (_accountsFor(entry, characteristics))
+        specKeyOf(entry.deviceName, entry.manufacturer),
+  };
+  if (accounting.length == 1 && accounting.single == own) return weighed;
+  final byService = rank(matches);
+  return byService.best.length > 1 ? byService : weighed;
+}
+
+/// Whether [entry] declares every one of [characteristics], those of the
+/// services every peripheral has aside.
+bool _accountsFor(
+  CatalogueSpec entry,
+  List<FoundCharacteristic> characteristics,
+) {
+  final declared = {
+    for (final c in entry.gattCharacteristics)
+      (normalizeUuid(c.serviceUuid), normalizeUuid(c.uuid)),
+  };
+  return characteristics.every(
+    (c) =>
+        _infrastructureServices.contains(c.service) ||
+        declared.contains((c.service, c.uuid)),
+  );
 }
 
 /// Whether [claim] goes by nothing but services that are in [discovered] too.
@@ -743,9 +970,11 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
         Log.spec.warning('matching failed for ${req.deviceName}', error: e);
       }
 
-      final ranked = rankSpecMatches(
+      final (:ranked, :best) = rankConnectedMatches(
         matches,
         discoveredUuids: req.serviceUuids,
+        characteristics: req.characteristics,
+        catalogue: catalogue.specs,
         deviceName: deviceName,
       );
 
@@ -792,8 +1021,8 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
         Log.spec.info(
           'no spec matched ${req.deviceName}; raw controls only '
           '(${catalogue.specs.length} spec(s) considered'
-          '${dropped > 0 ? '; $dropped name-only match(es) dropped as '
-                    'contradicted by the discovered services' : ''}'
+          '${dropped > 0 ? '; $dropped match(es) dropped as contradicted by the '
+                    'discovered services or characteristics' : ''}'
           '; discovered service uuid(s): '
           '${req.serviceUuids.isEmpty ? 'none' : req.serviceUuids.join(', ')})',
         );
@@ -841,11 +1070,7 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
       // and guessing the brand silently would pin wrong names/commands to the
       // device with no way to notice.
       final tiedByKey = <String, SpecMatch>{};
-      for (final m in topTiedSpecMatches(
-        ranked,
-        discoveredUuids: req.serviceUuids,
-        deviceName: deviceName,
-      )) {
+      for (final m in best) {
         // First occurrence wins, keeping candidates in rank order; duplicate
         // identities (a bundled spec shadowed by a remote refresh) collapse to
         // one choice.
@@ -867,15 +1092,14 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
         return SpecMatchOutcome.needsChoice(candidates);
       }
 
-      final best = ranked.first;
-      final winner = await resolve(best);
+      final winner = await resolve(ranked.first);
       // The one place "this device is using spec X" is recorded — typed controls,
       // readings and command encoding all follow from this match. Spell out the
       // evidence (name prefix and/or the concrete UUIDs) so a wrong match is
       // debuggable from the log alone.
       Log.spec.info(
         'using spec "${winner.spec.deviceName}" for '
-        '${req.deviceName}: matched by ${evidenceOf(best)} '
+        '${req.deviceName}: matched by ${evidenceOf(ranked.first)} '
         '(${matches.length} of ${catalogue.specs.length} spec(s) matched)',
       );
       return SpecMatchOutcome.auto(winner);
