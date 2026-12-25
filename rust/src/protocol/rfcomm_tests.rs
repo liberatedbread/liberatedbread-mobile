@@ -339,3 +339,70 @@ fn every_obd_adapter_asks_the_car_the_same_way() {
     let vin = spec.commands.iter().find(|c| c.name == "read_vin").unwrap();
     assert_eq!(vin.reply, Reply::Text);
 }
+
+fn pill_box(name: &str) -> ClassicSpec {
+    let yaml =
+        include_str!("../../../vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml");
+    read(yaml, name).unwrap()
+}
+
+#[test]
+fn alarms_fill_every_slot_as_the_vendors_app_does() {
+    let spec = pill_box("A170");
+    let bytes = |wanted: &[Alarm]| -> Vec<Vec<u8>> {
+        spec.alarm_writes(wanted)
+            .unwrap()
+            .iter()
+            .map(|(command, values)| spec.encode(command, values).unwrap())
+            .collect()
+    };
+    let evening = Alarm {
+        daily: true,
+        year: 2026,
+        month: 9,
+        day: 27,
+        hour: 20,
+        minute: 0,
+    };
+    let once = Alarm {
+        daily: false,
+        month: 10,
+        day: 3,
+        hour: 12,
+        minute: 15,
+        ..evening
+    };
+    let sent = bytes(&[once, evening]);
+    assert_eq!(sent.len(), 7);
+    // The spec's own vectors, but for the slot number.
+    assert_eq!(sent[0], hex_bytes("23 53 03 01 01 00 1A 0A 03 0C 0F 00"));
+    assert_eq!(sent[1], hex_bytes("23 53 03 02 01 01 1A 09 1B 14 00 00"));
+    assert_eq!(sent[6], hex_bytes("23 53 03 07 00 00 01 01 01 01 01 00"));
+    assert_eq!(bytes(&[])[0][3..5], [1, 0]);
+
+    assert!(spec.alarm_writes(&[evening; 8]).is_err());
+    let nonsense = Alarm {
+        hour: 24,
+        ..evening
+    };
+    assert!(spec.alarm_writes(&[nonsense]).is_err());
+}
+
+fn hex_bytes(text: &str) -> Vec<u8> {
+    parse_hex_bytes(text).unwrap()
+}
+
+#[test]
+fn the_model_says_how_many_alarms_there_are() {
+    let slots = |name| pill_box(name).alarms.unwrap().slots;
+    assert_eq!((slots("A170"), slots("A1310"), slots("")), (7, 6, 6));
+    // Its list of alarms stands in for a button to clear each.
+    let spec = pill_box("A170");
+    assert!(spec
+        .entities
+        .iter()
+        .all(|e| !e.name.starts_with("Clear Alarm")));
+    let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
+    assert_eq!(plain.alarms, None);
+    assert!(plain.alarm_writes(&[]).is_err());
+}

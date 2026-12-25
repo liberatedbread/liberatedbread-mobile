@@ -556,6 +556,10 @@ connects, after any safety advisory is accepted:
   as the spec asks, reading back any setting a command would otherwise
   overwrite.
 
+A device whose spec has a `scheduling` block with slots, and a command that
+writes one, also gets `ClassicAlarmsCard`. Rust fills every slot on each change
+(`alarm_writes`), and the app remembers what it sent, as the box cannot say.
+
 ### RadioDeviceScreen — `lib/screens/radio_device_screen.dart`
 
 One radio, opened from Nearby, Saved or the USB tab: check it answers, write a

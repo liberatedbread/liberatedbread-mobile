@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
+- **Alarms on the A170 and A1310 pill boxes.** Set daily or one-off times, which
+  the box keeps and rings without the phone. The app sets the box's clock with
+  them. Picking weekdays is left out for now: which day the box counts first is
+  not known. Not yet tried on a real box.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.

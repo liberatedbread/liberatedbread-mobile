@@ -10,7 +10,7 @@ import 'device_api.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `command_dto`, `entity_dto`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// How well a device the system knows by `name`, offering `service_uuids`,
 /// fits `matchers`: 0 for not at all, else more for more of its name, so
@@ -29,6 +29,9 @@ int classicDeviceFit({
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClassicSession>>
 abstract class ClassicSession implements RustOpaqueInterface {
+  /// What to send, in order, so the device holds exactly `alarms`.
+  List<ClassicWriteDto> alarmWrites({required List<ClassicAlarmDto> alarms});
+
   /// The readings in a frame, taken as the one called `name`. Empty when
   /// it has none, or is too short for them.
   List<DecodedValueDto> decode({
@@ -90,6 +93,47 @@ class ClassicActionDto {
           command == other.command &&
           values == other.values &&
           valueParameter == other.valueParameter;
+}
+
+/// An alarm for the device to keep. The date is the day a one-off rings, and
+/// for a daily one the day it is sent.
+class ClassicAlarmDto {
+  final bool daily;
+  final int year;
+  final int month;
+  final int day;
+  final int hour;
+  final int minute;
+
+  const ClassicAlarmDto({
+    required this.daily,
+    required this.year,
+    required this.month,
+    required this.day,
+    required this.hour,
+    required this.minute,
+  });
+
+  @override
+  int get hashCode =>
+      daily.hashCode ^
+      year.hashCode ^
+      month.hashCode ^
+      day.hashCode ^
+      hour.hashCode ^
+      minute.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassicAlarmDto &&
+          runtimeType == other.runtimeType &&
+          daily == other.daily &&
+          year == other.year &&
+          month == other.month &&
+          day == other.day &&
+          hour == other.hour &&
+          minute == other.minute;
 }
 
 class ClassicCommandDto {
@@ -326,6 +370,9 @@ class ClassicPlanDto {
   final List<ClassicCommandDto> commands;
   final List<ClassicEntityDto> entities;
 
+  /// How many alarms it keeps and rings by itself; 0 for none.
+  final int alarmSlots;
+
   const ClassicPlanDto({
     required this.endpoints,
     required this.connectTimeoutMs,
@@ -334,6 +381,7 @@ class ClassicPlanDto {
     required this.handshake,
     required this.commands,
     required this.entities,
+    required this.alarmSlots,
   });
 
   @override
@@ -344,7 +392,8 @@ class ClassicPlanDto {
       wakeRequired.hashCode ^
       handshake.hashCode ^
       commands.hashCode ^
-      entities.hashCode;
+      entities.hashCode ^
+      alarmSlots.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -357,7 +406,8 @@ class ClassicPlanDto {
           wakeRequired == other.wakeRequired &&
           handshake == other.handshake &&
           commands == other.commands &&
-          entities == other.entities;
+          entities == other.entities &&
+          alarmSlots == other.alarmSlots;
 }
 
 /// A parameter to read back from the device before sending: the value of
@@ -441,4 +491,23 @@ class ClassicValueDto {
           runtimeType == other.runtimeType &&
           name == other.name &&
           value == other.value;
+}
+
+/// A command and the values to send it with.
+class ClassicWriteDto {
+  final String command;
+  final Map<String, double> values;
+
+  const ClassicWriteDto({required this.command, required this.values});
+
+  @override
+  int get hashCode => command.hashCode ^ values.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassicWriteDto &&
+          runtimeType == other.runtimeType &&
+          command == other.command &&
+          values == other.values;
 }

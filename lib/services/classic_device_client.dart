@@ -37,6 +37,20 @@ String readingText(DecodedValueDto value, {String? unit}) {
   return units == null ? text : '$text $units';
 }
 
+const _clockFields = {'year', 'month', 'day', 'hour', 'minute', 'second'};
+
+/// Whether [command] sets a clock by the calendar, and by nothing the user
+/// would have to say.
+bool _isClock(ClassicCommandDto command) {
+  if (command.command.advanced || !command.command.isEncodable) return false;
+  final asked = {
+    for (final p in command.command.parameters)
+      if (p.userSettable) p.name,
+  };
+  return _clockFields.containsAll(asked) &&
+      asked.containsAll(_clockFields.difference(const {'second'}));
+}
+
 enum ClassicState { idle, connecting, connected }
 
 /// The one command waiting for its answer.
@@ -238,6 +252,42 @@ class ClassicDeviceClient extends ChangeNotifier {
     final answer = await _exchange(command, values, wait: true);
     return answer == null ? null : describe(name, answer);
   });
+
+  /// What sets the device's clock, if it has one.
+  late final ClassicCommandDto? clock = plan.commands
+      .where(_isClock)
+      .firstOrNull;
+
+  /// Set the clock to the time here.
+  Future<void> setClock() async {
+    final command = clock!.command;
+    final now = DateTime.now();
+    final values = {
+      'year': now.year,
+      'month': now.month,
+      'day': now.day,
+      'hour': now.hour,
+      'minute': now.minute,
+      'second': now.second,
+    };
+    await send(command.name, {
+      for (final p in command.parameters)
+        if (p.userSettable)
+          // The parameter holds the raw number, and the year is commonly
+          // counted from an epoch of the spec's own.
+          p.name: (values[p.name]! - (p.valueOffset ?? 0)) / (p.scale ?? 1),
+    });
+  }
+
+  /// Have the device keep exactly [alarms]. Its clock is set first, being
+  /// what they ring by.
+  Future<void> setAlarms(List<ClassicAlarmDto> alarms) async {
+    final writes = _session.alarmWrites(alarms: alarms);
+    if (clock != null) await setClock();
+    for (final write in writes) {
+      await send(write.command, write.values);
+    }
+  }
 
   Future<T> _enqueue<T>(Future<T> Function() run) {
     final result = _queue.then((_) => run());

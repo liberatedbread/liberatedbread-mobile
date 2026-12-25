@@ -143,6 +143,90 @@ struct Framing {
     line: Vec<u8>,
 }
 
+/// Alarms the device keeps and rings by itself, one to a slot.
+///
+/// Read from the `scheduling` block, the command that writes a slot, known by
+/// its parameters, and the repeat codes in `protocol_details.repeat_byte`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamAlarms {
+    pub slots: u8,
+    set: String,
+    clear: String,
+    once: f64,
+    daily: f64,
+}
+
+/// One alarm. The date is the day a one-off rings, and for a daily one the
+/// day it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alarm {
+    pub daily: bool,
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+/// A command and what goes in it.
+pub type Filled = (String, HashMap<String, f64>);
+
+const ALARM_DATE_AND_TIME: [&str; 5] = ["year", "month", "day", "hour", "minute"];
+
+fn settable(command: &StreamCommand) -> Vec<&str> {
+    let mut names: Vec<&str> = command
+        .command
+        .parameters
+        .iter()
+        .flat_map(|p| p.params.iter())
+        .filter(|(_, p)| p.is_user_settable())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// The device's alarms, when the spec says enough to write every slot.
+fn alarms(
+    scheduling: &Value,
+    details: &Value,
+    commands: &[StreamCommand],
+    variants: &[String],
+) -> Option<StreamAlarms> {
+    if scheduling.get("supported").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let slots = scheduling.get("storage")?.get("slots")?;
+    let slots = slots.as_u64().or_else(|| {
+        // With the model unknown, the fewest any has.
+        slots
+            .as_mapping()?
+            .iter()
+            .filter(|(model, _)| {
+                variants.is_empty() || variants.iter().any(|v| Some(v.as_str()) == model.as_str())
+            })
+            .filter_map(|(_, n)| n.as_u64())
+            .min()
+    })?;
+    let mut wanted = vec!["slot", "enabled", "repeat"];
+    wanted.extend(ALARM_DATE_AND_TIME);
+    wanted.sort_unstable();
+    let usable = || commands.iter().filter(|c| c.unsupported.is_none());
+    let set = usable().find(|c| settable(c) == wanted)?;
+    let clear = usable().find(|c| settable(c) == ["slot"] && c.name.contains("alarm"))?;
+    let code = |key| match hex(details.get("repeat_byte")?, key)[..] {
+        [byte] => Some(f64::from(byte)),
+        _ => None,
+    };
+    Some(StreamAlarms {
+        slots: u8::try_from(slots).ok().filter(|n| *n > 0)?,
+        set: set.name.clone(),
+        clear: clear.name.clone(),
+        once: code("one_shot")?,
+        daily: code("every_day")?,
+    })
+}
+
 /// Everything a client needs to drive one Classic device.
 #[derive(Debug, Clone)]
 pub struct ClassicSpec {
@@ -155,6 +239,7 @@ pub struct ClassicSpec {
     pub commands: Vec<StreamCommand>,
     pub handshake: Vec<Step>,
     pub entities: Vec<StreamEntity>,
+    pub alarms: Option<StreamAlarms>,
     known: Vec<Known>,
     framing: Framing,
 }
@@ -172,6 +257,10 @@ struct Raw {
     entities: Vec<Value>,
     #[serde(default)]
     obd: Value,
+    #[serde(default)]
+    scheduling: Value,
+    #[serde(default)]
+    protocol_details: Value,
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -634,11 +723,16 @@ impl ClassicSpec {
         };
         let (here, elsewhere): (Vec<&Value>, Vec<&Value>) =
             raw.entities.iter().partition(|e| applies(e));
-        let entities = here
+        let mut entities: Vec<StreamEntity> = here
             .iter()
             .filter(|_| primary)
             .filter_map(|e| entity(e, &commands, &known))
             .collect();
+        let alarms = alarms(&raw.scheduling, &raw.protocol_details, &commands, &variants);
+        if let Some(alarms) = &alarms {
+            // The list of alarms does this, and would not know it was done.
+            entities.retain(|e| !e.actions.iter().any(|a| a.command == alarms.clear));
+        }
         let used: Vec<&str> = here.iter().flat_map(|e| commands_of(e)).collect();
         for name in elsewhere.iter().flat_map(|e| commands_of(e)) {
             let needed = used.contains(&name) || handshake.iter().any(|s| s.command == name);
@@ -660,6 +754,7 @@ impl ClassicSpec {
             commands,
             handshake,
             entities,
+            alarms,
             known,
             framing,
         })
@@ -682,6 +777,58 @@ impl ClassicSpec {
             return Err(ProtocolError::UnsupportedCommandEncoding(why.clone()));
         }
         crate::codec::types::encode_command(&command.command, params)
+    }
+
+    /// What to send so the device holds exactly `wanted`. Every slot is
+    /// written: it keeps ringing whatever an unwritten one last held.
+    pub fn alarm_writes(&self, wanted: &[Alarm]) -> Result<Vec<Filled>, ProtocolError> {
+        let refuse = |why: String| ProtocolError::UnsupportedCommandEncoding(why);
+        let Some(alarms) = &self.alarms else {
+            return Err(refuse("this device keeps no alarms".into()));
+        };
+        if wanted.len() > usize::from(alarms.slots) {
+            return Err(refuse(format!("it holds {} alarms", alarms.slots)));
+        }
+        let set = self.commands.iter().find(|c| c.name == alarms.set);
+        let raw = |name: &str, value: f64| {
+            let p = set.and_then(|c| c.command.parameters.as_ref()?.params.get(name));
+            let offset = p.and_then(|p| p.value_offset).unwrap_or(0.0);
+            (value - offset) / p.and_then(|p| p.scale).unwrap_or(1.0)
+        };
+        let writes: Vec<Filled> = (0..alarms.slots)
+            .map(|i| {
+                let slot = ("slot".to_string(), f64::from(i) + 1.0);
+                let Some(alarm) = wanted.get(usize::from(i)) else {
+                    return (alarms.clear.clone(), HashMap::from([slot]));
+                };
+                let when = [
+                    f64::from(alarm.year),
+                    f64::from(alarm.month),
+                    f64::from(alarm.day),
+                    f64::from(alarm.hour),
+                    f64::from(alarm.minute),
+                ];
+                let repeat = if alarm.daily {
+                    alarms.daily
+                } else {
+                    alarms.once
+                };
+                let mut values = HashMap::from([
+                    slot,
+                    ("enabled".to_string(), 1.0),
+                    ("repeat".to_string(), repeat),
+                ]);
+                for (name, value) in ALARM_DATE_AND_TIME.into_iter().zip(when) {
+                    values.insert(name.to_string(), raw(name, value));
+                }
+                (alarms.set.clone(), values)
+            })
+            .collect();
+        // All of it checked before any of it is sent.
+        for (command, values) in &writes {
+            self.encode(command, values)?;
+        }
+        Ok(writes)
     }
 
     pub fn splitter(&self) -> Splitter {

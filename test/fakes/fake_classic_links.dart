@@ -78,6 +78,9 @@ class FakePillBox {
   int volume = 1;
   bool silent = false;
 
+  /// What each alarm slot was last written with, after its number.
+  final Map<int, List<int>> slots = {};
+
   List<List<int>> answer(List<int> frame) {
     if (silent || frame.length < 3 || frame[0] != 0x23) return const [];
     switch ((frame[1], frame[2])) {
@@ -99,6 +102,8 @@ class FakePillBox {
           [0x26, 0x47],
           [0x08, 0, 0, battery],
         ];
+      case (0x53, 0x03):
+        slots[frame[3]] = frame.sublist(4);
       case (0x53, 0x05):
         ring = frame[3];
         volume = frame[4];

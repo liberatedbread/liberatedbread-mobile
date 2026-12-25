@@ -11,7 +11,7 @@ use flutter_rust_bridge::frb;
 use super::device_api::{
     decode_with_protocol, value_matches, CommandDto, DecodedValueDto, NameMatchDto,
 };
-use crate::protocol::rfcomm::{self, ClassicSpec, Frame, Reply, Splitter, StreamCommand};
+use crate::protocol::rfcomm::{self, Alarm, ClassicSpec, Frame, Reply, Splitter, StreamCommand};
 use crate::spec::parser::parse_device_spec;
 use crate::spec::types::{Characteristic, DeviceSpec};
 
@@ -97,6 +97,25 @@ pub struct ClassicEntityDto {
     pub actions: Vec<ClassicActionDto>,
 }
 
+/// An alarm for the device to keep. The date is the day a one-off rings, and
+/// for a daily one the day it is sent.
+#[derive(Debug, Clone)]
+pub struct ClassicAlarmDto {
+    pub daily: bool,
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+/// A command and the values to send it with.
+#[derive(Debug, Clone)]
+pub struct ClassicWriteDto {
+    pub command: String,
+    pub values: HashMap<String, f64>,
+}
+
 /// How to drive one device: what a client needs before it connects.
 #[derive(Debug, Clone)]
 pub struct ClassicPlanDto {
@@ -109,6 +128,8 @@ pub struct ClassicPlanDto {
     pub handshake: Vec<ClassicStepDto>,
     pub commands: Vec<ClassicCommandDto>,
     pub entities: Vec<ClassicEntityDto>,
+    /// How many alarms it keeps and rings by itself; 0 for none.
+    pub alarm_slots: u8,
 }
 
 /// One piece of what the device sent.
@@ -182,12 +203,37 @@ impl ClassicSession {
                 .map(|c| command_dto(c, spec.response_timeout_ms))
                 .collect(),
             entities: spec.entities.iter().map(entity_dto).collect(),
+            alarm_slots: spec.alarms.as_ref().map_or(0, |a| a.slots),
         }
     }
 
     #[frb(sync)]
     pub fn encode(&self, command: String, params: HashMap<String, f64>) -> anyhow::Result<Vec<u8>> {
         Ok(self.spec.encode(&command, &params)?)
+    }
+
+    /// What to send, in order, so the device holds exactly `alarms`.
+    #[frb(sync)]
+    pub fn alarm_writes(
+        &self,
+        alarms: Vec<ClassicAlarmDto>,
+    ) -> anyhow::Result<Vec<ClassicWriteDto>> {
+        let wanted: Vec<Alarm> = alarms
+            .iter()
+            .map(|a| Alarm {
+                daily: a.daily,
+                year: a.year,
+                month: a.month,
+                day: a.day,
+                hour: a.hour,
+                minute: a.minute,
+            })
+            .collect();
+        let writes = self.spec.alarm_writes(&wanted)?;
+        Ok(writes
+            .into_iter()
+            .map(|(command, values)| ClassicWriteDto { command, values })
+            .collect())
     }
 
     /// Take in what a read returned; answers the frames it completed.
