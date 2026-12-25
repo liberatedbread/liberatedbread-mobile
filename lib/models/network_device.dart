@@ -34,6 +34,21 @@ enum NetworkDiscoverySource {
   homeAssistant,
 }
 
+/// Where a [NetworkDevice.name] came from, weakest first: when two sightings
+/// of a host disagree, the later one here wins.
+enum NetworkNameSource {
+  /// Remembered from an earlier scan.
+  cached,
+
+  /// Announced: an mDNS instance name, or a field of a probe's reply. Usually
+  /// what the owner typed, but a host has one per service and some are not
+  /// for reading (`_raop._tcp` puts the MAC in front).
+  advertised,
+
+  /// The device's own answer to the question its spec says to ask.
+  answered,
+}
+
 /// A device found on the local network.
 ///
 /// The Wi-Fi counterpart of `IoTDevice`. Deliberately not the same class: a
@@ -48,6 +63,9 @@ class NetworkDevice {
 
   /// Service instance name (mDNS) or friendly name (SSDP), when advertised.
   final String name;
+
+  /// How far to trust [name] over another sighting's. See [mergedWith].
+  final NetworkNameSource nameSource;
 
   /// Hostname the device claims, e.g. `Lutron-083e013d.local`. Often carries a
   /// serial number, which makes it a far better identity than the address.
@@ -108,6 +126,7 @@ class NetworkDevice {
     required this.name,
     required this.sources,
     required this.discoveredAt,
+    this.nameSource = NetworkNameSource.advertised,
     this.hostname,
     this.port,
     this.ssdpPort,
@@ -211,11 +230,18 @@ class NetworkDevice {
   /// i.e. an mDNS SRV port. See [mergedWith].
   int? get _servicePort => port != null && port != ssdpPort ? port : null;
 
+  /// Whether to keep this name over [other]'s: the better source, else the one
+  /// heard first, so a row does not change its title mid-scan for nothing.
+  bool _namesBetterThan(NetworkDevice other) =>
+      name.isNotEmpty &&
+      (other.name.isEmpty || nameSource.index >= other.nameSource.index);
+
   /// Merge another sighting of the same host, so a device answering on both
   /// mDNS and SSDP becomes one row carrying everything both said.
   NetworkDevice mergedWith(NetworkDevice other) => NetworkDevice(
     host: host,
-    name: name.isNotEmpty ? name : other.name,
+    name: _namesBetterThan(other) ? name : other.name,
+    nameSource: _namesBetterThan(other) ? nameSource : other.nameSource,
     hostname: hostname ?? other.hostname,
     // A port that is not just the LOCATION port restated came from an
     // mDNS SRV record — the more specific claim, and preferring it keeps

@@ -19,6 +19,7 @@ import '../models/network_device.dart';
 import 'datagram_bind.dart';
 import 'multicast_lock.dart';
 import 'network_interfaces.dart';
+import 'network_name_cache.dart';
 import 'network_scan_service.dart';
 import 'spec_codec.dart';
 
@@ -429,6 +430,67 @@ String? mdnsPictogram(Iterable<String> serviceTypes) {
 
 /// Where a scan gets the UDP probes the catalogue declares.
 typedef UdpProbeSource = Future<List<UdpProbeDto>> Function();
+
+/// Where a scan gets the catalogue's "ask the device its name" requests.
+typedef SsdpNameQuerySource = Future<List<SsdpNameQueryDto>> Function();
+
+/// GETs a small document off a device, or null when it gives none.
+typedef DeviceDocumentFetcher = Future<String?> Function(Uri uri);
+
+/// How long a device gets to hand over the document with its name in it.
+const _nameFetchTimeout = Duration(seconds: 3);
+
+/// How many devices one scan asks for a name. A bound on what a host spraying
+/// SSDP replies can make this app connect to, far above any real network.
+const _maxNameQueries = 64;
+
+/// The production [DeviceDocumentFetcher].
+///
+/// Not the control client: this runs unasked during a scan, so it follows no
+/// redirect (which could lead off the device), uses no proxy, and stops
+/// reading at a size no identity document comes near.
+Future<String?> fetchDeviceDocument(Uri uri) async {
+  const maxBytes = 64 * 1024;
+  final client = HttpClient()..findProxy = (_) => 'DIRECT';
+  try {
+    return await () async {
+      final request = await client.getUrl(uri);
+      request.followRedirects = false;
+      final response = await request.close();
+      if (response.statusCode != HttpStatus.ok) return null;
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        bytes.add(chunk);
+        if (bytes.length > maxBytes) return null;
+      }
+      return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+    }().timeout(_nameFetchTimeout);
+  } finally {
+    client.close(force: true);
+  }
+}
+
+/// The text at [path] (element names, root first) in an XML [document], or
+/// null when it is not there, is blank, or the document is not XML.
+@visibleForTesting
+String? readDocumentName(String document, List<String> path) {
+  if (path.isEmpty) return null;
+  final XmlElement root;
+  try {
+    root = XmlDocument.parse(document).rootElement;
+  } on FormatException {
+    return null;
+  }
+  if (root.name.local != path.first) return null;
+  XmlElement? node = root;
+  for (final segment in path.skip(1)) {
+    node = node?.childElements
+        .where((e) => e.name.local == segment)
+        .firstOrNull;
+  }
+  final name = node?.innerText.trim().replaceAll(RegExp(r'\s+'), ' ');
+  return name == null || name.isEmpty ? null : name;
+}
 
 /// Reads a reply's `field:N` columns: the fields, or null when it is not of
 /// that shape.
@@ -1161,6 +1223,16 @@ class RealNetworkScanService implements NetworkScanService {
   /// unchanged. Null means the catalogue-driven transport is skipped.
   final UdpProbeSource? probeSource;
 
+  /// Where the scan gets the requests that turn an SSDP reply into a name.
+  /// Injected for [probeSource]'s reasons. Null asks nobody.
+  final SsdpNameQuerySource? nameQuerySource;
+
+  /// Fetches what [nameQuerySource] asks for.
+  final DeviceDocumentFetcher documentFetcher;
+
+  /// Names heard on earlier scans. Null remembers nothing.
+  final NetworkNameCache? nameCache;
+
   /// Reads the `field:N` identity dialect. The Rust core's parser in production
   /// (network_scan_provider.dart); injected rather than taken from [codec]
   /// because handing this service a codec also turns on the Kasa broadcast, and
@@ -1189,6 +1261,9 @@ class RealNetworkScanService implements NetworkScanService {
     MulticastLock? multicastLock,
     this.codec,
     this.probeSource,
+    this.nameQuerySource,
+    this.documentFetcher = fetchDeviceDocument,
+    this.nameCache,
     this.delimitedFieldReader,
     this.popledFieldReader,
     InterfaceLister? interfaceLister,
@@ -1243,7 +1318,9 @@ class RealNetworkScanService implements NetworkScanService {
     void emit(NetworkDevice device) {
       if (controller.isClosed) return;
       final changed = coalescer.next(device);
-      if (changed != null) controller.add(changed);
+      if (changed == null) return;
+      controller.add(changed);
+      _rememberName(session, changed);
     }
 
     final elapsed = Stopwatch()..start();
@@ -1423,6 +1500,20 @@ class RealNetworkScanService implements NetworkScanService {
 
     controller.onCancel = () => _end(session);
     return controller.stream;
+  }
+
+  /// File a name heard this scan under what identifies its device.
+  void _rememberName(_ScanSession session, NetworkDevice device) {
+    if (device.name.isEmpty || device.nameSource == NetworkNameSource.cached) {
+      return;
+    }
+    for (final key in session.nameKeys[device.host] ?? const <String>{}) {
+      unawaited(
+        nameCache?.remember(key, device.name).catchError((Object e) {
+          Log.net.debug('could not remember a device name: $e');
+        }),
+      );
+    }
   }
 
   /// Enumerate service types, then resolve each instance.
@@ -2829,6 +2920,11 @@ class RealNetworkScanService implements NetworkScanService {
     // client has nothing left to contribute and should just end.
     bool clientLive() => !session.stopped && identical(session.mdns, client);
     if (!clientLive()) return;
+    // Side by side, not one after the other. A lookup the cache cannot answer
+    // stays open for its whole window however soon the answer came, so in
+    // sequence the first AirPlay device on a network spent the scan and every
+    // other one went without its name.
+    final instances = <Future<void>>[];
     await for (final PtrResourceRecord instance
         in client
             .lookup<PtrResourceRecord>(
@@ -2836,95 +2932,116 @@ class RealNetworkScanService implements NetworkScanService {
               timeout: timeout,
             )
             .timeout(timeout, onTimeout: (sink) => sink.close())) {
-      if (!clientLive()) return;
+      if (!clientLive()) break;
       // A PTR answer for this type means a device answered — enough to settle
       // the "did anything reach us" question even before it resolves to a row,
       // and the only signal a direct-queried type deaf to the meta-query gives.
       onHeard();
-      // TXT and SRV are independent queries; run them together. A device that
-      // publishes no TXT record leaves that stream open until its timeout, and
-      // awaiting it before even asking for SRV used to spend the whole
-      // resolution window on the absent half. Emission still waits for both,
-      // so a device is emitted once, with everything it said.
-      final txt = <String, String>{};
-      final srvRecords = <SrvResourceRecord>[];
-      await Future.wait([
-        () async {
-          if (!clientLive()) return;
-          await for (final TxtResourceRecord record
-              in client
-                  .lookup<TxtResourceRecord>(
-                    ResourceRecordQuery.text(instance.domainName),
-                    timeout: timeout,
-                  )
-                  .timeout(timeout, onTimeout: (sink) => sink.close())) {
-            txt.addAll(parseTxtRecord(record.text.split(RegExp(r'[\r\n]+'))));
-          }
-          // Emit the moment TXT is in, without waiting for the (often absent)
-          // SRV/A. A device that never answers the A query for its own hostname
-          // (the Snapmaker U1) self-reports its address in TXT (see
-          // [addressFromTxt]); waiting for SRV/A to time out first can let
-          // _runMdns tear the client down before a post-resolution fallback
-          // runs — on Android especially, where the source-capture backstop
-          // cannot co-bind :5353 and rescue it. Coalesces by host with any
-          // later resolved row (mergedWith prefers that row's name and SRV
-          // port) and with the source-capture backstop.
-          final txtHost = addressFromTxt(
-            txt,
-            source: 'the TXT of ${instance.domainName}',
-          );
-          if (txtHost != null) {
-            emit(
-              NetworkDevice(
-                host: txtHost,
-                name: instanceNameOf(instance.domainName),
-                serviceTypes: [serviceTypeOf(instance.domainName)],
-                pictogram: mdnsPictogram([serviceTypeOf(instance.domainName)]),
-                txt: txt,
-                sources: const {NetworkDiscoverySource.mdns},
-                discoveredAt: DateTime.now(),
-              ),
-            );
-          }
-        }(),
-        () async {
-          if (!clientLive()) return;
-          await for (final SrvResourceRecord srv
-              in client
-                  .lookup<SrvResourceRecord>(
-                    ResourceRecordQuery.service(instance.domainName),
-                    timeout: timeout,
-                  )
-                  .timeout(timeout, onTimeout: (sink) => sink.close())) {
-            if (session.stopped) return;
-            srvRecords.add(srv);
-          }
-        }(),
-      ]);
+      instances.add(
+        _resolveInstance(
+          session,
+          client,
+          instance.domainName,
+          emit,
+          timeout,
+        ).catchError((Object e) {
+          Log.net.debug('mDNS resolve failed for ${instance.domainName}: $e');
+        }),
+      );
+    }
+    await Future.wait(instances);
+  }
 
-      for (final srv in srvRecords) {
+  /// Resolve one service instance to the host behind it.
+  Future<void> _resolveInstance(
+    _ScanSession session,
+    MDnsClient client,
+    String instanceName,
+    void Function(NetworkDevice) emit,
+    Duration timeout,
+  ) async {
+    // As in [_resolveServiceType]: a chain that outlived its client just ends.
+    bool clientLive() => !session.stopped && identical(session.mdns, client);
+    // TXT and SRV are independent queries; run them together. A device that
+    // publishes no TXT record leaves that stream open until its timeout, and
+    // awaiting it before even asking for SRV used to spend the whole
+    // resolution window on the absent half. Emission still waits for both,
+    // so a device is emitted once, with everything it said.
+    final txt = <String, String>{};
+    final srvRecords = <SrvResourceRecord>[];
+    await Future.wait([
+      () async {
         if (!clientLive()) return;
-        await for (final IPAddressResourceRecord address
+        await for (final TxtResourceRecord record
             in client
-                .lookup<IPAddressResourceRecord>(
-                  ResourceRecordQuery.addressIPv4(srv.target),
+                .lookup<TxtResourceRecord>(
+                  ResourceRecordQuery.text(instanceName),
                   timeout: timeout,
                 )
                 .timeout(timeout, onTimeout: (sink) => sink.close())) {
+          txt.addAll(parseTxtRecord(record.text.split(RegExp(r'[\r\n]+'))));
+        }
+        // Emit the moment TXT is in, without waiting for the (often absent)
+        // SRV/A. A device that never answers the A query for its own hostname
+        // (the Snapmaker U1) self-reports its address in TXT (see
+        // [addressFromTxt]); waiting for SRV/A to time out first can let
+        // _runMdns tear the client down before a post-resolution fallback
+        // runs — on Android especially, where the source-capture backstop
+        // cannot co-bind :5353 and rescue it. Coalesces by host with any
+        // later resolved row (mergedWith prefers that row's name and SRV
+        // port) and with the source-capture backstop.
+        final txtHost = addressFromTxt(txt, source: 'the TXT of $instanceName');
+        if (txtHost != null) {
           emit(
             NetworkDevice(
-              host: address.address.address,
-              name: instanceNameOf(instance.domainName),
-              hostname: srv.target,
-              port: srv.port,
-              serviceTypes: [serviceTypeOf(instance.domainName)],
-              pictogram: mdnsPictogram([serviceTypeOf(instance.domainName)]),
+              host: txtHost,
+              name: instanceNameOf(instanceName),
+              serviceTypes: [serviceTypeOf(instanceName)],
+              pictogram: mdnsPictogram([serviceTypeOf(instanceName)]),
               txt: txt,
               sources: const {NetworkDiscoverySource.mdns},
               discoveredAt: DateTime.now(),
             ),
           );
         }
+      }(),
+      () async {
+        if (!clientLive()) return;
+        await for (final SrvResourceRecord srv
+            in client
+                .lookup<SrvResourceRecord>(
+                  ResourceRecordQuery.service(instanceName),
+                  timeout: timeout,
+                )
+                .timeout(timeout, onTimeout: (sink) => sink.close())) {
+          if (session.stopped) return;
+          srvRecords.add(srv);
+        }
+      }(),
+    ]);
+
+    for (final srv in srvRecords) {
+      if (!clientLive()) return;
+      await for (final IPAddressResourceRecord address
+          in client
+              .lookup<IPAddressResourceRecord>(
+                ResourceRecordQuery.addressIPv4(srv.target),
+                timeout: timeout,
+              )
+              .timeout(timeout, onTimeout: (sink) => sink.close())) {
+        emit(
+          NetworkDevice(
+            host: address.address.address,
+            name: instanceNameOf(instanceName),
+            hostname: srv.target,
+            port: srv.port,
+            serviceTypes: [serviceTypeOf(instanceName)],
+            pictogram: mdnsPictogram([serviceTypeOf(instanceName)]),
+            txt: txt,
+            sources: const {NetworkDiscoverySource.mdns},
+            discoveredAt: DateTime.now(),
+          ),
+        );
       }
     }
   }
@@ -2946,6 +3063,16 @@ class RealNetworkScanService implements NetworkScanService {
     socket.broadcastEnabled = true;
     _setMulticastInterface(socket, session);
     var heard = false;
+    // Started now and awaited by the first reply that needs it, so a
+    // catalogue still loading does not hold up the search.
+    final nameQueries = (nameQuerySource?.call() ?? Future.value(const []))
+        .catchError((Object e) {
+          Log.net.debug('catalogue name queries unavailable: $e');
+          return const <SsdpNameQueryDto>[];
+        });
+    // By host and target, so the reply to the second M-SEARCH asks nothing
+    // twice.
+    final asked = <String, Future<void>>{};
     try {
       // `ssdp:all` first — the standard question every conforming UPnP stack
       // answers — then each vendor target the catalogue declares. The extras
@@ -3023,10 +3150,15 @@ class RealNetworkScanService implements NetworkScanService {
               requireLan: false,
             ) ??
             datagram.address.address;
+        final nameKey = NetworkNameCache.keyForUsn(headers['usn']);
+        if (nameKey != null) (session.nameKeys[host] ??= {}).add(nameKey);
         emit(
           NetworkDevice(
             host: host,
-            name: '',
+            // The reply names nothing; what this device was called last time
+            // stands in until something does.
+            name: (nameKey == null ? null : nameCache?.nameFor(nameKey)) ?? '',
+            nameSource: NetworkNameSource.cached,
             port: location?.port,
             ssdpPort: location?.port,
             ssdpDescriptionPath: location?.path,
@@ -3037,12 +3169,91 @@ class RealNetworkScanService implements NetworkScanService {
             discoveredAt: DateTime.now(),
           ),
         );
+        // Only the host that answered, whatever address its LOCATION names:
+        // a reply must not be able to send this app to a third party.
+        if (searchTarget != null && host == datagram.address.address) {
+          asked['$host $searchTarget'] ??= _askName(
+            session,
+            emit,
+            nameQueries,
+            host: host,
+            searchTarget: searchTarget,
+            advertisedPort: location?.port,
+          );
+        }
       }
+      // An ask that began near the end of the window. Each has its own
+      // deadline, so this is short.
+      await Future.any([
+        Future.wait([...asked.values]),
+        session.whenStopped,
+      ]);
       return heard ? TransportOutcome.heard : TransportOutcome.silent;
     } finally {
       socket.close();
       session.ssdpSocket = null;
     }
+  }
+
+  /// Ask the device at [host] what it is called, the way the spec that owns
+  /// [searchTarget] says to. Never throws: the row stands without a name.
+  Future<void> _askName(
+    _ScanSession session,
+    void Function(NetworkDevice) emit,
+    Future<List<SsdpNameQueryDto>> queries, {
+    required String host,
+    required String searchTarget,
+    required int? advertisedPort,
+  }) async {
+    final target = searchTarget.toLowerCase();
+    for (final query in await queries) {
+      if (!query.searchTargets.any((t) => t.toLowerCase() == target)) continue;
+      final port = query.advertisedPortUnreliable
+          ? query.defaultPort ?? advertisedPort
+          : advertisedPort ?? query.defaultPort;
+      if (port == null) continue;
+      if (session.stopped || session.nameQueries >= _maxNameQueries) return;
+      session.nameQueries++;
+      final document = await _fetchNameDocument(
+        session,
+        'http://$host:$port${query.path}',
+      );
+      final name = document == null
+          ? null
+          : readDocumentName(document, query.namePath);
+      if (name == null) continue;
+      emit(
+        NetworkDevice(
+          host: host,
+          name: name,
+          nameSource: NetworkNameSource.answered,
+          ssdpTargets: [searchTarget],
+          sources: const {NetworkDiscoverySource.ssdp},
+          discoveredAt: DateTime.now(),
+        ),
+      );
+      return;
+    }
+  }
+
+  /// [url] from the device, tried twice: one lost packet on a busy Wi-Fi
+  /// should not cost a TV its name. A device that let the first try time out
+  /// is asleep, and is not made to hold the scan open again.
+  Future<String?> _fetchNameDocument(_ScanSession session, String url) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await documentFetcher(Uri.parse(url));
+      } catch (e) {
+        Log.net.debug('no name from $url: $e');
+        if (e is TimeoutException ||
+            await session.sleepUnlessStopped(
+              const Duration(milliseconds: 250),
+            )) {
+          return null;
+        }
+      }
+    }
+    return null;
   }
 
   /// Broadcast a LIFX `GetService` and collect the `StateService` replies.
@@ -3336,6 +3547,12 @@ class _ScanSession {
   /// once per scan and read by every multicast transport (F-014). Null when
   /// none could be found, in which case senders leave the choice to the OS.
   InternetAddress? multicastInterfaceV4;
+
+  /// What identifies the device at each host, for [NetworkNameCache].
+  final Map<String, Set<String>> nameKeys = {};
+
+  /// How many devices have been asked their name, against [_maxNameQueries].
+  int nameQueries = 0;
 
   MDnsClient? mdns;
   RawDatagramSocket? ssdpSocket;

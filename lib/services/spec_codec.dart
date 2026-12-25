@@ -18,6 +18,7 @@ import '../src/rust/api/spec_handle.dart'
         CatalogueEntryDto,
         GattCharacteristicDto,
         SpecLoadFailureDto,
+        SsdpNameQueryDto,
         UdpProbeDto;
 
 // Re-export the flutter_rust_bridge DTOs so widgets and tests depend on this
@@ -162,6 +163,7 @@ export '../src/rust/api/spec_handle.dart'
         CatalogueEntryDto,
         GattCharacteristicDto,
         SpecLoadFailureDto,
+        SsdpNameQueryDto,
         UdpIdentityFieldDto,
         UdpProbeDto;
 
@@ -1407,6 +1409,10 @@ abstract class SpecCatalogue {
   /// then takes a spec and nothing else (SPECS_TO_FIX.md S-10).
   Future<List<UdpProbeDto>> udpBroadcastProbes();
 
+  /// Every request the catalogue declares for reading a device's name after
+  /// it answers SSDP, whose reply carries none.
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries();
+
   /// Rank the catalogue against one device seen during a BLE scan, best
   /// first; `specIndex` is a [specs] index.
   ///
@@ -1606,6 +1612,9 @@ class EmptySpecCatalogue implements SpecCatalogue {
   Future<List<UdpProbeDto>> udpBroadcastProbes() async => const [];
 
   @override
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries() async => const [];
+
+  @override
   Future<List<ScanMatch>> matchScanned(ScannedDeviceDto device) async =>
       const [];
 
@@ -1735,6 +1744,9 @@ class FallbackSpecCatalogue implements SpecCatalogue {
   /// "none" costs only the probes the dedicated transports send anyway.
   @override
   Future<List<UdpProbeDto>> udpBroadcastProbes() async => const [];
+
+  @override
+  Future<List<SsdpNameQueryDto>> ssdpNameQueries() async => const [];
 
   // The by-value codec doors, over this catalogue's own entries: this
   // catalogue has no Rust-side parse to match against.

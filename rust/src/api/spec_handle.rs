@@ -753,6 +753,91 @@ device:
         catalogue.udp_broadcast_probes()
     }
 
+    /// One-spec catalogue identified by `acme:tv` whose single `ssdp` method
+    /// is asked with `target` and names the device at `path` / `source`.
+    fn name_queries_for(target: &str, path: &str, source: &str) -> Vec<SsdpNameQueryDto> {
+        let yaml = format!(
+            r#"
+device:
+  name: "Named Thing"
+  manufacturer: "Acme"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  identification:
+    ssdp_search_targets: ["acme:tv"]
+    default_port: 8060
+    advertised_port_unreliable: true
+  discovery:
+    methods:
+      - type: ssdp
+        ssdp:
+          search_targets: ["{target}"]
+          query_path: "{path}"
+          response_mapping:
+            location:
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys: [{{source: "xml://info/serial"}}]
+                  display: {{source: "{source}"}}
+"#
+        );
+        let mut catalogue = new_catalogue();
+        let failures = catalogue
+            .add_specs(vec!["named.yaml".into()], vec![yaml])
+            .unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+        catalogue.ssdp_name_queries()
+    }
+
+    #[test]
+    fn a_spec_that_says_where_the_name_is_yields_the_request_for_it() {
+        assert_eq!(
+            name_queries_for("acme:tv", "/query/info", "xml://info/name"),
+            vec![SsdpNameQueryDto {
+                search_targets: vec!["acme:tv".into()],
+                path: "/query/info".into(),
+                default_port: Some(8060),
+                advertised_port_unreliable: true,
+                name_path: vec!["info".into(), "name".into()],
+            }]
+        );
+    }
+
+    #[test]
+    fn a_name_query_that_should_not_be_sent_is_left_out() {
+        let shared = "urn:schemas-upnp-org:device:MediaRenderer:1";
+        for (target, path, source, why) in [
+            (
+                shared,
+                "/info",
+                "xml://info/name",
+                "not an identifying target",
+            ),
+            (
+                "acme:tv",
+                "//evil.example/x",
+                "xml://info/name",
+                "another host",
+            ),
+            (
+                "acme:tv",
+                "http://evil.example/",
+                "xml://info/name",
+                "a URL",
+            ),
+            (
+                "acme:tv",
+                "/info",
+                "jsonrpc://system/name",
+                "not in the document",
+            ),
+            ("acme:tv", "/info", "xml://info//name", "a path with a hole"),
+        ] {
+            assert!(name_queries_for(target, path, source).is_empty(), "{why}");
+        }
+    }
+
     /// A pack's `broadcast_address` is a free string: a public unicast
     /// literal used to make every scan send pack-chosen bytes to that host.
     /// Only LAN-scoped destinations survive, and they come back canonical.
@@ -1136,6 +1221,52 @@ impl CatalogueHandle {
                     } else {
                         mapping.display.as_ref().map(field)
                     },
+                });
+            }
+        }
+        out
+    }
+}
+
+/// One request that turns an SSDP reply into the name a device's owner gave
+/// it, ready for a caller to send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SsdpNameQueryDto {
+    /// Send it to a device that answered one of these, compared without case.
+    pub search_targets: Vec<String>,
+    /// The path to GET over plain HTTP.
+    pub path: String,
+    /// The spec's port for the device's API, when it states one.
+    pub default_port: Option<u16>,
+    /// Use [`Self::default_port`] whatever the reply's LOCATION says: a Roku
+    /// has been seen advertising 7250 and serves ECP only on 8060.
+    pub advertised_port_unreliable: bool,
+    /// Element names from the XML reply's root down to the name.
+    pub name_path: Vec<String>,
+}
+
+impl CatalogueHandle {
+    /// Every "ask the device its name" request the catalogue declares.
+    ///
+    /// Plain HTTP only. A spec whose API is behind TLS has a certificate
+    /// policy to honour first, which a scan is no place for.
+    pub fn ssdp_name_queries(&self) -> Vec<SsdpNameQueryDto> {
+        let mut out = Vec::new();
+        for entry in &self.entries {
+            let device = &entry.spec.device;
+            let Some(ident) = device.identification.as_ref() else {
+                continue;
+            };
+            if ident.default_scheme.as_deref().is_some_and(|s| s != "http") {
+                continue;
+            }
+            for query in device.ssdp_name_queries() {
+                out.push(SsdpNameQueryDto {
+                    search_targets: query.search_targets,
+                    path: query.path,
+                    default_port: ident.default_port,
+                    advertised_port_unreliable: ident.advertised_port_unreliable,
+                    name_path: query.name_path,
                 });
             }
         }

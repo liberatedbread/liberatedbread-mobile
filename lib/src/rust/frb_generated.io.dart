@@ -966,6 +966,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SpecLoadFailureDto> dco_decode_list_spec_load_failure_dto(dynamic raw);
 
   @protected
+  List<SsdpNameQueryDto> dco_decode_list_ssdp_name_query_dto(dynamic raw);
+
+  @protected
   List<StateTopicFallbackDto> dco_decode_list_state_topic_fallback_dto(
     dynamic raw,
   );
@@ -1475,6 +1478,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SpecLoadFailureDto dco_decode_spec_load_failure_dto(dynamic raw);
+
+  @protected
+  SsdpNameQueryDto dco_decode_ssdp_name_query_dto(dynamic raw);
 
   @protected
   StateTopicFallbackDto dco_decode_state_topic_fallback_dto(dynamic raw);
@@ -2759,6 +2765,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SsdpNameQueryDto> sse_decode_list_ssdp_name_query_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<StateTopicFallbackDto> sse_decode_list_state_topic_fallback_dto(
     SseDeserializer deserializer,
   );
@@ -3406,6 +3417,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SpecLoadFailureDto sse_decode_spec_load_failure_dto(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SsdpNameQueryDto sse_decode_ssdp_name_query_dto(SseDeserializer deserializer);
 
   @protected
   StateTopicFallbackDto sse_decode_state_topic_fallback_dto(
@@ -5056,6 +5070,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ssdp_name_query_dto(
+    List<SsdpNameQueryDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_state_topic_fallback_dto(
     List<StateTopicFallbackDto> self,
     SseSerializer serializer,
@@ -5889,6 +5909,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_spec_load_failure_dto(
     SpecLoadFailureDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ssdp_name_query_dto(
+    SsdpNameQueryDto self,
     SseSerializer serializer,
   );
 

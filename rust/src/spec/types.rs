@@ -1643,6 +1643,19 @@ pub struct UdpBroadcastProbe {
     pub platform_fallback: Option<bool>,
 }
 
+/// Where a device found over SSDP says what its owner calls it. See
+/// [`DeviceInfo::ssdp_name_queries`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SsdpNameQuery {
+    /// The search targets whose answer earns the request.
+    pub search_targets: Vec<String>,
+    /// The path to GET, starting with a single `/`.
+    pub path: String,
+    /// Element names from the document's root to the one holding the name:
+    /// `xml://device-info/user-device-name`, split.
+    pub name_path: Vec<String>,
+}
+
 impl UdpBroadcastProbe {
     /// Whether the probe states anything a reply must carry to be this
     /// spec's device.
@@ -1818,6 +1831,68 @@ impl DeviceInfo {
             .filter(|m| m.get("type").and_then(|t| t.as_str()) == Some("udp_broadcast"))
             .filter_map(|m| m.get("udp_broadcast"))
             .filter_map(|v| serde_yaml::from_value(v.clone()).ok())
+            .collect()
+    }
+
+    /// Every `ssdp` discovery method that states a document of its own to read
+    /// after a reply, and where in it the user's name for the device is.
+    ///
+    /// An SSDP reply names nothing: a Roku's says `roku:ecp` and an address,
+    /// and "Living Room TV" is `user-device-name` in `/query/device-info`.
+    ///
+    /// Only targets the `identification` block also lists. A method may be
+    /// asked with a target half the network answers (hisense-vidaa's
+    /// `MediaRenderer:1`), and requesting one vendor's path from every
+    /// renderer would be noise. A malformed entry is skipped, never fatal,
+    /// and so is a name that is not read out of the document
+    /// (sony-bravia's `jsonrpc://`).
+    pub fn ssdp_name_queries(&self) -> Vec<SsdpNameQuery> {
+        let identifying = self
+            .identification
+            .as_ref()
+            .and_then(|i| i.ssdp_search_targets.as_deref())
+            .unwrap_or_default();
+        self.discovery_methods()
+            .filter(|m| m.get("type").and_then(|t| t.as_str()) == Some("ssdp"))
+            .filter_map(|m| m.get("ssdp"))
+            .filter_map(|ssdp| {
+                let path = ssdp.get("query_path")?.as_str()?.trim();
+                // A path on the device that answered, never another host's:
+                // `//elsewhere/x` is a network-path reference.
+                if !path.starts_with('/') || path.starts_with("//") {
+                    return None;
+                }
+                let location = ssdp.get("response_mapping")?.get("location")?;
+                if location.get("action")?.as_str()? != "fetch_xml" {
+                    return None;
+                }
+                let name_path: Vec<String> = location
+                    .get("parse")?
+                    .get("device_identity")?
+                    .get("display")?
+                    .get("source")?
+                    .as_str()?
+                    .strip_prefix("xml://")?
+                    .split('/')
+                    .map(str::to_string)
+                    .collect();
+                if name_path.iter().any(String::is_empty) {
+                    return None;
+                }
+                let search_targets: Vec<String> = ssdp
+                    .get("search_targets")?
+                    .as_sequence()?
+                    .iter()
+                    .filter_map(|t| t.as_str())
+                    .filter(|t| identifying.iter().any(|i| i.eq_ignore_ascii_case(t)))
+                    .map(str::to_string)
+                    .collect();
+                (!search_targets.is_empty()).then(|| SsdpNameQuery {
+                    search_targets,
+                    path: path.to_string(),
+                    name_path,
+                })
+            })
             .collect()
     }
 
