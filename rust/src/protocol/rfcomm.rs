@@ -1068,11 +1068,9 @@ impl Splitter {
     fn flagged_frame(&mut self, quiet: bool) -> Option<Option<Frame>> {
         let whole = self.buffer[0] == FLAG;
         let end = (1..self.buffer.len()).find(|&i| self.buffer[i] == FLAG);
-        let Some(end) = end.or_else(|| {
+        let end = end.or_else(|| {
             (quiet || self.buffer.len() > self.framing.max).then_some(self.buffer.len())
-        }) else {
-            return None;
-        };
+        })?;
         // The flag that ends one frame may start the next, so it stays.
         let closed = whole && end < self.buffer.len();
         let raw: Vec<u8> = self.buffer.drain(..end).collect();
