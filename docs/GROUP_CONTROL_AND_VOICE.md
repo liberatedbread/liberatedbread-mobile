@@ -231,7 +231,7 @@ and `nyan-bt-image-controller` are both BLE and both already declare a
 Then regenerate:
 
 ```bash
-flutter_rust_bridge_codegen generate
+./scripts/generate-bindings.sh
 ```
 
 Never hand-edit `lib/src/rust/**` or `rust/src/frb_generated.rs`; CI fails on
@@ -323,7 +323,7 @@ reduction of the largest file in `lib/`.
 - **Never edit `vendor/protocol-specs/`.** It is a git subtree. P13 goes
   upstream; `./scripts/update-specs.sh` brings it down.
 - **Never hand-edit generated FRB bindings.** Change `rust/src/api/**`, then
-  `flutter_rust_bridge_codegen generate`.
+  `./scripts/generate-bindings.sh`.
 - **Keep both transports whole.** A change to the Wi-Fi path must leave BLE
   working, and vice versa — which is the entire point of §D's warning about
   not exporting the BLE sequencing rule to LAN.
