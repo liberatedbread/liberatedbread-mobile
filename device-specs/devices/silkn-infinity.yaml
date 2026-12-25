@@ -250,6 +250,7 @@ services:
             length: 1
             name: "opcode"
             type: "uint8"
+            role: "framing"
             values:
               1: "per-pulse event"
             notes: "Only opcode 1 is established. 0 is likely a status snapshot — inferred, needs one capture."
@@ -436,6 +437,7 @@ services:
             length: 2
             name: "field_7"
             type: "uint16"
+            role: "framing"
             notes: "Meaning not established."
 
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"

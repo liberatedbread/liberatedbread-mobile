@@ -152,10 +152,23 @@ A `0f 01 <result>` response carries its result at raw frame offset 2: `0` accept
 mode entry, `1` reports low battery and `2` reports sleep-analysis busy. Acceptance
 does not mean firmware was installed.
 
-Only mode entry and those result codes are established. Image format, signing,
-transport and transfer commands, update-mode identity/layout, normal exit and
-interrupted-update recovery are unknown. Use the advanced command only with an
-owner-approved recovery path; this spec does not provide a firmware updater.
+The advanced command and result codes are declared, but this spec still does
+not provide a firmware updater. Gen3/Ring 4 images use encrypted
+Infineon/Cypress CYACD2 containers with `@EIV` records and are bundled in the
+vendor app. There is no container signature field; bootloader-side
+plaintext-signature enforcement remains unknown. Transfer commands, update-mode
+identity/layout, normal exit and interrupted-update recovery remain open.
+
+Ten stock ring/charger variants are now preserved, including Cooper 1.0.2 and
+Nomad2 0.5.0. Ring 4 Oreo is 2.7.0 in the public bundle, while the newer 2.11.0
+image remains account-gated. These older images are preservation evidence, not
+recommended downgrades or a demonstrated restore path.
+
+The pinned upstream source revision passed **200 Rust tests and 13 Python
+tests** on synthetic/reference fixtures, with two optional tests ignored for
+missing external inputs. Windows encrypted-bond handling and protected key-file
+permissions are source-reviewed capabilities; no Windows pairing or physical
+ring was exercised here.
 
 ### History synchronization
 
@@ -249,7 +262,7 @@ invented health semantics or scores.
 
 ## References
 
-- [open_oura (pinned implementation)](https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507) — protocol, owner-key, sync, reset and DFU-entry request-shape evidence
+- [open_oura (pinned implementation)](https://github.com/Th0rgal/open_oura/tree/ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f) — protocol, owner-key, sync, reset and DFU-entry request-shape evidence
 - Official Android app static review — separate evidence for the forced `0xff` DFU caller and exact accepted/low-battery/sleep-busy result mapping at raw frame offset 2
 - [ringverse Oura notes](https://github.com/ringverse/protocol/tree/main/oura) — Ring 4 packet context; not evidence for universal features
 - [Oura Ring 4 booklet (archived PDF)](https://web.archive.org/web/20260311041751/https://support.ouraring.com/hc/en-us/article_attachments/38066569084563) — official model safety/regulatory booklet, verified during spec preparation

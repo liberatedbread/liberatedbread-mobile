@@ -387,6 +387,7 @@ services:
             length: 1
             name: "opcode"
             type: "uint8"
+            role: "framing"
           - offset: 1
             length: 1
             name: "error_code"
@@ -414,11 +415,13 @@ services:
             length: 1
             name: "frame_flag"
             type: "uint8"
+            role: "framing"
             notes: "00 or 01 in the capture; excluded from the response checksum — see protocol_details.command_protocol.responses."
           - offset: 4
             length: 1
             name: "checksum"
             type: "uint8"
+            role: "framing"
       - uuid: "67ac8802-a0eb-11e6-80f5-76304dec7eb7"
         name: "Command write (client -> lock)"
         type: "command"

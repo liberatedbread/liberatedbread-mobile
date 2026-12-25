@@ -183,6 +183,7 @@ services:
             name: "cps_flags"
             type: "uint16"
             endianness: "little"
+            role: "framing"
             notes: "Bit 4 wheel-revolution data; bit 5 crank-revolution data. Other bits follow the standard."
           - offset: 2
             length: 2

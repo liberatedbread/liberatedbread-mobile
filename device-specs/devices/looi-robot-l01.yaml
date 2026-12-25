@@ -224,17 +224,17 @@ services:
         properties: ["read"]
         notes: "The current app renders exactly three bytes as major.minor.patch."
         format:
-          - {offset: 0, length: 1, name: "firmware_major", type: "uint8"}
-          - {offset: 1, length: 1, name: "firmware_minor", type: "uint8"}
-          - {offset: 2, length: 1, name: "firmware_patch", type: "uint8"}
+          - {offset: 0, length: 1, name: "firmware_major", type: "uint8", role: "identity"}
+          - {offset: 1, length: 1, name: "firmware_minor", type: "uint8", role: "identity"}
+          - {offset: 2, length: 1, name: "firmware_patch", type: "uint8", role: "identity"}
       - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
         name: "Hardware version bytes"
         properties: ["read"]
         notes: "The current app renders exactly three bytes as major.minor.patch."
         format:
-          - {offset: 0, length: 1, name: "hardware_major", type: "uint8"}
-          - {offset: 1, length: 1, name: "hardware_minor", type: "uint8"}
-          - {offset: 2, length: 1, name: "hardware_patch", type: "uint8"}
+          - {offset: 0, length: 1, name: "hardware_major", type: "uint8", role: "identity"}
+          - {offset: 1, length: 1, name: "hardware_minor", type: "uint8", role: "identity"}
+          - {offset: 2, length: 1, name: "hardware_patch", type: "uint8", role: "identity"}
 
   - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
     name: "LOOI robot data"
@@ -411,7 +411,7 @@ services:
           value: 0x01
           notes: "Only a five-byte type 01 cliff/contact notification matches this layout."
         format:
-          - {offset: 0, length: 1, name: "telemetry_type", type: "uint8", values: {1: "cliff/contact"}}
+          - {offset: 0, length: 1, name: "telemetry_type", type: "uint8", role: "framing", values: {1: "cliff/contact"}}
           - {offset: 1, length: 1, name: "cliff_front_left_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}
           - {offset: 2, length: 1, name: "cliff_front_right_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}
           - {offset: 3, length: 1, name: "cliff_back_left_raw", type: "uint8", values: {0: "triggered", 1: "surface detected"}, notes: "Active-low; zero is triggered."}

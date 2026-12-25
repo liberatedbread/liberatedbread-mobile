@@ -194,6 +194,65 @@ def test_telemetry_scaling_state_steps_and_accessory_codes():
         assert pair not in states
 
 
+def crc16_xmodem(data):
+    crc = 0
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return crc
+
+
+def build_aa_bb_record(frame_type, index, position, payload):
+    body = (
+        bytes((frame_type, index))
+        + position.to_bytes(4, "little")
+        + len(payload).to_bytes(4, "little")
+        + payload
+    )
+    return b"\xaa\xbb" + body + crc16_xmodem(body).to_bytes(2, "little")
+
+
+def test_p2p_frame_profiles_and_aa_bb_crc_vector():
+    capture = DETAILS["p2p_capture"]
+    assert capture["ma"]["variants"]["studio_write"] == {
+        "M3": 1,
+        "M4": 1,
+        "M5": 2,
+        "M6": 4,
+        "M7": "0x46",
+        "header_bytes": 64,
+        "opaque_header": "48 bytes after the timestamp remain incompletely decoded.",
+    }
+    assert capture["ma"]["variants"]["printer_read"]["header_bytes"] == 24
+    assert capture["ma"]["variants"]["printer_read"]["M6"] == 5
+    assert capture["validated_counts"]["ma_frames"] == 6318
+    assert capture["validated_counts"]["aa_bb_crc_valid"] == 66
+
+    vector = capture["aa_bb"]["synthetic_vector"]
+    crc_input = bytes.fromhex(vector["crc_input_hex"])
+    assert crc16_xmodem(crc_input) == int(vector["expected_crc16"], 0)
+    record = build_aa_bb_record(1, 1, 0, bytes.fromhex("01 02 03"))
+    assert record == bytes.fromhex(vector["frame_hex"])
+    assert record[2:] == crc_input + bytes.fromhex("a5 ff")
+
+
+def test_offline_ap_and_quality_claims_stay_bounded():
+    ap = DETAILS["offline_ap_mode"]
+    assert ap["entry"] == "Press the printer power button three times quickly."
+    assert "bound accounts" in ap["account_requirement"]
+    assert ap["captured_ap_open_values"] == [0]
+    assert ap["verification"] == "reported"
+
+    quality = DETAILS["app_print_settings"]
+    assert quality["official_max_resolution_dpi"] == 1440
+    assert quality["editor_img_quality_values"] == [100, 200, 300]
+    assert "not DPI values" in quality["warning"]
+
+
 def test_firmware_offer_is_metadata_only_and_capture_status_is_explicit():
     feature = SPEC["features"][0]
     assert feature["type"] == "firmware_update"
@@ -201,7 +260,8 @@ def test_firmware_offer_is_metadata_only_and_capture_status_is_explicit():
     assert dfu["mechanisms"] == ["vendor_cloud"]
     assert "375,210,400" in dfu["image"]["notes"]
     assert "bf22b2b33c4f3ed9c032e4850920de90" in dfu["image"]["notes"]
-    assert "not downloaded, decrypted or installed" in dfu["image"]["notes"]
+    assert "7bfcbca602dc3e2e03d5eca6a6b6adbab5f47b7be7d25c0e1740b674531be74b" in dfu["image"]["notes"]
+    assert "not been decrypted, installed or accepted" in dfu["image"]["notes"]
     assert dfu["recovery"]["interrupted"] == "unknown"
     assert SPEC["device"]["testing"]["status"] == "untested"
     assert SPEC["device"]["testing"]["detail"] == "capture-verified"

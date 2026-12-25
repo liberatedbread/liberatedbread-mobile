@@ -221,11 +221,13 @@ services:
             length: 1
             name: "frame_header"
             type: "uint8"
+            role: "framing"
             notes: "Always 0x9a."
           - offset: 1
             length: 1
             name: "command"
             type: "uint8"
+            role: "framing"
             values:
               0xa7: "status"
           - offset: 3

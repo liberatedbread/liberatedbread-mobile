@@ -200,21 +200,25 @@ services:
             length: 2
             name: "header"
             type: "bytes"
+            role: "framing"
             notes: "Must be A5 65."
           - offset: 2
             length: 3
             name: "vendor_envelope"
             type: "bytes"
+            role: "framing"
             notes: "Vendor envelope bytes; preserve, do not reinterpret."
           - offset: 5
             length: 1
             name: "payload_length"
             type: "uint8"
+            role: "framing"
             notes: "N; complete response length is 8+N, N <= 128."
           - offset: 6
             length: 1
             name: "command"
             type: "uint8"
+            role: "framing"
             values: {0x01: "status"}
           - offset: 7
             length: 1
@@ -271,6 +275,7 @@ services:
             length: 1
             name: "xor_checksum"
             type: "uint8"
+            role: "framing"
             notes: "XOR of every byte in the complete 16-byte status frame, including this byte, is zero."
       - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
         name: "R600 read-request write"

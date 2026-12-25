@@ -547,7 +547,7 @@ def test_dfu_entry_command_feature_and_synthetic_results(spec):
     commands = spec["services"][0]["characteristics"][0]["commands"]
     assert commands["enter_dfu"]["advanced"] is True
     # Flags 0x00 keeps the battery and sleep checks; 0xff forces past both
-    # (open_oura@e57c43ce docs/firmware-update.md; tools/oura_protocol.py:237).
+    # (open_oura@ef5d6c3 docs/firmware-update.md; tools/oura_protocol.py:237).
     assert commands["enter_dfu"]["value"] == [0x0E, 0x01, 0x00]
     assert 0xFF not in commands["enter_dfu"]["value"]
     assert commands["enter_dfu"]["value"] != commands["factory_reset"]["value"]
@@ -556,7 +556,13 @@ def test_dfu_entry_command_feature_and_synthetic_results(spec):
     assert dfu["mechanisms"] == ["unknown"]
     assert "transport" not in dfu
     assert dfu["enter"] == {"how": "command", "command": "enter_dfu"}
-    assert dfu["image"] == {"signing": "unknown", "algorithm": "unknown", "source": "unknown"}
+    assert dfu["image"]["signing"] == "unknown"
+    assert dfu["image"]["algorithm"] == "unknown"
+    assert dfu["image"]["encrypted"] is True
+    assert dfu["image"]["source"] == "bundled_in_app"
+    assert dfu["image"]["format"].startswith("Infineon/Cypress CYACD2")
+    assert "Ten stock variants" in dfu["image"]["notes"]
+    assert "recommended downgrades or a demonstrated restore path" in dfu["image"]["notes"]
     assert dfu["recovery"]["interrupted"] == "unknown"
     evidence = spec["evidence"]
     assert "request shape and protocol context" in evidence["public_implementation"]

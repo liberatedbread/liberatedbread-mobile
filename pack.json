@@ -1,6 +1,6 @@
 {
   "name": "Liberated Bread Device Specs",
-  "version": "381",
+  "version": "383",
   "specs": [
     "device-specs/devices/94fifty-basketball.yaml",
     "device-specs/devices/ab-shutter-3.yaml",
@@ -201,6 +201,7 @@
     "device-specs/devices/led-space.yaml",
     "device-specs/devices/leds2rave4-lunchbox-led.yaml",
     "device-specs/devices/lego-smart-play.yaml",
+    "device-specs/devices/lenz-heat-battery.yaml",
     "device-specs/devices/lg-webos.yaml",
     "device-specs/devices/lifx-z.yaml",
     "device-specs/devices/limitlessled-milight-bridge.yaml",
@@ -376,6 +377,7 @@
     "device-specs/devices/xiaomi-miflora.yaml",
     "device-specs/devices/xiaomi-miio.yaml",
     "device-specs/devices/xkglow-chrome.yaml",
+    "device-specs/devices/xtool-o1-omni.yaml",
     "device-specs/devices/yale-august-ble.yaml",
     "device-specs/devices/yeelight-cube-lamp.yaml",
     "device-specs/devices/yeelight-wifi.yaml",

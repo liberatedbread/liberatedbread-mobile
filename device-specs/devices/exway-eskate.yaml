@@ -682,6 +682,7 @@ services:
             name: "unlabelled_counter"
             type: "uint16"
             endianness: "big"
+            role: "framing"
             scale: 0.1
             notes: "The app scales it like the trip distance and never shows it. Meaning not established."
           - offset: 13
@@ -722,6 +723,7 @@ services:
             length: 1
             name: "battery_pack_code"
             type: "uint8"
+            role: "identity"
             values:
               0: "code 0 (the app assumes a 26 km full-charge range)"
               1: "code 1 (the app assumes 22 km)"
@@ -734,6 +736,7 @@ services:
             length: 1
             name: "crc_low"
             type: "uint8"
+            role: "framing"
             notes: "Low byte of CRC-16/MODBUS over bytes 0-18."
 
   - uuid: "0000f2f0-0000-1000-8000-00805f9b34fb"

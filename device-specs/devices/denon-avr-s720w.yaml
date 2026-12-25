@@ -1375,6 +1375,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Power"
+    key: "power"
     icon: "mdi:power"
     commands:
       turn_on: "power_on"

@@ -237,6 +237,7 @@ services:
             scale: 0.1
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-10: "disconnected"}}
             notes: "-10 (raw 0xFFF6) means the probe is unplugged."
           - offset: 2
             length: 2
@@ -245,6 +246,7 @@ services:
             scale: 0.1
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-10: "disconnected"}}
             notes: "Same sentinel as probe 1."
           - offset: 4
             length: 2
@@ -253,6 +255,7 @@ services:
             scale: 0.1
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-10: "disconnected"}}
             notes: "Present on 4- and 6-probe units only."
           - offset: 6
             length: 2
@@ -261,6 +264,7 @@ services:
             scale: 0.1
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-10: "disconnected"}}
             notes: "Present on 4- and 6-probe units only."
           - offset: 8
             length: 2
@@ -269,6 +273,7 @@ services:
             scale: 0.1
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-10: "disconnected"}}
             notes: "6-probe units only."
           - offset: 10
             length: 2
@@ -277,6 +282,7 @@ services:
             scale: 0.1
             unit: "C"
             device_class: "temperature"
+            no_reading: {values: {-10: "disconnected"}}
             notes: "6-probe units only."
 
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
@@ -303,6 +309,7 @@ services:
             length: 1
             name: "reply_type"
             type: "uint8"
+            role: "framing"
             values:
               0x24: "battery_reply"
             notes: "Only 0x24 is described here; other replies share the characteristic."

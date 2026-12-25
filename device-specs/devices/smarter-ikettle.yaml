@@ -366,6 +366,7 @@ features:
 entities:
   - platform: "switch"
     name: "Kettle"
+    key: "power"
     icon: "mdi:kettle"
     commands:
       turn_on: "boil"

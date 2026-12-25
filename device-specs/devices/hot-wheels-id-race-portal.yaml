@@ -275,6 +275,7 @@ services:
             length: 5
             name: "firmware_version"
             type: "string"
+            role: "identity"
             notes: "ASCII dotted version, 1.2.5 on the captured unit. Declared at the observed length; read the whole value."
 
       - uuid: "af0a6ec7-0003-000c-84a0-91559fc6f0de"
@@ -289,6 +290,7 @@ services:
             length: 10
             name: "car_serial"
             type: "string"
+            role: "identity"
             notes: "ASCII decimal digits; ten digits on every example the source gives (e.g. 1100000042 as a placeholder). Declared at the observed length; read the whole value."
 
       - uuid: "af0a6ec7-0004-000c-84a0-91559fc6f0de"
@@ -313,39 +315,46 @@ services:
             length: 1
             name: "ndef_header"
             type: "uint8"
+            role: "framing"
             values:
               0x91: "MB=1, ME=0, CF=0, SR=1, IL=0, TNF=1 (NFC Forum well-known type); more records follow"
           - offset: 1
             length: 1
             name: "type_length"
             type: "uint8"
+            role: "framing"
             notes: "Always 1 for the URI record."
           - offset: 2
             length: 1
             name: "payload_length"
             type: "uint8"
+            role: "framing"
             notes: "0x28 = 40: one URI-prefix byte plus 39 URI characters."
           - offset: 3
             length: 1
             name: "record_type"
             type: "uint8"
+            role: "framing"
             values:
               0x55: "U (URI record)"
           - offset: 4
             length: 1
             name: "uri_prefix_code"
             type: "uint8"
+            role: "framing"
             values:
               2: "https://www."
           - offset: 5
             length: 11
             name: "uri_host_path"
             type: "string"
+            role: "framing"
             notes: "The constant ASCII text pid.mattel/ that precedes the token."
           - offset: 16
             length: 28
             name: "car_id_token"
             type: "string"
+            role: "identity"
             notes: "28 URL-safe base64 characters (RFC 4648 section 5 alphabet, no padding) encoding the 21-byte car identifier; see payload_formats.CarIdToken."
 
       - uuid: "af0a6ec7-0005-000c-84a0-91559fc6f0de"
@@ -365,12 +374,14 @@ services:
             length: 1
             name: "event_type"
             type: "uint8"
+            role: "framing"
             values:
               4: "car detected"
           - offset: 1
             length: 6
             name: "nfc_uid"
             type: "bytes"
+            role: "identity"
             notes: "6-byte tag identifier as the portal reports it; display as hex pairs (aa:bb:cc:dd:ee:ff)."
 
       - uuid: "af0a6ec7-0006-000c-84a0-91559fc6f0de"
@@ -409,11 +420,13 @@ services:
             length: 1
             name: "reg_byte0"
             type: "uint8"
+            role: "framing"
             notes: "0x00 in every published pattern."
           - offset: 1
             length: 3
             name: "reg_state_bytes"
             type: "bytes"
+            role: "framing"
             notes: "fe 00 fe while idle or with a car present; 72 9b fe just after removal. Meaning unknown."
           - offset: 4
             length: 1

@@ -405,6 +405,7 @@ services:
             name: "seconds_since_2001"
             type: "uint32"
             endianness: "little"
+            role: "timestamp"
             unit: "s"
       - uuid: "0000daa2-0000-1000-8000-00805f9b34fb"
         name: "Delay timer 1 preset"

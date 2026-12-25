@@ -324,11 +324,11 @@ services:
           value: 0xdc
           notes: "Applies only after decryption AND notification-MAC verification; never match ciphertext or an unverified plaintext. Opcode 0xdc layout is payload_formats.Status_Report_DC."
         format:
-          - {offset: 10, length: 1, name: "record1_node", type: "uint8", notes: "Mesh address (low byte) of the first device in this report."}
+          - {offset: 10, length: 1, name: "record1_node", type: "uint8", role: "identity", notes: "Mesh address (low byte) of the first device in this report."}
           - {offset: 11, length: 1, name: "record1_online", type: "uint8", notes: "0 means the record is empty or the device is offline; skip it."}
           - {offset: 12, length: 1, name: "record1_level", type: "uint8", notes: "Bit 7 set = RGB mode; bits 0-6 = brightness 0-100 (0 = off)."}
           - {offset: 13, length: 1, name: "record1_colour", type: "uint8", notes: "White mode: colour temperature 0-100. RGB mode: packed RRRGGGBB."}
-          - {offset: 14, length: 1, name: "record2_node", type: "uint8", notes: "Second record; same layout as the first."}
+          - {offset: 14, length: 1, name: "record2_node", type: "uint8", role: "identity", notes: "Second record; same layout as the first."}
           - {offset: 15, length: 1, name: "record2_online", type: "uint8"}
           - {offset: 16, length: 1, name: "record2_level", type: "uint8"}
           - {offset: 17, length: 1, name: "record2_colour", type: "uint8"}

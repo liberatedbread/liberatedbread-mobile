@@ -1161,47 +1161,56 @@ services:
             length: 1
             name: "token_version"
             type: "uint8"
+            role: "identity"
             notes: "10 on the units the open clients have read."
           - offset: 1
             length: 24
             name: "serial"
             type: "string"
+            role: "identity"
             notes: "ASCII. Bytes 7-16 are the ten-digit AP number (also the advertised local name); bytes 19-24 the item number."
           - offset: 25
             length: 33
             name: "device_public_key"
             type: "bytes"
+            role: "key_material"
             notes: "Compressed P-256 point (02/03 prefix + X). The ECDH peer key."
           - offset: 63
             length: 2
             name: "machine_id"
             type: "uint16"
             endianness: "big"
+            role: "identity"
           - offset: 65
             length: 3
             name: "manufacturing_key_id"
             type: "uint24"
             endianness: "big"
+            role: "identity"
             notes: "Which manufacturing public key signed the token; 12 on every unit reported."
           - offset: 68
             length: 2
             name: "config_table_id"
             type: "uint16"
             endianness: "big"
+            role: "identity"
           - offset: 70
             length: 54
             name: "config_table"
             type: "bytes"
+            role: "framing"
             notes: "Device-attribute table; contents not decoded."
           - offset: 124
             length: 64
             name: "signature"
             type: "bytes"
+            role: "key_material"
             notes: "ECDSA P-256 / SHA-256 over bytes 0-123, raw r || s (32 + 32, big-endian)."
           - offset: 188
             length: 4
             name: "device_salt"
             type: "bytes"
+            role: "key_material"
             notes: "Outside the signed region. The device's half of the CTR IVs."
       - uuid: "4cea0005-c678-4202-b5d3-712dbb5e5b14"
         name: "session"

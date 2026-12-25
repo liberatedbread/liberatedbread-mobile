@@ -1,0 +1,388 @@
+# Lenz heated-wear Bluetooth battery packs (rcB series)
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from offline static analysis of the vendor's Android app 1.61.
+# No pack, garment or radio was used.
+
+device:
+  name: "Lenz Heated Wear Lithium Packs (rcB 1200 / 1400 / 1800 / 2000)"
+  manufacturer: "Lenz Products GmbH"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Offline static analysis of the vendor's Android app 1.61 only. No pack
+      was connected and no capture was available, so every byte below is
+      reported, not confirmed.
+  protocol: "ble"
+  category: "wearable"
+  aliases:
+    - "Lenz lithium pack rcB 1200"
+    - "Lenz lithium pack insole rcB 1200"
+    - "Lenz lithium pack rcB 1400"
+    - "Lenz lithium pack rcB 1800"
+    - "Lenz lithium pack rcB 2000"
+    - "Lenz Heat Sock"
+  notes: >
+    The Bluetooth radio is in the battery pack, not the garment: one spec
+    covers every Lenz sock, glove, vest, trouser or insole the packs power.
+    A pair of socks is two independent packs, each with its own connection.
+
+    Control is ASCII text. A client writes a whole nine-field, comma-separated
+    record on every change, so there is no way to change one setting and leave
+    the rest alone. State is a semicolon-separated string that the pack
+    publishes in the Manufacturer Name characteristic of the standard Device
+    Information service. The app polls it; it uses no notification.
+
+    Two generations exist, told apart by the fourth character of the pack
+    name: B is current (service 190d), A is the older one (service 180d, with
+    a three-field write; see protocol_details.legacy_packs). The older packs
+    reuse the SIG Heart Rate UUIDs 180d and 2a37 for heating, so neither UUID
+    may be used to identify a pack: every chest strap has them.
+
+    The non-Bluetooth Lenz Heat Pack (article 1325) has no radio. The sister
+    brand Sana uses the same protocol, with G as the second name character.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: true
+    summary: >-
+      This controls heating worn against the skin. Too high a level, or heat
+      left on unattended, can burn.
+    detail: >-
+      Choose the level with the wearer and start low. Do not use it on anyone
+      who cannot feel or react to heat; the vendor names diabetes and impaired
+      skin sensation as reasons to ask a doctor first. The vendor app contains
+      a note that the pack's own button is locked out while a client is
+      connected, so the client may be the only way to turn the heat down: keep
+      Off one tap away, and disconnect when finished. What the pack does when
+      the link drops is unknown. Never re-send a stored level on reconnect
+      without asking, which is what the vendor app does. This spec is not
+      affiliated with Lenz, whose instructions govern.
+  identification:
+    notes: >
+      The name carries state in its third character, so a fixed prefix cannot
+      express the match; the regex in discovery.methods is the matcher.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^L[A-GIJ][PLBG][AB]"
+        verification: "reported"
+        notes: >
+          Character 1 is always L. Character 2 is the pack model (see
+          variants; G is the Sana brand). Character 3 is the current state:
+          P pairing mode, L charging, B normal, G an LED belt attached.
+          Character 4 is the protocol generation, A or B. A serial number
+          follows, so a name looks like LCBB0000000001. The vendor app itself
+          only checks the first two characters; the tighter pattern here
+          comes from how it reads the other two. No advertisement was
+          captured. Do not match on service 180d.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      No account or provisioning. The vendor app only offers packs that are in
+      pairing mode, but reconnects to a known address in any state. Whether a
+      pack refuses a new client outside pairing mode is not established.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Vendor manual for the pairing button; static analysis of the vendor app for the rest."
+        description: "Put the pack in pairing mode, connect, read its state, then write a record."
+        ble:
+          pairing_required: false
+          service_uuid: "0000190d-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "00002a37-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "00002a29-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Hold the pack's button for about 10 seconds until the lights blink, then let go at once. Pairing mode lasts 2 minutes."
+            actor: "user"
+          - action: "Scan for the name pattern with P as the third character and connect."
+            actor: "client"
+          - action: "Read 00002a29 and split it on semicolons. If the fourth character of the first field is A, stop and use protocol_details.legacy_packs instead."
+            actor: "client"
+          - action: "Write heat_off, or a level the wearer chose, to 00002a37 under service 0000190d, with response."
+            actor: "client"
+          - action: "Read 00002a29 again and show the level it reports."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory reset is described in the manual reviewed or found in the app."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network is joined. Close the vendor app first: it reconnects by itself and rewrites its own level."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The local protocol carries no key, PIN or token."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "Hold the button about 10 seconds until the lights blink, then release; active for 2 minutes. From the vendor's rcB 1200 insole manual."
+    notes: >
+      The app makes no bonding call and exchanges no credential. Whether the
+      pack accepts an OS bond, or enforces pairing mode on a new client, needs
+      hardware.
+  variants:
+    - model: "rcB 1200 insole"
+      name_character: "A"
+      notes: "Article 1700 / 1701. For this model the app decides that a garment is attached from the current field being above 0."
+    - model: "rcB 1200"
+      name_character: "B or D"
+      notes: "Article 1330."
+    - model: "rcB 1800"
+      name_character: "C or E"
+      notes: "Article 1340."
+    - model: "Sauer"
+      name_character: "F"
+      notes: "Partner-branded pack."
+    - model: "Sana HIGHPOWER"
+      name_character: "G"
+      notes: "Article 48010, sister brand; handled by a separate app built from the same code."
+    - model: "rcB 1400"
+      name_character: "I"
+      notes: "Article 1345."
+    - model: "rcB 2000"
+      name_character: "J"
+      notes: "Article 1350."
+
+services:
+  - uuid: "0000190d-0000-1000-8000-00805f9b34fb"
+    name: "Lenz heat control (current packs)"
+    notes: "Vendor service on a 16-bit UUID. Older packs use 180d instead; see protocol_details.legacy_packs."
+    characteristics:
+      - uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+        name: "Control record"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          ASCII, nine decimal fields separated by commas, no terminator:
+          command,heat,led_off,interval,on_minutes,off_minutes,r,g,b.
+          Written with response. The UUID is the SIG Heart Rate Measurement
+          characteristic, reused here for heating. Every write replaces every
+          field; the app keeps the last record in memory and edits it.
+        commands:
+          heat_off:
+            description: >
+              Heat level 0, status lights on, interval off: the text
+              "0,0,0,0,1,1,0,0,0". Ordinary rather than advanced, so the
+              wearer can always stop the heat in one tap.
+            verification: "reported"
+            value: [0x30, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x31, 0x2C, 0x31, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30]
+          set_heat:
+            description: >
+              Constant heat at a level from 0 (off) to 9, as
+              "0,<level>,0,0,1,1,0,0,0". Also turns the status lights on and
+              interval heating off, because the record carries every setting.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >-
+              Turns on or raises heating worn against the skin, which can burn
+              at a high level or if left on. Confirm the level with the wearer
+              and keep Off (heat_off) in reach; it undoes this.
+            template: [0x30, 0x2C, "{level}", 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x31, 0x2C, 0x31, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30]
+            parameters:
+              level:
+                type: "uint8"
+                min: 48
+                max: 57
+                value_offset: -48
+                labels: ["Off", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+                description: "The level as one ASCII digit: byte 0x30 is off, 0x39 is level 9."
+          set_heat_interval:
+            description: >
+              Alternate heating and pause, as
+              "0,<level>,0,1,<on>,<off>,0,0,0" with both times in minutes.
+              Limited here to one-digit times; the app also offers 10, 15 and
+              20, which are two ASCII digits and make the record longer.
+            verification: "reported"
+            advanced: true
+            advanced_reason: >-
+              Turns on heating worn against the skin, and it comes back on by
+              itself after each pause. Confirm level and times with the wearer
+              and keep Off (heat_off) in reach; it undoes this.
+            template: [0x30, 0x2C, "{level}", 0x2C, 0x30, 0x2C, 0x31, 0x2C, "{on_minutes}", 0x2C, "{off_minutes}", 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30]
+            parameters:
+              level:
+                type: "uint8"
+                min: 48
+                max: 57
+                value_offset: -48
+                labels: ["Off", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+                description: "The level as one ASCII digit."
+              on_minutes:
+                type: "uint8"
+                allowed: [49, 50, 51, 53]
+                labels: ["1 min", "2 min", "3 min", "5 min"]
+                description: "Heating time as one ASCII digit. The app never sends 0."
+              off_minutes:
+                type: "uint8"
+                allowed: [49, 50, 51, 53]
+                labels: ["1 min", "2 min", "3 min", "5 min"]
+                description: "Pause time as one ASCII digit. The app never sends 0."
+          flash_lights:
+            description: >
+              Command 4, which the app uses to show which pack is which:
+              "4,0,0,0,1,1,0,0,0". Because the record carries the heat level
+              too, this form also turns the heat off.
+            verification: "reported"
+            value: [0x34, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x31, 0x2C, 0x31, 0x2C, 0x30, 0x2C, 0x30, 0x2C, 0x30]
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information (carries live state)"
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Pack state"
+        properties: ["read"]
+        notes: >
+          The SIG Manufacturer Name String, used here for live state. Fields
+          are variable-length text, so there is no fixed-offset layout: decode
+          it with payload_formats.PackStatus.
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware revision"
+        properties: ["read"]
+        notes: "Text. Semicolon-separated on current packs, with the version first; newline-separated on older ones."
+
+payload_formats:
+  PackStatus:
+    description: "Pack state read from 00002a29."
+    delimiter: ";"
+    fields:
+      - {index: 0, name: "pack_name", description: "Same grammar as the advertised name: L, model, state (P/L/B/G), generation (A/B), serial."}
+      - {index: 1, name: "heat_level", description: "0-9. Holds the lighting mode instead while an LED belt is attached (state G)."}
+      - {index: 2, name: "battery", unit: "%", description: "Charge, 0-100."}
+      - {index: 3, name: "current", description: "Present current. Unit unknown; above 0 means a load is attached on model A."}
+      - {index: 4, name: "state_signal", description: "Unit unknown. On every model but A, the app takes a value above 70 to mean a garment is attached."}
+      - {index: 5, name: "cpu_temperature", description: "Pack processor temperature, not skin or garment temperature. Unit unknown."}
+      - {index: 6, name: "battery_voltage", description: "Unit and scale unknown."}
+      - {index: 7, name: "led_module_hardware", description: "Generation B only."}
+      - {index: 8, name: "led_module_software", description: "Generation B only."}
+      - {index: 9, name: "led_module_max_steps", description: "Generation B only. Position from the field order; the app never reads this index."}
+      - {index: 10, name: "interval_mode", description: "Generation B only. 1 = interval heating on.", values: {0: "off", 1: "on"}}
+    parse_rules:
+      - "Split on ';'. A string with no ';' is not pack state; ignore it."
+      - "Read the fourth character of field 0 first: A packs do not carry fields 7 to 10."
+      - "If the third character of field 0 is G, field 1 is a lighting mode, not heat."
+    example: "LCBB0000000001;3;85;400;90;25;3900;1;10;9;0"
+
+entities:
+  - platform: "number"
+    name: "Heat Level"
+    icon: "mdi:heat-wave"
+    min: 0
+    max: 9
+    step: 1
+    command_characteristic: "00002a37-0000-1000-8000-00805f9b34fb"
+    state_characteristic: "00002a29-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_heat"
+    notes: >
+      The level parameter's value_offset turns level N into its ASCII digit.
+      The level the pack holds is payload_formats.PackStatus field 1.
+  - platform: "button"
+    name: "Heat Off"
+    command_characteristic: "00002a37-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "heat_off"
+  - platform: "button"
+    name: "Flash Lights (turns heat off)"
+    command_characteristic: "00002a37-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "flash_lights"
+
+protocol_details:
+  control_record:
+    encoding: "ascii"
+    separator: ","
+    fields:
+      - {index: 0, name: "command", values: {0: "apply settings", 1: "switch the pack off", 4: "flash the lights", 5: "apply LED belt settings"}}
+      - {index: 1, name: "heat_level", range: "0-9"}
+      - {index: 2, name: "led_off", values: {0: "status lights on", 1: "status lights off, heat unchanged"}}
+      - {index: 3, name: "interval_enabled", values: {0: "constant heat", 1: "interval heating"}}
+      - {index: 4, name: "on_minutes", offered: [1, 2, 3, 5, 10, 15, 20]}
+      - {index: 5, name: "off_minutes", offered: [1, 2, 3, 5, 10, 15, 20]}
+      - {index: 6, name: "red"}
+      - {index: 7, name: "green"}
+      - {index: 8, name: "blue"}
+    switch_off_note: >
+      Command 1 is only reachable from a test screen in the app, so its effect
+      is a hypothesis taken from its label. The manual says a pack that is
+      fully off can only be woken with its own button. It is not declared as a
+      command here.
+    vectors:
+      - {settings: {command: 0, heat: 0, led_off: 0, interval: 0, on_minutes: 1, off_minutes: 1}, text: "0,0,0,0,1,1,0,0,0"}
+      - {settings: {command: 0, heat: 3, led_off: 0, interval: 0, on_minutes: 1, off_minutes: 1}, text: "0,3,0,0,1,1,0,0,0"}
+      - {settings: {command: 0, heat: 9, led_off: 1, interval: 0, on_minutes: 1, off_minutes: 1}, text: "0,9,1,0,1,1,0,0,0"}
+      - {settings: {command: 0, heat: 4, led_off: 0, interval: 1, on_minutes: 10, off_minutes: 5}, text: "0,4,0,1,10,5,0,0,0"}
+    vectors_note: "Built from the field order, not captured."
+  legacy_packs:
+    applies_to: "Packs whose fourth name character is A."
+    service: "0000180d-0000-1000-8000-00805f9b34fb"
+    characteristic: "00002a37-0000-1000-8000-00805f9b34fb"
+    write: "with response"
+    format: "0,<heat 0-9>,<led_off 0|1>"
+    vectors:
+      - {settings: {heat: 0, led_off: 0}, text: "0,0,0"}
+      - {settings: {heat: 5, led_off: 1}, text: "0,5,1"}
+    notes: >
+      The app cuts these three fields out of the nine-field record. Interval
+      heating and flashing are not available. Service 180d is the SIG Heart
+      Rate service, so confirm the pack name before writing. Kept out of
+      `services` so that a client looking up 2a37 cannot send one
+      generation's record to the other.
+  led_belt:
+    applies_to: "Packs whose third name character is G."
+    format: "5,<mode>,<led_off>,<interval>,<on>,<off>,<brightness>,0,0"
+    brightness: "0-100 in steps of 10"
+    modes:
+      app_selection: {1: "red steady", 2: "red blinking", 3: "red left-right", 4: "white steady", 5: "white blinking", 6: "white left-right", 7: "white and red blinking"}
+    notes: >
+      The app's own notes swap modes 1 and 2, so check those two on hardware.
+      It sends brightness in the red field only, leaving green and blue at 0,
+      which looks like a mistake that the pack tolerates. It re-sends the
+      record every 2 seconds.
+  timing:
+    app_cycle_ms: 500
+    notes: >
+      While connected the app alternates a write of the whole record and a
+      read of the state every 500 ms. Whether the pack needs that repetition
+      to keep heating is unknown. The vendor's help page says interval heating
+      needs the app left running.
+  link_loss:
+    vendor_app: "Reconnects by itself and writes its stored level again on the first read, overriding anything set with the pack's button."
+    pack: "unknown"
+
+remaining_unknowns:
+  - "What the pack does when the link drops while heating, and whether it needs the app's repeated writes."
+  - "Whether a pack accepts a new client outside pairing mode, and whether it accepts an OS bond."
+  - "Units of the current, state signal, processor temperature and voltage fields."
+  - "How the app's nine levels map to the three levels on the pack's own button."
+  - "Real characteristic properties and MTU; the longest record the app builds is about 20 bytes."
+  - "Whether LED belt modes 1 and 2 are steady then blinking, or the reverse."
+  - "No update mechanism was found. The app reads the firmware version only."
+
+helpful_urls:
+  - title: "Lenz lithium pack insole rcB 1200 instructions (PDF)"
+    url: "https://cdn.shopify.com/s/files/1/0254/0388/3572/files/lithium_pack_insole_rcB_1200_Manual_online_A02.pdf"
+    kind: "manual"
+    description: "Vendor manual for the insole rcB 1200 pack, multilingual: button use, light meanings and the 10-second pairing hold. Other packs may differ."
+  - title: "Lenz heat app help centre"
+    url: "https://lenzproducts.com/en/apps/help-center"
+    kind: "vendor_support"
+    description: "Vendor FAQ: nine app levels against three on the pack, up to 12 packs, and which packs have no Bluetooth."
+  - title: "Lenz heat app on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.lenzproducts.heatapp2020"
+    description: "The app this protocol was read from."

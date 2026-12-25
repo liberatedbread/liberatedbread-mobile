@@ -410,6 +410,7 @@ services:
             length: 1
             name: "header"
             type: "uint8"
+            role: "framing"
             values:
               233: "measurement record (0xE9)"
             notes: "Every record starts 0xE9. NOTE: this format describes the reassembled 24-byte record, NOT a single notification value — notifications arrive as 20-byte chunks and must be concatenated before slicing."
@@ -417,11 +418,13 @@ services:
             length: 1
             name: "record_index"
             type: "uint8"
+            role: "framing"
             notes: "Low nibble = packet/record index. High nibble 0x4 marks end-of-transfer (no more pages; client may disconnect)."
           - offset: 2
             length: 1
             name: "start_year"
             type: "uint8"
+            role: "timestamp"
             value_offset: 2000
             unit: "years"
             notes: "Year minus 2000."
@@ -429,26 +432,32 @@ services:
             length: 1
             name: "start_month"
             type: "uint8"
+            role: "timestamp"
           - offset: 4
             length: 1
             name: "start_day"
             type: "uint8"
+            role: "timestamp"
           - offset: 5
             length: 1
             name: "start_hour"
             type: "uint8"
+            role: "timestamp"
           - offset: 6
             length: 1
             name: "start_minute"
             type: "uint8"
+            role: "timestamp"
           - offset: 7
             length: 1
             name: "start_second"
             type: "uint8"
+            role: "timestamp"
           - offset: 8
             length: 1
             name: "end_year"
             type: "uint8"
+            role: "timestamp"
             value_offset: 2000
             unit: "years"
             notes: "Measurement end time, same layout as start."
@@ -456,26 +465,32 @@ services:
             length: 1
             name: "end_month"
             type: "uint8"
+            role: "timestamp"
           - offset: 10
             length: 1
             name: "end_day"
             type: "uint8"
+            role: "timestamp"
           - offset: 11
             length: 1
             name: "end_hour"
             type: "uint8"
+            role: "timestamp"
           - offset: 12
             length: 1
             name: "end_minute"
             type: "uint8"
+            role: "timestamp"
           - offset: 13
             length: 1
             name: "end_second"
             type: "uint8"
+            role: "timestamp"
           - offset: 14
             length: 1
             name: "pr_escape_flags"
             type: "uint8"
+            role: "framing"
             notes: "Bit 2 -> add 128 to PR max, bit 3 -> add 128 to PR min, bit 4 -> add 128 to PR avg. Escape for pulse values that exceed the 7-bit field range."
           - offset: 17
             length: 1

@@ -333,6 +333,7 @@ services:
             name: "flags_unit_kpa"
             type: "uint8"
             mask: 0x01
+            role: "framing"
             values:
               0: "mmHg"
               1: "kPa"
@@ -342,6 +343,7 @@ services:
             name: "flags_timestamp_present"
             type: "uint8"
             mask: 0x02
+            role: "framing"
             values:
               0: "absent"
               1: "present"
@@ -351,6 +353,7 @@ services:
             name: "flags_pulse_present"
             type: "uint8"
             mask: 0x04
+            role: "framing"
             values:
               0: "absent"
               1: "present"
@@ -360,6 +363,7 @@ services:
             name: "flags_user_id_present"
             type: "uint8"
             mask: 0x08
+            role: "framing"
             values:
               0: "absent"
               1: "present"
@@ -369,6 +373,7 @@ services:
             name: "flags_status_present"
             type: "uint8"
             mask: 0x10
+            role: "framing"
             values:
               0: "absent"
               1: "present"

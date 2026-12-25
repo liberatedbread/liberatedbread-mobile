@@ -50,6 +50,8 @@ nav:
       - Methodology: getting-started/methodology.md
       - Keeping Devices Alive: keeping-devices-alive.md
       - Blocking Updates & the Cloud: blocking-vendor-updates.md
+      - Custom Firmware: custom-firmware.md
+      - MARS/CAP Mods & Transmit Unlocks: mars-cap-mods.md
   - Devices:
       - Device Registry: devices/index.md
       - Guides:
@@ -243,6 +245,9 @@ nav:
           - "Sportstech F15 / F31 treadmill (read-only)": devices/sportstech-f15-f31.md
           - "Oclean BLE Smart Toothbrushes": devices/oclean-toothbrushes.md
           - "Laifen Wave and Wave Pro": devices/laifen-wave.md
+          - "Lenz Heated Wear Battery Packs": devices/lenz-heat-battery.md
+          - "Gerbing / Gyde Thermogauge": devices/gerbing-thermogauge.md
+          - "HOTWIRED / ADDHEAT / Venture Heat Heated Gear": devices/hotwired-heated-gear.md
           - "BlueMaestro Tempo Disc Environmental Sensors": devices/bluemaestro-tempo-disc.md
           - "HYDRAO Smart Shower Head (First, Aloe)": devices/hydrao-smart-shower.md
           - "SensorBlue ThermoBeacon Hygrometers": devices/sensorblue-thermobeacon.md
@@ -306,6 +311,7 @@ nav:
           - Rachio Controller: devices/rachio-controller.md
           - SmartThings Hub v2: devices/smartthings-hub-v2.md
           - Snapmaker U1 3D Printer: devices/snapmaker-u1.md
+          - xTool O1 Omni (DT002): devices/xtool-o1-omni.md
           - PurpleAir Air Quality Sensor: devices/purpleair-sensor.md
           - "Awair Local API (read-only monitoring)": devices/awair-local.md
           - UniFi Protect Camera: devices/unifi-protect-camera.md

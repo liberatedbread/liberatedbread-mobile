@@ -1,0 +1,560 @@
+# xTool O1 Omni (DT002) — local WS-V2 control and telemetry
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Derived from thecodingdad/ha-xtool at b9ed34ee, its live O1 protocol record,
+# and the static xTool Studio 1.12.8 / DT002 0.8.6 parameter schema. No printer,
+# account, cartridge or firmware write was used by this project.
+
+device:
+  name: "xTool O1 Omni (DT002)"
+  manufacturer: "xTool / Makeblock"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >
+      This project did not connect to an O1 or perform pairing, printing,
+      cartridge operations or firmware installation. The bounded protocol is
+      derived from a public implementation and its author's live O1 evidence.
+      That evidence covers firmware 40.101.013.01.ht1, button pairing on
+      40.101.015.01.ht9, and fill-light/purifier writes with read-back on
+      40.101.015.01.ht9. Synthetic vectors here prove the transcription only.
+  protocol: "wifi"
+  transport: "websocket"
+  category: "printer"
+  type: "uv-printer"
+  integration: "identify_only"
+  aliases: ["xTool O1", "O1 Omni Printer", "Omni Printer O1", "DT002"]
+  variants:
+    - model: "Single UV"
+      notes: "One UV ink road; exact SKU controls the available ink slots and modes."
+    - model: "Dual UV"
+      notes: "Two UV ink roads; rigid/flexible white and fluorescent choices depend on the installed SKU."
+    - model: "UV + DT"
+      notes: "UV and direct-to-garment ink roads. DTG support does not make every UV mode or ink variant available."
+  companion_apps:
+    - name: "xTool Studio"
+      role: "primary"
+      platform: "cross_platform"
+      url: "https://www.xtool.com/pages/software"
+      notes: "Windows/macOS 1.12.8 with DT002 module 0.8.6. App parameter defaults are reported, not firmware acceptance tests."
+    - name: "xTool Studio mobile"
+      role: "alternative"
+      platform: "android"
+      package: "com.makeblock.xcs"
+      url: "https://play.google.com/store/apps/details?id=com.makeblock.xcs"
+      notes: "Android 2.2.1 (469). O1 resources are downloaded on demand; full mobile parameter parity is unverified."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/thecodingdad/ha-xtool/tree/b9ed34eeb9eb7b562e5eaab8c8570527eaa4304c"
+    upstream_docs:
+      - url: "https://github.com/thecodingdad/ha-xtool/blob/b9ed34eeb9eb7b562e5eaab8c8570527eaa4304c/docs/PROTOCOL.md"
+        title: "xTool WS-V2 and O1 DT002 protocol record"
+        covers: "Encrypted discovery, CRC-framed TLS WebSocket RPC, button pairing, live reads, pushes and bounded writes."
+    notes: >
+      xTool does not publish this local API. The pinned community implementation
+      supplies the wire contract and live-printer evidence; newer app schemas
+      supply separate UI constraints rather than retroactive hardware proof.
+  notes: >
+    O1 is V2-only on Wi-Fi and USB-network links. Discovery uses encrypted
+    multicast, followed by a TLS WebSocket RPC surface on port 28900. Every
+    instruction payload is JSON inside a BA BE CRC-16/ARC binary envelope; raw
+    JSON text frames are silently discarded. A dedicated handler is required
+    for that envelope, parity/session tokens, correlation and push demultiplexing.
+
+    This bounded profile covers identity, environment, doors/lid, consumables,
+    tasks, configuration and state/alarm pushes, plus only fill-light on/off and
+    purifier on/off writes confirmed with read-back on 40.101.015.01.ht9.
+    Print submission, PRX/PRN generation, job controls, wake/settings writes,
+    cartridge serial/volume writes and debug/maintenance endpoints are outside
+    the confirmed control surface.
+  identification:
+    default_port: 28900
+    notes: >
+      Require deviceCode DT002 or deviceName xTool Omni Printer O1 from encrypted
+      discovery or machine-info. Do not identify an O1 merely by an open port;
+      other xTool families share the WS-V2 transport.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 25353
+          response_format: "binary"
+        verification: "reported"
+        notes: >
+          Send the encrypted deviceFind request in protocol_details.discovery
+          to all four V2 multicast groups: 224.0.0.251:5353,
+          224.0.0.252:5354, 239.0.1.251:25353 and
+          239.0.1.252:25354. Manual-IP unicast uses 25353 and 25454
+          (the latter is deliberately not 25354). Replies are AES-256-CBC
+          encrypted and correlated by requestId. Filter the decrypted identity
+          to DT002 / xTool Omni Printer O1 and preserve deviceSn/deviceId for
+          pairing. Four receive sockets are needed for multicast replies.
+    identity:
+      stable_keys: ["deviceSn", "deviceId"]
+      display: "deviceName"
+      notes: "Serials and device UUIDs are owner identifiers: use them for identity, never in public fixtures or logs."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Factory Wi-Fi onboarding remains a vendor-app task. Local control then
+      needs a WS-V2 parity exchange and, on enforcing firmware, a physical
+      button confirmation. No xTool cloud account is needed for the documented
+      local session after the device is on the LAN.
+    methods:
+      - type: "button_pairing"
+        name: "WS-V2 parity and physical button confirmation"
+        role: "primary"
+        verified: false
+        basis: "Public live O1 pairing evidence on 40.101.015.01.ht9; not run by this project."
+        description: >
+          Open the instruction WebSocket, send parity with the stored permanent
+          token or an empty token, and handle 406 by asking the user to confirm
+          on the printer. Store both the permanent pairing token and the
+          per-connection sessionToken.
+        steps:
+          - action: "Open wss://<address>:28900/websocket?id=<fresh-ms-id>&function=instruction and send the parity request in websocket.pairing."
+            actor: "client"
+            expect: "Code 0 with token/sessionToken, or 406 requesting physical confirmation."
+          - action: "If parity returns 406, press the button on the printer within its approximately 15-second window."
+            actor: "user"
+            expect: "The printer reports SecureConfirm while waiting; 410 means the window expired."
+          - action: "Poll GET /v1/user/auth-status once per second until code 0, then store data.token permanently and use data.sessionToken on every subsequent request in this connection."
+            actor: "client"
+            expect: "409/503 means blocked; do not send ordinary requests while another client is pairing."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No O1-specific factory-reset procedure or effect on Wi-Fi, permanent pairing tokens or local projects was established."
+      notes: "Re-pair after a reset or whenever the device rejects the stored token; do not borrow another xTool model's reset instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        Wi-Fi re-provisioning uses the vendor app. Reuse the permanent token
+        after ordinary reconnects; if it is rejected, repeat the physical
+        button-pairing flow to obtain fresh permanent and session tokens.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials", "Permanent client pairing tokens"]
+      issued_to_client:
+        - "Permanent pairing token from parity/auth-status data.token"
+        - "Per-connection sessionToken from parity/auth-status data.sessionToken"
+      notes: "Both tokens are credentials. Store the permanent token securely and never log or commit either value."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        While the device reports SecureConfirm, send only the heartbeat. An
+        ordinary request from another client caused O1 to answer the pending
+        pairing poll with 503 device is busy. Retry after the mode changes or
+        the approximately 15-second window closes.
+    enter_pairing_mode:
+      required: false
+      notes: >
+        Do not press the button preemptively. Start parity and press only after
+        the device answers 406 and reports SecureConfirm. Code 410 ends the
+        window; 409/503 means pairing is blocked.
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "The client-side permanent token. Device-side token revocation or a per-client unpair endpoint is not established."
+      notes: "Delete the stored token and repeat button pairing to reauthorize. A full factory reset is not an ordinary unpair mechanism."
+    notes: >
+      There is no universal PIN. Parity carries the public WS-V2 client key and
+      the stored permanent token, then the device issues a separate sessionToken.
+      The permanent token grants later access and must be treated as a secret.
+
+protocol_handler: "xtool_ws_v2"
+
+websocket:
+  connect:
+    port: 28900
+    scheme: "wss"
+    path: "/websocket?id={client_session_id}&function=instruction"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+  pairing:
+    mode: "register_frame"
+    credential_name: "xtool_pairing_token"
+    issued_at: "data.token"
+    register_frame:
+      type: "request"
+      method: "GET"
+      url: "/v1/user/parity"
+      params: {}
+      data:
+        userID: "mk-guest"
+        userKey: "bWFrZWJsb2NrLXh0b29s"
+        timezone: "{iana_timezone}"
+        token: "{credential}"
+      timestamp: "{timestamp_ms}"
+      transactionId: "{request_id}"
+    prompt_notes: >
+      First pairing uses an empty token. Code 0 supplies data.token and
+      data.sessionToken. Code 406 requires a physical button press; poll
+      /v1/user/auth-status once per second. Code 410 is timeout and 409/503
+      is blocked. The sessionToken is a second, per-connection value added to
+      every later request; protocol_details.pairing declares the complete flow.
+  channels:
+    - name: "get"
+      default: true
+      encoding: "json"
+      frame:
+        type: "request"
+        method: "GET"
+        url: "{action}"
+        params: {}
+        data: "{arguments}"
+        timestamp: "{timestamp_ms}"
+        transactionId: "{request_id}"
+        sessionToken: "{xtool_session_token}"
+      description: "Read-only RPC. action is the route and arguments is the request data object; the payload is wrapped in the BA BE envelope."
+    - name: "post"
+      encoding: "json"
+      frame:
+        type: "request"
+        method: "POST"
+        url: "{action}"
+        params: {}
+        data: "{arguments}"
+        timestamp: "{timestamp_ms}"
+        transactionId: "{request_id}"
+        sessionToken: "{xtool_session_token}"
+      description: "Fill-light writes. action is the route and arguments is the request data object; the payload is wrapped in the BA BE envelope."
+    - name: "put"
+      encoding: "json"
+      frame:
+        type: "request"
+        method: "PUT"
+        url: "{action}"
+        params: {}
+        data: "{arguments}"
+        timestamp: "{timestamp_ms}"
+        transactionId: "{request_id}"
+        sessionToken: "{xtool_session_token}"
+      description: "Configuration writes. action is the route and arguments is the request data object; the payload is wrapped in the BA BE envelope."
+  notes: >
+    These frames describe the JSON payload after BA BE binary decoding. A
+    dedicated WS-V2 handler must also implement the CRC envelope,
+    parity/session tokens, transaction correlation, 3-second application ping
+    and three push shapes. timestamp_ms is replaced with current epoch
+    milliseconds, xtool_session_token with the parity-issued sessionToken, and
+    request_id with the correlation counter. client_session_id is a fresh
+    millisecond identifier shared by instruction, file_stream and
+    media_stream connections.
+
+# These entries inherit device.transport websocket. A consumer still needs the
+# dedicated WS-V2 handler declared above; a plain JSON-text client cannot send them.
+commands:
+  get_machine_info:
+    description: "Read identity, SKU and per-controller firmware versions."
+    action: "/v1/platform/device/machine-info"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/platform/device/machine-info","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_peripheral_status:
+    description: "Read front/rear doors, lid, filter and pallet; door/lid true means open."
+    action: "/v1/project/device/peripheral-status"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/peripheral-status","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_ink_tanks:
+    description: "Read both ink roads, cartridge serial-derived colors, volumes and white-ink stirring state."
+    action: "/v1/project/device/ink-tank"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/ink-tank","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_maintenance_tanks:
+    description: "Read moisturizing-fluid and waste-tank state; waste level 2 means full."
+    action: "/v1/project/device/maintenance-tank"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/maintenance-tank","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_environment:
+    description: "Read ambient temp in °C and humity in %RH; the route/field spelling is intentional."
+    action: "/v1/project/device/temp-humity"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/temp-humity","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_printer_heads:
+    description: "Read per-head temperature, ink road/type and work state."
+    action: "/v1/project/device/printer-head-param"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/printer-head-param","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_task_list:
+    description: "Read active and historical print tasks and pass/time counters."
+    action: "/v1/project/task/list"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/task/list","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_config_all:
+    description: "Read lifetime counters and settings; data is a JSON-encoded string, not an object."
+    action: "/v1/project/device/config/all"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/config/all","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  get_fill_light:
+    description: "Read fill-light on/off, auto-off and suppression state."
+    action: "/v1/project/device/fill-light"
+    channel: "get"
+    arguments: {}
+    example_body: '{"type":"request","method":"GET","url":"/v1/project/device/fill-light","params":{},"data":{},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  fill_light_on:
+    description: "Turn the fill light on, except while Scan, Measure or Calibration is active."
+    action: "/v1/project/device/fill-light"
+    channel: "post"
+    arguments: {action: "on"}
+    example_body: '{"type":"request","method":"POST","url":"/v1/project/device/fill-light","params":{},"data":{"action":"on"},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  fill_light_off:
+    description: "Turn the fill light off."
+    action: "/v1/project/device/fill-light"
+    channel: "post"
+    arguments: {action: "off"}
+    example_body: '{"type":"request","method":"POST","url":"/v1/project/device/fill-light","params":{},"data":{"action":"off"},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  air_purifier_on:
+    description: "Set airPurifierSpeed to 500 and verify it through config/all."
+    action: "/v1/platform/device/config"
+    channel: "put"
+    arguments: {airPurifierSpeed: 500}
+    example_body: '{"type":"request","method":"PUT","url":"/v1/platform/device/config","params":{},"data":{"airPurifierSpeed":500},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+  air_purifier_off:
+    description: "Set airPurifierSpeed to 0 and verify it through config/all."
+    action: "/v1/platform/device/config"
+    channel: "put"
+    arguments: {airPurifierSpeed: 0}
+    example_body: '{"type":"request","method":"PUT","url":"/v1/platform/device/config","params":{},"data":{"airPurifierSpeed":0},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+    verification: "reported"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_cloud"]
+      transport: "cloud"
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "vendor_cloud"
+        format: "ZIP package with version.json and MotionController, MR536, PrinterController and ScanController modules."
+        notes: >
+          Public update API POST https://api.xtool.com/efficacy/v1/package/version/latest
+          with domain=atomm, region=en, contentId=xTool-dt002-firmware and
+          contentVersion=0.0.0.0 offered API version 40.101.015.09 /
+          package V0.15.9. The 272,212,486-byte package has SHA-256
+          86c11b591ceb7ed0f0199080cf5f83de30977a23dedefb25df24a34878c73618.
+          ZIP CRC and the four inner module MD5 checks passed. No image was
+          installed or accepted by a device.
+      enter:
+        how: "unknown"
+        notes: "No owner-verified O1 update entry or independent install procedure is declared."
+      dfu_mode:
+        notes: "No local bootloader identity, recovery console or update-mode discovery shape is established."
+      recovery:
+        interrupted: "unknown"
+        notes: "Rollback, power-loss behavior and pairing-token persistence are unverified."
+      verification: "reported"
+      notes: "The public package is preserved and structurally checked. This is not a safe third-party flashing recipe."
+
+protocol_details:
+  discovery:
+    verification: "reported"
+    algorithm: "AES-256-CBC with PKCS7 padding; 16-byte IV prepended to ciphertext."
+    primary_key_ascii: "makeblockmakeblockmakeblock-2025"
+    common_key_ascii: "makeblocsdbfjssjkkejqbcsdjfbqlla"
+    key_roles: "Encrypt requests with primary_key; decrypt responses with common_key. data.key carries common_key. These fixed public discovery constants are not account credentials."
+    multicast:
+      - {address: "224.0.0.251", port: 5353, ttl: 1}
+      - {address: "224.0.0.252", port: 5354, ttl: 1}
+      - {address: "239.0.1.251", port: 25353, ttl: 4}
+      - {address: "239.0.1.252", port: 25354, ttl: 4}
+    unicast_ports: [25353, 25454]
+    request: '{"type":"deviceFind","method":"request","data":{"version":"1.0","clientType":"atomnClient","requestId":<uint32>,"key":"makeblocsdbfjssjkkejqbcsdjfbqlla"}}'
+    response_identity: "Require data.deviceCode DT002 or data.deviceName xTool Omni Printer O1; correlate data.requestId and retain deviceSn/deviceId securely."
+    synthetic_vector:
+      provenance: "Invented requestId and IV; public fixed discovery key only, no owner device or credential."
+      plaintext_json: '{"type":"deviceFind","method":"request","data":{"version":"1.0","clientType":"atomnClient","requestId":305419896,"key":"makeblocsdbfjssjkkejqbcsdjfbqlla"}}'
+      iv_hex: "000102030405060708090a0b0c0d0e0f"
+      ciphertext_hex: "763eb4d9dde5a3e0c70ef47d482abc2462ad81d413687326917fa5efb5af789e91ba62005f9624cacfcee800fa2030d7f3f35b8ecae1a377a4dcc6e11fdc9af6b2834c7def9192cb3e80a0264247d1ca51a269cedda43fadcb013b315b939a5561c422557848ceda246f1106a54018e4e474e4731e8a1b4f51d19360bb6f92f43bfce280e24fe0bfc928bdd069a2cd75a1dd8785b8419cbb11687f1ff00cea4f"
+  ws_v2_framing:
+    verification: "reported"
+    transport: "Binary WebSocket messages on the instruction channel; aggregate arbitrary splits/coalescing before parsing."
+    header_bytes: 10
+    layout:
+      - {offset: 0, length: 2, name: "magic", value_hex: "ba be"}
+      - {offset: 2, length: 3, name: "payload_length", type: "uint24", endianness: "big", unit: "bytes"}
+      - {offset: 5, length: 1, name: "protocol_type", type: "uint8", notes: "Low 7 bits are type; bit 7 clear enables CRC. JSON instruction payloads use type 4."}
+      - {offset: 6, length: 2, name: "payload_crc16", type: "uint16", endianness: "big"}
+      - {offset: 8, length: 2, name: "header_crc16", type: "uint16", endianness: "big", notes: "CRC of bytes 0 through 7."}
+      - {offset: 10, length: "payload_length", name: "payload", type: "bytes"}
+    crc:
+      algorithm: "CRC-16/ARC"
+      polynomial_normal: "0x8005"
+      polynomial_reflected: "0xA001"
+      initial_value: 0
+      reflected: true
+      final_xor: 0
+    parser_rules:
+      - "Scan for BA BE and validate the 10-byte header CRC as soon as it is available; only then wait for the declared payload and validate its CRC. Advance one byte on a bad header or payload CRC rather than discarding the remainder."
+      - "Serialize compact JSON before computing payload CRC. Require type 4 for instruction RPC and decode UTF-8 JSON only after envelope validation."
+      - "Correlate responses by transactionId at top level or data.transactionId. Treat REPORT, NOTIFY and NOTIFY-RECORD as push envelopes, not RPC replies."
+    synthetic_vector:
+      provenance: "Invented timestamp, transaction ID and session token; no owner session."
+      payload_json: '{"type":"request","method":"POST","url":"/v1/project/device/fill-light","params":{},"data":{"action":"on"},"timestamp":1700000000000,"transactionId":1,"sessionToken":"synthetic-session"}'
+      payload_crc16: "0x1965"
+      header_crc16: "0x627a"
+      frame_hex: "babe0000ba041965627a7b2274797065223a2272657175657374222c226d6574686f64223a22504f5354222c2275726c223a222f76312f70726f6a6563742f6465766963652f66696c6c2d6c69676874222c22706172616d73223a7b7d2c2264617461223a7b22616374696f6e223a226f6e227d2c2274696d657374616d70223a313730303030303030303030302c227472616e73616374696f6e4964223a312c2273657373696f6e546f6b656e223a2273796e7468657469632d73657373696f6e227d"
+  connection:
+    client_session_id: "Fresh millisecond identifier shared by instruction, file_stream and media_stream channels."
+    instruction_url: "wss://<address>:28900/websocket?id=<client_session_id>&function=instruction"
+    certificate: "The device uses a self-signed certificate. The pinned reference client disables verification; an independent client should use owner-approved trust-on-first-use and reject later certificate changes."
+    request_envelope: '{"type":"request","method":<GET|POST|PUT|DELETE>,"url":<route>,"params":{},"data":{},"timestamp":<epoch_ms>,"transactionId":<counter>,"sessionToken":<sessionToken>}'
+    response_envelope: '{"type":"response","code":0,"transactionId":<same>,"data":<object>,"msg":"ok"}'
+    transaction_id: "Auto-increment and wrap below 65500. Reserve 65510 for the application heartbeat."
+    heartbeat: '{"type":"request","method":"GET","url":"/v1/user/ping","params":{},"data":{},"timestamp":<epoch_ms>,"transactionId":65510}'
+    heartbeat_interval_seconds: 3
+    heartbeat_timeout_seconds: 11
+    request_timeout_seconds: 10
+  pairing:
+    permanent_token: "Store data.token by deviceSn. Send it in later parity requests; empty string on first pairing."
+    session_token: "Add data.sessionToken as a top-level sessionToken on every subsequent request in this connection."
+    outcomes:
+      0: "Accepted; store token/sessionToken when present."
+      406: "Unknown or missing token; physical button required. Poll /v1/user/auth-status once per second."
+      410: "Button-confirmation timeout."
+      409_503: "Pairing blocked or another client caused device-busy."
+    secure_confirm: "Send only heartbeat while another client is pairing; ordinary requests can cancel it with 503."
+  state_modes:
+    Initial: "initializing"
+    Idle: "idle"
+    Clean: "automatic cleaning"
+    Scan: "scanning/measuring"
+    Motion: "motion outside a job"
+    Calibration: "calibration/measuring"
+    Measure: "measuring"
+    WorkReady: "job ready to start"
+    WorkPlay: "printing"
+    WorkPause: "paused"
+    WorkDrying: "drying"
+    WorkRollPause: "roll job paused"
+    WorkBaking: "baking"
+    KnifeCut: "knife cutting"
+    Cutting: "cutting"
+    Sleep: "sleeping"
+    LowPower: "low power"
+    Upgrade: "firmware update"
+    Network: "network setup"
+    SecureConfirm: "waiting for physical pairing confirmation"
+    Error: "error; inspect active alarms"
+    unknown_rule: "Preserve unrecognized modes rather than mapping them to Idle."
+  push_envelopes:
+    REPORT: "data is an object keyed by route, e.g. /v1/platform/device/state or peripheral state."
+    NOTIFY: "data is a list of {name, info, level, timestamp} records; task updates use this form."
+    NOTIFY-RECORD: "data is a list of {name, content, timestamp}; /v1/platform/device/process carries job actions."
+    automatic_clean: "During printing, process pause followed by /v1/project/clean/start within about two seconds is an automatic maintenance pause, not a user pause."
+  telemetry:
+    machine_info: "{deviceCode,deviceId,deviceName,sn,sku,uuid,firmware:{version,buildTime,modules[]}}; sanitize sn/deviceId."
+    peripheral_status: "doors type 1 front / 2 rear; status and lid true mean open. Also filter and pallet."
+    ink_tanks: "inkRoad1/inkRoad2 entries {tank_id,exist,serial,full_ml,remain_ml,level,level_value,calib_status,calib_value}; empty slots use exist:false and -1 volumes."
+    maintenance_tanks: "moisturizing[] and waste; ink level 1 means insufficient, waste level 2 means full."
+    environment: {temp: {unit: "C"}, humity: {unit: "%"}}
+    printer_heads: "printer_head_param[] entries carry ink_road, ink_type, temp in °C, work_state and exit_state."
+    task_list: "print_tasks/history_tasks with currentPrintPass,totalPrintPass,processingTime,estimateTime and timestamps; seconds unless the firmware says otherwise."
+    config_all: "Parse the JSON string in data. Counters include processCount/processTotalTime/standbyTime/uvLampRunTime/airPurifierRunTime in seconds."
+    fill_light: "{on,brightness:0-1000,autoOffSec,remainSec,suppressed}; confirmed writes are action on/off only, not brightness."
+    unavailable_on_tested_firmware: "404 for /v1/project/process/statistics, GET /v1/platform/device/alarm and /v1/peripheral/maintenanceTank. State arrives by push after parity, not a state-snapshot route."
+  consumables:
+    color_code: "serial[6:8]: first letter U=UV or D=DTG; second C/M/Y/K/W/S/V/F = cyan/magenta/yellow/black/white/white/varnish/moisturizing fluid. Keep serials private."
+    remaining_percent: "When exist is true and full_ml > 0 and remain_ml >= 0, clamp remain_ml / full_ml * 100 to 0..100 and round to one decimal. Empty/invalid slots yield no percentage."
+    synthetic_vectors:
+      - {serial: "XXXXXXUC-invented", remain_ml: 62.5, full_ml: 125, color: "UV Cyan", percent: 50.0}
+      - {serial: "XXXXXXDS-invented", remain_ml: 145, full_ml: 290, color: "DTG White", percent: 50.0}
+      - {exist: false, remain_ml: -1, full_ml: -1, percent: null}
+  app_dt002_0_8_6:
+    verification: "reported"
+    basis: "Static xTool Studio 1.12.8 DT002 0.8.6 parameter schema; no runtime oracle or hardware acceptance test."
+    hardware_baseline: "Official manual: Epson F1080, maximum print 720x1440 dpi, maximum general emboss 7 mm; CIS/vision 1440x1200 dpi is a separate specification."
+    modes: ["UV_PRINT", "GRATING_MODE", "ROTATE_ATTACHMENT", "ROLL_MATERIAL", "DTF_PRINT", "DTG_PRINT"]
+    hidden_modes: ["DTF_ROLL_PRINT (visible:false; not counted as user-visible)"]
+    relief_limits_mm:
+      general: {min: 0.1, max: 7, default: 0.5}
+      uv_grating_default: 2
+      texture_max: 3
+      rotary_max: 5
+      roll_max: 1
+    roll_canvas: "UI width 100-325 mm and length 15-15000 mm. The 15 m field limit is not a physical-roll rating."
+    precision: ["720_540 quick", "720_720 standard", "720_1440 high quality"]
+    curing_power: "0-100 UI units, default 50; do not infer watts or percent."
+    warning: "Mode-specific app defaults do not prove that every O1 firmware accepts them or that an independent print-job writer exists."
+  excluded_unverified_writes:
+    - "Job START/PAUSE/RESUME/CANCEL, sleep-wakeup, beepEnable, fillLightAutoOffTime and offlinePrintEnable: source-reported but not confirmed with read-back by the live O1 evidence."
+    - "/v1/device/ink_tank/set_volume and /v1/device/ink_tank/set-info: compiled third-party utility routes, not proven stock-firmware write endpoints or cartridge cloning."
+    - "/v1/device/moisture_tank/debug_write and /v1/project/print/start-offline: unverified third-party/debug routes; do not automate."
+    - "Print submission, PRX/PRN generation and .xs project-to-print conversion. An editable .xs ZIP is not a printer-ready transport blob."
+
+remaining_unknowns:
+  - "Project-run pairing, read/write and firmware verification on current O1 hardware and every SKU."
+  - "Print-job upload, PRX/PRN encoding and a safe independent print pipeline."
+  - "Job-control, wake/settings, cartridge-volume/serial and debug endpoint acceptance, authorization and recovery."
+  - "Factory reset, per-client token revocation and behavior after certificate change."
+  - "Firmware-image signing/encryption, installation, rollback and power-loss recovery."
+  - "Full mobile parameter parity and which DT002 0.8.6 UI fields each firmware accepts."
+
+evidence:
+  public_implementation: >
+    thecodingdad/ha-xtool at b9ed34eeb9eb7b562e5eaab8c8570527eaa4304c
+    supplies the encrypted discovery, BA BE CRC envelope, WS-V2 parity and
+    heartbeat, O1 routes, push decoders, consumable rules and bounded writes.
+    No upstream code is imported by this spec's tests.
+  live_hardware: >
+    The upstream protocol record establishes an O1 on 40.101.013.01.ht1,
+    button pairing on 40.101.015.01.ht9, and fill-light/purifier writes with
+    read-back on 40.101.015.01.ht9. Those are attributed hardware results,
+    not this project's device.testing status.
+  application_review: >
+    xTool Studio 1.12.8 / DT002 0.8.6 supplies current parameter constraints,
+    app modes and firmware-package metadata. These static app facts remain
+    separate from hardware-confirmed protocol behavior.
+  independent_utility_review: >
+    A separate third-party utility supplies compiled cartridge/debug routes
+    and certificate-pinning behavior. Its source is unpublished and no write
+    was hardware-verified, so those routes remain exclusions, not commands.
+  validation: >
+    Independent standard-library/cryptography transcriptions reproduce the
+    synthetic discovery ciphertext, BA BE frame and consumable examples.
+    No physical printer, genuine serial or owner token appears in any vector.
+
+helpful_urls:
+  - title: "ha-xtool WS-V2 and O1 implementation (pinned)"
+    url: "https://github.com/thecodingdad/ha-xtool/tree/b9ed34eeb9eb7b562e5eaab8c8570527eaa4304c"
+    kind: "implementation"
+    description: "Public local client with encrypted discovery, pairing, O1 telemetry, pushes and bounded light/purifier control."
+  - title: "xTool WS-V2 and O1 DT002 protocol record (pinned)"
+    url: "https://github.com/thecodingdad/ha-xtool/blob/b9ed34eeb9eb7b562e5eaab8c8570527eaa4304c/docs/PROTOCOL.md"
+    kind: "protocol_writeup"
+    description: "Detailed discovery, frame, pairing, read/push/write and firmware-specific evidence used by this spec."
+  - title: "xTool O1 Omni user manual"
+    url: "https://support.xtool.com/article/3084"
+    kind: "manual"
+    description: "Official O1 Omni hardware, setup, maintenance and model-specific print-mode guidance; app-only parameter limits are identified separately in this spec."

@@ -687,31 +687,37 @@ services:
             length: 1
             name: "prefix"
             type: "uint8"
+            role: "framing"
             notes: "Always 0x01."
           - offset: 1
             length: 1
             name: "group"
             type: "uint8"
+            role: "framing"
             values: {0xa4: "battery / device status"}
           - offset: 2
             length: 1
             name: "marker"
             type: "uint8"
+            role: "framing"
             values: {0xaa: "query (echoed)", 0xab: "set (echoed)", 0xac: "device push or acknowledgement"}
           - offset: 3
             length: 1
             name: "opcode"
             type: "uint8"
+            role: "framing"
           - offset: 4
             length: 1
             name: "payload_length"
             type: "uint8"
+            role: "framing"
             unit: "bytes"
             notes: "6 in every battery reply upstream logged."
           - offset: 5
             length: 1
             name: "level_tag"
             type: "uint8"
+            role: "framing"
             notes: "0x01. Bytes 5-10 read as two tag-length-value entries (01 01 <level>, 02 01 <x>); that reading is this project's, not upstream's."
           - offset: 7
             length: 1
@@ -762,10 +768,12 @@ services:
             length: 1
             name: "opcode_echo"
             type: "uint8"
+            role: "framing"
           - offset: 1
             length: 13
             name: "system_version"
             type: "string"
+            role: "identity"
             notes: "ASCII, e.g. AT364DV002716: project code AT364D, then V and the firmware build. Length taken from one unit."
 
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"

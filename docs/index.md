@@ -40,6 +40,11 @@ Already running Home Assistant or another local controller? The
 device family to its realistic keep-alive path — local API, cloud redirection,
 replacement firmware, or BLE — with an honest list of the dead ends.
 
+Got a radio? [Custom firmware you can load yourself](custom-firmware.md) says which
+build fits which hardware, for radios first and then for everything else. Opening a
+radio's transmit range is for a real emergency or authorised use only, and
+[MARS/CAP mods and transmit unlocks](mars-cap-mods.md) explains both.
+
 ## Contributing
 
 Found an abandoned device? Check our [contribution guide](contributing/index.md)

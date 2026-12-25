@@ -578,6 +578,7 @@ services:
             length: 1
             name: "gp_response"
             type: "uint8"
+            role: "framing"
             values:
               0x20: "FurbyMessage (one event byte follows)"
               0x21: "sensor / antenna / movement report (7 bytes follow, undecoded)"
@@ -597,6 +598,7 @@ services:
             length: 1
             name: "gp_code"
             type: "uint8"
+            role: "framing"
             notes: "Meaning depends on gp_response; see payload_formats.FurbyMessage and payload_formats.FileTransferMode."
 
       - uuid: "dab90757-b5a1-e29c-b041-bcd562613bde"
@@ -647,6 +649,7 @@ services:
             length: 1
             name: "nordic_response"
             type: "uint8"
+            role: "framing"
             values:
               0x01: "FirmwareVersion (4 bytes follow)"
               0x03: "ReportPower (1 byte follows)"

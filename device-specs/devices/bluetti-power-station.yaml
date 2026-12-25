@@ -450,12 +450,14 @@ entities:
     notes: "Register 36 (solar/car charging)."
   - platform: "switch"
     name: "AC Output"
+    device_class: "outlet"
     commands:
       turn_on: "ac_output_on"
       turn_off: "ac_output_off"
     notes: "State register 48, control register 3007. Cuts mains power to plugged-in loads — surface as an explicit switch."
   - platform: "switch"
     name: "DC Output"
+    device_class: "outlet"
     commands:
       turn_on: "dc_output_on"
       turn_off: "dc_output_off"

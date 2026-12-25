@@ -199,6 +199,12 @@ surface, not finished solutions.**
 When the device itself is fine but its firmware is the problem, reflash it.
 After flashing, these devices move into category 1 or 4 permanently.
 
+This section covers devices in the registry.
+[Custom Firmware You Can Load Yourself](custom-firmware.md) has the wider list,
+starting with two-way radios. Opening a radio's transmit range is a separate
+subject with a warning of its own: see
+[MARS/CAP mods and transmit unlocks](mars-cap-mods.md).
+
 - **Xiaomi LYWSD03MMC thermometers** — the cheapest win in home automation.
   Flash [pvvx/ATC_MiThermometer](https://github.com/pvvx/ATC_MiThermometer)
   from a Chrome browser over BLE (TelinkMiFlasher, no soldering); the sensor

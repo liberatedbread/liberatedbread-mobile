@@ -247,6 +247,7 @@ services:
             length: 8
             name: "oldest_epoch_ms_le"
             type: "bytes"
+            role: "timestamp"
             notes: "Decode as uint64 little-endian Unix epoch milliseconds; schema format has no uint64 type."
         commands:
           set_oldest_requested_time:
@@ -272,6 +273,7 @@ services:
             length: 8
             name: "newest_epoch_ms_le"
             type: "bytes"
+            role: "timestamp"
             notes: "Decode as uint64 little-endian Unix epoch milliseconds; schema format has no uint64 type."
         commands:
           set_newest_requested_time:

@@ -371,6 +371,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Relay State"
+    device_class: "outlet"
     state_command: "read_state"
     state_endpoint: "/api/v1/state"
     state_mapping: { is_on: "power_on" }

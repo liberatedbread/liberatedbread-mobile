@@ -468,12 +468,14 @@ services:
             name: "head"
             type: "uint16"
             endianness: "big"
+            role: "framing"
             values:
               0x5555: "packet_head"
           - offset: 2
             length: 1
             name: "response_id"
             type: "uint8"
+            role: "framing"
             values:
               0xDD: "heartbeat_reply"
             notes: "The layout below only holds for 0xDD."
@@ -481,6 +483,7 @@ services:
             length: 1
             name: "data_length"
             type: "uint8"
+            role: "framing"
             notes: "10 on the D110; other values mean another model's heartbeat layout."
           - offset: 12
             length: 1

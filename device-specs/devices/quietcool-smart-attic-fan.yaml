@@ -701,6 +701,35 @@ protocol_details:
       - {sample: 70, cutout: 90, trigger: 70, expected: "no_humidity_trigger", note: "trigger is strictly above"}
       - {sample: 95, cutout: 98, trigger: 255, expected: "no_humidity_trigger"}
 
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["unknown"]
+      image:
+        signing: "unknown"
+        algorithm: "unknown"
+        source: "public_url"
+        format: "Raw vendor-labelled .bin images; no transfer format or signature analysis was performed."
+        notes: >
+          Public catalog https://myquietcool.com/update/firmware/test/QM.json
+          now supplies versions 2.1, 4.1, 4.3, 4.4 (two aliases with identical
+          bytes) and 4.5. Latest 4.5 image:
+          https://myquietcool.com/profile/upload/2026/08/25/IT-BLT-ATTICFAN_V4.5(1)_20260825030847A001.bin?versionId=2392
+          with 1,311,440 bytes and SHA-256
+          edf3251c49db5cd6c89d8727ebce65bda66702b3f0b0d23bf19c5dbb1fa8b94a.
+          Public bytes do not establish model compatibility, an OTA transport
+          or a safe installation/recovery path.
+      enter:
+        how: "unknown"
+        notes: "No bootloader-entry command, vendor update sequence or third-party install procedure is declared."
+      dfu_mode:
+        notes: "No update-mode name, address, advertised service or recovery console is established."
+      recovery:
+        interrupted: "unknown"
+        notes: "Rollback and power-loss behavior are unverified."
+      verification: "reported"
+      notes: "The public catalog and image hashes are preserved. OTA remains excluded from the bounded control profile."
+
 local_access:
   status: "native"
   summary: "Stock firmware speaks local JSON over BLE after application PhoneID authorization; this catalogue identifies only until the dedicated stream/login handler exists."
@@ -735,8 +764,9 @@ evidence:
     pairing route, app-assisted Pair Mode, Bluetooth indicator meaning, timer
     versus smart-mode behavior, and humidity cutout-first/trigger-second
     semantics. The IT-AF-SMT specification sheet supplied the 20-140 F setting
-    range. The completed offline firmware review established only that OTA is
-    outside this bounded profile; no firmware image or update claim is carried.
+    range. A later public-catalog preservation pass established versioned
+    firmware images and hashes, including 4.5. OTA transfer and installation
+    remain outside this bounded profile; no executable update surface is added.
   offline_verification: >
     scripts/test_quietcool_smart_attic_fan_spec.py independently transcribes
     the published matcher, stream decoder, login/state normalizers, humidity

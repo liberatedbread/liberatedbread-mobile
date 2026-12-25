@@ -328,7 +328,7 @@ protocol_details:
     rule: "Commands and reads are separate: publish mission commands to cmd, read state from AWS shadows. Do not publish V4 commands to shadow/update."
   firmware:
     verification: "reported"
-    container: "irobot-explore documents signed aPKG OTA with a Starfield Class 2 CA in the metapackage. This is a future verification target, not a local flash recipe."
+    container: "Signed production aPKG package plus metapackage; irobot-explore documents a Starfield Class 2 CA in the metapackage. Public W155040 8.6.2 artifacts are now preserved and their magic/hash checked, but cryptographic signature verification and a local flash recipe remain open."
 
 http_endpoints:
   - method: "GET"
@@ -509,9 +509,19 @@ features:
       image:
         signing: "signed"
         algorithm: "unknown"
-        source: "vendor_cloud"
-        format: "Signed aPKG/metapackage; irobot-explore documents a Starfield Class 2 CA in the metapackage."
-        notes: "No package was downloaded or verified by this project. Signed does not imply a tested third-party update path."
+        source: "public_url"
+        format: "Production-signed aPKG package and metapackage; irobot-explore documents a Starfield Class 2 CA in the metapackage."
+        notes: >
+          Public W155040 production 8.6.2 (2025-08-28) artifacts are preserved:
+          154,677,454-byte package SHA-256
+          432492ac01ca5182e1f39c9433890013387510d8bbbca3bd5c7b3fa51060511d
+          and 1,956-byte metapackage SHA-256
+          d80b19eb551ca2f72af3e401dfd8291ae846fa6749c2b15db445722a9e893bcd.
+          Both have aPKG magic. Catalog:
+          https://content-prod.iot.irobotapi.com/v2/firmware?sku=W155040&softwareVer=p25-705%2B9.3.6%2BI3.8.149&track=prod&dockFwVer=
+          (target p25-705+9.3.6+I3.8.149). Container magic and SHA-256 do not
+          verify the production signature, model compatibility or a safe
+          third-party update path.
       enter:
         how: "command"
         command: "start_on_demand_ota"

@@ -33,15 +33,19 @@ device:
       page recovered the password/API signing constructions; the captures did
       not retain the browser shareKey, so captured HMACs were not recomputed.
       Public eufy-ink and E1 Monitor implementations corroborate the cloud
-      MQTT transport and telemetry. No fresh password grant, firmware update,
-      reset or cloud-blocked local session was performed.
+      MQTT transport and telemetry. Cross-session structural checks accepted
+      all 6,318 captured MA frames and all 66 complete AA BB records. The
+      capture hooks record pre-encryption buffers, not replayable network
+      datagrams. No fresh password grant, firmware update, reset, independent
+      P2P session or cloud-blocked local session was performed.
   protocol: "wifi"
   category: "printer"
   pictogram: "3d-printer"
-  # Control is MQTT (AES/CBC payloads) carried over a ThroughTek P2P tunnel that
-  # takes a LAN shortcut when the client and printer share a segment; the device
-  # "speaks MQTT", so the transport is named for that, with the tunnel in
-  # protocol_details. A cloud MQTT (EMQX) path exists for off-LAN control.
+  # The currently implementable read-only surface is cloud MQTT. The separate
+  # local ThroughTek P2P path carries encrypted MA command frames in XZYH
+  # wrappers and AA BB file records, not MQTT on that socket. Both surfaces share
+  # numeric commandType JSON, so the transport remains named for cloud MQTT and
+  # the distinct P2P framing lives in protocol_details.
   transport: "mqtt"
   integration: "identify_only"
   aliases:
@@ -152,10 +156,12 @@ device:
       here). Control then requires a one-time account login: a client logs into
       an Anker/eufy "passport" account, runs an ECDH-P256 key exchange to secure
       the session, lists the account's printers, and fetches each printer's
-      per-device key (DSK) and P2P identity. The DSK and P2P id are stored and
-      used to reach and command the printer locally over the P2P tunnel
-      thereafter (MQTT, AES/CBC payloads); map/project/AI features and firmware
-      stay cloud-dependent.
+      per-device key (DSK) and P2P identity. The DSK and P2P id are stored for
+      the local P2P session. The separate cloud-MQTT secret_key encrypts its
+      AES-CBC payloads; P2P session/file key derivation is still unresolved.
+      Cloud projects, map/AI features and firmware remain cloud-dependent.
+      Local .empf projects and a restricted device-AP workflow exist, but a
+      fully cloud-blocked cached-credential session has not been verified.
     methods:
       - name: "Account login, then fetch and store the device key (DSK) + P2P identity"
         type: "cloud_account"
@@ -173,10 +179,12 @@ device:
         cloud:
           provider: "Anker / eufyMake passport + app cloud"
           local_alternative: >
-            None known for the one-time bootstrap. The keys are disclosed only
-            by the vendor cloud after an account login; none is shown on the
-            printer. Once cached, control runs locally over the P2P LAN tunnel
-            with no cloud in the command path — but a printer not previously
+            None known for the one-time credential bootstrap. The keys are
+            disclosed only by the vendor cloud after an account login; none is
+            shown on the printer. Cached P2P credentials are intended to permit
+            local control, and Studio can open local .empf projects and use a
+            restricted device-AP hotspot. Full operation with every cloud
+            endpoint blocked remains unverified, and a printer not previously
             keyed cannot be bootstrapped if the cloud is gone.
         issues_credentials:
           secret_key:
@@ -454,12 +462,13 @@ device:
         - "Per-device key (DSK), fetched from the vendor cloud via get_dsk_keys"
         - "P2P identifier, from the cloud device list"
       notes: >
-        The DSK is the stored, long-lived credential this flow exists to obtain:
-        fetched once from the cloud after login, then used as the key for the
-        printer's control channel with no further cloud contact for commands. The
-        P2P id is stored beside it and is how the printer is reached on the LAN.
-        Both are per device and never shown on the hardware, so there is no route
-        to them that skips the account.
+        The DSK is the stored P2P LOGIN credential this flow exists to obtain;
+        the separate secret_key encrypts cloud-MQTT payloads. Neither proves the
+        P2P session/file encryption key schedule. The P2P id is stored beside
+        them and identifies the printer to the ThroughTek stack. All are per
+        device and never shown on the hardware, so there is no route to them
+        that skips the account. Cached-credential operation with the cloud
+        completely blocked remains unverified.
 
   pairing:
     required: true
@@ -494,23 +503,25 @@ device:
     enter_pairing_mode:
       required: false
       notes: >
-        Nothing to do at the printer for control authorization. The work is the
-        one-time account login and DSK/P2P-id fetch in the setup method. A
-        separate Device-AP/LAN mode is enabled in the app for local file transfer.
+        Normal P2P control authorization needs no button at the printer; the
+        work is the account login and DSK/P2P-id fetch in the setup method.
+        Device-AP mode is different: three quick power-button presses enter or
+        leave it, and only bound/shared accounts may connect with local content.
+        See protocol_details.offline_ap_mode.
     notes: >
       The control credential is a per-device key (DSK) the vendor cloud discloses
-      after an account login; the printer is then reachable locally by its P2P id
-      over a ThroughTek P2P tunnel that takes a LAN shortcut on the same segment.
-      Store the DSK and P2P id; once cached the cloud is out of the command path,
-      but first-time bootstrap, map/project/AI features and firmware remain
-      cloud-dependent.
+      after an account login; the ThroughTek stack can use a LAN shortcut or a
+      relay. Store the DSK and P2P id. Cached local use is intended, but direct
+      versus relay routing and operation with the cloud fully blocked were not
+      established. First-time bootstrap, cloud content, map/AI features and
+      firmware remain cloud-dependent.
 
 # Names the consumer-side handler that drives this device, the way irobot-roomba
-# names `roomba_mqtt`: the control path is MQTT-over-TLS carried on a ThroughTek
-# P2P tunnel with a push state stream, which no generic YAML-driven renderer can
-# express — the session, the P2P transport and the AES/CBC framing are code. A
-# consumer with a handler by this name dispatches to it; one without still reads
-# the document below.
+# names `roomba_mqtt`: the cloud MQTT and local P2P paths share commandType JSON
+# but need separate sessions, framing and encryption. A generic YAML renderer
+# cannot implement the ThroughTek session, XZYH/MA envelopes, AA BB transfers or
+# unresolved key negotiation. A consumer with a handler by this name dispatches
+# to it; one without still reads the document below.
 protocol_handler: "eufymake_p2p_mqtt"
 
 # The discovery/auth/transport wire surface. Bespoke per-spec protocol facts
@@ -646,11 +657,13 @@ protocol_details:
       and InitString values seen in the builds are NOT recorded (vendor app
       internals / a licensed SDK credential).
     carries: >
-      The control channel (MQTT, AES/CBC payloads) runs over this tunnel for local
-      control; a cloud MQTT (EMQX) path carries the same message format off-LAN.
-      A LAN-direct TLS WebSocket path (RegisterTransferDirect, WebSocketTransferData,
-      TakePhotoLanData, and the desktop's websocket_server.crt/.key) handles file,
-      thumbnail and preview transfer.
+      Local P2P uses encrypted MA command frames inside XZYH 0x3A99 wrappers,
+      XZYH 0x3A9C session-handshake JSON, and AA BB file records with XZYH
+      0x3A98 file control. The numeric commandType JSON vocabulary is shared
+      with, but is not transported as, the separate cloud-MQTT socket. A
+      LAN-direct TLS WebSocket path is also reported for file/thumbnail/preview
+      transfer; the December P2P captures use AA BB for their bulk transfers.
+      See p2p_capture for the capture-backed layouts and unresolved encryption.
   cloud_mqtt:
     verification: "reported"
     basis: "Public eufy-ink at 8c299880bff356b1e817e5fa7bc0f908ab8a025e and E1 Monitor at 2e124c6b5759826bfc0325e298d9834757aa356c, plus the December Studio sessions."
@@ -746,29 +759,25 @@ protocol_details:
   # (and clean-room scope): research-notes/eufymake-e1-p2p-control.md.
   local_control_observed:
     basis: >
-      Live observation of one owner's own printer; derived facts only. No
-      serials, keys, tokens, user id, LAN addresses or design content recorded.
+      Four owner-authorized Studio sessions, read from pre-encryption logging
+      hooks on one owner's own printer. These are plaintext/intermediate
+      buffers, not byte-for-byte network captures and not replayable traffic.
+      No serials, keys, tokens, user id, LAN addresses or design content are
+      recorded. An independent client has not established a P2P session.
     p2p_channels:
-      command: "ch0 — commands and their replies"
-      status: "ch2 — asynchronous status / notify pushes"
-      file: "ch4 — bulk file transfer (scan results, print job)"
-    command_channel_framing: >
-      ASCII magic 'XZYH' (confirmed in the plaintext), then a message id, a
-      numeric type, a body length, then a JSON body. A session opens with a
-      handshake / handshake_result exchange before any command.
-    file_channel_framing: >
-      A short fixed header (a 2-byte magic, a 1-byte type distinguishing
-      file-info/data from ack, a reserved byte, a little-endian uint32 length),
-      then a file-info JSON record (name, size, md5, mode), then the payload in
-      1 MiB data blocks, each acknowledged.
-    transport_crypto: >
-      Per-session ECDH P-256 then AES-CBC per message, applied at the P2P layer
-      (consistent with the AES/CBC tell in the static findings). Exact IV
-      handling is still an open question.
+      command: "ch0 — Studio commands and session/control replies"
+      status: "ch2 — printer replies and asynchronous pushes"
+      file: "ch4 — bulk transfer and acknowledgements"
+    frame_reference: "protocol_details.p2p_capture declares the XZYH, MA and AA BB layouts; do not substitute the older prose-only JSON/file-header model."
+    encryption_boundary: >
+      MA ciphertext is AES-block aligned and AES-CBC-like, but session/file
+      keys, IVs, padding, authentication and derivation are not established.
+      Browser ECDH/shareKey, cloud-MQTT secret_key, P2P dsk_key, per-file keys
+      and TLS secrets are separate and are not interchangeable.
     push_mirroring: >
-      Most async status pushes arrive over BOTH the P2P status channel and the
-      cloud MQTT path in the same JSON shape, so a local-only client sees the
-      full status stream without the cloud.
+      Many async pushes arrive over both P2P and cloud MQTT in the same JSON
+      shape in these sessions. This does not prove equivalent ordering,
+      acknowledgement or availability with cloud access blocked.
     status_model:
       push: "commandType 1000, shaped {state, step, ext}"
       states:
@@ -911,6 +920,154 @@ protocol_details:
       client does not see wear-part state and would need the cloud (or a separate
       device probe) for it.
 
+  p2p_capture:
+    verification: "confirmed"
+    basis: >
+      Structural validation across four owner-authorized V8260 firmware 4.0.36
+      Studio 5.2.1 sessions. Confirmed means these record layouts and checksums
+      were observed and checked against those captures. It does not establish a
+      raw-network trace, an independent client or encryption negotiation.
+    capture_plane: "Pre-encryption plaintext/intermediate logging; never replay these records as network traffic."
+    validated_counts:
+      ma_frames: 6318
+      xzyh_ma_wrappers_matched: 6318
+      aa_bb_complete_records: 66
+      aa_bb_crc_valid: 66
+      aa_bb_success_replies: 36
+      encrypted_file_transfers: 8
+    xzyh:
+      header_bytes: 16
+      layout:
+        - {offset: 0, length: 4, name: "magic", value: "XZYH"}
+        - {offset: 4, length: 2, name: "command", type: "uint16", endianness: "little"}
+        - {offset: 6, length: 4, name: "body_length", type: "uint32", endianness: "little", notes: "For 0x3A99 this includes the complete MA frame and excludes the XZYH header."}
+        - {offset: 10, length: 1, name: "unknown_fixed_03", type: "uint8"}
+        - {offset: 11, length: 1, name: "fixed_00", type: "uint8"}
+        - {offset: 12, length: 1, name: "chan", type: "uint8", notes: "Zero in these captures; not the PPCS API channel number."}
+        - {offset: 13, length: 1, name: "sign_code", type: "uint8", notes: "Cycles 00 through ff; behaves as a frame/index counter."}
+        - {offset: 14, length: 1, name: "response_flag_inferred", type: "uint8", values: {0: "request/wrapper", 1: "complete response"}}
+        - {offset: 15, length: 1, name: "dev_type", type: "uint8"}
+      commands:
+        0x3A99: "Wrapper for encrypted MA frames; 128 additional complete response units carried a 36-byte payload."
+        0x3A9C: "Session-handshake JSON."
+        0x3A98: "File-transfer control; detailed control semantics remain incomplete."
+      handshake:
+        - "Studio sends compact JSON {cmd:handshake, timeout:10, timestamp:<millisecond task time>, taskId:<redacted>}."
+        - "Printer replies with matching timestamp/taskId, ap_open:0 and three interface entries."
+        - "Studio sends {cmd:handshake_result, result:0, timestamp:<same>, taskId:<same>}."
+      boundary: "All captured handshakes report ap_open:0; no AP-hotspot session or direct-versus-relay decision is established."
+    ma:
+      packet_type: "0xc0 in every capture; no MB variant or fragmented C1-C3 type was observed."
+      packet_number: "01 00 in every capture; not a sequence counter here."
+      timestamp: "Epoch seconds on Studio writes; printer reads carry timestamp/variant data, little-endian at offset 12."
+      checksum: "Final byte is XOR of every preceding frame byte."
+      variants:
+        studio_write:
+          M3: 1
+          M4: 1
+          M5: 2
+          M6: 4
+          M7: "0x46"
+          header_bytes: 64
+          opaque_header: "48 bytes after the timestamp remain incompletely decoded."
+        printer_read:
+          M3: 5
+          M4: 2
+          M5: 6
+          M6: 5
+          M7: "0x46"
+          header_bytes: 24
+      p2p_cloud_difference: "P2P uses M6=4 on Studio writes and M6=5 on printer reads; do not blindly apply the cloud-MQTT M6 mapping."
+      encryption: "Ciphertext starts at header_bytes and is AES-block aligned. AES-CBC is strongly indicated, but key, IV, padding/streaming and authentication rules are unknown."
+      validation_rules:
+        - "Require declared total length to equal the complete record length."
+        - "Require (record length - 1 - header_bytes) to be a positive multiple of 16."
+        - "Require the final XOR byte before attempting decryption."
+    aa_bb:
+      header_bytes: 12
+      trailer_bytes: 2
+      layout:
+        - {offset: 0, length: 2, name: "magic", value_hex: "aa bb"}
+        - {offset: 2, length: 1, name: "frame_type", type: "uint8"}
+        - {offset: 3, length: 1, name: "index", type: "uint8", notes: "Small transfer index, often incremented by acknowledgements."}
+        - {offset: 4, length: 4, name: "file_offset", type: "uint32", endianness: "little", unit: "bytes"}
+        - {offset: 8, length: 4, name: "payload_length", type: "uint32", endianness: "little", unit: "bytes"}
+        - {offset: 12, length: "payload_length", name: "payload", type: "bytes"}
+        - {offset: "12 + payload_length", length: 2, name: "crc16", type: "uint16", endianness: "little"}
+      crc:
+        algorithm: "CRC-16/XMODEM"
+        polynomial: "0x1021"
+        initial_value: 0
+        reflected: false
+        final_xor: 0
+        coverage: "Bytes 2 through the end of payload; exclude the AA BB magic and the CRC trailer."
+        endianness: "little"
+      types:
+        0x01: "Normal data chunks with increasing absolute file offsets."
+        0x02: "Completion marker; zero-length or one-byte payload."
+        0x03: "Transfer boundary; not every occurrence is proven to be an abort."
+        0x04: "Metadata with redacted taskId and a sensitive 65-byte hex key whose role is not asserted."
+        0x05: "A 240-byte control block; exact role unknown."
+        0x06: "Large file-content block; exact role unknown."
+        0x80: "Reply/acknowledgement with one-byte status; all 36 captured replies used status 00."
+      chunking:
+        frame_size_hint: 1048690
+        ordinary_complete_record_bytes: 1048576
+        ordinary_payload_bytes: 1048562
+        note: "Final chunks vary. Take final size from the completion record, not frameSize or the largest chunk; final padding/overhead is unresolved."
+      synthetic_vector:
+        provenance: "Invented three-byte payload; no owner transfer, key, task or design data."
+        crc_input_hex: "01 01 00 00 00 00 03 00 00 00 01 02 03"
+        expected_crc16: "0xffa5"
+        frame_hex: "aa bb 01 01 00 00 00 00 03 00 00 00 01 02 03 a5 ff"
+      capture_omission: "Some capture entries contain only the 12-byte header. Treat those as logging omissions, not malformed network packets."
+    file_transfer_command:
+      commandType: 15000
+      common: {flag: 0, frameSize: 1048690, enableEncry: 1, encryRatio: 10, timeout: 50, retryCount: 1}
+      modes:
+        0: "Print-job upload; printing starts after transfer."
+        1: "Autofill/scan TAR download from /usr/data/p2p/tmp/autofill_<task>.tar."
+      completion: "Printer emits 1085 event 0xFD01030012; Studio sends 1057 value:0 and state returns to idle."
+      unresolved: "File/session key relationship, encryption coverage, IV/nonce handling, authentication, type 03/05/06 roles, retry timing and transfer-boundary overhead."
+    implementation_boundary: >
+      These layouts support capture parsers and future client work. A complete
+      client still needs clean-room discovery/routing, licensed-stack-independent
+      session setup, DSK login encoding, key/IV negotiation, stream reassembly,
+      authenticated encryption and an independently reproduced read-only query.
+
+  offline_ap_mode:
+    verification: "reported"
+    basis: "E1 Android and Studio 5.2.1 static workflow instructions; no AP-mode packet capture or cloud-blocked run."
+    entry: "Press the printer power button three times quickly."
+    exit: "Press the power button three times quickly again; automatic-exit conditions are not completely recovered."
+    account_requirement: "Only bound accounts, including shared accounts, may connect; anonymous hotspot printing is not established."
+    local_content: "Open a locally saved .empf project and required processing content before enabling AP mode."
+    cloud_content: "Cloud content cannot be accessed after AP mode is enabled."
+    hotspot_transport: "Connect the computer to the printer's hotspot and use Studio's local print path. SSID, DHCP/addressing, discovery ports and AP-specific authentication/framing are unknown."
+    captured_ap_open_values: [0]
+    local_project_behavior: "Studio can create/open/edit local .empf projects without the cloud-project login flow. The application-to-native WebSocket handoff is not itself a printer protocol."
+    outage_maintenance: "Android warns that after a power outage of more than 15 minutes, power should be restored within one hour to protect the printhead; otherwise follow the vendor's manual printhead-chamber procedure."
+    unverified:
+      - "Cached-credential startup and P2P session setup with every vendor cloud endpoint blocked."
+      - "Direct LAN versus relay behavior during a WAN outage."
+      - "Fresh/unbound-device offline use, credential expiry and AP reconnect/synchronization behavior."
+
+  app_print_settings:
+    verification: "reported"
+    basis: "Static E1 Android/Studio 5.2.1 UI and editor constraints, plus the official parameter page; no physical print comparison."
+    official_max_resolution_dpi: 1440
+    quality_labels: ["Draft", "High Quality", "Ultra High Quality"]
+    editor_img_quality_values: [100, 200, 300]
+    default_img_quality: 200
+    warning: "Quality labels and imgQuality constants are not DPI values and have no established one-to-one mapping to captured printQuality 1/2. Do not infer 2880 DPI."
+    ultra_gate: "Offered only for non-Flat craft modes on the flatbed and only with supporting firmware/settings."
+    bidirectional:
+      vendor_claimed_time_saving_percent: "20-40 for the both option; other help gives 15-40 overall"
+      options: ["both", "color-only", "white-only", "unidirectional"]
+      calibration: "Required before use and after factory reset or printhead replacement; the app asks for the Glass Platform."
+      unsupported: ["roll media in the Android app", "rotary attachment", "soft white ink", "unsupported beds, modes or firmware"]
+      evidence: "Vendor UI claims and gating, not measured speed or output-quality results."
+
 features:
   - type: "firmware_update"
     dfu:
@@ -919,14 +1076,19 @@ features:
       image:
         signing: "unknown"
         algorithm: "unknown"
-        source: "vendor_cloud"
+        encrypted: true
+        source: "public_url"
         format: "Vendor-labelled encrypted full BIN package; package contents and signature/integrity envelope were not recovered."
         notes: >
-          The captured V8260 firmware report was 4.0.36. Studio offered
-          ANKER_V8260_RELEASE_4.0.36_0001_20261202_8E6E42_ENCRYPT.bin,
-          375,210,400 bytes, MD5 bf22b2b33c4f3ed9c032e4850920de90.
-          The package was not downloaded, decrypted or installed. The MD5 is
-          recorded as vendor-offered metadata, not independently recomputed.
+          The captured V8260 firmware report was 4.0.36. Studio offered and the
+          preservation pass downloaded
+          ANKER_V8260_RELEASE_4.0.36_0001_20261202_8E6E42_ENCRYPT.bin from
+          https://d2nn0gztp8bgix.cloudfront.net/security/GYDPp1Ax1tBaQRXI/ANKER_V8260_RELEASE_4.0.36_0001_20261202_8E6E42_ENCRYPT.bin
+          anonymously. Size 375,210,400 bytes and MD5
+          bf22b2b33c4f3ed9c032e4850920de90 match the captured offer. The
+          preserved file has SHA-256
+          7bfcbca602dc3e2e03d5eca6a6b6adbab5f47b7be7d25c0e1740b674531be74b.
+          It has not been decrypted, installed or accepted by a device.
       enter:
         how: "unknown"
         notes: "Studio receives and presents the cloud offer. No local bootloader-entry command or verified update sequence is declared."
@@ -936,7 +1098,7 @@ features:
         interrupted: "unknown"
         notes: "Rollback, power-loss behavior and post-update credential persistence are unverified."
       verification: "reported"
-      notes: "Capture evidence establishes the offered package metadata only. It does not establish a safe third-party update path."
+      notes: "Capture evidence establishes the offer and the preservation pass establishes the public package bytes. Neither establishes a safe third-party update path."
 
 http_endpoints:
   - method: "POST"
@@ -1219,10 +1381,13 @@ evidence:
     validate the captured HMACs, and no fresh password grant was captured.
     (4) Public eufy-ink 8c299880bff356b1e817e5fa7bc0f908ab8a025e and E1
     Monitor 2e124c6b5759826bfc0325e298d9834757aa356c supplied independent
-    broker, frame, telemetry and credential-handling evidence. The offered
-    firmware package was not downloaded, no independent client was driven,
-    and the capture host remained logged in, so cloud-free bootstrap was not
-    re-established.
+    broker, frame, telemetry and credential-handling evidence. A later
+    structural pass validated all 6,318 captured MA frames and all 66 complete
+    AA BB records and separated their layouts from cloud MQTT; those hooks are
+    still pre-encryption, not raw network packets. The public encrypted
+    firmware package is now preserved and hash-checked, but not decrypted or
+    installed. No independent client was driven, and the capture host remained
+    logged in, so cloud-free bootstrap was not re-established.
   open_questions:
     - "The confirmed ThroughTek LAN-search UDP port (32108 is the CS2/PPPP stack default, assumed here) and the probe/reply byte formats."
     - "DSK exact length/encoding, whether it is the raw P2P key or a KDF seed, its expiration/about_to_be_replaced semantics and P2P IV derivation."
@@ -1231,7 +1396,8 @@ evidence:
     - "Cloud-MQTT C1-C3 fragmentation/reassembly rules; the reviewed monitor accepts complete single frames only."
     - "Whether any P2P path streams pre-separated PRN (texture/2.5D or offline), or the device always rasterises from the uploaded RGBA; and the alpha-channel meaning in that RGBA."
     - "A few observed-but-unconfirmed command meanings (1143 home, 1164, the 1181 fields, 1209 value:2) and the 1142 jog units."
-    - "Whether a cached DSK + P2P id drive the printer with the cloud fully blocked (the capture host was logged in)."
+    - "Whether a cached DSK + P2P id drive the printer with the cloud fully blocked (the capture host was logged in), plus AP-mode SSID/DHCP/discovery, AP-specific authentication and reconnect behavior."
+    - "P2P session/file key and IV derivation, authenticated-encryption details, direct-versus-relay selection and a clean-room read-only query from discovery through encrypted reply."
     - "Whether unbind/reset rotates the DSK or P2P id, and whether a cached pair survives the cloud being shut down."
     - "Firmware package decryption, signature/integrity verification, rollback and power-loss recovery."
 

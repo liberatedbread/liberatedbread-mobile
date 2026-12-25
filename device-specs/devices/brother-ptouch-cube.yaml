@@ -657,26 +657,31 @@ commands:
           length: 1
           name: "print_head_mark"
           type: "uint8"
+          role: "framing"
           notes: "Always 0x80."
         - offset: 1
           length: 1
           name: "size"
           type: "uint8"
+          role: "framing"
           notes: "Always 0x20 (32, the record length)."
         - offset: 2
           length: 1
           name: "brother_code"
           type: "uint8"
+          role: "identity"
           notes: "Always 0x42 ('B')."
         - offset: 3
           length: 1
           name: "series_code"
           type: "uint8"
+          role: "identity"
           notes: "Always 0x30 ('0')."
         - offset: 4
           length: 1
           name: "model_code"
           type: "uint8"
+          role: "identity"
           values:
             114: "PT-P300BT (0x72)"
             120: "PT-P910BT (0x78)"
@@ -688,6 +693,7 @@ commands:
           length: 1
           name: "country_code"
           type: "uint8"
+          role: "identity"
           notes: "0x30 ('0') in both references."
         - offset: 6
           length: 1
@@ -791,6 +797,7 @@ commands:
           name: "media_width"
           type: "uint8"
           unit: "mm"
+          no_reading: {values: {0: "no cassette"}}
           notes: "Loaded tape width in whole millimetres; 0 = no cassette; a 3.5 mm tape reports 4. Single byte, no scale."
         - offset: 11
           length: 1
@@ -810,11 +817,13 @@ commands:
           length: 1
           name: "number_of_colors"
           type: "uint8"
+          role: "framing"
           notes: "Always 00."
         - offset: 13
           length: 1
           name: "fonts"
           type: "uint8"
+          role: "framing"
           notes: "Always 00."
         - offset: 15
           length: 1
@@ -825,6 +834,7 @@ commands:
           length: 1
           name: "density"
           type: "uint8"
+          role: "framing"
           notes: "Always 00."
         - offset: 17
           length: 1
@@ -872,6 +882,7 @@ commands:
           length: 1
           name: "expansion_area"
           type: "uint8"
+          role: "framing"
           notes: "Always 00."
         - offset: 24
           length: 1
@@ -887,6 +898,7 @@ commands:
           length: 4
           name: "hardware_settings"
           type: "bytes"
+          role: "framing"
           notes: "PT-P710BT reference: factory hardware information used for checking; not decoded. Reserved (00) on the PT-P910BT."
       notes: >
         Worked examples in protocol_details.test_vectors. Brother's layout for

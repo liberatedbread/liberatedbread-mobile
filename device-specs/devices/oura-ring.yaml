@@ -2,7 +2,7 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Sources: open_oura at e57c43ce5fe0cf9a646afa790bda3731be767507,
+# Sources: open_oura at ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f,
 # ringverse/protocol Oura notes, and the archived Ring 4 booklet. This is a
 # bounded owner-key, metadata and raw-history profile. No ring, owner key,
 # account, personal history, reset or firmware operation was used here.
@@ -14,7 +14,7 @@ device:
   openness:
     status: "undocumented"
     reverse_engineered: true
-    source_code: "https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507"
+    source_code: "https://github.com/Th0rgal/open_oura/tree/ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f"
     notes: >
       The vendor publishes a cloud API, not this phone-direct BLE interface.
       Ring 3 and Ring 4 are covered; newer-ring-only event layouts and features
@@ -24,7 +24,11 @@ device:
     notes: >
       This project did not connect to a ring, export an owner key, synchronize
       personal history, install a key or perform a reset. Byte layouts come from
-      the pinned public implementation and its sanitized/public tests. Upstream
+      the pinned public implementation and its sanitized/public tests. The
+      2026-12-23 upstream revision passed 200 Rust tests and 13 Python tests on
+      synthetic/reference fixtures, with two optional tests ignored for missing
+      external inputs. Windows encrypted-bond handling and protected key files
+      are source-reviewed, not exercised on Windows or a physical ring. Upstream
       hardware results remain reported evidence, not verification by this project.
   protocol: "ble"
   transport: "ble-gatt"
@@ -184,7 +188,7 @@ device:
       procedures:
         - name: "Gen3 / Ring 4 charging-dock recovery"
           verified: false
-          basis: "open_oura factory-reset.md at e57c43ce5fe0cf9a646afa790bda3731be767507; upstream Ring 4 hardware test on 2026-08-26."
+          basis: "open_oura factory-reset.md at ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f; upstream Ring 4 hardware test on 2026-08-26."
           power_state: "on"
           indicator: "Blue, red, magenta/purple, then yellow starts reset; blinking blue later indicates completion."
           steps:
@@ -383,14 +387,24 @@ features:
       image:
         signing: "unknown"
         algorithm: "unknown"
-        source: "unknown"
+        encrypted: true
+        source: "bundled_in_app"
+        format: "Infineon/Cypress CYACD2 for Gen3/Ring 4, with @EIV encryption records. Ring 5 MCUboot and charger images are outside this spec's model scope."
+        notes: >
+          Ten stock variants are preserved across ring and charger families,
+          including newly added Cooper 1.0.2 and Nomad2 0.5.0. Ring 4 Oreo is
+          2.7.0 in the public bundle; the newer 2.11.0 image remains
+          account-gated. These older images are preservation evidence, not
+          recommended downgrades or a demonstrated restore path. Gen3/Ring 4
+          CYACD2 has no container signature field, so bootloader-side
+          plaintext-signature enforcement remains unknown.
       dfu_mode:
         notes: "No update-mode name, address, advertised service or GATT layout is established."
       recovery:
         interrupted: "unknown"
         notes: "Interrupted-update behavior is not established."
       verification: "reported"
-      notes: "Only mode entry and its result codes are established. Image transport, format, transfer commands and post-entry behavior are not."
+      notes: "Mode entry and its result codes are declared, and the preserved image container/source is now recorded. The complete transfer command sequence, post-entry behavior and a safe updater remain outside this bounded profile."
 
 protocol_details:
   frame:
@@ -610,7 +624,7 @@ protocol_details:
     - "Universal live heart rate or SpO2, realtime 0x06 starts, feature-mode writes and high-rate raw streams."
     - "RData configure/start/page-drain/stop/clear and persistent flash sampling sessions; ordinary sync sends no 0x03 RData operation."
     - "Complete sleep summaries/staging, Readiness/Sleep/Activity/Stress scores, workout classification and proprietary scoring models."
-    - "Firmware image format, signing, transport and transfer commands; update-mode identity/layout, exit and interrupted-update recovery. Only the advanced DFU-entry request and its result codes are in scope."
+    - "Firmware signing, transport and transfer commands; update-mode identity/layout, exit and interrupted-update recovery. The CYACD2 container/source and advanced DFU-entry request/results are recorded, but no updater is in scope."
     - "Flight mode, manufacturing writes and user-profile writes."
     - "Ring 5-only layouts or assuming every decoder/capability exists on Gen3 or Ring 4."
 
@@ -633,7 +647,7 @@ local_access:
 
 evidence:
   public_implementation: >
-    open_oura at e57c43ce5fe0cf9a646afa790bda3731be767507 supplied GATT framing,
+    open_oura at ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f supplied GATT framing,
     AES-ECB authentication, metadata parsers, strict history batches, cursor handling,
     owner-key installation, reset behavior and the distinct DFU-entry request shape
     and protocol context. Its upstream hardware results are reported here rather
@@ -656,8 +670,8 @@ evidence:
     Unknown bodies must remain raw.
   artifacts:
     - type: "public_implementation"
-      artifact: "Th0rgal/open_oura at e57c43ce5fe0cf9a646afa790bda3731be767507"
-      url: "https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507"
+      artifact: "Th0rgal/open_oura at ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f"
+      url: "https://github.com/Th0rgal/open_oura/tree/ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f"
       description: "Protocol, sync orchestration, history validation, owner-key, factory-reset and DFU-entry request-shape sources; no upstream code is imported by this spec's tests."
     - type: "public_research"
       artifact: "ringverse/protocol Oura notes"
@@ -673,12 +687,12 @@ remaining_unknowns:
   - "Complete event-body layouts and validation; no health meaning is inferred from opaque bodies."
   - "Whether every reset path on Gen3 preserves or restarts event time; clients reset the cursor regardless."
   - "Safe firmware-specific realtime streams, RData recovery, full sleep summaries and any optional measurement enablement."
-  - "Firmware image format/signing/transport, transfer commands, update-mode identity/layout, normal exit and interrupted-update recovery."
+  - "Firmware signing/transport, transfer commands, update-mode identity/layout, normal exit and interrupted-update recovery; the CYACD2 container and app-bundled source are recorded."
   - "Current Realm export behavior on Gen3/Ring 4 phones and multi-host bonding limits."
 
 helpful_urls:
   - title: "open_oura protocol and sync implementation (pinned)"
-    url: "https://github.com/Th0rgal/open_oura/tree/e57c43ce5fe0cf9a646afa790bda3731be767507"
+    url: "https://github.com/Th0rgal/open_oura/tree/ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f"
     kind: "implementation"
     description: "Public owner-key BLE client; source of framing, authentication, history sync, reset and DFU-entry evidence used here."
   - title: "ringverse Oura protocol notes"

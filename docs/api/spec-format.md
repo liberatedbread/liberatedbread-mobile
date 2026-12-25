@@ -1201,6 +1201,67 @@ Worked examples: `ember-mug.yaml` (fixed wire unit, display-unit select,
 `gerbing-thermogauge.yaml` (`value = raw × 0.5 + 85` — the `value_offset`
 case), `wemo-devices.yaml` (mW / mW·min `payload_formats` columns).
 
+### Fields that are not readings: `role`
+
+A `format` lays out the whole frame, so an opcode and a checksum are decoded
+beside the temperature. A field with no `role` is a reading: something the
+device measured, counted or is set to. Any other field says what it is:
+
+| `role` | What the field is | What a client does with it |
+|---|---|---|
+| `framing` | The packet's own: an opcode, length, counter, checksum, padding, record index or session handle, a flag that only tells you how to read the rest, or a byte nobody has identified | Decodes the frame with it; shows and forwards nothing |
+| `key_material` | A nonce, seed, salt, key or signature | Never shows, logs or forwards it |
+| `identity` | Which device this is: a serial number, address, name, model code or version | Device information, often private, and never a measurement |
+| `timestamp` | The device's clock, or when a record was taken | Dates the readings beside it |
+
+It is for reading what `auto` on a command parameter is for writing. A client
+that meets a role it does not know treats the field as not a reading.
+
+Where the line falls, when you write one:
+
+- A byte that decides how the rest of the frame is read is `framing`, even when
+  it is a version, a count of valid slots, or the unit one sample is in.
+- Part of a reading is still a reading: a sign, a "stable" flag, which person a
+  weight belongs to. So is a setting, and so is a command's result code.
+- The device's name is `identity`, and so is another device's address in the
+  frame.
+- If you know what a field is but not which side it falls on, leave `role` out.
+
+The test suite checks that no entity binds a `framing` or `key_material` field,
+that a field named for the packet (`checksum`, `reserved`, `opcode`,
+`unknown_3`) states a role, and that `device_class` stays on readings and
+timestamps.
+
+### Fields with nothing to report: `no_reading`
+
+A device with no number to give usually sends one anyway, and the scale turns
+it into something plausible. An Airthings Wave 2 has no CO₂ sensor and fills
+that field with 0xFFFF, which decodes as 65535 ppm. `no_reading` says which raw
+numbers mean nothing, and why:
+
+```yaml
+- offset: 12
+  length: 2
+  name: "co2"
+  type: "uint16"
+  unit: "ppm"
+  no_reading: {values: {65535: "not fitted"}}
+```
+
+| Key | Lists | Compared with |
+|---|---|---|
+| `values` | Raw numbers that are placeholders | The number after `mask` and before `scale`, signed on a signed type: 0xFFF6 on an `int16` is `-10` |
+| `bits` | Flag bits, for a device that marks a bad reading in a spare bit of the same word, as Aranet4 does with `0x8000` | The integer as it arrives, before `mask`. One set bit of a mask is enough |
+
+A client that finds a match shows the reason instead of a number, and charts,
+averages and forwards nothing. An entity bound to the field has no state.
+
+It is for a missing number, not for a number with a name. A Gocycle's
+`miles_limit` of -1 means there is no limit, which is worth showing, so it is in
+`values`. Two things `no_reading` cannot say, and `notes` still has to: a range
+("anything below -500"), and that another field decides ("only when bit 1 of the
+control byte is set").
+
 ## Controls: `entities`, and `commands` for a device with no GATT
 
 `entities` is the block a client draws from: one entry per control or reading,
@@ -1416,6 +1477,22 @@ lived in a consumer's widget, or a spec declared a constant-value twin of the
 parameterized command for each selector value (`stop_belt_ftms`,
 `pause_belt_ftms`); both still validate, and the object form is the shape to
 reach for next time. `ftms-fitness-machine-service.yaml` is the worked example.
+
+#### Which switch turns the device on and off
+
+A client that turns off a whole group cannot press every `switch` it finds: Mute
+and Child Lock are switches too. So the ones for power say so. The client
+presses the first two kinds and leaves the third alone:
+
+| What the switch turns on and off | Mark | Example |
+|---|---|---|
+| The device itself | `key: power` | a TV, a receiver, an air purifier, a light panel, a kettle, a mug's heating |
+| Something the device feeds | `device_class: outlet` | a plug's socket, a strip's outlet, a relay's load, a power station's output |
+| Anything else | neither | a mute, a child lock, one feature of several, a setting that only permits it to run |
+
+`power` is not only for remotes, then. The marks say what a control is, not that
+pressing it unattended is wise: on a kettle or a slow cooker, on means heating.
+`denon-avr-s720w.yaml` shows the difference: its Power says so, its Mute does not.
 
 #### `bands` — the vendor's own verdict thresholds
 

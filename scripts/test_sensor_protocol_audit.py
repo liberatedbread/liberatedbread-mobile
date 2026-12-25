@@ -38,6 +38,40 @@ def test_aranet_radiation_length_offsets_and_vector():
     assert frame.hex(" ") in text
 
 
+def test_aranet4_current_readings_state_scale_unit_and_invalid_bit():
+    """A consumer decodes f0cd3001 from `format` alone, so it has to say it all.
+
+    The frame is made up; its layout is the reference library's <HHHBBBHH>.
+    """
+    frame = struct.pack("<HHHBBBHH", 812, 470, 10132, 41, 87, 1, 300, 42)
+    services = yaml.safe_load(spec("aranet4"))["services"]
+    fields = next(
+        characteristic["format"]
+        for service in services
+        for characteristic in service.get("characteristics") or []
+        if characteristic["uuid"].startswith("f0cd3001")
+    )
+    decoded, invalid = {}, {}
+    for field in fields:
+        raw = int.from_bytes(
+            frame[field["offset"] : field["offset"] + field["length"]], "little"
+        )
+        decoded[field["name"]] = (round(raw * field.get("scale", 1), 3), field.get("unit"))
+        invalid[field["name"]] = list((field.get("no_reading") or {}).get("bits") or [])
+    assert decoded == {
+        "co2_ppm": (812, "ppm"),
+        "temperature_c_x20": (23.5, "C"),
+        "pressure_hpa_x10": (1013.2, "hPa"),
+        "humidity_pct": (41, "%"),
+        "battery_pct": (87, "%"),
+        "status_color": (1, None),
+        "interval_s": (300, "s"),
+        "ago_s": (42, "s"),
+    }
+    assert invalid["co2_ppm"] == invalid["pressure_hpa_x10"] == [0x8000]
+    assert invalid["temperature_c_x20"] == [0x4000]
+
+
 def test_sensorpush_revision_temperature_and_generation_boundaries():
     revision = bytes.fromhex("00 01 02 03 04 05 06")
     display = (

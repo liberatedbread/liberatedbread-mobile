@@ -361,6 +361,7 @@ services:
             offset: 2
             length: 1
             type: "uint8"
+            role: "framing"
             notes: "Response command id. 0xA1 marks the get_status frame the entities below read; other values are different frames on this same channel."
           - name: "state"
             offset: 6

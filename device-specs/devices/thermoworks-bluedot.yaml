@@ -203,11 +203,13 @@ services:
             length: 1
             name: "unknown_byte"
             type: "uint8"
+            role: "framing"
             notes: "Unknown; preserve and do not decode."
           - offset: 13
             length: 6
             name: "device_address_bytes"
             type: "bytes"
+            role: "identity"
             notes: "Unit identifier, not a credential. Sanitize in logs; display byte order is not asserted."
           - offset: 19
             length: 1

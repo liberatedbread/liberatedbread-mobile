@@ -567,6 +567,7 @@ services:
             length: 4
             type: "uint32"
             endianness: "big"
+            role: "key_material"
             notes: "Present while locked. All zeros means not ready yet."
       - uuid: "00000013-0200-a58e-e411-afe28044e62c"
         name: "Key"
@@ -590,6 +591,7 @@ services:
             length: 4
             type: "uint32"
             endianness: "little"
+            role: "key_material"
 
   - uuid: "00000030-0200-a58e-e411-afe28044e62c"
     name: "MyRvLink data service"

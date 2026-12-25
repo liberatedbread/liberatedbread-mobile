@@ -627,16 +627,19 @@ services:
             length: 1
             name: "start_of_frame"
             type: "uint8"
+            role: "framing"
             notes: "Always 0xAA."
           - offset: 1
             length: 1
             name: "command"
             type: "uint8"
+            role: "framing"
             notes: "0x21 for this layout."
           - offset: 2
             length: 1
             name: "data_length"
             type: "uint8"
+            role: "framing"
             notes: "26 on the pack upstream tested. The frame is data_length + 5 bytes."
           - offset: 3
             length: 4

@@ -619,6 +619,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Display"
+    key: "power"
     state_command: "get_sleep"
     state_mapping:
       is_on: "response"

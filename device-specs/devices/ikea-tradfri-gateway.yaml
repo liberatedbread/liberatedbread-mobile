@@ -949,6 +949,7 @@ entities:
       observing get_device over polling it.
   - platform: "switch"
     name: "TRÅDFRI Control Outlet"
+    device_class: "outlet"
     state_command: "get_device"
     state_mapping:
       is_on: "3312[0].5850"

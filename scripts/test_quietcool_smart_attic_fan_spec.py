@@ -724,8 +724,16 @@ def walk_dicts(value):
 def test_identify_only_has_no_executable_or_excluded_surface(spec, details, commands):
     assert spec["device"]["integration"] == "identify_only"
     assert spec["device"]["testing"]["status"] == "untested"
-    for key in ("commands", "entities", "features", "protocol_handler"):
+    for key in ("commands", "entities", "protocol_handler"):
         assert key not in spec
+    features = spec.get("features", [])
+    assert len(features) == 1 and features[0]["type"] == "firmware_update"
+    dfu = features[0]["dfu"]
+    assert dfu["mechanisms"] == ["unknown"]
+    assert dfu["enter"]["how"] == "unknown"
+    assert "command" not in dfu["enter"] and "endpoint" not in dfu
+    assert dfu["image"]["source"] == "public_url"
+    assert "edf3251c49db5cd6c89d8727ebce65bda66702b3f0b0d23bf19c5dbb1fa8b94a" in dfu["image"]["notes"]
     assert details["consumer_limitations"]["generic_light_controls"] is False
 
     forbidden_name_parts = ("light", "led", "set_speed", "router", "reset", "upgrade", "ota")

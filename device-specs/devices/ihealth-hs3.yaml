@@ -221,6 +221,7 @@ bluetooth_classic:
             length: 5
             name: "opaque"
             type: "bytes"
+            role: "framing"
             notes: "Preserve for future analysis; no meaning is assigned."
           - offset: 9
             length: 1

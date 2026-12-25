@@ -331,9 +331,9 @@ services:
         name: "Session data"
         properties: ["read"]
         format:
-          - {name: "protocol", offset: 0, length: 1, type: "uint8", notes: "5 for this spec."}
-          - {name: "session_nonce", offset: 1, length: 5, type: "bytes", notes: "Bytes 3..7 of the CTR IV for this connection."}
-          - {name: "validation_key", offset: 6, length: 4, type: "bytes", notes: "Prefixed to every plaintext before encryption and checked after decryption."}
+          - {name: "protocol", offset: 0, length: 1, type: "uint8", role: "framing", notes: "5 for this spec."}
+          - {name: "session_nonce", offset: 1, length: 5, type: "bytes", role: "key_material", notes: "Bytes 3..7 of the CTR IV for this connection."}
+          - {name: "validation_key", offset: 6, length: 4, type: "bytes", role: "key_material", notes: "Prefixed to every plaintext before encryption and checked after decryption."}
       - uuid: "24f0000e-7d10-4805-bfc1-7663a01c3bff"
         name: "Session data (deprecated, ECB-encrypted)"
         properties: ["read"]

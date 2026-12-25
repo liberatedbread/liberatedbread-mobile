@@ -111,6 +111,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Somfy TaHoma Developer Mode](somfy-tahoma-developer-mode.md) | LAN (bearer HTTPS 8443) | Identify-only (untested) | App Developer Mode + owner token (medium) | Somfy |
 | [Rachio Controller](rachio-controller.md) | WiFi | Research | Uncaptured (low) | Rachio |
 | [Snapmaker U1 3D Printer](snapmaker-u1.md) | WiFi | Complete | None needed (Moonraker) | Snapmaker |
+| [xTool O1 Omni (DT002)](xtool-o1-omni.md) | WiFi (encrypted discovery + WS-V2) | Identify-only (untested) | Local WS-V2 parity + physical button confirmation (medium) | xTool / Makeblock |
 | [PurpleAir Air Quality Sensor](purpleair-sensor.md) | WiFi | Complete | None needed | PurpleAir |
 | [Awair Local API (Element / 2nd Edition / Omni / Surface Mount)](awair-local.md) | WiFi (read-only HTTP) | Identify-only (untested) | App provisioning; consumer Local API activation (medium) | Awair |
 | [UniFi Protect Camera](unifi-protect-camera.md) | WiFi | Complete | Enable RTSP in Protect | Ubiquiti |
@@ -198,7 +199,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Xiaomi miIO Protocol](xiaomi-miio.md) | WiFi (UDP 54321) | Spec Available | Mi Home + token (low) | Xiaomi ecosystem |
 | [Aqara Hub family (M1S Gen 2 / M2 / P3)](aqara-hub.md) | WiFi (mDNS + UDP 10008 onboarding) | Spec Available | Cloud account binding (hard); steady-state control cloud-relayed | Lumi United (Aqara) |
 | [Roborock Robot Vacuum (local)](roborock-local.md) | WiFi (TCP 58867) | Spec Available | Cloud login for local key (low) | Roborock |
-| [eufyMake E1 / AnkerMake M5 / M5C](eufymake-e1.md) | WiFi (cloud enum + MQTT over ThroughTek P2P LAN) | Identify-only (untested) | LAN-discoverable; account login → fetch & store per-device key (DSK) + P2P id (low) | Anker (eufyMake / AnkerMake) |
+| [eufyMake E1 / AnkerMake M5 / M5C](eufymake-e1.md) | WiFi (cloud HTTPS/MQTT + encrypted ThroughTek P2P) | Identify-only (untested) | Account login → fetch/store per-device keys + P2P id; restricted local AP workflow (low) | Anker (eufyMake / AnkerMake) |
 | [eufy Robot Lawn Mower E15 / E15 Solo](eufy-mower-e15.md) | WiFi (Tuya 3.5 TCP 6668) | Identify-only (untested) | Vendor onboarding + manual host/device ID/local key (medium) | eufy / Anker Innovations |
 | [Valetudo (rooted vacuum)](valetudo.md) | WiFi (HTTP /api/v2) | Spec Available | Requires rooting (low) | Hypfer + community |
 | [Parrot Drones (AR.Drone / ARSDK)](parrot-arsdk-drone.md) | WiFi (UDP) | Spec Available | Join drone AP | Parrot |
@@ -342,6 +343,9 @@ spec's `device.setup` block; the patterns are explained in
 | [Brother My Stitch Monitor embroidery machines](brother-embroidery-lan.md) | WiFi (SNMPv1 + HTTPS) | Spec Available (untested; read-only monitoring) | On-device Wi-Fi + user-approved TLS pin (medium) | Brother |
 | [Cricut legacy USB cutters](cricut-legacy-usb.md) | USB serial (query-only) | Spec Available (untested) | Manual model/port selection (medium) | Cricut / Provo Craft |
 | [Oclean BLE Smart Toothbrushes](oclean-toothbrushes.md) | BLE | Identify-only (untested) | Dedicated DIS-first model-routed handler required | Oclean |
+| [Lenz Heated Wear Battery Packs](lenz-heat-battery.md) | BLE GATT (ASCII records) | Spec Available (untested) | None needed; 10 s button hold for pairing mode (medium) | Lenz Products |
+| [Gerbing / Gyde Thermogauge](gerbing-thermogauge.md) | BLE | Spec Available (untested) | None needed | Gerbing / Gyde (line discontinued) |
+| [HOTWIRED / ADDHEAT / Venture Heat Heated Gear](hotwired-heated-gear.md) | BLE | Spec Available (untested) | None needed | MEC Addheat / Comoto / Venture Heat |
 | [Laifen Wave and Wave Pro](laifen-wave.md) | BLE GATT (version-scoped AA and 0x5A) | Identify-only (untested) | Exact-dialect, length/XOR-validating handler required; pairing unknown | Laifen |
 | [BlueMaestro Tempo Disc Environmental Sensors](bluemaestro-tempo-disc.md) | BLE (passive) | Identify-only (untested) | Dedicated measurement handler required | Blue Maestro |
 | [HYDRAO Smart Shower Head (First, Aloe)](hydrao-smart-shower.md) | BLE GATT (water-powered; connect while running) | Spec Available (untested) | None needed; run water to wake (medium) | Smart & Blue (HYDRAO) |

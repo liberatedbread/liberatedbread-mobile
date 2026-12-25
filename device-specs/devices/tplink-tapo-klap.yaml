@@ -443,6 +443,7 @@ commands:
 entities:
   - platform: "switch"
     name: "Plug Relay (documentary)"
+    device_class: "outlet"
     state_command: "get_device_info"
     state_mapping: { is_on: "result.device_on" }
     commands:

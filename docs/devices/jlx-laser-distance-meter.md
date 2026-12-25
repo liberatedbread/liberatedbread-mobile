@@ -33,7 +33,7 @@ below.
 |----------|-------|
 | Model Number | LDM330 (40-6013); sibling LDM130 |
 | BLE module | Precaster `BT A8105`; hardware `A810501`, firmware `0001`, software `1000` |
-| Radio | BLE (GATT server), public address and advertised `f150` service |
+| Radio | BLE (GATT server), AMICCOM silicon (Bluetooth company id `0x00C0`), public address and advertised `f150` service |
 | FCC ID | Not found |
 
 ## Initial Setup
@@ -67,6 +67,7 @@ the vendor quick-start guide), then select the meter from the app's scan list.
 | `0000f151-0000-1000-8000-00805f9b34fb` | command_rx (write/write-without-response): init, keep-alive, measure |
 | `0000f154-0000-1000-8000-00805f9b34fb` | data_tx (notify): handshake and measurement frames |
 | `0000fff3-0000-1000-8000-00805f9b34fb` | Secondary vendor service with `fff4` notify and `fff5` write/write-without-response; role and payload unknown, do not use |
+| `00001800-0000-1000-8000-00805f9b34fb` | Generic Access (`2a00`, `2a01`, `2a04`), read |
 | `00001802-0000-1000-8000-00805f9b34fb` | Immediate Alert (`2a06`) |
 | `00001803-0000-1000-8000-00805f9b34fb` | Link Loss (`2a06`) |
 | `00001804-0000-1000-8000-00805f9b34fb` | Tx Power (`2a07`) |
@@ -87,7 +88,7 @@ product's protocol to `fff3`.
 
 | Offset | Length | Description |
 |--------|--------|-------------|
-| 0 | 6 | `03 0D 0A 03 0D 0A` — sent after subscribing, and in reply to `Ztest01` |
+| 0 | 6 | `03 0D 0A 03 0D 0A` — sent when subscribing, and in reply to `Ztest01`; before or after the CCCD write both worked |
 
 #### Command: measure
 
@@ -109,11 +110,23 @@ Answer to the device's `Ztest02` notification (write to `f151`, 13 bytes):
 `23 0A 4C 69 6E 6B 00 00 00 00 00 00 BB` — `'#' LF "Link"`, NUL-padded,
 checksum `0xBB`.
 
-Note: the Ronix build carries a dead, unreferenced second copy of the BLE
-service class that writes the identical `Link` payload with checksum `0xDB`
-instead of `0xBB`. The live path uses `0xBB`,
-but the duplicate hints a firmware variant with a different checksum may
-exist — worth testing if a meter rejects the link frame.
+Note: the MeasureMate and Ronix builds carry a dead, unreferenced second copy
+of the BLE service class that writes the same payload with checksum `0xDB`. Do
+not send it: it is not the sum of the frame, that copy also misspells the
+`Ztest02` literal, and `0xBB` held a live session.
+
+`Ztest02` arrives roughly every 5 s, and up to 8.5 s apart when a measurement
+falls in between. Answer each one: a session that did stayed up for three
+minutes, and one that did not got `Zbleoff` after 43.7 s.
+
+### What the YAML drives, and what it cannot
+
+A spec-driven client can subscribe to `f154`, send init, show each reading with
+its display unit, and trigger a measurement from the spec alone. The schema has
+no way to say "when this notification arrives, write that", so answering
+`Ztest02` needs client code. Without it, expect the meter to close the session
+after about 44 s. The spec picks out readings by the decimal point at byte 3;
+a reading of 100 m or more may not have it there, and has not been captured.
 
 ### Notifications (device → app, `f154`, 10-byte ASCII, NUL-padded)
 
@@ -129,10 +142,14 @@ exist — worth testing if a meter rejects the link frame.
 
 | Offset | Length | Description |
 |--------|--------|-------------|
-| 0 | 1 | Type/prefix character; the vendor app discards it (meaning unknown) |
-| 1 | 6 | Fixed-width ASCII decimal value, always **meters** (e.g. `12.345`) |
+| 0 | 1 | Prefix character; the vendor app discards it (meaning unknown; `A`, `B` and `C` seen on plain readings) |
+| 1 | 6 | Fixed-width ASCII decimal value, always **meters** (e.g. `02.509`) |
 | 7 | 1 | Unit code = device display setting: `a`=m, `b`=ft, `c`=in, `d`=ft'in" 1/32, `e`=in 1/32, `f`=in 1/16, `g`=in 1/8, `h`=in 1/4, `i`=in 1/2, `j`=Taiwanese/Chinese foot |
 | 8 | 2 | NUL padding |
+
+A captured example is `A02.509b`: 2.509 m, with the meter's display in feet.
+The LDM330 manual lists only the units behind codes `a` to `g`; `h`, `i` and
+`j` come from the app.
 
 The value is meters regardless of the unit code; the app converts for display.
 A unit code outside `a`–`j` hits the app's `default:` branch and is surfaced
@@ -167,9 +184,11 @@ channel — discovery, writes and notifications. Android and iOS are unaffected.
 
 Narrower than it first looked. In the vendor-app HCI capture the meter answered
 every Read By Type it received (29 by-type and 9 by-group-type requests, 38
-responses, no silences), including correct `Attribute Not Found` (`0x0a`) errors
-for by-type reads of UUIDs it does not carry. The handler is not broken in
-general; what that capture never contains is a read of `0x2b3a`. Android skips
+responses, no silences), but nearly all of those asked for GATT declarations.
+The one by-type read of a value, Appearance (`0x2a01`), got `Attribute Not
+Found` (`0x0a`) although the meter lists it at handle `0x0005`. So by-type
+discovery works and by-type value reads do not; read values by handle. That
+capture never contains a read of `0x2b3a`. Android skips
 it for a peer like this one, which reports LL version `0x01` and no LE features.
 
 **No `bluetoothd` setting fixes it.** `Cache = no` under `[GATT]` in

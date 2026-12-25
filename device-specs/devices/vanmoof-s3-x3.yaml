@@ -198,6 +198,7 @@ services:
             length: 2
             name: "challenge"
             type: "bytes"
+            role: "key_material"
             notes: "Exactly two plaintext bytes; byte order does not apply."
         verification: "reported"
       - uuid: "6acc5502-e631-4069-944d-b8ca7598ad50"

@@ -317,12 +317,23 @@ need deliberate confirmation plus current-state readback.
 Keep Idle available independently of advanced-start opt-ins. Do not substitute
 an unvalidated direct-speed operation for stop.
 
+## Firmware catalog
+
+The public [version catalog](https://myquietcool.com/update/firmware/test/QM.json)
+now supplies images for versions 2.1, 4.1, 4.3, 4.4 and 4.5; the two 4.4
+entries have identical bytes. The 4.5 image has SHA-256
+`edf3251c49db5cd6c89d8727ebce65bda66702b3f0b0d23bf19c5dbb1fa8b94a`.
+These are preserved public artifacts and hashes, not a model-compatibility,
+signing, installation or recovery claim.
+
 ## Explicit Exclusions
 
 This bounded profile excludes router discovery/provisioning and Wi-Fi
-credentials, every reset API, firmware update/upgrade/OTA, unvalidated direct
-`SET_SPEED` (`A=18`), all LED/light control, preset/guide/fan-info writes, and
-every operation not listed above. No light entity or light opcode exists.
+credentials, every reset API, firmware update/upgrade/OTA commands, unvalidated
+direct `SET_SPEED` (`A=18`), all LED/light control, preset/guide/fan-info
+writes, and every operation not listed above. No light entity or light opcode
+exists. Preserving the public firmware catalog adds no executable update
+surface.
 
 ## Verification
 
