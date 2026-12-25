@@ -304,6 +304,13 @@ self-classification report — a once-a-year email (template at the bottom) to
 >    annual self-classification email template below to describe the new
 >    scheme.
 >
+> **RT-950 support does not add a new cipher.** The Radtel transport reuses the
+> vendor XOR already implemented in `rust/src/protocol/radio/uv17pro.rs` for
+> the existing radio support. No second encryption implementation or new
+> exemption claim was introduced by this feature. Include that existing scheme
+> in the review above when shipping the RT-950 profiles; this paragraph is not a
+> declaration that it qualifies under the standard-algorithm answer.
+>
 > **Unusual padding is not a non-standard scheme.** The Wyze local light API
 > (`rust/src/protocol/wyze_mesh.rs`) is standard AES-128-CBC, and only the
 > bytes that fill up the last block are Wyze's own (always 0x05). The cipher

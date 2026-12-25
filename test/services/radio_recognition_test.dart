@@ -92,6 +92,35 @@ void main() {
     });
   });
 
+  group('Radtel sightings', () {
+    test('the model names and stock firmware name reach the radio handoff', () {
+      for (final name in ['Radtel', 'RT-950', 'RT-950 Pro', 'walkie-talkie']) {
+        expect(
+          recogniseRadio(name: name, serviceUuids: const []),
+          isNotNull,
+          reason: name,
+        );
+      }
+    });
+
+    test('the name picks the right variant, never both', () {
+      RadioProfile? suggestion(String name) =>
+          recogniseRadio(name: name, serviceUuids: const [])?.nameSuggests;
+      expect(suggestion('Radtel RT-950'), rt950Profile);
+      expect(suggestion('RT-950 Pro'), rt950ProProfile);
+      expect(suggestion('RT950PRO'), rt950ProProfile);
+      expect(suggestion('walkie-talkie'), isNull);
+      expect(suggestion('Radtel'), isNull);
+      expect(suggestion('RT-950 / RT-950 Pro'), isNull);
+    });
+
+    test('a similarly named app or unrelated device is not a radio', () {
+      for (final name in ['walkie-talkie app', 'RT-960', 'speaker']) {
+        expect(recogniseRadio(name: name, serviceUuids: const []), isNull);
+      }
+    });
+  });
+
   group('what a name suggests', () {
     RadioProfile? suggestion(String name) =>
         recogniseRadio(name: name, serviceUuids: const [])?.nameSuggests;

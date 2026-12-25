@@ -94,7 +94,8 @@ void main() {
       for (final profile in radioProfiles) {
         if (!profile.isProgrammable) continue;
         final expected = switch (profile.programmingFamily) {
-          ProgrammingFamily.bleUv17Pro => RadioTransport.ble,
+          ProgrammingFamily.bleUv17Pro ||
+          ProgrammingFamily.bleRt950 => RadioTransport.ble,
           ProgrammingFamily.serialUv5r => RadioTransport.usb,
           // No cable driver speaks the UV-17Pro protocol in this build.
           ProgrammingFamily.serialUv17Pro => null,

@@ -25,6 +25,9 @@ const List<String> radioNameTokens = [
   'uv5g',
   'uv-32',
   'uv32',
+  'radtel',
+  'rt-950',
+  'rt950',
 ];
 
 /// Whether [uuid] is the radios' UART service, in any spelling a scan can
@@ -63,7 +66,9 @@ RadioSighting? recogniseRadio({
   required List<String> serviceUuids,
 }) {
   final lower = name.toLowerCase();
-  if (!radioNameTokens.any(lower.contains)) return null;
+  if (!radioNameTokens.any(lower.contains) && lower.trim() != 'walkie-talkie') {
+    return null;
+  }
   return RadioSighting(
     advertisesUart: serviceUuids.any(isRadioUartService),
     nameSuggests: _profileNamed(lower),
@@ -74,6 +79,9 @@ RadioSighting? recogniseRadio({
 /// name carrying two models' tokens is ambiguous, and suggests nothing.
 RadioProfile? _profileNamed(String lowerName) {
   final named = <RadioProfile>{
+    if (lowerName.contains('rt-950') || lowerName.contains('rt950'))
+      if (lowerName.contains('pro')) rt950ProProfile,
+    if (RegExp(r'rt-?950(?!\s*pro)').hasMatch(lowerName)) rt950Profile,
     if (lowerName.contains('uv-5g') || lowerName.contains('uv5g'))
       uv5gMiniProfile,
     if (lowerName.contains('uv-32') || lowerName.contains('uv32')) uv32Profile,

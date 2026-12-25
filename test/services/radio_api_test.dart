@@ -131,10 +131,16 @@ void main() {
       final length = plan.last.imageOffset + plan.last.len;
       // The channels are one stretch of the radio's memory, from its start.
       var settings = 0;
-      for (var i = 1; settings == 0; i++) {
-        if (plan[i].addr != plan[i - 1].addr + plan[i - 1].len) {
-          settings = plan[i].imageOffset;
+      if (profile.programmingFamily == ProgrammingFamily.serialUv5r) {
+        for (var i = 1; settings == 0; i++) {
+          if (plan[i].addr != plan[i - 1].addr + plan[i - 1].len) {
+            settings = plan[i].imageOffset;
+          }
         }
+      } else if (profile.programmingFamily == ProgrammingFamily.bleRt950) {
+        settings = 0x8000;
+      } else {
+        settings = RadioCodeplug.settingsStart;
       }
       bool hasNoSettings({required int but}) => RadioCodeplug(
         modelId: profile.id,
@@ -143,8 +149,10 @@ void main() {
           ..[but] = 0x01,
         readAt: DateTime.utc(2026, 9),
       ).hasNoSettings;
-      expect(hasNoSettings(but: settings - 1), isTrue, reason: profile.id);
-      expect(hasNoSettings(but: settings), isFalse, reason: profile.id);
+      final boundary =
+          '${profile.id}: $settings / ${RadioCodeplug.settingsStartFor(profile.id)}';
+      expect(hasNoSettings(but: settings - 1), isTrue, reason: boundary);
+      expect(hasNoSettings(but: settings), isFalse, reason: boundary);
       expect(hasNoSettings(but: length - 1), isFalse, reason: profile.id);
       checked++;
     }

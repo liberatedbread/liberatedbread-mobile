@@ -158,6 +158,7 @@ class CodeplugDecoder {
   ) async {
     switch (profile.programmingFamily) {
       case ProgrammingFamily.bleUv17Pro:
+      case ProgrammingFamily.bleRt950:
       case ProgrammingFamily.serialUv17Pro:
         return decodedFromDtos(
           await rust.radioDecodeChannels(
@@ -206,6 +207,7 @@ class CodeplugEncoder {
     ];
     switch (profile.programmingFamily) {
       case ProgrammingFamily.bleUv17Pro:
+      case ProgrammingFamily.bleRt950:
       case ProgrammingFamily.serialUv17Pro:
         return rust.radioEncodeChannels(
           image: base.image,
@@ -238,6 +240,10 @@ class CodeplugEncoder {
         final length = models.firstWhere((m) => m.id == profile.id).imageLen;
         return Uint8List(length)
           ..fillRange(0, RadioCodeplug.settingsStart, 0xFF);
+      case ProgrammingFamily.bleRt950:
+        final models = await rust.radioModels();
+        final length = models.firstWhere((m) => m.id == profile.id).imageLen;
+        return Uint8List(length)..fillRange(0, 0x8000, 0xFF);
       case ProgrammingFamily.serialUv5r:
         return rust.uv5RFactoryImage(modelId: profile.id);
     }

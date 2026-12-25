@@ -752,10 +752,12 @@ const int _channelStepHz = 10;
 /// receive ranges less the broadcast-FM receiver. Without this a channel typed
 /// as 101.1 MHz passes the range gate and is written into a slot the radio
 /// cannot use.
-List<FreqRange> memoryChannelRanges(RadioProfile profile) => [
-  for (final range in profile.rxRanges)
-    if (range.lowHz > _broadcastFmTopHz) range,
-];
+List<FreqRange> memoryChannelRanges(RadioProfile profile) =>
+    profile.memoryRanges ??
+    [
+      for (final range in profile.rxRanges)
+        if (range.lowHz > _broadcastFmTopHz) range,
+    ];
 
 /// Why [profile] cannot hold a channel on these frequencies, or null if it
 /// can.

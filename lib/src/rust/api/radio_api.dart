@@ -33,6 +33,26 @@ Future<List<Uint8List>> radioIdentMagics({required String modelId}) =>
 Future<List<HandshakeStepDto>> radioHandshakeSteps({required String modelId}) =>
     RustLib.instance.api.crateApiRadioApiRadioHandshakeSteps(modelId: modelId);
 
+/// A known answer to one of the Radtel handshake steps, when it is fixed.
+Future<Uint8List?> radioHandshakeExpectedReply({
+  required String modelId,
+  required int stepIndex,
+}) => RustLib.instance.api.crateApiRadioApiRadioHandshakeExpectedReply(
+  modelId: modelId,
+  stepIndex: stepIndex,
+);
+
+/// Check a reply without confusing the base BT-9000 and the Pro RT-950.
+Future<bool> radioHandshakeReplyMatches({
+  required String modelId,
+  required int stepIndex,
+  required List<int> reply,
+}) => RustLib.instance.api.crateApiRadioApiRadioHandshakeReplyMatches(
+  modelId: modelId,
+  stepIndex: stepIndex,
+  reply: reply,
+);
+
 /// Every block of a full read, in order.
 Future<List<CodeplugBlockDto>> radioReadPlan({required String modelId}) =>
     RustLib.instance.api.crateApiRadioApiRadioReadPlan(modelId: modelId);
