@@ -9,6 +9,7 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api/casambi_api.dart';
+import 'api/classic_api.dart';
 import 'api/device_api.dart';
 import 'api/enphase_api.dart';
 import 'api/eufy_api.dart';
@@ -58,6 +59,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_ClassicSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_LoadedSpecPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec;
 
@@ -83,6 +88,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CatalogueHandle
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    dynamic raw,
+  );
+
+  @protected
+  ClassicSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     dynamic raw,
   );
 
@@ -123,6 +134,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassicSession
+  dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    dynamic raw,
+  );
+
+  @protected
   PpppSession
   dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     dynamic raw,
@@ -137,6 +154,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CatalogueHandle
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    dynamic raw,
+  );
+
+  @protected
+  ClassicSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     dynamic raw,
   );
 
@@ -177,6 +200,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CatalogueHandle
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    dynamic raw,
+  );
+
+  @protected
+  ClassicSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     dynamic raw,
   );
 
@@ -317,6 +346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CameraKeepaliveDto dco_decode_box_autoadd_camera_keepalive_dto(dynamic raw);
+
+  @protected
+  ClassicEntryDto dco_decode_box_autoadd_classic_entry_dto(dynamic raw);
 
   @protected
   CompletionPollDto dco_decode_box_autoadd_completion_poll_dto(dynamic raw);
@@ -516,6 +548,45 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CharacteristicDto dco_decode_characteristic_dto(dynamic raw);
+
+  @protected
+  ClassicActionDto dco_decode_classic_action_dto(dynamic raw);
+
+  @protected
+  ClassicCommandDto dco_decode_classic_command_dto(dynamic raw);
+
+  @protected
+  ClassicEndpointDto dco_decode_classic_endpoint_dto(dynamic raw);
+
+  @protected
+  ClassicEntityDto dco_decode_classic_entity_dto(dynamic raw);
+
+  @protected
+  ClassicEntryDto dco_decode_classic_entry_dto(dynamic raw);
+
+  @protected
+  ClassicFrameDto dco_decode_classic_frame_dto(dynamic raw);
+
+  @protected
+  ClassicMatcherDto dco_decode_classic_matcher_dto(dynamic raw);
+
+  @protected
+  ClassicOptionDto dco_decode_classic_option_dto(dynamic raw);
+
+  @protected
+  ClassicPlanDto dco_decode_classic_plan_dto(dynamic raw);
+
+  @protected
+  ClassicReadBackDto dco_decode_classic_read_back_dto(dynamic raw);
+
+  @protected
+  ClassicReplyKind dco_decode_classic_reply_kind(dynamic raw);
+
+  @protected
+  ClassicStepDto dco_decode_classic_step_dto(dynamic raw);
+
+  @protected
+  ClassicValueDto dco_decode_classic_value_dto(dynamic raw);
 
   @protected
   CodeplugBlockDto dco_decode_codeplug_block_dto(dynamic raw);
@@ -725,6 +796,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CharacteristicDto> dco_decode_list_characteristic_dto(dynamic raw);
+
+  @protected
+  List<ClassicActionDto> dco_decode_list_classic_action_dto(dynamic raw);
+
+  @protected
+  List<ClassicCommandDto> dco_decode_list_classic_command_dto(dynamic raw);
+
+  @protected
+  List<ClassicEndpointDto> dco_decode_list_classic_endpoint_dto(dynamic raw);
+
+  @protected
+  List<ClassicEntityDto> dco_decode_list_classic_entity_dto(dynamic raw);
+
+  @protected
+  List<ClassicFrameDto> dco_decode_list_classic_frame_dto(dynamic raw);
+
+  @protected
+  List<ClassicMatcherDto> dco_decode_list_classic_matcher_dto(dynamic raw);
+
+  @protected
+  List<ClassicOptionDto> dco_decode_list_classic_option_dto(dynamic raw);
+
+  @protected
+  List<ClassicReadBackDto> dco_decode_list_classic_read_back_dto(dynamic raw);
+
+  @protected
+  List<ClassicStepDto> dco_decode_list_classic_step_dto(dynamic raw);
+
+  @protected
+  List<ClassicValueDto> dco_decode_list_classic_value_dto(dynamic raw);
 
   @protected
   List<CodeplugBlockDto> dco_decode_list_codeplug_block_dto(dynamic raw);
@@ -1121,6 +1222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CameraKeepaliveDto? dco_decode_opt_box_autoadd_camera_keepalive_dto(
     dynamic raw,
   );
+
+  @protected
+  ClassicEntryDto? dco_decode_opt_box_autoadd_classic_entry_dto(dynamic raw);
 
   @protected
   CompletionPollDto? dco_decode_opt_box_autoadd_completion_poll_dto(
@@ -1632,6 +1736,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassicSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LoadedSpec
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     SseDeserializer deserializer,
@@ -1668,6 +1778,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ClassicSession
+  sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PpppSession
   sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     SseDeserializer deserializer,
@@ -1682,6 +1798,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CatalogueHandle
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     SseDeserializer deserializer,
   );
 
@@ -1728,6 +1850,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CatalogueHandle
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     SseDeserializer deserializer,
   );
 
@@ -1894,6 +2022,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CameraKeepaliveDto sse_decode_box_autoadd_camera_keepalive_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicEntryDto sse_decode_box_autoadd_classic_entry_dto(
     SseDeserializer deserializer,
   );
 
@@ -2175,6 +2308,53 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CharacteristicDto sse_decode_characteristic_dto(SseDeserializer deserializer);
 
   @protected
+  ClassicActionDto sse_decode_classic_action_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicCommandDto sse_decode_classic_command_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicEndpointDto sse_decode_classic_endpoint_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicEntityDto sse_decode_classic_entity_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicEntryDto sse_decode_classic_entry_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicFrameDto sse_decode_classic_frame_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicMatcherDto sse_decode_classic_matcher_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicOptionDto sse_decode_classic_option_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicPlanDto sse_decode_classic_plan_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicReadBackDto sse_decode_classic_read_back_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicReplyKind sse_decode_classic_reply_kind(SseDeserializer deserializer);
+
+  @protected
+  ClassicStepDto sse_decode_classic_step_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicValueDto sse_decode_classic_value_dto(SseDeserializer deserializer);
+
+  @protected
   CodeplugBlockDto sse_decode_codeplug_block_dto(SseDeserializer deserializer);
 
   @protected
@@ -2430,6 +2610,56 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<CharacteristicDto> sse_decode_list_characteristic_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicActionDto> sse_decode_list_classic_action_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicCommandDto> sse_decode_list_classic_command_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicEndpointDto> sse_decode_list_classic_endpoint_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicEntityDto> sse_decode_list_classic_entity_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicFrameDto> sse_decode_list_classic_frame_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicMatcherDto> sse_decode_list_classic_matcher_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicOptionDto> sse_decode_list_classic_option_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicReadBackDto> sse_decode_list_classic_read_back_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicStepDto> sse_decode_list_classic_step_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicValueDto> sse_decode_list_classic_value_dto(
     SseDeserializer deserializer,
   );
 
@@ -2970,6 +3200,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CameraKeepaliveDto? sse_decode_opt_box_autoadd_camera_keepalive_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ClassicEntryDto? sse_decode_opt_box_autoadd_classic_entry_dto(
     SseDeserializer deserializer,
   );
 
@@ -3608,6 +3843,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    ClassicSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     LoadedSpec self,
     SseSerializer serializer,
@@ -3650,6 +3892,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    ClassicSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     PpppSession self,
     SseSerializer serializer,
@@ -3666,6 +3915,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    ClassicSession self,
     SseSerializer serializer,
   );
 
@@ -3719,6 +3975,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    ClassicSession self,
     SseSerializer serializer,
   );
 
@@ -3934,6 +4197,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_camera_keepalive_dto(
     CameraKeepaliveDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_classic_entry_dto(
+    ClassicEntryDto self,
     SseSerializer serializer,
   );
 
@@ -4285,6 +4554,84 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_characteristic_dto(
     CharacteristicDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_action_dto(
+    ClassicActionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_command_dto(
+    ClassicCommandDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_endpoint_dto(
+    ClassicEndpointDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_entity_dto(
+    ClassicEntityDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_entry_dto(
+    ClassicEntryDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_frame_dto(
+    ClassicFrameDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_matcher_dto(
+    ClassicMatcherDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_option_dto(
+    ClassicOptionDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_plan_dto(
+    ClassicPlanDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_read_back_dto(
+    ClassicReadBackDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_reply_kind(
+    ClassicReplyKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_step_dto(
+    ClassicStepDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_value_dto(
+    ClassicValueDto self,
     SseSerializer serializer,
   );
 
@@ -4648,6 +4995,66 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_characteristic_dto(
     List<CharacteristicDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_action_dto(
+    List<ClassicActionDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_command_dto(
+    List<ClassicCommandDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_endpoint_dto(
+    List<ClassicEndpointDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_entity_dto(
+    List<ClassicEntityDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_frame_dto(
+    List<ClassicFrameDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_matcher_dto(
+    List<ClassicMatcherDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_option_dto(
+    List<ClassicOptionDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_read_back_dto(
+    List<ClassicReadBackDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_step_dto(
+    List<ClassicStepDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_value_dto(
+    List<ClassicValueDto> self,
     SseSerializer serializer,
   );
 
@@ -5338,6 +5745,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_camera_keepalive_dto(
     CameraKeepaliveDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_classic_entry_dto(
+    ClassicEntryDto? self,
     SseSerializer serializer,
   );
 
@@ -6165,6 +6578,22 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLoadedSpec(
     int ptr,
   ) => wasmModule
@@ -6258,6 +6687,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerClassicSession(
     int ptr,
   );
 

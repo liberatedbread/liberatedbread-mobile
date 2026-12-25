@@ -81,6 +81,15 @@ void main() {
     expect(north, contains('ND'));
   });
 
+  test('a search near the border asks both countries', () async {
+    final states = await statesNear(
+      data,
+      const GeoPoint(49.28, -123.12),
+      radiusKm: 80,
+    );
+    expect(states, containsAll(['WA', 'BC']));
+  });
+
   test('somewhere with no US state nearby returns nothing', () async {
     final states = await statesNear(
       data,
@@ -122,6 +131,19 @@ void main() {
         const GeoPoint(47.6062, -122.3321),
       );
       expect(state?.code, 'WA');
+    });
+
+    test('tells apart places two boxes both cover', () async {
+      // Toronto is inside New York's box, Milwaukee inside Ontario's.
+      for (final (point, code) in [
+        (const GeoPoint(43.65, -79.38), 'ON'),
+        (const GeoPoint(45.50, -73.57), 'QC'),
+        (const GeoPoint(49.28, -123.12), 'BC'),
+        (const GeoPoint(43.04, -87.91), 'WI'),
+        (const GeoPoint(42.89, -78.88), 'NY'),
+      ]) {
+        expect((await stateContaining(data, point))?.code, code);
+      }
     });
 
     test('is null outside the bundled extents', () async {

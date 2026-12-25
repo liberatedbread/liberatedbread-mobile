@@ -1141,6 +1141,10 @@ class _DeafLink implements SerialLink {
       inner.read(length, timeout: timeout);
 
   @override
+  Future<Uint8List> readAvailable({required Duration timeout}) =>
+      inner.readAvailable(timeout: timeout);
+
+  @override
   Future<void> discardInput() => inner.discardInput();
 
   @override

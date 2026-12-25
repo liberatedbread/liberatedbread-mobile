@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
+  found over Bluetooth Low Energy but only talk over an older serial link. On
+  Android and Linux the app now opens that link: the A170 pill box shows its
+  battery, ring and sound, sets its clock and clears alarms. Paired OBD-II
+  readers can ask a car for its VIN and stored fault codes, shown as the raw
+  reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
+  Beddit sleep trackers have their commands too. None of it has been tried on
+  the real devices yet.
+- **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
+  serial module such as an HC-05, from the USB tab: pick a speed, type text or
+  hex, and see what comes back.
+- **Brother label printers over Bluetooth on Android**, with the same setup as
+  on Linux. Not yet tried on a real printer.
+- **Look radio channels up by ZIP or postal code**, US or Canadian, without
+  sharing your location. "Suggest channels" takes one under "Enter by hand",
+  and finds it on the phone with no network.
+- **Canadian repeaters.** A search in or near Canada now asks RepeaterBook for
+  the provinces in range, where it used to ask only for US states.
 - **Opening a Bluetooth device now looks inside its services.** Cheap modules
   put unrelated products behind the same service id, so the app also checks what
   each service holds before deciding what a device is. It asks you less often,

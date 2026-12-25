@@ -532,6 +532,29 @@ core's `serialport` on Linux and macOS, and on iOS a service that lists nothing
 and says why. Apple gives apps no route to a USB-serial adapter, so on iOS the
 tab explains that and points at what works instead.
 
+What is on the far end is not always a radio, so each cable can also be opened
+in `SerialTerminalScreen` (`lib/screens/serial_terminal_screen.dart`): a speed,
+text or hex, and what comes back. Below the cables, `PairedSerialSection` lists
+the devices the system is paired with that offer a Bluetooth serial connection.
+One the catalogue knows opens its own controls, the rest a terminal. The app
+does not search for Classic devices itself: pairing is the system's.
+
+### ClassicDevicePanel — `lib/widgets/classic_device_panel.dart`
+
+A device whose spec has a `bluetooth_classic` block and `transport: rfcomm`
+commands (the A170 pill box), driven with no code of its own:
+
+- `rust/src/protocol/rfcomm.rs` reads the spec into where to connect, the
+  handshake, the commands and the entities, and cuts the byte stream into
+  frames. It refuses, with a reason, what the generic engine would get wrong;
+  the coverage report lists those.
+- `ClassicLinkService` (`lib/services/classic_link_service.dart`) opens the
+  socket: `ClassicSerialHandler.kt` on Android, libc on Linux. Other platforms
+  have no such socket, and the panel says so.
+- `ClassicDeviceClient` holds the conversation: one command at a time, spaced
+  as the spec asks, reading back any setting a command would otherwise
+  overwrite.
+
 ### RadioDeviceScreen — `lib/screens/radio_device_screen.dart`
 
 One radio, opened from Nearby, Saved or the USB tab: check it answers, write a
@@ -587,8 +610,9 @@ Connection and service discovery screen.
 6. Error: error message with retry option
 7. `dispose()` disconnects from the device
 
-A few types have a panel to themselves (`_OwnPanel`): Classic printers, the
-Enphase battery and the read-only handlers. Its client opens its own link, so
+A few types have a panel to themselves (`_OwnPanel`): Classic printers, devices
+driven over a Classic serial stream, the Enphase battery and the read-only
+handlers. Its client opens its own link, so
 the screen shows the panel instead of connecting, or lets its own link go once
 the device's services give such a type away. When the user changes the type the
 screen moves to its panel, or back, and a type settled over live controls gets

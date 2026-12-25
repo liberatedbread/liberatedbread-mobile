@@ -10,7 +10,13 @@ import 'package:flutter/services.dart';
 import '../core/geo.dart';
 import '../core/log.dart';
 
-/// One state's coarse extent, as one or more boxes.
+/// The provinces and territories among the bundled "states".
+const canadianProvinceCodes = {
+  'AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', //
+  'YT',
+};
+
+/// One US state's or Canadian province's coarse extent, as one or more boxes.
 ///
 /// More than one box only for states that cross the antimeridian — Alaska. A
 /// single box for Alaska spans nearly every longitude, which would make it a
@@ -19,7 +25,8 @@ class StateBounds {
   /// Postal abbreviation — what myGMRS's `state` parameter takes.
   final String code;
 
-  /// FIPS numeric code — what RepeaterBook's `state_id` parameter takes.
+  /// What RepeaterBook's `state_id` parameter takes: the FIPS numeric code of
+  /// a US state, or RepeaterBook's own code (`CA08`) for a province.
   ///
   /// Both are carried so neither client needs a lookup table of its own that
   /// could drift from the other's.
@@ -97,6 +104,29 @@ class StateBounds {
   }
 }
 
+/// Where a postal code is, and the state or province it belongs to.
+typedef PostalPlace = ({GeoPoint point, String regionCode});
+
+/// What looking a postal code up came to.
+sealed class PostalLookup {
+  const PostalLookup();
+}
+
+class PostalFound extends PostalLookup {
+  final PostalPlace place;
+  const PostalFound(this.place);
+}
+
+/// The first half of a Canadian code whose area is too spread out for one
+/// point to stand for it. The whole code names a village in it.
+class PostalAreaTooWide extends PostalLookup {
+  const PostalAreaTooWide();
+}
+
+class PostalUnknown extends PostalLookup {
+  const PostalUnknown();
+}
+
 /// Loads the app's bundled radio data.
 ///
 /// Every load is defensive and every failure is empty-plus-a-log rather than
@@ -104,7 +134,9 @@ class StateBounds {
 /// sources, not the whole Radio tab. The presets and the plan editor do not
 /// depend on any of this.
 class RadioBundledData {
-  static const stateBoundsAsset = 'assets/radio/us_state_bounds.json';
+  static const stateBoundsAsset = 'assets/radio/state_bounds.json';
+
+  static const postalCodesAsset = 'assets/radio/postal_codes.txt';
 
   final AssetBundle _bundle;
 
@@ -140,5 +172,84 @@ class RadioBundledData {
     }
     _cachedStates = parsed;
     return parsed;
+  }
+
+  /// Look up [code], in the form `normalizePostalCode` gives.
+  ///
+  /// Most Canadian codes are answered with the point of their first half,
+  /// the area. A spread-out area has every full code listed instead, right
+  /// after its own line, and nothing less than one of those will do.
+  Future<PostalLookup> lookUpPostalCode(String code) async {
+    final table = await _postalTable();
+    final area = code.length == 6 ? code.substring(0, 3) : code;
+    final isWide = area.length == 3 && table.contains(RegExp('\n$area\\d'));
+    if (isWide && code == area) return const PostalAreaTooWide();
+    final place = _postalLine(table, isWide ? code : area);
+    return place == null ? const PostalUnknown() : PostalFound(place);
+  }
+
+  /// Which of [regionCodes] the postal code nearest to [point] is in, or null
+  /// if none of them has any.
+  Future<String?> regionOfNearestPostalCode(
+    GeoPoint point,
+    Set<String> regionCodes,
+  ) async {
+    final table = await _postalTable();
+    String? best;
+    var bestKm = double.infinity;
+    String? region;
+    for (final line in const LineSplitter().convert(table)) {
+      if (line.startsWith('@')) {
+        region = line.substring(1);
+        continue;
+      }
+      if (!regionCodes.contains(region)) continue;
+      final at = _pointFrom(line);
+      if (at == null) continue;
+      final km = haversineKm(point, at);
+      if (km < bestKm) {
+        bestKm = km;
+        best = region;
+      }
+    }
+    return best;
+  }
+
+  /// The table as text, not kept: a megabyte for the odd lookup, and finding
+  /// a line in it takes less time than parsing it into a map would.
+  Future<String> _postalTable() async {
+    try {
+      return await _bundle.loadString(postalCodesAsset, cache: false);
+    } catch (error) {
+      Log.radio.warning('bundled postal codes unreadable', error: error);
+      return '';
+    }
+  }
+
+  static PostalPlace? _postalLine(String table, String code) {
+    final start = table.indexOf('\n$code ');
+    if (start < 0) return null;
+    final header = table.lastIndexOf('\n@', start);
+    if (header < 0) return null;
+    final end = table.indexOf('\n', start + 1);
+    final point = _pointFrom(
+      table.substring(start + 1, end < 0 ? table.length : end),
+    );
+    if (point == null) return null;
+    return (
+      point: point,
+      regionCode: table.substring(header + 2, table.indexOf('\n', header + 1)),
+    );
+  }
+
+  /// The point of a `code lat lon` line.
+  static GeoPoint? _pointFrom(String line) {
+    final cells = line.split(' ');
+    if (cells.length != 3) return null;
+    final lat = double.tryParse(cells[1]);
+    final lon = double.tryParse(cells[2]);
+    if (lat == null || lon == null) return null;
+    final point = GeoPoint(lat, lon);
+    return point.isValid ? point : null;
   }
 }

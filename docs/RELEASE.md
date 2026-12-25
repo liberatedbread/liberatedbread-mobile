@@ -605,7 +605,7 @@ lost upload key. Back the upload key up off every build machine anyway.
   with third parties (RepeaterBook, myGMRS), optional, processed ephemerally,
   purpose *App functionality*; nothing else. Since the Radio tab's "Suggest
   channels near me" (PR #67), a repeater search the user starts reads one
-  position on the phone, works out the US state(s) in range on the phone
+  position on the phone, works out the US state(s) or Canadian province(s) in range on the phone
   (`lib/services/us_state_resolver.dart`), and sends those state codes to
   each directory the user has turned on: RepeaterBook with the user's own
   access token, myGMRS anonymously. Coordinates never leave the phone; the
@@ -648,7 +648,7 @@ lost upload key. Back the upload key up off every build machine anyway.
   - Android 11 and earlier need location permission for any BLE scan;
   - on the Radio tab, "Suggest channels near me" reads one position when the
     user taps it, in the foreground, to find repeaters in range. Only the US
-    state(s) derived from it are sent, to the directories the user turned on.
+    state(s) or Canadian province(s) derived from it are sent, to the directories the user turned on.
 
   There is no fallback that keeps the radio feature. `neverForLocation` on
   `BLUETOOTH_SCAN` with the location permissions capped at API 30 fixes the
@@ -692,7 +692,7 @@ The privacy page should say what the code does:
     tasks the user starts;
   - a one-time sign-in to Casambi's cloud, only if the user picks that route
     for a Casambi light, to read the key of its lighting network;
-  - a repeater search the user starts on the Radio tab: the US state(s) in
+  - a repeater search the user starts on the Radio tab: the US state(s) or Canadian province(s) in
     range, never coordinates, to myGMRS (`api.mygmrs.com`, anonymous) and,
     once the user pastes their own access token, to RepeaterBook
     (`www.repeaterbook.com`, with that token; saving the token also checks it

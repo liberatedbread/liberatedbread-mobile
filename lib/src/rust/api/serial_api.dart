@@ -41,6 +41,18 @@ Future<SerialReadDto> serialReadExact({
   timeoutMs: timeoutMs,
 );
 
+/// Read whatever has arrived, up to `max` bytes, waiting up to `timeout_ms`
+/// for the first. Empty when nothing did.
+Future<Uint8List> serialReadAvailable({
+  required int handle,
+  required int max,
+  required int timeoutMs,
+}) => RustLib.instance.api.crateApiSerialApiSerialReadAvailable(
+  handle: handle,
+  max: max,
+  timeoutMs: timeoutMs,
+);
+
 /// Forget anything received and not yet read.
 Future<void> serialDiscardInput({required int handle}) =>
     RustLib.instance.api.crateApiSerialApiSerialDiscardInput(handle: handle);

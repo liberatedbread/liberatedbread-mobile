@@ -117,6 +117,16 @@ class BluezView {
     return null;
   }
 
+  /// The devices bluetoothd holds a bond with. Throws when it cannot be
+  /// asked.
+  Future<List<BlueZDevice>> paired() async {
+    final client = await _connected();
+    return [
+      for (final device in client.devices)
+        if (device.paired) device,
+    ];
+  }
+
   /// Every advertisement bluetoothd reports hearing from a device it already
   /// has, as the scan result flutter_blue_plus_linux would have built for a
   /// new one. Listen only while scanning (the router does); a device that is

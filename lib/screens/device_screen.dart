@@ -16,6 +16,7 @@ import '../providers/ble_advertisement_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ble_system_devices_provider.dart'
     show isSystemConnectedSighting;
+import '../providers/classic_link_provider.dart';
 import '../providers/classic_printer_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_setup_help_provider.dart';
@@ -39,6 +40,7 @@ import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart'
     show BleAutoReplyDto, BleHandshakeDto, CatalogueSpec, SafetyAdvisoryDto;
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/classic_device_panel.dart';
 import '../widgets/classic_printer_setup_panel.dart';
 import '../widgets/device_control_panel.dart';
 import '../widgets/enphase_setup_panel.dart';
@@ -97,6 +99,17 @@ class _OwnPanel {
         protocolHandler: profile.protocolHandler,
       ));
 
+  _OwnPanel.classicStream(ClassicStreamProfile profile)
+    : specKey = profile.specKey,
+      category = profile.category ?? 'other',
+      status = 'Bluetooth Classic',
+      build = ((device) => ClassicDevicePanel(
+        address: device.id,
+        name: device.displayName,
+        profile: profile,
+        save: true,
+      ));
+
   /// The panel of [entry]'s type, or null for the many that have none.
   static _OwnPanel? of(CatalogueSpec entry) {
     if (enphaseKeyOf(entry) case final key?) return _OwnPanel.enphase(key);
@@ -105,6 +118,9 @@ class _OwnPanel {
     }
     if (classicProfileOf(entry) case final profile?) {
       return _OwnPanel.classicPrinter(profile);
+    }
+    if (classicStreamFoundOverBle(entry) case final profile?) {
+      return _OwnPanel.classicStream(profile);
     }
     return null;
   }
@@ -536,6 +552,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       if (ref.read(classicPrinterProfileProvider(request))
           case final profile?) {
         return _OwnPanel.classicPrinter(profile);
+      }
+      if (ref.read(classicStreamProfileProvider(request)) case final profile?) {
+        return _OwnPanel.classicStream(profile);
       }
     } on Object catch (e) {
       Log.ble.debug('BLE transport selection failed', error: e);

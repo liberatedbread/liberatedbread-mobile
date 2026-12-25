@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../src/rust/api/classic_api.dart' show ClassicEntryDto;
 import '../src/rust/api/device_api.dart';
 import '../src/rust/api/readonly_api.dart' show ReadOnlySurfaceDto;
 import '../src/rust/api/print_api.dart'
@@ -27,6 +28,7 @@ import '../src/rust/api/spec_handle.dart'
 // without the native library. (Their generated `==` compares List fields by
 // reference, not deeply — see device_spec_match_provider for where the match
 // lookup works around that.)
+export '../src/rust/api/classic_api.dart' show ClassicEntryDto;
 export '../src/rust/api/readonly_api.dart' show ReadOnlySurfaceDto;
 export '../src/rust/protocol/readonly.dart' show ReadOnlyCommandDto;
 export '../src/rust/api/device_api.dart'
@@ -1474,6 +1476,9 @@ class CatalogueSpec {
   /// `withCharacteristicEvidence`.
   final List<GattCharacteristicDto> gattCharacteristics;
 
+  /// Its Bluetooth Classic side, for a spec that has one.
+  final ClassicEntryDto? classic;
+
   const CatalogueSpec({
     required this.index,
     required this.key,
@@ -1482,6 +1487,7 @@ class CatalogueSpec {
     required this.protocolHandler,
     required this.gattServiceUuids,
     this.gattCharacteristics = const [],
+    this.classic,
   });
 
   /// From the projection Rust hands back, joined to the text Dart already
@@ -1495,6 +1501,7 @@ class CatalogueSpec {
         protocolHandler: dto.protocolHandler,
         gattServiceUuids: dto.gattServiceUuids,
         gattCharacteristics: dto.gattCharacteristics,
+        classic: dto.classic,
       );
 
   String get deviceName => identity.deviceName;

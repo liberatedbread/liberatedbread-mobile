@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub mod casambi_api;
+pub mod classic_api;
 pub mod device_api;
 pub mod enphase_api;
 pub mod eufy_api;

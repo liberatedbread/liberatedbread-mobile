@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import 'byte_link.dart';
 import 'direct_att/att_channel.dart' show bdaddrBytes;
 import '../src/rust/api/sdp_api.dart';
 
@@ -104,6 +105,127 @@ Future<List<Uint8List>> linuxSppJob(
       stopValues,
     ),
   );
+}
+
+/// The RFCOMM channel [address] publishes the service [uuid] on, or null when
+/// it publishes no such service.
+Future<int?> linuxRfcommChannel(
+  String address,
+  String uuid,
+  Duration timeout,
+) async {
+  final request = await serviceSdpRequest(transactionId: 1, serviceUuid: uuid);
+  final ms = timeout.inMilliseconds;
+  final response = await Isolate.run(() => _sdpExchange(address, request, ms));
+  return rfcommChannelFromSdpResponse(response);
+}
+
+/// Open an RFCOMM stream that stays open.
+Future<LinuxRfcommLink> openLinuxRfcomm(
+  String address,
+  int channel, {
+  required bool secure,
+  required Duration timeout,
+}) async {
+  final ms = timeout.inMilliseconds;
+  final fd = await Isolate.run(
+    () => _openSocket(_SocketKind.rfcomm, address, channel, ms, secure: secure),
+  );
+  return LinuxRfcommLink._(fd);
+}
+
+/// An open RFCOMM socket.
+///
+/// Read by asking it, without waiting, several times a second: a blocking
+/// read would need an isolate parked in it that nothing could then interrupt.
+class LinuxRfcommLink implements ByteLink {
+  static const _interval = Duration(milliseconds: 25);
+  static const _writeTimeout = Duration(seconds: 15);
+
+  final int _fd;
+  late final StreamController<Uint8List> _input = StreamController(
+    onListen: () => _timer = Timer.periodic(_interval, (_) => _drain()),
+    onCancel: () => _timer?.cancel(),
+  );
+  Timer? _timer;
+  Future<void> _writing = Future.value();
+  bool _closed = false;
+
+  LinuxRfcommLink._(this._fd);
+
+  @override
+  Stream<Uint8List> get input => _input.stream;
+
+  void _drain() {
+    if (_closed) return;
+    try {
+      while (true) {
+        final bytes = _readNow(_fd);
+        if (bytes == null) return;
+        _input.add(bytes);
+      }
+    } on SppTransportException catch (e) {
+      _timer?.cancel();
+      _input.addError(e);
+      unawaited(_input.close());
+    }
+  }
+
+  @override
+  Future<void> write(List<int> bytes) {
+    if (_closed) {
+      return Future.error(
+        const SppTransportException('send', 'the link is closed'),
+      );
+    }
+    final fd = _fd;
+    final data = Uint8List.fromList(bytes);
+    final ms = _writeTimeout.inMilliseconds;
+    final write = _writing.then(
+      (_) => Isolate.run(() {
+        final clock = Stopwatch()..start();
+        _writeAll(fd, data, () => ms - clock.elapsedMilliseconds);
+      }),
+    );
+    _writing = write.catchError((Object _) {});
+    return write;
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _timer?.cancel();
+    // The number is free for reuse the moment it is closed, so not while a
+    // write still holds it.
+    await _writing;
+    _close(_fd);
+    if (!_input.isClosed) unawaited(_input.close());
+  }
+}
+
+/// What has arrived, or null for nothing yet.
+Uint8List? _readNow(int fd) {
+  final buffer = calloc<Uint8>(4096);
+  try {
+    final count = _libc.recv(fd, buffer, 4096, _msgDontwait);
+    if (count > 0) return Uint8List.fromList(buffer.asTypedList(count));
+    if (count == 0) {
+      throw const SppTransportException(
+        'recv',
+        'the device closed the connection',
+      );
+    }
+    final error = _libc.errno;
+    if (error == _eagain || error == _eintr) return null;
+    throw SppTransportException(
+      'recv',
+      'could not read from the device',
+      errno: error,
+    );
+  } finally {
+    calloc.free(buffer);
+  }
 }
 
 List<Uint8List> _jobExchange(
@@ -216,6 +338,9 @@ const _sockStream = 1;
 const _sockSeqpacket = 5;
 const _btprotoL2cap = 0;
 const _btprotoRfcomm = 3;
+const _solBluetooth = 274;
+const _btSecurity = 4;
+const _btSecurityMedium = 2;
 const _fGetfl = 3;
 const _fSetfl = 4;
 const _oNonblock = 0x800;
@@ -237,6 +362,8 @@ typedef _SockaddrC = Int32 Function(Int32, Pointer<Uint8>, Uint32);
 typedef _SockaddrD = int Function(int, Pointer<Uint8>, int);
 typedef _IoC = IntPtr Function(Int32, Pointer<Uint8>, IntPtr, Int32);
 typedef _IoD = int Function(int, Pointer<Uint8>, int, int);
+typedef _SockoptC = Int32 Function(Int32, Int32, Int32, Pointer<Uint8>, Uint32);
+typedef _SockoptD = int Function(int, int, int, Pointer<Uint8>, int);
 typedef _FcntlC = Int32 Function(Int32, Int32, VarArgs<(Int32,)>);
 typedef _FcntlD = int Function(int, int, int);
 typedef _PollC = Int32 Function(Pointer<Uint8>, UintPtr, Int32);
@@ -253,6 +380,9 @@ class _Libc {
   late final connect = _lib.lookupFunction<_SockaddrC, _SockaddrD>('connect');
   late final send = _lib.lookupFunction<_IoC, _IoD>('send');
   late final recv = _lib.lookupFunction<_IoC, _IoD>('recv');
+  late final setsockopt = _lib.lookupFunction<_SockoptC, _SockoptD>(
+    'setsockopt',
+  );
   late final fcntl = _lib.lookupFunction<_FcntlC, _FcntlD>('fcntl');
   late final poll = _lib.lookupFunction<_PollC, _PollD>('poll');
   late final closeFd = _lib.lookupFunction<_FdC, _FdD>('close');
@@ -267,7 +397,13 @@ final _libc = _Libc();
 
 void _close(int fd) => _libc.closeFd(fd);
 
-int _openSocket(_SocketKind kind, String address, int channel, int timeoutMs) {
+int _openSocket(
+  _SocketKind kind,
+  String address,
+  int channel,
+  int timeoutMs, {
+  bool secure = false,
+}) {
   final isSdp = kind == _SocketKind.l2cap;
   final fd = _libc.socket(
     _afBluetooth,
@@ -294,6 +430,20 @@ int _openSocket(_SocketKind kind, String address, int channel, int timeoutMs) {
           errno: _libc.errno,
         );
       }
+      if (secure) {
+        // struct bt_security { level, key_size }: an authenticated link,
+        // which has the system pair first when it has not.
+        local.fillRange(0, 2, 0);
+        local[0] = _btSecurityMedium;
+        final set = _libc.setsockopt(fd, _solBluetooth, _btSecurity, addr, 2);
+        if (set < 0) {
+          throw SppTransportException(
+            'security',
+            'could not ask for a secure link',
+            errno: _libc.errno,
+          );
+        }
+      }
       final flags = _libc.fcntl(fd, _fGetfl, 0);
       if (flags < 0 || _libc.fcntl(fd, _fSetfl, flags | _oNonblock) < 0) {
         throw SppTransportException(
@@ -316,7 +466,7 @@ int _openSocket(_SocketKind kind, String address, int channel, int timeoutMs) {
         if (error != _einprogress) {
           throw SppTransportException(
             'connect',
-            'could not connect to the printer',
+            'could not connect to the device',
             errno: error,
           );
         }
@@ -405,7 +555,7 @@ void _wait(int fd, int events, int timeoutMs, String stage) {
         case SppPollVerdict.dropped:
           throw SppTransportException(
             stage,
-            'the printer dropped the connection',
+            'the device dropped the connection',
           );
         case SppPollVerdict.notYet:
           continue;
@@ -435,7 +585,7 @@ void _writeAll(int fd, List<int> bytes, int Function() left) {
         if (error == _eagain || error == _eintr) continue;
         throw SppTransportException(
           'send',
-          'could not write to the printer',
+          'could not write to the device',
           errno: error,
         );
       }
@@ -455,14 +605,14 @@ Uint8List _readSome(int fd, int Function() left) {
       final error = _libc.errno;
       throw SppTransportException(
         'recv',
-        'could not read from the printer',
+        'could not read from the device',
         errno: error,
       );
     }
     if (count == 0) {
       throw const SppTransportException(
         'recv',
-        'the printer closed the connection',
+        'the device closed the connection',
       );
     }
     return Uint8List.fromList(buffer.asTypedList(count));

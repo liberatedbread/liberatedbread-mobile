@@ -5,16 +5,21 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/radio_target.dart';
+import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
+import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/radio_programmer_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/serial_port_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/screens/radio_device_screen.dart';
+import 'package:liberated_bread_mobile/screens/serial_terminal_screen.dart';
 import 'package:liberated_bread_mobile/screens/usb_scan_screen.dart';
+import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/serial_port_service.dart';
 import 'package:liberated_bread_mobile/services/unsupported_serial_port_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../fakes/fake_classic_links.dart';
 import '../fakes/fake_codeplug_backup_store.dart';
 import '../fakes/fake_radio_programmer.dart';
 import '../fakes/fake_serial_ports.dart';
@@ -41,9 +46,13 @@ Widget _wrap(
   SerialPortService ports, {
   bool active = true,
   double textScale = 1,
+  ClassicLinkService links = const ClassicLinkService.unavailable('no'),
 }) => ProviderScope(
   overrides: [
     serialPortServiceProvider.overrideWithValue(ports),
+    // The host's own paired devices are no business of a test.
+    classicLinkServiceProvider.overrideWithValue(links),
+    specCatalogueProvider.overrideWith((ref) => throw StateError('none')),
     serialRadioProgrammerProvider.overrideWithValue(FakeRadioProgrammer()),
     codeplugBackupStoreProvider.overrideWithValue(FakeCodeplugBackupStore()),
     sharedPreferencesProvider.overrideWithValue(_prefs),
@@ -67,6 +76,48 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     _prefs = await SharedPreferences.getInstance();
+  });
+
+  testWidgets('a cable with something else on it opens a terminal', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_wrap(FakeSerialPorts([_ch340])));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open as serial terminal'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SerialTerminalScreen), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('nothing opens here'), findsOneWidget);
+  });
+
+  testWidgets('paired serial modules are listed once allowed, and open a '
+      'terminal', (tester) async {
+    final links = FakeClassicLinks(
+      paired: const [
+        ClassicDevice(
+          address: '00:00:5E:00:53:01',
+          name: 'HC-05',
+          serviceUuids: [sppServiceUuid],
+        ),
+        ClassicDevice(
+          address: '00:00:5E:00:53:02',
+          name: 'Headphones',
+          serviceUuids: ['0000110b-0000-1000-8000-00805f9b34fb'],
+        ),
+      ],
+    )..allowed = false;
+    await tester.pumpWidget(_wrap(FakeSerialPorts(), links: links));
+    await tester.pumpAndSettle();
+    expect(find.text('HC-05'), findsNothing);
+    await tester.tap(find.text('Show paired Bluetooth devices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Headphones'), findsNothing);
+    await tester.ensureVisible(find.text('HC-05'));
+    await tester.tap(find.text('HC-05'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SerialTerminalScreen), findsOneWidget);
+    expect(find.textContaining('baud'), findsNothing);
   });
 
   testWidgets('the ad bar is there', (tester) async {

@@ -154,12 +154,14 @@ flutter:
     # may or may not exist can ride along, and examples/ is a directory that
     # ships anyway.
     - vendor/protocol-specs/device-specs/index.json
-    # The radio subsystem's own bundled data: coarse state extents, used to
+    # The radio subsystem's own bundled data: coarse state and province extents, used to
     # turn "here plus a radius" into the state-scoped queries RepeaterBook and
     # myGMRS accept. Generated -- see assets/radio/README.md. By name, not
     # the directory: the directory entry also shipped that README and any
     # stray file dropped beside it.
-    - assets/radio/us_state_bounds.json
+    - assets/radio/state_bounds.json
+    # ZIP and Canadian postal codes, so a place can be typed instead of found.
+    - assets/radio/postal_codes.txt
     - vendor/protocol-specs/device-specs/devices/
     - vendor/protocol-specs/device-specs/examples/
     # Registries listed file by file rather than as a directory so SOURCES.md,

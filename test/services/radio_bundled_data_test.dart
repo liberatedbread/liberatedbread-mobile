@@ -164,6 +164,17 @@ void main() {
       expect(find('WA')!.contains(const GeoPoint(25.7617, -80.1918)), isFalse);
     });
 
+    test('cover the provinces, with the ids RepeaterBook takes', () async {
+      final states = await RadioBundledData().stateBounds();
+      final provinces = {
+        for (final state in states)
+          if (state.fips.startsWith('CA')) state.code: state.fips,
+      };
+      expect(provinces.keys.toSet(), canadianProvinceCodes);
+      expect(provinces['ON'], 'CA08');
+      expect(provinces.values.toSet(), hasLength(13));
+    });
+
     test('split Alaska at the antimeridian', () async {
       // The Aleutians run past 180 east. Left as one box, Alaska spans nearly
       // every longitude and becomes a candidate state from Miami.
@@ -184,6 +195,61 @@ void main() {
           expect(box.minLat, greaterThanOrEqualTo(-90.0));
           expect(box.maxLat, lessThanOrEqualTo(90.0));
         }
+      }
+    });
+  });
+
+  group('postal codes', () {
+    Future<PostalLookup> lookUp(String table, String code) =>
+        RadioBundledData(bundle: _FakeBundle(table)).lookUpPostalCode(code);
+
+    const table =
+        '# comment\n@NU\nX0A 68.77 -77.96\nX0A0A1 63.75 -68.52\n'
+        '@ON\nM5V 43.64 -79.40\n@WA\n98101 47.61 -122.33\n98102 x y\n';
+
+    test('find a ZIP and its state', () async {
+      final found = await lookUp(table, '98101') as PostalFound;
+      expect(found.place.point, const GeoPoint(47.61, -122.33));
+      expect(found.place.regionCode, 'WA');
+    });
+
+    test('answer a Canadian code with its area', () async {
+      final found = await lookUp(table, 'M5V3L9') as PostalFound;
+      expect(found.place.point, const GeoPoint(43.64, -79.40));
+      expect(found.place.regionCode, 'ON');
+    });
+
+    test('want the whole code in a spread-out area, and one listed', () async {
+      expect(await lookUp(table, 'X0A'), isA<PostalAreaTooWide>());
+      expect(await lookUp(table, 'X0A9Z9'), isA<PostalUnknown>());
+      final found = await lookUp(table, 'X0A0A1') as PostalFound;
+      expect(found.place.point, const GeoPoint(63.75, -68.52));
+    });
+
+    test('are unknown when missing, malformed or unreadable', () async {
+      expect(await lookUp(table, '00000'), isA<PostalUnknown>());
+      expect(await lookUp(table, '98102'), isA<PostalUnknown>());
+      final none = RadioBundledData(bundle: _FakeBundle(null));
+      expect(await none.lookUpPostalCode('98101'), isA<PostalUnknown>());
+    });
+
+    // Against the shipped table, as the state extents are above.
+    test('that ship put known places where they are', () async {
+      final data = RadioBundledData();
+      for (final (code, region, point) in [
+        ('98101', 'WA', const GeoPoint(47.61, -122.33)),
+        ('10001', 'NY', const GeoPoint(40.75, -73.99)),
+        ('99503', 'AK', const GeoPoint(61.19, -149.89)),
+        ('00901', 'PR', const GeoPoint(18.46, -66.11)),
+        ('K1A0B1', 'ON', const GeoPoint(45.42, -75.70)),
+        ('V6B1A1', 'BC', const GeoPoint(49.28, -123.11)),
+        ('X0A0H0', 'NU', const GeoPoint(63.75, -68.52)),
+      ]) {
+        final found = await data.lookUpPostalCode(code);
+        expect(found, isA<PostalFound>(), reason: code);
+        final place = (found as PostalFound).place;
+        expect(place.regionCode, region, reason: code);
+        expect(haversineKm(place.point, point), lessThan(10), reason: code);
       }
     });
   });
