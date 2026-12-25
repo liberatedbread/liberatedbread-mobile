@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Send report says plainly what happened.** It goes to our server first and
+  tells you when it arrived. Your mail app comes up only if that failed, after
+  a message saying why; before, it opened every time.
+- **Send report no longer loses some reports.** Our server turned away a
+  radio's "blank memory" report, and a note with pasted Windows line breaks or
+  an emoji right at the length limit, leaving only the email.
 - **A radio opened up for MARS, CAP or emergency use stays open.** "Widen its
   transmit limits" and restoring a backup could each close one again, whether
   this app had opened it or something else. Both now keep whichever limits are

@@ -38,26 +38,29 @@ class _Harness {
   int status = 201;
   bool mailOpens = true;
 
-  Widget build({SvcReport? report = _draft}) => ProviderScope(
-    overrides: [
-      sharedPreferencesProvider.overrideWithValue(_prefs),
-      svcReportServiceProvider.overrideWithValue(
-        SvcReportService(
-          client: MockClient((request) async {
-            posted.add(jsonDecode(request.body) as Map<String, Object?>);
-            return http.Response('{}', status);
+  Widget build({SvcReport? report = _draft, bool showBanner = true}) =>
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(_prefs),
+          svcReportServiceProvider.overrideWithValue(
+            SvcReportService(
+              client: MockClient((request) async {
+                posted.add(jsonDecode(request.body) as Map<String, Object?>);
+                return http.Response('{}', status);
+              }),
+            ),
+          ),
+          urlOpenerProvider.overrideWithValue((uri) async {
+            opened.add(uri);
+            return mailOpens;
           }),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: showBanner ? UnexpectedServicesBanner(report: report) : null,
+          ),
         ),
-      ),
-      urlOpenerProvider.overrideWithValue((uri) async {
-        opened.add(uri);
-        return mailOpens;
-      }),
-    ],
-    child: MaterialApp(
-      home: Scaffold(body: UnexpectedServicesBanner(report: report)),
-    ),
-  );
+      );
 }
 
 void main() {
@@ -71,7 +74,7 @@ void main() {
     expect(find.textContaining('unexpected services'), findsNothing);
   });
 
-  testWidgets('Send report posts AND opens the email, with one id', (
+  testWidgets('Send report says the server has it, and opens no email', (
     tester,
   ) async {
     final h = _Harness();
@@ -82,12 +85,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(h.posted, hasLength(1));
-    expect(h.opened, hasLength(1));
-    final id = h.posted.single['report_id'] as String;
-    expect(id, isNot('draft'));
-    expect(h.opened.single.path, AppConstants.svcReportsEmail);
-    expect(h.opened.single.queryParameters['body'], contains(id));
-    expect(find.textContaining('Report sent'), findsOneWidget);
+    expect(h.posted.single['report_id'], isNot('draft'));
+    expect(h.opened, isEmpty);
+    expect(find.textContaining('Our server has it'), findsOneWidget);
     // Handled: the banner is gone and stays gone.
     expect(find.text('Oh hey — unexpected services'), findsNothing);
     expect(
@@ -105,13 +105,55 @@ void main() {
     expect(h.opened, hasLength(1));
   });
 
-  testWidgets('server down: the email still goes, and says so', (tester) async {
+  testWidgets('server down: says why before the email opens, with one id', (
+    tester,
+  ) async {
     final h = _Harness()..status = 503;
     await tester.pumpWidget(h.build());
     await tester.tap(find.text('Send report'));
     await tester.pumpAndSettle();
-    expect(find.textContaining("Couldn't reach our server"), findsOneWidget);
+    expect(find.text("Our server didn't get your report"), findsOneWidget);
+    expect(find.textContaining('HTTP 503'), findsOneWidget);
+    expect(h.opened, isEmpty);
+
+    await tester.tap(find.text('Email it instead'));
+    await tester.pumpAndSettle();
+    expect(h.opened.single.path, AppConstants.svcReportsEmail);
+    expect(
+      h.opened.single.queryParameters['body'],
+      contains(h.posted.single['report_id'] as String),
+    );
+    expect(find.textContaining('just hit send'), findsOneWidget);
+    expect(find.textContaining('Report sent'), findsNothing);
     expect(find.text('Oh hey — unexpected services'), findsNothing);
+  });
+
+  testWidgets('the email offer still works once the banner has gone', (
+    tester,
+  ) async {
+    final h = _Harness()..status = 503;
+    await tester.pumpWidget(h.build());
+    await tester.tap(find.text('Send report'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(h.build(showBanner: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Email it instead'));
+    await tester.pumpAndSettle();
+    expect(h.opened, hasLength(1));
+    expect(find.textContaining('just hit send'), findsOneWidget);
+  });
+
+  testWidgets('server down and no email wanted: the banner stays', (
+    tester,
+  ) async {
+    final h = _Harness()..status = 503;
+    await tester.pumpWidget(h.build());
+    await tester.tap(find.text('Send report'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(h.opened, isEmpty);
+    expect(find.text('Oh hey — unexpected services'), findsOneWidget);
   });
 
   testWidgets('both routes failing keeps the banner for a retry', (
@@ -123,17 +165,32 @@ void main() {
     await tester.pumpWidget(h.build());
     await tester.tap(find.text('Send report'));
     await tester.pumpAndSettle();
-    expect(find.textContaining("Couldn't send the report"), findsOneWidget);
+    await tester.tap(find.text('Email it instead'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('nothing was sent'), findsOneWidget);
     expect(find.text('Oh hey — unexpected services'), findsOneWidget);
 
     // The retry carries the same report id, so the backend can dedupe.
-    h
-      ..status = 201
-      ..mailOpens = true;
+    h.status = 201;
     await tester.tap(find.text('Send report'));
     await tester.pumpAndSettle();
     expect(h.posted, hasLength(2));
     expect(h.posted[0]['report_id'], h.posted[1]['report_id']);
+  });
+
+  testWidgets('the banner going away mid-send still confirms and marks it', (
+    tester,
+  ) async {
+    final h = _Harness();
+    await tester.pumpWidget(h.build());
+    await tester.tap(find.text('Send report'));
+    await tester.pumpWidget(h.build(showBanner: false));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Our server has it'), findsOneWidget);
+    expect(
+      _prefs.getString(SvcReportHandledNotifier.storageKey),
+      contains(_draft.itemKeys.single),
+    );
   });
 
   testWidgets('dismiss hides it without sending anything', (tester) async {
@@ -261,9 +318,12 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
+    h.status = 503;
     await tester.tap(find.text('Send report'));
     await tester.pumpAndSettle();
     expect(h.posted.single['user_note'], 'Firmware 2.1, bought 2025.');
+    await tester.tap(find.text('Email it instead'));
+    await tester.pumpAndSettle();
     expect(
       h.opened.single.queryParameters['body'],
       contains('From the user:\nFirmware 2.1, bought 2025.'),

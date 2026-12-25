@@ -60,8 +60,8 @@
     * a device report ("unexpected services" / "unexpected response"),
       ONLY when the user taps Send report or Email only on the banner that
       offers one (lib/widgets/unexpected_services_banner.dart). Send report POSTs it to
-      svc-reports.liberatedbread.com (OUR server) and opens the user's mail
-      app addressed to us. Email only does the mail half alone. The banner's
+      svc-reports.liberatedbread.com (OUR server); if that fails, it offers the
+      user's mail app addressed to us. Email only goes straight to the mail app. The banner's
       "What's sent?" shows the payload verbatim beforehand. It names the
       matched spec, the services the spec does not describe and/or the
       responses the app could not read, the app version, the platform and,
