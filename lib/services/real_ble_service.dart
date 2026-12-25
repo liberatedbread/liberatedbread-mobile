@@ -2037,6 +2037,14 @@ class RealBleService
       _notifyShareKey(deviceId, serviceUuid, charUuid),
       () => <List<int>>[],
     );
+    // The first of a connection only, and never what is in it: enough to tell
+    // a characteristic that is quiet from one that is not being shown.
+    if (ring.isEmpty) {
+      Log.ble.debug(
+        'first notification from $charUuid on $deviceId '
+        '(${value.length} byte(s))',
+      );
+    }
     ring.add(List<int>.of(value));
     if (ring.length > _recentNotificationsCap) ring.removeAt(0);
   }

@@ -23,6 +23,7 @@ import '../providers/device_spec_match_provider.dart';
 import '../providers/enphase_provider.dart';
 import '../providers/read_only_ble_provider.dart';
 import '../providers/ha_provider.dart';
+import '../providers/reading_history_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../services/saved_device_store.dart';
@@ -34,6 +35,7 @@ import '../providers/spec_choice_provider.dart';
 import '../providers/svc_report_provider.dart';
 import '../services/ble_connect_within.dart';
 import '../services/ble_service.dart';
+import '../services/reading_recorder.dart';
 import '../services/spec_codec.dart'
     show BleAutoReplyDto, BleHandshakeDto, CatalogueSpec, SafetyAdvisoryDto;
 import '../widgets/ad_banner_bar.dart';
@@ -171,12 +173,17 @@ class BleHandshakeAborted implements Exception {
 /// step two is how a half-initialized device comes to look initialized. The
 /// throw carries no list back, so anything this opened before it is cancelled
 /// here rather than left running with no owner.
+///
+/// [onNotification] gets everything the opened streams carry, for as long as
+/// they are open, except the questions answered here.
 @visibleForTesting
 Future<List<StreamSubscription<List<int>>>> runBleHandshake({
   required BleService ble,
   required String deviceId,
   required BleHandshakeDto handshake,
   Future<void>? abort,
+  void Function(String serviceUuid, String charUuid, List<int> value)?
+  onNotification,
 }) async {
   // Checked between steps and raced against each delay. A write or a read
   // already in flight cannot be recalled, but the step after it is not
@@ -197,6 +204,7 @@ Future<List<StreamSubscription<List<int>>>> runBleHandshake({
     );
   }
   final opened = <StreamSubscription<List<int>>>[];
+  final announced = <BleAutoReplyDto>{};
   try {
     for (final step in handshake.steps) {
       if (aborted) throw const BleHandshakeAborted();
@@ -224,13 +232,22 @@ Future<List<StreamSubscription<List<int>>>> runBleHandshake({
                 // the service's own ring keeps what arrives for whoever wants
                 // it later. All that is acted on here is a question the
                 // device drops the link over when nobody answers.
-                (value) => _answerDevice(
-                  ble,
-                  deviceId,
-                  handshake.replies,
-                  step.characteristicUuid,
-                  value,
-                ),
+                (value) {
+                  final answered = _answerDevice(
+                    ble,
+                    deviceId,
+                    handshake.replies,
+                    step.characteristicUuid,
+                    value,
+                    announced,
+                  );
+                  if (answered) return;
+                  onNotification?.call(
+                    serviceUuid,
+                    step.characteristicUuid,
+                    value,
+                  );
+                },
                 onError: (Object e) => Log.ble.debug(
                   'handshake notification on ${step.characteristicUuid}: $e',
                 ),
@@ -270,16 +287,21 @@ Future<List<StreamSubscription<List<int>>>> runBleHandshake({
   return opened;
 }
 
-/// Send what [replies] says answers [value], if it is a question at all.
+/// Send what [replies] says answers [value], if it is a question at all, and
+/// say whether it was one.
+///
+/// A keep-alive comes every few seconds for as long as the link is up, so only
+/// the first of each kind is logged; [announced] holds the ones that were.
 ///
 /// Never throws: a reply that fails is asked for again within seconds, and a
 /// link that has gone is the connection watcher's to report.
-void _answerDevice(
+bool _answerDevice(
   BleService ble,
   String deviceId,
   List<BleAutoReplyDto> replies,
   String characteristicUuid,
   List<int> value,
+  Set<BleAutoReplyDto> announced,
 ) {
   for (final reply in replies) {
     final prefix = reply.prefix;
@@ -287,6 +309,12 @@ void _answerDevice(
         value.length < prefix.length ||
         !listEquals(value.sublist(0, prefix.length), prefix)) {
       continue;
+    }
+    if (announced.add(reply)) {
+      Log.ble.debug(
+        '$deviceId asked ${describeFrame(value)}; answering it, now and '
+        'each time it asks again',
+      );
     }
     unawaited(
       ble
@@ -298,13 +326,15 @@ void _answerDevice(
           )
           .catchError(
             (Object e) => Log.ble.debug(
-              'could not answer $deviceId on $characteristicUuid',
+              'could not answer $deviceId when it asked '
+              '${describeFrame(value)}',
               error: e,
             ),
           ),
     );
-    return;
+    return true;
   }
+  return false;
 }
 
 class DeviceScreen extends ConsumerStatefulWidget {
@@ -1116,6 +1146,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
       if (_superseded(generation) || !mounted || !_connected) return;
       if (handshake.steps.isNotEmpty) onStart?.call();
       final abort = _handshakeAbort = Completer<void>();
+      final recorder = _recorderFor(chosen);
       final List<StreamSubscription<List<int>>> subs;
       try {
         subs = await runBleHandshake(
@@ -1123,6 +1154,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           deviceId: widget.device.id,
           handshake: handshake,
           abort: abort.future,
+          onNotification: recorder == null
+              ? null
+              : (service, char, value) =>
+                    unawaited(recorder.add(service, char, value)),
         );
       } on BleHandshakeAborted {
         // The link dropped, or the screen left, mid-handshake: the executor
@@ -1163,6 +1198,27 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         error: e,
       );
     }
+  }
+
+  /// What keeps the readings [chosen] sends, or null for a device whose
+  /// readings are not kept.
+  ReadingRecorder? _recorderFor(MatchedSpec chosen) {
+    final entity = recordedEntity(chosen.spec);
+    if (entity == null) return null;
+    // The container, not `ref`: a reading still being decoded when the screen
+    // is left is worth keeping, and `ref` is gone by then.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final deviceId = widget.device.id;
+    return ReadingRecorder(
+      deviceId: deviceId,
+      deviceName: widget.device.displayName,
+      specYaml: chosen.yaml,
+      entity: entity,
+      codec: ref.read(bleSpecCodecProvider(deviceId)),
+      onReading: (reading) => container
+          .read(readingHistoryProvider(deviceId).notifier)
+          .add(reading),
+    );
   }
 
   /// Record what spec this device matched on its saved record.

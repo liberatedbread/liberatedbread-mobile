@@ -102,6 +102,35 @@ void main() {
     expect(api.stateUpdates, isEmpty);
   });
 
+  test('says once why nothing is sent, and again after it was', () async {
+    final lines = <String>[];
+    final sink = Log.sink;
+    Log.sink = (r) => lines.add(r.message);
+    addTearDown(() => Log.sink = sink);
+    HaConfig? config;
+    final forwarder = HaSensorForwarder(
+      api: FakeHaApiClient(),
+      readConfig: () async => config,
+      minSendInterval: Duration.zero,
+    );
+    Future<void> send(int value) => forwarder.onDecodedValues(
+      deviceId: 'd',
+      specChar: _statusChar,
+      values: [_brightness(value)],
+    );
+    Iterable<String> why() => lines.where((l) => l.contains('not set up'));
+
+    await send(1);
+    await send(2);
+    expect(why(), hasLength(1));
+
+    config = _registered;
+    await send(3);
+    config = null;
+    await send(4);
+    expect(why(), hasLength(2));
+  });
+
   test('registers each sensor once, then only updates', () async {
     final api = FakeHaApiClient();
     final forwarder = _forwarder(api);

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decoded_number.dart';
 import '../core/hex.dart';
+import '../core/log.dart';
 import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ha_provider.dart';
@@ -178,6 +179,7 @@ Future<void> sendServiceCommand(
     params: params,
   );
   onEncoded?.call();
+  Log.ble.debug('sending $commandName to $deviceId');
   if (packets.length == 1) {
     return writeServiceCommand(
       container,

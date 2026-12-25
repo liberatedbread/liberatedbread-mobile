@@ -11,6 +11,7 @@ import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
 import 'package:liberated_bread_mobile/services/device_group_store.dart';
 import 'package:liberated_bread_mobile/services/health_history_store.dart';
+import 'package:liberated_bread_mobile/services/reading_history_store.dart';
 import 'package:liberated_bread_mobile/services/panel_resolution_cache.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_key_store.dart';
 import 'package:liberated_bread_mobile/services/saved_designs_store.dart';
@@ -94,6 +95,7 @@ void main() {
     savedDesigns: designs,
     panelResolutions: panels,
     healthHistory: health,
+    readingHistory: ReadingHistoryStore(prefs),
     rabbitAir: rabbitAir,
   );
 
@@ -173,8 +175,16 @@ void main() {
         '00112233445566778899aabbccddeeff',
       );
 
+      final readings = ReadingHistoryStore(prefs);
+      SavedReading reading(String text, int day) =>
+          SavedReading(text: text, unit: 'm', at: DateTime(2026, 10, day));
+      await readings.save(_old, [reading('3', 3), reading('1', 1)]);
+      await readings.save(_new, [reading('2', 2)]);
+
       final result = await relink();
 
+      expect(readings.load(_new).map((r) => r.text), ['3', '2', '1']);
+      expect(readings.load(_old), isEmpty);
       expect(SpecChoiceStore(prefs).load(), {_new: 'Lamp v2|Acme'});
       expect(designs.load(_new).map((d) => d.contentHash), ['a', 'b']);
       expect(designs.load(_old), isEmpty);

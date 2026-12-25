@@ -12,6 +12,7 @@ import '../providers/ble_provider.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/device_spec_match_provider.dart' show specKeyOf;
 import '../providers/health_history_provider.dart';
+import '../providers/reading_history_provider.dart';
 import '../providers/network_control_provider.dart'
     show rabbitAirKeyStoreProvider;
 import '../providers/panel_resolution_cache_provider.dart';
@@ -249,6 +250,7 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
     final savedDesigns = ref.read(savedDesignsStoreProvider);
     final panels = ref.read(panelResolutionCacheProvider);
     final health = ref.read(healthHistoryStoreProvider);
+    final readings = ref.read(readingHistoryStoreProvider);
     final rabbitAir = ref.read(rabbitAirKeyStoreProvider);
     final directAtt = ref.read(directAttRouterProvider);
     setState(() => _linking = true);
@@ -269,6 +271,7 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
         savedDesigns: savedDesigns,
         panelResolutions: panels,
         healthHistory: health,
+        readingHistory: readings,
         rabbitAir: rabbitAir,
         directAtt: directAtt,
       );

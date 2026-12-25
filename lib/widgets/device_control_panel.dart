@@ -18,6 +18,7 @@ import '../providers/spec_choice_provider.dart';
 import '../screens/device_type_picker_screen.dart' show chooseDeviceType;
 import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
+import '../services/reading_recorder.dart' show recordedEntity;
 import '../services/spec_codec.dart';
 import 'binary_sensor_card.dart';
 import 'casambi_network_panel.dart';
@@ -30,6 +31,7 @@ import 'local_access_notice.dart';
 import 'light_control_card.dart';
 import 'rabbit_air_controls_panel.dart';
 import 'raw_characteristic_widget.dart';
+import 'reading_history_card.dart';
 import 'setpoint_control_card.dart';
 import 'switch_control_card.dart';
 import 'treadmill_control_card.dart';
@@ -622,6 +624,11 @@ class DeviceControlPanel extends ConsumerWidget {
           deviceId: deviceId,
           readings: readings,
           specYaml: match!.yaml,
+        ),
+      if (match != null && recordedEntity(match.spec) != null)
+        ReadingHistoryCard(
+          key: const ValueKey('reading-history'),
+          deviceId: deviceId,
         ),
       if (hiddenNames.isNotEmpty)
         _HiddenEntitiesNote(
