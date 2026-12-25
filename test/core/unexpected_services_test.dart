@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/core/unexpected_services.dart';
 
@@ -62,10 +64,10 @@ void main() {
           announced: [
             '_hue._tcp.local.',
             '_http._tcp.local',
-            '_matter._tcp.local',
+            '_acme-setup._tcp.local',
           ],
         ),
-        ['_matter._tcp'],
+        ['_acme-setup._tcp'],
       );
     });
   });
@@ -85,5 +87,72 @@ void main() {
         ['urn:belkin:service:insight:1'],
       );
     });
+
+    test('a unit number is masked, so two TVs give one finding', () {
+      expect(
+        unexpectedSsdpTargets(
+          declared: ['roku:ecp'],
+          answered: ['acme:helper-1234567890', 'acme:helper-987654321'],
+        ),
+        ['acme:helper-<id>'],
+      );
+    });
+
+    test('masking leaves ordinary targets alone', () {
+      for (final target in [
+        'urn:schemas-upnp-org:device:mediarenderer:1',
+        'urn:belkin:device:controllee:1',
+        'roku:ecp',
+        'acme:facade-decade',
+      ]) {
+        expect(normalizeSsdpTarget(target), target);
+      }
+      expect(normalizeSsdpTarget('acme:hub-00a1b2c3d4e5'), 'acme:hub-<id>');
+    });
+
+    test(
+      'a Roku TV with Netflix, Spotify and HomeKit has nothing to report',
+      () {
+        expect(
+          unexpectedSsdpTargets(
+            declared: ['roku:ecp'],
+            answered: [
+              'roku:ecp',
+              'roku:rtvaccel-1234567890',
+              'upnp:rootdevice',
+              'urn:dial-multiscreen-org:service:dial:1',
+              'urn:mdx-netflix-com:service:target:3',
+              'urn:schemas-upnp-org:device:mdxdevice:1',
+            ],
+          ),
+          isEmpty,
+        );
+        expect(
+          unexpectedMdnsTypes(
+            declared: ['_airplay._tcp'],
+            announced: ['_airplay._tcp', '_hap._tcp', '_spotify-connect._tcp'],
+          ),
+          isEmpty,
+        );
+      },
+    );
+  });
+
+  test('covers every row of the shared service type registry', () {
+    final rows = File(
+      'vendor/protocol-specs/registries/shared-service-types.tsv',
+    ).readAsLinesSync().skip(1).where((line) => line.isNotEmpty);
+    expect(rows, isNotEmpty);
+    for (final row in rows) {
+      final [type, kind, ...] = row.split('\t');
+      switch (kind) {
+        case 'mdns':
+          expect(genericMdnsTypes, contains(normalizeServiceType(type)));
+        case 'ssdp':
+          expect(genericSsdpTargets, contains(normalizeSsdpTarget(type)));
+        default:
+          fail('unknown registry kind "$kind" for $type');
+      }
+    }
   });
 }
