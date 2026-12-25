@@ -67,6 +67,10 @@ ALLOWED_ABSENT=(
   'lib/core/icons/appliance_glyphs.dart'
   'lib/core/icons/remote_glyphs.dart'
   'lib/core/icons/sensor_glyphs.dart'
+  # `const` IconData and nothing else, for the same reason as the tables above.
+  # custom_glyphs_test.dart checks what can go wrong: that the bundled font
+  # has a glyph at every code point named here.
+  'lib/core/icons/custom_glyphs.dart'
 )
 
 # Generated output, ignored by codecov.yml for the reasons argued there. Keep

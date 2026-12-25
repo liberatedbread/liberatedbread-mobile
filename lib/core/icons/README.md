@@ -31,3 +31,11 @@ cover them would cost about a megabyte for a handful of entities. An unmapped
 name falls back to what the entity's `device_class` implies, which is the
 answer the app gave before specs could ask for an icon at all — so a new
 `icon:` upstream degrades to the old behaviour rather than to a blank.
+
+## When Material has no honest glyph
+
+`custom_glyphs.dart` names the few pictures the app draws itself, in
+`assets/fonts/LiberatedBreadIcons.ttf` (about a kilobyte). They are ordinary
+`IconData`, so they work anywhere a Material icon does. The font is generated:
+add the strokes and a new code point to `scripts/regen-icon-font.py`, run it,
+and name the code point in `custom_glyphs.dart`.
