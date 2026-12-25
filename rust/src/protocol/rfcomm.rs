@@ -141,6 +141,96 @@ struct Framing {
     text: bool,
     prompt: Vec<u8>,
     line: Vec<u8>,
+    /// HDLC's way: 7E on either side of a frame, and 7D before any 7E or 7D
+    /// inside it, that byte's bit 5 turned over.
+    flagged: bool,
+}
+
+const FLAG: u8 = 0x7e;
+const ESCAPE: u8 = 0x7d;
+
+/// Alarms the device keeps and rings by itself, one to a slot.
+///
+/// Read from the `scheduling` block, the command that writes a slot, known by
+/// its parameters, and the repeat codes in `protocol_details.repeat_byte`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamAlarms {
+    pub slots: u8,
+    set: String,
+    clear: String,
+    once: f64,
+    daily: f64,
+}
+
+/// One alarm. The date is the day a one-off rings, and for a daily one the
+/// day it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alarm {
+    pub daily: bool,
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+/// A command and what goes in it.
+pub type Filled = (String, HashMap<String, f64>);
+
+const ALARM_DATE_AND_TIME: [&str; 5] = ["year", "month", "day", "hour", "minute"];
+
+fn settable(command: &StreamCommand) -> Vec<&str> {
+    let mut names: Vec<&str> = command
+        .command
+        .parameters
+        .iter()
+        .flat_map(|p| p.params.iter())
+        .filter(|(_, p)| p.is_user_settable())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// The device's alarms, when the spec says enough to write every slot.
+fn alarms(
+    scheduling: &Value,
+    details: &Value,
+    commands: &[StreamCommand],
+    variants: &[String],
+) -> Option<StreamAlarms> {
+    if scheduling.get("supported").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let slots = scheduling.get("storage")?.get("slots")?;
+    let slots = slots.as_u64().or_else(|| {
+        // With the model unknown, the fewest any has.
+        slots
+            .as_mapping()?
+            .iter()
+            .filter(|(model, _)| {
+                variants.is_empty() || variants.iter().any(|v| Some(v.as_str()) == model.as_str())
+            })
+            .filter_map(|(_, n)| n.as_u64())
+            .min()
+    })?;
+    let mut wanted = vec!["slot", "enabled", "repeat"];
+    wanted.extend(ALARM_DATE_AND_TIME);
+    wanted.sort_unstable();
+    let usable = || commands.iter().filter(|c| c.unsupported.is_none());
+    let set = usable().find(|c| settable(c) == wanted)?;
+    let clear = usable().find(|c| settable(c) == ["slot"] && c.name.contains("alarm"))?;
+    let code = |key| match hex(details.get("repeat_byte")?, key)[..] {
+        [byte] => Some(f64::from(byte)),
+        _ => None,
+    };
+    Some(StreamAlarms {
+        slots: u8::try_from(slots).ok().filter(|n| *n > 0)?,
+        set: set.name.clone(),
+        clear: clear.name.clone(),
+        once: code("one_shot")?,
+        daily: code("every_day")?,
+    })
 }
 
 /// Everything a client needs to drive one Classic device.
@@ -155,6 +245,7 @@ pub struct ClassicSpec {
     pub commands: Vec<StreamCommand>,
     pub handshake: Vec<Step>,
     pub entities: Vec<StreamEntity>,
+    pub alarms: Option<StreamAlarms>,
     known: Vec<Known>,
     framing: Framing,
 }
@@ -172,6 +263,10 @@ struct Raw {
     entities: Vec<Value>,
     #[serde(default)]
     obd: Value,
+    #[serde(default)]
+    scheduling: Value,
+    #[serde(default)]
+    protocol_details: Value,
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -268,6 +363,7 @@ fn framing(serial: &Value) -> Framing {
         ),
         prompt: hex(serial, "prompt"),
         line: hex(serial, "line_terminator"),
+        flagged: false,
     }
 }
 
@@ -302,14 +398,45 @@ fn endpoints(classic: &Value, variants: &[String]) -> Vec<Endpoint> {
     out
 }
 
+/// Count the texts a `string` parameter may be from 0; see
+/// [`crate::spec::types::Parameter::texts`].
+fn number_texts(command: &mut Value) {
+    let parameters = command
+        .get_mut("parameters")
+        .and_then(Value::as_mapping_mut)
+        .into_iter()
+        .flat_map(|m| m.values_mut())
+        .filter_map(Value::as_mapping_mut);
+    for parameter in parameters {
+        let texts = parameter
+            .get("allowed")
+            .and_then(Value::as_sequence)
+            .and_then(|all| all.iter().map(|t| t.as_str().map(str::to_string)).collect());
+        let texts: Vec<String> = match texts {
+            Some(texts) if parameter.get("type").and_then(Value::as_str) == Some("string") => texts,
+            _ => continue,
+        };
+        parameter.insert(
+            "allowed".into(),
+            (0..texts.len()).collect::<Vec<_>>().into(),
+        );
+        if parameter.get("labels").is_none() {
+            parameter.insert("labels".into(), texts.clone().into());
+        }
+        parameter.insert("texts".into(), texts.into());
+    }
+}
+
 /// The wire form of a declared command, or None for one with no bytes.
 fn wire_command(raw: &Value) -> Option<Command> {
+    let mut raw = raw.clone();
+    number_texts(&mut raw);
     let mut command: Command = serde_yaml::from_value(raw.clone()).ok()?;
     if command.template.is_some() {
         command.value = None;
     } else if command.value.is_none() {
         // A text command may be its own ASCII.
-        let body = text(raw, "body").filter(|b| !b.contains('{'))?;
+        let body = text(&raw, "body").filter(|b| !b.contains('{'))?;
         command.value = Some(body.as_bytes().to_vec());
     }
     Some(command)
@@ -357,7 +484,7 @@ fn stream_command(name: &str, command: Command, response: Option<&Value>) -> Str
             unsupported = Some(format!("undeclared parameter '{parameter}'"));
             continue;
         };
-        if !def.value_type.is_encodable_param() {
+        if !def.carried_type().is_encodable_param() {
             unsupported = Some(format!("{} parameter '{parameter}'", def.value_type));
         }
         let Some(source) = def.source.as_deref() else {
@@ -462,6 +589,24 @@ fn entity(raw: &Value, commands: &[StreamCommand], known: &[Known]) -> Option<St
     if frame.is_none() && actions.is_empty() {
         return None;
     }
+    let mut options = option_table(mapping);
+    if options.is_empty() {
+        // A select with nothing to read back lists its choices once, on the
+        // parameter it fills.
+        options = actions
+            .iter()
+            .filter(|a| a.role == "select_option")
+            .filter_map(|a| {
+                let command = commands.iter().find(|c| c.name == a.command)?;
+                let set = command.command.parameters.as_ref()?;
+                set.params
+                    .get(a.value_parameter.as_ref()?)?
+                    .allowed_with_labels()
+            })
+            .flatten()
+            .map(|(value, label)| (value, label.unwrap_or_else(|| value.to_string())))
+            .collect();
+    }
     Some(StreamEntity {
         name: text(raw, "name")?.to_string(),
         platform: text(raw, "platform").unwrap_or("sensor").to_string(),
@@ -472,7 +617,7 @@ fn entity(raw: &Value, commands: &[StreamCommand], known: &[Known]) -> Option<St
             .map(str::to_string),
         frame: frame.map(str::to_string),
         field: field.map(str::to_string),
-        options: option_table(mapping),
+        options,
         on_value: mapping.get("on_value").and_then(Value::as_i64),
         min: raw.get("min").and_then(Value::as_f64),
         max: raw.get("max").and_then(Value::as_f64),
@@ -524,7 +669,7 @@ impl ClassicSpec {
             return Err("no control service it can open over RFCOMM".into());
         }
 
-        let framing = framing(serial);
+        let mut framing = framing(serial);
         let primary = spec.device.protocol == Protocol::Other("bluetooth_classic".into());
         let mut commands = Vec::new();
         let mut known = Vec::new();
@@ -581,8 +726,13 @@ impl ClassicSpec {
 
         // 94Fifty's replies are spelled as they read once unstuffed, so on
         // the wire not one starts as its prefix says.
+        framing.flagged = framing.starts == [[FLAG]]
+            && framing.length.is_none()
+            && known.iter().all(|k| k.prefix[0] != Some(FLAG));
         let start_agrees = |frame: &Known| {
-            framing.starts.is_empty() || framing.starts.iter().any(|s| agrees(&frame.prefix, s))
+            framing.flagged
+                || framing.starts.is_empty()
+                || framing.starts.iter().any(|s| agrees(&frame.prefix, s))
         };
         if let Some(frame) = known.iter().find(|k| !start_agrees(k)) {
             return Err(format!(
@@ -634,11 +784,16 @@ impl ClassicSpec {
         };
         let (here, elsewhere): (Vec<&Value>, Vec<&Value>) =
             raw.entities.iter().partition(|e| applies(e));
-        let entities = here
+        let mut entities: Vec<StreamEntity> = here
             .iter()
             .filter(|_| primary)
             .filter_map(|e| entity(e, &commands, &known))
             .collect();
+        let alarms = alarms(&raw.scheduling, &raw.protocol_details, &commands, &variants);
+        if let Some(alarms) = &alarms {
+            // The list of alarms does this, and would not know it was done.
+            entities.retain(|e| !e.actions.iter().any(|a| a.command == alarms.clear));
+        }
         let used: Vec<&str> = here.iter().flat_map(|e| commands_of(e)).collect();
         for name in elsewhere.iter().flat_map(|e| commands_of(e)) {
             let needed = used.contains(&name) || handshake.iter().any(|s| s.command == name);
@@ -660,6 +815,7 @@ impl ClassicSpec {
             commands,
             handshake,
             entities,
+            alarms,
             known,
             framing,
         })
@@ -682,6 +838,58 @@ impl ClassicSpec {
             return Err(ProtocolError::UnsupportedCommandEncoding(why.clone()));
         }
         crate::codec::types::encode_command(&command.command, params)
+    }
+
+    /// What to send so the device holds exactly `wanted`. Every slot is
+    /// written: it keeps ringing whatever an unwritten one last held.
+    pub fn alarm_writes(&self, wanted: &[Alarm]) -> Result<Vec<Filled>, ProtocolError> {
+        let refuse = |why: String| ProtocolError::UnsupportedCommandEncoding(why);
+        let Some(alarms) = &self.alarms else {
+            return Err(refuse("this device keeps no alarms".into()));
+        };
+        if wanted.len() > usize::from(alarms.slots) {
+            return Err(refuse(format!("it holds {} alarms", alarms.slots)));
+        }
+        let set = self.commands.iter().find(|c| c.name == alarms.set);
+        let raw = |name: &str, value: f64| {
+            let p = set.and_then(|c| c.command.parameters.as_ref()?.params.get(name));
+            let offset = p.and_then(|p| p.value_offset).unwrap_or(0.0);
+            (value - offset) / p.and_then(|p| p.scale).unwrap_or(1.0)
+        };
+        let writes: Vec<Filled> = (0..alarms.slots)
+            .map(|i| {
+                let slot = ("slot".to_string(), f64::from(i) + 1.0);
+                let Some(alarm) = wanted.get(usize::from(i)) else {
+                    return (alarms.clear.clone(), HashMap::from([slot]));
+                };
+                let when = [
+                    f64::from(alarm.year),
+                    f64::from(alarm.month),
+                    f64::from(alarm.day),
+                    f64::from(alarm.hour),
+                    f64::from(alarm.minute),
+                ];
+                let repeat = if alarm.daily {
+                    alarms.daily
+                } else {
+                    alarms.once
+                };
+                let mut values = HashMap::from([
+                    slot,
+                    ("enabled".to_string(), 1.0),
+                    ("repeat".to_string(), repeat),
+                ]);
+                for (name, value) in ALARM_DATE_AND_TIME.into_iter().zip(when) {
+                    values.insert(name.to_string(), raw(name, value));
+                }
+                (alarms.set.clone(), values)
+            })
+            .collect();
+        // All of it checked before any of it is sent.
+        for (command, values) in &writes {
+            self.encode(command, values)?;
+        }
+        Ok(writes)
     }
 
     pub fn splitter(&self) -> Splitter {
@@ -825,6 +1033,13 @@ impl Splitter {
                 });
                 continue;
             }
+            if self.framing.flagged {
+                let Some(frame) = self.flagged_frame(quiet) else {
+                    break;
+                };
+                out.extend(frame);
+                continue;
+            }
             match self.cut(quiet) {
                 Cut::Wait => break,
                 Cut::Frame(len, names) => out.push(Frame {
@@ -846,6 +1061,51 @@ impl Splitter {
             }
         }
         out
+    }
+
+    /// The next frame between two flags, unwrapped. `None` to wait for more,
+    /// `Some(None)` for a flag with nothing before it.
+    fn flagged_frame(&mut self, quiet: bool) -> Option<Option<Frame>> {
+        let whole = self.buffer[0] == FLAG;
+        let end = (1..self.buffer.len()).find(|&i| self.buffer[i] == FLAG);
+        let end = end.or_else(|| {
+            (quiet || self.buffer.len() > self.framing.max).then_some(self.buffer.len())
+        })?;
+        // The flag that ends one frame may start the next, so it stays.
+        let closed = whole && end < self.buffer.len();
+        let raw: Vec<u8> = self.buffer.drain(..end).collect();
+        if raw == [FLAG] {
+            return Some(None);
+        }
+        if !closed {
+            return Some(Some(Frame {
+                bytes: raw,
+                names: Vec::new(),
+                text: false,
+            }));
+        }
+        let mut bytes = Vec::with_capacity(raw.len());
+        let mut inside = raw[1..].iter();
+        while let Some(&byte) = inside.next() {
+            match (byte, inside.as_slice().first()) {
+                (ESCAPE, Some(escaped)) => {
+                    bytes.push(escaped ^ 0x20);
+                    inside.next();
+                }
+                _ => bytes.push(byte),
+            }
+        }
+        let names = self
+            .known
+            .iter()
+            .filter(|k| matches!(fit(k.prefix.iter().copied(), &bytes), Fit::Yes))
+            .map(|k| k.name.clone())
+            .collect();
+        Some(Some(Frame {
+            bytes,
+            names,
+            text: false,
+        }))
     }
 
     /// Where the text held ends, and whether its prompt ended it.

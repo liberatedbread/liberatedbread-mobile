@@ -551,6 +551,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassicActionDto dco_decode_classic_action_dto(dynamic raw);
 
   @protected
+  ClassicAlarmDto dco_decode_classic_alarm_dto(dynamic raw);
+
+  @protected
   ClassicCommandDto dco_decode_classic_command_dto(dynamic raw);
 
   @protected
@@ -585,6 +588,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassicValueDto dco_decode_classic_value_dto(dynamic raw);
+
+  @protected
+  ClassicWriteDto dco_decode_classic_write_dto(dynamic raw);
 
   @protected
   CodeplugBlockDto dco_decode_codeplug_block_dto(dynamic raw);
@@ -799,6 +805,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ClassicActionDto> dco_decode_list_classic_action_dto(dynamic raw);
 
   @protected
+  List<ClassicAlarmDto> dco_decode_list_classic_alarm_dto(dynamic raw);
+
+  @protected
   List<ClassicCommandDto> dco_decode_list_classic_command_dto(dynamic raw);
 
   @protected
@@ -824,6 +833,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ClassicValueDto> dco_decode_list_classic_value_dto(dynamic raw);
+
+  @protected
+  List<ClassicWriteDto> dco_decode_list_classic_write_dto(dynamic raw);
 
   @protected
   List<CodeplugBlockDto> dco_decode_list_codeplug_block_dto(dynamic raw);
@@ -2309,6 +2321,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassicActionDto sse_decode_classic_action_dto(SseDeserializer deserializer);
 
   @protected
+  ClassicAlarmDto sse_decode_classic_alarm_dto(SseDeserializer deserializer);
+
+  @protected
   ClassicCommandDto sse_decode_classic_command_dto(
     SseDeserializer deserializer,
   );
@@ -2351,6 +2366,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassicValueDto sse_decode_classic_value_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicWriteDto sse_decode_classic_write_dto(SseDeserializer deserializer);
 
   @protected
   CodeplugBlockDto sse_decode_codeplug_block_dto(SseDeserializer deserializer);
@@ -2617,6 +2635,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ClassicAlarmDto> sse_decode_list_classic_alarm_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ClassicCommandDto> sse_decode_list_classic_command_dto(
     SseDeserializer deserializer,
   );
@@ -2658,6 +2681,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ClassicValueDto> sse_decode_list_classic_value_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicWriteDto> sse_decode_list_classic_write_dto(
     SseDeserializer deserializer,
   );
 
@@ -4562,6 +4590,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_classic_alarm_dto(
+    ClassicAlarmDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_classic_command_dto(
     ClassicCommandDto self,
     SseSerializer serializer,
@@ -4630,6 +4664,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_classic_value_dto(
     ClassicValueDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_write_dto(
+    ClassicWriteDto self,
     SseSerializer serializer,
   );
 
@@ -5003,6 +5043,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_classic_alarm_dto(
+    List<ClassicAlarmDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_classic_command_dto(
     List<ClassicCommandDto> self,
     SseSerializer serializer,
@@ -5053,6 +5099,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_classic_value_dto(
     List<ClassicValueDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_write_dto(
+    List<ClassicWriteDto> self,
     SseSerializer serializer,
   );
 

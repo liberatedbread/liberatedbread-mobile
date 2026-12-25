@@ -263,7 +263,7 @@ fn what_the_engine_would_get_wrong_is_refused() {
     let refused = |serial: &str, rest: &str| read(&device(serial, rest), "x").unwrap_err();
     assert!(refused(PLAIN, &format!("{prose}\n{commands}")).contains("handshake"));
     let stuffed = r#"
-    framing: { rx_start_bytes: ["7e"] }
+    framing: { rx_start_bytes: ["7f"] }
     unsolicited: [{ name: shot, prefix: "83 21" }]
 "#;
     assert!(refused(stuffed, commands).contains("wrapped"));
@@ -338,4 +338,122 @@ fn every_obd_adapter_asks_the_car_the_same_way() {
     assert_eq!(spec.encode("read_vin", &HashMap::new()).unwrap(), b"0902\r");
     let vin = spec.commands.iter().find(|c| c.name == "read_vin").unwrap();
     assert_eq!(vin.reply, Reply::Text);
+}
+
+fn pill_box(name: &str) -> ClassicSpec {
+    let yaml =
+        include_str!("../../../vendor/protocol-specs/device-specs/devices/quin-pillcalendar.yaml");
+    read(yaml, name).unwrap()
+}
+
+#[test]
+fn alarms_fill_every_slot_as_the_vendors_app_does() {
+    let spec = pill_box("A170");
+    let bytes = |wanted: &[Alarm]| -> Vec<Vec<u8>> {
+        spec.alarm_writes(wanted)
+            .unwrap()
+            .iter()
+            .map(|(command, values)| spec.encode(command, values).unwrap())
+            .collect()
+    };
+    let evening = Alarm {
+        daily: true,
+        year: 2026,
+        month: 9,
+        day: 27,
+        hour: 20,
+        minute: 0,
+    };
+    let once = Alarm {
+        daily: false,
+        month: 10,
+        day: 3,
+        hour: 12,
+        minute: 15,
+        ..evening
+    };
+    let sent = bytes(&[once, evening]);
+    assert_eq!(sent.len(), 7);
+    // The spec's own vectors, but for the slot number.
+    assert_eq!(sent[0], hex_bytes("23 53 03 01 01 00 1A 0A 03 0C 0F 00"));
+    assert_eq!(sent[1], hex_bytes("23 53 03 02 01 01 1A 09 1B 14 00 00"));
+    assert_eq!(sent[6], hex_bytes("23 53 03 07 00 00 01 01 01 01 01 00"));
+    assert_eq!(bytes(&[])[0][3..5], [1, 0]);
+
+    assert!(spec.alarm_writes(&[evening; 8]).is_err());
+    let nonsense = Alarm {
+        hour: 24,
+        ..evening
+    };
+    assert!(spec.alarm_writes(&[nonsense]).is_err());
+}
+
+fn hex_bytes(text: &str) -> Vec<u8> {
+    parse_hex_bytes(text).unwrap()
+}
+
+#[test]
+fn the_model_says_how_many_alarms_there_are() {
+    let slots = |name| pill_box(name).alarms.unwrap().slots;
+    assert_eq!((slots("A170"), slots("A1310"), slots("")), (7, 6, 6));
+    // Its list of alarms stands in for a button to clear each.
+    let spec = pill_box("A170");
+    assert!(spec
+        .entities
+        .iter()
+        .all(|e| !e.name.starts_with("Clear Alarm")));
+    let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
+    assert_eq!(plain.alarms, None);
+    assert!(plain.alarm_writes(&[]).is_err());
+}
+
+#[test]
+fn a_text_choice_is_sent_as_the_text() {
+    let yaml = include_str!("../../../vendor/protocol-specs/device-specs/devices/parrot-zik.yaml");
+    let spec = read(yaml, "").unwrap();
+    let room = spec
+        .entities
+        .iter()
+        .find(|e| e.name == "Concert Hall Room")
+        .unwrap();
+    assert_eq!(room.options[2], (2, "Jazz club".to_string()));
+    let action = &room.actions[0];
+    let blank = action.value_parameter.clone().unwrap();
+    let sent = spec
+        .encode(&action.command, &HashMap::from([(blank.clone(), 2.0)]))
+        .unwrap();
+    assert!(sent.windows(4).any(|w| w == b"jazz"), "{sent:02x?}");
+    assert_eq!(usize::from(sent[0]) << 8 | usize::from(sent[1]), sent.len());
+    assert!(spec
+        .encode(&action.command, &HashMap::from([(blank, 9.0)]))
+        .is_err());
+}
+
+#[test]
+fn frames_between_flags_are_unwrapped() {
+    let yaml =
+        include_str!("../../../vendor/protocol-specs/device-specs/devices/94fifty-basketball.yaml");
+    let spec = read(yaml, "").unwrap();
+    assert!(spec.entities.iter().any(|e| e.name == "Power Off"));
+    let mut splitter = spec.splitter();
+    assert!(splitter.receive(&[0x7e, 0x83, 0x21, 0x00]).is_empty());
+    // An escaped 7E inside it, and one flag between two frames.
+    let got = frames(splitter.receive(&[0x7d, 0x5e, 0x01, 0x7e, 0x83, 0x21, 0x02, 0x7e]));
+    assert_eq!(
+        got,
+        [
+            (
+                vec![0x83, 0x21, 0x00, 0x7e, 0x01],
+                "shooting_record".to_string()
+            ),
+            (vec![0x83, 0x21, 0x02], "shooting_record".to_string()),
+        ]
+    );
+    // Two flags between them, and noise before a flag.
+    let got = frames(splitter.receive(&[0x7e, 0x83, 0x21, 0x03, 0x7e]));
+    assert_eq!(got.len(), 1);
+    assert!(splitter.idle().is_empty());
+    let got = frames(splitter.receive(&[0xaa, 0x7e, 0x83, 0x21, 0x04, 0x7e]));
+    assert_eq!(got[0], (vec![0xaa], String::new()));
+    assert_eq!(got[1].1, "shooting_record");
 }

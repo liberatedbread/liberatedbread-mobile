@@ -11,6 +11,7 @@ import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
+import 'package:liberated_bread_mobile/widgets/classic_alarms_card.dart';
 import 'package:liberated_bread_mobile/widgets/classic_device_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -135,6 +136,75 @@ void main() {
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
     expect(find.text('Connected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('daily alarms: added, sent whole, switched off and deleted', (
+    tester,
+  ) async {
+    if (!rust) return markTestSkipped('Rust lib not loaded');
+    final box = FakePillBox();
+    final links = FakeClassicLinks(reply: box.answer);
+    await show(tester, links);
+    await tester.tap(find.textContaining('I understand'));
+    Future<void> settle() async {
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+
+    await settle();
+    Finder card(Finder inside) =>
+        find.descendant(of: find.byType(ClassicAlarmsCard), matching: inside);
+    // The list stands in for the spec's button per slot.
+    expect(find.textContaining('Clear Alarm Slot'), findsNothing);
+
+    // It would wipe what the box holds, so it asks, and no means no.
+    await tester.tap(card(find.text('Add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await settle();
+    expect(box.slots, isEmpty);
+    expect(card(find.byType(Switch)), findsNothing);
+
+    await tester.tap(card(find.text('Add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    links.written.clear();
+    await tester.tap(find.text('Replace'));
+    await settle();
+    expect(links.written.first.sublist(0, 3), [0x23, 0x53, 0x01]);
+    expect(box.slots.keys, [1, 2, 3, 4, 5, 6, 7]);
+    expect(box.slots[1]!.sublist(0, 2), [1, 1], reason: 'on, every day');
+    final cleared = [0, 0, 1, 1, 1, 1, 1, 0];
+    expect(box.slots[2], cleared);
+    expect(card(find.textContaining('Sent.')), findsOneWidget);
+
+    await tester.tap(card(find.text('Every day')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Once').last);
+    await settle();
+    expect(box.slots[1]!.sublist(0, 2), [1, 0]);
+    expect(card(find.textContaining('Once, ')), findsOneWidget);
+
+    await tester.tap(card(find.byType(Switch)));
+    await settle();
+    expect(box.slots[1], cleared);
+
+    // Remembered over a new connection.
+    links.link!.hangUp();
+    await settle();
+    await tester.tap(find.text('Connect'));
+    await settle();
+    expect(card(find.byType(Switch)), findsOneWidget, reason: 'remembered');
+    box.slots.clear();
+    await tester.tap(card(find.byTooltip('Delete alarm')));
+    await settle();
+    expect(card(find.byType(Switch)), findsNothing);
+    expect(box.slots.values, everyElement(cleared));
     expect(tester.takeException(), isNull);
   });
 

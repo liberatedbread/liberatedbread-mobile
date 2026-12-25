@@ -3166,6 +3166,10 @@ pub struct Parameter {
     /// Enumerated set of allowed integer values (admore setting_id commands).
     #[serde(default)]
     pub allowed: Option<Vec<i64>>,
+    /// The texts a `string` parameter chooses between. `allowed` then counts
+    /// them from 0, a number being all that crosses to a control.
+    #[serde(default)]
+    pub texts: Option<Vec<String>>,
     /// Human-readable labels paired with `allowed`, for UI display.
     #[serde(default)]
     pub labels: Option<Vec<String>>,
@@ -3341,6 +3345,7 @@ impl Default for Parameter {
             max: None,
             default: None,
             allowed: None,
+            texts: None,
             labels: None,
             values: None,
             description: None,
@@ -3377,6 +3382,18 @@ impl Parameter {
     /// `source`, which nothing parsed.
     pub fn is_user_settable(&self) -> bool {
         self.auto.is_none() && self.default.is_none() && self.source.is_none()
+    }
+
+    /// The type a client gives this parameter's value as. A number stands for
+    /// some text parameters: the digits of a whole number, for one counted in
+    /// a `unit`, and which of [`Self::texts`] to send.
+    pub fn carried_type(&self) -> ValueType {
+        let text = self.value_type == ValueType::String && self.is_user_settable();
+        match (text, &self.texts, &self.unit) {
+            (true, Some(_), _) => ValueType::Uint8,
+            (true, None, Some(_)) => ValueType::Uint32,
+            _ => self.value_type.clone(),
+        }
     }
 
     /// The choices this parameter offers, as (raw value, label) pairs in the
