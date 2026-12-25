@@ -45,7 +45,7 @@
       names of its lights, which is what makes control over Bluetooth
       possible afterwards. Disclosed on the form that asks for it.
     * a repeater search the user starts from the Radio tab ("Suggest channels
-      near me"): the US state(s) in range, worked out ON the device from one
+      near me"): the US state(s) or Canadian province(s) in range, worked out ON the device from one
       position (lib/services/us_state_resolver.dart), go to each directory
       the user has turned on. Coordinates never leave the device.
       - myGMRS, api.mygmrs.com (lib/services/mygmrs_client.dart) — the state

@@ -1,7 +1,9 @@
 {
   "source": "https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_state_20m.zip",
   "source_note": "US Census Bureau cartographic boundary file, 1:20,000,000. A work of the United States government: public domain.",
-  "retrieved": "2026-08-28",
+  "source_ca": "https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_1_states_provinces.zip",
+  "source_ca_note": "Natural Earth admin 1 states and provinces, 1:50,000,000: public domain.",
+  "retrieved": "2026-12-25",
   "regenerate": "python3 scripts/regen-radio-state-bounds.py",
   "states": [
     {"code": "AK", "fips": "02", "name": "Alaska", "boxes": [{"minLon": 172.4589, "minLat": 51.3372, "maxLon": 179.7739, "maxLat": 53.0086}, {"minLon": -179.1743, "minLat": 51.2199, "maxLon": -129.9823, "maxLat": 71.3526}]},
@@ -55,6 +57,19 @@
     {"code": "WA", "fips": "53", "name": "Washington", "boxes": [{"minLon": -124.7258, "minLat": 45.5443, "maxLon": -116.916, "maxLat": 49.0025}]},
     {"code": "WI", "fips": "55", "name": "Wisconsin", "boxes": [{"minLon": -92.8879, "minLat": 42.4919, "maxLon": -86.8059, "maxLat": 47.0547}]},
     {"code": "WV", "fips": "54", "name": "West Virginia", "boxes": [{"minLon": -82.6262, "minLat": 37.2025, "maxLon": -77.7195, "maxLat": 40.6388}]},
-    {"code": "WY", "fips": "56", "name": "Wyoming", "boxes": [{"minLon": -111.0569, "minLat": 40.9963, "maxLon": -104.0523, "maxLat": 45.0059}]}
+    {"code": "WY", "fips": "56", "name": "Wyoming", "boxes": [{"minLon": -111.0569, "minLat": 40.9963, "maxLon": -104.0523, "maxLat": 45.0059}]},
+    {"code": "AB", "fips": "CA01", "name": "Alberta", "boxes": [{"minLon": -120.001, "minLat": 48.9931, "maxLon": -109.9994, "maxLat": 60.0011}]},
+    {"code": "BC", "fips": "CA02", "name": "British Columbia", "boxes": [{"minLon": -139.0565, "minLat": 48.3228, "maxLon": -114.0506, "maxLat": 60.0016}]},
+    {"code": "MB", "fips": "CA03", "name": "Manitoba", "boxes": [{"minLon": -102.0016, "minLat": 48.9918, "maxLon": -88.9485, "maxLat": 60.0018}]},
+    {"code": "NB", "fips": "CA04", "name": "New Brunswick", "boxes": [{"minLon": -69.0537, "minLat": 44.6289, "maxLon": -63.8319, "maxLat": 48.067}]},
+    {"code": "NL", "fips": "CA05", "name": "Newfoundland and Labrador", "boxes": [{"minLon": -67.7615, "minLat": 46.6283, "maxLon": -52.6537, "maxLat": 60.306}]},
+    {"code": "NS", "fips": "CA07", "name": "Nova Scotia", "boxes": [{"minLon": -66.3241, "minLat": 43.5181, "maxLon": -59.7271, "maxLat": 47.0097}]},
+    {"code": "NT", "fips": "CA13", "name": "Northwest Territories", "boxes": [{"minLon": -136.4454, "minLat": 60.0011, "maxLon": -101.9866, "maxLat": 78.7578}]},
+    {"code": "NU", "fips": "CA14", "name": "Nunavut", "boxes": [{"minLon": -120.6819, "minLat": 51.9449, "maxLon": -61.2072, "maxLat": 83.1161}]},
+    {"code": "ON", "fips": "CA08", "name": "Ontario", "boxes": [{"minLon": -95.1604, "minLat": 41.6749, "maxLon": -74.3404, "maxLat": 56.8513}]},
+    {"code": "PE", "fips": "CA09", "name": "Prince Edward Island", "boxes": [{"minLon": -64.4031, "minLat": 45.9669, "maxLon": -62.0237, "maxLat": 47.0616}]},
+    {"code": "QC", "fips": "CA10", "name": "Quebec", "boxes": [{"minLon": -79.7139, "minLat": 45.0039, "maxLon": -57.1001, "maxLat": 62.5725}]},
+    {"code": "SK", "fips": "CA11", "name": "Saskatchewan", "boxes": [{"minLon": -110.0, "minLat": 48.9931, "maxLon": -101.3673, "maxLat": 60.0011}]},
+    {"code": "YT", "fips": "CA12", "name": "Yukon", "boxes": [{"minLon": -141.0021, "minLat": 60.0011, "maxLon": -123.8192, "maxLat": 69.6508}]}
   ]
 }

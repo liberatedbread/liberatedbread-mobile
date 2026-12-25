@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
-"""Regenerate assets/radio/us_state_bounds.json from Census TIGER data.
+"""Regenerate assets/radio/state_bounds.json: US states, Canadian provinces.
+
+The states come from Census TIGER data, the provinces from Natural Earth.
 
 What the file is for, and why it holds boxes rather than polygons -- and two
 for Alaska -- is in assets/radio/README.md.
 
 Usage:
     python3 scripts/regen-radio-state-bounds.py            # downloads
-    python3 scripts/regen-radio-state-bounds.py FILE.zip   # uses a local copy
+    python3 scripts/regen-radio-state-bounds.py US.zip CA.zip   # local copies
 """
 from __future__ import annotations
 
@@ -25,10 +27,33 @@ SOURCE_URL = (
     "https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_state_20m.zip"
 )
 STEM = "cb_2023_us_state_20m"
-OUT = Path(__file__).resolve().parent.parent / "assets/radio/us_state_bounds.json"
+CA_SOURCE_URL = (
+    "https://naciscdn.org/naturalearth/50m/cultural/"
+    "ne_50m_admin_1_states_provinces.zip"
+)
+CA_STEM = "ne_50m_admin_1_states_provinces"
+OUT = Path(__file__).resolve().parent.parent / "assets/radio/state_bounds.json"
+
+# RepeaterBook's own selectors for the provinces, which follow no published
+# numbering: https://www.repeaterbook.com/api/geography.json
+CA_STATE_IDS = {
+    "AB": "CA01",
+    "BC": "CA02",
+    "MB": "CA03",
+    "NB": "CA04",
+    "NL": "CA05",
+    "NS": "CA07",
+    "NT": "CA13",
+    "NU": "CA14",
+    "ON": "CA08",
+    "PE": "CA09",
+    "QC": "CA10",
+    "SK": "CA11",
+    "YT": "CA12",
+}
 
 
-def read_dbf(data: bytes) -> list[dict[str, str]]:
+def read_dbf(data: bytes, encoding: str) -> list[dict[str, str]]:
     """Parse the dBase III attribute table shipped beside a shapefile."""
     numrec, hlen, rlen = struct.unpack_from("<IHH", data, 4)
     fields: list[tuple[str, int]] = []
@@ -43,7 +68,7 @@ def read_dbf(data: bytes) -> list[dict[str, str]]:
         pos = 1  # byte 0 is the deletion flag
         row = {}
         for name, flen in fields:
-            row[name] = rec[pos : pos + flen].decode("latin-1").strip()
+            row[name] = rec[pos : pos + flen].decode(encoding).strip(" \0")
             pos += flen
         rows.append(row)
     return rows
@@ -100,7 +125,7 @@ def boxes_for(points: list[tuple[float, float]]) -> list[dict[str, float]]:
 def render(doc: dict) -> str:
     """The document as JSON, one state to a line.
 
-    Indented one value to a line, 52 states run to 700 lines, and a
+    Indented one value to a line, 65 regions run to 900 lines, and a
     regenerated file's diff shows coordinates rather than which states moved.
     """
     lines = ["{"]
@@ -112,26 +137,37 @@ def render(doc: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) > 1:
-        raw = Path(argv[1]).read_bytes()
-    else:
-        print(f"downloading {SOURCE_URL}")
-        with urllib.request.urlopen(SOURCE_URL, timeout=120) as resp:
-            raw = resp.read()
-
+def read_shapes(
+    raw: bytes, stem: str, encoding: str
+) -> list[tuple[dict[str, str], list[tuple[float, float]]]]:
+    """Each record's attributes with its vertices."""
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
-        dbf = zf.read(f"{STEM}.dbf")
-        shp = zf.read(f"{STEM}.shp")
-
-    rows = read_dbf(dbf)
-    shapes = read_shp_points(shp)
+        rows = read_dbf(zf.read(f"{stem}.dbf"), encoding)
+        shapes = read_shp_points(zf.read(f"{stem}.shp"))
     if len(rows) != len(shapes):
-        print("attribute and geometry record counts disagree", file=sys.stderr)
-        return 1
+        raise SystemExit(
+            f"{stem}: attribute and geometry record counts disagree"
+        )
+    return list(zip(rows, shapes))
+
+
+def fetch(url: str) -> bytes:
+    print(f"downloading {url}")
+    with urllib.request.urlopen(url, timeout=120) as resp:
+        return resp.read()
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) not in (1, 3):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if len(argv) == 3:
+        us_raw, ca_raw = (Path(name).read_bytes() for name in argv[1:])
+    else:
+        us_raw, ca_raw = fetch(SOURCE_URL), fetch(CA_SOURCE_URL)
 
     states = []
-    for row, points in zip(rows, shapes):
+    for row, points in read_shapes(us_raw, STEM, "latin-1"):
         code = row.get("STUSPS", "")
         name = row.get("NAME", "")
         # The FIPS code is carried because RepeaterBook's export API keys on
@@ -147,19 +183,42 @@ def main(argv: list[str]) -> int:
         )
     states.sort(key=lambda s: s["code"])
 
+    provinces = []
+    for row, points in read_shapes(ca_raw, CA_STEM, "utf-8"):
+        if row["adm0_a3"] != "CAN":
+            continue
+        code = row["iso_3166_2"].removeprefix("CA-")
+        provinces.append(
+            {
+                "code": code,
+                "fips": CA_STATE_IDS[code],
+                "name": row["name_en"],
+                "boxes": boxes_for(points),
+            }
+        )
+    if len(provinces) != len(CA_STATE_IDS):
+        print(f"expected 13 provinces, got {len(provinces)}", file=sys.stderr)
+        return 1
+    provinces.sort(key=lambda s: s["code"])
+
     doc = {
         "source": SOURCE_URL,
         "source_note": (
             "US Census Bureau cartographic boundary file, 1:20,000,000. A work "
             "of the United States government: public domain."
         ),
+        "source_ca": CA_SOURCE_URL,
+        "source_ca_note": (
+            "Natural Earth admin 1 states and provinces, 1:50,000,000: public "
+            "domain."
+        ),
         "retrieved": datetime.now(timezone.utc).date().isoformat(),
         "regenerate": "python3 scripts/regen-radio-state-bounds.py",
-        "states": states,
+        "states": states + provinces,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(render(doc))
-    print(f"wrote {OUT} ({len(states)} states)")
+    print(f"wrote {OUT} ({len(states)} states, {len(provinces)} provinces)")
     return 0
 
 
