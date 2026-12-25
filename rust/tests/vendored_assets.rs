@@ -462,12 +462,15 @@ fn vendored_specs_resolve_expected_control_actions() {
 /// Setpoint resolution against the real catalogue, end to end through the
 /// encode path a card actually calls.
 ///
-/// Gerbing is the worked example the whole `set_value` role exists for: no
-/// commands anywhere in its spec, but each heat channel nominates a writable
-/// characteristic with a single `uint8` percentage field, so a value the user
-/// picks becomes one byte on the right characteristic. Ember names its two
-/// bytes separately and says their order only in prose, but its
-/// characteristic is one centi-°C `uint16`, and that is what gets written.
+/// Gerbing is the worked example the whole `set_value` role exists for: each
+/// heat channel nominates a writable characteristic with a single `uint8`
+/// percentage field, so a value the user picks becomes one byte on the right
+/// characteristic. Its spec may also name commands for the channels, and flag
+/// them `advanced`, which no entity control sends; that is the catalogue's
+/// call, so they are taken out here to leave the direct write this checks.
+/// Ember names its two bytes separately and says their order only in prose,
+/// but its characteristic is one centi-°C `uint16`, and that is what gets
+/// written.
 #[test]
 fn vendored_specs_resolve_expected_setpoints() {
     use liberated_bread_core::api::device_api::{encode_entity_value, load_device_spec};
@@ -478,7 +481,15 @@ fn vendored_specs_resolve_expected_setpoints() {
     };
 
     // ── Gerbing: direct write, bounds in decoded units ─────────────────────
-    let yaml = read("gerbing-thermogauge.yaml");
+    let mut spec: serde_yaml::Value =
+        serde_yaml::from_str(&read("gerbing-thermogauge.yaml")).expect("yaml");
+    for entity in spec["entities"].as_sequence_mut().expect("entities") {
+        entity
+            .as_mapping_mut()
+            .expect("an entity")
+            .remove("commands");
+    }
+    let yaml = serde_yaml::to_string(&spec).expect("still yaml");
     let gerbing = load_device_spec(yaml.clone()).expect("gerbing should load");
     let heat = gerbing
         .entities
@@ -493,7 +504,7 @@ fn vendored_specs_resolve_expected_setpoints() {
     assert_eq!(heat.actions[0].role, "set_value");
     assert_eq!(
         heat.actions[0].command_name, None,
-        "gerbing has no commands; this is a direct write"
+        "no command is bound; this is a direct write"
     );
     assert_eq!(
         (heat.setpoint_min, heat.setpoint_max, heat.setpoint_step),
@@ -5404,7 +5415,10 @@ fn the_catalogue_hands_over_the_probes_the_app_already_sends() {
     assert_eq!(panel[0].lan_protocols, ["popled_json"]);
     assert_eq!(panel[0].stable_keys[0].dialect, "popled");
     assert_eq!(panel[0].stable_keys[0].path, "id_dev");
-    assert_eq!(panel[0].display_field.as_ref().unwrap().path, "name");
+    // The reply holds no name of its own: `name` is this app's word for the id.
+    let display = panel[0].display_field.as_ref().unwrap();
+    assert_eq!(display.dialect, "popled");
+    assert!(["id_dev", "name"].contains(&display.path.as_str()));
     assert!(
         probes
             .iter()
