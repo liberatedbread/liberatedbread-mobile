@@ -24,8 +24,8 @@ catalogue, Bluetooth included.
    sensors with no connection, no pairing and little battery.
 4. **One "quick action" layer**, then thin native surfaces on it: Shortcuts,
    Siri, Android Device Controls, widgets, NFC.
-5. **Give devices their own identity in Home Assistant through MQTT
-   discovery.** The API we use now cannot do it.
+5. **Give devices their own identity in Home Assistant**, through MQTT
+   discovery or our own integration. The API we use now cannot do it.
 6. **Do not build a Bluetooth proxy yet.** Home Assistant is proposing its own
    protocol for phones; wait for it.
 
@@ -100,7 +100,7 @@ reading, and Wi-Fi devices never report at all.
 ```
 BLE GATT ─┐
 BLE adverts ─┤                                   ┌─ Home Assistant webhook
-Bluetooth Classic ─┼─► Reading ─► ReadingBus ────┼─ MQTT discovery (phase 5)
+Bluetooth Classic ─┼─► Reading ─► ReadingBus ────┼─ MQTT / ha-plugins (phase 5)
 Wi-Fi/LAN ─┘           (device, entity, value,   ├─ local history
                         unit, time, freshness)   └─ widgets, notifications
 ```
@@ -209,9 +209,9 @@ background refresh as HA iOS does (never a promised interval), and Shortcuts.
 **Setup.** Today: type a URL and paste a long-lived token.
 
 - Offer servers found by mDNS; we already recognise `_home-assistant._tcp`.
-- Sign in through the browser with OAuth and refresh tokens, as both official
-  apps do. It needs a client-id page on a domain we own that lists our
-  redirect. Keep the token field as a fallback.
+- **Give a choice of two ways to connect** (decided 2026-12-25): *paste a
+  token*, which stays a full option, or *sign in with Home Assistant*. Both
+  end with the app holding the same kind of token; see below.
 - Hold several addresses (home, remote, cloudhook) and try them in order.
   Follow Android's security rule: a credential goes only to an address that
   belongs to this server, and over plain HTTP only when at home or explicitly
@@ -219,6 +219,39 @@ background refresh as HA iOS does (never a promised interval), and Shortcuts.
   a location permission; we can just try the home address first.
 - iOS and Android both support several servers. Skip until someone asks, but
   key stored config by server id now so it is not a migration later.
+
+**Signing in, and what our website does.** Home Assistant is the one that
+signs the user in. Our site only vouches for the app: the `client_id` is a URL
+of ours, and the page there names the address the app may be sent back to.
+
+1. The app opens `<their server>/auth/authorize` in the system browser, with
+   our `client_id`, a `state` value and a PKCE challenge.
+2. **Their Home Assistant** fetches our page and looks for
+   `<link rel="redirect_uri" href="...">` naming the app's own callback.
+3. They sign in on their own server, which sends the code straight to the app.
+4. The app swaps the code for a session **with their server directly**, asks
+   it for a long-lived token (`auth/long_lived_access_token`, over WebSocket),
+   stores that where a pasted one goes, then revokes the session.
+
+Everything after step 4 is shared with the pasted-token path, so there is no
+refresh logic and only one kind of credential to store.
+
+- **The site never receives a code or a token**, so it holds nothing worth
+  stealing. The alternative, where Django completes the sign-in and hands the
+  token over, needs the user's server to be reachable from the internet and
+  puts house keys through ours. Do not build that.
+- That makes the page static. Django can serve it, or the static site can.
+  Its URL is permanent once shipped, it must answer within 5 seconds, and the
+  link must be in the first 10 kB.
+- Their server needs internet access at that moment (the official apps are
+  exempt by name; we are not). If it has none, or our page is down, sign-in
+  fails: say so and offer the token field. This is why pasting stays.
+- Their server's request shows our site its IP address. Mention it in the
+  privacy page, and do not log more than needed.
+- Another Android app can claim a custom-scheme callback; PKCE makes the code
+  useless to it. Check which Home Assistant versions enforce PKCE.
+- Say plainly in both paths that a token has the full rights of its user, and
+  can be revoked from their Home Assistant profile.
 
 **Device identity.** `mobile_app` puts every entity under *the phone*: its
 `device_info` comes from the registration and there is no field for another
@@ -228,9 +261,17 @@ phones that see it make two copies.
 | Route | Own device? | Two-way? | Cost | Verdict |
 |---|---|---|---|---|
 | `mobile_app` (now) | no | notifications only | done | Keep: needs no broker |
-| **MQTT discovery** | yes | yes | needs a broker; we have an MQTT client | **Do this** |
+| **MQTT discovery** | yes | yes | needs a broker; we have an MQTT client | Good general route |
+| **Our own integration** ([ha-plugins](https://github.com/liberatedbread/ha-plugins)) | yes | possible | needs a new "readings from a phone" input there, and the user to install it | **Strong alternative**, no broker |
 | ESPHome proxy emulation | yes, HA decodes | yes | large; protocol and encryption work | Not now |
 | HA's planned phone proxy | yes, HA decodes | no | small once it exists | **Wait for it** |
+
+`ha-plugins` was missed in the first version of this plan. It already reads
+the same specs and makes real devices, over Home Assistant's own Bluetooth and
+network. If it could also accept readings from the app, the token above is all
+the app would need, and the same sensor heard by both could be one device. Its
+README still says untested and not for production, so neither route is ready
+to be the only one.
 
 MQTT discovery is also neutral: openHAB and others read it. Publish state
 first, with availability and an expiry so a phone leaving the house does not
@@ -287,8 +328,8 @@ before either is merged. TLS avoids the question.
 | 3a Quick action + headless prototype | nothing | Little: new files | S |
 | 3b Native surfaces | 3a | Little: native, manifests | M each |
 | 4 Android background | 1, 2 | Some: BLE service | L |
-| 5a HA setup, addresses | 0 | No | M |
-| 5b MQTT discovery | 1 | No | M |
+| 5a HA setup, addresses, sign-in | 0, and a page on our site | No | M |
+| 5b Devices in HA: MQTT or `ha-plugins` | 1 | No | M |
 | 5c Proxy | HA core | n/a | revisit |
 
 Start with **0 and 3a** while the tree is busy. Hold 1 until it calms, and
@@ -303,9 +344,12 @@ show the behaviour.
 
 ## 11. Decisions wanted
 
-1. **Is MQTT discovery the right main route to Home Assistant?** Recommended
-   above. It asks users for a broker.
+1. **MQTT discovery or our own `ha-plugins` integration first?** MQTT works
+   for anyone with a broker, and beyond Home Assistant. The integration needs
+   no broker but has to be installed, and is still marked untested. Leaning
+   towards the integration, if it is where the project is heading.
 2. **Is always-on Bluetooth in scope at all?** It makes this a gateway as well
    as a remote, with the support load that brings. Phases 0 to 3 stand without
    it.
-3. **Can we host an OAuth client page** on a domain we control?
+3. ~~Can we host an OAuth client page?~~ Settled 2026-12-25: yes, on our own
+   site, as an option beside pasting a token (§7).
