@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Faster spec-pack downloads.** When a pack publishes a one-file copy of its
+  specs less than a week old, the app downloads that instead of fetching
+  hundreds of files one by one. The size limit for a pack is now 64 MB, up from
+  16 MB, which the default pack was close to reaching.
+
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its
