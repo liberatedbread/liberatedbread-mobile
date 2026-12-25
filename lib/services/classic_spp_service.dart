@@ -8,8 +8,10 @@ import 'package:bluez/bluez.dart';
 
 import '../core/error_text.dart';
 import '../core/log.dart';
+import 'classic_link_service.dart';
 import 'direct_att/bluez_view.dart';
 import 'external_accessory_spp_service.dart';
+import 'link_classic_spp_service.dart';
 import 'linux_spp_transport.dart';
 
 abstract interface class ClassicSppService {
@@ -37,6 +39,9 @@ abstract interface class ClassicSppService {
     // iOS has no RFCOMM socket; what it has is ExternalAccessory, for the
     // printers that are Apple-certified. See ExternalAccessorySppService.
     if (Platform.isIOS) return ExternalAccessorySppService();
+    if (Platform.isAndroid) {
+      return LinkClassicSppService(ClassicLinkService.system());
+    }
     if (!Platform.isLinux) {
       return const ClassicSppService.unavailable(
         'This printer uses Bluetooth Classic SPP, which this platform cannot '

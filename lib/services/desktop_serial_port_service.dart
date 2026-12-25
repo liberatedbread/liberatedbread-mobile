@@ -86,6 +86,14 @@ class _DesktopLink implements SerialLink {
   }
 
   @override
+  Future<Uint8List> readAvailable({required Duration timeout}) =>
+      rust.serialReadAvailable(
+        handle: _handle,
+        max: 4096,
+        timeoutMs: timeout.inMilliseconds,
+      );
+
+  @override
   Future<void> discardInput() => rust.serialDiscardInput(handle: _handle);
 
   @override

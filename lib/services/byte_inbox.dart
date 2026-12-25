@@ -62,6 +62,26 @@ class ByteInbox {
     return out;
   }
 
+  /// Take whatever is here, waiting up to [timeout] for the first of it.
+  /// Empty when nothing came; throws the [fail] error once the feed has
+  /// failed and nothing is left to take.
+  Future<List<int>> takeAvailable(Duration timeout) async {
+    if (_buffer.isEmpty) {
+      try {
+        return [...await take(1, timeout), ..._takeAll()];
+      } on TimeoutException {
+        return const [];
+      }
+    }
+    return _takeAll();
+  }
+
+  List<int> _takeAll() {
+    final out = _buffer.toList();
+    _buffer.clear();
+    return out;
+  }
+
   /// Drop anything left over, so one command's tail cannot be read as the
   /// next command's reply.
   void clear() => _buffer.clear();

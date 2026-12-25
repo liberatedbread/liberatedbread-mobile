@@ -266,6 +266,23 @@ void main() {
     );
   });
 
+  test(
+    'every device of one service type is named, not just the first',
+    () async {
+      // Each lookup holds its window open whether or not it was answered, so
+      // resolving instances in turn left the second and third TV as addresses.
+      final found = await scan(mdnsTypes: const ['_lbtv._tcp.local.']);
+
+      expect(
+        {
+          for (final host in const ['21', '22', '23'])
+            deviceAt(found, '198.51.100.$host')?.name,
+        },
+        {'Living Room TV', 'Bedroom TV', 'Kitchen TV'},
+      );
+    },
+  );
+
   test('a scan can be stopped early without leaving the stream open', () async {
     final service = RealNetworkScanService(
       multicastLock: MulticastLock(isSupported: false),

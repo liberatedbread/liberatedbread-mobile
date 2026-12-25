@@ -6,6 +6,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/providers/classic_link_provider.dart';
+import 'package:liberated_bread_mobile/services/classic_link_service.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/serial_port_provider.dart';
@@ -37,6 +39,10 @@ Widget _shell(SerialPortService serial) => ProviderScope(
     bleServiceProvider.overrideWithValue(FakeBleService()),
     sharedPreferencesProvider.overrideWithValue(_prefs),
     serialPortServiceProvider.overrideWithValue(serial),
+    // The host's own paired devices are no business of a test.
+    classicLinkServiceProvider.overrideWithValue(
+      const ClassicLinkService.unavailable('no'),
+    ),
     prefsSettingsStoreProvider.overrideWith(
       (ref) async => InMemorySettingsStore(),
     ),

@@ -49,6 +49,9 @@ class _PartialWriteException implements UserFacingException {
       'Only $completed of $total packets were sent; cause: $cause';
 }
 
+typedef CommandSender =
+    Future<String?> Function(String command, Map<String, double> params);
+
 /// Renders the commands of a spec-described writable characteristic as typed
 /// controls: fixed commands as buttons, parameterized commands as labeled
 /// sliders/switches with a Send button.
@@ -59,6 +62,10 @@ class TypedCommandWidget extends StatelessWidget {
   final CharacteristicDto specChar;
   final Set<String> excludedCommands;
 
+  /// Sends a command some other way than as a GATT write, and answers what
+  /// the device said to it, if anything.
+  final CommandSender? sender;
+
   const TypedCommandWidget({
     super.key,
     required this.deviceId,
@@ -66,6 +73,7 @@ class TypedCommandWidget extends StatelessWidget {
     required this.specYaml,
     required this.specChar,
     this.excludedCommands = const {},
+    this.sender,
   });
 
   @override
@@ -109,6 +117,7 @@ class TypedCommandWidget extends StatelessWidget {
               specYaml: specYaml,
               charUuid: specChar.uuid,
               command: command,
+              sender: sender,
             ),
           if (advanced.isNotEmpty)
             ExpansionTile(
@@ -131,6 +140,7 @@ class TypedCommandWidget extends StatelessWidget {
                     specYaml: specYaml,
                     charUuid: specChar.uuid,
                     command: command,
+                    sender: sender,
                   ),
               ],
             ),
@@ -179,6 +189,7 @@ class _CommandControl extends ConsumerStatefulWidget {
   final String specYaml;
   final String charUuid;
   final CommandDto command;
+  final CommandSender? sender;
 
   const _CommandControl({
     required this.deviceId,
@@ -186,6 +197,7 @@ class _CommandControl extends ConsumerStatefulWidget {
     required this.specYaml,
     required this.charUuid,
     required this.command,
+    this.sender,
   });
 
   @override
@@ -343,6 +355,55 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     }
   }
 
+  /// Write the command to its characteristic, however many writes that takes.
+  Future<void> _writeGatt(Map<String, double> params) async {
+    final codec = ref.read(specCodecProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final exchanged = await runCommandExchange(
+      ref.read(bleServiceProvider),
+      codec,
+      deviceId: widget.deviceId,
+      specYaml: widget.specYaml,
+      serviceUuid: widget.serviceUuid,
+      charUuid: widget.charUuid,
+      commandName: widget.command.name,
+      params: params,
+    );
+    final writes = exchanged
+        ? const <Uint8List>[]
+        : await codec.encodeCommandWrites(
+            specYaml: widget.specYaml,
+            serviceUuid: widget.serviceUuid,
+            charUuid: widget.charUuid,
+            commandName: widget.command.name,
+            params: params,
+          );
+    if (writes.isEmpty && !exchanged) {
+      throw StateError('The command produced no BLE writes.');
+    }
+    var completed = 0;
+    try {
+      // As one run, not a loop of single writes: a fragmented command
+      // (an Orba's BLE-MIDI SysEx) only means something if no other write
+      // to the device lands between its packets.
+      if (!exchanged) {
+        await writeServiceCommandPackets(
+          container,
+          deviceId: widget.deviceId,
+          serviceUuid: widget.serviceUuid,
+          charUuid: widget.charUuid,
+          packets: [for (final bytes in writes) bytes.toList()],
+          onPacketWritten: () => completed++,
+        );
+      }
+    } catch (e) {
+      if (completed > 0) {
+        throw _PartialWriteException(completed, writes.length, e);
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _sendOnce() async {
     // Only a field whose value would be sent can block the send. A defaulted
     // one left blank and then folded away is filled in by the encoder, as the
@@ -374,8 +435,6 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       _failed = false;
     });
     try {
-      final codec = ref.read(specCodecProvider);
-      final container = ProviderScope.containerOf(context, listen: false);
       final types = {
         for (final p in widget.command.parameters) p.name: p.valueType,
       };
@@ -386,53 +445,18 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
                 ? e.value
                 : e.value.roundToDouble(),
       };
-      final exchanged = await runCommandExchange(
-        ref.read(bleServiceProvider),
-        codec,
-        deviceId: widget.deviceId,
-        specYaml: widget.specYaml,
-        serviceUuid: widget.serviceUuid,
-        charUuid: widget.charUuid,
-        commandName: widget.command.name,
-        params: params,
-      );
-      final writes = exchanged
-          ? const <Uint8List>[]
-          : await codec.encodeCommandWrites(
-              specYaml: widget.specYaml,
-              serviceUuid: widget.serviceUuid,
-              charUuid: widget.charUuid,
-              commandName: widget.command.name,
-              params: params,
-            );
-      if (writes.isEmpty && !exchanged) {
-        throw StateError('The command produced no BLE writes.');
-      }
-      var completed = 0;
-      try {
-        // As one run, not a loop of single writes: a fragmented command
-        // (an Orba's BLE-MIDI SysEx) only means something if no other write
-        // to the device lands between its packets.
-        if (!exchanged) {
-          await writeServiceCommandPackets(
-            container,
-            deviceId: widget.deviceId,
-            serviceUuid: widget.serviceUuid,
-            charUuid: widget.charUuid,
-            packets: [for (final bytes in writes) bytes.toList()],
-            onPacketWritten: () => completed++,
-          );
-        }
-      } catch (e) {
-        if (completed > 0) {
-          throw _PartialWriteException(completed, writes.length, e);
-        }
-        rethrow;
+      final sender = widget.sender;
+      final String? answer;
+      if (sender != null) {
+        answer = await sender(widget.command.name, params);
+      } else {
+        await _writeGatt(params);
+        answer = null;
       }
       if (mounted) {
         setState(() {
           _sending = false;
-          _status = 'Sent';
+          _status = answer ?? 'Sent';
           _failed = false;
           _placeholder.clear();
         });

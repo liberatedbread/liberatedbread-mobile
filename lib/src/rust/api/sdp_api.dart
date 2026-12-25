@@ -18,3 +18,12 @@ Future<int?> sppRfcommChannelFromSdpResponse({required List<int> response}) =>
     RustLib.instance.api.crateApiSdpApiSppRfcommChannelFromSdpResponse(
       response: response,
     );
+
+/// The search for any service's RFCOMM channel, by its 128-bit UUID.
+Future<Uint8List> serviceSdpRequest({
+  required int transactionId,
+  required String serviceUuid,
+}) => RustLib.instance.api.crateApiSdpApiServiceSdpRequest(
+  transactionId: transactionId,
+  serviceUuid: serviceUuid,
+);

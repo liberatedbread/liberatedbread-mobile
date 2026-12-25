@@ -172,7 +172,7 @@ class BrotherQlTarget implements LabelPrintTarget {
 /// A Brother P-touch Cube over Bluetooth Classic SPP: the job is encoded in
 /// Rust for the variant's head and the loaded tape, written to the
 /// printer's RFCOMM socket, and the printer's own status pushes say whether
-/// it printed. Linux only, as [ClassicSppService] is.
+/// it printed. Only where [ClassicSppService] has a socket to open.
 class BrotherPtTarget implements LabelPrintTarget {
   final SpecCodec codec;
   final ClassicSppService spp;

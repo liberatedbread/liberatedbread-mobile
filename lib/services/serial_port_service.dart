@@ -88,6 +88,10 @@ abstract class SerialLink {
   /// arrived within [timeout].
   Future<Uint8List> read(int length, {required Duration timeout});
 
+  /// Whatever has arrived, waiting up to [timeout] for the first of it.
+  /// Empty when nothing did.
+  Future<Uint8List> readAvailable({required Duration timeout});
+
   /// Forget anything received and not yet read.
   Future<void> discardInput();
 
