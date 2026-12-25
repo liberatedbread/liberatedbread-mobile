@@ -1,7 +1,8 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 //
-// Turning "here, plus a radius" into the states worth asking about.
+// Turning "here, plus a radius" into the states worth asking about. Canadian
+// provinces count as states throughout, as they do for RepeaterBook.
 
 import 'dart:math' as math;
 
@@ -19,7 +20,7 @@ const double _kmPerDegreeLat = 111.2;
 /// listings the distance filter then drops, while a missing one loses exactly
 /// the repeaters a border-dweller is closest to.
 ///
-/// Returns codes in a stable order (the bundled data's, which is alphabetical)
+/// Returns codes in a stable order (the bundled data's)
 /// so a request key built from them is comparable.
 Future<List<String>> statesNear(
   RadioBundledData data,
@@ -63,16 +64,22 @@ Future<List<String>> statesNear(
 /// The state [point] is most likely in, or null if it is outside the bundled
 /// extents entirely (which is most of the world).
 ///
-/// Coarse: a bounding box is not a border, and near a corner two states'
-/// boxes overlap. Used only to label a location for the user, never to decide
+/// Coarse: a bounding box is not a border. Where boxes overlap (Toronto is in
+/// New York's too) the nearest postal code settles it. Used only to label a location for the user, never to decide
 /// what to fetch.
 Future<StateBounds?> stateContaining(
   RadioBundledData data,
   GeoPoint point,
 ) async {
   final bounds = await data.stateBounds();
-  for (final state in bounds) {
-    if (state.contains(point)) return state;
-  }
-  return null;
+  final candidates = {
+    for (final state in bounds)
+      if (state.contains(point)) state.code: state,
+  };
+  if (candidates.length < 2) return candidates.values.firstOrNull;
+  final nearest = await data.regionOfNearestPostalCode(
+    point,
+    candidates.keys.toSet(),
+  );
+  return candidates[nearest] ?? candidates.values.first;
 }

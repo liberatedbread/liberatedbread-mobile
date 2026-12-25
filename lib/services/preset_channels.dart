@@ -119,7 +119,7 @@ List<RadioChannel> mursChannels() => [
       // list tells unlicensed users is theirs; Low is about 1 W.
       power: PowerLevel.low,
       mode: channel.mode,
-      comment: 'MURS — no licence required',
+      comment: 'MURS — no licence required in the US',
     ),
 ];
 

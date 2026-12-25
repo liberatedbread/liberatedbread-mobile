@@ -368,7 +368,7 @@ self-classification report — a once-a-year email (template at the bottom) to
     the password is used once and not stored. Disclosed on the form that asks
     for it.
   - a repeater search the user starts on the Radio tab ("Suggest channels near
-    me"): the US state(s) in range, worked out on the phone from one position,
+    me"): the US state(s) or Canadian province(s) in range, worked out on the phone from one position,
     go to each directory the user has turned on — myGMRS (`api.mygmrs.com`,
     `lib/services/mygmrs_client.dart`) anonymously, and RepeaterBook
     (`www.repeaterbook.com`, `lib/services/repeaterbook_client.dart`) only
@@ -547,7 +547,7 @@ Deploy `banner.json` v2 to `https://liberatedbread.com/app/banner.json`.
 > you configure it, and — if you pick the account route for a robot vacuum, a
 > UV printer or a Bluetooth lighting network — a one-time sign-in to its
 > maker's cloud to read the password or key it needs. When you ask for radio
-> channels near you, only the US state(s) within your search radius go to the
+> channels near you, only the US state(s) or Canadian province(s) within your search radius go to the
 > repeater directories you have turned on (myGMRS, and RepeaterBook with your
 > own access token); your position stays on your phone. And if a device does
 > something its profile doesn't describe, the app offers to send us a

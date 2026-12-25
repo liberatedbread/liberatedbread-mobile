@@ -10,6 +10,7 @@ import '../core/geo.dart';
 import '../core/log.dart';
 import '../models/radio_channel.dart';
 import '../models/suggested_channel.dart';
+import 'radio_bundled_data.dart' show canadianProvinceCodes;
 import 'repeater_source.dart';
 
 /// GMRS repeaters from myGMRS.com.
@@ -57,6 +58,9 @@ class MyGmrsClient implements RepeaterSource {
 
   @override
   Future<List<RepeaterListing>> fetchByState(String stateCode) async {
+    // GMRS repeaters are a US service and the directory lists none in Canada,
+    // so there is no reason to tell it which province someone is near.
+    if (canadianProvinceCodes.contains(stateCode)) return const [];
     final decoded = await getJson(
       _client,
       Uri.https(host, '/repeaters', {'state': stateCode}),

@@ -10,6 +10,7 @@ import '../core/decimal_input.dart';
 import '../core/error_text.dart';
 import '../core/geo.dart';
 import '../core/maidenhead.dart';
+import '../core/postal_code.dart';
 import '../models/channel_plan.dart';
 import '../models/radio_profile.dart';
 import '../models/suggested_channel.dart';
@@ -23,6 +24,7 @@ import '../providers/radio_suggestion_provider.dart';
 import '../services/channel_suggestion_service.dart';
 import '../services/location_service.dart'
     show LocationPermissionPermanentlyDeniedException;
+import '../services/radio_bundled_data.dart';
 import '../services/repeater_source.dart';
 import '../services/us_state_resolver.dart';
 import '../widgets/suggested_channel_card.dart';
@@ -120,7 +122,8 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
         title: Text(location?.label ?? 'Where are you?'),
         subtitle: Text(
           location == null
-              ? 'Use your position, or enter it by hand.'
+              ? 'Use your position, or enter a ZIP or postal code, a grid '
+                    'square or coordinates.'
               // No more places than are kept: more would be zeros that
               // read as a precise fix.
               : '${location.point.lat.toStringAsFixed(_shownDecimals)}, '
@@ -200,10 +203,17 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
 
   /// Name the position by the state it falls in, so the remembered location
   /// reads as somewhere rather than as two numbers.
-  Future<void> _remember(GeoPoint point) async {
+  ///
+  /// [regionCode] is that state's when it is already known, as it is from a
+  /// postal code: the boxes [stateContaining] has can only guess.
+  Future<void> _remember(GeoPoint point, {String? regionCode}) async {
     final bundled = ref.read(radioBundledDataProvider);
     final notifier = ref.read(lastLocationProvider.notifier);
-    final state = await stateContaining(bundled, point);
+    final state =
+        (await bundled.stateBounds())
+            .where((state) => state.code == regionCode)
+            .firstOrNull ??
+        await stateContaining(bundled, point);
     final grid = pointToMaidenhead(point);
     final label = state?.name ?? grid ?? 'Manual position';
     final saved = LastLocationNotifier.coarsen(
@@ -223,11 +233,13 @@ class _RadioSuggestionScreenState extends ConsumerState<RadioSuggestionScreen> {
   }
 
   Future<void> _enterByHand() async {
-    final point = await showDialog<GeoPoint>(
+    final place = await showDialog<_EnteredPlace>(
       context: context,
       builder: (context) => const _ManualLocationDialog(),
     );
-    if (point != null) await _remember(point);
+    if (place != null) {
+      await _remember(place.point, regionCode: place.regionCode);
+    }
   }
 
   // --- radius -------------------------------------------------------------
@@ -565,22 +577,30 @@ class _FailureTile extends StatelessWidget {
   );
 }
 
-/// Latitude and longitude, or a grid square — whichever the operator has.
-class _ManualLocationDialog extends StatefulWidget {
+/// A position typed by hand, with its state when the entry says which.
+typedef _EnteredPlace = ({GeoPoint point, String? regionCode});
+
+/// A ZIP or postal code, a grid square, or latitude and longitude — whichever
+/// the operator has.
+class _ManualLocationDialog extends ConsumerStatefulWidget {
   const _ManualLocationDialog();
 
   @override
-  State<_ManualLocationDialog> createState() => _ManualLocationDialogState();
+  ConsumerState<_ManualLocationDialog> createState() =>
+      _ManualLocationDialogState();
 }
 
-class _ManualLocationDialogState extends State<_ManualLocationDialog> {
+class _ManualLocationDialogState extends ConsumerState<_ManualLocationDialog> {
+  final _postal = TextEditingController();
   final _lat = TextEditingController();
   final _lon = TextEditingController();
   final _grid = TextEditingController();
   String? _error;
+  bool _lookingUp = false;
 
   @override
   void dispose() {
+    _postal.dispose();
     _lat.dispose();
     _lon.dispose();
     _grid.dispose();
@@ -595,6 +615,23 @@ class _ManualLocationDialogState extends State<_ManualLocationDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          TextField(
+            controller: _postal,
+            decoration: const InputDecoration(
+              labelText: 'ZIP or postal code',
+              hintText: '98101 or K1A 0B1',
+              helperText: 'US and Canada. Places from GeoNames (CC BY 4.0).',
+              helperMaxLines: 2,
+              border: OutlineInputBorder(),
+            ),
+            autocorrect: false,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (_) => setState(() => _error = null),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('or'),
+          ),
           TextField(
             controller: _grid,
             decoration: const InputDecoration(
@@ -658,13 +695,18 @@ class _ManualLocationDialogState extends State<_ManualLocationDialog> {
         onPressed: () => Navigator.of(context).pop(),
         child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _submit, child: const Text('Use this')),
+      FilledButton(
+        onPressed: _lookingUp ? null : _submit,
+        child: const Text('Use this'),
+      ),
     ],
   );
 
-  void _submit() {
-    // The grid square wins when both are filled: it is the more deliberate of
-    // the two to have typed.
+  Future<void> _submit() async {
+    // Whichever is filled in first from the top wins.
+    final postal = _postal.text.trim();
+    if (postal.isNotEmpty) return _submitPostal(postal);
+
     final grid = _grid.text.trim();
     if (grid.isNotEmpty) {
       final point = maidenheadToPoint(grid);
@@ -676,7 +718,7 @@ class _ManualLocationDialogState extends State<_ManualLocationDialog> {
         );
         return;
       }
-      Navigator.of(context).pop(point);
+      _done(point);
       return;
     }
 
@@ -685,7 +727,11 @@ class _ManualLocationDialogState extends State<_ManualLocationDialog> {
     final lat = double.tryParse(normalizeDecimalInput(_lat.text));
     final lon = double.tryParse(normalizeDecimalInput(_lon.text));
     if (lat == null || lon == null) {
-      setState(() => _error = 'Enter a grid square, or both coordinates.');
+      setState(
+        () => _error =
+            'Enter a ZIP or postal code, a grid square, or both '
+            'coordinates.',
+      );
       return;
     }
     final point = GeoPoint(lat, lon);
@@ -697,6 +743,45 @@ class _ManualLocationDialogState extends State<_ManualLocationDialog> {
       );
       return;
     }
-    Navigator.of(context).pop(point);
+    _done(point);
   }
+
+  Future<void> _submitPostal(String typed) async {
+    final code = normalizePostalCode(typed);
+    if (code == null) {
+      setState(
+        () => _error =
+            'That is not a ZIP or postal code. They look like '
+            '98101 or K1A 0B1.',
+      );
+      return;
+    }
+    setState(() => _lookingUp = true);
+    final result = await ref
+        .read(radioBundledDataProvider)
+        .lookUpPostalCode(code);
+    // Cancelled meanwhile: a pop now would close the screen underneath.
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    setState(() => _lookingUp = false);
+    switch (result) {
+      case PostalFound(:final place):
+        _done(place.point, regionCode: place.regionCode);
+      case PostalAreaTooWide():
+        setState(
+          () => _error =
+              '$code covers a very large area. Enter all six '
+              'characters.',
+        );
+      case PostalUnknown():
+        setState(
+          () => _error =
+              'That code is not in the list this app carries. Try a '
+              'neighbouring one, or a grid square.',
+        );
+    }
+  }
+
+  void _done(GeoPoint point, {String? regionCode}) => Navigator.of(
+    context,
+  ).pop<_EnteredPlace>((point: point, regionCode: regionCode));
 }
