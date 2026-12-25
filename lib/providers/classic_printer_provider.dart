@@ -8,9 +8,6 @@ import '../services/external_accessory_spp_service.dart';
 import '../services/spec_codec.dart';
 import 'classic_link_provider.dart';
 import 'device_spec_match_provider.dart';
-import 'saved_device_provider.dart';
-import 'scan_match_provider.dart';
-import 'spec_choice_provider.dart';
 
 /// The Classic SPP printer handlers this build drives.
 const brotherQlHandler = 'brother_ql_raster';
@@ -32,23 +29,6 @@ class ClassicPrinterProfile {
   });
 }
 
-@immutable
-class ClassicPrinterRequest {
-  final String deviceId;
-  final ScanIdentity identity;
-
-  const ClassicPrinterRequest({required this.deviceId, required this.identity});
-
-  @override
-  bool operator ==(Object other) =>
-      other is ClassicPrinterRequest &&
-      other.deviceId == deviceId &&
-      other.identity == identity;
-
-  @override
-  int get hashCode => Object.hash(deviceId, identity);
-}
-
 /// How [entry] is driven, when it is a printer reached over Bluetooth Classic:
 /// one with no GATT surface for the generic client to connect to.
 ClassicPrinterProfile? classicProfileOf(CatalogueSpec entry) {
@@ -64,43 +44,6 @@ ClassicPrinterProfile? classicProfileOf(CatalogueSpec entry) {
     protocolHandler: handler,
   );
 }
-
-/// The catalogue's entry for a device, by all that is known of it before
-/// anything calls connect(). A stored spec identity wins, as it does for
-/// direct ATT; otherwise the scan's own match decides.
-final entryBeforeConnectProvider = Provider.autoDispose
-    .family<CatalogueSpec?, ClassicPrinterRequest>((ref, request) {
-      // The scan row has already resolved these by the time it is tappable.
-      // Do not hold every other device's connect behind a fresh catalogue
-      // load: an unresolved cache means "keep the old GATT path", not "wait".
-      final catalogue = ref.watch(specCatalogueProvider).valueOrNull;
-      if (catalogue == null) return null;
-      final saved = ref
-          .watch(savedDevicesProvider)
-          .where((d) => d.id == request.deviceId)
-          .firstOrNull;
-      final savedKey =
-          ref.watch(specChoicesProvider)[request.deviceId] ?? saved?.specKey;
-      if (savedKey != null) {
-        final entry = specEntriesByKey(catalogue.specs)[savedKey];
-        if (entry != null) return entry;
-      }
-      final guess = ref.watch(scanGuessProvider(request.identity)).valueOrNull;
-      final index = guess?.specIndex;
-      if (guess == null || !guess.namesAProduct) return null;
-      if (index == null || index < 0 || index >= catalogue.specs.length) {
-        return null;
-      }
-      return catalogue.specs[index];
-    });
-
-/// Whether the matched spec describes a network/Classic printer and no BLE
-/// GATT surface.
-final classicPrinterProfileProvider = Provider.autoDispose
-    .family<ClassicPrinterProfile?, ClassicPrinterRequest>((ref, request) {
-      final entry = ref.watch(entryBeforeConnectProvider(request));
-      return entry == null ? null : classicProfileOf(entry);
-    });
 
 final classicSppServiceProvider = Provider<ClassicSppService>(
   (ref) => ClassicSppService.system(ref.watch(classicLinkServiceProvider)),

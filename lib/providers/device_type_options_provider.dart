@@ -35,8 +35,9 @@ class DeviceTypeOption {
 /// with a device that shows [discoveredUuids], the most shared leading, then
 /// the rest by name.
 ///
-/// A type with neither a GATT service nor a Classic link is left out: there would be nothing to send. So is what the pairing guide leaves
-/// out ([isOffered]). A pack's copy stands for the bundled one it replaces.
+/// A type with neither a GATT service nor a Classic link is left out: there
+/// would be nothing to send. So is what the pairing guide leaves out
+/// ([isOffered]). A pack's copy stands for the bundled one it replaces.
 List<DeviceTypeOption> deviceTypeOptions(
   List<CatalogueSpec> specs, {
   required Iterable<String> discoveredUuids,

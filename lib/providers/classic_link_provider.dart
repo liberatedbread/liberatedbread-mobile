@@ -42,14 +42,6 @@ ClassicStreamProfile? classicStreamOf(CatalogueSpec entry) =>
 ClassicStreamProfile? classicStreamFoundOverBle(CatalogueSpec entry) =>
     entry.classic?.foundOverBle ?? false ? classicStreamOf(entry) : null;
 
-/// The stream profile of a device in the scan list, known before anything
-/// connects to it. See [classicPrinterProfileProvider].
-final classicStreamProfileProvider = Provider.autoDispose
-    .family<ClassicStreamProfile?, ClassicPrinterRequest>((ref, request) {
-      final entry = ref.watch(entryBeforeConnectProvider(request));
-      return entry == null ? null : classicStreamFoundOverBle(entry);
-    });
-
 /// The type of [device], one the system is paired with: the spec whose
 /// Classic name and services fit it best. Null for none, and for two that
 /// fit equally well.
