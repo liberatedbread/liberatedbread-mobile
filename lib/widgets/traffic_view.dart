@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter/material.dart';
 
+import '../core/mono_text.dart';
 import '../services/traffic_log.dart';
 
 /// A [TrafficLog], newest at the bottom and kept in view.
@@ -42,8 +43,7 @@ class TrafficView extends StatelessWidget {
                   semanticsLabel:
                       '${sent ? 'Sent' : 'Received'} '
                       '${hex ? entry.hex : entry.text}',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
+                  style: monoTextStyleOf(
                     fontSize: 13,
                     color: sent ? scheme.primary : scheme.onSurface,
                   ),
