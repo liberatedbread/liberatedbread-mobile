@@ -70,13 +70,15 @@ void main() {
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links);
 
-    // Medication: nothing to press before the warning is answered.
-    expect(find.text('Connect'), findsNothing);
+    // Medication: nothing is opened before the warning is answered.
+    expect(links.connects, isEmpty);
     await tester.tap(find.textContaining('I understand'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Wake it first'), findsOneWidget);
 
-    await tester.tap(find.text('Connect'));
+    // Then it connects by itself.
+    expect(links.connects, hasLength(1));
+    // The readings follow, spaced as the device needs.
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: tile('Battery'), matching: find.text('90 %')),
@@ -128,7 +130,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Not connected'), findsOneWidget);
     expect(links.link!.closed, isTrue);
+    // And stays disconnected until asked.
+    expect(links.connects, hasLength(1));
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a device that does not answer is tried once, then on request', (
+    tester,
+  ) async {
+    if (!rust) return markTestSkipped('Rust lib not loaded');
+    final links = FakeClassicLinks()
+      ..connectError = const ClassicLinkException('Nobody there.');
+    await show(tester, links);
+    await tester.tap(find.textContaining('I understand'));
+    await tester.pumpAndSettle();
+    expect(links.connects, hasLength(1));
+    expect(find.text('Nobody there.'), findsOneWidget);
+    expect(find.textContaining('Wake it first'), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(links.connects, hasLength(2));
   });
 
   testWidgets('where no such link can be opened, it says why', (tester) async {

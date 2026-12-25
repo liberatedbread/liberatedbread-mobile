@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
   Beddit sleep trackers have their commands too. None of it has been tried on
   the real devices yet.
+- **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
+  printers and paired serial modules no longer open to a second Connect button.
+  A device with a safety warning still waits for you to accept it.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.
