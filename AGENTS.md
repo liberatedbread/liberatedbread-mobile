@@ -141,8 +141,10 @@ skip it.
   with `pyyaml` + `jsonschema`; nothing else here does.
 - **Never hand-edit generated FRB bindings** (`lib/src/rust/**`,
   `rust/src/frb_generated.rs`). Regenerate with
-  `flutter_rust_bridge_codegen generate` after changing `rust/src/api/**`. CI
-  fails if the bindings are out of sync.
+  `./scripts/generate-bindings.sh` after changing `rust/src/api/**`, not a bare
+  `flutter_rust_bridge_codegen generate`: its output varies with the rustc version,
+  which leaves diffs that block the next `git pull`. CI fails if the bindings
+  are out of sync.
 - **Keep both transports in mind.** BLE lives in `*ble_service.dart` /
   `rust/src/protocol/profiles/`; Wi-Fi lives in `*network_scan_service.dart`,
   `*_control_service.dart` (HTTP/SOAP), and `rust/src/protocol/{http,soap}.rs`.

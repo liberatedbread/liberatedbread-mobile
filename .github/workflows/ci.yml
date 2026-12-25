@@ -432,6 +432,10 @@ jobs:
       # passed only because that tree happened to satisfy the formatter.
       - name: ci-format selftest
         run: ./scripts/ci-format-selftest.sh
+      # A rustc-dependent comment in the committed bindings makes every other
+      # rustc rewrite them, and the next `git pull` refuse to merge.
+      - name: Generated bindings carry the canonical comment
+        run: ./scripts/generate-bindings.sh --check
       # The spec refresh, against a throwaway upstream: one whose index has not
       # been rebuilt is refused before anything is merged. Otherwise only ever
       # exercised by a real refresh, with the broken merge already in history.
@@ -567,7 +571,9 @@ jobs:
           # see scripts/ci-install-frb.sh for why the check is on the binary
           # rather than on cargo's bookkeeping.
           ./scripts/ci-install-frb.sh
-          flutter_rust_bridge_codegen generate
+          ./scripts/generate-bindings.sh
+          # generate-bindings.sh settles the one spelling known to vary with
+          # rustc; the -I is for the next one.
           # -I exempts exactly one hunk. flutter_rust_bridge writes a header
           # comment listing the trait methods it declined to bind, and it takes
           # those names from derive expansions -- `#[derive(Eq)]` reads as
