@@ -71,7 +71,24 @@ class _FakeBundledData extends RadioBundledData {
       name: 'Connecticut',
       boxes: [(minLat: 40.98, minLon: -73.73, maxLat: 42.05, maxLon: -71.79)],
     ),
+    StateBounds(
+      code: 'ON',
+      fips: 'CA08',
+      name: 'Ontario',
+      boxes: [(minLat: 41.67, minLon: -95.16, maxLat: 56.85, maxLon: -74.34)],
+    ),
   ];
+
+  @override
+  Future<PostalLookup> lookUpPostalCode(String code) async => switch (code) {
+    '06103' => const PostalFound((point: _hartford, regionCode: 'CT')),
+    'M5V3L9' => const PostalFound((
+      point: GeoPoint(43.64, -79.4),
+      regionCode: 'ON',
+    )),
+    'P0L' => const PostalAreaTooWide(),
+    _ => const PostalUnknown(),
+  };
 }
 
 /// A cache with nowhere to write, so every read misses and every write is a
@@ -255,6 +272,58 @@ void main() {
       expect(find.text('Connecticut'), findsOneWidget);
     });
 
+    Future<void> enterPostal(WidgetTester tester, String code) async {
+      await tester.tap(find.text('Enter by hand'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'ZIP or postal code'),
+        code,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Use this'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('searches from a ZIP code', (tester) async {
+      final source = FakeRepeaterSource(
+        id: 'test',
+        byState: {
+          'CT': [_repeater('W1AW', 146940000, 146340000)],
+        },
+      );
+      await _pump(tester, location: FakeLocationService(), sources: [source]);
+      await enterPostal(tester, '06103-1234');
+
+      expect(find.text('Connecticut'), findsOneWidget);
+      await tester.tap(find.text('Find channels'));
+      await tester.pumpAndSettle();
+      expect(source.fetched, ['CT']);
+      expect(find.textContaining('Repeaters (1)'), findsOneWidget);
+    });
+
+    testWidgets('searches from a Canadian postal code', (tester) async {
+      final source = FakeRepeaterSource(id: 'test');
+      await _pump(tester, location: FakeLocationService(), sources: [source]);
+      await enterPostal(tester, 'm5v 3l9');
+
+      expect(find.text('Ontario'), findsOneWidget);
+      await tester.tap(find.text('Find channels'));
+      await tester.pumpAndSettle();
+      expect(source.fetched, ['ON']);
+    });
+
+    for (final (code, message) in [
+      ('SW1A 1AA', 'not a ZIP or postal code'),
+      ('00000', 'not in the list'),
+      ('P0L', 'all six characters'),
+    ]) {
+      testWidgets('says what is wrong with $code', (tester) async {
+        await _pump(tester, location: FakeLocationService());
+        await enterPostal(tester, code);
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.text('Find channels'), findsNothing);
+      });
+    }
+
     testWidgets('accepts coordinates', (tester) async {
       await _pump(tester, location: FakeLocationService());
 
@@ -339,7 +408,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Use this'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Enter a grid square'), findsOneWidget);
+      expect(find.textContaining('Enter a ZIP or postal code'), findsOneWidget);
     });
   });
 

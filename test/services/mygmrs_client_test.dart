@@ -40,6 +40,13 @@ void main() {
     expect(client.attribution, contains('myGMRS'));
   });
 
+  test('is not told about Canada, where it lists nothing', () async {
+    final client = _client(
+      MockClient((request) async => fail('asked for ${request.url}')),
+    );
+    expect(await client.fetchByState('ON'), isEmpty);
+  });
+
   test('needs no configuration', () async {
     expect(await _answering('{"items": []}').isConfigured(), isTrue);
   });

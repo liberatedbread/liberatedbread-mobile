@@ -15,6 +15,7 @@ import '../core/device_pictogram.dart';
 import '../providers/adopt_provider.dart';
 import '../providers/wifi_setup_guide_provider.dart';
 import '../services/adopt_service.dart';
+import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
 import '../widgets/numbered_step.dart';
 import 'rabbit_air_setup_screen.dart';
@@ -59,6 +60,19 @@ Widget _rabbitAirSetupScreen(BuildContext _) => const RabbitAirSetupScreen();
 /// without a second copy of the routing table.
 bool adoptDrivesBleProvisioning(String? protocolHandler) =>
     _bleSetupScreens.containsKey(protocolHandler);
+
+/// What is set up by signing in rather than by joining a setup network, with
+/// the line under each. The device is already on Wi-Fi by then; what is missing
+/// is the key or the token this app needs to talk to it. The same screens are
+/// in [AppSettingsMenuButton], but nobody setting up a device looks there.
+const _signInSetups = <AppSettingsDestination, String>{
+  AppSettingsDestination.iRobotSignIn:
+      'Robot already on Wi-Fi? Sign in once to get its local password.',
+  AppSettingsDestination.eufyMakeSignIn:
+      'Printer already on Wi-Fi? Sign in once to get its keys.',
+  AppSettingsDestination.homeAssistant:
+      'Connect to your server to send it readings from your devices.',
+};
 
 class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
   _Stage _stage = _Stage.pickDevice;
@@ -420,6 +434,14 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
             );
           },
         ),
+        // The device cards end in a gap of their own; the messages do not.
+        if (devicesAsync.valueOrNull?.isEmpty ?? true)
+          const SizedBox(height: 12),
+        for (final MapEntry(key: destination, value: detail)
+            in _signInSetups.entries) ...[
+          _signInCard(context, destination, detail),
+          const SizedBox(height: 10),
+        ],
         ..._bleSection(context),
         ..._guidedSection(context),
       ],
@@ -562,6 +584,33 @@ class _AdoptDeviceScreenState extends ConsumerState<AdoptDeviceScreen> {
         const SizedBox(height: 10),
       ],
     ];
+  }
+
+  Widget _signInCard(
+    BuildContext context,
+    AppSettingsDestination destination,
+    String detail,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(destination.icon, color: scheme.secondary),
+        title: Text(
+          destination.label,
+          style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          detail,
+          style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => destination.screen())),
+      ),
+    );
   }
 
   Widget _deviceCard(

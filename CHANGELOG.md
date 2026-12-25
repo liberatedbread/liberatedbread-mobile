@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Look radio channels up by ZIP or postal code**, US or Canadian, without
+  sharing your location. "Suggest channels" takes one under "Enter by hand",
+  and finds it on the phone with no network.
+- **Canadian repeaters.** A search in or near Canada now asks RepeaterBook for
+  the provinces in range, where it used to ask only for US states.
 - **Opening a Bluetooth device now looks inside its services.** Cheap modules
   put unrelated products behind the same service id, so the app also checks what
   each service holds before deciding what a device is. It asks you less often,
