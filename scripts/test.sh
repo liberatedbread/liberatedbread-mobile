@@ -195,6 +195,10 @@ log "dart format (tracked Dart files)"
 log "ci-format selftest"
 ./scripts/ci-format-selftest.sh
 
+# Which jobs CI skips on a pull request, and that it is still safe to.
+log "ci-changes selftest"
+./scripts/ci-changes.sh --selftest
+
 log "flutter analyze --fatal-infos"
 flutter analyze --fatal-infos
 
