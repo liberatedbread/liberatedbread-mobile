@@ -14,7 +14,11 @@ import '../src/rust/api/print_api.dart'
         PrintDither,
         RasterPrintDto;
 import '../src/rust/api/spec_handle.dart'
-    show CatalogueEntryDto, SpecLoadFailureDto, UdpProbeDto;
+    show
+        CatalogueEntryDto,
+        GattCharacteristicDto,
+        SpecLoadFailureDto,
+        UdpProbeDto;
 
 // Re-export the flutter_rust_bridge DTOs so widgets and tests depend on this
 // abstraction instead of importing the generated bindings directly. The DTOs
@@ -156,6 +160,7 @@ export 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show Int64List;
 export '../src/rust/api/spec_handle.dart'
     show
         CatalogueEntryDto,
+        GattCharacteristicDto,
         SpecLoadFailureDto,
         UdpIdentityFieldDto,
         UdpProbeDto;
@@ -1459,6 +1464,10 @@ class CatalogueSpec {
   /// corroborates, and asks it here rather than pulling the whole spec.
   final List<String> gattServiceUuids;
 
+  /// Every characteristic those services declare. See
+  /// `withCharacteristicEvidence`.
+  final List<GattCharacteristicDto> gattCharacteristics;
+
   const CatalogueSpec({
     required this.index,
     required this.key,
@@ -1466,6 +1475,7 @@ class CatalogueSpec {
     required this.identity,
     required this.protocolHandler,
     required this.gattServiceUuids,
+    this.gattCharacteristics = const [],
   });
 
   /// From the projection Rust hands back, joined to the text Dart already
@@ -1478,6 +1488,7 @@ class CatalogueSpec {
         identity: dto.identity,
         protocolHandler: dto.protocolHandler,
         gattServiceUuids: dto.gattServiceUuids,
+        gattCharacteristics: dto.gattCharacteristics,
       );
 
   String get deviceName => identity.deviceName;
@@ -1512,6 +1523,10 @@ class SpecMatch {
   /// a tie.
   final ServiceDataEvidence serviceDataEvidence;
 
+  /// False when the device's characteristics speak for another spec over this
+  /// one: see `withCharacteristicEvidence`.
+  final bool characteristicsFit;
+
   const SpecMatch({
     required this.entry,
     required this.matchedByNamePrefix,
@@ -1519,6 +1534,7 @@ class SpecMatch {
     required this.matchedServiceUuids,
     this.advertised = false,
     this.serviceDataEvidence = ServiceDataEvidence.none,
+    this.characteristicsFit = true,
   });
 
   SpecMatch withServiceData(ServiceDataEvidence evidence) => SpecMatch(
@@ -1528,6 +1544,22 @@ class SpecMatch {
     matchedServiceUuids: matchedServiceUuids,
     advertised: advertised,
     serviceDataEvidence: evidence,
+    characteristicsFit: characteristicsFit,
+  );
+
+  /// This, resting on [serviceUuids] alone of the services it matched.
+  SpecMatch restingOn(
+    List<String> serviceUuids, {
+    required MatchConfidence confidence,
+    required bool characteristicsFit,
+  }) => SpecMatch(
+    entry: entry,
+    matchedByNamePrefix: matchedByNamePrefix,
+    confidence: confidence,
+    matchedServiceUuids: serviceUuids,
+    advertised: advertised,
+    serviceDataEvidence: serviceDataEvidence,
+    characteristicsFit: characteristicsFit,
   );
 }
 
@@ -1654,6 +1686,7 @@ class FallbackSpecCatalogue implements SpecCatalogue {
             identity: specIdentityOf(dto),
             protocolHandler: dto.protocolHandler,
             gattServiceUuids: [for (final s in dto.services) s.uuid],
+            gattCharacteristics: gattCharacteristicsOf(dto),
           ),
         );
         dtos.add(dto);
@@ -1685,6 +1718,7 @@ class FallbackSpecCatalogue implements SpecCatalogue {
           identity: specIdentityOf(dto),
           protocolHandler: dto.protocolHandler,
           gattServiceUuids: [for (final s in dto.services) s.uuid],
+          gattCharacteristics: gattCharacteristicsOf(dto),
         ),
       );
     }
@@ -1795,6 +1829,19 @@ List<ManufacturerRecordDto> manufacturerRecordsOf(Map<int, List<int>> data) => [
       companyId: record.key,
       data: Uint8List.fromList(record.value),
     ),
+];
+
+/// The characteristics [spec] declares, as the native catalogue lists them.
+List<GattCharacteristicDto> gattCharacteristicsOf(DeviceSpecDto spec) => [
+  for (final service in spec.services)
+    for (final c in service.characteristics)
+      GattCharacteristicDto(
+        serviceUuid: service.uuid,
+        uuid: c.uuid,
+        canRead: c.canRead,
+        canWrite: c.canWrite,
+        canNotify: c.canNotify,
+      ),
 ];
 
 /// [manufacturerRecordsOf] for service data.

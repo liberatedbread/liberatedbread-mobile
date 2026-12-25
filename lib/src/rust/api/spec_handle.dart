@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `decode_hex`, `entry_at`, `identities`, `parse_chunk`, `permitted_probe_destination`, `popled_field`, `specs_at`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `CatalogueSpec`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Parse a spec and keep it, returning the handle that addresses it.
 ///
@@ -234,12 +234,17 @@ class CatalogueEntryDto {
   /// corroborates, and it must be able to ask that without the whole spec.
   final List<String> gattServiceUuids;
 
+  /// Every characteristic those services declare. Services are shared far
+  /// more often than what is in them is.
+  final List<GattCharacteristicDto> gattCharacteristics;
+
   const CatalogueEntryDto({
     required this.index,
     required this.key,
     required this.identity,
     this.protocolHandler,
     required this.gattServiceUuids,
+    required this.gattCharacteristics,
   });
 
   @override
@@ -248,7 +253,8 @@ class CatalogueEntryDto {
       key.hashCode ^
       identity.hashCode ^
       protocolHandler.hashCode ^
-      gattServiceUuids.hashCode;
+      gattServiceUuids.hashCode ^
+      gattCharacteristics.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -259,7 +265,8 @@ class CatalogueEntryDto {
           key == other.key &&
           identity == other.identity &&
           protocolHandler == other.protocolHandler &&
-          gattServiceUuids == other.gattServiceUuids;
+          gattServiceUuids == other.gattServiceUuids &&
+          gattCharacteristics == other.gattCharacteristics;
 }
 
 /// One catalogue entry's match against a connected device.
@@ -303,6 +310,44 @@ class CatalogueMatchDto {
           matchedByNamePrefix == other.matchedByNamePrefix &&
           confidence == other.confidence &&
           matchedServiceUuids == other.matchedServiceUuids;
+}
+
+/// One declared characteristic, as much of it as says which device it is on.
+class GattCharacteristicDto {
+  final String serviceUuid;
+  final String uuid;
+  final bool canRead;
+  final bool canWrite;
+
+  /// Notify or indicate.
+  final bool canNotify;
+
+  const GattCharacteristicDto({
+    required this.serviceUuid,
+    required this.uuid,
+    required this.canRead,
+    required this.canWrite,
+    required this.canNotify,
+  });
+
+  @override
+  int get hashCode =>
+      serviceUuid.hashCode ^
+      uuid.hashCode ^
+      canRead.hashCode ^
+      canWrite.hashCode ^
+      canNotify.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GattCharacteristicDto &&
+          runtimeType == other.runtimeType &&
+          serviceUuid == other.serviceUuid &&
+          uuid == other.uuid &&
+          canRead == other.canRead &&
+          canWrite == other.canWrite &&
+          canNotify == other.canNotify;
 }
 
 /// A spec the catalogue could not parse, named so the load can report it

@@ -14269,14 +14269,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CatalogueEntryDto dco_decode_catalogue_entry_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return CatalogueEntryDto(
       index: dco_decode_u_32(arr[0]),
       key: dco_decode_String(arr[1]),
       identity: dco_decode_spec_identity_dto(arr[2]),
       protocolHandler: dco_decode_opt_String(arr[3]),
       gattServiceUuids: dco_decode_list_String(arr[4]),
+      gattCharacteristics: dco_decode_list_gatt_characteristic_dto(arr[5]),
     );
   }
 
@@ -14623,6 +14624,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fieldType: dco_decode_String(arr[1]),
       offset: dco_decode_u_32(arr[2]),
       length: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  GattCharacteristicDto dco_decode_gatt_characteristic_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return GattCharacteristicDto(
+      serviceUuid: dco_decode_String(arr[0]),
+      uuid: dco_decode_String(arr[1]),
+      canRead: dco_decode_bool(arr[2]),
+      canWrite: dco_decode_bool(arr[3]),
+      canNotify: dco_decode_bool(arr[4]),
     );
   }
 
@@ -15248,6 +15264,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<FormatFieldDto> dco_decode_list_format_field_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_format_field_dto).toList();
+  }
+
+  @protected
+  List<GattCharacteristicDto> dco_decode_list_gatt_characteristic_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_gatt_characteristic_dto)
+        .toList();
   }
 
   @protected
@@ -19336,12 +19362,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_identity = sse_decode_spec_identity_dto(deserializer);
     var var_protocolHandler = sse_decode_opt_String(deserializer);
     var var_gattServiceUuids = sse_decode_list_String(deserializer);
+    var var_gattCharacteristics = sse_decode_list_gatt_characteristic_dto(
+      deserializer,
+    );
     return CatalogueEntryDto(
       index: var_index,
       key: var_key,
       identity: var_identity,
       protocolHandler: var_protocolHandler,
       gattServiceUuids: var_gattServiceUuids,
+      gattCharacteristics: var_gattCharacteristics,
     );
   }
 
@@ -19800,6 +19830,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fieldType: var_fieldType,
       offset: var_offset,
       length: var_length,
+    );
+  }
+
+  @protected
+  GattCharacteristicDto sse_decode_gatt_characteristic_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_serviceUuid = sse_decode_String(deserializer);
+    var var_uuid = sse_decode_String(deserializer);
+    var var_canRead = sse_decode_bool(deserializer);
+    var var_canWrite = sse_decode_bool(deserializer);
+    var var_canNotify = sse_decode_bool(deserializer);
+    return GattCharacteristicDto(
+      serviceUuid: var_serviceUuid,
+      uuid: var_uuid,
+      canRead: var_canRead,
+      canWrite: var_canWrite,
+      canNotify: var_canNotify,
     );
   }
 
@@ -20644,6 +20693,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <FormatFieldDto>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_format_field_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<GattCharacteristicDto> sse_decode_list_gatt_characteristic_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <GattCharacteristicDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_gatt_characteristic_dto(deserializer));
     }
     return ans_;
   }
@@ -25718,6 +25781,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_spec_identity_dto(self.identity, serializer);
     sse_encode_opt_String(self.protocolHandler, serializer);
     sse_encode_list_String(self.gattServiceUuids, serializer);
+    sse_encode_list_gatt_characteristic_dto(
+      self.gattCharacteristics,
+      serializer,
+    );
   }
 
   @protected
@@ -26030,6 +26097,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.fieldType, serializer);
     sse_encode_u_32(self.offset, serializer);
     sse_encode_u_32(self.length, serializer);
+  }
+
+  @protected
+  void sse_encode_gatt_characteristic_dto(
+    GattCharacteristicDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.serviceUuid, serializer);
+    sse_encode_String(self.uuid, serializer);
+    sse_encode_bool(self.canRead, serializer);
+    sse_encode_bool(self.canWrite, serializer);
+    sse_encode_bool(self.canNotify, serializer);
   }
 
   @protected
@@ -26711,6 +26791,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_format_field_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_gatt_characteristic_dto(
+    List<GattCharacteristicDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_gatt_characteristic_dto(item, serializer);
     }
   }
 

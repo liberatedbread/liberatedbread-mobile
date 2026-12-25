@@ -13665,12 +13665,15 @@ impl SseDecode for crate::api::spec_handle::CatalogueEntryDto {
         let mut var_identity = <crate::api::device_api::SpecIdentityDto>::sse_decode(deserializer);
         let mut var_protocolHandler = <Option<String>>::sse_decode(deserializer);
         let mut var_gattServiceUuids = <Vec<String>>::sse_decode(deserializer);
+        let mut var_gattCharacteristics =
+            <Vec<crate::api::spec_handle::GattCharacteristicDto>>::sse_decode(deserializer);
         return crate::api::spec_handle::CatalogueEntryDto {
             index: var_index,
             key: var_key,
             identity: var_identity,
             protocol_handler: var_protocolHandler,
             gatt_service_uuids: var_gattServiceUuids,
+            gatt_characteristics: var_gattCharacteristics,
         };
     }
 }
@@ -14147,6 +14150,24 @@ impl SseDecode for crate::api::device_api::FormatFieldDto {
             field_type: var_fieldType,
             offset: var_offset,
             length: var_length,
+        };
+    }
+}
+
+impl SseDecode for crate::api::spec_handle::GattCharacteristicDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_serviceUuid = <String>::sse_decode(deserializer);
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        let mut var_canRead = <bool>::sse_decode(deserializer);
+        let mut var_canWrite = <bool>::sse_decode(deserializer);
+        let mut var_canNotify = <bool>::sse_decode(deserializer);
+        return crate::api::spec_handle::GattCharacteristicDto {
+            service_uuid: var_serviceUuid,
+            uuid: var_uuid,
+            can_read: var_canRead,
+            can_write: var_canWrite,
+            can_notify: var_canNotify,
         };
     }
 }
@@ -15056,6 +15077,18 @@ impl SseDecode for Vec<crate::api::device_api::FormatFieldDto> {
             ans_.push(<crate::api::device_api::FormatFieldDto>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::spec_handle::GattCharacteristicDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::spec_handle::GattCharacteristicDto>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -21515,6 +21548,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::spec_handle::CatalogueEntryDt
             self.identity.into_into_dart().into_dart(),
             self.protocol_handler.into_into_dart().into_dart(),
             self.gatt_service_uuids.into_into_dart().into_dart(),
+            self.gatt_characteristics.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -22019,6 +22053,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::FormatFieldDto>
     for crate::api::device_api::FormatFieldDto
 {
     fn into_into_dart(self) -> crate::api::device_api::FormatFieldDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::spec_handle::GattCharacteristicDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.service_uuid.into_into_dart().into_dart(),
+            self.uuid.into_into_dart().into_dart(),
+            self.can_read.into_into_dart().into_dart(),
+            self.can_write.into_into_dart().into_dart(),
+            self.can_notify.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::spec_handle::GattCharacteristicDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::spec_handle::GattCharacteristicDto>
+    for crate::api::spec_handle::GattCharacteristicDto
+{
+    fn into_into_dart(self) -> crate::api::spec_handle::GattCharacteristicDto {
         self
     }
 }
@@ -26450,6 +26508,10 @@ impl SseEncode for crate::api::spec_handle::CatalogueEntryDto {
         <crate::api::device_api::SpecIdentityDto>::sse_encode(self.identity, serializer);
         <Option<String>>::sse_encode(self.protocol_handler, serializer);
         <Vec<String>>::sse_encode(self.gatt_service_uuids, serializer);
+        <Vec<crate::api::spec_handle::GattCharacteristicDto>>::sse_encode(
+            self.gatt_characteristics,
+            serializer,
+        );
     }
 }
 
@@ -26746,6 +26808,17 @@ impl SseEncode for crate::api::device_api::FormatFieldDto {
         <String>::sse_encode(self.field_type, serializer);
         <u32>::sse_encode(self.offset, serializer);
         <u32>::sse_encode(self.length, serializer);
+    }
+}
+
+impl SseEncode for crate::api::spec_handle::GattCharacteristicDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.service_uuid, serializer);
+        <String>::sse_encode(self.uuid, serializer);
+        <bool>::sse_encode(self.can_read, serializer);
+        <bool>::sse_encode(self.can_write, serializer);
+        <bool>::sse_encode(self.can_notify, serializer);
     }
 }
 
@@ -27406,6 +27479,16 @@ impl SseEncode for Vec<crate::api::device_api::FormatFieldDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::device_api::FormatFieldDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::spec_handle::GattCharacteristicDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::spec_handle::GattCharacteristicDto>::sse_encode(item, serializer);
         }
     }
 }

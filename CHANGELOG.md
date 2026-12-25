@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Opening a Bluetooth device now looks inside its services.** Cheap modules
+  put unrelated products behind the same service id, so the app also checks what
+  each service holds before deciding what a device is. It asks you less often,
+  and still asks when two types really do look the same.
 - **Better guesses between look-alike Bluetooth devices.** When two types fit a
   device equally well, the app now also goes by the service data it broadcasts,
   such as a Xiaomi product number, and then by its name. A device you have

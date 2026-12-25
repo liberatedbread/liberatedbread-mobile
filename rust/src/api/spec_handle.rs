@@ -304,6 +304,7 @@ struct CatalogueSpec {
     manufacturer_masks: Vec<crate::spec::types::ManufacturerDataMatch>,
     protocol_handler: Option<String>,
     gatt_service_uuids: Vec<String>,
+    gatt_characteristics: Vec<GattCharacteristicDto>,
 }
 
 /// An empty catalogue, ready for [`CatalogueHandle::add_specs`].
@@ -397,6 +398,20 @@ pub struct CatalogueEntryDto {
     /// post-connect ranking drops a name-only match that none of these
     /// corroborates, and it must be able to ask that without the whole spec.
     pub gatt_service_uuids: Vec<String>,
+    /// Every characteristic those services declare. Services are shared far
+    /// more often than what is in them is.
+    pub gatt_characteristics: Vec<GattCharacteristicDto>,
+}
+
+/// One declared characteristic, as much of it as says which device it is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GattCharacteristicDto {
+    pub service_uuid: String,
+    pub uuid: String,
+    pub can_read: bool,
+    pub can_write: bool,
+    /// Notify or indicate.
+    pub can_notify: bool,
 }
 
 /// One catalogue entry's match against a connected device.
@@ -465,6 +480,22 @@ impl CatalogueHandle {
                             .iter()
                             .map(|service| service.uuid.clone())
                             .collect(),
+                        gatt_characteristics: dto
+                            .services
+                            .iter()
+                            .flat_map(|service| {
+                                service
+                                    .characteristics
+                                    .iter()
+                                    .map(|c| GattCharacteristicDto {
+                                        service_uuid: service.uuid.clone(),
+                                        uuid: c.uuid.clone(),
+                                        can_read: c.can_read,
+                                        can_write: c.can_write,
+                                        can_notify: c.can_notify,
+                                    })
+                            })
+                            .collect(),
                         spec: Arc::new(spec),
                     });
                 }
@@ -488,6 +519,7 @@ impl CatalogueHandle {
                 identity: entry.identity.clone(),
                 protocol_handler: entry.protocol_handler.clone(),
                 gatt_service_uuids: entry.gatt_service_uuids.clone(),
+                gatt_characteristics: entry.gatt_characteristics.clone(),
             })
             .collect()
     }

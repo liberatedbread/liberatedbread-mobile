@@ -86,6 +86,10 @@ String entryDigest(CatalogueSpec e) => [
   e.key,
   e.protocolHandler,
   e.gattServiceUuids.join(','),
+  [
+    for (final c in e.gattCharacteristics)
+      '${c.serviceUuid}/${c.uuid}/${c.canRead}/${c.canWrite}/${c.canNotify}',
+  ].join(','),
   identityDigest(e.identity),
 ].join('');
 
