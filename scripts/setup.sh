@@ -490,7 +490,7 @@ setup_project() {
   # Generate FRB bindings if Rust crate and API module are both present.
   if [[ -d "$PROJECT_DIR/rust/src/api" ]]; then
     log "Generating flutter_rust_bridge bindings..."
-    (cd "$PROJECT_DIR" && flutter_rust_bridge_codegen generate) || \
+    "$PROJECT_DIR/scripts/generate-bindings.sh" || \
       warn "FRB codegen failed — mock mode (--mock) will still work."
   fi
 
