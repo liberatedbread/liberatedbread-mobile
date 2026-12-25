@@ -1,6 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -247,6 +248,54 @@ void main() {
       expect(report.without(report.itemKeys.toSet()), isNull);
     });
 
+    test('more responses than one report holds go in the next one', () {
+      final report = buildBleSvcReport(
+        spec: _bleSpec,
+        services: [_service(_svcUuid)],
+        advertisedName: 'ACME_1',
+        responses: [
+          for (var i = 0; i < SvcReport.maxResponses + 3; i++)
+            SvcReportResponse.undecodableBle(
+              charUuid: 'ff$i',
+              bytes: const [1],
+              error: 'bad',
+            ),
+        ],
+      )!;
+      final first = report.without(const {})!;
+      expect(first.responses, hasLength(SvcReport.maxResponses));
+      expect(report.without(first.itemKeys.toSet())!.responses, hasLength(3));
+    });
+
+    test('sends no problem the backend does not know', () {
+      // The backend refuses a whole report over one unknown problem. Before
+      // adding a name here, add it to PROBLEMS or RADIO_PROBLEMS in
+      // liberatedbread-web-django's svc_reports/payload.py, and deploy that.
+      const accepted = {
+        'undecodable_value',
+        'unmapped_state',
+        'unrecognized_value',
+        'unrecognized_ident',
+        'session_refused',
+        'bad_read_reply',
+        'write_refused',
+        'verify_mismatch',
+        'short_image',
+        'blank_image',
+      };
+      final sent = {
+        for (final path in [
+          'lib/models/svc_report.dart',
+          'lib/services/radio_programmer.dart',
+        ])
+          for (final m in RegExp(
+            r"problem: '(\w+)'",
+          ).allMatches(File(path).readAsStringSync()))
+            m.group(1)!,
+      };
+      expect(sent, accepted);
+    });
+
     test('newReportId is a version-4 UUID', () {
       final id = newReportId(Random(1));
       expect(
@@ -453,6 +502,16 @@ void main() {
         report().withUserNote(null).toJson(),
         isNot(contains('user_note')),
       );
+    });
+
+    test('Windows line breaks become plain ones', () {
+      expect(report().withUserNote('a\r\nb\rc').userNote, 'a\nb\nc');
+    });
+
+    test('the cap never cuts an emoji in half', () {
+      final kept = 'x' * (SvcReport.maxUserNoteChars - 1);
+      expect(report().withUserNote('$kept\u{1F600}').userNote, kept);
+      expect(SvcReportResponse.textSample('${'x' * 31}\u{1F600}'), 'x' * 31);
     });
 
     test('trimmed, capped, and kept through without()', () {

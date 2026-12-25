@@ -21,6 +21,14 @@ enum SvcReportTransport {
   const SvcReportTransport(this.wire, this.label);
 }
 
+/// The first [max] UTF-16 units of [text], less one when that would cut an
+/// emoji in half: half a surrogate pair is not text any server can store.
+String _truncate(String text, int max) {
+  if (text.length <= max) return text;
+  final splitsPair = (text.codeUnitAt(max - 1) & 0xFC00) == 0xD800;
+  return text.substring(0, splitsPair ? max - 1 : max);
+}
+
 /// Which radio programming profile a [SvcReportTransport.radio] report is
 /// about. Profile and protocol, never the radio's own identity.
 @immutable
@@ -241,7 +249,7 @@ class SvcReportResponse {
     final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     return flat.length <= maxDetailChars
         ? flat
-        : '${flat.substring(0, maxDetailChars - 1)}…';
+        : '${_truncate(flat, maxDetailChars - 1)}…';
   }
 
   /// BLE bytes, hex-encoded and capped.
@@ -251,8 +259,7 @@ class SvcReportResponse {
   ].join();
 
   /// Text capped at [maxSampleBytes] characters.
-  static String textSample(String raw) =>
-      raw.length <= maxSampleBytes ? raw : raw.substring(0, maxSampleBytes);
+  static String textSample(String raw) => _truncate(raw, maxSampleBytes);
 
   /// The same failure seen twice is one finding.
   String get itemKey => 'resp:$problem:$where:${entity ?? ''}';
@@ -336,6 +343,10 @@ class SvcReport {
   /// Longest [userNote] sent.
   static const int maxUserNoteChars = 1000;
 
+  /// Most [responses] sent in one report; the backend refuses more. See
+  /// [without].
+  static const int maxResponses = 16;
+
   const SvcReport({
     required this.reportId,
     required this.transport,
@@ -365,16 +376,12 @@ class SvcReport {
 
   String get _scope => '${transport.wire}|$specKey|';
 
-  /// This report with [note] as its [userNote]: trimmed and capped, and
-  /// null when blank.
+  /// This report with [note] as its [userNote]: trimmed, capped, with plain
+  /// line breaks (pasted text can bring Windows ones), and null when blank.
   SvcReport withUserNote(String? note) {
-    final trimmed = note?.trim() ?? '';
+    final trimmed = (note ?? '').replaceAll(RegExp(r'\r\n?'), '\n').trim();
     return _copy(
-      userNote: trimmed.isEmpty
-          ? null
-          : trimmed.length <= maxUserNoteChars
-          ? trimmed
-          : trimmed.substring(0, maxUserNoteChars),
+      userNote: trimmed.isEmpty ? null : _truncate(trimmed, maxUserNoteChars),
       clearNote: trimmed.isEmpty,
     );
   }
@@ -403,7 +410,8 @@ class SvcReport {
   );
 
   /// This report narrowed to the findings not in [handled], or null when
-  /// none are left.
+  /// none are left. At most [maxResponses] answers are kept: the rest are
+  /// still unhandled once these are sent, so the banner offers them next.
   SvcReport? without(Set<String> handled, {String? reportId}) {
     final services = [
       for (final s in unexpected)
@@ -414,7 +422,11 @@ class SvcReport {
         if (!handled.contains('$_scope${r.itemKey}')) r,
     ];
     if (services.isEmpty && answers.isEmpty) return null;
-    return _copy(reportId: reportId, unexpected: services, responses: answers);
+    return _copy(
+      reportId: reportId,
+      unexpected: services,
+      responses: answers.take(maxResponses).toList(),
+    );
   }
 
   /// What the report is about, in a sentence: "its Acme Bulb spec", or for a
