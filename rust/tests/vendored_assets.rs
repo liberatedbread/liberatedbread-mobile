@@ -4473,6 +4473,7 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
     assert_eq!(
         surfaced.into_iter().collect::<Vec<_>>(),
         vec![
+            "big-ass-fans-i6.yaml",
             "big-ass-fans-senseme.yaml",
             "led-shop-sp108e.yaml",
             "magic-home-zengge-wifi.yaml",

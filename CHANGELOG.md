@@ -111,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Wi-Fi fans, purifiers and on/off sensors show their state.** Some showed
+  "State unknown" even after the device had answered.
 - **Wi-Fi lights and purifiers no longer miss each other's replies.** On some
   systems two conversations could be given the same network port, so a working
   device could look unreachable.

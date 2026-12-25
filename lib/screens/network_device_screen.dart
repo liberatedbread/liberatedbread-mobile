@@ -138,7 +138,15 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
   final Map<String, Map<String, NetworkReadingDto>> _roleReadings = {};
 
   /// The platforms whose cards draw [_roleReadings].
-  static const _roleCards = {'light', 'cover', 'switch'};
+  static final _roleCards = {'light', 'cover', 'switch', ..._mainRole.keys};
+
+  /// The role that is an entity's one reading where its spec maps no `value`,
+  /// for the platforms whose card shows one.
+  static const _mainRole = {
+    'fan': 'is_on',
+    'binary_sensor': 'is_on',
+    'climate': 'target_temperature',
+  };
 
   /// Slider positions the user has set but the device has not yet confirmed,
   /// shown until the next state decode supersedes them.
@@ -1777,6 +1785,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
       _roleReadings[entity.name] = {
         for (final role in roles) role.role: role.reading,
       };
+      if (reading == null) {
+        _readings[entity.name] =
+            _roleReadings[entity.name]![_mainRole[entity.platform]];
+      }
       // A fresh decode supersedes a slider position the user was holding —
       // the device has now said where it actually is. A role reading says
       // so as much as the single one: a ratgdo door's position is a role.
@@ -3845,7 +3857,10 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
     final max = percentage?.max ?? 100;
     final step = entity.setpointStep;
     final pending = _pendingSetpoints[entity.name];
-    final speed = pending ?? reading?.number;
+    final speed =
+        pending ??
+        _roleReadings[entity.name]?['speed']?.number ??
+        reading?.number;
     final hasPower = turnOn != null && turnOff != null;
     // A percentage only where the range is one; a three-speed fan's "2" is
     // not 2%.

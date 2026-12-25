@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use serde_yaml::Value;
 
-use super::plain_lan::PlainReply;
+use super::plain_lan::{kind_of, PlainKind, PlainReply};
 use crate::error::ProtocolError;
 use crate::spec::types::{parse_hex_bytes, scalar_to_string, DeviceSpec, SpecCommand};
 
@@ -304,6 +304,23 @@ pub fn names(spec: &DeviceSpec) -> BTreeMap<u32, String> {
         .collect()
 }
 
+/// The property that says which model a device is.
+const MODEL: &str = "model";
+
+/// Let the answer to the query say which model this is, as the spec scopes
+/// most of its entities to one: every model's controls until the device
+/// answers, its own after.
+pub fn bind_models(spec: &mut DeviceSpec) {
+    let query = spec
+        .commands
+        .iter()
+        .find(|(_, command)| kind_of(spec, command) == Some(PlainKind::TcpSlip) && asks(command))
+        .map(|(name, _)| name.clone());
+    if let Some(query) = query.filter(|_| names(spec).values().any(|n| n == MODEL)) {
+        super::plain_tagged::probe_models(spec, &query, MODEL, "");
+    }
+}
+
 /// The properties in what a device sent, later ones winning, by `names`.
 pub fn decode_reply(payload: &[u8], names: &BTreeMap<u32, String>) -> PlainReply {
     let mut found = BTreeMap::new();
@@ -336,9 +353,11 @@ pub fn decode_reply(payload: &[u8], names: &BTreeMap<u32, String>) -> PlainReply
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
-    use crate::protocol::plain_lan::{kind_of, render_request, render_state_request, PlainKind};
-    use crate::spec::bindings::resolve_network_actions;
+    use crate::api::device_api::{network_entities_for_device, network_entities_for_state_keys};
+    use crate::protocol::plain_lan::{render_request, render_state_request};
     use crate::spec::parser::parse_device_spec;
 
     fn fan() -> DeviceSpec {
@@ -464,14 +483,38 @@ mod tests {
     }
 
     #[test]
-    fn every_control_on_the_fan_resolves() {
+    fn a_model_shows_its_own_controls_once_it_has_answered() {
+        let yaml = include_str!(
+            "../../../vendor/protocol-specs/device-specs/devices/big-ass-fans-i6.yaml"
+        );
         let spec = fan();
-        for entity in &spec.entities {
-            if !entity.commands.is_empty() {
-                let actions = resolve_network_actions(&spec, entity);
-                assert!(!actions.is_empty(), "{}", entity.name);
-            }
+        // As the screen asks for them, before and after the first answer.
+        let first = network_entities_for_device(yaml.into(), Vec::new()).unwrap();
+        for entity in spec.entities.iter().filter(|e| !e.commands.is_empty()) {
+            let drawn = first.entities.iter().find(|e| e.name == entity.name);
+            assert!(
+                drawn.is_some_and(|e| !e.actions.is_empty()),
+                "{}",
+                entity.name
+            );
         }
+        let settled = |model: &str| -> Vec<String> {
+            let fields = HashMap::from([("model".to_string(), model.to_string())]);
+            let replies = HashMap::from([("query_all".to_string(), fields)]);
+            network_entities_for_state_keys(yaml.into(), Vec::new(), replies)
+                .unwrap()
+                .entities
+                .into_iter()
+                .map(|e| e.name)
+                .collect()
+        };
+        let has = |model: &str, name: &str| settled(model).iter().any(|n| n == name);
+        for model in ["i6", "es6", "Haiku H/I Series", "Haiku L Series"] {
+            assert!(has(model, "Fan"), "{model}");
+        }
+        assert!(has("Haiku L Series", "Eco Mode") && !has("i6", "Eco Mode"));
+        assert!(has("Haiku Light", "Light") && !has("Haiku Light", "Fan"));
+        assert!(!has("Mammoth", "Fan"));
         let query = &spec.commands["query_all"];
         assert_eq!(kind_of(&spec, query), Some(PlainKind::TcpSlip));
         // It names a group and has no control to say which.
