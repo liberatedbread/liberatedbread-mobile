@@ -12,6 +12,7 @@ import '../services/device_group_store.dart';
 import '../services/group_runner.dart';
 import '../services/health_history_store.dart';
 import '../services/hub_credential_store.dart';
+import '../services/reading_history_store.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
 import '../services/device_credential_store.dart';
@@ -189,7 +190,7 @@ Future<void> forgetDevice({
 /// - group memberships, each at its place in the group's order;
 /// - the spec the user picked for it;
 /// - LED designs saved against it, and its remembered panel size;
-/// - health measurements recorded from it;
+/// - health measurements and other readings recorded from it;
 /// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one and
 ///   holds none under [newId] yet.
 ///
@@ -216,6 +217,7 @@ Future<({bool secretMoved})> relinkDevice({
   SavedDesignsStore? savedDesigns,
   PanelResolutionCache? panelResolutions,
   HealthHistoryStore? healthHistory,
+  ReadingHistoryStore? readingHistory,
 }) async {
   if (oldId == newId) return (secretMoved: false);
   final old = savedDevices.byId(oldId);
@@ -248,6 +250,16 @@ Future<({bool secretMoved})> relinkDevice({
     final history = healthHistory.load(oldId);
     if (!history.isEmpty && healthHistory.load(newId).isEmpty) {
       await healthHistory.save(newId, history);
+    }
+  }
+  if (readingHistory != null) {
+    final mine = readingHistory.load(oldId);
+    if (mine.isNotEmpty) {
+      await readingHistory.save(
+        newId,
+        [...mine, ...readingHistory.load(newId)]
+          ..sort((a, b) => b.at.compareTo(a.at)),
+      );
     }
   }
   var secretMoved = false;
@@ -297,6 +309,7 @@ Future<({bool secretMoved})> relinkDevice({
   await savedDesigns?.clear(oldId);
   await panelResolutions?.forget(oldId);
   await healthHistory?.clear(oldId);
+  await readingHistory?.clear(oldId);
   await rabbitAir?.forget('ble-$oldId');
   await directAtt?.forget(oldId);
   return (secretMoved: secretMoved);

@@ -135,6 +135,17 @@ class HaSensorForwarder {
     return _queue;
   }
 
+  /// Why nothing is being sent, as last logged; null while it is.
+  String? _notSendingReason;
+
+  /// Say [reason] once, not once per reading: most people have no Home
+  /// Assistant, and the line repeating through the log told them nothing.
+  void _sayNotSending(String reason) {
+    if (_pendingStates.isEmpty || _notSendingReason == reason) return;
+    _notSendingReason = reason;
+    Log.ha.debug(reason);
+  }
+
   Future<void> _flush() async {
     try {
       final last = _lastFlush;
@@ -149,12 +160,9 @@ class HaSensorForwarder {
       final config = await _readConfig();
       if (config == null || !config.isRegistered) {
         // Disconnected: whatever was registered belongs to a dead webhook.
-        if (_pendingStates.isNotEmpty) {
-          Log.ha.debug(
-            'not registered; dropped ${_pendingStates.length} '
-            'pending state(s)',
-          );
-        }
+        _sayNotSending(
+          'Home Assistant is not set up, so readings stay in this app',
+        );
         _registeredIds.clear();
         _cacheWebhookId = null;
         _pendingRegistrations.clear();
@@ -168,16 +176,16 @@ class HaSensorForwarder {
         _cacheWebhookId = config.webhookId;
       }
       if (!config.enabled) {
-        if (_pendingStates.isNotEmpty) {
-          Log.ha.debug(
-            'forwarding disabled; dropped '
-            '${_pendingStates.length} pending state(s)',
-          );
-        }
+        _sayNotSending(
+          'sending to Home Assistant is turned off, so readings stay in this '
+          'app',
+        );
         _pendingRegistrations.clear();
         _pendingStates.clear();
         return;
       }
+
+      _notSendingReason = null;
 
       final registrations = _pendingRegistrations.values
           .where((s) => !_registeredIds.contains(s.uniqueId))

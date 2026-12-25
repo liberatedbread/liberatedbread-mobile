@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The eufyMake E1 has its own ad**, for refills, filters and cleaning
   supplies. The ad bar is now under UV printers, Hue bridges, radios and the
   USB tab too, which had none.
+- **The Johnson LDM330 laser meter's past measurements are listed**, with the
+  time of each, and are still there the next time you connect. These are the
+  ones the app received: it cannot fetch what the meter saved to its own
+  clipboard.
 
 ### Changed
 
