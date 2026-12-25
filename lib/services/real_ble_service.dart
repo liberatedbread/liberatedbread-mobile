@@ -533,6 +533,25 @@ class _ConnectAttempt {
   }
 }
 
+/// What a characteristic offers, as the discovery log names it:
+/// `read, write, notify`, or `no properties`.
+@visibleForTesting
+String describeProperties(CharacteristicProperties p) {
+  final names = [
+    if (p.broadcast) 'broadcast',
+    if (p.read) 'read',
+    if (p.write) 'write',
+    if (p.writeWithoutResponse) 'write-without-response',
+    if (p.notify) 'notify',
+    if (p.indicate) 'indicate',
+    if (p.authenticatedSignedWrites) 'signed-write',
+    if (p.extendedProperties) 'extended',
+    if (p.notifyEncryptionRequired) 'notify-encrypted',
+    if (p.indicateEncryptionRequired) 'indicate-encrypted',
+  ];
+  return names.isEmpty ? 'no properties' : names.join(', ');
+}
+
 /// Real BLE implementation using flutter_blue_plus.
 class RealBleService
     implements
@@ -1590,10 +1609,14 @@ class RealBleService
       );
       for (final service in services) {
         Log.ble.debug(
-          '  service ${service.uuid}: '
-          '${service.characteristics.length} characteristic(s) '
-          '[${service.characteristics.map((c) => c.uuid).join(', ')}]',
+          '  ${service.isPrimary ? '' : 'secondary '}service ${service.uuid}: '
+          '${service.characteristics.length} characteristic(s)',
         );
+        for (final c in service.characteristics) {
+          Log.ble.debug(
+            '    characteristic ${c.uuid}: ${describeProperties(c.properties)}',
+          );
+        }
       }
     }
     // Cached in BOTH cases — but an empty result only reaches this line
