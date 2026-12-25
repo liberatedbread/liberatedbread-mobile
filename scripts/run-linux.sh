@@ -17,6 +17,7 @@
 # Usage:
 #   ./scripts/run-linux.sh                    # Real BLE via BlueZ (needs an adapter)
 #   ./scripts/run-linux.sh --mock             # Simulated BLE devices — no hardware
+#   ./scripts/run-linux.sh --mock --phone     # Phone-shaped window, not a tablet's
 #   ./scripts/run-linux.sh --release          # Release build
 #   ./scripts/run-linux.sh --headless --mock  # Run under Xvfb (no display)
 #   ./scripts/run-linux.sh --device linux     # Override the Flutter device id
@@ -48,6 +49,8 @@ Usage: run-linux.sh [options] [-- <extra args for flutter run>]
 Options:
   --mock            Use simulated BLE devices (no Bluetooth hardware needed).
                     The right choice for UI work, containers, VMs and CI.
+  --phone           Open a phone-shaped window (430x900) instead of the default
+                    tablet-shaped one (1280x800).
   --release         Build in release mode instead of debug (no hot reload).
   --headless        Run under Xvfb, for machines with no display. Implies a
                     virtual X server; useful for smoke-testing that the app
@@ -74,6 +77,7 @@ EOF
 MOCK=false
 RELEASE=false
 HEADLESS=false
+WINDOW_SIZE="1280x800"  # a landscape tablet; --phone narrows it
 DEVICE_ID="linux"
 PASSTHROUGH=()
 SEEN_DDASH=false
@@ -86,6 +90,7 @@ while (( $# > 0 )); do
   fi
   case "$1" in
     --mock)     MOCK=true; shift ;;
+    --phone)    WINDOW_SIZE="430x900"; shift ;;
     --release)  RELEASE=true; shift ;;
     --headless) HEADLESS=true; shift ;;
     --device)
@@ -214,6 +219,11 @@ if (( ${#PASSTHROUGH[@]} > 0 )); then
 fi
 
 # ── go ───────────────────────────────────────────────────────────────────────
+
+# Read by linux/my_application.cc. An environment variable rather than a
+# --dart-define because the runner sizes the window before Dart starts.
+export LB_WINDOW_SIZE="$WINDOW_SIZE"
+log "Window size: $WINDOW_SIZE"
 
 log "Running: flutter ${FLUTTER_ARGS[*]}"
 

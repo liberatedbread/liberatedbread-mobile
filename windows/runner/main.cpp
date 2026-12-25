@@ -27,8 +27,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   // A phone-shaped window, not the template's 1280x720, for the reason
-  // linux/my_application.cc gives at length: every screen is laid out for a
-  // phone, and this target exists to run the app beside something else on a
+  // linux/my_application.cc gives: the app is a phone app first, and
+  // this target exists to run the app beside something else on a
   // desktop. Logical pixels (Win32Window scales them by the monitor's DPI),
   // and still freely resizable.
   Win32Window::Size size(430, 900);

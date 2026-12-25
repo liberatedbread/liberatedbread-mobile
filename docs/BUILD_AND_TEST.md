@@ -977,9 +977,10 @@ flutter run --dart-define=LIBERATED_BREAD_MOCK=true
   for you on purpose: a build should not write into your desktop environment
   behind your back.
 - **Window size**: `linux/my_application.cc` opens the window phone-shaped
-  (430x900) rather than the template's 1280x720, because every screen in
-  `lib/screens/` is laid out for a phone. Resize freely to check responsive
-  behaviour.
+  (430x900) rather than the template's 1280x720, unless `LB_WINDOW_SIZE`
+  (e.g. `1280x800`) says otherwise. `./scripts/run-linux.sh` sets it: a
+  tablet-shaped 1280x800 by default, which gets the wide layout with the
+  navigation rail, or 430x900 with `--phone`. Resize freely either way.
 - **Headless**: `./scripts/run-linux.sh --headless --mock` runs under Xvfb for
   machines with no display (`sudo apt-get install -y xvfb`). Expect benign
   `Gtk`/`Atk` CRITICAL warnings about GSettings and `atk_socket_embed` — a bare
@@ -1034,7 +1035,7 @@ request and are not released — no signing, notarization, installer or store.
 | CI job | `macos-desktop` | `windows-desktop` |
 
 Both open a phone-shaped 430x900 window, for the reason
-`linux/my_application.cc` gives: every screen is laid out for a phone.
+`linux/my_application.cc` gives: this is a phone app first.
 
 **macOS** is sandboxed. What it may touch is `macos/Runner/*.entitlements` —
 Bluetooth, the local network (client *and* server: mDNS binds a port), serial
