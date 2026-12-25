@@ -269,6 +269,12 @@ void main() {
     ),
   );
 
+  testWidgets('the ad bar is there', (tester) async {
+    await tester.pumpWidget(wrap());
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Dismiss ad'), findsOneWidget);
+  });
+
   testWidgets('unpaired shows the link-button story, not empty controls', (
     tester,
   ) async {

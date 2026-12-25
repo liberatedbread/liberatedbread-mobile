@@ -26,6 +26,7 @@ import '../services/baofeng_ble_programmer.dart' show RadioWritePreflight;
 import '../services/codeplug_backup_store.dart';
 import '../services/radio_programmer.dart';
 import '../src/rust/api/radio_api.dart' as rust;
+import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_failure.dart';
 import '../widgets/tx_unlock_dialog.dart';
@@ -178,6 +179,8 @@ class _RadioDeviceScreenState extends ConsumerState<RadioDeviceScreen> {
         );
       },
       child: Scaffold(
+        // Not while a session runs: a tap on it leaves the app mid-write.
+        bottomNavigationBar: _busy ? null : const AdBannerBar(),
         appBar: AppBar(
           title: Text(_target.displayName),
           actions: [

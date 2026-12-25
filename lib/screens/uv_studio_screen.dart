@@ -21,6 +21,7 @@ import '../services/uv/uv_job.dart';
 import '../services/uv/uv_layout.dart';
 import '../services/uv/uv_previews.dart';
 import '../services/uv/uv_printer_controller.dart';
+import '../widgets/ad_banner_bar.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart' show SectionHeader;
 import '../widgets/uv/mm_field.dart';
@@ -336,6 +337,10 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
         if (!didPop) unawaited(_leave());
       },
       child: Scaffold(
+        bottomNavigationBar: DeviceAdBannerBar(
+          category: 'printer',
+          specKey: _printer.specKey,
+        ),
         appBar: AppBar(title: const Text('UV print studio')),
         body: SafeArea(
           child: LayoutBuilder(

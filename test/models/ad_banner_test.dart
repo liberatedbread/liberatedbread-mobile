@@ -366,18 +366,28 @@ void main() {
       expect(banner?.id, isNot('label-supplies-2026'));
     });
 
-    test('a eufyMake E1 gets the UV supplies promo', () {
+    test('a eufyMake E1 gets its own promo', () {
       final banner = AdBannerConfig.bundled.bestFor(
         category: 'printer',
         specKey:
             'eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)|'
             'Anker (eufyMake / AnkerMake)',
       );
-      expect(banner?.id, 'uv-ink-2026');
+      expect(banner?.id, 'e1-parts-2026');
       expect(
         banner?.url.toString(),
-        'https://liberatedbread.com/shop/uv-printer-ink/',
+        'https://liberatedbread.com/shop/eufymake-e1/',
       );
+      // The spec covers two filament printers too.
+      expect(banner?.message, contains('E1'));
+    });
+
+    test('another UV printer gets the UV supplies promo', () {
+      final banner = AdBannerConfig.bundled.bestFor(
+        category: 'printer',
+        specKey: 'xTool O1 Omni (DT002)|xTool / Makeblock',
+      );
+      expect(banner?.id, 'uv-ink-2026');
       // One ad for every UV printer, so it names the kind and not the maker.
       expect(banner?.message, contains('UV printer'));
       expect(banner?.message, isNot(contains('eufyMake')));

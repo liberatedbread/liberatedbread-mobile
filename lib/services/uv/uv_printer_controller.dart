@@ -85,6 +85,10 @@ abstract class UvPrinterController {
 
   final UvPrinterProfile profile;
 
+  /// The `specKeyFor` of the spec it is driven from, where it has one. Ads for
+  /// this kind of printer are found by it.
+  String? get specKey => null;
+
   UvPrinterController({
     required this.id,
     required this.name,

@@ -69,6 +69,12 @@ void main() {
     _prefs = await SharedPreferences.getInstance();
   });
 
+  testWidgets('the ad bar is there', (tester) async {
+    await tester.pumpWidget(_wrap(FakeSerialPorts([_ch340])));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Dismiss ad'), findsOneWidget);
+  });
+
   testWidgets('lists each cable with the chip it is built on', (tester) async {
     await tester.pumpWidget(_wrap(FakeSerialPorts([_ch340])));
     await tester.pumpAndSettle();

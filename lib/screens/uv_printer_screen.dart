@@ -9,6 +9,7 @@ import '../core/value_format.dart';
 import '../models/uv_printer.dart';
 import '../providers/uv_printer_provider.dart';
 import '../services/uv/uv_printer_controller.dart';
+import '../widgets/ad_banner_bar.dart';
 import '../widgets/device_list_tile.dart' show SectionHeader;
 import '../widgets/uv/uv_choices.dart';
 import '../widgets/uv/uv_commands.dart';
@@ -30,6 +31,10 @@ class UvPrinterScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final log = ref.watch(uvCareLogProvider).valueOrNull ?? const UvCareLog();
     return Scaffold(
+      bottomNavigationBar: DeviceAdBannerBar(
+        category: 'printer',
+        specKey: printer.specKey,
+      ),
       appBar: AppBar(
         title: Text(printer.name),
         actions: [

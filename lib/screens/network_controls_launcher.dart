@@ -112,6 +112,7 @@ Future<void> openNetworkControls({
           ? HubDeviceScreen(
               device: device,
               controls: controls,
+              category: category,
               specKey: specKey,
             )
           : NetworkDeviceScreen(

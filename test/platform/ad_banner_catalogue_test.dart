@@ -36,7 +36,10 @@ final RegExp _manufacturer = RegExp(
 /// ahead of the device spec. Each MUST carry a reason. An entry whose spec has
 /// since arrived is redundant rather than wrong, so it does not fail: that
 /// would make the refresh that brings the spec need an edit here.
-const Map<String, String> _pendingSpecKeys = {};
+const Map<String, String> _pendingSpecKeys = {
+  'xTool O1 Omni (DT002)|xTool / Makeblock':
+      'In the protocol specs, and here from the next refresh of them.',
+};
 
 String _unquote(String raw) {
   var v = raw.trim();

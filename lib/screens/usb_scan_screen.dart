@@ -13,6 +13,7 @@ import '../core/usb_bridges.dart';
 import '../models/radio_target.dart';
 import '../providers/serial_port_provider.dart';
 import '../services/serial_port_service.dart';
+import '../widgets/ad_banner_bar.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
 import 'radio_device_screen.dart';
@@ -106,6 +107,7 @@ class _UsbScanScreenState extends ConsumerState<UsbScanScreen> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: scheme.surface,
+      bottomNavigationBar: const AdBannerBar(),
       appBar: AppBar(
         title: const Text('USB'),
         actions: [

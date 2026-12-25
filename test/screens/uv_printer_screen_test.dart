@@ -10,6 +10,7 @@ import 'package:liberated_bread_mobile/models/uv_printer.dart';
 import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/providers/uv_printer_provider.dart';
 import 'package:liberated_bread_mobile/screens/uv_printer_screen.dart';
+import 'package:liberated_bread_mobile/services/uv/e1_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
 
@@ -110,6 +111,19 @@ void main() {
     ]) {
       expect(find.text(absent), findsNothing);
     }
+  });
+
+  testWidgets('an E1 shows the ad for its own parts', (tester) async {
+    await _pump(
+      tester,
+      E1Printer(
+        id: 'ST-001',
+        name: 'Garage E1',
+        connect: (_) async => throw const UvPrinterException('Away.'),
+        isNearby: () async => false,
+      ),
+    );
+    expect(find.text('E1 parts'), findsOneWidget);
   });
 
   testWidgets('a supply with no level says so rather than empty', (
