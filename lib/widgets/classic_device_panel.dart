@@ -239,7 +239,7 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
                     canNotify: false,
                     commands: [
                       for (final c in plan.commands)
-                        if (!client.alarmCommands.contains(c.command.name))
+                        if (!plan.alarmCommands.contains(c.command.name))
                           c.command,
                     ],
                     formatFields: const [],

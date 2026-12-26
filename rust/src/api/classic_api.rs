@@ -130,6 +130,9 @@ pub struct ClassicPlanDto {
     pub entities: Vec<ClassicEntityDto>,
     /// How many alarms it keeps and rings by itself; 0 for none.
     pub alarm_slots: u8,
+    /// The commands that write one alarm slot. Whoever keeps the list of alarms
+    /// sends these, and would not know it if anyone else did.
+    pub alarm_commands: Vec<String>,
 }
 
 /// One piece of what the device sent.
@@ -204,6 +207,10 @@ impl ClassicSession {
                 .collect(),
             entities: spec.entities.iter().map(entity_dto).collect(),
             alarm_slots: spec.alarms.as_ref().map_or(0, |a| a.slots),
+            alarm_commands: spec
+                .alarms
+                .as_ref()
+                .map_or_else(Vec::new, |a| a.commands.clone()),
         }
     }
 

@@ -30,6 +30,7 @@ const Set<String> ubiquitousGattServices = {'1800', '1801', '180a'};
 /// In [normalizeServiceType] form.
 const Set<String> genericMdnsTypes = {
   '_airplay._tcp',
+  '_amzn-alexa._tcp',
   '_companion-link._tcp',
   '_device-info._tcp',
   '_googlecast._tcp',

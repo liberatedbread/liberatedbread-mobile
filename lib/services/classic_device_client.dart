@@ -289,28 +289,6 @@ class ClassicDeviceClient extends ChangeNotifier {
     });
   }
 
-  /// The commands that write one alarm slot. Whoever keeps the list of alarms
-  /// sends these, and would not know it if anyone else did.
-  late final Set<String> alarmCommands = plan.alarmSlots == 0
-      ? const {}
-      : {
-          for (final alarms in [
-            const <ClassicAlarmDto>[],
-            [
-              const ClassicAlarmDto(
-                daily: true,
-                year: 2026,
-                month: 1,
-                day: 1,
-                hour: 0,
-                minute: 0,
-              ),
-            ],
-          ])
-            for (final write in _session.alarmWrites(alarms: alarms))
-              write.command,
-        };
-
   /// Have the device keep exactly [alarms]. Its clock is set first, being
   /// what they ring by.
   Future<void> setAlarms(List<ClassicAlarmDto> alarms) async {

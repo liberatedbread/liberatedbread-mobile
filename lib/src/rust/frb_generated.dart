@@ -15962,8 +15962,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ClassicPlanDto dco_decode_classic_plan_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return ClassicPlanDto(
       endpoints: dco_decode_list_classic_endpoint_dto(arr[0]),
       connectTimeoutMs: dco_decode_u_32(arr[1]),
@@ -15973,6 +15973,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       commands: dco_decode_list_classic_command_dto(arr[5]),
       entities: dco_decode_list_classic_entity_dto(arr[6]),
       alarmSlots: dco_decode_u_8(arr[7]),
+      alarmCommands: dco_decode_list_String(arr[8]),
     );
   }
 
@@ -21673,6 +21674,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_commands = sse_decode_list_classic_command_dto(deserializer);
     var var_entities = sse_decode_list_classic_entity_dto(deserializer);
     var var_alarmSlots = sse_decode_u_8(deserializer);
+    var var_alarmCommands = sse_decode_list_String(deserializer);
     return ClassicPlanDto(
       endpoints: var_endpoints,
       connectTimeoutMs: var_connectTimeoutMs,
@@ -21682,6 +21684,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       commands: var_commands,
       entities: var_entities,
       alarmSlots: var_alarmSlots,
+      alarmCommands: var_alarmCommands,
     );
   }
 
@@ -28828,6 +28831,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_classic_command_dto(self.commands, serializer);
     sse_encode_list_classic_entity_dto(self.entities, serializer);
     sse_encode_u_8(self.alarmSlots, serializer);
+    sse_encode_list_String(self.alarmCommands, serializer);
   }
 
   @protected

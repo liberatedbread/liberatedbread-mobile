@@ -373,6 +373,10 @@ class ClassicPlanDto {
   /// How many alarms it keeps and rings by itself; 0 for none.
   final int alarmSlots;
 
+  /// The commands that write one alarm slot. Whoever keeps the list of alarms
+  /// sends these, and would not know it if anyone else did.
+  final List<String> alarmCommands;
+
   const ClassicPlanDto({
     required this.endpoints,
     required this.connectTimeoutMs,
@@ -382,6 +386,7 @@ class ClassicPlanDto {
     required this.commands,
     required this.entities,
     required this.alarmSlots,
+    required this.alarmCommands,
   });
 
   @override
@@ -393,7 +398,8 @@ class ClassicPlanDto {
       handshake.hashCode ^
       commands.hashCode ^
       entities.hashCode ^
-      alarmSlots.hashCode;
+      alarmSlots.hashCode ^
+      alarmCommands.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -407,7 +413,8 @@ class ClassicPlanDto {
           handshake == other.handshake &&
           commands == other.commands &&
           entities == other.entities &&
-          alarmSlots == other.alarmSlots;
+          alarmSlots == other.alarmSlots &&
+          alarmCommands == other.alarmCommands;
 }
 
 /// A parameter to read back from the device before sending: the value of

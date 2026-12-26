@@ -15405,6 +15405,7 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
         let mut var_entities =
             <Vec<crate::api::classic_api::ClassicEntityDto>>::sse_decode(deserializer);
         let mut var_alarmSlots = <u8>::sse_decode(deserializer);
+        let mut var_alarmCommands = <Vec<String>>::sse_decode(deserializer);
         return crate::api::classic_api::ClassicPlanDto {
             endpoints: var_endpoints,
             connect_timeout_ms: var_connectTimeoutMs,
@@ -15414,6 +15415,7 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
             commands: var_commands,
             entities: var_entities,
             alarm_slots: var_alarmSlots,
+            alarm_commands: var_alarmCommands,
         };
     }
 }
@@ -24295,6 +24297,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::classic_api::ClassicPlanDto {
             self.commands.into_into_dart().into_dart(),
             self.entities.into_into_dart().into_dart(),
             self.alarm_slots.into_into_dart().into_dart(),
+            self.alarm_commands.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -29738,6 +29741,7 @@ impl SseEncode for crate::api::classic_api::ClassicPlanDto {
         <Vec<crate::api::classic_api::ClassicCommandDto>>::sse_encode(self.commands, serializer);
         <Vec<crate::api::classic_api::ClassicEntityDto>>::sse_encode(self.entities, serializer);
         <u8>::sse_encode(self.alarm_slots, serializer);
+        <Vec<String>>::sse_encode(self.alarm_commands, serializer);
     }
 }
 
