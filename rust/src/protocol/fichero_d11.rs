@@ -214,38 +214,33 @@ pub fn encode_print_job(
     })
 }
 
-/// The write channel: the single writable characteristic of the service the
-/// spec identifies the printer by (`identification.service_uuids`, 0x18F0 —
-/// the one third-party clients drive and the spec recommends for cross-model
-/// compatibility). The other three UART services are functionally
-/// interchangeable but the spec does not identify the device by them, so they
-/// are never candidates and the choice cannot silently move.
+/// The UART service a job is written to: 0x18F0, the one third-party clients
+/// drive and the spec recommends for cross-model compatibility. Named here, as
+/// the spec no longer identifies the printer by it: other printers and OBD
+/// adapters offer it too.
+const SERVICE: &str = "000018f0-0000-1000-8000-00805f9b34fb";
+
+/// The write channel: the single writable characteristic of [`SERVICE`]. The
+/// other three UART services are functionally interchangeable, but are never
+/// candidates, so the choice cannot silently move.
 fn resolve_write_characteristic(spec: &DeviceSpec) -> Result<&Characteristic, ProtocolError> {
-    let identifying: Vec<&str> = spec
-        .device
-        .identification
-        .as_ref()
-        .and_then(|i| i.service_uuids.as_ref())
-        .map(|v| v.iter().map(String::as_str).collect())
-        .unwrap_or_default();
     let candidates: Vec<&Characteristic> = spec
         .services
         .iter()
-        .filter(|s| identifying.iter().any(|u| u.eq_ignore_ascii_case(&s.uuid)))
+        .filter(|s| s.uuid.eq_ignore_ascii_case(SERVICE))
         .flat_map(|s| &s.characteristics)
         .filter(|c| is_writable(c))
         .collect();
     match candidates.as_slice() {
         [tx] => Ok(tx),
         [] => Err(ProtocolError::ImageUploadUnsupported {
-            reason: "spec has no writable characteristic in the service it identifies the \
-                     printer by"
+            reason: "spec has no writable characteristic in the printer's 0x18F0 service"
                 .to_string(),
         }),
         many => Err(ProtocolError::ImageUploadUnsupported {
             reason: format!(
-                "spec identifies the printer by a service with {} writable characteristics; \
-                 the write channel is ambiguous",
+                "the printer's 0x18F0 service has {} writable characteristics; the write \
+                 channel is ambiguous",
                 many.len()
             ),
         }),
@@ -258,7 +253,7 @@ mod tests {
     use crate::spec::parser::parse_device_spec;
 
     /// A minimal spec shaped like the vendored `fichero-d11-printer.yaml`:
-    /// the identifying 0x18F0 service with its write (0x2AF1) and notify
+    /// the 0x18F0 service with its write (0x2AF1) and notify
     /// (0x2AF0) pair, one of the three interchangeable alternates as the
     /// decoy, and the 96-dot feature bounds — nested under `device:` exactly
     /// as the vendored file has them.
@@ -271,8 +266,6 @@ device:
   category: "printer"
   identification:
     local_name_prefix: "FICHERO"
-    service_uuids:
-      - "000018f0-0000-1000-8000-00805f9b34fb"
   features:
     - type: "image_upload"
       max_width: 96
@@ -443,20 +436,19 @@ services:
         assert!(frame.writes.iter().all(|w| w.bytes.len() <= 16));
     }
 
-    /// The vendor-primary 0xFF00 service also carries a write
-    /// characteristic; the spec does not identify the printer by it, so it is
-    /// never the target.
+    /// The vendor-primary 0xFF00 service also carries a write characteristic,
+    /// and is never the target.
     #[test]
-    fn the_non_identifying_uart_service_is_never_the_target() {
+    fn the_other_uart_service_is_never_the_target() {
         let frame = encode_print_job(&spec(), &stripes_8x2(), 8, 2, 0, 509).unwrap();
         assert!(frame.writes.iter().all(|w| w.characteristic_uuid == TX));
     }
 
     #[test]
-    fn a_spec_identifying_no_uart_service_errors_helpfully() {
+    fn a_spec_without_the_uart_service_errors_helpfully() {
         let yaml = SPEC_YAML.replace(
-            r#"      - "000018f0-0000-1000-8000-00805f9b34fb""#,
-            r#"      - "0000ffff-0000-1000-8000-00805f9b34fb""#,
+            r#"  - uuid: "000018f0-0000-1000-8000-00805f9b34fb""#,
+            r#"  - uuid: "0000ffff-0000-1000-8000-00805f9b34fb""#,
         );
         let s = parse_device_spec(&yaml).unwrap();
         let err = encode_print_job(&s, &stripes_8x2(), 8, 2, 0, 509).unwrap_err();
