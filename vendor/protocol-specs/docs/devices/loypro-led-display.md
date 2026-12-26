@@ -123,7 +123,7 @@ boundary. Emit zero in unused high padding bits. Total media length is
 `15 + palette_bytes + pages * height * row_stride`.
 
 The spec's `ystp01.synthetic_vectors` block provides reproducible 24-bit and
-8-bit media. `scripts/test_loypro_led_display.py` independently encodes,
+8-bit media. `tests/test_loypro_led_display.py` independently encodes,
 decodes and hashes both vectors using only the standard library. Text
 rasterization, delay units and other YSTP depths or variants remain unverified.
 

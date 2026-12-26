@@ -184,7 +184,7 @@ one. Store the resulting 16-bit value little-endian. The standard check input
 `123456789` produces `0x2189` (wire bytes `89 21`).
 
 The spec contains a two-write synthetic vector and
-`scripts/test_elgato_key_light_air_mk2_spec.py` independently checks the CRC,
+`tests/test_elgato_key_light_air_mk2_spec.py` independently checks the CRC,
 header, segmentation/reassembly, corruption rejection, and install state/order
 rules using only the Python standard library for the protocol transcription.
 The vector is deliberately not a certificate or key.

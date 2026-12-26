@@ -1,7 +1,7 @@
 # Tooling configuration for the repository's Python helper scripts.
 # There is no installable package here — the scripts under scripts/ are run
 # directly. The runtime scripts depend only on the standard library plus the
-# packages in requirements.txt; the test scripts additionally use the packages
+# packages in requirements.txt; the tests under tests/ additionally use the packages
 # in requirements-dev.txt (pytest, and cryptography for the Rabbit Air LAN
 # crypto proof).
 
@@ -19,7 +19,8 @@ ignore = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["scripts"]
+testpaths = ["tests", "scripts"]
+pythonpath = ["scripts"]
 python_files = ["test_*.py"]
 # Defensive: pytest-homeassistant-custom-component (entry point "homeassistant")
 # globally blocks sockets in every pytest run when present in the environment,

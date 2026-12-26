@@ -90,7 +90,7 @@ vectors; they identify no real unit:
 | `00 06` | `00 06 5a a5 ef be 57 13` | ID `5aa5`; T `373650/4369` C (about 85.5230); RH `45133/13107`% (about 3.4434) |
 | `00 08` | `00 08 10 32 00 60 55 55 f4 01 00 00` | ID `1032`; T `90115/4369` C (about 20.6260); RH `100/3`%; CO2 500 ppm |
 
-`scripts/test_sensirion_gadgets.py` independently transcribes the layouts and
+`tests/test_sensirion_gadgets.py` independently transcribes the layouts and
 uses `fractions.Fraction` so the checks do not bake in floating-point rounding.
 
 ## Newer data logger (`00008000-…`)

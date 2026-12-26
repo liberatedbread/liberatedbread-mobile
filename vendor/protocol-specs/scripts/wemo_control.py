@@ -31,7 +31,7 @@ the spec is confirmed it should be deleted; see issue #16.
 For actually using a Wemo device, use pywemo (https://github.com/pywemo/pywemo).
 It is maintained and tested against far more hardware than this is, and it is
 what our documentation points people at. The spec is this project's
-contribution; `scripts/test_wemo_spec.py` is what proves the spec stands on its
+contribution; `tests/test_wemo_spec.py` is what proves the spec stands on its
 own without any client.
 """
 

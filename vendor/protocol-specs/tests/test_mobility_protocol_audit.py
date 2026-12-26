@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -31,8 +33,18 @@ def test_jbd_request_response_checksum_and_fragment_reassembly():
         assert jbd_checksum(request[1:4]) != expected
 
     response_data = bytes.fromhex("03 00 02 12 34")
-    checksum = jbd_checksum(response_data)
-    assert checksum == 0xFFB5
+    # The register byte is not part of a response checksum. The vendor's printed
+    # replies prove it; this test once summed it too and agreed only with itself.
+    checksum = jbd_checksum(response_data[1:])
+    assert checksum == 0xFFB8
+    samples = yaml.safe_load(spec("jbd-xiaoxiang-bms-ble"))["protocol_details"][
+        "response_samples"
+    ]["frames"]
+    assert len(samples) == 3
+    for sample in map(bytes.fromhex, samples):
+        assert len(sample) == sample[3] + 7
+        assert jbd_checksum(sample[2:-3]) == int.from_bytes(sample[-3:-1], "big")
+        assert jbd_checksum(sample[1:-3]) != int.from_bytes(sample[-3:-1], "big")
     response = b"\xdd" + response_data + checksum.to_bytes(2, "big") + b"\x77"
     length = response[3]
     assert len(response) == 4 + length + 3
@@ -40,7 +52,7 @@ def test_jbd_request_response_checksum_and_fragment_reassembly():
     assembled = b"".join(fragments)
     assert assembled == response
     assert assembled[-1] == 0x77
-    assert jbd_checksum(assembled[1:-3]) == int.from_bytes(assembled[-3:-1], "big")
+    assert jbd_checksum(assembled[2:-3]) == int.from_bytes(assembled[-3:-1], "big")
 
     prefix = bytes.fromhex("13 88 ff 06 13 88 17 70") + bytes(12)
     for operation, expected in ((0x00, (-2.5, 50, 60)), (0x80, (-25.0, 500, 600))):
@@ -48,7 +60,7 @@ def test_jbd_request_response_checksum_and_fragment_reassembly():
         assert len(payload) == 21
         frame = bytes.fromhex("dd 03 00 15") + payload
         assert frame[24] == operation
-        checksum = jbd_checksum(frame[1:])
+        checksum = jbd_checksum(frame[2:])
         frame += checksum.to_bytes(2, "big") + b"\x77"
         assert len(frame) == 4 + frame[3] + 3
         factor = 10 if operation & 0x80 else 1
@@ -60,7 +72,8 @@ def test_jbd_request_response_checksum_and_fragment_reassembly():
     text = spec("jbd-xiaoxiang-bms-ble")
     assert "4 + length + 3" in text
     assert "excluding DD, A5" in text
-    assert "register + status + length + data" in text
+    assert "register + status" not in text
+    assert "checksum over status + length + data" in text
     assert "payload_offset: 20, frame_offset: 24" in text
     assert 'type: "int16", endianness: "big", unit: "A"' in text
     assert 'type: "uint16", endianness: "big", unit: "Ah"' in text

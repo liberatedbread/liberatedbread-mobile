@@ -8,6 +8,105 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Keiser M Series bikes and ellipticals** (`keiser-m-series`): cadence, power, heart
+  rate, distance and gear from the bike's Bluetooth broadcast. From Keiser's own
+  documentation; not tried on a bike.
+
+- **PetSafe SMART DOG Trainer** (`petsafe-smart-dog-trainer`): tone, vibration, static
+  levels, PIN setup and reset, and battery. Read from the vendor app, not tried on a
+  collar.
+
+- **Neurio W1-HEM setup without the withdrawn app** (`neurio-w1-hem`): the sensor's
+  setup address, its Wi-Fi scan and join requests, and the wiring settings. Not tried on
+  a sensor.
+
+- **Instant Pot Smart Bluetooth** (`instant-pot-smart-bluetooth`): slow cook, delayed
+  start, clock and timer settings, lifetime totals, history requests and fault codes.
+
+- **Flowtoys** (`flowtoys-props`): pattern, colour, wake and power-off packets for the
+  bridge Flowtoys sells, and the commands of community bridge firmware 2.0.0.
+
+- **RaceChrono DIY GPS and CAN devices** (`racechrono-ble-diy`): home-built boxes that
+  follow RaceChrono's public Bluetooth API. Covers position, speed, altitude, raw CAN
+  messages and the CAN filter. Not tried on hardware.
+
+- **Groups, scenes and schedules** for Bluetooth Mesh lights (`bluetooth-mesh-light`).
+
+- **A170 pill box, now tried on hardware** (`quin-pillcalendar`): setting the clock is
+  confirmed. Also a one-step daily
+  alarm command, which weekday each repeat bit means, factory resets for the A170 and
+  A1310, how an alarm ends at the box, a machine-readable guide to building an alarm
+  editor, and the services the A170 lists over BLE.
+
+- **Quin / Daviky A-1281 pill dispenser** (`quin-a1281`): clock, ring, volume and all six
+  alarms. Read from the vendor app, not tried on a dispenser.
+
+- **DENALI CANsmart / HEX ezCAN** (`denali-cansmart`): reading voltages, currents,
+  temperature and identity from these motorcycle controllers over USB. Also switching
+  circuits by hand, electronic fuse limits, what each circuit does and light
+  brightness, with rule numbers for each bike. No write has been tried on hardware.
+
+- **Radtel RT-950 Pro** (`radtel-rt-950-pro`): reading channels and settings over the
+  programming cable. Writing is left out, because it can reach calibration data on
+  older units.
+
+- **Three devices reached by cable**: the WaterRower S4/S5 monitor's USB port
+  (`waterrower-s4-s5`), the original Peloton Bike's sensor cable
+  (`peloton-bike-pl01`) and the Sensel Morph (`sensel-morph`).
+
+- **AdMore's USB console** for older light bars, and **VESC requests for chosen
+  values** instead of the whole telemetry block.
+
+- **`router_setup.py`: decide what each device on your network can reach.** It
+  finds your devices with the specs' own discovery methods and the names your
+  router's DNS gives out, and with a login, from the router's lease list. Then it
+  asks about each one: block its internet access, block only its updates, filter
+  its ads, give it another DNS server, only fix its address, or leave it alone.
+  It writes the static leases, firewall rules and DNS settings for OpenWrt and
+  MikroTik, applies them over SSH after a yes, and takes them out again with
+  `undo`. For a Pi-hole or another dnsmasq box it writes a file to install by
+  hand. Rules go by MAC address, so they cover IPv6. Tested on OpenWrt 22.03,
+  24.10 and 25.12 and RouterOS 7.25 in virtual machines, not on real hardware.
+  Guide: `docs/router-setup.md`.
+
+- **`scripts/install.sh`** puts the Python packages the scripts use into `.venv`,
+  so that nothing else on the computer changes.
+
+- **`dhcp_hostnames`: recognise a device that is asleep.** The name a device
+  gives when it asks for an address (schema P25). A docked Roomba answers no
+  probe, but the router still has its lease under `Roomba-…`. Eight specs state
+  it: irobot-roomba, magic-home-zengge-wifi, rachio-controller, reolink-camera,
+  roborock-local, twinkly-lights, wiz-wifi-light and yeelight-wifi.
+
+- **An `ads` blocklist profile.** The published lists gain one for the
+  `advertising` and `telemetry` names a device's firmware contacts. Only LG's
+  webOS spec records any so far, so only its list and the combined one exist.
+
+- **Bluetooth Mesh lights, any brand** (`bluetooth-mesh-light`): one spec for every
+  light on the Bluetooth SIG Mesh standard, covering setup, encryption, on/off,
+  brightness, colour temperature and colour. Packets are checked against the
+  standard's own samples. A client needs mesh support to use it.
+
+- **Philips Hue lights over Bluetooth** (`philips-hue-bluetooth`): bulbs that need
+  no bridge, with power, brightness, colour temperature, colour, fades and
+  effects. Until now one was listed as an unknown device.
+
+- **Three devices from the December research**: Bosch GLM laser distance meters
+  (`bosch-glm-rangefinder`, with a checksum no source had written down), the Leica
+  DISTO D1 and D110 (`leica-disto-d1`), and the Amazon Cloud Cam
+  (`amazon-cloud-cam`), which can be recognised and set up but gives no video.
+
+- **The Govee H5108**, the sensor in the GoveeLife R1 refrigerator thermometer, is
+  decoded with the other Govee thermometers.
+
+- **Notes on Sengled's Zigbee, Bluetooth Mesh and Matter lights**, firmware for the
+  Sengled G4 hub, the Chef iQ registration requests, Synology's local login, and
+  who can reach a Vector robot's wire-pod server.
+
+- **The A170 pill box spec now walks a client through a whole session**: connect,
+  read, set the clock, what to show, and test bytes for split replies. It also
+  says why a BLE connection shows nothing.
+
 - **Specs can say what breaks a tie between two matches** (P24). `service_data`
   names a service-data UUID, with or without the bytes to expect: Xiaomi product
   IDs, Withings models and Crownstone frames are strict; BTHome, SwitchBot,
@@ -120,7 +219,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "I understand" before showing their controls; the warning stays as a banner. The
   policy is in `docs/CLEANROOM_RULES.md`.
 
+- **How to find a Roomba.** Its spec now says which mDNS type a robot announces
+  (`_amzn-alexa._tcp`, shared, so go by the name in front of it), to ask a known
+  address directly as well as by broadcast, and that iRobot's app reaches a
+  docked robot through the cloud. A 2025 model can answer the discovery and still
+  have no local control.
+
+- **The tests moved from `scripts/` to `tests/`**, with their fixtures. `pytest`
+  finds them as before. Entries from before the move give the old path.
+
 ### Fixed
+
+- **Instant Pot state was read from the wrong byte** (`instant-pot-smart-bluetooth`). A
+  cooker that was off showed as keeping warm. The state now comes from byte 5, and byte 4
+  is shown as the program.
+
+- **Flowtoys production bridge had its two main characteristics swapped**
+  (`flowtoys-props`): `49550002` sends notifications and `49550003` takes commands. The
+  spec also no longer calls UDP 8888 an OSC port.
+
+- **A Govee H5075 is no longer taken for an Apple device.** Its second advertisement is
+  an iBeacon, which carries Apple's company ID whoever makes it. The spec now matches
+  that beacon exactly.
+
+- **ProGLOW controllers**: the spec now lists the four models by their advertised
+  type, gives both published pairing-reset counts (15 touches, or 5 in the 2022
+  manuals), and corrects the length of the older time-sync frame to 15 bytes.
+
+- **JBD battery replies pass their checksum.** The spec summed one byte too many,
+  so a client following it would have refused every real reply. The vendor's own
+  sample replies are now in the spec and the tests.
+
+- **A connected Govee H5075 can show temperature and humidity.** The spec
+  described both readings but never said where to read them, so an app following
+  it showed nothing. Battery, and readings without connecting, still need app
+  support; the broadcast layouts of all 21 models are now data an app can read.
+
+- **Govee thermometer names are matched model by model.** The old pattern also
+  took in Govee plugs, meat probes, buttons and leak sensors, and missed the
+  `GV5111`, `GV5112`, `GV5129`, `GV5179` and `B5178` names. H5102 and H5103 are added.
+
+- **Brightness on older Govee lights.** The H6101 and H6104 backlights and nine
+  other models take 20 to 254, not a percentage, so 100 % came out at about 40 %.
+  Models where it depends on the hardware version are listed.
+
+- **Govee H5082 and H5086 plugs get their own on and off commands**, with one
+  switch for each H5082 outlet. The hardware version request was missing a byte.
+
+- **The Govee light specs no longer claim the H6001 bulb or the H6101 and H6104
+  backlights** under their older names. Those have specs of their own.
+
+- **Fewer devices are taken for something they are not.** AirPods were listed as a
+  ProGLOW light controller, because its service number is also a standard
+  Bluetooth Classic one. Eleven specs no longer match on a service number that
+  many unrelated products share, and go by name instead; the LED name badge now
+  needs its name and its service. A Govee thermometer is no longer offered as a
+  Govee light, nor a Govee plug as a thermometer. TTLock matches the whole form
+  of its name, not just "S2".
 
 - **A pill box is no longer an Inkbird thermometer or an iLEDColor panel.** The
   Quin A170 matched both on a service UUID they share (`ff00`, `af30`), which

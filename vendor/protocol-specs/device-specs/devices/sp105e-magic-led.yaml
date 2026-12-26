@@ -108,9 +108,10 @@ device:
     set_* configuration persists across power cycles, and whether device
     replies really carry an 0x83 header.
   identification:
-    local_name_prefix: "SP105E"
-    service_uuids:
-      - "0000ffe0-0000-1000-8000-00805f9b34fb"
+    local_names: ["SP105E"]
+    notes: >
+      By name only. 0xFFE0 is the serial service of countless unrelated
+      modules. After connecting, the check reply confirms the controller.
   discovery:
     methods:
       - type: "ble_scan"
@@ -118,8 +119,6 @@ device:
           local_name:
             match: "exact"
             value: "SP105E"
-          service_uuids:
-            - "0000ffe0-0000-1000-8000-00805f9b34fb"
     identity:
       stable_keys: ["address"]
       display: "local_name"

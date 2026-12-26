@@ -52,7 +52,7 @@ Every payload — control and discovery alike — is obfuscated with a running X
 So after the first byte the key is the previous *ciphertext* byte. This is
 obfuscation, not security — there is no secret. Reproducible test vectors
 (hex) live in the machine-readable spec and are asserted by
-`scripts/test_kasa_spec.py`:
+`tests/test_kasa_spec.py`:
 
 | Plaintext | Ciphertext |
 |---|---|

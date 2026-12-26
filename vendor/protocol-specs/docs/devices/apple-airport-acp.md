@@ -143,7 +143,7 @@ Firmware flashing exists (`0x03`, `0x05` and `0x06`). Both community
 projects can also decrypt firmware images. This spec deliberately leaves
 both out.
 
-`scripts/test_apple_airport_acp_spec.py` rebuilds every example message in
+`tests/test_apple_airport_acp_spec.py` rebuilds every example message in
 the spec from these rules, using an invented password. That includes the
 Adler-32 checksums, the legacy key and an example of the PBKDF2 session-key
 derivation. The rules were also checked against node-acp's unit-test

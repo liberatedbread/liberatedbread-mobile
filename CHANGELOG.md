@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Big Ass Fans i6, es6 and Haiku fans on firmware 3.** Speed, light, Auto
   Comfort, motion sensing and the rest of the fan's settings, over your own
   network. Not yet tried on a real fan.
+- **Fourteen more devices in the catalogue**, from the refreshed specs, among
+  them Keiser bikes and PetSafe trainers.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.

@@ -117,7 +117,7 @@ table is not reproduced. The record header is `0x91` (Message-End clear), so
 a further record the source calls a signature follows; its layout is
 unpublished.
 
-`scripts/test_hot_wheels_id_race_portal_spec.py` holds the spec's float
+`tests/test_hot_wheels_id_race_portal_spec.py` holds the spec's float
 examples to `struct '<f'`, rebuilds the example NDEF URI record from the
 invented car-ID token with the standard library, and checks the UUID scheme.
 

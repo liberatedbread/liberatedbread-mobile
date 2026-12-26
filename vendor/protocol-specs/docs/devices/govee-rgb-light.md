@@ -90,14 +90,15 @@ detail notifies cover light status, battery and music.
 | Packet | Purpose |
 |--------|---------|
 | `33 01 01 00×16 33` / `33 01 00 00×16 32` | Power on / off |
-| `33 04 <0–100> 00×16 <xor>` | Set brightness (percent; the H6001 legacy bulb is the exception with a raw 0–255 wire value) |
+| `33 04 <1–100> 00×16 <xor>` | Set brightness in percent, on newer hardware |
+| `33 04 <20–254> 00×16 <xor>` | Set brightness on older lights: always on H6085, H6113, H6114, H6118, H6160, H6179, H6181, H6188, H6194, and on several others when `AA 07 03` reports hardware 1.x (list in the spec) |
 | `33 05 02 <R> <G> <B> 00×13 <xor>` | Whole-device RGB (manual mode) |
 | `33 05 02 FF FF FF 01 <Wr> <Wg> <Wb> 00×9 <xor>` | White / color temperature via the vendor's fixed Kelvin→RGB shade table (app range 1000–10000 K; no Kelvin value crosses the link). A color+white mix form `…R1 G1 B1 01 R2 G2 B2…` also exists |
 | `33 05 04 <id_lo> <id_hi> 00×14 <xor>` | Built-in scene (16-bit LE id; seen in the app: 1=sunset, 4=movie, 5=date, 7=romantic, 8=blinking, 9=candlelight, 10=breath, 15=snow, 16=dynamic, 21=chase, 22=stream) |
 | `33 05 11 <effect> <sensitivity> …` | Legacy music mode: effects 16=energy, 17=rhythm, 18=spectrum, 19=scroll; the latter three add `[dynamic, colorFlag, R, G, B]` (colorFlag 0 = use the fixed RGB) |
 | `33 05 0A <code_lo> <code_hi> 00×14 <xor>` | Apply a stored DIY effect (code `0x00FE` = most recently uploaded) |
 | `AA 01 00×17 AB` | Keep-alive / power query; response byte 0 = power, byte 1 = battery/charge bits on battery models |
-| `AA 04 00×17 AE` | Query brightness (0–100) |
+| `AA 04 00×17 AE` | Query brightness (0–100, or 20–254 on older lights) |
 | `AA 05 00×17 AF` | Query mode: payload byte 0 = sub-mode (`0x02` color, `0x04` scene, `0x0A` DIY, `0x11` music), remainder = sub-mode state |
 
 ### Wi-Fi variants

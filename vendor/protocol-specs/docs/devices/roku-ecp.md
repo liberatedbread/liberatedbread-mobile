@@ -91,7 +91,7 @@ The spec's `commands` block names one invocation per remote key, and its
 `entities` block declares the remote as `button` entities in remote-layout
 order — power, navigation and D-pad, playback transport, volume, live-TV
 channels, then inputs. That is every key the official Roku app's remote
-sends over ECP; `scripts/test_roku_spec.py` renders each button from the
+sends over ECP; `tests/test_roku_spec.py` renders each button from the
 YAML alone and diffs the result against the documented key vocabulary.
 
 The spec also declares a stateful **Power** `switch` entity binding the

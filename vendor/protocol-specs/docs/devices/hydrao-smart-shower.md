@@ -24,7 +24,7 @@ hardware: the `adizanni/hydrao` Home Assistant integration (tested on an
 Aloe), the `kamaradclimber/hydrao-dump` capture dissector, and a Jeedom BLEA
 module plus gatttool reads posted to the Jeedom forum. The GATT table and
 role names come from static analysis of the vendor app 1.7.3.
-`scripts/test_hydrao_smart_shower_spec.py` checks an independent decoder
+`tests/test_hydrao_smart_shower_spec.py` checks an independent decoder
 against the spec's vectors.
 
 ## Hardware

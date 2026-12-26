@@ -209,6 +209,6 @@ there is no documented generic reset route.
 - [Nordic Secure DFU protobuf schema](https://raw.githubusercontent.com/NordicSemiconductor/pc-nrfutil/master/nordicsemi/dfu/dfu-cc.proto)
 
 See `device-specs/devices/qardio-arm-2.yaml` for the machine-readable spec and
-`scripts/test_qardio_arm_2_spec.py` for independent standard-library parsers,
+`tests/test_qardio_arm_2_spec.py` for independent standard-library parsers,
 synthetic response/measurement vectors, and a synthetic Secure DFU container
 round-trip that uses no vendor binary.

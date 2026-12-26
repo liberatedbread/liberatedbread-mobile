@@ -4,7 +4,7 @@ Research reviewed 2026-11-07; live query and official-app capture 2026-11-08.
 Unit addresses, raw identity components and user media are deliberately not
 retained in the clean-room spec. The authoritative implementation is
 `device-specs/devices/loypro-led-display.yaml`; sanitized vectors are checked by
-`scripts/test_loypro_led_display.py`.
+`tests/test_loypro_led_display.py`.
 
 ## Identity conclusion
 

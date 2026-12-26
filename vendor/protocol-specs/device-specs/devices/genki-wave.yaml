@@ -17,7 +17,7 @@ device:
       08addce0ea5377bfa48bbb8debae20f19c4df725 and the genki-wave 0.5.3
       source release. All byte strings in fixed_write_vectors are synthetic
       constructions from those layouts, independently checked by
-      scripts/test_genki_wave.py; they are not owner traffic.
+      tests/test_genki_wave.py; they are not owner traffic.
   protocol: "ble"
   transport: "ble-gatt"
   category: "wearable"

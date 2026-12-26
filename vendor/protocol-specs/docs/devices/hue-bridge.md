@@ -18,7 +18,7 @@ generation — BSB001, BSB002 square, and the 2025 Bridge Pro (BSB003) —
 answers the same v1 API.
 
 Three things a client does, all executable from
-`device-specs/devices/hue-bridge.yaml` alone (`scripts/test_hue_spec.py`
+`device-specs/devices/hue-bridge.yaml` alone (`tests/test_hue_spec.py`
 proves it with nothing but the standard library):
 
 1. **Find** the bridge — mDNS `_hue._tcp`, SSDP as a fallback.
@@ -151,7 +151,7 @@ LAN secret: treat it like one, and delete unused whitelist entries.
 
 `device-specs/devices/hue-bridge.yaml` — discovery, identification, pairing,
 the executable `commands:` block, the instanced light entity, and a live
-BSB002 probe (2026-07-16) under `evidence`. `scripts/test_hue_spec.py`
+BSB002 probe (2026-07-16) under `evidence`. `tests/test_hue_spec.py`
 transcribes pairing, rendering, and child enumeration from the YAML alone
 and diffs them against the spec's own examples.
 

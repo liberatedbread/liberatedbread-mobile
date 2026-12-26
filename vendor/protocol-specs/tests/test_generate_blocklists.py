@@ -213,6 +213,17 @@ def test_updates_takes_only_firmware_roles_and_cloud_takes_everything_device_sid
     assert cloud == {"fw.example.com", "check.example.com", "relay.example.com", "ads.example.com"}
 
 
+def test_ads_takes_only_advertising_and_telemetry():
+    entries = [
+        E("ads.example.com", roles=("advertising",)),
+        E("usage.example.com", roles=("telemetry",)),
+        E("fw.example.com", roles=("firmware_download",)),
+        E("cloud.example.com", roles=("control",)),
+        E("clock.example.com", roles=("telemetry", "time")),
+    ]
+    assert {e.host for e in gb.select(entries, "ads").block} == {"ads.example.com", "usage.example.com"}
+
+
 def test_app_hosts_are_never_listed():
     """Blocking the vendor app's host at the router breaks the app for every
     phone on the network and does nothing to the device."""
@@ -597,6 +608,14 @@ def test_webos_lists_never_block_the_tvs_clock(site):
             for name in ("lgtvsdp.com", "nextlgsdp.com", "ngfts.lge.com"):
                 if name in line:
                     assert "rdx2.lgtvsdp.com" in line, f"{path}: {line!r} blocks a clock or the store"
+
+
+def test_an_ads_list_is_published_only_where_there_are_ads(site):
+    """An empty one would read as though the device had some, all dealt with."""
+    ads = {path for path in site if path.rsplit("/", 1)[-1].startswith("ads.")}
+    assert {path.rpartition("/")[0] for path in ads} == {"", "devices/lg-webos"}
+    assert len(ads) == 2 * len(gb.FORMATS)
+    assert "||lgsmartad.com^" in site["devices/lg-webos/ads.adguard.txt"]
 
 
 def test_a_spec_whose_hosts_are_all_the_apps_publishes_no_list(site):

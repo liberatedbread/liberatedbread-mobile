@@ -1,0 +1,257 @@
+# Amazon Cloud Cam — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: cloudcam-rescue, an open project whose author listed and read the
+# Bluetooth services of a real camera (see helpful_urls), and our own reading of
+# the vendor app. The camera's serial number and addresses are left out.
+
+device:
+  name: "Amazon Cloud Cam"
+  manufacturer: "Amazon"
+  manufacturer_status: "shutdown"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  category: "camera"
+  pictogram: "ip-camera"
+  notes: >
+    An indoor camera whose service ended on 2022-12-02. This spec recognises the
+    camera and describes its Bluetooth setup link, which still works. It does
+    not give you video: the camera only streams to Amazon's servers, and nobody
+    has published a working stand-in for them.
+
+    cloudcam-rescue is building one, with an MQTT broker and a video receiver.
+    Its author says those parts have never met real camera traffic.
+
+  security_advisory:
+    severity: "vulnerable"
+    summary: "Amazon says to stop using this camera: its setup can be hijacked, and there will be no fix."
+    detail: >
+      CVE-2025-6031. With its servers gone, the camera falls back to a pairing
+      state in which its certificate check can be bypassed, so someone else can
+      put it on a network they control. If
+      you keep one for research, give it a network of its own with no internet
+      and nothing else on it.
+    advisory_url: "https://aws.amazon.com/security/security-bulletins/AWS-2025-013/"
+
+  identification:
+    local_name_prefixes: ["Pecan-"]
+    service_uuids:
+      - "31d84500-42e1-11e5-882e-0002a5d5c51b"
+    require_name_and_service: true
+    notes: >
+      Both were seen on one camera. The service is Amazon's general setup
+      service, which other Amazon products may use, so the name is needed too.
+      The rest of the name appears to come from the serial number. The camera
+      only advertises for 10 to 30 minutes after it starts.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Pecan-"
+          service_uuids:
+            - "31d84500-42e1-11e5-882e-0002a5d5c51b"
+          require_name_and_service: true
+        verification: "reported"
+        notes: >
+          Also advertised: 6e597760 (Wi-Fi), 8306bd80 (registration), b5385220
+          (secure session) and 180a. Being visible does not mean the camera is in
+          setup mode. One that is on Wi-Fi advertises too, after every restart.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      Puts the camera on Wi-Fi and nothing more. Registration needs Amazon's
+      servers. Use an isolated network (see security_advisory).
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "Agree a session key over Bluetooth, then send the Wi-Fi details encrypted."
+        ble:
+          pairing_required: false
+          service_uuid: "6e597760-42e1-11e5-ab57-0002a5d5c51b"
+          write_characteristic: "6c5da720-4ad3-11e5-a50d-0002a5d5c51b"
+        steps:
+          - action: "Restart the camera and connect within a few minutes."
+            actor: "user"
+          - action: "Read 6ab1baa0 and check that scheme 0 is offered."
+            actor: "client"
+            expect: '{"schemes":[0]}'
+          - action: "Agree a key as in protocol_details.secure_session."
+            actor: "client"
+          - action: "Subscribe to 8f12d880, then write the encrypted Wi-Fi details to 6c5da720."
+            actor: "client"
+            expect: '{"status":0} on 8f12d880.'
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established. Amazon's instructions are offline."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send new Wi-Fi details in the next window after a restart."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+      notes: >
+        The camera sent the same public key in every session, so the key exchange
+        does not prove which camera you are talking to, and old sessions could be
+        read by anyone who gets the key out of the camera.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: >
+      No Bluetooth bond. The client and camera agree a key over the secure
+      session service instead, and it covers one connection.
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Restart the camera"
+          verified: false
+          basis: "One camera's advertising, logged over a day by the open project."
+          indicator: "It appears in a scan. The colour of the light is not a reliable sign."
+          steps:
+            - action: "Unplug the camera, plug it back in, and scan within a few minutes."
+              actor: "user"
+
+services:
+  - uuid: "31d84500-42e1-11e5-882e-0002a5d5c51b"
+    name: "Setup"
+    verification: "reported"
+    notes: "Holds one readable value, apparently a protocol version (1.0 as a float)."
+  - uuid: "b5385220-05b7-11e6-bbfc-0002a5d5c51b"
+    name: "Secure Session"
+    verification: "reported"
+    notes: "The key exchange. See protocol_details.secure_session."
+    characteristics:
+      - uuid: "6ab1baa0-05b9-11e6-9de4-0002a5d5c51b"
+        name: "Encryption Schemes"
+        properties: ["read"]
+        notes: "JSON. Reads {\"schemes\":[0]}."
+      - uuid: "790777c0-05b9-11e6-b047-0002a5d5c51b"
+        name: "Client Public Key"
+        properties: ["write"]
+      - uuid: "a567a2e0-05b9-11e6-9840-0002a5d5c51b"
+        name: "Key Exchange Result"
+        properties: ["read", "notify"]
+      - uuid: "d68e08a0-05b9-11e6-8635-0002a5d5c51b"
+        name: "Camera Public Key"
+        properties: ["read"]
+  - uuid: "8306bd80-42e1-11e5-afd6-0002a5d5c51b"
+    name: "Registration"
+    verification: "reported"
+    characteristics:
+      - uuid: "eb9eab2d-f9d9-4e16-a1b5-3afb99f70b36"
+        name: "Registration State"
+        properties: ["read"]
+        notes: >
+          JSON, not encrypted: {"state":0}. All zero bytes until refreshed, so
+          never take an empty value for state 0. See
+          protocol_details.registration_states.
+      - uuid: "1223d920-6944-11e5-b3f7-0002a5d5c51b"
+        name: "Refresh Registration State"
+        properties: ["write"]
+        commands:
+          refresh_registration_state:
+            description: "Fill in Registration State. Changes nothing else."
+            value: [0x7B, 0x7D]
+            notes: "The two characters {}."
+            verification: "reported"
+      - uuid: "9228ace0-6944-11e5-98fa-0002a5d5c51b"
+        name: "Refresh Registration Result"
+        properties: ["read", "notify"]
+        notes: "{\"status\":0} when it worked."
+  - uuid: "6e597760-42e1-11e5-ab57-0002a5d5c51b"
+    name: "Wi-Fi"
+    verification: "reported"
+    notes: >
+      More characteristics list the networks the camera can see. The vendor app
+      also knows a separate "connect now" step; this camera does not have it.
+    characteristics:
+      - uuid: "6c5da720-4ad3-11e5-a50d-0002a5d5c51b"
+        name: "Save Wi-Fi Network"
+        properties: ["write"]
+        notes: "Encrypted JSON; see protocol_details.wifi_details."
+      - uuid: "8f12d880-4ad3-11e5-ba7f-0002a5d5c51b"
+        name: "Save Wi-Fi Result"
+        properties: ["read", "notify"]
+        notes: "JSON. status 0 means saved."
+      - uuid: "a04d2280-4ad4-11e5-a444-0002a5d5c51b"
+        name: "Wi-Fi State"
+        properties: ["read"]
+        notes: >
+          On this camera it only ever read {"status":0}, which says the request
+          worked. It does not say whether Wi-Fi is connected.
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: >
+      Readable without a session. The model reads A3SA7EC7BKYY63. The hardware
+      and firmware versions are placeholders.
+  - uuid: "5cc20000-5e8d-11e6-8b77-86f30ca893d3"
+    name: "Unknown"
+    verification: "reported"
+    notes: "Not in the vendor app. Has writable characteristics of unknown effect. Do not write here."
+
+protocol_details:
+  secure_session:
+    steps:
+      - "Make a P-256 key pair and subscribe to a567a2e0."
+      - 'Write {"publicKey": "<PEM>", "scheme": 0} to 790777c0.'
+      - 'Wait for {"status":0} on a567a2e0, then read d68e08a0 for the camera''s publicKey, also PEM.'
+      - "Session key: the first 16 bytes of SHA-256 over the raw ECDH shared secret."
+    encryption: "AES-128-GCM, a random 16-byte nonce (not the usual 12), a 16-byte tag, no additional data."
+    envelope: >
+      Entries of type (1 byte), length (2 bytes, big-endian), value, in this
+      order: 1 nonce, 2 tag, 0 ciphertext.
+    not_encrypted: "The key exchange, refresh requests, status replies, and both state values."
+    verification: "reported"
+  wifi_details:
+    json: '{"hidden": false, "priority": 0, "ssid": "<name>", "keyMgmt": "WPA_PSK", "psk": "<password>"}'
+    key_management: "WPA_PSK with psk, WEP with wepKey, or NONE for an open network."
+    verification: "reported"
+  registration_states:
+    0: "not registered; what an idle camera reads"
+    1: "registering"
+    2: "registered"
+    -1: "failed"
+    -2: "token refused"
+    -3: "token expired"
+    -4: "server not reachable"
+    -5: "server unavailable"
+  cloud:
+    known: "MQTT over TLS to AWS IoT on 8883 for control, and AWS Kinesis Video Streams for video."
+    missing: >
+      The topics and messages, the pairing and credential services, and how the
+      camera splits its video. None has been captured.
+    advice: "Do not redirect amazonaws.com or amazon.com on your network. Other things use them."
+
+remaining_unknowns:
+  - "Everything after Wi-Fi: which servers the camera asks for, and what it needs to hear before it streams."
+  - "Exactly when its certificate check can be bypassed; the CVE gives no steps."
+  - "Which chip and firmware it has. No firmware image has been found."
+  - "How to reset it by hand."
+
+helpful_urls:
+  - title: "cloudcam-rescue"
+    url: "https://github.com/dvdcastro/cloudcam-rescue"
+    kind: "implementation"
+    description: "The Bluetooth listing and setup client, plus an untested MQTT broker and video receiver."
+  - title: "AWS security bulletin AWS-2025-013"
+    url: "https://aws.amazon.com/security/security-bulletins/AWS-2025-013/"
+    description: "CVE-2025-6031 and Amazon's advice to stop using the camera."

@@ -154,7 +154,7 @@ Exact source-generated vectors include:
 | Get firmware | `00 1a` | `01 02 1a 00` |
 
 `IntegerValue` is proto2 field 1, signed `int32`: tag `08` followed by a varint,
-not a fixed-width integer. `scripts/test_anova_precision_cooker_nano.py`
+not a fixed-width integer. `tests/test_anova_precision_cooker_nano.py`
 independently rebuilds every frame and parses a synthetic sensor response.
 
 ### Units, sensors and unknown state

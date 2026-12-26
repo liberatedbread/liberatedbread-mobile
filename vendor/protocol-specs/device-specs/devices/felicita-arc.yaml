@@ -14,7 +14,7 @@ device:
     notes: >
       No scale, radio capture or command was used by this project. All bytes
       are reported from the public Reaprime driver and its defensive plugin;
-      synthetic vectors in scripts/test_felicita_arc_spec.py check the stated
+      synthetic vectors in tests/test_felicita_arc_spec.py check the stated
       parser, including malformed lengths/digits and battery endpoints.
   protocol: "ble"
   transport: "ble-gatt"

@@ -477,7 +477,7 @@ protocol_details:
       - "Do not map the 2021 community JSON parameter table onto a newer body without the current official table and a runtime version check."
       - "Treat the initial Incoming Camera Control payload and Camera Status ready flags as capability/state evidence, not proof that a write is safe in the current mode."
   test_vectors:
-    notes: "Official Blackmagic manual examples; destination changed to 255 only where the spec's command uses broadcast. scripts/test_blackmagic_cinema_cameras.py independently rebuilds and parses them."
+    notes: "Official Blackmagic manual examples; destination changed to 255 only where the spec's command uses broadcast. tests/test_blackmagic_cinema_cameras.py independently rebuilds and parses them."
     autofocus_camera_4: "04 04 00 00 00 01 00 00"
     ois_broadcast: "ff 05 00 00 00 06 00 00 01 00 00 00"
     exposure_camera_4_10ms: "04 08 00 00 01 05 03 00 10 27 00 00"

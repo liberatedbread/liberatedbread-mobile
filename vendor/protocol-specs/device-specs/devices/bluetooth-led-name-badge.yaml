@@ -52,6 +52,11 @@ device:
     local_name_prefix: "LS"
     service_uuids:
       - "0000fee0-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: >
+      Both are needed: 0xFEE0 is assigned to Huami, whose fitness bands
+      advertise it, and "LS" is too short to stand alone. Open clients find the
+      badge by each of them.
 
   discovery:
     methods:
@@ -62,6 +67,7 @@ device:
             value: "LS"
           service_uuids:
             - "0000fee0-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
     identity:
       stable_keys: ["address"]
       display: "local_name"

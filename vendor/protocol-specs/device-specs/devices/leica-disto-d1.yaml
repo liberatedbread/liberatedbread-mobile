@@ -1,0 +1,216 @@
+# Leica DISTO D1 / D110 laser distance meters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: one open client written for the D1 and D110 (see helpful_urls).
+# Nothing here was run by this project.
+
+device:
+  name: "Leica DISTO D1 / D110 Laser Distance Meter"
+  manufacturer: "Leica Geosystems"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  category: "sensor"
+  category_hierarchy: ["measurement", "distance"]
+  notes: >
+    Pocket laser distance meters. Press the button and the distance arrives as a
+    plain float, with its unit in a second characteristic. A client can also
+    switch the laser on and take a reading.
+
+    Other DISTO models are not covered. Some use Bluetooth Classic, and some
+    encrypt the link.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Class 2 laser, and a client can switch it on. Know where it points first."
+
+  identification:
+    local_name_prefixes: ["DISTO"]
+    notes: >
+      The open client accepts any name containing "disto". Other DISTO models
+      share the name, so check for service 3ab10100 after connecting. Whether
+      that service is advertised is not known, so it is not matched on.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "DISTO"
+        verification: "reported"
+        notes: "The client also accepts names with \"stabila\" or \"wdm\", probably rebadged meters."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Turn on Bluetooth on the meter and connect. The client does not bond."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, wait, then subscribe to the distance and its unit."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn on Bluetooth on the meter, and disconnect any other phone from it."
+            actor: "user"
+          - action: "Connect and check that service 3ab10100 is there."
+            actor: "client"
+          - action: "Wait 950 ms, subscribe to 3ab10101, wait 100 ms, then subscribe to 3ab10102."
+            actor: "client"
+            notes: "The client calls these waits required. What happens without them is not recorded."
+          - action: "Press the measure button."
+            actor: "user"
+            expect: "Four bytes on 3ab10101."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again and subscribe again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+
+  variants:
+    - model: "DISTO D1"
+    - model: "DISTO D110"
+
+services:
+  - uuid: "3ab10100-f831-4395-b29d-570977d5bf94"
+    name: "DISTO Measurement"
+    verification: "reported"
+    initialization:
+      - characteristic: "3ab10101-f831-4395-b29d-570977d5bf94"
+        subscribe: true
+        delay_ms: 100
+        notes: "Wait 950 ms after connecting before this step."
+      - characteristic: "3ab10102-f831-4395-b29d-570977d5bf94"
+        subscribe: true
+    characteristics:
+      - uuid: "3ab10101-f831-4395-b29d-570977d5bf94"
+        name: "Distance"
+        properties: ["indicate"]
+        format:
+          - offset: 0
+            length: 4
+            name: "distance"
+            type: "float32"
+            endianness: "little"
+            device_class: "distance"
+            notes: >
+              The client shows this number beside the unit from 3ab10102, without
+              converting it. Whether it is really in that unit or always in
+              metres has not been checked with the meter set to feet.
+      - uuid: "3ab10102-f831-4395-b29d-570977d5bf94"
+        name: "Distance Unit"
+        properties: ["indicate"]
+        format:
+          - offset: 0
+            length: 1
+            name: "distance_unit"
+            type: "uint8"
+            values:
+              0: "m"
+              1: "ft"
+              2: "in"
+              3: "mm"
+              4: "mm"
+              5: "mm"
+              6: "yd"
+              7: "ft+in"
+              8: "ft+in"
+              9: "ft+in"
+            notes: "Codes that share a label probably differ in how many digits or which fractions are shown."
+      - uuid: "3ab10109-f831-4395-b29d-570977d5bf94"
+        name: "Command"
+        properties: ["write"]
+        notes: "Short ASCII commands."
+        commands:
+          measure:
+            description: "Take a distance reading (\"g\"). Fires the laser."
+            value: [0x67]
+            verification: "reported"
+          measure_with_angle:
+            description: "Take a distance and an angle (\"gi\"). Fires the laser."
+            value: [0x67, 0x69]
+            notes: "Where the angle arrives is not recorded."
+            verification: "reported"
+          measure_angle:
+            description: "Take an angle only (\"iv\")."
+            value: [0x69, 0x76]
+            notes: "Where the angle arrives is not recorded."
+            verification: "reported"
+          laser_on:
+            description: "Switch the laser on to aim (\"o\")."
+            value: [0x6F]
+            verification: "reported"
+          laser_off:
+            description: "Switch the laser off (\"p\")."
+            value: [0x70]
+            verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Distance"
+    device_class: "distance"
+    state_characteristic: "3ab10101-f831-4395-b29d-570977d5bf94"
+    state_mapping:
+      value: "distance"
+    notes: "No unit is given: read it from Distance Unit."
+  - platform: "sensor"
+    name: "Distance Unit"
+    device_class: "none"
+    state_characteristic: "3ab10102-f831-4395-b29d-570977d5bf94"
+    state_mapping:
+      value: "distance_unit"
+  - platform: "button"
+    name: "Measure"
+    command_characteristic: "3ab10109-f831-4395-b29d-570977d5bf94"
+    commands:
+      press: "measure"
+  - platform: "button"
+    name: "Laser On"
+    command_characteristic: "3ab10109-f831-4395-b29d-570977d5bf94"
+    commands:
+      press: "laser_on"
+  - platform: "button"
+    name: "Laser Off"
+    command_characteristic: "3ab10109-f831-4395-b29d-570977d5bf94"
+    commands:
+      press: "laser_off"
+
+remaining_unknowns:
+  - "Whether the distance is in the shown unit or always in metres. Read one distance in metres and again in feet."
+  - "Which characteristic carries an angle, and whether a D1 or D110 has one at all."
+  - "Whether service 3ab10100 is advertised."
+  - "Whether the D2 and later models work the same way."
+
+helpful_urls:
+  - title: "leica-disto-transfer"
+    url: "https://github.com/FablabPPR/leica-disto-transfer"
+    kind: "implementation"
+    description: "Python client for the D1 and D110: characteristics, unit codes, commands and timing."
+  - title: "ImageMeter: supported Bluetooth devices"
+    url: "https://www.imagemeter.com/manual/bluetooth/devices/"
+    description: "Which Leica models are Classic, BLE or encrypted."

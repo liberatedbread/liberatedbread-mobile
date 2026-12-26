@@ -159,7 +159,7 @@ configuration API.
 
 ## Validation and remaining gaps
 
-`scripts/test_waterrower_smartrow_spec.py` independently validates checksums,
+`tests/test_waterrower_smartrow_spec.py` independently validates checksums,
 capture-backed fields, distance/force decoding, keylock responses and malformed
 records. Remaining gaps are other firmware, calibrated force/work/stroke-length
 units, the ComModule `f364` extension, physical pairing/reset behavior and

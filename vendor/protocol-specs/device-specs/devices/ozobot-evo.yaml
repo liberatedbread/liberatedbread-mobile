@@ -255,7 +255,7 @@ protocol_details:
       pattern: "0000000000000000000000000000000000000000000000"
       mask: "ff000000000000000000000000000000000000000000fb"
       intent: "For a future masked-capable consumer: over 23 payload bytes require packet id 0 at offset 0 and product 0/4 at offset 22 (fb ignores only product bit 2). Product 5 Ari fails."
-      negative_test: "scripts/test_ozobot_evo_spec.py::test_unsupported_experimental_mask_rejects_ari checks the experimental bytes only; it is not a mobile capability claim."
+      negative_test: "tests/test_ozobot_evo_spec.py::test_unsupported_experimental_mask_rejects_ari checks the experimental bytes only; it is not a mobile capability claim."
     synthetic_vector:
       hex: "00 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 00 00 00 00 00 04 83 02 01 00"
       decoded: {packet_id: 0, device_id: "000102030405060708090a0b0c0d0e0f", product: 4, version: "3.2.1"}

@@ -697,7 +697,7 @@ protocol_details:
     description: >
       Invented values only -- no frame here was read from a real car. Each vector
       is the frame sequence an ELM327 with ATH1 prints (CAN ID, then 8 data bytes,
-      spaces added for reading). scripts/test_nissan_leaf_obd2_spec.py reassembles
+      spaces added for reading). tests/test_nissan_leaf_obd2_spec.py reassembles
       it with the ISO-TP rules above and checks every decoded value against
       `expected`.
     lbc_group_01:

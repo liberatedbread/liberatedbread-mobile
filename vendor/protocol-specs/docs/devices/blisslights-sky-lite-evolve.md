@@ -145,7 +145,7 @@ path is established. This spec declares **no firmware upload or OTA action**.
 
 ## Verification and references
 
-`python -m pytest -q scripts/test_blisslights_specs.py` checks the exact product
+`python -m pytest -q tests/test_blisslights_specs.py` checks the exact product
 gate, DP set, synthetic DP 24/theme vectors and negative ranges/themes without
 using a real Tuya credential or frame.
 

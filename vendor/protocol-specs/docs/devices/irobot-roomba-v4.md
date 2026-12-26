@@ -9,9 +9,11 @@
 
 The 2025 Roomba line uses the **V4 cloud protocol**. These models refuse local
 BLID/password MQTT connections on TCP 8883, so the legacy
-[iRobot Roomba local-MQTT spec](irobot-roomba.md) does not apply to them.
-Instead, V4 uses account login, deployment-specific AWS IoT, short-lived
-custom-authorizer credentials and a separate command topic.
+[iRobot Roomba local-MQTT spec](irobot-roomba.md) does not apply to them. That
+holds even for one that answers its UDP discovery, as
+[a 104 Combo does](https://community.home-assistant.io/t/1017110). Instead, V4
+uses account login, deployment-specific AWS IoT, short-lived custom-authorizer
+credentials and a separate command topic.
 
 Public implementations report working login, custom-authorizer MQTT, mission
 commands and shadow reads. Static analysis of iRobot Home 7.18.0 establishes

@@ -71,3 +71,18 @@ def test_govee_h6001_spec_and_guide_do_not_imply_wifi():
     guide = (ROOT / "docs/devices/govee-h6001-bulb.md").read_text(encoding="utf-8")
     assert "The H6001 is BLE-only." in guide
     assert "The H6001 supports Govee's local Wi-Fi API" not in guide
+
+
+def test_proglow_advertisement_names_each_model():
+    advert = load("proglow-motorcycle-led")["protocol_details"]["advertisement"]
+    fields = {field["name"]: field["offset"] for field in advert["fields"]}
+    assert fields["firmware_version"] == 6
+    assert fields["device_type"] == 7
+    assert fields["paired"] == 8
+    assert advert["min_length"] == max(fields.values()) + 1
+    assert {code: kind["generation"] for code, kind in advert["device_types"].items()} == {
+        0: 1,
+        1: 1,
+        2: 2,
+        3: 2,
+    }

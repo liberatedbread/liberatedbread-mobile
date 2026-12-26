@@ -1,0 +1,273 @@
+# PetSafe SMART DOG Trainer (PDT00-15748) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - PetSafe SMART DOG Trainer for Android, net.petsafe.blecollar3 1.0.26:
+#     services, frames, reply codes, repeat timing. Read statically.
+#   - PetSafe operating guide PDT00-15748: buttons, lights, PIN reset, levels.
+
+device:
+  name: "PetSafe SMART DOG Trainer"
+  manufacturer: "PetSafe (Radio Systems Corporation)"
+  manufacturer_status: "active"
+  model: "PDT00-15748"
+  testing:
+    status: untested
+    notes: "Not tried on a collar. Every frame comes from the vendor's Android app; none was captured."
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "dog-training-collar"
+  category: "other"
+  safety_advisory:
+    severity: "caution"
+    summary: "The static command gives the dog an electric pulse. Start at level 1 and never hold it for more than a few seconds."
+    detail: >
+      The collar delivers static pulses through two contact points on the
+      dog's neck, at 15 levels. PetSafe says to start at level 1 and use the
+      lowest level the dog notices, and to check its skin daily for a rash or
+      sore. The vendor app stops after about 10 seconds of continuous static
+      and makes the user let go and press again. That limit is in the app, not
+      known to be in the collar, so a client has to keep it.
+    advisory_url: "https://www.petsafe.net/media/manuals/PDT00-15748_Smart_Dog%C2%AE_Trainer_Manual.pdf"
+  notes: >
+    A training collar with no handheld remote: a phone makes it beep, vibrate
+    or give a static pulse. Everything is local Bluetooth, with no account.
+    The app was last updated in 2020.
+
+    PRESS AND HOLD: one write is one short action. While the user holds a
+    button the app repeats the same write every 333 ms, and stops by no longer
+    sending; there is no stop command. Static alone is cut off after 10.5 s.
+    On a lost connection the app stops too.
+
+    NOT COVERED: PetSafe's Wi-Fi feeders and litter boxes use a different app
+    and protocol.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+
+  identification:
+    local_names: ["PetSafe Smart Dog Trainer"]
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "PetSafe Smart Dog Trainer"
+        notes: "The app looks for this name. Whether the command service is advertised is not known, so it is not a matcher."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No network or account. The owner chooses a four-digit PIN the first time; the app asks for it on each new phone."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and unlock"
+        verified: false
+        description: "Connect, ask whether a PIN is set, send it, and wait for the serial number that means the collar accepted it."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Hold the collar's on/off button until it beeps low to high and the green light shows, then let go."
+            actor: "user"
+            expect: "The green light flashes every 5 seconds."
+          - action: "Connect. Turn on indications on 0e7ad781-...-112855353cc3, then on 0e7ad781-...-112855353cc2."
+            actor: "client"
+          - action: "Write query_pin_state to ...cc3."
+            actor: "client"
+            expect: "One byte on ...cc3: 0x30 no PIN, 0x31 a PIN is set."
+          - action: "PIN set: write unlock with the owner's four digits to ...cc2. No PIN: ask the owner to choose one and write set_pin."
+            actor: "client"
+            expect: "On ...cc2: 0x32 accepted so far, 0x33 wrong PIN, 0x34 locked out, 0x35 new PIN saved, 0x36 new PIN not saved."
+          - action: "After 0x32, write request_serial to the command characteristic."
+            actor: "client"
+            expect: "Twelve bytes on ...cc2: the serial number as text, padded with '='. The collar is unlocked."
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: "Clears the PIN, so a new one can be chosen. Nothing else is stored that an owner would miss."
+      description: "PetSafe's operating guide, 'Resetting the PIN'."
+      procedures:
+        - name: "Reset the PIN"
+          verified: false
+          basis: "PetSafe operating guide PDT00-15748."
+          glyph: "generic/hold-button.svg"
+          indicator: "The green light flashes 5 times with 5 short beeps."
+          steps:
+            - action: "Turn the collar on and wait about 5 seconds for the green light to flash."
+              actor: "user"
+            - action: "Straight away, press and hold the on/off button. The red light shows and the collar turns off; keep holding."
+              actor: "user"
+            - action: "Let go when the green light flashes 5 times with 5 short beeps."
+              actor: "user"
+              expect: "The PIN is cleared and the collar is off."
+            - action: "Turn the collar on again and choose a new PIN."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Another phone needs the same PIN. Only one can be connected at a time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Four-digit PIN"]
+      issued_to_client: []
+      notes: "The PIN is sent unencrypted over Bluetooth."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the app on the other phone."
+    enter_pairing_mode:
+      required: false
+    notes: "No Bluetooth pairing prompt was found in the app; the PIN is checked by the collar itself. Whether the collar ignores commands until it is unlocked is not known."
+
+services:
+  - uuid: "0bd51666-e7cb-469b-8e4d-2742f1ba77cc"
+    name: "Collar control"
+    notes: "The app writes every frame without response. Frames are ASCII text starting with U."
+    characteristics:
+      - uuid: "e7add780-b042-4876-aae1-112855353cc1"
+        name: "Command"
+        properties: ["write_without_response"]
+        commands:
+          tone:
+            description: "Beep (\"U61110\"). Repeat every 333 ms for as long as it should sound."
+            value: [0x55, 0x36, 0x31, 0x31, 0x31, 0x30]
+            verification: "reported"
+          vibrate:
+            description: "Vibrate (\"U61330\"). Repeat every 333 ms for as long as it should run."
+            value: [0x55, 0x36, 0x31, 0x33, 0x33, 0x30]
+            verification: "reported"
+          static:
+            description: "Give one static pulse at level 1-15 (\"U6123\" and a level byte). Repeating it every 333 ms makes it continuous."
+            template: [0x55, 0x36, 0x31, 0x32, 0x33, "{level}"]
+            parameters:
+              level:
+                type: "uint8"
+                min: 49
+                max: 63
+                value_offset: -48
+                default: 49
+                description: "Level plus 0x30, so 0x31 is level 1 and 0x3f is level 15. One byte, not two digits."
+            notes: "Stop within 10 seconds and make the user press again, as the vendor app does. See the safety advisory."
+            verification: "reported"
+          request_serial:
+            description: "Ask for the serial number (\"U39\"). It arrives on ...cc2 and completes the unlock."
+            value: [0x55, 0x33, 0x39]
+            verification: "reported"
+      - uuid: "0e7ad781-b043-4877-aae2-112855353cc2"
+        name: "PIN and serial number"
+        properties: ["write_without_response", "indicate"]
+        notes: >
+          Replies: 12 bytes are the serial number as text, padded with '=';
+          otherwise the first byte is the result listed below. The serial
+          identifies one collar, so keep it out of logs.
+        commands:
+          unlock:
+            description: "Send the owner's PIN (\"U77\" and four digits). PIN 1234 is 55 37 37 31 32 33 34."
+            template: [0x55, 0x37, 0x37, "{digit1}", "{digit2}", "{digit3}", "{digit4}"]
+            parameters: &pin_digits
+              digit1: {type: "uint8", min: 48, max: 57, value_offset: -48, description: "First digit, as its ASCII code."}
+              digit2: {type: "uint8", min: 48, max: 57, value_offset: -48}
+              digit3: {type: "uint8", min: 48, max: 57, value_offset: -48}
+              digit4: {type: "uint8", min: 48, max: 57, value_offset: -48}
+            notes: "The collar can lock out (0x34) after wrong PINs; how many is not known. Never guess."
+            verification: "reported"
+          set_pin:
+            description: "Choose a new PIN (\"U97\", four digits, then their sum). PIN 1234 is 55 39 37 31 32 33 34 00 ca."
+            template: [0x55, 0x39, 0x37, "{digit1}", "{digit2}", "{digit3}", "{digit4}", 0x00, "{check}"]
+            parameters:
+              digit1: {type: "uint8", min: 48, max: 57, value_offset: -48, description: "First digit, as its ASCII code."}
+              digit2: {type: "uint8", min: 48, max: 57, value_offset: -48}
+              digit3: {type: "uint8", min: 48, max: 57, value_offset: -48}
+              digit4: {type: "uint8", min: 48, max: 57, value_offset: -48}
+              check: {type: "uint8", auto: "checksum", checksum_start: 3, description: "Sum of the four digit codes. The app sends a big-endian 16-bit sum; four digits never pass 228, so the high byte is always 0."}
+            notes: "A forgotten PIN is cleared with the button on the collar (setup.factory_reset)."
+            verification: "reported"
+        format:
+          - offset: 0
+            length: 1
+            name: "pin_result"
+            type: "uint8"
+            values:
+              0x32: "accepted_request_serial"
+              0x33: "wrong_pin"
+              0x34: "locked_out"
+              0x35: "new_pin_saved"
+              0x36: "new_pin_not_saved"
+            notes: "Only when the value is not 12 bytes long; a serial number may begin with the same characters."
+      - uuid: "0e7ad781-b043-4877-aae2-112855353cc3"
+        name: "PIN state"
+        properties: ["write_without_response", "indicate"]
+        commands:
+          query_pin_state:
+            description: "Ask whether a PIN is set (\"U3=\")."
+            value: [0x55, 0x33, 0x3D]
+            verification: "reported"
+        format:
+          - offset: 0
+            length: 1
+            name: "pin_state"
+            type: "uint8"
+            values:
+              0x30: "no_pin"
+              0x31: "pin_set"
+  - uuid: "52534300-6822-5570-6886-123456789000"
+    name: "Battery"
+    characteristics:
+      - uuid: "52534300-6822-5570-6886-123456789abc"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        notes: "The app reads it once, then subscribes, and shows the number as the battery level."
+        format:
+          - {offset: 0, length: 4, name: "battery", type: "uint32", endianness: "little", notes: "Presumably percent; the unit was not confirmed."}
+
+entities:
+  - platform: "button"
+    name: "Tone"
+    icon: "mdi:volume-high"
+    command_characteristic: "e7add780-b042-4876-aae1-112855353cc1"
+    commands:
+      press: "tone"
+  - platform: "button"
+    name: "Vibrate"
+    icon: "mdi:vibrate"
+    command_characteristic: "e7add780-b042-4876-aae1-112855353cc1"
+    commands:
+      press: "vibrate"
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "52534300-6822-5570-6886-123456789abc"
+    state_mapping:
+      value: "battery"
+
+remaining_unknowns:
+  - "Whether the collar obeys commands before it is unlocked."
+  - "Whether the collar limits continuous static by itself."
+  - "How long one tone or vibration lasts without a repeat."
+  - "How many wrong PINs lock it, and for how long."
+  - "The unit of the battery value."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "PetSafe SMART DOG Trainer for Android, net.petsafe.blecollar3 1.0.26 (37)"
+      sha256: "95626bb8b13a145ff68341bc188c504eb73f0f042dfa125e060e61e852e9df88"
+      description: "Service and characteristic IDs, every frame, reply codes, the 333 ms repeat and the 10.5 s cut-off."
+
+helpful_urls:
+  - title: "SMART DOG Trainer operating guide (PDF)"
+    url: "https://www.petsafe.net/media/manuals/PDT00-15748_Smart_Dog%C2%AE_Trainer_Manual.pdf"
+    kind: "manual"
+    description: "Connecting, static levels, lights, and the PIN reset."

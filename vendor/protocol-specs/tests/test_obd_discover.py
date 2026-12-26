@@ -3,12 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for scripts/obd_discover.py response parsing and addressing helpers."""
 
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import obd_discover  # noqa: E402
+import obd_discover
 
 
 def test_parse_spaced_response():

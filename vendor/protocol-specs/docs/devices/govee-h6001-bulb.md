@@ -43,13 +43,9 @@ protocol here is its documented local path.
 No pairing or bonding: the bulb advertises on power-up and accepts open BLE
 writes from any connected central. Power on, scan, connect, write.
 
-**Factory reset**: unverified. Rapid power cycling is the near-universal
-reset for mains-powered smart bulbs and is what Govee's published help text
-points users at, but the exact toggle count was not recovered — some
-generations want five cycles, others three. Toggle power ~5 times (about a
-second in each state) and watch for a self-initiated blink followed by
-re-advertising as unprovisioned; if the bulb just comes back on unchanged,
-try three cycles.
+**Factory reset**: unverified. Switch the bulb off and on five times in quick
+succession. Govee's documentation for its lights says it then flashes and
+breathes slowly, ready to be added again.
 
 **Rebinding**: nothing to rejoin. The bulb is BLE-only and holds no bond —
 any central may connect once the previous one disconnects.
@@ -68,7 +64,7 @@ roughly every 2 s.
 | `00010203-…-1910` | Govee Legacy Bulb Service | HCI-snoop-confirmed on-device profile |
 | `00010203-…-2b11` | Control Write (write, write-without-response) | All control commands go here |
 | `00010203-…-2b10` | Control Notify (read, notify) | ACKs and responses |
-| `0000fd00-…-34fb` | Govee OTA Service | Firmware update; **unverified** — present in the app but no public H6001 GATT dump confirms it on-device |
+| `0000fd00-…-34fb` | Govee OTA Service | Firmware update; **unverified** — present in the app but no public H6001 GATT dump confirms it on-device, and whether the bulb can be updated is not known |
 | `0000fd01-…-34fb` | OTA Write (write) | — |
 | `0000fd02-…-34fb` | OTA Notify (notify) | — |
 
