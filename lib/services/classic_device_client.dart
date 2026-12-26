@@ -239,8 +239,18 @@ class ClassicDeviceClient extends ChangeNotifier {
     for (final back in command.readBack) {
       // Asked now, not taken from an old reading: this goes back to the
       // device as its own setting.
-      await _exchange(_command(back.command), const {}, wait: true);
-      final value = readings[back.command]?[back.field]?.rawNumber;
+      final frame = await _exchange(
+        _command(back.command),
+        const {},
+        wait: true,
+      );
+      final value = frame == null
+          ? null
+          : _session
+                .decode(name: back.command, bytes: frame.bytes)
+                .where((v) => v.name == back.field)
+                .firstOrNull
+                ?.rawNumber;
       if (value == null) {
         throw ClassicDeviceException(
           'The device did not say what its ${humanizeName(back.parameter)} is now, and '
@@ -278,6 +288,28 @@ class ClassicDeviceClient extends ChangeNotifier {
           p.name: (values[p.name]! - (p.valueOffset ?? 0)) / (p.scale ?? 1),
     });
   }
+
+  /// The commands that write one alarm slot. Whoever keeps the list of alarms
+  /// sends these, and would not know it if anyone else did.
+  late final Set<String> alarmCommands = plan.alarmSlots == 0
+      ? const {}
+      : {
+          for (final alarms in [
+            const <ClassicAlarmDto>[],
+            [
+              const ClassicAlarmDto(
+                daily: true,
+                year: 2026,
+                month: 1,
+                day: 1,
+                hour: 0,
+                minute: 0,
+              ),
+            ],
+          ])
+            for (final write in _session.alarmWrites(alarms: alarms))
+              write.command,
+        };
 
   /// Have the device keep exactly [alarms]. Its clock is set first, being
   /// what they ring by.
@@ -321,7 +353,16 @@ class ClassicDeviceClient extends ChangeNotifier {
     try {
       log.add(TrafficDirection.sent, bytes);
       _changed();
-      await link.write(bytes);
+      try {
+        await link.write(bytes);
+      } on Object {
+        // Part of it may have gone out, and the device would take the next
+        // command for the rest of this one.
+        if (_link == link) {
+          await _end('The device stopped taking commands. Connect again.');
+        }
+        rethrow;
+      }
       if (plan.writeDelayMs > 0) {
         _breath = Future.delayed(Duration(milliseconds: plan.writeDelayMs));
       }

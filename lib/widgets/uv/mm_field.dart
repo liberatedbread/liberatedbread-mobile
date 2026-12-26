@@ -19,6 +19,10 @@ class MmField extends StatefulWidget {
   final double max;
   final ValueChanged<double> onChanged;
 
+  /// Told when what was typed is no length this takes, for a caller that must
+  /// not go on with the last one. The typing stays, with what is wrong with it.
+  final VoidCallback? onInvalid;
+
   const MmField({
     super.key,
     required this.label,
@@ -26,6 +30,7 @@ class MmField extends StatefulWidget {
     required this.onChanged,
     required this.min,
     required this.max,
+    this.onInvalid,
   });
 
   @override
@@ -53,14 +58,20 @@ class _MmFieldState extends State<MmField> {
   @override
   void didUpdateWidget(MmField old) {
     super.didUpdateWidget(old);
-    if (widget.value != old.value && !_focus.hasFocus) {
+    // A value taken away because of what was typed leaves the typing alone.
+    final refused = _error != null && widget.value == null;
+    if (widget.value != old.value && !_focus.hasFocus && !refused) {
       _text.text = _shown;
       _error = null;
     }
   }
 
   void _commit() {
-    if (!mounted || _text.text == _shown) return;
+    if (!mounted) return;
+    if (_text.text == _shown) {
+      if (_error != null) setState(() => _error = null);
+      return;
+    }
     final typed = double.tryParse(normalizeDecimalInput(_text.text));
     final ok = typed != null && typed >= widget.min && typed <= widget.max;
     setState(
@@ -68,7 +79,7 @@ class _MmFieldState extends State<MmField> {
           ? null
           : '${formatMm(widget.min)} to ${formatMm(widget.max)}',
     );
-    if (ok) widget.onChanged(typed);
+    ok ? widget.onChanged(typed) : widget.onInvalid?.call();
   }
 
   @override

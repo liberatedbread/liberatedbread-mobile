@@ -113,6 +113,46 @@ void main() {
     expect(said, contains('90 %'));
   });
 
+  withBox('an answer that cannot be read is not made up from an old one', (
+    async,
+    client,
+  ) {
+    connect(async, client);
+    client.send('query_ring');
+    async.elapse(const Duration(seconds: 2));
+    links.written.clear();
+    // The right start, and nothing after it.
+    links.reply = (_) => [
+      [0x26, 0x47, 0x05],
+    ];
+    Object? failure;
+    failureOf(
+      client.send('set_ring', {'ring_type': 2}),
+    ).then((e) => failure = e);
+    async.elapse(const Duration(seconds: 10));
+    expect(failure, isA<ClassicDeviceException>());
+    expect(links.written, [
+      [0x23, 0x47, 0x05, 0x00],
+    ]);
+  });
+
+  withBox('a box that stops taking data is let go, not waited on', (
+    async,
+    client,
+  ) {
+    connect(async, client);
+    links.stalled = true;
+    Object? failure;
+    failureOf(client.send('query_battery')).then((e) => failure = e);
+    async.elapse(const Duration(seconds: 20));
+    expect(failure, isNotNull);
+    expect(client.state, ClassicState.idle);
+    expect(client.error, contains('stopped taking'));
+    expect(links.link!.closed, isTrue);
+    links.stalled = false;
+    connect(async, client);
+  });
+
   withBox('commands go out one at a time, spaced as the spec asks', (
     async,
     client,

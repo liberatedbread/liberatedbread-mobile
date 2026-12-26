@@ -21,9 +21,13 @@ class EufyCredentialStore {
 
   static String _key(String scope, String field) => 'eufy.$scope.$field';
 
-  /// Save a whole sign-in: the account secrets and every printer on it.
+  /// Save a whole sign-in: the account secrets and every printer on it. A
+  /// different account replaces the last one, printers and all: they only
+  /// answer to the account they belong to.
   Future<void> save(EufyAccount account) async {
     Log.registerSecret(account.email);
+    final before = await _store.read(_key(_accountScope, 'user_id'));
+    if (before != null && before != account.userId) await forgetAll();
     await _write(_accountScope, {
       'user_id': account.userId,
       'email': account.email,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/log.dart';
 import '../providers/saved_device_provider.dart';
 import '../services/classic_alarm_store.dart';
 import '../services/classic_device_client.dart';
@@ -58,8 +59,16 @@ class _ClassicAlarmsCardState extends ConsumerState<ClassicAlarmsCard> {
     alarms.sort(
       (a, b) => (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute),
     );
-    setState(() => _list = ClassicAlarmList(alarms, sent: false));
-    await _send();
+    final list = ClassicAlarmList(alarms, sent: false);
+    setState(() => _list = list);
+    // Here too, not only as it is sent: that waits for a send under way, and
+    // the link can go before it.
+    try {
+      await _store.save(list);
+    } on Object catch (e) {
+      Log.ble.warning('Could not save the alarms', error: e);
+    }
+    if (mounted) await _send();
   }
 
   Future<void> _send() async {
