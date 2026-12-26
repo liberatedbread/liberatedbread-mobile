@@ -10,6 +10,7 @@ import 'api/classic_api.dart';
 import 'api/device_api.dart';
 import 'api/enphase_api.dart';
 import 'api/eufy_api.dart';
+import 'api/ferrite_api.dart';
 import 'api/health_api.dart';
 import 'api/ht_w01_api.dart';
 import 'api/ipl_api.dart';
@@ -364,6 +365,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FactoryResetDto dco_decode_box_autoadd_factory_reset_dto(dynamic raw);
 
   @protected
+  FerriteHelloDto dco_decode_box_autoadd_ferrite_hello_dto(dynamic raw);
+
+  @protected
+  FerriteRecordDto dco_decode_box_autoadd_ferrite_record_dto(dynamic raw);
+
+  @protected
   HealthClockDto dco_decode_box_autoadd_health_clock_dto(dynamic raw);
 
   @protected
@@ -641,6 +648,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FactoryResetProcedureDto dco_decode_factory_reset_procedure_dto(dynamic raw);
 
   @protected
+  FerriteArchiveDto dco_decode_ferrite_archive_dto(dynamic raw);
+
+  @protected
+  FerriteChannelDto dco_decode_ferrite_channel_dto(dynamic raw);
+
+  @protected
+  FerriteFrameDto dco_decode_ferrite_frame_dto(dynamic raw);
+
+  @protected
+  FerriteHelloDto dco_decode_ferrite_hello_dto(dynamic raw);
+
+  @protected
+  FerriteReadChunkDto dco_decode_ferrite_read_chunk_dto(dynamic raw);
+
+  @protected
+  FerriteReadManyDto dco_decode_ferrite_read_many_dto(dynamic raw);
+
+  @protected
+  FerriteRecordDto dco_decode_ferrite_record_dto(dynamic raw);
+
+  @protected
+  FerriteRecordKindDto dco_decode_ferrite_record_kind_dto(dynamic raw);
+
+  @protected
+  FerriteToneDto dco_decode_ferrite_tone_dto(dynamic raw);
+
+  @protected
+  FerriteWriteOperationDto dco_decode_ferrite_write_operation_dto(dynamic raw);
+
+  @protected
   ForeoActivationDto dco_decode_foreo_activation_dto(dynamic raw);
 
   @protected
@@ -863,6 +900,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FactoryResetProcedureDto> dco_decode_list_factory_reset_procedure_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<FerriteChannelDto> dco_decode_list_ferrite_channel_dto(dynamic raw);
+
+  @protected
+  List<FerriteRecordDto> dco_decode_list_ferrite_record_dto(dynamic raw);
+
+  @protected
+  List<FerriteRecordKindDto> dco_decode_list_ferrite_record_kind_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<FerriteWriteOperationDto> dco_decode_list_ferrite_write_operation_dto(
     dynamic raw,
   );
 
@@ -1255,6 +1308,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FactoryResetDto? dco_decode_opt_box_autoadd_factory_reset_dto(dynamic raw);
+
+  @protected
+  FerriteRecordDto? dco_decode_opt_box_autoadd_ferrite_record_dto(dynamic raw);
 
   @protected
   HealthClockDto? dco_decode_opt_box_autoadd_health_clock_dto(dynamic raw);
@@ -2073,6 +2129,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FerriteHelloDto sse_decode_box_autoadd_ferrite_hello_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteRecordDto sse_decode_box_autoadd_ferrite_record_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   HealthClockDto sse_decode_box_autoadd_health_clock_dto(
     SseDeserializer deserializer,
   );
@@ -2436,6 +2502,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FerriteArchiveDto sse_decode_ferrite_archive_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteChannelDto sse_decode_ferrite_channel_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteFrameDto sse_decode_ferrite_frame_dto(SseDeserializer deserializer);
+
+  @protected
+  FerriteHelloDto sse_decode_ferrite_hello_dto(SseDeserializer deserializer);
+
+  @protected
+  FerriteReadChunkDto sse_decode_ferrite_read_chunk_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteReadManyDto sse_decode_ferrite_read_many_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteRecordDto sse_decode_ferrite_record_dto(SseDeserializer deserializer);
+
+  @protected
+  FerriteRecordKindDto sse_decode_ferrite_record_kind_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteToneDto sse_decode_ferrite_tone_dto(SseDeserializer deserializer);
+
+  @protected
+  FerriteWriteOperationDto sse_decode_ferrite_write_operation_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ForeoActivationDto sse_decode_foreo_activation_dto(
     SseDeserializer deserializer,
   );
@@ -2736,6 +2844,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FactoryResetProcedureDto> sse_decode_list_factory_reset_procedure_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FerriteChannelDto> sse_decode_list_ferrite_channel_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FerriteRecordDto> sse_decode_list_ferrite_record_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FerriteRecordKindDto> sse_decode_list_ferrite_record_kind_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FerriteWriteOperationDto> sse_decode_list_ferrite_write_operation_dto(
     SseDeserializer deserializer,
   );
 
@@ -3268,6 +3396,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FactoryResetDto? sse_decode_opt_box_autoadd_factory_reset_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FerriteRecordDto? sse_decode_opt_box_autoadd_ferrite_record_dto(
     SseDeserializer deserializer,
   );
 
@@ -4282,6 +4415,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ferrite_hello_dto(
+    FerriteHelloDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ferrite_record_dto(
+    FerriteRecordDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_health_clock_dto(
     HealthClockDto self,
     SseSerializer serializer,
@@ -4777,6 +4922,66 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ferrite_archive_dto(
+    FerriteArchiveDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_channel_dto(
+    FerriteChannelDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_frame_dto(
+    FerriteFrameDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_hello_dto(
+    FerriteHelloDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_read_chunk_dto(
+    FerriteReadChunkDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_read_many_dto(
+    FerriteReadManyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_record_dto(
+    FerriteRecordDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_record_kind_dto(
+    FerriteRecordKindDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_tone_dto(
+    FerriteToneDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ferrite_write_operation_dto(
+    FerriteWriteOperationDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_foreo_activation_dto(
     ForeoActivationDto self,
     SseSerializer serializer,
@@ -5181,6 +5386,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_factory_reset_procedure_dto(
     List<FactoryResetProcedureDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ferrite_channel_dto(
+    List<FerriteChannelDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ferrite_record_dto(
+    List<FerriteRecordDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ferrite_record_kind_dto(
+    List<FerriteRecordKindDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ferrite_write_operation_dto(
+    List<FerriteWriteOperationDto> self,
     SseSerializer serializer,
   );
 
@@ -5856,6 +6085,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_factory_reset_dto(
     FactoryResetDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ferrite_record_dto(
+    FerriteRecordDto? self,
     SseSerializer serializer,
   );
 

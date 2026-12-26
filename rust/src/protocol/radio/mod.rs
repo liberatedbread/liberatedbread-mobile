@@ -22,6 +22,7 @@
 //! true. The live-radio suite exists for exactly that.
 
 pub mod codeplug;
+pub mod ferrite;
 pub mod models;
 pub mod rt950;
 pub mod uv17pro;
