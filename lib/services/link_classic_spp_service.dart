@@ -119,9 +119,14 @@ class LinkClassicSppService implements ClassicSppService {
       final frames = _frames(link, last);
       // Listening before writing, and not left unhandled if the write fails.
       frames.ignore();
-      await link.write(payload);
-      final left = timeout - clock.elapsed;
-      return await frames.timeout(left > Duration.zero ? left : Duration.zero);
+      Duration left() {
+        final left = timeout - clock.elapsed;
+        return left > Duration.zero ? left : Duration.zero;
+      }
+
+      // A printer can hold a long label's data back while it prints.
+      await link.write(payload, timeout: left());
+      return await frames.timeout(left());
     } finally {
       await link.close();
     }

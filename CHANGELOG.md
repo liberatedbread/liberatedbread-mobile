@@ -111,6 +111,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pill box alarms stay as the app shows them.** The raw commands could change
+  an alarm without the alarm list knowing, so it still said "Sent". And a change
+  made while another was being sent is no longer lost if the link drops.
+- **A Bluetooth printer that stops taking data no longer hangs the app** on
+  Android, and on Linux a long label gets the whole job's time, not 15 seconds.
+- **Other fixes.** Forgetting a Casambi network asks first. Signing in to a
+  second eufyMake account no longer mixes it with the first. Inverting a height
+  map leaves its transparent parts flat. A mistyped object height stops a UV
+  print from using the last one.
+
 - **Wi-Fi fans, purifiers and on/off sensors show their state.** Some showed
   "State unknown" even after the device had answered.
 - **Wi-Fi lights and purifiers no longer miss each other's replies.** On some

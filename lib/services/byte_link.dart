@@ -15,7 +15,11 @@ abstract interface class ByteLink {
   /// with an error where there is one, when the link does.
   Stream<Uint8List> get input;
 
-  Future<void> write(List<int> bytes);
+  /// Fails when the other end has not taken [bytes] within [timeout]. How much
+  /// of them it did take is then unknown, so the link is fit only to close.
+  Future<void> write(List<int> bytes, {Duration timeout = writeTimeout});
+
+  static const writeTimeout = Duration(seconds: 15);
 
   Future<void> close();
 }
@@ -50,7 +54,10 @@ class SerialByteLink implements ByteLink {
   }
 
   @override
-  Future<void> write(List<int> bytes) => _port.write(bytes);
+  Future<void> write(
+    List<int> bytes, {
+    Duration timeout = ByteLink.writeTimeout,
+  }) => _port.write(bytes).timeout(timeout);
 
   @override
   Future<void> close() async {

@@ -544,6 +544,8 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
             min: 0,
             max: asksHeight,
             onChanged: (mm) => setState(() => _surfaceMm = mm),
+            // Never print at the last object's height for this one.
+            onInvalid: () => setState(() => _surfaceMm = null),
           ),
         const SizedBox(height: 8),
         FilledButton.icon(

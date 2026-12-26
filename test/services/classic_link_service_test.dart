@@ -138,6 +138,20 @@ void main() {
       expect(calls.last.method, 'close');
     });
 
+    test('does not wait for good on a device that takes nothing', () async {
+      final link = await service().connect(_address, const [
+        ClassicEndpoint(serviceUuid: sppServiceUuid),
+      ], timeout: const Duration(seconds: 5));
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) => Completer<Object?>().future,
+      );
+      await expectLater(
+        link.write([1], timeout: const Duration(milliseconds: 20)),
+        throwsA(isA<ClassicLinkException>()),
+      );
+    });
+
     test('says so in words when nothing opens', () {
       open.clear();
       expect(
@@ -244,6 +258,23 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('a printer that takes nothing has the whole job to start', () async {
+      final links = FakeClassicLinks()..stalled = true;
+      const timeout = Duration(milliseconds: 60);
+      await expectLater(
+        LinkClassicSppService(links).sendJob(
+          _address,
+          [1],
+          stopOffset: 18,
+          stopValues: const {1},
+          timeout: timeout,
+        ),
+        throwsA(isA<ClassicSppException>()),
+      );
+      expect(links.writeTimeouts.single, lessThanOrEqualTo(timeout));
+      expect(links.link!.closed, isTrue);
     });
 
     test('a silent printer is a failure in words, and is let go', () async {

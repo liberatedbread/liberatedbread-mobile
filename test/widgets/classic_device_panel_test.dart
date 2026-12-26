@@ -13,6 +13,7 @@ import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/classic_alarms_card.dart';
 import 'package:liberated_bread_mobile/widgets/classic_device_panel.dart';
+import 'package:liberated_bread_mobile/widgets/typed_command_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_classic_links.dart';
@@ -158,6 +159,18 @@ void main() {
         find.descendant(of: find.byType(ClassicAlarmsCard), matching: inside);
     // The list stands in for the spec's button per slot.
     expect(find.textContaining('Clear Alarm Slot'), findsNothing);
+    // Nor can the raw commands change a slot behind its back.
+    await tester.tap(find.text('All commands'));
+    await tester.pumpAndSettle();
+    final commands = tester
+        .widget<TypedCommandWidget>(find.byType(TypedCommandWidget))
+        .specChar
+        .commands
+        .map((c) => c.name);
+    expect(commands, contains('query_battery'));
+    expect(commands.where((name) => name.contains('alarm')), isEmpty);
+    await tester.tap(find.text('All commands'));
+    await tester.pumpAndSettle();
 
     // It would wipe what the box holds, so it asks, and no means no.
     await tester.tap(card(find.text('Add')));

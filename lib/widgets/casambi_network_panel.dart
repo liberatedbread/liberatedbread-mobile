@@ -9,6 +9,7 @@ import '../core/error_text.dart';
 import '../providers/casambi_provider.dart';
 import '../services/casambi_network_store.dart';
 import '../src/rust/api/casambi_api.dart' show casambiAdvertisedNetwork;
+import 'confirm_dialog.dart';
 
 /// Handlers whose devices are lights in a Casambi network.
 bool isCasambiHandler(String? handler) =>
@@ -181,6 +182,22 @@ class _CasambiNetworkPanelState extends ConsumerState<CasambiNetworkPanel>
     ],
   );
 
+  Future<void> _forget(CasambiNetwork network) async {
+    final forget = await confirmAction(
+      context,
+      title: 'Forget this network?',
+      message:
+          'This removes the key for every light in it. To control them again '
+          'you will need the network password and the internet, or the key.',
+      confirmLabel: 'Forget',
+    );
+    if (!forget || !mounted) return;
+    await _run(() async {
+      await ref.read(casambiNetworkStoreProvider).forget(network);
+      ref.invalidate(casambiTargetProvider(widget.deviceId));
+    });
+  }
+
   /// Keyed by the network: what is picked in one means nothing in another.
   Widget _chosen(CasambiNetwork network) {
     final target = ref.watch(casambiTargetProvider(widget.deviceId));
@@ -226,12 +243,7 @@ class _CasambiNetworkPanelState extends ConsumerState<CasambiNetworkPanel>
         Align(
           alignment: AlignmentDirectional.centerEnd,
           child: TextButton(
-            onPressed: _busy
-                ? null
-                : () => _run(() async {
-                    await ref.read(casambiNetworkStoreProvider).forget(network);
-                    ref.invalidate(casambiTargetProvider(widget.deviceId));
-                  }),
+            onPressed: _busy ? null : () => unawaited(_forget(network)),
             child: const Text('Forget this network'),
           ),
         ),

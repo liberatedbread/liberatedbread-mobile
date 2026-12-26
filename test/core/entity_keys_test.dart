@@ -65,7 +65,7 @@ void main() {
   /// Every semantic key the catalogue can emit reaches a curated layout.
   ///
   /// The two vocabularies are written down in two repositories: upstream's
-  /// `ENTITY_KEY_VOCABULARY` (pytest-owned, in `scripts/test_device_specs.py`)
+  /// `ENTITY_KEY_VOCABULARY` (pytest-owned, in `tests/test_device_specs.py`)
   /// says what a spec may emit, and this app's layouts say what it can place.
   /// Nothing bound them, and four tokens had already drifted apart — `exit`,
   /// `menu`, `info` and `keyboard` were in the vocabulary with no slot in the
@@ -82,10 +82,13 @@ void main() {
   /// difference between deciding not to place a key and forgetting it exists.
   test('every upstream entity key has a layout slot or a stated exemption', () {
     // Upstream owns the vocabulary in its pytest, as a Python set literal.
-    final source = File(
-      '${Directory.current.path}/vendor/protocol-specs/scripts/'
-      'test_device_specs.py',
-    );
+    // The file moved from scripts/ to tests/ upstream, so take whichever the
+    // vendored subtree has: this passes before and after the next refresh.
+    final vendored = '${Directory.current.path}/vendor/protocol-specs';
+    final moved = File('$vendored/tests/test_device_specs.py');
+    final source = moved.existsSync()
+        ? moved
+        : File('$vendored/scripts/test_device_specs.py');
     expect(
       source.existsSync(),
       isTrue,

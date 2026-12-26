@@ -328,21 +328,25 @@ fn relief_mm(
 
     let mut tone = Vec::with_capacity(cells);
     let mut cover = Vec::with_capacity(cells);
+    // What has a height at all: a transparent part of a height map has none.
+    // Kept apart from the tone, or inverting would make that part the tallest.
+    let mut solid = Vec::with_capacity(cells);
     for y in 0..rows {
         let v = (y as f32 + 0.5) / rows as f32;
         for x in 0..cols {
             let u = (x as f32 + 0.5) / cols as f32;
             let colour = picture.sample(u, v);
-            tone.push(match (relief.source, map) {
-                (UvReliefSource::Raised, _) => 1.0,
+            let (t, there) = match (relief.source, map) {
+                (UvReliefSource::Raised, _) => (1.0, 1.0),
                 (_, Some(map)) => {
-                    // A transparent part of a height map is no height.
                     let c = map.sample(u, v);
-                    luma(c) * c[3]
+                    (luma(c), c[3])
                 }
-                _ => luma(colour),
-            });
+                _ => (luma(colour), 1.0),
+            };
+            tone.push(t);
             cover.push(colour[3]);
+            solid.push(colour[3] * there);
         }
     }
     if relief.source != UvReliefSource::Raised {
@@ -359,8 +363,8 @@ fn relief_mm(
         if relief.smooth_mm > 0.0 {
             // Weighted by coverage, or a cut-out's empty surroundings would
             // pull its edges down.
-            let mut weight = cover.clone();
-            tone.iter_mut().zip(&cover).for_each(|(t, a)| *t *= a);
+            let mut weight = solid.clone();
+            tone.iter_mut().zip(&solid).for_each(|(t, a)| *t *= a);
             blur(&mut tone);
             blur(&mut weight);
             tone.iter_mut()
@@ -385,7 +389,7 @@ fn relief_mm(
     }
 
     tone.iter_mut()
-        .zip(&cover)
+        .zip(&solid)
         .for_each(|(t, a)| *t *= a * relief.height_mm);
     Ok(Grid {
         cols,
@@ -961,6 +965,21 @@ mod tests {
         let art = art.with_height_map(map, 2, 1).unwrap();
         let mm = heights(&art, (4.0, 4.0), r, (4, 4));
         assert_eq!((mm[0], mm[3]), (2.0, 0.0));
+    }
+
+    #[test]
+    fn a_clear_part_of_a_height_map_stays_flat_when_inverted() {
+        let map = pixels(2, 1, |x, _| if x == 0 { BLACK } else { CLEAR });
+        let art = image(4, 4, |_, _| BLACK)
+            .with_height_map(map, 2, 1)
+            .unwrap();
+        for smooth_mm in [0.0, 1.0] {
+            let mut r = relief(UvReliefSource::HeightMap);
+            r.invert = true;
+            r.smooth_mm = smooth_mm;
+            let mm = heights(&art, (4.0, 4.0), r, (4, 4));
+            assert_eq!((mm[0], mm[3]), (2.0, 0.0), "smoothed {smooth_mm} mm");
+        }
     }
 
     #[test]

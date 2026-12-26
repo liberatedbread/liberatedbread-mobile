@@ -514,12 +514,18 @@ struct BinaryReply {
     length: usize,
     /// The first byte of a real reply.
     opening: u8,
-    /// Whether the last byte is the sum of the others.
-    summed: bool,
+    closing: Closing,
     /// Where power sits, and the one value there that means on.
     power: (usize, u8),
     /// Single-byte readings: the `state_mapping` role and the offset.
     fields: &'static [(&'static str, usize)],
+}
+
+/// What the last byte of a real reply is.
+enum Closing {
+    /// The sum of the others.
+    Sum,
+    Byte(u8),
 }
 
 const BINARY_REPLIES: &[BinaryReply] = &[
@@ -531,7 +537,7 @@ const BINARY_REPLIES: &[BinaryReply] = &[
         request: &[0x81, 0x8A, 0x8B, 0x96],
         length: 14,
         opening: 0x81,
-        summed: true,
+        closing: Closing::Sum,
         power: (2, 0x23),
         fields: &[("red", 6), ("green", 7), ("blue", 8)],
     },
@@ -540,7 +546,7 @@ const BINARY_REPLIES: &[BinaryReply] = &[
         request: &[0x38, 0x00, 0x00, 0x00, 0x10, 0x83],
         length: 17,
         opening: 0x38,
-        summed: false,
+        closing: Closing::Byte(0x83),
         power: (1, 0x01),
         fields: &[("brightness", 4), ("red", 10), ("green", 11), ("blue", 12)],
     },
@@ -560,8 +566,11 @@ pub fn decode_binary_reply(request: &[u8], payload: &[u8]) -> PlainReply {
         return PlainReply::default();
     };
     let (body, last) = frame.split_at(frame.len() - 1);
-    let sum = body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
-    if frame[0] != shape.opening || (shape.summed && last[0] != sum) {
+    let closing = match shape.closing {
+        Closing::Sum => body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)),
+        Closing::Byte(byte) => byte,
+    };
+    if frame[0] != shape.opening || last[0] != closing {
         return PlainReply::default();
     }
     let (offset, on) = shape.power;
