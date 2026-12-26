@@ -16,6 +16,13 @@ class HaSensorRegistration {
   final Object? state;
   final String? deviceClass;
   final String? unitOfMeasurement;
+
+  /// `measurement` to have Home Assistant keep long-term statistics. Only a
+  /// `sensor` may carry one: it refuses a binary sensor that does.
+  final String? stateClass;
+
+  /// `diagnostic` for a value about the device rather than from it.
+  final String? entityCategory;
   final String? icon;
   final Map<String, dynamic>? attributes;
 
@@ -26,6 +33,8 @@ class HaSensorRegistration {
     required this.state,
     this.deviceClass,
     this.unitOfMeasurement,
+    this.stateClass,
+    this.entityCategory,
     this.icon,
     this.attributes,
   });
@@ -38,6 +47,8 @@ class HaSensorRegistration {
     'state': state,
     if (deviceClass != null) 'device_class': deviceClass,
     if (unitOfMeasurement != null) 'unit_of_measurement': unitOfMeasurement,
+    if (stateClass != null) 'state_class': stateClass,
+    if (entityCategory != null) 'entity_category': entityCategory,
     if (icon != null) 'icon': icon,
     if (attributes != null) 'attributes': attributes,
   };

@@ -82,6 +82,14 @@ String friendlyHaMessage(HaApiException e, {required HaUrlKind? urlKind}) {
         'Could not reach the server. Are you on the '
             'same network? For access away from home, try Tailscale.',
     },
+    HaWebhookUnknownException() =>
+      'Home Assistant did not recognise this app. It may still be starting. '
+          'If this keeps happening, disconnect here and connect again.',
+    HaRegistrationRemovedException() =>
+      'This app was removed from Home Assistant, so nothing is being sent. '
+          'To add it back, disconnect here and connect again.',
+    HaRejectedException() =>
+      'Home Assistant refused the last reading. The rest are still sent.',
     HaServerException() =>
       'Home Assistant returned an error. Check that it '
           'is running and up to date, then try again.',
@@ -115,6 +123,32 @@ class HaLocalNetworkDeniedException extends HaNetworkException
 }
 
 /// Any other non-success HTTP response.
+/// The webhook answered 2xx with no body at all.
+///
+/// Home Assistant says this for a webhook id it does not know, on purpose, so
+/// that a stranger cannot probe for ids. Two very different things look like
+/// this (both seen on 2026.12.3): the app was deleted there and Home Assistant
+/// has not restarted since, or it is starting up and `mobile_app` has not
+/// loaded yet. So it is worth trying again, and never worth registering again
+/// unasked.
+class HaWebhookUnknownException extends HaApiException {
+  const HaWebhookUnknownException()
+    : super('Home Assistant did not recognise the webhook');
+}
+
+/// The webhook answered 410: somebody deleted this app in Home Assistant, and
+/// it has restarted since. Final for this webhook id, and theirs to undo.
+class HaRegistrationRemovedException extends HaApiException {
+  const HaRegistrationRemovedException()
+    : super('This app was removed from Home Assistant');
+}
+
+/// The webhook answered `{}`: the message failed Home Assistant's schema and
+/// nothing in it was kept. Sending it again ends the same way.
+class HaRejectedException extends HaApiException {
+  const HaRejectedException() : super('Home Assistant refused the message');
+}
+
 class HaServerException extends HaApiException {
   final int statusCode;
   const HaServerException(this.statusCode, String body)

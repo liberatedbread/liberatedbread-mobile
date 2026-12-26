@@ -161,6 +161,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types the list could tell without hearing a name opened with no controls, and
   a QuietCool attic fan opened as a grow light. A Braun Silk-expert is no longer
   listed as an Oral-B toothbrush.
+- **"Last update sent" now means Home Assistant kept it.** It answers politely
+  even when it has forgotten this app or refused a reading, and the app took
+  that for success. The Home Assistant screen now says which it was. A reading
+  that did not get through is tried again by itself, one bad reading no longer
+  holds up the others, and if this app was removed there, it says so.
+- **Home Assistant charts readings over the long term**, for what goes up and
+  down such as temperature, humidity and voltage. Batteries are listed under
+  Diagnostic.
 - **Home Assistant is sent readings, and not the rest of the packet.** Headers,
   checksums and, for a few devices, key material became sensors of their own.
   Those already in Home Assistant stay there until you delete them.

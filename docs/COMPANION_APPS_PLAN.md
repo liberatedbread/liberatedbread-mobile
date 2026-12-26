@@ -26,8 +26,7 @@ version of this plan treated Home Assistant mostly as a place to send readings.
    Assistant when away. One entry in the list, not one per route.
 3. **If the user wants it:** add new devices to Home Assistant (H3) and store
    readings and activity there (H4).
-4. **Fix the Home Assistant forwarder** (§2). It can report success while Home
-   Assistant discards everything. Small, and needed before H4.
+4. **Fix the Home Assistant forwarder** (§2). Done.
 5. **One "quick action" layer** (§6), then thin native surfaces on it:
    Shortcuts, Siri, Android Device Controls, widgets, NFC.
 6. **Live Bluetooth sensors without connecting** (§5), fed by one stream of
@@ -58,41 +57,27 @@ detail of it.
 
 ## 2. Phase 0: the forwarder can say "sent" when nothing was
 
-Checked by reading our client beside HA core's `mobile_app/webhook.py` and
-`webhook/__init__.py`. None of this has been reproduced against a running
-server yet, so **step one is a failing test for each**.
+**Done 2026-12-26**, and checked with our own client against a real Home
+Assistant 2026.12.3. What it answers, and what we now do:
 
-| What Home Assistant does | What we do | What the official apps do |
+| Home Assistant says | It means | We |
 |---|---|---|
-| Unknown webhook (e.g. registration lost in a restore): `200`, **empty body**, on purpose | An empty body is "no results", so the flush records a success. A test pins this (`http_ha_api_client_test.dart`, "tolerates an empty webhook response body") | Both read it as "integration gone" when updating the registration |
-| Registration deleted: `410` | Generic "returned an error", requeued for ever | Register again |
-| `register_sensor` payload fails validation: `200`, empty body | Any 2xx counts, so the sensor is marked registered | n/a |
-| Entity disabled by the user: `is_disabled: true` in the reply | Ignored; we keep sending | Android syncs enabled state both ways |
-| One state fails validation: `invalid_format` for that sensor | Only `not_registered` is handled | n/a |
-| Long-term statistics need a `state_class` | We never send one, though our comments talk about what lands in those statistics | Sent |
+| `200`, no body | Unknown webhook. The same whether the app was just deleted there or Home Assistant is still starting (nearly two seconds of it in our run) | Keep the reading, try again after 15 s, 1, 2, 5 and 15 min, then on the next reading. Say so on the settings screen |
+| `410` | Deleted there, and it has restarted since | Stop sending, say so |
+| `200`, `{}` | The message failed its checks | Drop that sensor; the rest still go |
+| `not_registered` | It forgot this sensor | Register it again with the reading it missed |
+| `invalid_format` | Bad value | Drop it |
 
-Work:
+- **We never register again unasked**, which the official apps do. An empty
+  answer is also what an ordinary restart looks like, and putting back what
+  somebody removed on purpose is rude.
+- Statistics (`state_class: measurement`) only for units that go up and down.
+  Energy, distance and volume need the spec to say they are totals first.
+- Batteries are marked diagnostic.
 
-- Model the webhook outcome explicitly: accepted, registration gone, sensor
-  rejected, sensor disabled. An empty 200 is never success for
-  `register_sensor` or `update_sensor_states`.
-- On "registration gone", register again **once** with the stored token, then
-  ask the user. Never loop. If they deleted the device on purpose, putting it
-  back silently is rude; prefer a prompt on the settings screen.
-- Send `state_class: measurement` for numeric readings with a unit. Do not
-  guess `total_increasing` from a name: wrong statistics are permanent.
-  Counters need the spec to say so.
-- Send `entity_category: diagnostic` for battery and signal.
-- Retry failed sends on a schedule. Today only the next reading retries, so a
-  value read once can wait for ever. Take the *shape* of iOS's
-  `SensorUpdateRetry`: 15 s, 1, 2, 5, 15 min, with numbered sends so an old
-  failure cannot undo a newer success.
-- Keep the `cloudhook_url` that registration returns. We currently log-redact
-  it and drop it.
-
-Files: `http_ha_api_client.dart`, `ha_api_client.dart`,
-`ha_sensor_forwarder.dart`, `ha_sensor.dart`, `ha_sensor_mapping.dart`. Today's
-merges touched none of them.
+Left for later: noticing entities the user disabled there (harmless, as Home
+Assistant already ignores what we send), and keeping `cloudhook_url`, which is
+only useful with the several-addresses work in §8.
 
 ## 3. Home Assistant devices in this app
 
@@ -443,7 +428,7 @@ before either is merged. TLS avoids the question.
 
 | Phase | Depends on | Conflicts with current work? | Size |
 |---|---|---|---|
-| 0 Forwarder correctness | nothing | No | S |
+| 0 Forwarder correctness | nothing | **Done** | S |
 | H1 Control Home Assistant devices | nothing | Some: cards, groups | L |
 | H2 Several routes | H1, 5a addresses | **Yes**: saved devices, screens | L |
 | H3 Add to Home Assistant | H1; H2 to link it | No | S, then M |
@@ -457,17 +442,16 @@ before either is merged. TLS avoids the question.
 | 5b Phone-only sensors as devices | 1 | No | M, only if wanted |
 | 5c Proxy | HA core | n/a | revisit |
 
-Start with **0** and the part of **H1** that is all new files: the WebSocket
+Next is the part of **H1** that is all new files: the WebSocket
 client, the entity list and the picker. **Settle H2's link table early**, even
 if its screens come later, because groups, quick actions and history all need
 to know what "one device" is. 3a can follow.
 
 Hold phase 1 until the tree calms, and send the schema ask upstream in the meantime because it has the longest wait.
 
-**Testing.** Phase 0 goes wrong exactly where a fake is kinder than the
-server, so add recorded replies from a real Home Assistant (empty 200, 410,
-`not_registered`, `is_disabled`, `invalid_format`) and a hand-run job against
-its container. Advertisement decoding gets published test vectors in Rust.
+**Testing.** Home Assistant work goes wrong exactly where a fake is kinder than
+the server. `uv pip install homeassistant` runs a real one here in under two
+minutes, and it corrected phase 0 twice; use it for H1 from the start. Advertisement decoding gets published test vectors in Rust.
 Screen-off scanning and headless start-up need real phones; emulators will not
 show the behaviour.
 

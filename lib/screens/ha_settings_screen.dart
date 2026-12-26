@@ -305,6 +305,7 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
       await ref
           .read(haConfigProvider.notifier)
           .register(baseUrl: url, token: token);
+      if (mounted) ref.read(haForwarderProvider).connectionChanged();
     } on HaApiException catch (e) {
       if (mounted) {
         setState(

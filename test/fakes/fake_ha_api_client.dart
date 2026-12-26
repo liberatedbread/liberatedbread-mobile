@@ -12,6 +12,9 @@ class FakeHaApiClient implements HaApiClient {
   /// Thrown by the corresponding call when set.
   Object? registerDeviceError;
   Object? registerSensorError;
+
+  /// Sensors Home Assistant refuses to register, by unique id.
+  Set<String> refusedSensors = {};
   Object? updateError;
 
   /// Delay before registerDevice completes (or throws), to simulate an
@@ -127,6 +130,9 @@ class FakeHaApiClient implements HaApiClient {
   }) async {
     final error = registerSensorError;
     if (error != null) throw error;
+    if (refusedSensors.contains(sensor.uniqueId)) {
+      throw const HaRejectedException();
+    }
     registeredSensors.add(sensor);
   }
 

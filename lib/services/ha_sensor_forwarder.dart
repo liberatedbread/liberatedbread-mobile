@@ -45,6 +45,13 @@ class HaForwarderStatus extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _clear() {
+    if (_disposed) return;
+    _lastSuccess = null;
+    _lastError = null;
+    notifyListeners();
+  }
+
   void _recordError(String message) {
     if (_disposed) return;
     _lastError = message;
@@ -77,11 +84,33 @@ class HaSensorForwarder {
   final Set<String> _registeredIds = {};
   String? _cacheWebhookId;
 
+  /// Sensors that webhook refused to register. Their definition does not
+  /// change, so neither would the answer.
+  final Set<String> _refusedIds = {};
+
+  /// The webhook Home Assistant answered was deleted. Nothing more is sent to
+  /// it: putting this app back is for whoever removed it.
+  String? _removedWebhookId;
+
   final Map<String, HaSensorRegistration> _pendingRegistrations = {};
   final Map<String, HaSensorState> _pendingStates = {};
   Future<void> _queue = Future.value();
   bool _flushScheduled = false;
   DateTime? _lastFlush;
+
+  /// How long to leave a failed send before trying again unprompted. After the
+  /// last of these it waits for the next reading, so a server that is off all
+  /// day is not called all day.
+  static const _retryDelays = [
+    Duration(seconds: 15),
+    Duration(minutes: 1),
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+    Duration(minutes: 15),
+  ];
+  Timer? _retry;
+  int _retries = 0;
+  bool _disposed = false;
 
   HaSensorForwarder({
     required this._api,
@@ -124,6 +153,32 @@ class HaSensorForwarder {
     return _scheduleFlush();
   }
 
+  /// The user connected to Home Assistant again: what was last said about the
+  /// old connection no longer holds, and anything still waiting can go now.
+  void connectionChanged() {
+    status._clear();
+    _retriesDone();
+    if (_pendingStates.isNotEmpty) unawaited(_scheduleFlush());
+  }
+
+  void dispose() {
+    _disposed = true;
+    _retry?.cancel();
+    status.dispose();
+  }
+
+  void _retriesDone() {
+    _retry?.cancel();
+    _retry = null;
+    _retries = 0;
+  }
+
+  void _scheduleRetry() {
+    if (_disposed || (_retry?.isActive ?? false)) return;
+    if (_retries >= _retryDelays.length) return;
+    _retry = Timer(_retryDelays[_retries++], () => unawaited(_scheduleFlush()));
+  }
+
   /// Completes when all currently queued work has finished (test hook).
   Future<void> get idle => _queue;
 
@@ -164,15 +219,16 @@ class HaSensorForwarder {
           'Home Assistant is not set up, so readings stay in this app',
         );
         _registeredIds.clear();
+        _refusedIds.clear();
         _cacheWebhookId = null;
-        _pendingRegistrations.clear();
-        _pendingStates.clear();
+        _dropPending();
         return;
       }
       if (_cacheWebhookId != config.webhookId) {
         // New registration or different HA instance since the last flush.
         Log.ha.info('webhook changed; re-registering sensors on this flush');
         _registeredIds.clear();
+        _refusedIds.clear();
         _cacheWebhookId = config.webhookId;
       }
       if (!config.enabled) {
@@ -180,16 +236,26 @@ class HaSensorForwarder {
           'sending to Home Assistant is turned off, so readings stay in this '
           'app',
         );
-        _pendingRegistrations.clear();
-        _pendingStates.clear();
+        _dropPending();
+        return;
+      }
+      if (_removedWebhookId == config.webhookId) {
+        _sayNotSending(
+          'this app was removed from Home Assistant, so readings stay in it',
+        );
+        _dropPending();
         return;
       }
 
       _notSendingReason = null;
 
-      final registrations = _pendingRegistrations.values
-          .where((s) => !_registeredIds.contains(s.uniqueId))
-          .toList();
+      _pendingRegistrations.removeWhere((id, _) => _refusedIds.contains(id));
+      _pendingStates.removeWhere((id, _) => _refusedIds.contains(id));
+      final sensors = Map.of(_pendingRegistrations);
+      final registrations = [
+        for (final sensor in sensors.values)
+          if (!_registeredIds.contains(sensor.uniqueId)) sensor,
+      ];
       _pendingRegistrations.clear();
       final states = List.of(_pendingStates.values);
       _pendingStates.clear();
@@ -200,35 +266,69 @@ class HaSensorForwarder {
 
       try {
         for (final sensor in registrations) {
-          await _api.registerSensor(
-            baseUrl: config.baseUrl,
-            webhookId: config.webhookId!,
-            sensor: sensor,
-          );
-          _registeredIds.add(sensor.uniqueId);
+          try {
+            await _api.registerSensor(
+              baseUrl: config.baseUrl,
+              webhookId: config.webhookId!,
+              sensor: sensor,
+            );
+            _registeredIds.add(sensor.uniqueId);
+          } on HaRejectedException {
+            // This one sensor's own fault: the others still go.
+            _refusedIds.add(sensor.uniqueId);
+            states.removeWhere((s) => s.uniqueId == sensor.uniqueId);
+            Log.ha.warning(
+              'HA refused to register ${sensor.uniqueId}; not offering it '
+              'again on this connection',
+            );
+          }
         }
+        var kept = 0;
+        final forgotten = <String>{};
         if (states.isNotEmpty) {
           final results = await _api.updateSensorStates(
             baseUrl: config.baseUrl,
             webhookId: config.webhookId!,
             states: states,
           );
-          // HA forgot a sensor (e.g. device entry re-added): re-register it
-          // on the next sighting instead of updating into the void.
-          var forgotten = 0;
+          final justRegistered = {for (final s in registrations) s.uniqueId};
+          var invalid = 0;
           for (final result in results) {
-            if (!result.success && result.errorCode == 'not_registered') {
+            if (result.success) {
+              kept++;
+            } else if (result.errorCode != 'not_registered') {
+              // The value itself is no good to HA, and will not improve.
+              invalid++;
+            } else if (justRegistered.contains(result.uniqueId)) {
+              // HA answers a registration before it has made the entity. The
+              // registration carried this same reading, so nothing is lost.
+              kept++;
+            } else {
+              // HA forgot a sensor (e.g. its entity was deleted): register it
+              // again, with the reading it just missed.
               _registeredIds.remove(result.uniqueId);
-              forgotten++;
+              forgotten.add(result.uniqueId);
             }
           }
           // Counted, not logged per sensor: one line per flush, not per entity.
-          if (forgotten > 0) {
-            Log.ha.info(
-              '$forgotten sensor(s) unknown to HA; re-registering on '
-              'the next reading',
-            );
+          if (invalid > 0) {
+            Log.ha.warning('HA refused $invalid reading(s) as invalid');
           }
+        }
+        if (forgotten.isNotEmpty) {
+          Log.ha.info(
+            '${forgotten.length} sensor(s) unknown to HA; registering again',
+          );
+          _requeue(
+            [for (final id in forgotten) ?sensors[id]],
+            [
+              for (final s in states)
+                if (forgotten.contains(s.uniqueId)) s,
+            ],
+          );
+          _scheduleRetry();
+        } else {
+          _retriesDone();
         }
         // Debug, not info: with a chatty notify characteristic this is once per
         // minSendInterval. It is on by default in debug builds, which is the
@@ -237,14 +337,28 @@ class HaSensorForwarder {
           'flushed ${states.length} state(s), '
           '${registrations.length} new registration(s)',
         );
-        status._recordSuccess(DateTime.now());
+        if (kept > 0) {
+          status._recordSuccess(DateTime.now());
+        } else if (forgotten.isEmpty) {
+          throw const HaRejectedException();
+        }
+      } on HaRejectedException catch (e) {
+        // Nothing to put back: the same message would be refused again.
+        _retriesDone();
+        status._recordError(friendlyHaMessage(e, urlKind: null));
+      } on HaRegistrationRemovedException catch (e) {
+        Log.ha.warning('this app was removed from HA; sending stops', error: e);
+        _removedWebhookId = config.webhookId;
+        _retriesDone();
+        status._recordError(friendlyHaMessage(e, urlKind: null));
       } catch (e) {
         // Best-effort recovery: put back what we failed to send so the next
         // flush retries it, rather than silently dropping the reading. This
-        // matters most for read-only characteristics read once. We do NOT
-        // reschedule here - that would hammer a down server every interval;
-        // the next BLE reading (or a manual refresh) drives the retry.
-        _requeue(registrations, states);
+        // matters most for read-only characteristics read once, which have no
+        // next reading to carry them: hence the timer, spaced out so a down
+        // server is not hammered.
+        _requeue(sensors.values, states);
+        _scheduleRetry();
         Log.ha.warning(
           'flush failed; requeued ${registrations.length} registration(s) '
           'and ${states.length} state(s)',
@@ -266,17 +380,21 @@ class HaSensorForwarder {
     }
   }
 
+  void _dropPending() {
+    _pendingRegistrations.clear();
+    _pendingStates.clear();
+    _retriesDone();
+  }
+
   /// Restore captured work after a failed flush. Newer values that arrived
   /// during the flush already sit in the pending maps and win, so only
   /// entries with no fresher pending value are put back.
   void _requeue(
-    List<HaSensorRegistration> registrations,
+    Iterable<HaSensorRegistration> registrations,
     List<HaSensorState> states,
   ) {
     for (final sensor in registrations) {
-      if (!_registeredIds.contains(sensor.uniqueId)) {
-        _pendingRegistrations.putIfAbsent(sensor.uniqueId, () => sensor);
-      }
+      _pendingRegistrations.putIfAbsent(sensor.uniqueId, () => sensor);
     }
     for (final state in states) {
       _pendingStates.putIfAbsent(state.uniqueId, () => state);
