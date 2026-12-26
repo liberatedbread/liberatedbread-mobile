@@ -375,7 +375,7 @@ Do not infer additional capabilities from the opcode inventory:
 
 `device-specs/devices/sony-smart-tennis-sensor.yaml` carries the exact grammar,
 response formats, scope, and 15 bounded synthetic vectors.
-`scripts/test_sony_smart_tennis_sensor_spec.py` independently transcribes the
+`tests/test_sony_smart_tennis_sensor_spec.py` independently transcribes the
 codec using only the standard library for all algorithms. It checks all 15
 vectors, the `N=255` leading-`ff` defect, 10,000 deterministic additional escape
 round trips, fragmented/coalesced streams, malformed frames, Identify gating,

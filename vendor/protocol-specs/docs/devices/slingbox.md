@@ -131,7 +131,7 @@ The newer boxes also answer an HTTP/XML API on the same port, guarded by an
 MD5 digest header. Blingsox, an unfinished client, uses it to read device
 information. The spec records it as a hypothesis.
 
-`scripts/test_slingbox_spec.py` rebuilds every example frame in the spec from
+`tests/test_slingbox_spec.py` rebuilds every example frame in the spec from
 the stated rules, with an invented password, session id, client random and
 box challenge. It checks the session-key rule against a second, independent
 transcription.

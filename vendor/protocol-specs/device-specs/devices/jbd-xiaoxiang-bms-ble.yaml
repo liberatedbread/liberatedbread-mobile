@@ -31,8 +31,10 @@ device:
     FRAME: start 0xDD, then payload, a 2-byte big-endian checksum, end 0x77.
     Command byte 0xA5 = read, 0x5A = write. Request checksum =
     0x10000 - sum(register + length + data), excluding DD, A5, the checksum
-    itself and 77. Response checksum = 0x10000 - sum(register + status +
-    length + data), excluding DD, the checksum and 77. The vectors
+    itself and 77. Response checksum = 0x10000 - sum(status + length + data):
+    the response register is NOT included, nor are DD, the checksum and 77.
+    The vendor's own sample replies pass only this way
+    (protocol_details.response_samples). The request vectors
     DD A5 03 00 FF FD 77, DD A5 04 00 FF FC 77 and DD A5 05 00 FF FB 77
     prove that A5 is outside the request sum.
 
@@ -111,7 +113,7 @@ device:
             actor: "client"
           - action: "Write the exact 0x03 read DD A5 03 00 FF FD 77 to 0xFF02; reassemble to 4 + length + 3 bytes, then validate terminator 0x77 and the response checksum before parsing basic info or offering writes."
             actor: "client"
-            expect: "A valid 0xDD-framed 0x03 response with status 0x00 and checksum over register + status + length + data confirms the JBD protocol rather than a shared-endpoint lookalike."
+            expect: "A valid 0xDD-framed 0x03 response with status 0x00 and checksum over status + length + data confirms the JBD protocol rather than a shared-endpoint lookalike."
     factory_reset:
       applicable: true
       confidence: low
@@ -180,13 +182,13 @@ services:
     notes: >
       Notify (RX) on 0xFF01, write (TX) on 0xFF02. These endpoints are shared
       with Bluetti, not an identity. Requests checksum register+length+data;
-      responses checksum register+status+length+data, in both cases excluding
-      DD, the checksum and 77 (and excluding A5 on requests).
+      responses checksum status+length+data, without the register. Both exclude
+      DD, the checksum and 77 (and A5 on requests).
     characteristics:
       - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
         name: "Notify (RX)"
         properties: ["notify"]
-        notes: "Responses arrive fragmented here. Reassemble to 4 + length + 3 bytes, then validate the 0x77 terminator and checksum over register + status + length + data before parsing."
+        notes: "Responses arrive fragmented here. Reassemble to 4 + length + 3 bytes, then validate the 0x77 terminator and checksum over status + length + data before parsing."
       - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
         name: "Write (TX)"
         properties: ["write"]
@@ -209,6 +211,15 @@ services:
             value: [0xDD, 0xA5, 0x05, 0x00, 0xFF, 0xFB, 0x77]
 
 protocol_details:
+  response_samples:
+    notes: >
+      Replies printed in the vendor's protocol document, for registers 0x03, 0x04
+      and 0x05. Check a parser against them: each checksum is 0x10000 minus the
+      sum from status to the end of data.
+    frames:
+      - "dd03001b1700000002d003e8000020780000000000001048030f020b760b82fbff77"
+      - "dd04001e0f660f630f630f640f3e0f630f370f5b0f650f3b0f630f630f3c0f660f3df9f977"
+      - "dd05000a30313233343536373839fde977"
   basic_info_response:
     payload_basis: "Response payload begins after DD, register, status and length, so whole-frame offset = payload offset + 4."
     fields:

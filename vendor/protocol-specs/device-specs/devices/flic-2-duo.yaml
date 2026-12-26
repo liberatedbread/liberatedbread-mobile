@@ -500,7 +500,7 @@ protocol_details:
         initial: { event_count: [1, 0], last_timestamp_ms: 100, end_of_queue_marker: true }
         events_data_hex: "824c00010003"
         expected: { button: 0, event_count: [3, 0], timestamp_ms: 150, type: 1, single_click: true, acceleration_raw: [64, 0, -64], acknowledge: true }
-    provenance: "Hand-laid synthetic bits from the published grammar, independently decoded in scripts/test_flic_2_duo_spec.py; not captured user activity"
+    provenance: "Hand-laid synthetic bits from the published grammar, independently decoded in tests/test_flic_2_duo_spec.py; not captured user activity"
     get_color: "Established Duo opcode 40; response opcode 34 followed by a null-terminated color string in a 16-byte field."
   duo_push_twist:
     enable: "Established Duo opcode 37 | button mask (bit 0 big, bit 1 small); use only when is_duo is set"

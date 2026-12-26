@@ -254,7 +254,7 @@ network-level rollback.
 
 ## Validation and omissions
 
-`scripts/test_casambi_classic_spec.py` reads the spec with PyYAML and otherwise
+`tests/test_casambi_classic_spec.py` reads the spec with PyYAML and otherwise
 uses only the standard library for AES-CMAC, envelopes, operation records,
 connection info and state parsing. It reproduces all three relevant visitor/
 manager CMAC fixtures and all 16 full-session operation fixtures, checks sequence

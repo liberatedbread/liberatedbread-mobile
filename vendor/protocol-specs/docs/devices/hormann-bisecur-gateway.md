@@ -64,7 +64,7 @@ every 2 s, or the gateway resets the connection. Ports added by copying a hand
 transmitter's code return `PORT_ERROR` instead of a position, and about 20 %
 of polls on other ports return a transient `PORT_ERROR`.
 
-`scripts/test_hormann_bisecur_gateway_spec.py` rebuilds every example frame
+`tests/test_hormann_bisecur_gateway_spec.py` rebuilds every example frame
 from the rule. The rule also reproduces all 30 frames in halacs/BiSecur's
 tests.
 

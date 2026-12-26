@@ -207,7 +207,7 @@ That validates its source-level owner-key and session behavior, not live cloud
 issuance or hardware compatibility. No bicycle, owner account, real key, real
 HMI serial, or real BLE address was used for this spec.
 
-`scripts/test_specialized_turbo_tcx2_spec.py` independently transcribes AES-128,
+`tests/test_specialized_turbo_tcx2_spec.py` independently transcribes AES-128,
 CTR, CRC framing, the synthetic owner wrapper, advertisement parsing, and strict
 rejection cases using only the Python standard library for protocol operations.
 It checks exact spec vectors, wrong-key/wrong-IV rejection, NAK/cleartext

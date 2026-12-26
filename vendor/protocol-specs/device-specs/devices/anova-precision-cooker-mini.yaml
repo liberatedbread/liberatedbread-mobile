@@ -24,7 +24,7 @@ device:
       React Native bundle corroborates the service and all six characteristics,
       including the 96e3 clock UUID, but not the command encoding or live model
       compatibility. Independent standard-library checks are in
-      scripts/test_anova_precision_cooker_mini.py; their vectors are synthetic,
+      tests/test_anova_precision_cooker_mini.py; their vectors are synthetic,
       not captures.
   openness:
     status: "documented_api"

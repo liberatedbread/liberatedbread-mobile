@@ -117,10 +117,22 @@ router's DHCP lease list, reserve it, and read `/current-sample`. Nothing
 advertises the sensor over mDNS or SSDP. An open port 80 is only a candidate
 until a `/current-sample` reply checks out.
 
-**A new or re-homed sensor** was set up through the withdrawn app. On power-up,
+**A new or re-homed sensor** was set up through a withdrawn app, which only sent
+plain HTTP requests to the sensor. On power-up,
 if the sensor has no network it can join, it hosts its own Wi-Fi network. The
 homeowner joined that network and entered the home network's details in the
-app. The buzzer reports each step:
+app. These are the same requests, read from the vendor's installer app and **not
+tried on a sensor**:
+
+1. Join the sensor's Wi-Fi network. It answers at `192.168.4.1`.
+2. Read `/index.html` and look for `Firmware Version`. Before 1.4.1, the vendor's
+   advice is to open `http://192.168.4.1` in a browser and finish there.
+3. Read `/scan_results.txt`: a heading line, then eight lines per network (id,
+   name in hex, security value, security name, signal, channel, address, flag).
+4. Request `/wifi_connect?as0=<name>&at0=<security value>&ap0=<passphrase>`, each
+   part URL-encoded. The passphrase is sent unencrypted.
+
+The buzzer reports each step:
 
 | Sound | Meaning |
 |---|---|
@@ -130,9 +142,15 @@ app. The buzzer reports each step:
 | Long chime (about a minute later) | The sensor joined the home Wi-Fi |
 | Falling tone after setup | The join failed. The sensor starts its own network again |
 
-We don't know the setup network's SSID, gateway address or provisioning request
-format. So this spec **cannot yet replace the app** for first-time setup. If you
-can capture that exchange, please contribute it.
+We don't know the setup network's name. If you try these steps, please tell us
+whether they worked.
+
+## Checking and changing the wiring settings
+
+`/basic-settings`, `/advanced-settings`, `/ct-config` and `/latest` show how the
+sensor was told it is wired and what each CT port reads. `/settings.basic_save`
+changes the first. Careful with `/ct-config`: with query parameters the same
+address *changes* the CT types. `/chimes/play?chime=4` plays a sound.
 
 ## Pairing
 
@@ -151,14 +169,12 @@ or whether it has defaults.
   none is guessed here.
 - **New router:** the simplest fix is to give the new router the old SSID and
   passphrase on 2.4 GHz. The sensor then rejoins on its own. Otherwise the
-  sensor falls back to hosting its own network after a failed join, and
-  provisioning it needs the unknown request format above.
+  sensor falls back to hosting its own network after a failed join; follow the
+  setup steps above.
 
 ## Out of scope
 
 - The vendor cloud (`api.neur.io`, OAuth, history, appliances).
-- Owners mention status and config web pages on port 80. They are not
-  documented, so this spec doesn't cover them.
 - The expansion port's Modbus interface. Its pinout and register map are not
   established.
 - Firmware updates. They came from the cloud, and no local path is known.

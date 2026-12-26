@@ -50,7 +50,8 @@ device:
     - 33B2 <16-byte key>: authenticate this connection
     - 3301 <byte>: set on/off. Single-plug H5080: 0xFF on / 0xF0 off
       (all-ports selector — what the app's switch controller emits when
-      it addresses every port at once).
+      it addresses every port at once). H5082: one byte per outlet, see
+      below. H5086: 0x01 on / 0x00 off, as on Govee's lights.
     The device also sends unsolicited 3301 state notifications on
     physical-button presses, and the last manufacturer-data byte of the
     advertisement carries state (0x00/0x01; dual: bit0=right, bit1=left).
@@ -60,10 +61,11 @@ device:
     - bits 4-7: port selector (0x10=port0, 0x20=port1, 0x40=port2, 0xF0=all)
     e.g. 0x11 = port 0 on (0x10|0x01), 0x22 = port 1 on (0x20|0x02),
     0x10 = port 0 off. Port-specific bytes are for multi-plug units;
-    the single H5080 is driven with the all-ports 0xFF/0xF0 form.
+    the single H5080 is driven with the all-ports 0xFF/0xF0 form. The
+    H5086 does not use this encoding.
 
-    FIRMWARE LANDSCAPE: versions seen are 1.00.21 and 1.02.00 (RE
-    captures) and 1.00.22 in the wild (2025-12 user report); the app
+    FIRMWARE LANDSCAPE: firmware 1.00.21 (with hardware 1.02.00, both
+    in the RE captures) and 1.00.22 in the wild (2025-12 user report); the app
     treats fw <= 1.00.08 as an "old H5080" with reduced features (a
     dedicated capability check in its feature gating). OTA is in-app only
     — no public firmware
@@ -140,6 +142,18 @@ device:
       stable_keys: ["address"]
       display: "local_name"
     static_ip_required: false
+
+  # Only the models whose name and on/off bytes a source records. A model
+  # that is not here gets every switch below, since none is ruled out.
+  variants:
+    - model: "H5080"
+      identification: { local_name_prefix: "ihoment_H5080" }
+    - model: "H5082"
+      identification: { local_name_prefix: "ihoment_H5082" }
+      notes: "Two outlets, switched separately."
+    - model: "H5086"
+      identification: { local_name_prefix: "GVH5086" }
+      notes: "One outlet, with power metering (AA00)."
 
   setup:
     required: false
@@ -284,6 +298,36 @@ services:
             encoding: "bytes"
             verification: "confirmed"
             value: [0x33, 0x01, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC2]
+          turn_on_left:
+            description: "Turn the H5082's left outlet (port 1) on. Full frame: 33 01 22 00×16 10. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x01, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10]
+          turn_off_left:
+            description: "Turn the H5082's left outlet (port 1) off. Full frame: 33 01 20 00×16 12. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x01, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x12]
+          turn_on_right:
+            description: "Turn the H5082's right outlet (port 0) on. Full frame: 33 01 11 00×16 23. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x01, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23]
+          turn_off_right:
+            description: "Turn the H5082's right outlet (port 0) off. Full frame: 33 01 10 00×16 22. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x01, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x22]
+          turn_on_h5086:
+            description: "Turn the H5086 on. Full frame: 33 01 01 00×16 33. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x33]
+          turn_off_h5086:
+            description: "Turn the H5086 off. Full frame: 33 01 00 00×16 32. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32]
           get_state:
             description: "Query on/off state (AA01). Response echoes AA01 on …2b10; state is also in the advertisement manufacturer-data last byte."
             encoding: "bytes"
@@ -295,10 +339,10 @@ services:
             verification: "confirmed"
             value: [0xAA, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAC]
           get_hardware_version:
-            description: "Get hardware version (AA07)."
+            description: "Get hardware version (AA07 with sub-code 0x03). The answer repeats the 0x03, then the version in ASCII from byte 3."
             encoding: "bytes"
             verification: "confirmed"
-            value: [0xAA, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAD]
+            value: [0xAA, 0x07, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAE]
           get_power_metrics:
             description: "H5086 only: AA00 → EE19 response decoding to seconds-powered-on, accumulated Wh (×0.1), voltage (×0.01 V), current (×0.01 A), power (×0.01 W), power factor (%)."
             encoding: "bytes"
@@ -342,9 +386,34 @@ entities:
     name: "Plug Outlet"
     device_class: "outlet"
     features: ["on_off"]
+    variants: ["H5080"]
     commands:
       turn_on: "turn_on"
       turn_off: "turn_off"
+  - platform: "switch"
+    name: "Left Outlet"
+    device_class: "outlet"
+    features: ["on_off"]
+    variants: ["H5082"]
+    commands:
+      turn_on: "turn_on_left"
+      turn_off: "turn_off_left"
+  - platform: "switch"
+    name: "Right Outlet"
+    device_class: "outlet"
+    features: ["on_off"]
+    variants: ["H5082"]
+    commands:
+      turn_on: "turn_on_right"
+      turn_off: "turn_off_right"
+  - platform: "switch"
+    name: "Metering Plug Outlet"
+    device_class: "outlet"
+    features: ["on_off"]
+    variants: ["H5086"]
+    commands:
+      turn_on: "turn_on_h5086"
+      turn_off: "turn_off_h5086"
 
 helpful_urls:
   - title: "virtuald/govee-ble-plugs"
@@ -377,4 +446,4 @@ helpful_urls:
 #   (app-confirmed and shared across Govee families, not yet seen on this
 #   hardware; 63678 appears in no source and is not it)
 # - Confirm H5085 Matter commissioning flow
-# - Factory reset procedure and what it clears
+# - Factory reset: the ten-second hold is borrowed from the H5086

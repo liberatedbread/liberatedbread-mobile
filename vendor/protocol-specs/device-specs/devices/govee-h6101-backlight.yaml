@@ -37,14 +37,19 @@ device:
     advertises ihoment_<model>_<hex>; Minger-branded units exist).
 
   identification:
-    service_uuids:
-      - "0000ffe0-0000-1000-8000-00805f9b34fb"
+    # Not 0xFFE0: countless unrelated serial modules use it.
     # Only H6101/H6104 — a bare "ihoment_H610" prefix also swallowed the
     # H610x RGBIC strips (e.g. ihoment_H6102), which are a different family
     # on the 1910 GATT profile (govee-rgbic-light.yaml).
     local_name_prefixes:
+      # No unit has been seen on the air: Govee_ and Minger_ are the other two
+      # forms the app accepts for names of this age.
       - "ihoment_H6101"
       - "ihoment_H6104"
+      - "Govee_H6101"
+      - "Govee_H6104"
+      - "Minger_H6101"
+      - "Minger_H6104"
     manufacturer_data:
       company_id: 60552
       company_id_hex: "0xEC88"
@@ -65,9 +70,7 @@ device:
             # H610x RGBIC strips (ihoment_H6102 etc.) that a bare
             # "ihoment_H610" prefix would also catch.
             match: "regex"
-            value: "^ihoment_H610[14]"
-          service_uuids:
-            - "0000ffe0-0000-1000-8000-00805f9b34fb"
+            value: "^(ihoment|Govee|Minger)_H610[14]"
           manufacturer_data:
             company_id: 60552
             additional_company_ids: [34818, 34819, 34883]
@@ -89,10 +92,10 @@ device:
   variants:
     - model: "H6101"
       identification:
-        local_name_prefix: "ihoment_H6101"
+        local_name_prefixes: ["ihoment_H6101", "Govee_H6101", "Minger_H6101"]
     - model: "H6104"
       identification:
-        local_name_prefix: "ihoment_H6104"
+        local_name_prefixes: ["ihoment_H6104", "Govee_H6104", "Minger_H6104"]
 
   setup:
     required: false
@@ -192,15 +195,15 @@ services:
             encoding: "bytes"
             value: [0x33, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32]
           set_brightness:
-            description: "Set brightness. Packet: [0x33, 0x04, <val 0-100>, 0x00*16, <xor>]"
+            description: "Set brightness. Packet: [0x33, 0x04, <val 20-254>, 0x00*16, <xor>]"
             encoding: "bytes"
             template: [0x33, 0x04, "{brightness}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
             parameters:
               brightness:
                 type: "uint8"
-                min: 0
-                max: 100
-                notes: "Percent, matching the shared light-stack controller in the app."
+                min: 20
+                max: 254
+                notes: "20 is 1 percent and 254 is 100 percent. The app uses this scale for both models."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
@@ -250,7 +253,7 @@ services:
             encoding: "bytes"
             value: [0xAA, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB]
           get_brightness:
-            description: "Query brightness; response payload byte 0 = 0-100. Packet: [0xAA, 0x04, 0x00*17, <xor>]"
+            description: "Query brightness; response payload byte 0 = 20-254. Packet: [0xAA, 0x04, 0x00*17, <xor>]"
             encoding: "bytes"
             value: [0xAA, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAE]
           get_mode:

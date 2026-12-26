@@ -50,6 +50,10 @@ device:
 
   identification:
     default_port: 58867
+    # Home Assistant's roborock integration knows it by this DHCP name
+    # (homeassistant/components/roborock/manifest.json).
+    dhcp_hostnames:
+      - "roborock-*"
 
   discovery:
     methods:

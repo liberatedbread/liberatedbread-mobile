@@ -61,7 +61,7 @@ See [docs/CLEANROOM_RULES.md](docs/CLEANROOM_RULES.md). In short:
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
 ruff check .                      # lint the helper scripts
-pytest -q                         # test suite
+pytest -q                         # test suite, in tests/
 python scripts/validate_specs.py  # validate every spec against schema.json
 python scripts/validate_glyphs.py # glyph references, manifest and SVG hygiene
 python scripts/check_links.py     # helpful_urls still resolve (network; not in CI)
@@ -238,7 +238,7 @@ structured fields, prose in `notes`/`description`/step text, and the
 lowercase a value when you copy it in. Consumers compare UUIDs as strings
 more often than they should, and one spelling makes a grep find every
 use. The schema's `uuid` pattern enforces this for fields, and
-`scripts/test_uuid_case.py` enforces it for everything else. The only
+`tests/test_uuid_case.py` enforces it for everything else. The only
 exception is a string that merely looks like a UUID and whose case
 matters (the Roku client-id secret is hashed as written). Add one to
 that test's `CASE_SIGNIFICANT` table with the reason.
@@ -275,7 +275,7 @@ one-tap button with no user in the loop to confirm it, so it must never be
 something a user needs protecting from.
 
 **Test vectors are the highest-leverage thing a spec can carry**, and the
-standard to hold them to is `scripts/test_wemo_spec.py`: it transcribes the
+standard to hold them to is `tests/test_wemo_spec.py`: it transcribes the
 published algorithm using nothing but the standard library, imports none of our
 code, and asserts the transcription reproduces the spec's own vectors. If that
 test cannot be written, the spec is underspecified no matter what else passes.

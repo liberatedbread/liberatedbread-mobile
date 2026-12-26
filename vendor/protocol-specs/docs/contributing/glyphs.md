@@ -92,7 +92,7 @@ caps and joins, and a `<desc>` describing the drawing.
    it and is noise repeated.
 3. Point at least one spec at it. An unreferenced glyph is a validation
    failure: the store only grows, and it lives in LFS.
-4. `python scripts/validate_glyphs.py && pytest -q scripts/test_glyphs.py`.
+4. `python scripts/validate_glyphs.py && pytest -q tests/test_glyphs.py`.
 
 Look at it before you commit. A glyph is reviewed by looking at it, which is
 the one thing a diff cannot do for you:

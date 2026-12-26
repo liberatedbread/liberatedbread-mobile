@@ -107,7 +107,7 @@ basis — and `scripts/validate_glyphs.py` accepts no other origin. See
   log — a fingerstick meter's history, a blood-pressure cuff, a fingertip oximeter — are in
   scope as read paths, and every `category: health` spec carries a `device.safety_advisory`
   stating that a reading which arrived through it is not a basis for a dose or a diagnosis
-  (`scripts/test_device_specs.py` enforces the block). Everything in this repository warrants
+  (`tests/test_device_specs.py` enforces the block). Everything in this repository warrants
   caution, and nothing in it is fit for a safety-critical decision; the advisory is where a
   client will show that sentence.
 - Exclude tobacco/vape devices except PAX (explicitly allowed by project policy).

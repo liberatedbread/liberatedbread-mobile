@@ -316,6 +316,20 @@ Probe data notifications (`048AF000`) use a Tag-Length-Value binary encoding. Ea
 | Cognito Pool | `us-east-1:f95270e2-a024-41dc-bf5e-2d5df159f259` (public client-side identity-pool id, not a secret; present in both the Hermes bundle and the APK's `res/values/strings.xml`) |
 | Certificate pinning | None |
 
+App 5.5.2 calls the REST API under `https://api.chefiq.com/dev`, with the user's
+access token as a bearer token:
+
+| Request | Use |
+|---------|-----|
+| `GET /devices-status/{device_id}` | Whether a hub is registered, and to whom |
+| `POST /register` | Register a hub |
+| `POST /probes-register` | Register probes |
+| `GET`, `PUT`, `PATCH /ota-status/{device_id}` | Firmware update state |
+
+The bodies have not been captured. This version is given its MQTT host at run
+time, so do not rely on the fixed `iot.chefiq.com`. None of this is needed to read
+temperatures: the probes broadcast them.
+
 ### MQTT Topics
 
 ```

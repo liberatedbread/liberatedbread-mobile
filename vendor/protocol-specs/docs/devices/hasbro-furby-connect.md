@@ -182,7 +182,7 @@ over BLE.
 - [Jeija/bluefluff](https://github.com/Jeija/bluefluff) (MIT, © 2017 Florian Euchner). See `doc/bluetooth.md`, `doc/generalplus.md`, `doc/nordic.md`, `doc/flashdlc.md`, `doc/dlcformat.md` and `fluffd/fluffaction.js`
 - [martinwoodward/PyFluff](https://github.com/martinwoodward/PyFluff) (MIT, © Martin Woodward). See `pyfluff/protocol.py`, `pyfluff/dlc.py` and `docs/f2f-connectivity.md`
 - Spec: `device-specs/devices/hasbro-furby-connect.yaml`
-- Tests: `scripts/test_hasbro_furby_connect_spec.py`
+- Tests: `tests/test_hasbro_furby_connect_spec.py`
 
 ## Contributors
 

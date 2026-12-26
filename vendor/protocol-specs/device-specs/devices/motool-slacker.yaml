@@ -84,15 +84,20 @@ device:
     in the AOT snapshot; not hardware-tested — no live capture);
     command bytes UNKNOWN (needs live capture).
   identification:
-    service_uuids:
-      - "0000ffe0-0000-1000-8000-00805f9b34fb"
+    local_name_prefix: "Slacker_"
+    notes: >
+      By name only. 0xFFE0 is the serial service of countless unrelated
+      modules, and nothing shows that the Slacker advertises it. The name
+      "Slacker_" plus a number is from one unit's published scan.
 
   discovery:
     methods:
       - type: "ble_scan"
         ble:
-          service_uuids:
-            - "0000ffe0-0000-1000-8000-00805f9b34fb"
+          local_name:
+            match: "prefix"
+            value: "Slacker_"
+        verification: "reported"
     identity:
       stable_keys: ["address"]
       display: "service_uuid"

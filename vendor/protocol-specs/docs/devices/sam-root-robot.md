@@ -248,7 +248,7 @@ Stop and cancel pending activity with ID zero (the CRC happens to be `0x7e`):
 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 7e
 ```
 
-`scripts/test_sam_root_robot.py` independently rebuilds all of these frames with
+`tests/test_sam_root_robot.py` independently rebuilds all of these frames with
 a bitwise standard-library CRC implementation, renders every declared request
 template, checks the big-endian decodes, and verifies response-versus-event ID
 handling. It also checks the standard CRC-8/SMBUS check value and rejects a
@@ -275,7 +275,7 @@ included.
 - [Official Root Robot BLE protocol, pinned commit](https://github.com/PoweredBySAM/sam-root-ble-protocol/blob/8bac987096e984cb472843f8180fef142171df70/README.md)
 - [Official CRC-8 implementation, pinned commit](https://github.com/PoweredBySAM/sam-root-ble-protocol/blob/8bac987096e984cb472843f8180fef142171df70/crc/crc.c)
 - Machine-readable spec: `device-specs/devices/sam-root-robot.yaml`
-- Independent packet tests: `scripts/test_sam_root_robot.py`
+- Independent packet tests: `tests/test_sam_root_robot.py`
 
 ## Remaining gaps
 

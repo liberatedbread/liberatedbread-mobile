@@ -142,7 +142,7 @@ The address-like bytes are zero placeholders. Model `0x10` is CGDK2. TLV
 `0x01` carries `0x011c` = 28.4 °C and `0x02af` = 68.7 % RH; TLV `0x02` reports
 100 % battery.
 
-`scripts/test_qingping_stock_ble_spec.py` independently walks the documented
+`tests/test_qingping_stock_ble_spec.py` independently walks the documented
 envelope and TLVs. It also checks signed temperature, 24-bit illuminance,
 truncation, the event-packet rule, and that capability TLV `0x18` never becomes
 CO₂.

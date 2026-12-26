@@ -29,4 +29,7 @@ wemo-apk/
 **/*.pcapng
 **/btsnoop_hci.log
 re-scratch/
+
+# scripts/router_setup.py's saved choices: your own devices' addresses
+router-setup/
 .gate-venv/

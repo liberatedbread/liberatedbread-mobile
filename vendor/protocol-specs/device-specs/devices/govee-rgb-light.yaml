@@ -62,17 +62,18 @@ device:
   identification:
     service_uuids:
       - "00010203-0405-0607-0809-0a0b0c0d1910"
+    # The older H6 names (ihoment_, Govee_, Minger_) are left to the discovery
+    # matcher below. A prefix cannot leave models out, and those names also
+    # belong to the H6001 bulb and the H6101/H6104 backlights, which have specs
+    # of their own.
     # Both sku ranges this spec covers (H6xxx and H7xxx) in each of the
     # four name forms the app's name grammar produces. H5xxx is deliberately
     # absent: those skus are the thermo-hygrometer and plug specs.
     local_name_prefixes:
       - "GVH6"
       - "GVH7"
-      - "ihoment_H6"
       - "ihoment_H7"
-      - "Govee_H6"
       - "Govee_H7"
-      - "Minger_H6"
       - "Minger_H7"
     manufacturer_data:
       company_id: 60552
@@ -95,18 +96,14 @@ device:
       - type: "ble_scan"
         ble:
           local_name:
-            # Alternation of the eight prefixes in identification above —
+            # Both sku ranges in each of the four name forms —
             # a single prefix would match only the modern GVH6 name form
             # and miss the legacy/rebadge ones this family also ships under.
-            # OVERLAP: this alternation also matches ihoment_H6101_… /
-            # ihoment_H6104_…, which are the H6101/H6104 TV backlights —
-            # the one Govee light family on a DIFFERENT GATT profile
-            # (0xFFE0/0xFFE1, see govee-h6101-backlight.yaml). A consumer
-            # that picks this spec for one of those will find no 1910
-            # service after connecting. Prefer the more specific spec when
-            # two match, and confirm the service is present before writing.
+            # The character classes leave out H6001 (govee-h6001-bulb.yaml)
+            # and H6101/H6104 (govee-h6101-backlight.yaml, a different GATT
+            # profile) under the older names.
             match: "regex"
-            value: "^(GVH[67]|ihoment_H[67]|Govee_H[67]|Minger_H[67])"
+            value: "^(GVH[67]|(ihoment|Govee|Minger)_H(7|6([2-9A-F]|0([1-9A-F]|0[02-9A-F])|1([1-9A-F]|0[0235-9A-F]))))"
           service_uuids:
             - "00010203-0405-0607-0809-0a0b0c0d1910"
           manufacturer_data:
@@ -127,67 +124,67 @@ device:
 
   variants:
     - model: "H6071"
-      identification: { local_name_prefix: "GVH6071" }
+      identification: { local_name_prefixes: ["GVH6071", "ihoment_H6071", "Govee_H6071", "Minger_H6071"] }
     - model: "H6075"
-      identification: { local_name_prefix: "GVH6075" }
+      identification: { local_name_prefixes: ["GVH6075", "ihoment_H6075", "Govee_H6075", "Minger_H6075"] }
     - model: "H6085"
-      identification: { local_name_prefix: "GVH6085" }
+      identification: { local_name_prefixes: ["GVH6085", "ihoment_H6085", "Govee_H6085", "Minger_H6085"] }
     - model: "H6086"
-      identification: { local_name_prefix: "GVH6086" }
+      identification: { local_name_prefixes: ["GVH6086", "ihoment_H6086", "Govee_H6086", "Minger_H6086"] }
     - model: "H6089"
-      identification: { local_name_prefix: "GVH6089" }
+      identification: { local_name_prefixes: ["GVH6089", "ihoment_H6089", "Govee_H6089", "Minger_H6089"] }
     - model: "H60A0"
-      identification: { local_name_prefix: "GVH60A0" }
+      identification: { local_name_prefixes: ["GVH60A0", "ihoment_H60A0", "Govee_H60A0", "Minger_H60A0"] }
     - model: "H6110"
-      identification: { local_name_prefix: "GVH6110" }
+      identification: { local_name_prefixes: ["GVH6110", "ihoment_H6110", "Govee_H6110", "Minger_H6110"] }
     - model: "H6113"
-      identification: { local_name_prefix: "GVH6113" }
+      identification: { local_name_prefixes: ["GVH6113", "ihoment_H6113", "Govee_H6113", "Minger_H6113"] }
     - model: "H6114"
-      identification: { local_name_prefix: "GVH6114" }
+      identification: { local_name_prefixes: ["GVH6114", "ihoment_H6114", "Govee_H6114", "Minger_H6114"] }
     # H6116/H6127 are RGBIC/segmented and live in govee-rgbic-light.yaml
     # (their siblings H6117/H6119 and H6125/H6126 are RGBIC variants there).
     - model: "H6118"
-      identification: { local_name_prefix: "GVH6118" }
+      identification: { local_name_prefixes: ["GVH6118", "ihoment_H6118", "Govee_H6118", "Minger_H6118"] }
     - model: "H6138"
-      identification: { local_name_prefix: "GVH6138" }
+      identification: { local_name_prefixes: ["GVH6138", "ihoment_H6138", "Govee_H6138", "Minger_H6138"] }
     - model: "H6139"
-      identification: { local_name_prefix: "GVH6139" }
+      identification: { local_name_prefixes: ["GVH6139", "ihoment_H6139", "Govee_H6139", "Minger_H6139"] }
     - model: "H6141"
-      identification: { local_name_prefix: "GVH6141" }
+      identification: { local_name_prefixes: ["GVH6141", "ihoment_H6141", "Govee_H6141", "Minger_H6141"] }
     - model: "H6142"
-      identification: { local_name_prefix: "GVH6142" }
+      identification: { local_name_prefixes: ["GVH6142", "ihoment_H6142", "Govee_H6142", "Minger_H6142"] }
     - model: "H614B"
-      identification: { local_name_prefix: "GVH614B" }
+      identification: { local_name_prefixes: ["GVH614B", "ihoment_H614B", "Govee_H614B", "Minger_H614B"] }
     - model: "H614E"
-      identification: { local_name_prefix: "GVH614E" }
+      identification: { local_name_prefixes: ["GVH614E", "ihoment_H614E", "Govee_H614E", "Minger_H614E"] }
     - model: "H6159"
-      identification: { local_name_prefix: "GVH6159" }
+      identification: { local_name_prefixes: ["GVH6159", "ihoment_H6159", "Govee_H6159", "Minger_H6159"] }
     - model: "H6160"
-      identification: { local_name_prefix: "GVH6160" }
+      identification: { local_name_prefixes: ["GVH6160", "ihoment_H6160", "Govee_H6160", "Minger_H6160"] }
     - model: "H6161"
-      identification: { local_name_prefix: "GVH6161" }
+      identification: { local_name_prefixes: ["GVH6161", "ihoment_H6161", "Govee_H6161", "Minger_H6161"] }
     - model: "H6163"
-      identification: { local_name_prefix: "GVH6163" }
+      identification: { local_name_prefixes: ["GVH6163", "ihoment_H6163", "Govee_H6163", "Minger_H6163"] }
     - model: "H6170"
-      identification: { local_name_prefix: "GVH6170" }
+      identification: { local_name_prefixes: ["GVH6170", "ihoment_H6170", "Govee_H6170", "Minger_H6170"] }
     - model: "H6178"
-      identification: { local_name_prefix: "GVH6178" }
+      identification: { local_name_prefixes: ["GVH6178", "ihoment_H6178", "Govee_H6178", "Minger_H6178"] }
     - model: "H6179"
-      identification: { local_name_prefix: "GVH6179" }
+      identification: { local_name_prefixes: ["GVH6179", "ihoment_H6179", "Govee_H6179", "Minger_H6179"] }
     - model: "H6181"
-      identification: { local_name_prefix: "GVH6181" }
+      identification: { local_name_prefixes: ["GVH6181", "ihoment_H6181", "Govee_H6181", "Minger_H6181"] }
     - model: "H6182"
-      identification: { local_name_prefix: "GVH6182" }
+      identification: { local_name_prefixes: ["GVH6182", "ihoment_H6182", "Govee_H6182", "Minger_H6182"] }
     - model: "H6188"
-      identification: { local_name_prefix: "GVH6188" }
+      identification: { local_name_prefixes: ["GVH6188", "ihoment_H6188", "Govee_H6188", "Minger_H6188"] }
     - model: "H6194"
-      identification: { local_name_prefix: "GVH6194" }
+      identification: { local_name_prefixes: ["GVH6194", "ihoment_H6194", "Govee_H6194", "Minger_H6194"] }
     - model: "H6195"
-      identification: { local_name_prefix: "GVH6195" }
+      identification: { local_name_prefixes: ["GVH6195", "ihoment_H6195", "Govee_H6195", "Minger_H6195"] }
     - model: "H6196"
-      identification: { local_name_prefix: "GVH6196" }
+      identification: { local_name_prefixes: ["GVH6196", "ihoment_H6196", "Govee_H6196", "Minger_H6196"] }
     - model: "H7040"
-      identification: { local_name_prefix: "GVH7040" }
+      identification: { local_name_prefixes: ["GVH7040", "ihoment_H7040", "Govee_H7040", "Minger_H7040"] }
     # H7308-H7316 (string/patio bulbs) are routed through the same app
     # modules; add variant rows as their name forms are confirmed.
 
@@ -313,7 +310,23 @@ services:
                 type: "uint8"
                 min: 0
                 max: 100
-                notes: "Percent. (The older H6001 legacy-bulb path is the exception: it takes a raw 0-255 wire value — see govee-h6001-bulb.yaml.)"
+                notes: "Percent. Older lights take 20-254 instead; see set_brightness_raw."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 0
+                description: "XOR of the preceding 19 frame bytes; encoder-filled, never a control."
+          set_brightness_raw:
+            description: "Set brightness on the older 20-254 scale. Packet: [0x33, 0x04, <val>, 0x00*16, <xor>]"
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x33, 0x04, "{brightness}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              brightness:
+                type: "uint8"
+                min: 20
+                max: 254
+                notes: "20 is 1 percent and 254 is 100 percent. Which lights take this scale is in protocol_details.brightness_scale."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
@@ -412,7 +425,7 @@ services:
             encoding: "bytes"
             value: [0xAA, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB]
           get_brightness:
-            description: "Query brightness; response payload byte 0 = 0-100. Packet: [0xAA, 0x04, 0x00*17, <xor>]"
+            description: "Query brightness; response payload byte 0 = 0-100, or 20-254 on older lights. Packet: [0xAA, 0x04, 0x00*17, <xor>]"
             encoding: "bytes"
             value: [0xAA, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAE]
           get_mode:
@@ -429,14 +442,54 @@ features: []
   # feature applies.
 
 entities:
+  # Brightness is the only difference; see protocol_details.brightness_scale.
   - platform: "light"
     name: "Light"
     features: ["brightness", "color"]
+    variants:
+      [
+        "H6071", "H6075", "H6086", "H6089", "H60A0", "H6110", "H6138",
+        "H6139", "H6141", "H6142", "H614B", "H614E", "H6159", "H6161",
+        "H6163", "H6170", "H6178", "H6182", "H6195", "H6196", "H7040",
+      ]
     commands:
       turn_on: "power_on"
       turn_off: "power_off"
       set_brightness: "set_brightness"
       set_color: "set_color"
+  - platform: "light"
+    name: "Light (20-254 brightness)"
+    features: ["brightness", "color"]
+    variants:
+      [
+        "H6085", "H6113", "H6114", "H6118", "H6160", "H6179", "H6181",
+        "H6188", "H6194",
+      ]
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+      set_brightness: "set_brightness_raw"
+      set_color: "set_color"
+
+protocol_details:
+  brightness_scale:
+    verification: "reported"
+    source: "The vendor app picks the scale by model and hardware version."
+    raw: { min: 20, max: 254, command: "set_brightness_raw", hardware_version_prefix: "1." }
+    percent: { min: 1, max: 100, command: "set_brightness" }
+    raw_models:
+      ["H6085", "H6113", "H6114", "H6118", "H6160", "H6179", "H6181", "H6188", "H6194"]
+    either_by_hardware_version:
+      [
+        "H6110", "H6138", "H6139", "H6141", "H6142", "H614B", "H614E",
+        "H6159", "H6161", "H6163", "H6182", "H6195", "H6196",
+      ]
+    notes: >
+      Read the hardware version with AA 07 03: 1.x takes 20-254, later hardware
+      takes percent. The raw_models
+      take 20-254 whatever they report. get_brightness answers on the same scale, so any answer
+      over 100 also means the older one. Some models start at 6, not 20. A percent sent to an older light stops at
+      about 40 percent of full brightness.
 
 helpful_urls:
   - title: "chvolkmann/govee_btled"

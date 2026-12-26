@@ -28,7 +28,7 @@ device:
       generated from the hash rule transcribed from juicepassproxy, and the
       transcription reproduces that project's own published vectors (CMD
       frames captured from the Enel X servers and telemetry with the unit ID
-      replaced); scripts/test_enel_x_juicebox_spec.py holds it to them.
+      replaced); tests/test_enel_x_juicebox_spec.py holds it to them.
   protocol: "wifi"
   transport: "udp"
   category: "energy"

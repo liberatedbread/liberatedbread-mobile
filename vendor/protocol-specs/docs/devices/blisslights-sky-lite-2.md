@@ -199,7 +199,7 @@ prohibited.
 
 ## Verification
 
-`python -m pytest -q scripts/test_blisslights_specs.py` transcribes the spec with
+`python -m pytest -q tests/test_blisslights_specs.py` transcribes the spec with
 an independent standard-library AES implementation and checks its synthetic
 login, command, notification, state and Evolve DP vectors. Negative tests cover
 login rejection/check mismatch, packet length/MAC corruption, bad envelope and

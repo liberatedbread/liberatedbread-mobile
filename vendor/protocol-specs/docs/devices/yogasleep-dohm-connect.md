@@ -177,7 +177,7 @@ The spec binds one entity, a power switch. Speed is not bound. Its wire
 value is ASCII decimal text, which no entity role can fill from a number.
 That is recorded as a schema gap in `protocol_details.schema_gaps`.
 
-`scripts/test_yogasleep_dohm_connect_spec.py` checks every example frame
+`tests/test_yogasleep_dohm_connect_spec.py` checks every example frame
 against the grammar and renders each command's template from the example's
 parameters. It also pins the frames from upstream's command table, with the
 ID swapped.

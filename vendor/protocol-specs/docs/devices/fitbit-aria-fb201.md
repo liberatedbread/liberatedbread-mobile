@@ -187,7 +187,7 @@ server-side scale record does not erase the scale.
 
 Research independently parsed all **20/20 requests and 20/20 responses** and
 revalidated all **40/40 CRCs**. This project did not contact hardware.
-`scripts/test_fitbit_aria_fb201_spec.py` independently transcribes the format
+`tests/test_fitbit_aria_fb201_spec.py` independently transcribes the format
 with the standard library, reproduces the spec's synthetic empty and
 community-reported nonzero requests, synthesizes/parses zero-, one- and two-user
 responses, checks server time and exact trailers, and rejects bad CRCs, lengths,

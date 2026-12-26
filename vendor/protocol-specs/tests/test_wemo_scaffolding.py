@@ -25,10 +25,6 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "device-specs" / "devices" / "wemo-devices.yaml"
 
-_scripts_dir = Path(__file__).resolve().parent
-if str(_scripts_dir) not in sys.path:
-    sys.path.insert(0, str(_scripts_dir))
-
 wemo_discover = pytest.importorskip(
     "wemo_discover", reason="Wemo scaffolding has been removed"
 )

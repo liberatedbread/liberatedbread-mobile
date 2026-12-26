@@ -1,0 +1,177 @@
+# WaterRower S4 / S5 monitor (USB) — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only):
+#   - WaterRower's own "S4 & S5 USB Protocol", issue 1.04.
+#   - The open pirowflo adapter, read to cross-check packet names and speed.
+
+device:
+  name: "WaterRower S4 / S5 Monitor (USB)"
+  manufacturer: "WaterRower"
+  manufacturer_status: "active"
+  model: "Series 4 and Series 5 performance monitors"
+  protocol: "uart"
+  category: "fitness"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No rower has been connected. Taken from the maker's protocol document.
+  notes: >
+    The monitor fitted to most WaterRower machines has a USB port that appears as an
+    ordinary serial port. Software can read distance, strokes, speed and pace live.
+
+
+    This is separate from the Bluetooth ComModule and SmartRow, which have their own
+    spec (`waterrower-smartrow`).
+
+
+    Identify-only because it needs a cable and a client that can keep reading while
+    it asks. A person connects it; nothing announces it on the air.
+  discovery:
+    none: >
+      Reached by cable, so there is nothing to scan for. The person picks the
+      serial port, and the first read below proves what is on it.
+  setup:
+    required: false
+    confidence: high
+    notes: "Nothing to set up: plug in, open the port and send USB."
+    methods:
+      - type: "wired"
+        verified: false
+        description: >
+          Connect the monitor's USB port to a computer. The port's name is `CDC RS-232: WR-S4.2` or `CDC RS-232: S5.0`, from Microchip Technology Inc. Old Windows versions need Microchip's driver file.
+    factory_reset:
+      applicable: false
+      effect: >
+        No reset is needed to change computers. The RESET packet restarts the monitor and does not wipe stored settings.
+    rejoin:
+      requires_factory_reset: false
+      notes: "No network is involved, so there is nothing to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      notes: "No password or account. Holding the cable is the only credential."
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Only one program can hold the serial port. Close other rowing software first."
+    enter_pairing_mode:
+      required: false
+    notes: "A cable link. Nothing pairs."
+
+bus:
+  link:
+    type: "uart"
+    baud: 19200
+    framing: "8N1"
+    logic_level: "USB CDC virtual serial port"
+    verification: "reported"
+  style: "stream"
+  checksum:
+    algorithm: "none"
+    scope: "Packets are ASCII lines with no checksum."
+    verification: "reported"
+  notes: >
+    Every packet is upper-case ASCII ended by CR LF, at most 50 bytes with the
+    ending. The monitor finds the speed by itself, up to 115200; 19200 is the
+    maker's suggestion for slow readers. Send at most one packet every 25 ms and
+    keep reading: stroke packets can arrive every 5 to 10 ms, and a full buffer
+    stalls the port until it is unplugged.
+  messages:
+    - name: "open_session"
+      description: "First packet after opening the port. The monitor then starts sending on its own."
+      direction: "bidirectional"
+      request: "55 53 42 0d 0a"
+      response: "5f 57 52 5f 0d 0a"
+      writes: false
+      verification: "reported"
+      notes: "`USB` is answered by `_WR_`."
+    - name: "get_model"
+      description: "Model and firmware. Check it before reading memory."
+      direction: "bidirectional"
+      request: "49 56 3f 0d 0a"
+      writes: false
+      verification: "reported"
+      notes: "`IV?` is answered by `IV`, one digit for the model (4 or 5), then two digits each for version high and low: `IV40200` is an S4 on 2.00."
+    - name: "read_distance"
+      description: "The distance on the display, in metres."
+      direction: "bidirectional"
+      request: "49 52 44 30 35 37 0d 0a"
+      writes: false
+      verification: "reported"
+      notes: "`IRD057` is answered by `IDD057` and four hex digits."
+    - name: "close_session"
+      description: "Stops the automatic packets."
+      direction: "to_device"
+      request: "45 58 49 54 0d 0a"
+      writes: false
+      verification: "reported"
+    - name: "reset"
+      description: "Resets the monitor, like its power button. Ends the workout on the display."
+      direction: "to_device"
+      request: "52 45 53 45 54 0d 0a"
+      writes: true
+      verification: "reported"
+
+protocol_details:
+  automatic_packets:
+    - {text: "PING", meaning: "Once a second while nobody is rowing."}
+    - {text: "SS", meaning: "Pull started."}
+    - {text: "SE", meaning: "Pull ended."}
+    - {text: "Pxx", meaning: "Paddle pulses in the last 25 ms, two hex digits. Zero is not sent."}
+    - {text: "OK", meaning: "Accepted, when there is no other answer."}
+    - {text: "ERROR", meaning: "Unknown or out-of-range packet."}
+  routing: >
+    These arrive between a request and its answer. Match an answer by its prefix
+    and address, never by taking the next line.
+  memory_reads:
+    - {request: "IRS<addr>", reply: "IDS<addr><byte>"}
+    - {request: "IRD<addr>", reply: "IDD<addr><byte at addr+1><byte at addr>"}
+    - {request: "IRT<addr>", reply: "IDT<addr><addr+2><addr+1><addr>"}
+  memory_notes: >
+    Addresses are three hex digits and bytes are two. Most values store the low
+    byte first, so a double or triple reply reads as one normal hex number. The
+    pace value is stored the other way round: read its two bytes one at a time.
+  memory_map:
+    applies_to: "S4 firmware 2.00 only. The maker says the map changes between versions."
+    values:
+      - {address: "057", read: "double", name: "Distance on the display", unit: "m"}
+      - {address: "055", read: "double", name: "Metre counter", unit: "m"}
+      - {address: "140", read: "double", name: "Strokes"}
+      - {address: "1a9", read: "single", name: "Stroke rate", unit: "strokes/min"}
+      - {address: "148", read: "double", name: "Speed", unit: "cm/s"}
+      - {address: "14a", read: "double", name: "Average speed", unit: "cm/s"}
+      - {address: "1a5", read: "two singles", name: "500 m pace", unit: "s", notes: "High byte at 1a5, low byte at 1a6."}
+      - {address: "1a0", read: "single", name: "Heart rate", unit: "bpm"}
+      - {address: "088", read: "double", name: "Power value", notes: "The maker's name joins calories and watts. Compare with the display before calling it watts."}
+      - {address: "08a", read: "triple", name: "Total energy", notes: "The unit is not stated; compare with the display."}
+      - {address: "1e1", read: "single", name: "Clock seconds"}
+      - {address: "1e2", read: "single", name: "Clock minutes"}
+      - {address: "1e3", read: "single", name: "Clock hours"}
+  examples:
+    - {request: "IRD057", reply: "IDD05703E8", value: 1000}
+    - {request: "IRS1A9", reply: "IDS1A918", value: 24}
+
+local_access:
+  status: native
+  summary: "Live rowing data over the monitor's own USB port, with no account or internet."
+  covers:
+    - "Distance, strokes, stroke rate, speed, pace, heart rate and time"
+    - "Start and end of each pull as it happens"
+  not_covered:
+    - "Setting up workouts and display units, which the maker's document also describes"
+    - "Calibration values kept in permanent memory; wrong ones spoil every distance"
+
+remaining_unknowns:
+  - "The S5 memory map, and S4 maps other than 2.00."
+  - "The scale of the power and energy values."
+
+helpful_urls:
+  - title: "WaterRower: water rowing machines"
+    url: "https://www.waterrower.com/"
+    description: "The maker. It gives the USB protocol document to developers."

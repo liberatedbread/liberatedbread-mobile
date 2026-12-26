@@ -336,7 +336,7 @@ surface.
 
 ## Verification
 
-`scripts/test_quietcool_smart_attic_fan_spec.py` uses only the Python standard
+`tests/test_quietcool_smart_attic_fan_spec.py` uses only the Python standard
 library for protocol operations. It independently transcribes the spec's
 matcher, incremental JSON codec, login/work-state normalizers, parameter maps,
 FanType gate, humidity rules, and command sequences. It covers:

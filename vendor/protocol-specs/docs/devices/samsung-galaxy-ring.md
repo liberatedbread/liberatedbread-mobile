@@ -199,4 +199,4 @@ validation.
 - [Pinned RFC-SGR-001](https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/RFC-SGR-001-Samsung-Galaxy-Ring-Protocol.md)
 - [Pinned SamsungOpenRing implementation](https://github.com/TheVellichor/SamsungOpenRing/tree/567c973c99e287f287d4ee0fd1fbe8a58b200934)
 - [Battery and session-policy notes](https://github.com/TheVellichor/SamsungOpenRing/blob/567c973c99e287f287d4ee0fd1fbe8a58b200934/docs/BATTERY.md)
-- Independent checks: `scripts/test_samsung_galaxy_ring_spec.py`
+- Independent checks: `tests/test_samsung_galaxy_ring_spec.py`

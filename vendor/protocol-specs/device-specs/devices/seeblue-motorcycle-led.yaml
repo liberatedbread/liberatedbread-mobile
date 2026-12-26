@@ -18,8 +18,10 @@ device:
     bytes from message_length through last payload byte. Static analysis sources:
     com.seeblue.ledglow_moto v1.9.1 and com.seeblue.ledglowv2 v1.4.1.
   identification:
-    service_uuids:
-      - "0000ffe5-0000-1000-8000-00805f9b34fb"
+    local_names: ["LEDGlowMoto", "LEDGlowV2"]
+    notes: >
+      By name only. Unrelated LED controllers use 0xFFE5 too, and nothing shows
+      that these advertise it.
 
   discovery:
     methods:

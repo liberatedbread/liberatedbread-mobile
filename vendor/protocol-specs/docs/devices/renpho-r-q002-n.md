@@ -100,7 +100,7 @@ flags, trailing bytes and truncated groups before accepting any values.
 
 ## Validation and omissions
 
-`scripts/test_renpho_r_q002_n_spec.py` uses only standard-library parsing. It
+`tests/test_renpho_r_q002_n_spec.py` uses only standard-library parsing. It
 checks the public sample, signed power, all optional fields, five-byte energy
 accounting, CSC truncation and malformed Indoor Bike Data. No motion command is
 encoded or sent.

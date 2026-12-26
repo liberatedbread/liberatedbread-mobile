@@ -33,7 +33,7 @@ device:
       frames are SmartLabs' published modem command set as implemented by
       pyinsteon, openHAB and insteon-mqtt. The checksum rule and the frame
       layouts are held to self-built vectors in
-      scripts/test_insteon_hub_spec.py.
+      tests/test_insteon_hub_spec.py.
   protocol: "lan"
   transport: "http"
   category: "hub"

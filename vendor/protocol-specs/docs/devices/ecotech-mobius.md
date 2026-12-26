@@ -348,7 +348,7 @@ leaves that service alone. No full UUID or firmware command is inferred here.
 
 ## Offline Test Vectors
 
-`scripts/test_ecotech_mobius_spec.py` independently transcribes the CRC, frame,
+`tests/test_ecotech_mobius_spec.py` independently transcribes the CRC, frame,
 Get/Set, nested response, peer, fragmentation and relay rules using the
 standard library. It includes:
 
