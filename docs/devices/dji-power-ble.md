@@ -273,7 +273,7 @@ DUML plus six GATT-layout tests). DJI Home 1.7.5 strings confirm continuing
 code surfaces, not unchanged byte-level serializers or model behavior. No
 incomplete string reconstruction is used as protocol evidence.
 
-The independent standard-library tests in `scripts/test_dji_power_spec.py` are
+The independent standard-library tests in `tests/test_dji_power_spec.py` are
 offline checks, not hardware verification. They use invented pair keys,
 challenges, timestamps, accessory metadata and measurements to check exact
 CRC/frame vectors, every split point and arbitrary chunking, early-header

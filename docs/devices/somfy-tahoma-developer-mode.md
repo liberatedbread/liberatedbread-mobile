@@ -168,7 +168,7 @@ address change.
 
 ## Verification
 
-`scripts/test_somfy_tahoma_developer_mode_spec.py` starts a local standard-library
+`tests/test_somfy_tahoma_developer_mode_spec.py` starts a local standard-library
 HTTP stub and makes real `urllib` requests for version, devices, listener
 register/fetch/unregister, action apply and execution query. It checks bearer
 presence/absence, request/response JSON, listener timing/recovery, PIN mismatch

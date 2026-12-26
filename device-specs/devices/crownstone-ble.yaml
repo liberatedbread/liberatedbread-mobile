@@ -21,7 +21,7 @@ device:
       bluenet firmware source at that commit and the vendor's Python core/BLE
       libraries (core c008db4d, ble d77defdf, both 2022-11-23). All keys,
       nonces and frames in protocol_details.test_vectors are synthetic and are
-      independently rebuilt by scripts/test_crownstone_ble_spec.py.
+      independently rebuilt by tests/test_crownstone_ble_spec.py.
   protocol: "ble"
   transport: "ble-gatt"
   category: "switch"

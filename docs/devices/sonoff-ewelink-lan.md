@@ -144,7 +144,7 @@ bounded setup source if necessary.
 
 ## Verification
 
-`scripts/test_sonoff_ewelink_lan_spec.py` reconstructs the raw-MD5 AES key,
+`tests/test_sonoff_ewelink_lan_spec.py` reconstructs the raw-MD5 AES key,
 Base64 IV and ciphertext, stock request example, TXT reassembly, SRV-port
 selection, and stock-versus-DIY bodies and rejoin behavior. It checks pulse units,
 advanced OTA gates, bounded reset/credential claims, unauthenticated-CBC

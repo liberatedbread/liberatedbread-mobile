@@ -34,7 +34,7 @@ device:
       is read from two open-source clients: bluefluff, whose author captured
       and probed his own Furby Connect, and PyFluff, a later Python port of
       it whose README says parts are not yet fully tested. Frame layouts are
-      rebuilt and checked by scripts/test_hasbro_furby_connect_spec.py.
+      rebuilt and checked by tests/test_hasbro_furby_connect_spec.py.
   protocol: "ble"
   transport: "ble-gatt"
   category: "other"
@@ -993,7 +993,7 @@ protocol_details:
     all use 0x23. The code is what a working client sent, so 0x23 is
     declared. Neither is hardware-verified here.
   test_vectors:
-    note: "Held by scripts/test_hasbro_furby_connect_spec.py. The DLC name and size are invented."
+    note: "Held by tests/test_hasbro_furby_connect_spec.py. The DLC name and size are invented."
     antenna_255_128_0: "14 ff 80 00"
     giggle: "13 00 37 02 0e 00"
     set_name_42: "21 2a"

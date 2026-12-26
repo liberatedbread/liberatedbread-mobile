@@ -29,7 +29,7 @@ Machine-readable spec: `device-specs/devices/govee-rgbic-light.yaml`.
 |----------|-------|
 | Model Number | 80+ SKUs (H6102, H6125–H6127, H6143–H6147, H6171–H6176, H618A–H618F, H619A–H619E, H61xx neon, H70xx/H80xx outdoor, H605x lamps, …) |
 | Radio | BLE; most current models are WiFi+BLE |
-| Advertised name | `GVH<sku>…`, `GVR…`, `ihoment_H…`, `Govee_…`, `Minger_…`, `GBK_…` |
+| Advertised name | `GVH<sku>…`, `GVR…`, `ihoment_<sku>_…`, `Govee_<sku>_…`, `Minger_<sku>_…`, `GBK_<sku>_…`, for skus in H1xxx, H3xxx, H6xxx, H7xxx and H8xxx |
 | Advertised service | `00010203-0405-0607-0809-0a0b0c0d1910` |
 | Manufacturer company ID | `0xEC88` (60552), or `0x88XX` when a version byte leads the payload (`0x8802`/`0x8803`/`0x8843` observed 2026-08-22) — match `88 EC` at offset 0 or 1. goodsType (2 bytes BE after the company bytes) identifies BLE-first models (234=H612A–F, 13=H6145–H6147/H6171, …); WiFi-first lights (H6076/H607C/H6099 seen on-air) carry generic `00 01`/`00 02` there — take the model from the `Govee_H<sku>_<mac>` local name |
 
@@ -92,7 +92,7 @@ Beken (`F000FFC0-…`, hw `2.01.xx`) and Freqchip (`02f00000-…-fe00`, hw
 | Opcode | Purpose |
 |--------|---------|
 | `0x01` | Power: payload `[0]=0/1`. `AA 01` = keep-alive; response byte 1 carries battery band (bits 4–6), charging (bit 3), low-battery (bit 7) on battery models |
-| `0x04` | Brightness 0–100 percent |
+| `0x04` | Brightness 0–100 percent. Fourteen older models (H6102 to H6184, listed in the spec) take 20–254 when their hardware version is 1.x |
 | `0x05` | Mode — see sub-modes below |
 | `0x06` | Firmware version (read; ASCII) |
 | `0x07` | Device info: sub `0x02`=UUID, `0x03`=hw, `0x04`=sw, `0x07`=DSP, `0x0A`=MCU sw, `0x0B`=MCU hw |
@@ -122,7 +122,7 @@ Beken (`F000FFC0-…`, hw `2.01.xx`) and Freqchip (`02f00000-…-fe00`, hw
 | `0x2C` | color_multi: `[0x03, K_hi, K_lo]` or `[0x04, R,G,B, (K_hi, K_lo)]` |
 
 Ready-made command frames in the spec: power on/off, brightness `0–100`,
-`set_color` as `33 05 15 01 R G B 00×4 FF FF 00×5 <xor>` (all-segments
+`set_color` as `33 05 15 01 R G B 00×5 FF FF 00×5 <xor>` (all-segments
 mask), kelvin-only `33 05 15 04 K_hi K_lo …`, scene, music v1, keep-alive
 and state queries.
 

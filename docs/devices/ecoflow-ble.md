@@ -285,7 +285,7 @@ on payloads are `78 01` and `80 01 01`. A worked end-to-end example, covering
 ECDH, key info, the session key, model-specific auth packets, the encrypted
 V3 auth frame, an encrypted AC-on frame and decoded V3/V2 status, is in
 `protocol_details.test_vectors`. All of its keys and identifiers are invented.
-`scripts/test_ecoflow_ble_spec.py` rebuilds every packet and checks its CRCs.
+`tests/test_ecoflow_ble_spec.py` rebuilds every packet and checks its CRCs.
 
 ### Firmware update
 

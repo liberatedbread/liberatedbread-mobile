@@ -1,0 +1,177 @@
+# Keiser M Series bikes and ellipticals (M3i, M3i-TBT, M3iX, M5i) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public, first-party):
+#   - KeiserCorp/Keiser.MSeries.BLE-Parser (MIT, e2d0c40): field order, scaling
+#     and the firmware check for the gear byte.
+#   - KeiserCorp/Keiser.M3i.BLE-HCI-Simulator (MIT, 03f4a78): a complete
+#     advertisement and its interval.
+#   - Keiser Developer Zone, "M Series direct communication": models,
+#     intervals by firmware, the data-type byte and the distance unit bit.
+#     Cited for facts, not copied; Keiser's API Agreement governs use of its
+#     site.
+#   - Keiser M3i installation and operation manual: bike ID and units.
+
+device:
+  name: "Keiser M Series Bike / Elliptical (M3i, M5i)"
+  manufacturer: "Keiser Corporation"
+  manufacturer_status: "active"
+  aliases: ["Keiser M3i", "Keiser M3iX", "Keiser M3i Total Body Trainer", "Keiser M5i Strider"]
+  testing:
+    status: untested
+    notes: "Not tried against a bike by this project. The layout is Keiser's own published parser and simulator."
+  protocol: "ble"
+  type: "indoor-cycle"
+  category: "fitness"
+  notes: >
+    The computer on these machines broadcasts the ride in its Bluetooth
+    advertisement: cadence, power, heart rate, energy, time, distance and
+    gear. Nothing connects to it and nothing can be sent to it, so any number
+    of phones can read one bike at once. Resistance is a lever on the frame.
+
+    Every machine advertises the name "M3", the M5i included. Tell them apart
+    by the bike ID in the data, which the owner or gym sets on the computer.
+
+    HOW OFTEN IT BROADCASTS depends on the computer's firmware: every 2 s
+    (6.00-6.20), 1.94 s (6.23-6.29), 0.35 s (6.30-6.31) or 0.32 s (6.32 on).
+    Older bikes therefore need a scan of several seconds, and a client should
+    not call a bike gone until about 10 s without a packet.
+
+    NOT COVERED: the M3i Studio is reported to speak the standard Bluetooth
+    fitness-machine service instead, and Keiser's M Connect converter is a separate
+    product. The older M3 and M3+ have no Bluetooth.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/KeiserCorp/Keiser.MSeries.BLE-Parser"
+    license: "MIT"
+    upstream_docs:
+      - url: "https://dev.keiser.com/mseries/direct/"
+        title: "Keiser Developer Zone: M Series direct communication"
+        covers: "Every field, the data-type byte, and the interval for each firmware."
+    notes: "Keiser publishes the format. Its developer site has an API Agreement and brand guidelines; read them before shipping a product."
+
+  identification:
+    manufacturer_data:
+      company_id: 258
+      company_id_hex: "0x0102"
+      description: "Keiser's company ID; 02 01 on air."
+    notes: >
+      The name is exactly "M3". It is left out of the matchers because it is
+      two characters long and other things could use it; the company ID is
+      always there.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 258
+            description: "Keiser (0x0102), followed by a 0x06 byte on every known firmware."
+        notes: "Listen only. The advertisement cannot be connected to."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pedal to wake the computer; it sleeps after 60 s without pedalling. In a room with several bikes, give each its own bike ID."
+    methods:
+      - type: "ble_direct"
+        name: "Listen"
+        verified: false
+        description: "Scan, match the company ID, decode the manufacturer data."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the pedals so the computer lights up. For the first turn it shows 'bid' and the bike's ID."
+            actor: "user"
+          - action: "Scan and decode payload_formats.RideBroadcast."
+            actor: "client"
+            expect: "One packet every 0.3 to 2 seconds, with the bike ID seen on the screen."
+    factory_reset:
+      applicable: false
+      confidence: low
+      effect: "Nothing to reset for Bluetooth: no pairing, account or network is stored. The bike ID and miles/kilometres setting are changed on the computer."
+      description: "The M3i manual gives a pedal-and-shifter sequence for the bike ID and units, not a reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bike ID", "Distance units"]
+      issued_to_client: []
+      notes: "Anyone nearby can read the broadcast, heart rate included."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "Placeholder. The bike cannot be connected to; everything is in the advertisement (payload_formats.RideBroadcast)."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device Name"
+        properties: ["read"]
+        notes: "Placeholder; see the service note."
+
+payload_formats:
+  RideBroadcast:
+    description: "Manufacturer data after the company ID: 16 bytes, or 17 with the gear (firmware 6.21 on). Two-byte values are unsigned little-endian."
+    fields:
+      - {index: 0, length: 1, name: "firmware_major", description: "Read the hex digits as decimal: 0x06 is 6."}
+      - {index: 1, length: 1, name: "firmware_minor", description: "Same: 0x24 is 24, so 06 24 is firmware 6.24."}
+      - {index: 2, length: 1, name: "data_type", description: "0 live ride, 1-99 review of that interval, 128-227 live during an interval, 255 review of the whole ride."}
+      - {index: 3, length: 1, name: "bike_id", description: "0-200, set by the owner."}
+      - {index: 4, length: 2, name: "cadence", unit: "rpm", scale: 0.1}
+      - {index: 6, length: 2, name: "heart_rate", unit: "bpm", scale: 0.1, description: "0 means no heart-rate strap."}
+      - {index: 8, length: 2, name: "power", unit: "W"}
+      - {index: 10, length: 2, name: "energy", unit: "kcal"}
+      - {index: 12, length: 1, name: "minutes", unit: "min"}
+      - {index: 13, length: 1, name: "seconds", unit: "s"}
+      - {index: 14, length: 2, name: "distance", description: "Top bit: 1 kilometres, 0 miles. The other 15 bits are the distance times 10."}
+      - {index: 16, length: 1, name: "gear", description: "1-24; 24 while braking. Absent before firmware 6.21."}
+    parse_rules:
+      - "Some systems hand over the company ID with the data. If the first two bytes are 02 01, skip them."
+      - "Need at least 16 bytes and firmware major 6. Read the gear only if a 17th byte is there."
+      - "Clear the top bit of distance before dividing by 10. Keiser's sample parser leaves it in, which gives a wrong number for kilometres."
+      - "Data types 1-99 and 255 carry averages and totals from a finished interval or ride. Do not show them as live."
+      - "Which interval a value of 128 or more means is unclear: Keiser's page counts 128 as interval 1, its sample parser counts 129 as interval 1."
+    example: "06 24 00 05 84 03 dc 05 96 00 2a 00 0c 1e 28 80 0e"
+
+entities:
+  - {platform: "sensor", name: "Cadence", unit: "rpm"}
+  - {platform: "sensor", name: "Power", device_class: "power", unit: "W"}
+  - {platform: "sensor", name: "Heart Rate", unit: "bpm"}
+  - {platform: "sensor", name: "Energy", unit: "kcal"}
+  - {platform: "sensor", name: "Distance"}
+  - {platform: "sensor", name: "Gear"}
+
+remaining_unknowns:
+  - "Whether data type 128 is the first interval or not an interval; Keiser's page and parser differ by one."
+  - "What firmware 6.21-6.22 use as their interval; Keiser's table skips them."
+
+helpful_urls:
+  - title: "Keiser Developer Zone: M Series direct communication"
+    url: "https://dev.keiser.com/mseries/direct/"
+    kind: "vendor_support"
+    description: "The broadcast format from the manufacturer."
+  - title: "Keiser.MSeries.BLE-Parser"
+    url: "https://github.com/KeiserCorp/Keiser.MSeries.BLE-Parser"
+    kind: "implementation"
+    description: "Keiser's MIT-licensed C# parser."
+  - title: "Keiser M3i installation and operation manual"
+    url: "https://static.keiser.com/media/keiser-m3i-indoor-stationary-bike-manual.pdf"
+    kind: "manual"
+    description: "Pages 13-14: setting the bike ID and miles or kilometres."

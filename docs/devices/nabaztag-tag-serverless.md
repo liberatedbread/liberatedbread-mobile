@@ -181,7 +181,7 @@ optional features should not be advertised as offline guarantees.
 
 ## Verification
 
-`scripts/test_nabaztag_serverless_spec.py` independently transcribes OpenAPI
+`tests/test_nabaztag_serverless_spec.py` independently transcribes OpenAPI
 1.1.0 and compares every route, method, parameter schema, form encoding, and
 response. It also checks percent encoding, range/pattern examples, advanced
 markers, setup/rejoin, dependency separation, and the absence of relay-key

@@ -70,7 +70,7 @@ TRBT:003E:0017:0002:0D:0000:0000:0000:0000:0000:0000:0000:00:00:00:00:00:00:00:0
 **This frame is documentary only: do not send it.** An ACCEPT (`0008`) response
 could mean the box interpreted the zeros as a vehicle-status write rather than
 a query. The spec therefore has no executable command or setup request for it.
-`scripts/test_truma_inet_specs.py` still reconstructs the vector exactly and
+`tests/test_truma_inet_specs.py` still reconstructs the vector exactly and
 checks that it stays non-executable. A future capture establishing read-only
 behavior would expect message `0017` with RESPONSE (`0004`).
 

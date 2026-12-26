@@ -87,7 +87,7 @@ vector checks 1.0 km/h, 33 seconds and 84 bpm.
 
 ## Validation and omissions
 
-`scripts/test_sportstech_f15_f31_spec.py` checks all four public fixtures,
+`tests/test_sportstech_f15_f31_spec.py` checks all four public fixtures,
 short stopped/starting frames, fragmentation/coalescing, bad delimiters,
 unknown types, bad XOR and truncated fields. The only command encoding is the
 inert status poll; nothing starts, stops or changes a belt.

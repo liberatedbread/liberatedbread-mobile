@@ -213,7 +213,7 @@ scale completing fresh Classic pairing, RFCOMM, FragFsm, mutual WPP
 authentication and weight/battery delivery. That result is reported here; no
 scale or owner data was used for this spec.
 
-`scripts/test_withings_local_protocols.py` independently reproduces SHA-1,
+`tests/test_withings_local_protocols.py` independently reproduces SHA-1,
 authentication and WPP vectors, exact-MAC handling, exponent/deduplication
 and fragmented/coalesced FragFsm frames with synthetic values only. Its
 same-timestamp regression preserves Bob, guest and Alice with attribution,

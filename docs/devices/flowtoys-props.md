@@ -20,9 +20,10 @@ Flowtoys commissioned and published the bridge firmware
 ([benkuper/FlowtoysConnectBridge](https://github.com/benkuper/FlowtoysConnectBridge))
 and a companion app
 ([benkuper/FlowtoysConnect](https://github.com/benkuper/FlowtoysConnect)),
-so most of the protocol is documented by open source; the production app's
-newer BLE service UUIDs were recovered from the official APK
-(`com.flowtoys.app`).
+so most of the protocol is documented by open source. The bridge Flowtoys sells
+today uses a different BLE service, documented by
+[willemolding/flowtoys.py](https://github.com/willemolding/flowtoys.py), whose
+author confirmed it on hardware.
 
 ## Hardware
 
@@ -39,15 +40,15 @@ newer BLE service UUIDs were recovered from the official APK
 |----------|-------|
 | Setup required | No (BLE to bridge); grouping required before props are addressable |
 | Method | `ble_direct` |
-| Setup AP / advertised name | BLE: `FlowConnect <name>`; WiFi fallback AP: `FlowConnect <name>` (WPA2, password `findyourflow`) |
+| Setup AP / advertised name | BLE: `Flowtoys Bridge` (production) or `FlowConnect <name>` (open firmware); WiFi fallback AP: `FlowConnect <name>` (WPA2, password `findyourflow`) |
 | Passphrase protection | plaintext (WiFi credentials sent cleartext over unencrypted BLE) |
 | Confidence | medium (published source; not exercised against hardware here) |
 
 Nordic UART is not identity. Use the documented `FlowConnect <name>` or the
 production `49550001` service, never bare NUS. Manually select the exact bridge,
 then inspect its name and GATT table read-only before sync, configuration or
-group commands. The open command set has no safe identification query, so do
-not use sync as a probe. A Ninebot Z or other bare-NUS peripheral must not
+group commands. The original open firmware has no identification query, so do
+not use sync as a probe; community firmware 2.x answers `info`. A Ninebot Z or other bare-NUS peripheral must not
 activate this spec.
 
 **Grouping props**: from off, hold the prop button ~10 seconds until the
@@ -71,14 +72,13 @@ Three hops, any of the first two can drive the third:
 1. **BLE → bridge.** Open firmware: Nordic UART Service
    `6e400001-b5a3-f393-e0a9-e50e24dcca9e`; write ASCII commands to
    `6E400002-…`, notifications on `6E400003-…`; the app requests MTU 48.
-   Production app: service `49550001-aad5-59bd-934c-023d807e01d5` with
-   characteristics `49550002-…`, `49550003-…`, `49550005-…` (roles
-   unverified — recovered from the APK's compiled Dart library).
+   Production bridge: service `49550001-aad5-59bd-934c-023d807e01d5`; write
+   21-byte radio packets to `49550003-…`, hear packets on `49550002-…`.
 2. **WiFi/OSC → bridge.** Bridge mDNS-advertises `_osc._udp`
    (instance `flowtoysconnect`) and listens for OSC over UDP (firmware
-   port 9000; the early app sent to 8888).
+   port 9000; port 8888 takes raw RGB frames, not OSC).
 3. **nRF24 RF → props.** 250 kbps, channel 2, 3-byte address
-   `{0x01, 0x07, 0xF1}`, CRC-16, no auto-ack; a 20-byte packed sync packet
+   `{0x01, 0x07, 0xF1}`, CRC-16, no auto-ack; a 21-byte packed sync packet
    per group broadcast at ~30 ms cadence. Any nRF24 node can drive props
    directly with these parameters.
 
@@ -89,12 +89,38 @@ Three hops, any of the first two can drive the third:
 | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` | Nordic UART (open bridge firmware) | ASCII command channel |
 | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` | NUS RX | **Write-with-response only** in the open-firmware declaration |
 | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` | NUS TX | Notifications |
-| `49550001-aad5-59bd-934c-023d807e01d5` | Flowtoys Connect service (production) | Vendor service; characteristic roles unverified |
+| `49550001-aad5-59bd-934c-023d807e01d5` | Flowtoys Bridge service (production) | Raw radio packets, see below |
 
 The companion app has separately been observed using no-response writes. That
 is client behavior, not evidence for a second RX property bit.
 
-### Commands
+### Production bridge
+
+The bridge passes radio packets along without reading them, so the app builds
+each one (layout under [RF sync packet](#rf-sync-packet-bridge-props-21-bytes-packed)).
+
+1. Subscribe to `49550002-…`. Press a prop's button five times quickly, or change
+   its mode. A 22-byte notification arrives: one unexplained byte, then the packet.
+2. Take the group ID and the counter from it. Props obey a packet only if its
+   counter is **higher** than the last one they saw, so send yours with that
+   counter plus 1.
+3. Write the packet to `49550003-…` without response, three times about 200 ms
+   apart, all with the same counter. Leave 50 ms between new packets for a group.
+
+The group ID is big-endian and the counter little-endian. Page and mode count
+from 0 here, from 1 on the prop. Pattern packets are confirmed on hardware by
+flowtoys.py; the wake and power-off flags are not. There is no battery level,
+firmware version or state query, and no known way to address every group at once.
+
+### Community firmware 2.0.0 (open bridge)
+
+Newer firmware for the open bridge replaces the one-letter commands below with
+lines such as `all.pattern 3,8`, `group1.brightness 0.5` and `public.orange.wakeUp`,
+over USB serial (115200), OSC, and BLE in one build. `info` returns its name,
+version and board. It also accepts Art-Net. The spec lists the commands under
+`protocol_details.bridge_firmware_2`.
+
+### Commands (original open firmware)
 
 Commands are ASCII strings with decimal comma-separated fields, terminated by
 `\n` or `0xFF`. In the reviewed open-firmware revision, the public-group
@@ -165,11 +191,14 @@ updater's `brain/FIRMWARE-FORMAT.md` and `brain/HID-PROTOCOL.md`.
 
 - [x] jadx (official APK decompile) + strings on Flutter `libapp.so`
 - [x] Source review of the vendor-published bridge firmware and companion app
-- [ ] BLE capture against a production bridge (to pin down the `4955000x` characteristic roles)
+- [x] Source review of flowtoys.py (production bridge) and community bridge firmware 2.0.0
+- [ ] Our own test against a production bridge (wake and power-off flags, `49550004`/`49550005`)
 
 ## References
 
 - [benkuper/FlowtoysConnectBridge — bridge firmware (ESP32/nRF24)](https://github.com/benkuper/FlowtoysConnectBridge)
+- [willemolding/flowtoys.py — production bridge protocol and client](https://github.com/willemolding/flowtoys.py)
+- [Community bridge firmware 2.0.0](https://github.com/jonglissimo/Flowtoys-Connect-Bridge-Serial-Module)
 - [benkuper/FlowtoysConnect — companion Flutter app](https://github.com/benkuper/FlowtoysConnect)
 - [jonglissimo/Flowtoy-Connect-Bridge-OSC-Module — Chataigne OSC module](https://github.com/jonglissimo/Flowtoy-Connect-Bridge-OSC-Module)
 - [flowtoys support: bridge & app FAQ](https://flowtoys.com/pages/bridge-app)

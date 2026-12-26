@@ -9,13 +9,9 @@ use, and to tell a strong negative (refused) apart from a weak one (timed out).
 """
 
 import socket
-import sys
 import threading
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import june_discover  # noqa: E402
+import june_discover
 
 
 def _result(*ports: tuple[int, str]) -> june_discover.ReconResult:

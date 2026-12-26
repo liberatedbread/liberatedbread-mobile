@@ -70,7 +70,7 @@ transfer policy per card. Never log upload keys, credential inputs,
 direct-mode passphrases or owner MAC addresses.
 
 Synthetic documentation vectors are in `eye-fi-cards.yaml` and checked by
-`scripts/test_eye_fi_cards.py`; they identify no real card or owner.
+`tests/test_eye_fi_cards.py`; they identify no real card or owner.
 
 ## Resume and archive behavior
 

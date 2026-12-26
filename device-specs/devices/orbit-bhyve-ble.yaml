@@ -39,7 +39,7 @@ device:
       its HT34A-0001 and infers XD actuation from the HT32A sibling. The
       cipher vectors in protocol_details were
       computed by this project with an invented key and checked by
-      scripts/test_orbit_bhyve_ble_spec.py; the inner-message CRC was also
+      tests/test_orbit_bhyve_ble_spec.py; the inner-message CRC was also
       checked against plaintext frames published in ljmerza's message
       catalogue.
   protocol: "ble"
@@ -776,7 +776,7 @@ protocol_details:
     test_vectors:
       notes: >
         Invented key, handshake and mesh id — no real unit. Computed by
-        this project from the rules above; scripts/test_orbit_bhyve_ble_spec.py
+        this project from the rules above; tests/test_orbit_bhyve_ble_spec.py
         recomputes them.
       network_key: "00112233445566778899aabbccddeeff"
       handshake_write: "101112131415161718191a001c1d1e1f20212223"

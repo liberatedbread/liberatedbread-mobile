@@ -63,6 +63,10 @@ device:
 
   identification:
     default_port: 55443
+    # Home Assistant's yeelight integration knows it by this DHCP name
+    # (homeassistant/components/yeelight/manifest.json).
+    dhcp_hostnames:
+      - "yeelink-*"
     ssdp_search_targets:
       - "wifi_bulb"
     # A device that ANSWERED the port-1982 search (discovery method 2) is

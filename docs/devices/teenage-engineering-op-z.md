@@ -128,7 +128,7 @@ MIDI message:   f0 01 02 03 04 f7
 ```
 
 The middle notification starts with continuation data, not a new SysEx header.
-`scripts/test_teenage_engineering_op_z.py` implements the parser using only the
+`tests/test_teenage_engineering_op_z.py` implements the parser using only the
 standard library and checks all vectors.
 
 ## Official incoming MIDI map

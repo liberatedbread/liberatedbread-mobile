@@ -352,13 +352,13 @@ only possible rebind routes.
 
 ## Offline verification
 
-`scripts/test_nest_learning_thermostat_gen2_nolongerevil_spec.py` starts a
+`tests/test_nest_learning_thermostat_gen2_nolongerevil_spec.py` starts a
 standard-library HTTP server on `127.0.0.1` with an ephemeral port and loads:
 
-- `scripts/fixtures/nest-gen2-nolongerevil/entry.json`
-- `scripts/fixtures/nest-gen2-nolongerevil/subscribe.json`
-- `scripts/fixtures/nest-gen2-nolongerevil/put.json`
-- `scripts/fixtures/nest-gen2-nolongerevil/pairing.json`
+- `tests/fixtures/nest-gen2-nolongerevil/entry.json`
+- `tests/fixtures/nest-gen2-nolongerevil/subscribe.json`
+- `tests/fixtures/nest-gen2-nolongerevil/put.json`
+- `tests/fixtures/nest-gen2-nolongerevil/pairing.json`
 
 It exercises real loopback entry/passphrase/subscribe/PUT/GET calls, all three
 pairing tiers, stable initial and near-expiry key polling, exact-expiration

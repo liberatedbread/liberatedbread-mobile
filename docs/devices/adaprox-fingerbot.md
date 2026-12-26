@@ -137,7 +137,7 @@ The expected two writes, shown concatenated, are:
 ```
 
 They split into 20 and 17 bytes: the first ends after the IV, and the second
-starts with packet number `01`. `scripts/test_adaprox_fingerbot.py` rebuilds the
+starts with packet number `01`. `tests/test_adaprox_fingerbot.py` rebuilds the
 plaintext, CRC, AES-CBC ciphertext and both fragments independently; it never
 uses a real credential or performs actuation.
 

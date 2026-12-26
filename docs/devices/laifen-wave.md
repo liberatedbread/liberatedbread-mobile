@@ -285,7 +285,7 @@ recovery promises.
 
 ## Verification and References
 
-`scripts/test_laifen_wave_spec.py` independently transcribes both AA encoders,
+`tests/test_laifen_wave_spec.py` independently transcribes both AA encoders,
 the bounded original status parser and the Pro envelope validator using the
 standard library. It reproduces the specs' vectors, rejects corrupted checksums
 and lengths, checks the original status fields, verifies the driver-only

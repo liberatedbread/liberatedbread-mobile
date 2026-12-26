@@ -182,7 +182,7 @@ The source research reviewed pymoof at
 and 110 independent offline AES/fake-GATT assertions passed. No bicycle,
 owner credential or live BLE exchange was used.
 
-`scripts/test_vanmoof_s3_x3_spec.py` independently rebuilds the spec's NIST,
+`tests/test_vanmoof_s3_x3_spec.py` independently rebuilds the spec's NIST,
 authentication, ordinary-command and telemetry fixtures with OpenSSL. Its
 unlock-specific vector checks the `0x02` command and a decrypted `2, 2, 0`
 readback sequence, plus locked-state rejection and the five-attempt timeout.

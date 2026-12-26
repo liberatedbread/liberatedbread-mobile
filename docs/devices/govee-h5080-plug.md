@@ -28,8 +28,8 @@ Machine-readable spec: `device-specs/devices/govee-h5080-plug.yaml`.
 | Advertised service | `00010203-0405-0607-0809-0a0b0c0d1910` (whether the 128-bit UUID is in the ADV packet is unverified — needs one capture) |
 | Manufacturer company ID | `0xEC88` (60552) when the `88 EC` bytes lead the payload; newer firmware prepends a version byte so hosts report `0x88XX` (e.g. `0x8803`) — match `88 EC` at payload offset 0 or 1. goodsType 2 bytes BE after the company bytes (43=single, 50 & 307=dual, 90=triple); last manufacturer-data byte carries on/off state |
 
-Firmware seen: 1.00.21 and 1.02.00 (RE captures), 1.00.22 in the wild; the
-app treats firmware ≤ 1.00.08 as a reduced-feature "old H5080". OTA is
+Firmware seen: 1.00.21 (on hardware 1.02.00, RE captures) and 1.00.22 in the
+wild; the app treats firmware ≤ 1.00.08 as a reduced-feature "old H5080". OTA is
 in-app only — no public firmware downloads.
 
 ## Initial Setup
@@ -57,10 +57,11 @@ The key is static and never rotatable, so after first retrieval it can be
 reused without further physical access. Note the residual risks: the key
 travels in cleartext during a legitimate session and cannot be rotated.
 
-**Factory reset**: not established — no source covers a reset procedure.
-The plug is not stateless (it holds WiFi credentials, a cloud binding and
-the static BLE auth key), so a real reset would have something to clear;
-cutting mains power is not known to clear anything.
+**Factory reset**: unverified. Hold the plug's button for about ten seconds,
+until the indicator changes to its pairing pattern. Ten seconds is Govee's
+figure for the H5086; the H5080 manual gives none, so watch the indicator
+rather than the clock. On Wi-Fi models this should also clear the stored
+network.
 
 **Rebinding**: in place. The plug accepts one BLE client at a time; any
 client holding the auth key can reconnect and re-authenticate once the
@@ -84,10 +85,10 @@ state notifications on physical-button presses.
 
 | Command (bytes 0–1) | Purpose |
 |---------------------|---------|
-| `33 01 <byte>` | Set on/off. Single-plug H5080: `0xFF` on / `0xF0` off (all-ports selector) |
+| `33 01 <byte>` | Set on/off. H5080: `0xFF` on / `0xF0` off (all-ports selector). H5082: left `0x22` / `0x20`, right `0x11` / `0x10`. H5086: `0x01` / `0x00` |
 | `AA 01` | Query on/off state |
 | `AA 06` / `AA 20` / `AA 21` | Firmware version (ASCII in payload) |
-| `AA 07` | Hardware version |
+| `AA 07 03` | Hardware version (the answer repeats the `03`, then ASCII) |
 | `AA 00` | Power metrics (H5086 only → `EE19` response: seconds-on, Wh ×0.1, voltage/current/power ×0.01, power factor %) |
 | `AA B1` | Read the static 16-byte auth key (valid only while the physical button is pressed) |
 | `33 B2 <key>` | Authenticate this connection (sent immediately before every switch command) |
@@ -100,7 +101,8 @@ per port (1=port0, 2=port1, 4=port2, 15=all), bits 4–7 the port selector
 (`0x10`=port0, `0x20`=port1, `0x40`=port2, `0xF0`=all). E.g. `0x11` =
 port 0 on, `0x22` = port 1 on, `0x10` = port 0 off. On the H5082 dual,
 port0 is the right outlet and port1 the left. The single-plug H5080 is
-driven with the all-ports `0xFF`/`0xF0` form.
+driven with the all-ports `0xFF`/`0xF0` form. The H5086 uses plain `0x01` and
+`0x00` instead. The H5082 and H5086 bytes come from third-party clients.
 
 ## Tools Used
 

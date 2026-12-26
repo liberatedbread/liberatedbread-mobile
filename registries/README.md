@@ -44,7 +44,7 @@ schema keys that narrow a shared type are described under
 `identification` in `docs/api/spec-format.md`.
 
 This file is hand-maintained (there is no upstream to fetch it from) and
-covered by `scripts/test_registries.py`: it must parse, every row must be
+covered by `tests/test_registries.py`: it must parse, every row must be
 fully qualified, and no type may appear twice. Adding a row is a spec-pack
 refresh for consumers, not an app release — which is the point of it being a
 file rather than a list in code.
@@ -69,5 +69,5 @@ DfuTarg	local_name	nordic_secure_dfu	nRF5 SDK bootloader default name ...	https:
 - `source`: the documentation or reference code the row comes from.
 
 Sorted by `kind`, then `signature`. The per-stack behaviour behind the rows
-is in `docs/protocols/firmware-update.md`. `scripts/test_registries.py`
+is in `docs/protocols/firmware-update.md`. `tests/test_registries.py`
 checks the format and that every `mechanism` is in the schema's enum.

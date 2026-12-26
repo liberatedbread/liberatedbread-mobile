@@ -15,7 +15,7 @@
 #     material.
 # Every example frame below was built from the layouts in protocol_details
 # with invented values (sequence numbers, times, speeds, pose) and is rebuilt
-# by scripts/test_anki_cozmo_spec.py. None is a capture of real hardware.
+# by tests/test_anki_cozmo_spec.py. None is a capture of real hardware.
 
 device:
   name: "Cozmo robot"

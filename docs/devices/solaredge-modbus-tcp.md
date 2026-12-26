@@ -142,7 +142,7 @@ ReactivePwrConfig (0xF104) is 4 (RRCR), followed by a commit (0xF100). Their
 | 0xE002 | Export site limit, float32 W |
 | 0xE004 on | StorEdge battery control |
 
-`scripts/test_solaredge_modbus_tcp_spec.py` rebuilds every example frame in
+`tests/test_solaredge_modbus_tcp_spec.py` rebuilds every example frame in
 the spec from the MBAP rule and decodes the example replies with their scale
 factors.
 

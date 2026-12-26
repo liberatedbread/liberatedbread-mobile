@@ -114,7 +114,7 @@ identifiers, not proof of cryptographic authentication.
 
 ## Verification and unknowns
 
-`scripts/test_picobrew_picostill_spec.py` checks the delimiter parser against
+`tests/test_picobrew_picostill_spec.py` checks the delimiter parser against
 valid, malformed, and string-preservation cases, verifies route direction and
 case sensitivity, and asserts that no command, firmware, actuation, or
 unit-bearing entity binding exists. No hardware calls are made.

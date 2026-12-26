@@ -135,8 +135,9 @@ device:
     # catches the PS5/PS10 power strips and LC light controller.
     local_names:
       - "SF-GGS-CB"
-    service_uuids:
-      - "000000ff-0000-1000-8000-00805f9b34fb"
+    local_name_prefixes: ["SF-GGS-"]
+    # Not 0x00FF: it is the ESP32 example code's service, and whether the
+    # controller advertises it is unverified.
 
   discovery:
     methods:
@@ -145,8 +146,6 @@ device:
           local_name:
             match: "prefix"
             value: "SF-GGS-"
-          service_uuids:
-            - "000000ff-0000-1000-8000-00805f9b34fb"
     identity:
       stable_keys: ["address"]
       display: "local_name"

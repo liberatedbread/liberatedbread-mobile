@@ -179,7 +179,7 @@ decryption, protocol-6 FF29, current/capacity units and the second drive-target
 word remain unresolved. No provisioning or speculative POST/EXECUTE operation
 is declared.
 
-`scripts/test_oral_b_io_smartbrush_spec.py` verifies the corrected service map,
+`tests/test_oral_b_io_smartbrush_spec.py` verifies the corrected service map,
 extended battery decoding, packed session fields, charger status bits,
 diagnostic widths and the passthrough sequence.
 

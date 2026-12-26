@@ -29,7 +29,7 @@ has a separately reported Nordic-UART transport below, also not an identity.
   current signed 0.1 A and temperature signed 0.01 °C. Pack/cell configuration
   is model- and firmware-dependent; do not assume every Veteran is 24S.
 
-`scripts/test_mobility_protocol_audit.py` independently checks signed Gotway
+`tests/test_mobility_protocol_audit.py` independently checks signed Gotway
 ±100 → ±3.6 km/h, Veteran 25 → 2.5 km/h and King Song's signed 0.01 scaling.
 These are implementation vectors, not hardware verification. InMotion's legacy
 and V2 protocols have a [separate spec and guide](inmotion-euc.md).
@@ -216,7 +216,7 @@ to 16. Trailing zero cells are absent.
 
 ### Codec proof
 
-`scripts/test_ninebot_z_spec.py` independently transcribes the framing, XOR,
+`tests/test_ninebot_z_spec.py` independently transcribes the framing, XOR,
 checksum, reassembly and payload layouts using only the standard library. It
 checks all ten synthetic codec-only vectors, every split point of a live frame,
 noise and bad checksum recovery, coalesced frames, both BMS addresses and

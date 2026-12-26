@@ -260,7 +260,7 @@ protocol_details:
       zone_nightmode: ["C6 00 55", "C8 00 55", "CA 00 55", "CC 00 55"]
     # The command byte per zone, as data. The top-level commands spell the
     # same bytes in one string ("0x42 (all) or 0x45/... (zone 1-4)");
-    # scripts/test_limitlessled_milight_bridge.py holds the two together.
+    # tests/test_consumer_stated_facts.py holds the two together.
     # `zones` is in order, zone 1 first. A command with a fixed byte
     # (brightness, colour) reaches a zone by sending that zone's `on` first.
     zone_command_bytes:

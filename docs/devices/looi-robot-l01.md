@@ -340,7 +340,7 @@ without a trusted model-matched image and independently established recovery.
 
 ## Validation and evidence boundaries
 
-`scripts/test_looi_robot_l01_spec.py` independently transcribes the documented
+`tests/test_looi_robot_l01_spec.py` independently transcribes the documented
 algorithms using the Python standard library. It checks the CRC check value,
 exact sanitized sequence vector and record boundaries, movement scaling,
 battery and active-low parsing, OTA command packets, 460-byte fragmentation,

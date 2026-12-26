@@ -605,7 +605,7 @@ protocol_details:
         - {code: 150, family: "MKTech", toggle: false, min_c: 16, max_c: 32}
     test_vectors:
       description: >
-        Invented values only. scripts/test_bgh_smart_control_spec.py rebuilds
+        Invented values only. tests/test_bgh_smart_control_spec.py rebuilds
         every commands.*.example_body from its template and the header rule,
         and decodes these frames with the payload_formats layouts.
       unit_mac: "00:00:5E:00:53:01"

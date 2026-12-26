@@ -66,7 +66,7 @@ bytes = 0. For acting commands, reply byte 3 is `5a` (accepted) or `a5`
 | `a2` | Battery (% at reply byte 7) | `00ff00009aa2010138` |
 | `aa` | Light level (raw step at reply byte 4) | `00ff00009aaa010130` |
 
-`scripts/test_am43_spec.py` checks every frame in the spec against the XOR rule
+`tests/test_am43_spec.py` checks every frame in the spec against the XOR rule
 and against the literal frames in am43-ctrl.
 
 See `device-specs/devices/am43-blind-motor.yaml` for the full machine-readable

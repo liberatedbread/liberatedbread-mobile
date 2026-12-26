@@ -65,6 +65,11 @@ device:
     # What a controller that answered the UDP 48899 probe below, and passed
     # its response_match, is matched back by.
     lan_protocols: ["zengge-hf-a11"]
+    # Home Assistant's flux_led integration knows it by this DHCP name
+    # (homeassistant/components/flux_led/manifest.json).
+    dhcp_hostnames:
+      - "zengge_*"
+      - "hf-lpb100-zj*"
 
   discovery:
     methods:

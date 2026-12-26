@@ -61,7 +61,7 @@ in constant time, bind state to card/session/server nonce/item, use single-use
 expiring nonces and define one outstanding transfer policy per card. Never log
 owner keys, credential inputs, direct-mode passphrases or real MAC addresses.
 
-The YAML and `scripts/test_eye_fi_cards.py` carry synthetic X2/Mobi vectors
+The YAML and `tests/test_eye_fi_cards.py` carry synthetic X2/Mobi vectors
 using a documentation-range MAC and invented keys.
 
 ## Uploads, resume and safe TAR handling
@@ -80,7 +80,7 @@ serialize the result as two **big-endian** bytes. Concatenate those checksum
 bytes in block order, append the authorized item's 16-byte upload key, then MD5
 the result. A trailing partial block is not covered.
 
-The YAML and `scripts/test_eye_fi_cards.py` carry a reproducible synthetic
+The YAML and `tests/test_eye_fi_cards.py` carry a reproducible synthetic
 vector: bytes `00` through `ff` repeated twice produce block checksum `7f80`
 and, with the invented X2 key, digest `9190630d60a776ce999f3e1563172826`.
 This checks the transcription only; the wire algorithm remains capture-unverified.

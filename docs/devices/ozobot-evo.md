@@ -138,7 +138,7 @@ decoding. Synthetic CRC vectors never authorize arbitrary caller payloads.
 
 ## Validation and omissions
 
-`scripts/test_ozobot_evo_spec.py` independently checks the unsupported
+`tests/test_ozobot_evo_spec.py` independently checks the unsupported
 experimental mask's Ari-negative case and manual advertisement parsing, then
 request IDs, MemRead, exact region-clear/watcher-disable
 teardown after partial setup failure, malformed packets and long-RPC CRC

@@ -47,7 +47,8 @@ device:
     - 0x01 power: payload [0]=0/1. Read AA 01 = keep-alive/heart; the
       response's payload byte 1 carries battery band (bits 4-6), charging
       (bit 3) and low-battery (bit 7) on battery models.
-    - 0x04 brightness: payload [0]=0-100 percent.
+    - 0x04 brightness: payload [0]=0-100 percent, or 20-254 on older
+      hardware (protocol_details.brightness_scale).
     - 0x05 mode: see SUB-MODES below.
     - 0x06 firmware version (read; ASCII in payload).
     - 0x07 device info: sub 0x02=UUID, 0x03=hw version, 0x04=sw version,
@@ -180,20 +181,40 @@ device:
     # with this token. BLE-only models never carry it.
     lan_protocols:
       - "govee-lan"
-    # Deliberately loose — this is the cheap scan-time ranking layer, and
-    # these forms also cover Govee's H5xxx thermo-hygrometers and plugs,
-    # which have their own specs. The discovery matcher below is the
-    # executable one and restricts the sku digit accordingly.
+    # The older H6 names (ihoment_, Govee_, Minger_) are left to the discovery
+    # matcher below. A prefix cannot leave models out, and those names also
+    # belong to the H6001 bulb and the H6101/H6104 backlights, which have specs
+    # of their own.
+    # Not H5xxx: a bare "GVH"
+    # or "Govee_" also claimed the thermo-hygrometers and plugs, so a GVH5075
+    # was offered as a light.
     # The app's name grammar has one further form, bare GV<digits>, which
     # is deliberately NOT matched here: how those digits map to a sku is
     # not established, and "GV" alone would match every name above.
     local_name_prefixes:
-      - "GVH"
       - "GVR"
-      - "ihoment_H"
-      - "Govee_"
-      - "Minger_"
-      - "GBK_"
+      - "GVH1"
+      - "GVH3"
+      - "GVH6"
+      - "GVH7"
+      - "GVH8"
+      - "ihoment_H1"
+      - "ihoment_H3"
+      - "ihoment_H7"
+      - "ihoment_H8"
+      - "Govee_H1"
+      - "Govee_H3"
+      - "Govee_H7"
+      - "Govee_H8"
+      - "Minger_H1"
+      - "Minger_H3"
+      - "Minger_H7"
+      - "Minger_H8"
+      - "GBK_H1"
+      - "GBK_H3"
+      - "GBK_H6"
+      - "GBK_H7"
+      - "GBK_H8"
     manufacturer_data:
       company_id: 60552
       company_id_hex: "0xEC88"
@@ -226,15 +247,11 @@ device:
             # H7xxx, H8xxx). A bare "GVH" prefix both missed the legacy and
             # rebadge forms and swept in the H5xxx thermo-hygrometers and
             # plugs that belong to other specs.
-            # OVERLAP: this alternation also matches ihoment_H6101_… /
-            # ihoment_H6104_…, which are the H6101/H6104 TV backlights —
-            # the one Govee light family on a DIFFERENT GATT profile
-            # (0xFFE0/0xFFE1, see govee-h6101-backlight.yaml). A consumer
-            # that picks this spec for one of those will find no 1910
-            # service after connecting. Prefer the more specific spec when
-            # two match, and confirm the service is present before writing.
+            # The character classes leave out H6001 (govee-h6001-bulb.yaml)
+            # and H6101/H6104 (govee-h6101-backlight.yaml, a different GATT
+            # profile) under the older names.
             match: "regex"
-            value: "^(GVH[13678]|GVR|ihoment_H[13678]|Govee_H[13678]|Minger_H[13678]|GBK_H[13678])"
+            value: "^(GVH[13678]|GVR|GBK_H[13678]|(ihoment|Govee|Minger)_H([1378]|6([2-9A-F]|0([1-9A-F]|0[02-9A-F])|1([1-9A-F]|0[0235-9A-F]))))"
           service_uuids:
             - "00010203-0405-0607-0809-0a0b0c0d1910"
           manufacturer_data:
@@ -615,7 +632,23 @@ services:
             encoding: "bytes"
             template: [0x33, 0x04, "{brightness}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
             parameters:
-              brightness: { type: "uint8", min: 0, max: 100 }
+              brightness: { type: "uint8", min: 0, max: 100, notes: "Percent. Older hardware takes 20-254; see set_brightness_raw." }
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 0
+                description: "XOR of the preceding 19 frame bytes; encoder-filled, never a control."
+          set_brightness_raw:
+            description: "Set brightness on the older 20-254 scale. Packet: [0x33, 0x04, <val>, 0x00*16, <xor>]"
+            encoding: "bytes"
+            verification: "reported"
+            template: [0x33, 0x04, "{brightness}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              brightness:
+                type: "uint8"
+                min: 20
+                max: 254
+                notes: "20 is 1 percent and 254 is 100 percent. Which lights take this scale is in protocol_details.brightness_scale."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
@@ -712,7 +745,7 @@ services:
             encoding: "bytes"
             value: [0xAA, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB]
           get_brightness:
-            description: "Query brightness; response payload byte 0 = 0-100. Packet: [0xAA, 0x04, 0x00*17, <xor>]"
+            description: "Query brightness; response payload byte 0 = 0-100, or 20-254 on older hardware. Packet: [0xAA, 0x04, 0x00*17, <xor>]"
             encoding: "bytes"
             value: [0xAA, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAE]
           get_mode:
@@ -806,6 +839,23 @@ entities:
       set_brightness: "set_brightness"
       set_color: "set_color"
       set_color_temperature: "set_color_temperature"
+
+protocol_details:
+  brightness_scale:
+    verification: "reported"
+    source: "The vendor app picks the scale by model and hardware version."
+    raw: { min: 20, max: 254, command: "set_brightness_raw", hardware_version_prefix: "1." }
+    percent: { min: 1, max: 100, command: "set_brightness" }
+    either_by_hardware_version:
+      [
+        "H6102", "H6116", "H6117", "H6119", "H6125", "H6126", "H6127",
+        "H6143", "H6144", "H6145", "H6146", "H6147", "H6171", "H6184",
+      ]
+    notes: >
+      Read the hardware version with AA 07 03: 1.x takes 20-254, later hardware
+      takes percent. get_brightness answers on the same scale, so any answer
+      over 100 also means the older one. Some models start at 6, not 20. A percent sent to an older light stops at
+      about 40 percent of full brightness.
 
 helpful_urls:
   - title: "egold555/Govee-Reverse-Engineering"

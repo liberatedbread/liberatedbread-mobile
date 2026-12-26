@@ -86,7 +86,7 @@ python scripts/fetch_registries.py --check    # fail if upstream has moved
 
 `--check` is network-bound and upstream changes constantly, so it is a
 maintenance task rather than a CI gate. What CI *does* enforce is
-`scripts/test_registries.py`: sortedness, key widths, uniqueness, no placeholder
+`tests/test_registries.py`: sortedness, key widths, uniqueness, no placeholder
 organisations, and that the documented worked examples still resolve. Those are
 the invariants a binary search depends on, and a file that violates them returns
 wrong answers silently rather than failing.

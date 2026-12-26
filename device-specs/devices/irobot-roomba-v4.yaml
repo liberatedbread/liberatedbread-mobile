@@ -25,7 +25,7 @@ device:
   type: "robot vacuum"
   transport: "mqtts"
   integration: "identify_only"
-  aliases: ["Roomba 105", "Roomba 205", "Roomba Combo 405", "V4 protocol", "Roomba Combo Essential"]
+  aliases: ["Roomba 104 Combo", "Roomba 105", "Roomba 205", "Roomba Combo 405", "V4 protocol", "Roomba Combo Essential"]
   variants:
     - model: "105, 205, Combo 405 (V4 protocol)"
       name: "Cloud custom-authorizer generation"
@@ -36,8 +36,8 @@ device:
   notes: >
     V4 is a cloud protocol, not another spelling of the legacy local protocol.
     The 2025 models refuse local connections on 8883, so the older
-    irobot-roomba.yaml BLID/password, UDP discovery and one-local-client rules
-    do not apply. V4 instead uses account login, deployment-specific MQTT over
+    irobot-roomba.yaml BLID/password and one-local-client rules do not apply
+    (some still answer its UDP discovery, see identification). V4 instead uses account login, deployment-specific MQTT over
     TLS/WebSocket on 443, and exactly three custom-authorizer headers.
 
     The backend supplies iot_token, iot_signature and iot_authorizer_name. The
@@ -67,7 +67,16 @@ device:
       Native app evidence remains authoritative for the 7.18.0 response shape.
   identification:
     default_port: 443
-    notes: "Identify the V4 family through the account's deployment and model metadata, not an open port on the robot. No safe local broadcast matcher is established."
+    # Owners' reports: community.home-assistant.io/t/1017110 (104 Combo) and
+    # /t/1005750 (105); github.com/home-assistant/core/issues/112544 (j7+).
+    notes: >
+      Identify the V4 family through the account's deployment and model
+      metadata, not an open port on the robot. No safe local broadcast matcher
+      is established. A 104 Combo, docked and awake, answered the UDP 5678 probe
+      in irobot-roomba.yaml with `ver` "4", while none of its TCP ports was
+      open; a 105 did not answer at all. So a reply does not prove local
+      control, and `ver` "4" does not rule it out: a j7+ with a working local
+      broker sends it too.
   discovery:
     methods:
       - type: "cloud"

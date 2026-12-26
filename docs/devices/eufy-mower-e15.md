@@ -253,7 +253,7 @@ timer.
 | DP 107 `EAUYAQ==` | Saving-map phase; away from charger activity remains unknown |
 
 The full dock frame and malformed cases are published in the YAML and checked
-by `scripts/test_eufy_mower_e15_spec.py`.
+by `tests/test_eufy_mower_e15_spec.py`.
 
 ## Bounded commands
 

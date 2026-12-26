@@ -126,7 +126,7 @@ valuable, but is not shipped here and has no verified update sequence. The
 spec's `features` block records the Nordic Secure DFU path and the
 `MousrDfu` update-mode name.
 
-`scripts/test_petronics_mousr_spec.py` checks packet lengths, that the
+`tests/test_petronics_mousr_spec.py` checks packet lengths, that the
 declared stop and chirp bytes equal the spec's own vectors, and the integer
 and fractional float32 drive vectors. It does not establish the one-digit
 code byte: it checks that every one-digit command is marked `hypothesis` and

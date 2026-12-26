@@ -19,7 +19,7 @@ device:
       specification. Orba 2 only: Orba 1, Orba 3, Chorda and INSTRUMENT 1 are
       not claimed compatible. The bundled vectors come from that public
       specification and are independently rebuilt by
-      scripts/test_artiphon_orba_2_spec.py.
+      tests/test_artiphon_orba_2_spec.py.
   protocol: "ble"
   transport: "ble-gatt"
   category: "other"

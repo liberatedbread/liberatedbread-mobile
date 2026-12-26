@@ -862,7 +862,7 @@ evidence:
     not relabeled as a new capture or hardware replay.
   offline_validation: >
     Independent standard-library transcriptions in
-    scripts/test_looi_robot_l01_spec.py check CRC check value, exact sequence
+    tests/test_looi_robot_l01_spec.py check CRC check value, exact sequence
     vector and record boundaries, movement, direct power and active-low
     telemetry, OTA command packets, sector fragmentation and ACK outcomes.
   open_questions: >

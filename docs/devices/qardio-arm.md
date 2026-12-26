@@ -143,7 +143,7 @@ Which optional fields the cuff actually sets has not been published, which is
 why pulse is documented but not bound as an entity. One captured record would
 settle it.
 
-`scripts/test_qardio_arm_spec.py` transcribes the SFLOAT rule and the record
+`tests/test_qardio_arm_spec.py` transcribes the SFLOAT rule and the record
 walk from the standard library and holds the spec's worked examples to them.
 
 ### Firmware update

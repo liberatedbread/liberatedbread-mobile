@@ -90,7 +90,7 @@ followed by stop `03 00`. Get closed percent uses `0a 00`, battery percent uses
 verify both opcode and declared length so a stale response is not accepted as
 success.
 
-`scripts/test_soma_smart_shades_spec.py` checks generation and byte-1 model
+`tests/test_soma_smart_shades_spec.py` checks generation and byte-1 model
 selection, the absence of generic V2 entities for both valid variants, preserved
 V2/V3 commands, malformed frames and the reset-collision guard.
 

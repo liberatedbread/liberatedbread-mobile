@@ -223,7 +223,7 @@ device:
               pywemo sends MX 1, and the identification.ssdp.headers block
               above shows that value. This request block shows 2 because the
               repo's own verification scaffolding (scripts/wemo_discover.py)
-              uses 2 and scripts/test_wemo_scaffolding.py parity-pins this
+              uses 2 and tests/test_wemo_scaffolding.py parity-pins this
               field to it. Both are legal SSDP — MX is only the device's
               upper bound on how long it may delay its reply.
             socket_options:
@@ -274,7 +274,7 @@ device:
               pywemo also uses for the HTTP fetch. The fetch timeout here
               stays at 5 s because the repo's verification scaffolding
               (scripts/wemo_discover.py) uses 5 and
-              scripts/test_wemo_scaffolding.py parity-pins this field.
+              tests/test_wemo_scaffolding.py parity-pins this field.
     identity:
       stable_keys: ["udn", "serial", "mac"]
       display: "friendlyName"
@@ -401,7 +401,7 @@ device:
                 without hardware. The MAC is from the IANA documentation range
                 (00:00:5E) and the serial is invented — these identify no real
                 device. Every value below is generated from the algorithm_steps
-                above. scripts/test_wemo_spec.py transcribes those steps using
+                above. tests/test_wemo_spec.py transcribes those steps using
                 only hashlib, base64 and openssl — importing none of this
                 project's code — and asserts the transcription reproduces these
                 vectors, so the published algorithm cannot quietly rot.
