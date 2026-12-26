@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Controls that were listed but missing.** The 94Fifty basketball's drills and
   power buttons, the Parrot Zik's concert hall and auto power off choices, and
   the Anova cooker's timer. Not yet tried on real hardware.
+- **Big Ass Fans i6, es6 and Haiku fans on firmware 3.** Speed, light, Auto
+  Comfort, motion sensing and the rest of the fan's settings, over your own
+  network. Not yet tried on a real fan.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.
@@ -108,6 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Wi-Fi fans, purifiers and on/off sensors show their state.** Some showed
+  "State unknown" even after the device had answered.
 - **Wi-Fi lights and purifiers no longer miss each other's replies.** On some
   systems two conversations could be given the same network port, so a working
   device could look unreachable.

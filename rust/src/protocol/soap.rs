@@ -406,6 +406,15 @@ pub fn read_entity_roles(
             (Some(on), _) => EntityReading::OnOff(on),
             // A JSON boolean flattens to "true"/"false"; see read_entity.
             _ if raw == "true" || raw == "false" => EntityReading::OnOff(raw == "true"),
+            // Nor does a flag on a wire whose booleans are 0 and 1 need a
+            // rule, when the spec writes none.
+            _ if role == "is_on"
+                && matches!(raw, "0" | "1")
+                && !entity.state_mapping.contains_key("on_when")
+                && !entity.state_mapping.contains_key("on_value") =>
+            {
+                EntityReading::OnOff(raw == "1")
+            }
             (None, Some(number)) => {
                 EntityReading::Number(number * entity.value_scale().unwrap_or(1.0))
             }

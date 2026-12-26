@@ -14,7 +14,7 @@
 //! admitted `udp` and `tcp-json` only under a handler, for the good reason
 //! that the transport alone does not say how a vendor frames.
 //!
-//! This module does not relax that reason, it answers it for the four shapes
+//! This module does not relax that reason, it answers it for the five shapes
 //! where there is no framing to get wrong, and refuses everything else:
 //!
 //! - **A JSON document in one UDP datagram.** A datagram has no framing —
@@ -34,6 +34,8 @@
 //! - **A message in angle brackets down a raw TCP socket**, addressed to a
 //!   name the device is asked for on the same socket (Haiku fans). See
 //!   [`super::plain_tagged`].
+//! - **A numbered property in a SLIP frame down a raw TCP socket** (Big Ass
+//!   Fans' i6). See [`super::plain_slip`].
 //!
 //! What stays refused, on purpose: a body that is prose about a frame
 //! (`command 0x32, addressing = …`, `15 <target_temp?> 7e`); JSON down a TCP
@@ -62,6 +64,9 @@ pub const TCP_HEX: &str = "plain_tcp_hex";
 /// The transport a resolved bracketed-message action carries.
 pub const TCP_TAGGED: &str = "plain_tcp_tagged";
 
+/// The transport a resolved numbered-property action carries.
+pub const TCP_SLIP: &str = "plain_tcp_slip";
+
 /// The largest reply this will read as an answer. A WiZ `getPilot` reply is
 /// under 300 bytes and a datagram cannot exceed 64 KiB.
 const MAX_REPLY_BYTES: usize = 64 * 1024;
@@ -73,6 +78,7 @@ pub enum PlainKind {
     TcpText,
     TcpHex,
     TcpTagged,
+    TcpSlip,
 }
 
 impl PlainKind {
@@ -83,6 +89,7 @@ impl PlainKind {
             Self::TcpText => TCP_TEXT,
             Self::TcpHex => TCP_HEX,
             Self::TcpTagged => TCP_TAGGED,
+            Self::TcpSlip => TCP_SLIP,
         }
     }
 }
@@ -102,6 +109,8 @@ pub struct PlainRequest {
     /// What the device has to be asked, on the same socket, before `payload`
     /// can go out.
     pub ask: Option<super::plain_tagged::Ask>,
+    /// What the numbered properties of the answer are called.
+    pub names: BTreeMap<u32, String>,
 }
 
 /// What a JSON datagram that came back means.
@@ -172,6 +181,9 @@ pub fn kind_of(spec: &DeviceSpec, command: &SpecCommand) -> Option<PlainKind> {
     // supply has no value this stateless renderer can give it.
     if command.parameters.values().any(|p| p.source.is_some()) {
         return None;
+    }
+    if declared_transport(spec, command) == Some("tcp") && super::plain_slip::admits(command) {
+        return Some(PlainKind::TcpSlip);
     }
     let body = command.body.as_deref()?;
     match declared_transport(spec, command)? {
@@ -328,6 +340,21 @@ pub fn render_request(
     };
     let kind = kind_of(spec, command).ok_or_else(refuse)?;
     let port = port(spec).ok_or_else(refuse)?;
+    if kind == PlainKind::TcpSlip {
+        let asks = super::plain_slip::asks(command);
+        return Ok(PlainRequest {
+            kind,
+            payload: super::plain_slip::render(spec, command, command_name, values)?,
+            port,
+            reply_length: usize::from(asks),
+            ask: None,
+            names: if asks {
+                super::plain_slip::names(spec)
+            } else {
+                BTreeMap::new()
+            },
+        });
+    }
     let Some(body) = command.body.as_deref() else {
         return Err(ProtocolError::EmptyCommand);
     };
@@ -342,6 +369,7 @@ pub fn render_request(
             command_name,
             values,
         )?,
+        PlainKind::TcpSlip => return Err(refuse()),
     };
     let reply_length = match kind {
         // How long a burst of settings is depends on the model.
@@ -356,6 +384,7 @@ pub fn render_request(
         ask: (kind == PlainKind::TcpTagged)
             .then(|| super::plain_tagged::ask_for(spec, command))
             .flatten(),
+        names: BTreeMap::new(),
     })
 }
 

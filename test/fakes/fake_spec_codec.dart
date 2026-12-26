@@ -823,6 +823,12 @@ class FakeSpecCodec implements SpecCodec {
     required List<int> payload,
   }) async => const PlainLanReplyDto(isReply: false, fields: {});
 
+  @override
+  Future<PlainLanReplyDto> plainLanDecodeSlipReply({
+    required List<int> payload,
+    required Map<int, String> names,
+  }) async => const PlainLanReplyDto(isReply: false, fields: {});
+
   // The Rust decoder's rules in small: a JSON object is a reply, its `error`
   // a refusal, its members flattened to dotted paths with booleans as 1/0.
   @override
