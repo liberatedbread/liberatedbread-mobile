@@ -892,7 +892,7 @@ pub fn setpoint_value_type(action: &ResolvedAction<'_>) -> Option<ValueType> {
             .and_then(|cmds| cmds.get(command_name))
             .and_then(|cmd| cmd.parameters.as_ref())
             .and_then(|set| set.params.get(*param_name))
-            .map(|p| p.value_type.clone()),
+            .map(|p| p.carried_type()),
         _ => action
             .characteristic
             .format

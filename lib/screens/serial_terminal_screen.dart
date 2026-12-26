@@ -62,7 +62,8 @@ class SerialTerminalScreen extends StatefulWidget {
   final Future<ByteLink> Function(int baudRate) open;
 
   /// Whether the speed is the user's to choose. A Bluetooth module's is set
-  /// on the module.
+  /// on the module, which leaves nothing to ask: the line opens with the
+  /// screen.
   final bool hasBaudRate;
 
   const SerialTerminalScreen({
@@ -87,6 +88,15 @@ class _SerialTerminalScreenState extends State<SerialTerminalScreen> {
   ByteLink? _link;
   StreamSubscription<List<int>>? _received;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.hasBaudRate) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_open());
+    });
+  }
 
   @override
   void dispose() {

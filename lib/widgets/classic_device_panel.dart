@@ -14,12 +14,16 @@ import '../providers/spec_codec_provider.dart';
 import '../services/classic_device_client.dart';
 import '../services/spec_codec.dart';
 import '../src/rust/api/classic_api.dart';
+import 'classic_alarms_card.dart';
 import 'safety_advisory_gate.dart';
 import 'traffic_view.dart';
 import 'typed_command_widget.dart';
 
 /// A device driven over a Bluetooth Classic serial stream, drawn from its
 /// spec: what it reads, what it can be set to, and every command it has.
+///
+/// Opening it connects, once any warning the spec asks for is accepted: the
+/// user has already picked the device.
 class ClassicDevicePanel extends ConsumerStatefulWidget {
   final String address;
   final String name;
@@ -121,9 +125,12 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
       final client = _client;
       final body = client == null
           ? _Unusable(reason: _unusable ?? '')
-          : ListenableBuilder(
-              listenable: client,
-              builder: (context, _) => _controls(context, client),
+          : _OnShown(
+              run: () => unawaited(_connect()),
+              child: ListenableBuilder(
+                listenable: client,
+                builder: (context, _) => _controls(context, client),
+              ),
             );
       final advisory = snapshot.data;
       if (advisory == null) return body;
@@ -155,7 +162,7 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
           textAlign: TextAlign.center,
           style: text.titleLarge,
         ),
-        if (client.state == ClassicState.idle) ...[
+        if (!connected) ...[
           const SizedBox(height: 8),
           Text(
             [
@@ -207,8 +214,12 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
           const SizedBox(height: 16),
           for (final entity in plan.entities)
             _EntityTile(client: client, entity: entity),
-          for (final command in plan.commands)
-            if (_isClock(command)) _ClockTile(client: client, command: command),
+          if (plan.alarmSlots > 0)
+            ClassicAlarmsCard(
+              client: client,
+              device: '${widget.address}|${widget.profile.specKey}',
+            ),
+          if (client.clock != null) _ClockTile(client: client),
           if (plan.commands.isNotEmpty)
             ExpansionTile(
               title: const Text('All commands'),
@@ -249,6 +260,30 @@ class _ClassicDevicePanelState extends ConsumerState<ClassicDevicePanel> {
   }
 }
 
+/// Runs [run] once, when [child] is first on screen.
+class _OnShown extends StatefulWidget {
+  final VoidCallback run;
+  final Widget child;
+
+  const _OnShown({required this.run, required this.child});
+
+  @override
+  State<_OnShown> createState() => _OnShownState();
+}
+
+class _OnShownState extends State<_OnShown> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.run();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class _Unusable extends StatelessWidget {
   final String reason;
 
@@ -273,20 +308,6 @@ class _Unusable extends StatelessWidget {
       Text(reason, textAlign: TextAlign.center),
     ],
   );
-}
-
-const _clockFields = {'year', 'month', 'day', 'hour', 'minute', 'second'};
-
-/// Whether [command] sets a clock by the calendar, and by nothing the user
-/// would have to say.
-bool _isClock(ClassicCommandDto command) {
-  if (command.command.advanced || !command.command.isEncodable) return false;
-  final asked = {
-    for (final p in command.command.parameters)
-      if (p.userSettable) p.name,
-  };
-  return _clockFields.containsAll(asked) &&
-      asked.containsAll(_clockFields.difference(const {'second'}));
 }
 
 /// Runs what a control does, one at a time, and says when it did not work.
@@ -318,34 +339,14 @@ mixin _Sends<T extends StatefulWidget> on State<T> {
 
 class _ClockTile extends StatefulWidget {
   final ClassicDeviceClient client;
-  final ClassicCommandDto command;
 
-  const _ClockTile({required this.client, required this.command});
+  const _ClockTile({required this.client});
 
   @override
   State<_ClockTile> createState() => _ClockTileState();
 }
 
 class _ClockTileState extends State<_ClockTile> with _Sends {
-  Future<void> _set() {
-    final now = DateTime.now();
-    final values = {
-      'year': now.year,
-      'month': now.month,
-      'day': now.day,
-      'hour': now.hour,
-      'minute': now.minute,
-      'second': now.second,
-    };
-    return widget.client.send(widget.command.command.name, {
-      for (final p in widget.command.command.parameters)
-        if (p.userSettable)
-          // The parameter holds the raw number, and the year is commonly
-          // counted from an epoch of the spec's own.
-          p.name: (values[p.name]! - (p.valueOffset ?? 0)) / (p.scale ?? 1),
-    });
-  }
-
   @override
   Widget build(BuildContext context) => Card(
     child: ListTile(
@@ -355,7 +356,7 @@ class _ClockTileState extends State<_ClockTile> with _Sends {
       trailing: FilledButton.tonal(
         onPressed: _busy
             ? null
-            : () => unawaited(_run(_set, done: 'Clock sent')),
+            : () => unawaited(_run(widget.client.setClock, done: 'Clock sent')),
         child: const Text('Set'),
       ),
     ),

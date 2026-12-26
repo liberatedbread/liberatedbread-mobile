@@ -12,7 +12,8 @@ import 'spec_codec.dart';
 /// The transport half of a device that needs no framing: one JSON datagram
 /// and the datagram that answers it (a WiZ bulb), one text line down a TCP
 /// socket (a TiVo), one complete frame of bytes down it (Magic Home), or one
-/// bracketed message addressed to a name the device gives first (a Haiku fan).
+/// bracketed message addressed to a name the device gives first (a Haiku fan),
+/// or one numbered property in a SLIP frame (an i6 fan).
 ///
 /// What goes on the wire, and whether a spec's command may go out unwrapped
 /// at all, is `rust/src/protocol/plain_lan.rs`'s decision; this owns the
@@ -29,6 +30,9 @@ class PlainLanControlClient {
 
   /// `crate::protocol::plain_lan::TCP_TAGGED`.
   static const tcpTaggedTransport = 'plain_tcp_tagged';
+
+  /// `crate::protocol::plain_lan::TCP_SLIP`.
+  static const tcpSlipTransport = 'plain_tcp_slip';
 
   /// How long a device that answers in a burst has to be quiet for the burst
   /// to be over. Nothing marks its end.
@@ -96,6 +100,28 @@ class PlainLanControlClient {
           request,
           (socket) => _addressAndSend(host, socket, request),
           first: request.ask?.payload,
+        );
+      case tcpSlipTransport:
+        return _overTcp(
+          host,
+          request,
+          (socket) => _readBurst(
+            StreamIterator(socket.timeout(tcpTimeout)),
+            (burst) async {
+              final reply = await _codec.plainLanDecodeSlipReply(
+                payload: burst,
+                names: request.names,
+              );
+              if (request.replyLength != 0 && !reply.isReply) {
+                throw PlainLanControlException(
+                  'The device at $host answered with something this app cannot '
+                  'read.',
+                );
+              }
+              return reply;
+            },
+            expected: request.replyLength != 0,
+          ),
         );
       default:
         throw PlainLanControlException(
@@ -264,24 +290,36 @@ class PlainLanControlClient {
           answer: received.toBytes(),
         );
       }
-      received.clear();
       socket.add(message);
       await socket.flush().timeout(tcpTimeout);
     }
+    return _readBurst(
+      incoming,
+      (burst) => _codec.plainLanDecodeTaggedReply(payload: burst),
+      expected: request.replyLength != 0,
+    );
+  }
+
+  /// Collect what a device sends until it stops talking, and have [decode]
+  /// read it.
+  Future<Map<String, String>> _readBurst(
+    StreamIterator<Uint8List> incoming,
+    Future<PlainLanReplyDto> Function(Uint8List burst) decode, {
+    required bool expected,
+  }) async {
+    final received = BytesBuilder();
     // A setting that was changed is confirmed, or refused, in the same burst;
     // the wait is only longer where an answer is what was asked for.
-    var patience = request.replyLength == 0 ? burstGap : tcpTimeout;
+    var patience = expected ? tcpTimeout : burstGap;
     while (received.length < maxBurst &&
         await incoming.moveNext().timeout(patience, onTimeout: () => false)) {
       received.add(incoming.current);
       patience = burstGap;
     }
-    if (request.replyLength != 0 && received.isEmpty) {
+    if (expected && received.isEmpty) {
       throw TimeoutException('no answer');
     }
-    final reply = await _codec.plainLanDecodeTaggedReply(
-      payload: received.takeBytes(),
-    );
+    final reply = await decode(received.takeBytes());
     final refusal = reply.errorMessage;
     if (refusal != null && reply.fields.isEmpty) {
       throw PlainLanControlException('The device refused that: $refusal.');

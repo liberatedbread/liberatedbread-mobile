@@ -375,6 +375,23 @@ void main() {
       expect(mdnsPictogram(const []), isNull);
     });
 
+    test('a Dyson draws a tower only when its product type is one', () {
+      String? dyson(String name) =>
+          mdnsPictogram(['_dyson_mqtt._tcp.local'], instanceName: name);
+      expect(dyson('475_F3H-US-ABC1234A'), 'tower-air-purifier');
+      expect(dyson('438_F3H-US-ABC1234A'), 'tower-air-purifier');
+      expect(dyson('438E_F3H-US-ABC1234A'), 'tower-air-purifier');
+      // A desk fan, a Hot+Cool, and one whose name never arrived.
+      expect(dyson('469_F3H-US-ABC1234A'), isNull);
+      expect(dyson('455_PE6-US-ABC1234A'), isNull);
+      expect(dyson(''), isNull);
+      // The number means nothing on another vendor's service.
+      expect(
+        mdnsPictogram(['_http._tcp.local'], instanceName: '475_x'),
+        isNull,
+      );
+    });
+
     test('a printer type anywhere in the list wins', () {
       expect(
         mdnsPictogram(['_http._tcp.local', '_pdl-datastream._tcp.local']),

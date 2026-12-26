@@ -9,7 +9,8 @@
 //! session be tested against an emulated peripheral with no radio present.
 
 use crate::protocol::radio::codeplug::{self, ChannelRecord, Power, Tone};
-use crate::protocol::radio::models::{self, RadioModel};
+use crate::protocol::radio::models::{self, RadioModel, RadioProtocol};
+use crate::protocol::radio::rt950;
 use crate::protocol::radio::uv17pro;
 use crate::protocol::radio::uv5r::{self, BandLimit, BandLimits, LimitLayout, Uv5rModel};
 use crate::protocol::radio::{self as radio, Block};
@@ -256,13 +257,51 @@ pub fn radio_handshake_steps(model_id: String) -> anyhow::Result<Vec<HandshakeSt
         .collect())
 }
 
+/// A known answer to one of the Radtel handshake steps, when it is fixed.
+pub fn radio_handshake_expected_reply(
+    model_id: String,
+    step_index: u32,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let model = model_or_error(&model_id)?;
+    Ok(rt950::expected_handshake_reply(model, step_index as usize))
+}
+
+/// Whether a handshake reply is this model's. True for a model whose replies
+/// are not known.
+pub fn radio_handshake_reply_matches(
+    model_id: String,
+    step_index: u32,
+    reply: Vec<u8>,
+) -> anyhow::Result<bool> {
+    let model = model_or_error(&model_id)?;
+    Ok(rt950::handshake_reply_matches(
+        model,
+        step_index as usize,
+        &reply,
+    ))
+}
+
+/// What unlocks this model's data channel, written once per connection to its
+/// control characteristic. None for a model that needs no unlocking.
+pub fn radio_bluetooth_unlock(model_id: String) -> anyhow::Result<Option<Vec<u8>>> {
+    let model = model_or_error(&model_id)?;
+    Ok((model.protocol != RadioProtocol::Uv17Pro).then(|| rt950::BLE_UNLOCK.to_vec()))
+}
+
+/// What ends a session with this model, when it is told. It does not answer.
+pub fn radio_end_command(model_id: String) -> anyhow::Result<Option<Vec<u8>>> {
+    let model = model_or_error(&model_id)?;
+    Ok((model.protocol != RadioProtocol::Uv17Pro).then(|| rt950::CMD_END.to_vec()))
+}
+
 /// Every block of a full read, in order.
 pub fn radio_read_plan(model_id: String) -> anyhow::Result<Vec<CodeplugBlockDto>> {
     let model = model_or_error(&model_id)?;
-    Ok(block_dtos(uv17pro::read_plan(
-        model.regions,
-        uv17pro::BLOCK_SIZE,
-    )))
+    let plan = match model.protocol {
+        RadioProtocol::Uv17Pro => uv17pro::read_plan(model.regions, uv17pro::BLOCK_SIZE),
+        _ => rt950::read_plan(model),
+    };
+    Ok(block_dtos(plan))
 }
 
 /// Every block of a full write over the radio's own Bluetooth, in order.
@@ -277,6 +316,9 @@ pub fn radio_read_plan(model_id: String) -> anyhow::Result<Vec<CodeplugBlockDto>
 /// See [`RadioModel::ble_write_frame`].
 pub fn radio_write_plan(model_id: String) -> anyhow::Result<Vec<CodeplugBlockDto>> {
     let model = model_or_error(&model_id)?;
+    if model.protocol != RadioProtocol::Uv17Pro {
+        return Ok(block_dtos(rt950::write_plan(model)));
+    }
     let frame = model.ble_write_frame.ok_or_else(|| {
         anyhow::anyhow!(
             "Writing a {} over Bluetooth is turned off until someone captures \
@@ -295,7 +337,11 @@ pub fn radio_write_plan(model_id: String) -> anyhow::Result<Vec<CodeplugBlockDto
 
 /// The request that reads `len` bytes from `addr`.
 pub fn radio_read_command(addr: u16, len: u8) -> Vec<u8> {
-    uv17pro::read_command(addr, len)
+    if addr == rt950::APRS_ADDR {
+        rt950::aprs_read_command(len)
+    } else {
+        uv17pro::read_command(addr, len)
+    }
 }
 
 /// How many bytes a read of `len` answers with, header included -- in
@@ -307,7 +353,11 @@ pub fn radio_read_reply_len(len: u8) -> u32 {
 
 /// The payload of a read reply, substitution undone and header checked.
 pub fn radio_parse_read_reply(reply: Vec<u8>, addr: u16, len: u8) -> anyhow::Result<Vec<u8>> {
-    Ok(uv17pro::parse_read_reply(&reply, addr, len)?)
+    if addr == rt950::APRS_ADDR {
+        Ok(rt950::parse_aprs_read_reply(&reply, len)?)
+    } else {
+        Ok(uv17pro::parse_read_reply(&reply, addr, len)?)
+    }
 }
 
 /// The request that writes `data` to `addr` over the radio's own Bluetooth.
@@ -317,11 +367,15 @@ pub fn radio_parse_read_reply(reply: Vec<u8>, addr: u16, len: u8) -> anyhow::Res
 /// write frame over the tunnel is never acked. `data` longer than 0x80 is an
 /// error.
 pub fn radio_write_command(addr: u16, data: Vec<u8>) -> anyhow::Result<Vec<u8>> {
-    Ok(uv17pro::write_command(
-        addr,
-        &data,
-        uv17pro::BLE_WRITE_BLOCK_SIZE,
-    )?)
+    if addr == rt950::APRS_ADDR {
+        Ok(rt950::aprs_write_command(&data)?)
+    } else {
+        Ok(uv17pro::write_command(
+            addr,
+            &data,
+            uv17pro::BLE_WRITE_BLOCK_SIZE,
+        )?)
+    }
 }
 
 /// Whether a reply is the radio's acknowledgement.

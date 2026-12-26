@@ -96,7 +96,9 @@ void main() {
   testWidgets('renders nothing where Classic is not ExternalAccessory', (
     tester,
   ) async {
-    await tester.pumpWidget(wrap(ClassicSppService.system(), (_) {}));
+    await tester.pumpWidget(
+      wrap(const ClassicSppService.unavailable('no'), (_) {}),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('certified-accessories')), findsNothing);
   });

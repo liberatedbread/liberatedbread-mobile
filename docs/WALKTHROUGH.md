@@ -542,7 +542,8 @@ does not search for Classic devices itself: pairing is the system's.
 ### ClassicDevicePanel — `lib/widgets/classic_device_panel.dart`
 
 A device whose spec has a `bluetooth_classic` block and `transport: rfcomm`
-commands (the A170 pill box), driven with no code of its own:
+commands (the A170 pill box), driven with no code of its own. Opening the panel
+connects, after any safety advisory is accepted:
 
 - `rust/src/protocol/rfcomm.rs` reads the spec into where to connect, the
   handshake, the commands and the entities, and cuts the byte stream into
@@ -554,6 +555,10 @@ commands (the A170 pill box), driven with no code of its own:
 - `ClassicDeviceClient` holds the conversation: one command at a time, spaced
   as the spec asks, reading back any setting a command would otherwise
   overwrite.
+
+A device whose spec has a `scheduling` block with slots, and a command that
+writes one, also gets `ClassicAlarmsCard`. Rust fills every slot on each change
+(`alarm_writes`), and the app remembers what it sent, as the box cannot say.
 
 ### RadioDeviceScreen — `lib/screens/radio_device_screen.dart`
 

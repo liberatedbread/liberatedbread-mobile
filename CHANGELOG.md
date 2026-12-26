@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
   Beddit sleep trackers have their commands too. None of it has been tried on
   the real devices yet.
+- **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
+  printers and paired serial modules no longer open to a second Connect button.
+  A device with a safety warning still waits for you to accept it.
+- **Alarms on the A170 and A1310 pill boxes.** Set daily or one-off times, which
+  the box keeps and rings without the phone. The app sets the box's clock with
+  them. Picking weekdays is left out for now: which day the box counts first is
+  not known. Not yet tried on a real box.
+- **Controls that were listed but missing.** The 94Fifty basketball's drills and
+  power buttons, the Parrot Zik's concert hall and auto power off choices, and
+  the Anova cooker's timer. Not yet tried on real hardware.
+- **Big Ass Fans i6, es6 and Haiku fans on firmware 3.** Speed, light, Auto
+  Comfort, motion sensing and the rest of the fan's settings, over your own
+  network. Not yet tried on a real fan.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.
@@ -25,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Look radio channels up by ZIP or postal code**, US or Canadian, without
   sharing your location. "Suggest channels" takes one under "Enter by hand",
   and finds it on the phone with no network.
+- **Radtel RT-950 Pro over Bluetooth.** Read a radio's channels,
+  write a plan and restore a backup over its own Bluetooth. It uses
+  channels 1–960: on older
+  firmware, the memory behind 961–990 may hold the radio's calibration. Not yet
+  tried on a real radio. The plain RT-950 is a different radio and is refused.
 - **Canadian repeaters.** A search in or near Canada now asks RepeaterBook for
   the provinces in range, where it used to ask only for US states.
 - **Opening a Bluetooth device now looks inside its services.** Cheap modules
@@ -93,6 +111,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Wi-Fi fans, purifiers and on/off sensors show their state.** Some showed
+  "State unknown" even after the device had answered.
+- **Wi-Fi lights and purifiers no longer miss each other's replies.** On some
+  systems two conversations could be given the same network port, so a working
+  device could look unreachable.
 - **A pill box is no longer taken for a thermometer or an LED panel.** Some
   service ids are used by many unrelated devices. A spec can now say it needs
   the device's name as well, and the app honours that.

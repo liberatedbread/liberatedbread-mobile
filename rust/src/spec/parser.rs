@@ -59,6 +59,7 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::coolledx::bind_commands(&mut spec);
     crate::protocol::plain_lan::bind_binary_state(&mut spec);
     crate::protocol::plain_tagged::bind_models(&mut spec);
+    crate::protocol::plain_slip::bind_models(&mut spec);
     crate::protocol::static_ecb::bind_padding(&mut spec);
     crate::protocol::even_g1::bind_handler(&mut spec);
     crate::protocol::spotled::bind_handler(&mut spec);

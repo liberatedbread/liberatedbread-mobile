@@ -71,15 +71,22 @@ class EmulatedRadio {
   /// by address. The fake NAKs them as the real radio fails to ack them.
   final List<int> malformedWrites = [];
 
+  /// The GATT data channel used by this peripheral.
+  final String dataCharacteristicUuid;
+
   /// How many bytes fit in one notification. The BLE minimum leaves 20, which
   /// is what makes a 0x44-byte reply arrive in three pieces -- the case the
   /// reassembly exists for.
   int notificationChunk = 20;
 
+  /// Return an altered reply at this zero-based handshake step.
+  int? corruptHandshakeAt;
+
   bool _identified = false;
+  bool _unlocked = true;
   int _handshakeStep = 0;
 
-  EmulatedRadio._(this.peripheral, this.image);
+  EmulatedRadio._(this.peripheral, this.image, this.dataCharacteristicUuid);
 
   /// Build one, with its replies precomputed.
   ///
@@ -91,16 +98,23 @@ class EmulatedRadio {
     String modelId = 'uv-5r-mini',
     Uint8List? image,
     int answersIdent = 0,
+    String? dataCharacteristicUuid,
   }) async {
     final models = await rust.radioModels();
     final model = models.firstWhere((m) => m.id == modelId);
     final contents = image ?? _patternedImage(model.imageLen);
+    final dataUuid = dataCharacteristicUuid ?? baofengUartCharacteristic;
 
     final characteristic = EmulatedCharacteristic(
-      uuid: baofengUartCharacteristic,
+      uuid: dataUuid,
       canWriteWithoutResponse: true,
       canWriteWithResponse: true,
       canNotify: true,
+    );
+    final unlock = await rust.radioBluetoothUnlock(modelId: modelId);
+    final control = EmulatedCharacteristic(
+      uuid: radtelControlCharacteristic,
+      canWriteWithResponse: true,
     );
     final peripheral = EmulatedPeripheral(
       id: id,
@@ -111,16 +125,31 @@ class EmulatedRadio {
           uuid: baofengUartService,
           characteristics: [characteristic],
         ),
+        if (unlock != null)
+          EmulatedService(
+            uuid: '0000ff30-0000-1000-8000-00805f9b34fb',
+            characteristics: [control],
+          ),
       ],
     );
 
-    final radio = EmulatedRadio._(peripheral, contents);
+    final radio = EmulatedRadio._(peripheral, contents, dataUuid);
     // A radio answers one of its model's magics -- which one is its
     // firmware's business -- and ignores the rest, the way a v0.05 UV-5G
     // Mini ignores the v0.01 string.
     final magics = await rust.radioIdentMagics(modelId: modelId);
     radio._magic = magics[answersIdent];
     radio._handshake = await rust.radioHandshakeSteps(modelId: modelId);
+    for (var i = 0; i < radio._handshake.length; i++) {
+      final step = radio._handshake[i];
+      final expected = await rust.radioHandshakeExpectedReply(
+        modelId: modelId,
+        stepIndex: i,
+      );
+      radio._handshakeAnswers.add(
+        expected ?? List<int>.filled(step.expectedReplyLen, 0x00),
+      );
+    }
     radio._ack = 0x06;
 
     // Pre-scramble every block the driver might read. Reusing the write
@@ -137,31 +166,42 @@ class EmulatedRadio {
     }
 
     characteristic.onWrite = radio._onWrite;
+    // Deaf until unlocked, and it answers that on the data channel.
+    radio._unlocked = unlock == null;
+    control.onWrite = (_, value) {
+      if (!_listEquals(value, unlock!)) return;
+      radio._unlocked = true;
+      radio._reply(List<int>.filled(20, 0x21));
+    };
     return radio;
   }
 
   List<int> _magic = const [];
   List<rust.HandshakeStepDto> _handshake = const [];
+  final List<List<int>> _handshakeAnswers = [];
   int _ack = 0x06;
   final Map<int, List<int>> _scrambled = {};
 
   /// A recognisable image: every byte its own offset, so a block landing at
   /// the wrong place is obvious rather than plausible.
+  /// Different on every page as well as within one: the regions start on page
+  /// boundaries, so a pattern that repeats each page hides two being swapped.
   static Uint8List _patternedImage(int length) => Uint8List.fromList(
-    List<int>.generate(length, (i) => (i * 31 + 7) & 0xFF),
+    List<int>.generate(length, (i) => (i * 31 + (i >> 8) * 17 + 7) & 0xFF),
   );
 
   void _reply(List<int> bytes) {
     for (var offset = 0; offset < bytes.length; offset += notificationChunk) {
       final end = (offset + notificationChunk).clamp(0, bytes.length);
       peripheral.pushNotification(
-        baofengUartCharacteristic,
+        dataCharacteristicUuid,
         bytes.sublist(offset, end),
       );
     }
   }
 
   void _onWrite(EmulatedPeripheral peripheral, List<int> value) {
+    if (!_unlocked) return;
     commands.add(value);
 
     // The magic re-enters programming mode from wherever the radio was. A
@@ -184,30 +224,38 @@ class EmulatedRadio {
     if (_handshakeStep < _handshake.length) {
       final step = _handshake[_handshakeStep];
       if (_listEquals(value, step.request)) {
-        _handshakeStep++;
-        _reply(List<int>.filled(step.expectedReplyLen, 0x00));
+        final index = _handshakeStep++;
+        final answer = List<int>.from(_handshakeAnswers[index]);
+        if (corruptHandshakeAt == index && answer.isNotEmpty) {
+          answer[0] ^= 0x01;
+        }
+        _reply(answer);
       }
       return;
     }
 
     if (value.length < 4) return;
     final opcode = value[0];
-    final addr = (value[1] << 8) | value[2];
+    // The APRS block has an address space to itself, with one address.
+    final aprs = opcode == 0x54 || opcode == 0x58;
+    final wireAddr = (value[1] << 8) | value[2];
+    if (aprs && wireAddr != 0) return;
+    final addr = aprs ? 0xFFFF : wireAddr;
     final len = value[3];
 
-    if (opcode == 0x52) {
+    if (opcode == 0x52 || opcode == 0x54) {
       if (goSilentAt != null && addr >= goSilentAt!) return;
       final payload = _scrambled[addr];
       if (payload == null) return;
       if (misaddressReadAt == addr) {
-        _reply([0x52, value[1], (value[2] + len) & 0xFF, len, ...payload]);
+        _reply([opcode, value[1], (value[2] + len) & 0xFF, len, ...payload]);
         return;
       }
-      _reply([0x52, value[1], value[2], len, ...payload]);
+      _reply([opcode, value[1], value[2], len, ...payload]);
       return;
     }
 
-    if (opcode == 0x57) {
+    if (opcode == 0x57 || opcode == 0x58) {
       if (goSilentAt != null && addr >= goSilentAt!) return;
       if (len != 0x80 || value.length - 4 != len) {
         malformedWrites.add(addr);
@@ -236,7 +284,12 @@ class EmulatedRadio {
     }
     final scrambled = frame.sublist(0, len);
     return rust.radioParseReadReply(
-      reply: [0x52, (addr >> 8) & 0xFF, addr & 0xFF, len, ...scrambled],
+      reply: [
+        if (addr == 0xFFFF) 0x54 else 0x52,
+        if (addr == 0xFFFF) ...[0, 0] else ...[addr >> 8, addr & 0xFF],
+        len,
+        ...scrambled,
+      ],
       addr: addr,
       len: len,
     );

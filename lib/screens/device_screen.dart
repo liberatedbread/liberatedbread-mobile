@@ -22,6 +22,7 @@ import '../providers/device_description_provider.dart';
 import '../providers/device_setup_help_provider.dart';
 import '../providers/device_spec_match_provider.dart';
 import '../providers/enphase_provider.dart';
+import '../providers/entry_before_connect_provider.dart';
 import '../providers/read_only_ble_provider.dart';
 import '../providers/ha_provider.dart';
 import '../providers/reading_history_provider.dart';
@@ -390,6 +391,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Set in [_ScreenState.ownPanel], and only then.
   _OwnPanel? _ownPanel;
 
+  /// This screen's own link closing to make way for [_ownPanel], which opens
+  /// another to the same device as soon as it shows.
+  Future<void>? _linkClosing;
+
   /// The type whose connect-time handshake this link has had, or been spared
   /// for having none.
   String? _handshakeOf;
@@ -507,7 +512,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
 
   /// What the special panels are asked about this device: its id, for the type
   /// already tied to it, and what it advertised.
-  ClassicPrinterRequest get _transportRequest => ClassicPrinterRequest(
+  BeforeConnect get _beforeConnect => BeforeConnect(
     deviceId: widget.device.id,
     identity: ref.read(scanIdentityOfProvider)(widget.device),
   );
@@ -539,23 +544,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// without connecting.
   _OwnPanel? _findOwnPanel() {
     try {
-      final request = _transportRequest;
-      if (ref.read(enphaseProfileProvider(request)) case final key?) {
-        return _OwnPanel.enphase(key);
-      }
-      // Before anything connects, and before the generic client could draw a
-      // reading of a still-packed field or anything else: these devices are
-      // read by their handler alone.
-      if (ref.read(readOnlyBleProfileProvider(request)) case final profile?) {
-        return _OwnPanel.readOnly(profile);
-      }
-      if (ref.read(classicPrinterProfileProvider(request))
-          case final profile?) {
-        return _OwnPanel.classicPrinter(profile);
-      }
-      if (ref.read(classicStreamProfileProvider(request)) case final profile?) {
-        return _OwnPanel.classicStream(profile);
-      }
+      final entry = ref.read(entryBeforeConnectProvider(_beforeConnect));
+      return entry == null ? null : _OwnPanel.of(entry);
     } on Object catch (e) {
       Log.ble.debug('BLE transport selection failed', error: e);
     }
@@ -573,7 +563,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   /// Give up this screen's own link, or its attempt at one, for [panel].
   void _switchToOwnPanel(_OwnPanel panel) {
     _connectGeneration++;
-    unawaited(_cleanupConnection());
+    _linkClosing = _cleanupConnection().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {},
+    );
     // Not left to the panel, which waits for the device to answer it: a group
     // goes by the record.
     unawaited(_recordMatch(panel.specKey, category: panel.category));
@@ -640,7 +633,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     try {
       final catalogue = await ref.read(specCatalogueProvider.future);
       if (_superseded(generation) || !mounted) return;
-      final request = _transportRequest;
+      final request = _beforeConnect;
       try {
         await ref
             .read(scanGuessProvider(request.identity).future)
@@ -649,8 +642,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         Log.ble.debug('no catalogue match for the accessory: $e');
       }
       if (_superseded(generation) || !mounted) return;
+      final entry = ref.read(entryBeforeConnectProvider(request));
       profile =
-          ref.read(classicPrinterProfileProvider(request)) ??
+          (entry == null ? null : classicProfileOf(entry)) ??
           classicProfileForAccessoryName(widget.device.name, catalogue.specs);
     } on Object catch (e) {
       Log.ble.warning('accessory ${widget.device.id}: no catalogue', error: e);
@@ -1594,9 +1588,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         final panel = _ownPanel!;
         // Keyed by type: one panel following another must not inherit its
         // session.
-        return KeyedSubtree(
-          key: ValueKey(panel.specKey),
-          child: panel.build(widget.device),
+        return FutureBuilder<void>(
+          future: _linkClosing,
+          builder: (context, closing) =>
+              closing.connectionState == ConnectionState.waiting
+              ? const Center(child: CircularProgressIndicator())
+              : KeyedSubtree(
+                  key: ValueKey(panel.specKey),
+                  child: panel.build(widget.device),
+                ),
         );
 
       // Both dead-end states carry the find affordance too: a failed or lost

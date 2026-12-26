@@ -9,7 +9,10 @@ import 'package:http/testing.dart';
 import 'package:liberated_bread_mobile/models/ad_banner.dart';
 import 'package:liberated_bread_mobile/providers/ad_banner_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/providers/saved_network_device_provider.dart';
 import 'package:liberated_bread_mobile/services/ad_banner_service.dart';
+import 'package:liberated_bread_mobile/services/saved_device_store.dart';
+import 'package:liberated_bread_mobile/services/saved_network_device_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _remoteJson =
@@ -58,16 +61,27 @@ void main() {
 
     // The very first read — no awaits anywhere yet — must already have a
     // banner. This is the non-blocking guarantee: first frame needs no IO.
-    expect(container.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
   });
 
   test('swaps in the remote banner after the background fetch', () async {
     final container = _container((_) async => http.Response(_remoteJson, 200));
 
-    expect(container.read(adBannerProvider), AdBanner.fallback);
-    await _until(() => container.read(adBannerProvider)?.id == 'promo-2');
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
+    await _until(
+      () => container.read(scanAdBannersProvider).firstOrNull?.id == 'promo-2',
+    );
 
-    expect(container.read(adBannerProvider)?.message, 'Fresh deal.');
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull?.message,
+      'Fresh deal.',
+    );
     // The raw config is cached for the next launch's synchronous seed.
     expect(_prefs.getString(AdBannerNotifier.cacheKey), _remoteJson);
   });
@@ -86,11 +100,17 @@ void main() {
       throw http.ClientException('offline');
     });
 
-    expect(container.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
     await _until(() => failedCalls > 0);
     await pumpEventQueue();
 
-    expect(container.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
     expect(_prefs.getString(AdBannerNotifier.cacheKey), isNull);
 
     // The control. Same container shape, same wait, a reply that parses: if
@@ -101,11 +121,14 @@ void main() {
       okCalls++;
       return http.Response(_remoteJson, 200);
     });
-    expect(succeeding.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      succeeding.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
     await _until(() => okCalls > 0);
     await pumpEventQueue();
     expect(
-      succeeding.read(adBannerProvider)?.id,
+      succeeding.read(scanAdBannersProvider).firstOrNull?.id,
       'promo-2',
       reason:
           'the wait used for the failure case must be enough to observe a '
@@ -120,13 +143,18 @@ void main() {
         (_) async => http.Response(_disabledJson, 200),
       );
 
-      expect(container.read(adBannerProvider), AdBanner.fallback);
-      await _until(() => container.read(adBannerProvider) == null);
+      expect(
+        container.read(scanAdBannersProvider).firstOrNull,
+        AdBanner.fallback,
+      );
+      await _until(
+        () => container.read(scanAdBannersProvider).firstOrNull == null,
+      );
 
       // A second container over the same prefs — "the next launch" — must seed
       // hidden from the cache, not flash the fallback first.
       final next = _container((_) async => http.Response(_disabledJson, 200));
-      expect(next.read(adBannerProvider), isNull);
+      expect(next.read(scanAdBannersProvider).firstOrNull, isNull);
     },
   );
 
@@ -140,7 +168,7 @@ void main() {
       // The network only ever fails; the cached banner must appear anyway.
       final container = _container((_) async => http.Response('', 500));
 
-      expect(container.read(adBannerProvider)?.id, 'promo-2');
+      expect(container.read(scanAdBannersProvider).firstOrNull?.id, 'promo-2');
     },
   );
 
@@ -151,18 +179,24 @@ void main() {
     _prefs = await SharedPreferences.getInstance();
     final container = _container((_) async => http.Response('', 500));
 
-    expect(container.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
   });
 
   test('dismiss hides the banner and persists per promotion id', () async {
     final container = _container((_) async => http.Response('', 500));
-    expect(container.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
 
     await container
         .read(adBannerStateProvider.notifier)
         .dismiss(AdBanner.fallback.id);
 
-    expect(container.read(adBannerProvider), isNull);
+    expect(container.read(scanAdBannersProvider).firstOrNull, isNull);
     expect(
       _prefs.getString(AdBannerNotifier.dismissedKey),
       jsonEncode([AdBanner.fallback.id]),
@@ -170,7 +204,7 @@ void main() {
 
     // Next launch: same promotion stays hidden.
     final next = _container((_) async => http.Response('', 500));
-    expect(next.read(adBannerProvider), isNull);
+    expect(next.read(scanAdBannersProvider).firstOrNull, isNull);
   });
 
   test(
@@ -184,7 +218,7 @@ void main() {
       _prefs = await SharedPreferences.getInstance();
       final container = _container((_) async => http.Response('', 500));
 
-      expect(container.read(adBannerProvider), isNull);
+      expect(container.read(scanAdBannersProvider).firstOrNull, isNull);
     },
   );
 
@@ -196,9 +230,11 @@ void main() {
     final container = _container((_) async => http.Response(_remoteJson, 200));
 
     // Seed: the dismissed fallback stays hidden.
-    expect(container.read(adBannerProvider), isNull);
+    expect(container.read(scanAdBannersProvider).firstOrNull, isNull);
     // But the remote config carries a different id, so it may show.
-    await _until(() => container.read(adBannerProvider)?.id == 'promo-2');
+    await _until(
+      () => container.read(scanAdBannersProvider).firstOrNull?.id == 'promo-2',
+    );
   });
 
   test('a remote banner matching the dismissed id stays hidden', () async {
@@ -218,10 +254,15 @@ void main() {
       (_) async => http.Response(dismissedRemote, 200),
     );
 
-    expect(container.read(adBannerProvider), AdBanner.fallback);
+    expect(
+      container.read(scanAdBannersProvider).firstOrNull,
+      AdBanner.fallback,
+    );
     // The fetch caches the config; the banner it names is dismissed, so the
     // fallback goes away and nothing replaces it.
-    await _until(() => container.read(adBannerProvider) == null);
+    await _until(
+      () => container.read(scanAdBannersProvider).firstOrNull == null,
+    );
     expect(_prefs.getString(AdBannerNotifier.cacheKey), dismissedRemote);
   });
 
@@ -240,7 +281,7 @@ void main() {
         ']}';
 
     test(
-      'a device shows its spec-key banner over the category and global',
+      'a device gets its spec-key banner, then the category one, then global',
       () async {
         SharedPreferences.setMockInitialValues({
           AdBannerNotifier.cacheKey: targetedJson,
@@ -248,22 +289,29 @@ void main() {
         _prefs = await SharedPreferences.getInstance();
         final container = _container((_) async => http.Response('', 500));
 
-        final banner = container.read(
-          deviceAdBannerProvider(
+        final banners = container.read(
+          deviceAdBannersProvider(
             const DeviceAdContext(
               category: 'printer',
               specKey: 'Brother QL|Brother',
             ),
           ),
         );
-        expect(banner?.id, 'labels-1');
+        expect(banners.map((b) => b.id), [
+          'labels-1',
+          'printers-1',
+          'global-1',
+        ]);
         // The global scan banner is unaffected.
-        expect(container.read(adBannerProvider)?.id, 'global-1');
+        expect(
+          container.read(scanAdBannersProvider).firstOrNull?.id,
+          'global-1',
+        );
       },
     );
 
     test(
-      'a device with only a category match shows the category banner',
+      'a device with only a category match gets that banner, then global',
       () async {
         SharedPreferences.setMockInitialValues({
           AdBannerNotifier.cacheKey: targetedJson,
@@ -271,12 +319,12 @@ void main() {
         _prefs = await SharedPreferences.getInstance();
         final container = _container((_) async => http.Response('', 500));
 
-        final banner = container.read(
-          deviceAdBannerProvider(
+        final banners = container.read(
+          deviceAdBannersProvider(
             const DeviceAdContext(category: 'printer', specKey: 'Other|Maker'),
           ),
         );
-        expect(banner?.id, 'printers-1');
+        expect(banners.map((b) => b.id), ['printers-1', 'global-1']);
       },
     );
 
@@ -287,12 +335,12 @@ void main() {
       _prefs = await SharedPreferences.getInstance();
       final container = _container((_) async => http.Response('', 500));
 
-      final banner = container.read(
-        deviceAdBannerProvider(
+      final banners = container.read(
+        deviceAdBannersProvider(
           const DeviceAdContext(category: 'light', specKey: 'Bulb|Maker'),
         ),
       );
-      expect(banner?.id, 'global-1');
+      expect(banners.map((b) => b.id), ['global-1']);
     });
 
     test(
@@ -308,14 +356,76 @@ void main() {
           category: 'printer',
           specKey: 'Brother QL|Brother',
         );
-        expect(container.read(deviceAdBannerProvider(ctx))?.id, 'labels-1');
+        expect(
+          container.read(deviceAdBannersProvider(ctx)).first.id,
+          'labels-1',
+        );
 
         await container
             .read(adBannerStateProvider.notifier)
             .dismiss('labels-1');
         // The spec-key promo is gone; the category promo takes its place.
-        expect(container.read(deviceAdBannerProvider(ctx))?.id, 'printers-1');
+        expect(
+          container.read(deviceAdBannersProvider(ctx)).first.id,
+          'printers-1',
+        );
       },
     );
+
+    test('the scan screens get the ads of every saved device', () async {
+      SharedPreferences.setMockInitialValues({
+        AdBannerNotifier.cacheKey: targetedJson,
+      });
+      _prefs = await SharedPreferences.getInstance();
+      final container = _container((_) async => http.Response('', 500));
+      List<String> ids() => [
+        for (final b in container.read(scanAdBannersProvider)) b.id,
+      ];
+      final ble = container.read(savedDevicesProvider.notifier);
+      final network = container.read(savedNetworkDevicesProvider.notifier);
+
+      // One that never matched a spec, and one nothing is targeted at.
+      await ble.save(SavedDevice(id: 'x', name: 'X', lastSeen: DateTime(2026)));
+      await ble.save(
+        SavedDevice(
+          id: 'bulb',
+          name: 'Bulb',
+          lastSeen: DateTime(2026),
+          category: 'light',
+          specKey: 'Bulb|Maker',
+        ),
+      );
+      expect(ids(), ['global-1']);
+
+      await network.save(
+        SavedNetworkDevice(
+          id: 'p',
+          name: 'P',
+          lastSeen: DateTime(2026),
+          host: '192.0.2.1',
+          category: 'printer',
+          specKey: 'Other|Maker',
+        ),
+      );
+      expect(ids(), ['printers-1', 'global-1']);
+
+      await ble.save(
+        SavedDevice(
+          id: 'ql',
+          name: 'QL',
+          lastSeen: DateTime(2026),
+          category: 'printer',
+          specKey: 'Brother QL|Brother',
+        ),
+      );
+      expect(ids(), ['labels-1', 'printers-1', 'global-1']);
+
+      await container.read(adBannerStateProvider.notifier).dismiss('labels-1');
+      expect(ids(), ['printers-1', 'global-1']);
+
+      await ble.remove('ql');
+      await network.remove('p');
+      expect(ids(), ['global-1']);
+    });
   });
 }

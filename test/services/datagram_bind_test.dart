@@ -16,6 +16,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/datagram_bind.dart';
 
 void main() {
+  test('any free port is one nobody else can be given', () async {
+    final socket = await bindDatagramSocket(
+      InternetAddress.anyIPv4,
+      0,
+      reusePort: true,
+    );
+    addTearDown(socket.close);
+    await expectLater(
+      RawDatagramSocket.bind(InternetAddress.anyIPv4, socket.port),
+      throwsA(isA<SocketException>()),
+    );
+  });
+
   group('withReusePortFallback', () {
     test('returns the first result when reusePort is accepted', () async {
       final seen = <bool>[];

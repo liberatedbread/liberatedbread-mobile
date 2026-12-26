@@ -130,6 +130,13 @@ pub fn bind_models(spec: &mut DeviceSpec) {
     }) else {
         return;
     };
+    // A token of its own, so the prefix is looked for where one starts.
+    probe_models(spec, &question, &key, ";");
+}
+
+/// Give each variant told apart by a `model_prefix` the `state_probe` that
+/// looks for it in `key` of the answer to `question`, after `lead`.
+pub(super) fn probe_models(spec: &mut DeviceSpec, question: &str, key: &str, lead: &str) {
     let variants = spec.device.variants.as_mut();
     for variant in variants
         .and_then(|v| v.as_sequence_mut())
@@ -148,13 +155,12 @@ pub fn bind_models(spec: &mut DeviceSpec) {
         if identification.contains_key("state_probe") {
             continue;
         }
-        // A token of its own, so the prefix is looked for where one starts.
-        let starts = format!(";{prefix}");
+        let starts = format!("{lead}{prefix}");
         let probe = serde_yaml::Mapping::from_iter([
-            ("command".into(), question.as_str().into()),
+            ("command".into(), question.into()),
             (
                 "value_contains".into(),
-                serde_yaml::Mapping::from_iter([(key.as_str().into(), starts.into())]).into(),
+                serde_yaml::Mapping::from_iter([(key.into(), starts.into())]).into(),
             ),
         ]);
         identification.insert("state_probe".into(), probe.into());

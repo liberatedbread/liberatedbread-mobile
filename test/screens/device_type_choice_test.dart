@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/adopt_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_advertisement_provider.dart';
 import 'package:liberated_bread_mobile/providers/ble_provider.dart';
+import 'package:liberated_bread_mobile/providers/classic_printer_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
@@ -23,6 +24,7 @@ import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
 import 'package:liberated_bread_mobile/services/ble_service.dart';
+import 'package:liberated_bread_mobile/services/classic_spp_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_choice_store.dart';
 import 'package:liberated_bread_mobile/widgets/rabbit_air_controls_panel.dart';
@@ -275,6 +277,11 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         bleServiceProvider.overrideWithValue(ble),
+        // A printer's panel connects as it opens, and must not find this
+        // machine's own Bluetooth.
+        classicSppServiceProvider.overrideWithValue(
+          const ClassicSppService.unavailable('not here'),
+        ),
         sharedPreferencesProvider.overrideWithValue(prefs),
         settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
         if (!canReadPicks)

@@ -1819,7 +1819,7 @@ impl From<(&str, &Parameter)> for ParameterDto {
         };
         Self {
             name: name.to_string(),
-            value_type: p.value_type.to_string(),
+            value_type: p.carried_type().to_string(),
             min: p.min.map(|v| v as f64),
             max: p.max.map(|v| v as f64),
             allowed,
@@ -3205,21 +3205,26 @@ pub fn yeelight_decode_reply(request_json: String, line: String) -> YeelightRepl
 pub struct PlainLanRequestDto {
     /// `plain_udp_json` (one datagram, a JSON reply expected),
     /// `plain_tcp_text` (one line down a socket, terminator included),
-    /// `plain_tcp_hex` (one frame of bytes down a socket, complete) or
-    /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]).
+    /// `plain_tcp_hex` (one frame of bytes down a socket, complete),
+    /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]) or
+    /// `plain_tcp_slip` (numbered properties, named by [`Self::names`]).
     pub transport: String,
     pub payload: Vec<u8>,
     /// The port the spec says this protocol listens on.
     pub port: u16,
     /// Bytes to wait for after a `plain_tcp_hex` state request, or zero when
     /// no answer is expected. Read them with
-    /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` one,
-    /// anything but zero means "until it stops talking".
+    /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` or
+    /// `plain_tcp_slip` one, anything but zero means "until it stops talking".
     #[frb(default = "0")]
     pub reply_length: u32,
     /// What to ask first, on the same socket: [`plain_lan_address`] turns the
     /// answer into the payload to send.
     pub ask: Option<PlainLanAskDto>,
+    /// What the numbers in the answer are called, for
+    /// [`plain_lan_decode_slip_reply`].
+    #[frb(default = "const {}")]
+    pub names: HashMap<u32, String>,
 }
 
 /// A question whose answer completes a `plain_tcp_tagged` payload.
@@ -3246,6 +3251,7 @@ impl From<crate::protocol::plain_lan::PlainRequest> for PlainLanRequestDto {
                 token: ask.token as u32,
                 blank: ask.blank,
             }),
+            names: request.names.into_iter().collect(),
         }
     }
 }
@@ -3330,6 +3336,14 @@ pub fn plain_lan_address(
 /// Read what a `plain_tcp_tagged` device sent back.
 pub fn plain_lan_decode_tagged_reply(payload: Vec<u8>) -> PlainLanReplyDto {
     crate::protocol::plain_tagged::decode_reply(&payload).into()
+}
+
+/// Read what a `plain_tcp_slip` device sent back, by the request's names.
+pub fn plain_lan_decode_slip_reply(
+    payload: Vec<u8>,
+    names: HashMap<u32, String>,
+) -> PlainLanReplyDto {
+    crate::protocol::plain_slip::decode_reply(&payload, &names.into_iter().collect()).into()
 }
 
 /// One datagram of a legacy LimitlessLED send, and the wait after it.
@@ -12055,5 +12069,15 @@ services: []
                 (&[], &[]),
             ]
         );
+    }
+
+    #[test]
+    fn a_timer_told_in_digits_is_set_from_a_number() {
+        let yaml = include_str!(
+            "../../../vendor/protocol-specs/device-specs/devices/anova-precision-cooker.yaml"
+        );
+        let send = |value| encode_entity_value(yaml.into(), "Timer".into(), None, value);
+        assert_eq!(send(90.0).unwrap().bytes, b"set timer 90\r");
+        assert!(send(-1.0).is_err());
     }
 }

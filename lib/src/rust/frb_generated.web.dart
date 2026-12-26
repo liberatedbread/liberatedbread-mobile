@@ -198,6 +198,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, double> dco_decode_Map_String_f_64_None(dynamic raw);
 
   @protected
+  Map<int, String> dco_decode_Map_u_32_String_None(dynamic raw);
+
+  @protected
   CatalogueHandle
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     dynamic raw,
@@ -553,6 +556,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassicActionDto dco_decode_classic_action_dto(dynamic raw);
 
   @protected
+  ClassicAlarmDto dco_decode_classic_alarm_dto(dynamic raw);
+
+  @protected
   ClassicCommandDto dco_decode_classic_command_dto(dynamic raw);
 
   @protected
@@ -587,6 +593,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassicValueDto dco_decode_classic_value_dto(dynamic raw);
+
+  @protected
+  ClassicWriteDto dco_decode_classic_write_dto(dynamic raw);
 
   @protected
   CodeplugBlockDto dco_decode_codeplug_block_dto(dynamic raw);
@@ -801,6 +810,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ClassicActionDto> dco_decode_list_classic_action_dto(dynamic raw);
 
   @protected
+  List<ClassicAlarmDto> dco_decode_list_classic_alarm_dto(dynamic raw);
+
+  @protected
   List<ClassicCommandDto> dco_decode_list_classic_command_dto(dynamic raw);
 
   @protected
@@ -826,6 +838,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ClassicValueDto> dco_decode_list_classic_value_dto(dynamic raw);
+
+  @protected
+  List<ClassicWriteDto> dco_decode_list_classic_write_dto(dynamic raw);
 
   @protected
   List<CodeplugBlockDto> dco_decode_list_codeplug_block_dto(dynamic raw);
@@ -1029,6 +1044,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(int, Uint8List)> dco_decode_list_record_u_16_list_prim_u_8_strict(
     dynamic raw,
   );
+
+  @protected
+  List<(int, String)> dco_decode_list_record_u_32_string(dynamic raw);
 
   @protected
   List<ReplyWaitDto> dco_decode_list_reply_wait_dto(dynamic raw);
@@ -1520,6 +1538,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (int, Uint8List) dco_decode_record_u_16_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  (int, String) dco_decode_record_u_32_string(dynamic raw);
+
+  @protected
   RejoinDto dco_decode_rejoin_dto(dynamic raw);
 
   @protected
@@ -1844,6 +1865,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, double> sse_decode_Map_String_f_64_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<int, String> sse_decode_Map_u_32_String_None(
     SseDeserializer deserializer,
   );
 
@@ -2311,6 +2337,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClassicActionDto sse_decode_classic_action_dto(SseDeserializer deserializer);
 
   @protected
+  ClassicAlarmDto sse_decode_classic_alarm_dto(SseDeserializer deserializer);
+
+  @protected
   ClassicCommandDto sse_decode_classic_command_dto(
     SseDeserializer deserializer,
   );
@@ -2353,6 +2382,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ClassicValueDto sse_decode_classic_value_dto(SseDeserializer deserializer);
+
+  @protected
+  ClassicWriteDto sse_decode_classic_write_dto(SseDeserializer deserializer);
 
   @protected
   CodeplugBlockDto sse_decode_codeplug_block_dto(SseDeserializer deserializer);
@@ -2619,6 +2651,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ClassicAlarmDto> sse_decode_list_classic_alarm_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ClassicCommandDto> sse_decode_list_classic_command_dto(
     SseDeserializer deserializer,
   );
@@ -2660,6 +2697,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ClassicValueDto> sse_decode_list_classic_value_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ClassicWriteDto> sse_decode_list_classic_write_dto(
     SseDeserializer deserializer,
   );
 
@@ -2937,6 +2979,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(int, Uint8List)> sse_decode_list_record_u_16_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<(int, String)> sse_decode_list_record_u_32_string(
     SseDeserializer deserializer,
   );
 
@@ -3572,6 +3619,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  (int, String) sse_decode_record_u_32_string(SseDeserializer deserializer);
+
+  @protected
   RejoinDto sse_decode_rejoin_dto(SseDeserializer deserializer);
 
   @protected
@@ -3968,6 +4018,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_f_64_None(
     Map<String, double> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_u_32_String_None(
+    Map<int, String> self,
     SseSerializer serializer,
   );
 
@@ -4564,6 +4620,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_classic_alarm_dto(
+    ClassicAlarmDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_classic_command_dto(
     ClassicCommandDto self,
     SseSerializer serializer,
@@ -4632,6 +4694,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_classic_value_dto(
     ClassicValueDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_classic_write_dto(
+    ClassicWriteDto self,
     SseSerializer serializer,
   );
 
@@ -5005,6 +5073,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_classic_alarm_dto(
+    List<ClassicAlarmDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_classic_command_dto(
     List<ClassicCommandDto> self,
     SseSerializer serializer,
@@ -5055,6 +5129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_classic_value_dto(
     List<ClassicValueDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_classic_write_dto(
+    List<ClassicWriteDto> self,
     SseSerializer serializer,
   );
 
@@ -5403,6 +5483,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_record_u_16_list_prim_u_8_strict(
     List<(int, Uint8List)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_record_u_32_string(
+    List<(int, String)> self,
     SseSerializer serializer,
   );
 
@@ -6213,6 +6299,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_u_16_list_prim_u_8_strict(
     (int, Uint8List) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_u_32_string(
+    (int, String) self,
     SseSerializer serializer,
   );
 

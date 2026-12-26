@@ -278,6 +278,12 @@ class RadioCodeplug {
   /// its regions (`regions` in the codec's `models.rs`), all channels.
   static const int settingsStart = 0x8040;
 
+  /// The first region boundary in this model's image.
+  static int settingsStartFor(String modelId) =>
+      radioProfileById(modelId)?.programmingFamily == ProgrammingFamily.bleRt950
+      ? 0x8000
+      : settingsStart;
+
   /// Whether this is an image of the older family, all of them read over a
   /// cable.
   bool get _overCable =>
@@ -298,7 +304,7 @@ class RadioCodeplug {
   /// No radio in use looks like this either. Copies like it exist all the
   /// same: demo mode once saved its made-up radio's among the real ones.
   bool get hasNoSettings {
-    final start = _overCable ? _auxStart : settingsStart;
+    final start = _overCable ? _auxStart : settingsStartFor(modelId);
     return isBlank || (length > start && _erasedFrom(start));
   }
 

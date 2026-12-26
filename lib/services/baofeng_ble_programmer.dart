@@ -10,6 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
     show AnyhowException;
 
 import '../core/log.dart';
+import '../models/ble_discovered_service.dart';
 import '../models/radio_channel.dart';
 import '../models/radio_profile.dart';
 import '../src/rust/api/radio_api.dart' as rust;
@@ -25,6 +26,46 @@ import 'radio_programmer.dart';
 /// back, no pairing. The whole serial protocol is tunnelled through it.
 const String baofengUartService = '0000ffe0-0000-1000-8000-00805f9b34fb';
 const String baofengUartCharacteristic = '0000ffe1-0000-1000-8000-00805f9b34fb';
+const String radtelPreferredDataCharacteristic =
+    '0000ff32-0000-1000-8000-00805f9b34fb';
+const String radtelAlternateDataCharacteristic =
+    '0000ffe2-0000-1000-8000-00805f9b34fb';
+
+/// Where the RT-950 Pro takes the write that unlocks its data channel.
+const String radtelControlCharacteristic =
+    '0000ff31-0000-1000-8000-00805f9b34fb';
+
+/// Select the stock Radtel data channel, or the Baofeng UART unchanged.
+String selectRadioDataCharacteristic(
+  List<BleDiscoveredService> services,
+  RadioProfile profile,
+) {
+  if (profile.programmingFamily != ProgrammingFamily.bleRt950) {
+    return baofengUartCharacteristic;
+  }
+  final available = <String>{
+    for (final service in services)
+      if (service.uuid.toLowerCase() == baofengUartService)
+        for (final characteristic in service.characteristics)
+          if (characteristic.canNotify &&
+              (characteristic.canWrite ||
+                  characteristic.canWriteWithResponse ||
+                  characteristic.canWriteWithoutResponse))
+            characteristic.uuid.toLowerCase(),
+  };
+  for (final candidate in [
+    radtelPreferredDataCharacteristic,
+    baofengUartCharacteristic,
+    radtelAlternateDataCharacteristic,
+  ]) {
+    if (available.contains(candidate)) return candidate;
+  }
+  throw const RadioProtocolException(
+    'This device has no RT-950 Pro programming data channel. Check the selected '
+    'model and that the radio is running stock firmware with wireless '
+    'programming enabled.',
+  );
+}
 
 /// How patient the Bluetooth conversation is.
 ///
@@ -42,10 +83,15 @@ class BleTiming {
   /// and after a magic it ignored before it will hear the next.
   final Duration settle;
 
+  /// How long to wait for the RT-950 Pro's answer to being unlocked, which would
+  /// otherwise be read as the answer to the first command.
+  final Duration unlock;
+
   const BleTiming({
     this.step = const Duration(seconds: 8),
     this.connect = const Duration(seconds: 20),
     this.settle = const Duration(milliseconds: 200),
+    this.unlock = const Duration(seconds: 1),
   });
 }
 
@@ -83,7 +129,8 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
 
   @override
   bool supports(RadioProfile profile) =>
-      profile.programmingFamily == ProgrammingFamily.bleUv17Pro &&
+      (profile.programmingFamily == ProgrammingFamily.bleUv17Pro ||
+          profile.programmingFamily == ProgrammingFamily.bleRt950) &&
       profile.isProgrammable;
 
   @override
@@ -93,12 +140,12 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
   }) async {
     // The session is the whole of it: connecting, the ident and the
     // handshake all happen before a body runs, and the disconnect after.
-    await _session(
-      deviceId,
-      profile,
-      (_) => const Stream.empty(),
-    ).drain<void>();
-    return RadioIdentity(profile: profile);
+    String? reported;
+    await _session(deviceId, profile, (session) {
+      reported = session.reportedModel;
+      return const Stream<RadioProgressEvent>.empty();
+    }).drain<void>();
+    return RadioIdentity(profile: profile, reported: reported);
   }
 
   @override
@@ -280,7 +327,13 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
       // connected — and stopped advertising — until the app died.
       await connectWithin(_ble, deviceId, timing.connect);
       connected = true;
-      await _ble.discoverServices(deviceId).timeout(timing.step);
+      final services = await _ble
+          .discoverServices(deviceId)
+          .timeout(timing.step);
+      final dataCharacteristic = selectRadioDataCharacteristic(
+        services,
+        profile,
+      );
 
       // A 0x44-byte reply arrives as three notifications at the minimum
       // MTU; the inbox reassembles them.
@@ -289,7 +342,7 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
           .subscribeCharacteristic(
             deviceId,
             baofengUartService,
-            baofengUartCharacteristic,
+            dataCharacteristic,
           )
           // A failed notify setup (a refused CCCD write, a pairing demand)
           // arrives as an error on this stream. Unhandled, it went to the
@@ -309,15 +362,19 @@ class BaofengBleProgrammer implements RadioProgrammer, RadioWritePreflight {
         deviceId: deviceId,
         inbox: inbox,
         timing: timing,
+        dataCharacteristic: dataCharacteristic,
+        slowFlash: profile.programmingFamily == ProgrammingFamily.bleRt950,
       );
 
       yield const RadioProgressEvent(
         stage: RadioProgressStage.identifying,
         message: 'Waking the radio…',
       );
+      await session.unlock(profile.id, services);
       await session.identify(profile.id);
 
       yield* body(session);
+      await session.end(profile.id);
     } on TimeoutException {
       throw const RadioTimeoutException();
     } finally {
@@ -341,12 +398,20 @@ class _RadioSession {
   final String deviceId;
   final ByteInbox inbox;
   final BleTiming timing;
+  final String dataCharacteristic;
+
+  /// Whether the radio can take seconds to store a block, as the RT-950 Pro does.
+  final bool slowFlash;
+
+  String? reportedModel;
 
   _RadioSession({
     required this.ble,
     required this.deviceId,
     required this.inbox,
     required this.timing,
+    this.dataCharacteristic = baofengUartCharacteristic,
+    this.slowFlash = false,
   });
 
   // Both timeouts are translated here, not by the session's catch: a
@@ -357,9 +422,9 @@ class _RadioSession {
   // the generic "did not finish".
 
   /// A reply of exactly [count] bytes.
-  Future<List<int>> _take(int count) async {
+  Future<List<int>> _take(int count, {Duration? within}) async {
     try {
-      return await inbox.take(count, timing.step);
+      return await inbox.take(count, within ?? timing.step);
     } on TimeoutException {
       throw const RadioTimeoutException();
     }
@@ -371,7 +436,7 @@ class _RadioSession {
           .writeCharacteristic(
             deviceId,
             baofengUartService,
-            baofengUartCharacteristic,
+            dataCharacteristic,
             bytes,
           )
           .timeout(timing.step);
@@ -382,6 +447,51 @@ class _RadioSession {
 
   Future<void> _pause(Duration duration) async {
     if (duration > Duration.zero) await Future<void>.delayed(duration);
+  }
+
+  /// Open the data channel of a model that keeps it shut until asked.
+  Future<void> unlock(
+    String modelId,
+    List<BleDiscoveredService> services,
+  ) async {
+    final request = await rust.radioBluetoothUnlock(modelId: modelId);
+    if (request == null) return;
+    final control = services
+        .where(
+          (s) => s.characteristics.any(
+            (c) => c.uuid.toLowerCase() == radtelControlCharacteristic,
+          ),
+        )
+        .firstOrNull;
+    if (control == null) {
+      Log.radio.info('$modelId has no control channel to unlock');
+      return;
+    }
+    await ble
+        .writeCharacteristic(
+          deviceId,
+          control.uuid,
+          radtelControlCharacteristic,
+          request,
+        )
+        .timeout(timing.step);
+    try {
+      await inbox.take(request.length, timing.unlock);
+    } on TimeoutException {
+      Log.radio.debug('no answer to the unlock');
+    }
+  }
+
+  /// Tell a model that expects it that the session is over. What was asked of
+  /// it is done by now, so a link already gone is no failure.
+  Future<void> end(String modelId) async {
+    final request = await rust.radioEndCommand(modelId: modelId);
+    if (request == null) return;
+    try {
+      await _send(request);
+    } on Object catch (e) {
+      Log.radio.debug('could not end the session', error: e);
+    }
   }
 
   /// The ident magic, then the model's three-step handshake.
@@ -429,12 +539,28 @@ class _RadioSession {
     }
     await _pause(timing.settle);
 
-    for (final step in await rust.radioHandshakeSteps(modelId: modelId)) {
+    final steps = await rust.radioHandshakeSteps(modelId: modelId);
+    for (var index = 0; index < steps.length; index++) {
+      final step = steps[index];
       await _send(step.request);
-      // The reply is read and discarded: what matters is that the radio
-      // answered with the right number of bytes, which is how the two ends
-      // stay in step.
-      await _take(step.expectedReplyLen);
+      final reply = await _take(step.expectedReplyLen);
+      if (!await rust.radioHandshakeReplyMatches(
+        modelId: modelId,
+        stepIndex: index,
+        reply: reply,
+      )) {
+        throw RadioProtocolException.diagnosed(
+          RadioDiagnostics.unrecognizedIdent(reply),
+          'The radio answered as a different model or firmware. Nothing was '
+          'read or written. Check the model printed on it: the plain RT-950 '
+          'is not the RT-950 Pro.',
+        );
+      }
+      if (index == 1 &&
+          radioProfileById(modelId)?.programmingFamily ==
+              ProgrammingFamily.bleRt950) {
+        reportedModel = String.fromCharCodes(reply).trim();
+      }
     }
   }
 
@@ -460,7 +586,10 @@ class _RadioSession {
     final List<int> ack;
     try {
       await _send(await rust.radioWriteCommand(addr: addr, data: data));
-      ack = await _take(1);
+      ack = await _take(
+        1,
+        within: slowFlash ? const Duration(seconds: 30) : null,
+      );
     } on RadioTimeoutException {
       // A write that stopped part way leaves the radio half-programmed,
       // which "check it is in range" alone does not tell anyone.
@@ -475,6 +604,10 @@ class _RadioSession {
         'now hold a partly written codeplug — restore your backup before '
         'using it.',
       );
+    }
+    // Everything past the channels is committed to flash as it is written.
+    if (slowFlash && addr >= 0x8000) {
+      await _pause(const Duration(milliseconds: 50));
     }
   }
 }

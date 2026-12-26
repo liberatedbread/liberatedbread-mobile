@@ -38,8 +38,12 @@ typedef DatagramBinder =
 /// When `reusePort` is requested it is tried first and, if the platform rejects
 /// it, the bind is retried once without it — a single MDnsClient owns the port
 /// on mobile, so dropping SO_REUSEPORT there costs nothing. `reuseAddress` is
-/// honoured unchanged: it is supported everywhere and is the option that lets a
-/// bind coexist with a well-behaved holder of the port.
+/// supported everywhere and is the option that lets a bind coexist with a
+/// well-behaved holder of the port.
+///
+/// Neither is asked for on port 0, "any free port": Linux takes a shareable
+/// socket as leave to hand out one already in use by another shareable socket,
+/// and one of the two then gets the other's replies.
 Future<RawDatagramSocket> bindDatagramSocket(
   dynamic host,
   int port, {
@@ -54,11 +58,11 @@ Future<RawDatagramSocket> bindDatagramSocket(
       RawDatagramSocket.bind(
         host,
         port,
-        reuseAddress: reuseAddress,
+        reuseAddress: reuseAddress && port != 0,
         reusePort: reusePort,
         ttl: ttl,
       );
-  if (!reusePort) return bind(reusePort: false);
+  if (!reusePort || port == 0) return bind(reusePort: false);
   return withReusePortFallback(bind);
 }
 

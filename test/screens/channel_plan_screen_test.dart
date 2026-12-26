@@ -239,6 +239,14 @@ void main() {
       });
     }
 
+    test('the Pro keeps HF and airband in its memory-channel ranges', () {
+      final ranges = memoryChannelRanges(rt950ProProfile);
+      expect(ranges, hasLength(4));
+      expect(rangesContain(ranges, 27601250), isTrue);
+      expect(rangesContain(ranges, 121500000), isTrue);
+      expect(rangesContain(ranges, 101100000), isFalse);
+    });
+
     test('memory ranges are receive ranges with broadcast FM left out', () {
       for (final profile in radioProfiles) {
         final ranges = memoryChannelRanges(profile);

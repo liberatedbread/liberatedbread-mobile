@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/providers/classic_printer_provider.dart';
+import 'package:liberated_bread_mobile/providers/entry_before_connect_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart';
@@ -65,7 +66,12 @@ ScanMatch _match(DeviceSpecDto spec, {int index = 0}) => ScanMatch(
   matchedServiceTypes: const [],
 );
 
-const _request = ClassicPrinterRequest(
+ClassicPrinterProfile? _profile(ProviderContainer c) {
+  final entry = c.read(entryBeforeConnectProvider(_request));
+  return entry == null ? null : classicProfileOf(entry);
+}
+
+const _request = BeforeConnect(
   deviceId: _id,
   identity: ScanIdentity(
     name: 'QL-1110NWB0000',
@@ -106,7 +112,7 @@ void main() {
   test('a name-matched network/Classic QL is not sent to GATT', () async {
     final c = await container(matches: (_) => [_match(_ql)]);
 
-    final profile = c.read(classicPrinterProfileProvider(_request));
+    final profile = _profile(c);
 
     expect(profile, isNotNull);
     expect(profile!.specYaml, 'ql');
@@ -125,19 +131,19 @@ void main() {
       ],
     );
 
-    expect(c.read(classicPrinterProfileProvider(_request)), isNotNull);
+    expect(_profile(c), isNotNull);
   });
 
   test(
     'an ordinary BLE match and a contested match stay on the GATT path',
     () async {
       final ordinary = await container(matches: (_) => [_match(_other)]);
-      expect(ordinary.read(classicPrinterProfileProvider(_request)), isNull);
+      expect(_profile(ordinary), isNull);
 
       final tied = await container(
         matches: (_) => [_match(_ql), _match(_other, index: 1)],
       );
-      expect(tied.read(classicPrinterProfileProvider(_request)), isNull);
+      expect(_profile(tied), isNull);
     },
   );
 }

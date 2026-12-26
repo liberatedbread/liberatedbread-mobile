@@ -23,6 +23,7 @@
 
 pub mod codeplug;
 pub mod models;
+pub mod rt950;
 pub mod uv17pro;
 pub mod uv5r;
 

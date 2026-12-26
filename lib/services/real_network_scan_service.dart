@@ -412,7 +412,15 @@ List<int>? mdnsFirstLabelBytes(String serviceType) {
 /// match, the same way the Kasa/Ubiquiti transports set a device's glyph from
 /// what it told us. Compared on the trimmed stem (no trailing dot, no `.local`)
 /// so `_printer._tcp.local.` and `_printer._tcp` are the same entry.
-String? mdnsPictogram(Iterable<String> serviceTypes) {
+///
+/// A Dyson says which machine it is in its [instanceName]
+/// (`<productType>_<serial>`), where one spec covers every shape they sell:
+/// 475 (Pure Cool Link) and 438, with or without a letter suffix (the rest of
+/// the TP line), are towers. The desk and Hot+Cool machines are not.
+String? mdnsPictogram(
+  Iterable<String> serviceTypes, {
+  String instanceName = '',
+}) {
   const printerTypes = {
     '_ipp._tcp',
     '_ipps._tcp',
@@ -424,9 +432,14 @@ String? mdnsPictogram(Iterable<String> serviceTypes) {
     if (t.endsWith('.')) t = t.substring(0, t.length - 1);
     if (t.endsWith('.local')) t = t.substring(0, t.length - '.local'.length);
     if (printerTypes.contains(t)) return 'printer';
+    if (t == '_dyson_mqtt._tcp' && _dysonTower.hasMatch(instanceName)) {
+      return 'tower-air-purifier';
+    }
   }
   return null;
 }
+
+final _dysonTower = RegExp(r'^(475|438)[a-z]?_', caseSensitive: false);
 
 /// Where a scan gets the UDP probes the catalogue declares.
 typedef UdpProbeSource = Future<List<UdpProbeDto>> Function();
@@ -2997,7 +3010,9 @@ class RealNetworkScanService implements NetworkScanService {
               host: txtHost,
               name: instanceNameOf(instanceName),
               serviceTypes: [serviceTypeOf(instanceName)],
-              pictogram: mdnsPictogram([serviceTypeOf(instanceName)]),
+              pictogram: mdnsPictogram([
+                serviceTypeOf(instanceName),
+              ], instanceName: instanceNameOf(instanceName)),
               txt: txt,
               sources: const {NetworkDiscoverySource.mdns},
               discoveredAt: DateTime.now(),
@@ -3036,7 +3051,9 @@ class RealNetworkScanService implements NetworkScanService {
             hostname: srv.target,
             port: srv.port,
             serviceTypes: [serviceTypeOf(instanceName)],
-            pictogram: mdnsPictogram([serviceTypeOf(instanceName)]),
+            pictogram: mdnsPictogram([
+              serviceTypeOf(instanceName),
+            ], instanceName: instanceNameOf(instanceName)),
             txt: txt,
             sources: const {NetworkDiscoverySource.mdns},
             discoveredAt: DateTime.now(),
