@@ -206,7 +206,10 @@ Future<void> sendServiceCommand(
 class DecodedValueWidget extends ConsumerStatefulWidget {
   final String deviceId;
   final String serviceUuid;
-  final String specYaml;
+
+  /// The matched spec, or null for a service the Bluetooth SIG defines and no
+  /// spec describes, which the core reads from its own tables.
+  final String? specYaml;
   final CharacteristicDto specChar;
   final bool canRead;
   final bool canNotify;
@@ -252,6 +255,13 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   int _arrivalSeq = 0;
   int _appliedSeq = 0;
 
+  /// The notifications before the latest, oldest first, for a standard
+  /// characteristic whose reading takes several (see
+  /// [SpecCodec.decodeStandardValue]). At the usual one a second, enough to
+  /// tell a slow cadence from a stop.
+  static const _recentLimit = 4;
+  final List<List<int>> _recent = [];
+
   @override
   void initState() {
     super.initState();
@@ -282,6 +292,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     _readUnanswered = false;
     _arrivalSeq = 0;
     _appliedSeq = 0;
+    _recent.clear();
     if (widget.canRead) unawaited(_read(generation));
     if (widget.canNotify) _subscribe(generation);
   }
@@ -292,7 +303,12 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     super.dispose();
   }
 
-  Future<void> _decodeAndSet(List<int> bytes, int seq, int generation) async {
+  Future<void> _decodeAndSet(
+    List<int> bytes,
+    int seq,
+    int generation, {
+    List<List<int>> recent = const [],
+  }) async {
     if (!mounted || generation != _generation) return;
     final codec = ref.read(bleSpecCodecProvider(widget.deviceId));
     final forwarder = ref.read(haForwarderProvider);
@@ -302,17 +318,24 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     final specChar = widget.specChar;
     final List<DecodedValueDto> decoded;
     try {
-      decoded = await codec.decodeValue(
-        specYaml: specYaml,
-        serviceUuid: serviceUuid,
-        charUuid: specChar.uuid,
-        bytes: bytes,
-      );
+      decoded = specYaml == null
+          ? await codec.decodeStandardValue(
+              serviceUuid: serviceUuid,
+              charUuid: specChar.uuid,
+              recent: recent,
+              bytes: bytes,
+            )
+          : await codec.decodeValue(
+              specYaml: specYaml,
+              serviceUuid: serviceUuid,
+              charUuid: specChar.uuid,
+              bytes: bytes,
+            );
     } catch (e) {
       // The device answered and the spec's format rejected it: what the
       // "unexpected response" banner reports. The callers still show their
       // own error.
-      if (mounted && generation == _generation) {
+      if (specYaml != null && mounted && generation == _generation) {
         recordUndecodableBle(
           ref,
           deviceId: deviceId,
@@ -401,8 +424,13 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
           (bytes) {
             if (generation != _generation) return;
             final seq = ++_arrivalSeq;
+            final recent = List.of(_recent);
+            _recent.add(bytes);
+            if (_recent.length > _recentLimit) _recent.removeAt(0);
             unawaited(
-              _decodeAndSet(bytes, seq, generation).catchError((Object e) {
+              _decodeAndSet(bytes, seq, generation, recent: recent).catchError((
+                Object e,
+              ) {
                 if (mounted &&
                     generation == _generation &&
                     seq >= _appliedSeq) {
@@ -483,7 +511,11 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     final values = _values;
     if (values == null || values.isEmpty) {
       return Text(
-        '(no value)',
+        // A strap or a scale sends when it has something to say, and nothing
+        // is wrong until then.
+        _values == null && widget.canNotify && !widget.canRead
+            ? 'Waiting for a reading...'
+            : '(no value)',
         style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
       );
     }

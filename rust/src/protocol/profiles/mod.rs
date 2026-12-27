@@ -8,6 +8,7 @@
 
 pub mod battery;
 pub mod device_info;
+pub mod sig;
 
 use std::borrow::Cow;
 
@@ -85,6 +86,8 @@ pub enum StandardProfile {
     BatteryService,
     /// Device Information Service (0x180A)
     DeviceInformation,
+    /// Any other service [`sig::SERVICES`] describes.
+    Sig(&'static sig::ServiceDef),
 }
 
 impl StandardProfile {
@@ -93,6 +96,7 @@ impl StandardProfile {
         match self {
             StandardProfile::BatteryService => "Battery Service",
             StandardProfile::DeviceInformation => "Device Information",
+            StandardProfile::Sig(def) => def.name,
         }
     }
 
@@ -101,6 +105,7 @@ impl StandardProfile {
         match self {
             StandardProfile::BatteryService => "180f",
             StandardProfile::DeviceInformation => "180a",
+            StandardProfile::Sig(def) => def.uuid,
         }
     }
 
@@ -109,7 +114,22 @@ impl StandardProfile {
         match self {
             StandardProfile::BatteryService => Box::new(battery::BatteryServiceProtocol::new()),
             StandardProfile::DeviceInformation => Box::new(device_info::DeviceInfoProtocol::new()),
+            StandardProfile::Sig(def) => Box::new(sig::SigServiceProtocol(def)),
         }
+    }
+
+    /// What a command of this profile does, in a sentence.
+    pub fn command_description(self, char_uuid: &str, command: &str) -> Option<&'static str> {
+        let StandardProfile::Sig(def) = self else {
+            return None;
+        };
+        let short = normalize_uuid(char_uuid);
+        def.characteristics
+            .iter()
+            .filter(|c| c.uuid == short)
+            .flat_map(|c| c.commands)
+            .find(|c| c.name == command)
+            .map(|c| c.description)
     }
 
     /// Characteristic metadata for this profile (uuid, name, can_read, can_write, can_notify).
@@ -132,6 +152,17 @@ impl StandardProfile {
                     can_notify: def.can_notify,
                 })
                 .collect(),
+            StandardProfile::Sig(def) => def
+                .characteristics
+                .iter()
+                .map(|c| ProfileCharacteristicInfo {
+                    uuid: full_uuid(c.uuid),
+                    name: c.name.to_string(),
+                    can_read: c.can_read,
+                    can_write: !c.commands.is_empty(),
+                    can_notify: c.can_notify,
+                })
+                .collect(),
         }
     }
 }
@@ -146,7 +177,7 @@ pub struct ProfileCharacteristicInfo {
     pub can_notify: bool,
 }
 
-/// All known standard profiles.
+/// The profiles with a module of their own; [`sig::SERVICES`] has the rest.
 const ALL_PROFILES: &[StandardProfile] = &[
     StandardProfile::BatteryService,
     StandardProfile::DeviceInformation,
@@ -162,6 +193,7 @@ pub fn lookup(service_uuid: &str) -> Option<StandardProfile> {
         .iter()
         .find(|p| p.short_uuid() == normalized)
         .copied()
+        .or_else(|| sig::service(&normalized).map(StandardProfile::Sig))
 }
 
 /// Strip leading zeros from a borrowed string slice, keeping at least one

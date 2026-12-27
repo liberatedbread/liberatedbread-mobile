@@ -28,7 +28,10 @@ import 'typed_command_widget.dart';
 class TypedCharacteristicWidget extends StatelessWidget {
   final String deviceId;
   final String serviceUuid;
-  final String specYaml;
+
+  /// Null for a standard service no spec describes, where [specChar] is the
+  /// core's own definition of it.
+  final String? specYaml;
   final CharacteristicDto specChar;
   final BleDiscoveredCharacteristic discovered;
   final Set<String> excludedCommands;

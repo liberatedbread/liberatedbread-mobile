@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/ble_discovered_service.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -212,6 +213,19 @@ void main() {
           gattTableOf(spec, characteristics: false),
         );
         final now = await offered(spec, table);
+        // A unit that holds nothing but standard services, and is not heard to
+        // say who it is, could be anyone's. It is shown by the standard,
+        // whatever products are specified the same.
+        if (!named && now.isEmpty) {
+          final standard = await c.read(
+            standardServicesProvider(
+              standardServicesKey(table.map((s) => s.uuid)),
+            ).future,
+          );
+          if (isStandardDevice(foundCharacteristicsOf(table), standard)) {
+            continue;
+          }
+        }
         // Its own firmware: one with more in a service than the spec knows of,
         // one with less.
         final more = await offered(spec, [
