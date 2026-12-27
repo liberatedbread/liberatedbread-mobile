@@ -266,8 +266,8 @@ void main() {
     ]);
 
     expect(profiles, hasLength(1));
-    expect(profiles.single.serviceUuid, '0000180f-0000-1000-8000-00805f9b34fb');
-    expect(profiles.single.profileName, contains('Battery'));
+    expect(profiles.single.uuid, '0000180f-0000-1000-8000-00805f9b34fb');
+    expect(profiles.single.name, contains('Battery'));
   });
 
   test('a Kasa bulb reads on and brightness by role, held or not', () async {
