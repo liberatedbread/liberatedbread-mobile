@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
   Beddit sleep trackers have their commands too. None of it has been tried on
   the real devices yet.
+- **Standard Bluetooth devices, whoever made them.** Heart rate straps,
+  thermometers, scales, blood pressure cuffs, pulse oximeters, glucose meters,
+  bike and running sensors, power meters, gym machines and weather sensors that
+  follow the Bluetooth standard now show their readings instead of raw bytes.
+  Key finders can be made to alert. Gym machines are read, not controlled. Not
+  yet tried on real hardware.
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
@@ -113,6 +119,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ember mugs are not asked to pair just by being opened.** The app read the
+  mug's protected key by itself, which could drop the connection. It now reads
+  it only when you ask.
+- **A plain weather sensor is no longer called a Xiaomi thermometer**, nor a
+  plain key finder an iTag, just for using the same standard Bluetooth service.
 - **Pill box alarms stay as the app shows them.** The raw commands could change
   an alarm without the alarm list knowing, so it still said "Sent". And a change
   made while another was being sent is no longer lost if the link drops.

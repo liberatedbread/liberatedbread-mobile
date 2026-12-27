@@ -449,9 +449,22 @@ class RealSpecCodec implements SpecCodec {
   }
 
   @override
-  Future<List<ProfileInfoDto>> identifyStandardProfiles(
+  Future<List<ServiceDto>> identifyStandardProfiles(
     List<String> serviceUuids,
   ) => rust.identifyStandardProfiles(serviceUuids: serviceUuids);
+
+  @override
+  Future<List<DecodedValueDto>> decodeStandardValue({
+    required String serviceUuid,
+    required String charUuid,
+    List<List<int>> recent = const [],
+    required List<int> bytes,
+  }) => rust.decodeStandardValue(
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    recent: [for (final frame in recent) Uint8List.fromList(frame)],
+    bytes: bytes,
+  );
 
   @override
   Future<EntityWriteDto> encodeEntityValue({
