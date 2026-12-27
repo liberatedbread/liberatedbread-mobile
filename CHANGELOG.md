@@ -119,6 +119,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ember mugs are not asked to pair just by being opened.** The app read the
+  mug's protected key by itself, which could drop the connection. It now reads
+  it only when you ask.
 - **A plain weather sensor is no longer called a Xiaomi thermometer**, nor a
   plain key finder an iTag, just for using the same standard Bluetooth service.
 - **Pill box alarms stay as the app shows them.** The raw commands could change

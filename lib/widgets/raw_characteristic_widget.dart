@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/gatt_read_policy.dart';
 import '../core/hex.dart';
 import '../models/ble_discovered_service.dart';
 import '../providers/ble_provider.dart';
@@ -114,7 +115,8 @@ class _RawCharacteristicWidgetState
   void initState() {
     super.initState();
     if (widget.writeOnly) return;
-    if (widget.characteristic.canRead) {
+    if (widget.characteristic.canRead &&
+        allowsAutomaticGattRead(widget.characteristic.uuid)) {
       _read();
     }
     if (widget.characteristic.canNotify) {
