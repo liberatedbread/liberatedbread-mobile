@@ -236,10 +236,15 @@ pub const SERVICES: &[ServiceDef] = &[
                     ("record_number", None),
                 ],
             ),
-            write(
-                "2a52",
-                "Stored Glucose Records",
-                &[
+            // Its answer is a field so that it is subscribed to: a meter
+            // refuses a request nobody is listening for the answer to.
+            CharDef {
+                uuid: "2a52",
+                name: "Stored Glucose Records",
+                can_read: false,
+                can_notify: true,
+                fields: &[("meter_answer", None)],
+                commands: &[
                     CommandDef {
                         name: "send_latest_record",
                         description: "Ask the meter for its newest stored reading.",
@@ -251,7 +256,7 @@ pub const SERVICES: &[ServiceDef] = &[
                         bytes: &[0x01, 0x01],
                     },
                 ],
-            ),
+            },
         ],
     },
     ServiceDef {
@@ -687,6 +692,25 @@ fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedVal
         "2a07" => f.number("transmit_power", f64::from(r.int(1)?), 0),
         "2a2b" => f.when("device_time", r.timestamp()?),
         "2a18" => glucose(r, f)?,
+        "2a52" => {
+            // Response Code; anything else is no answer to what is sent here.
+            if r.uint(1)? == 0x06 {
+                r.take(2)?;
+                const ANSWERS: &[&str] = &[
+                    "unknown",
+                    "records sent",
+                    "request not supported",
+                    "invalid request",
+                    "request not supported",
+                    "invalid request",
+                    "no records found",
+                    "could not stop",
+                    "not completed",
+                    "request not supported",
+                ];
+                f.text("meter_answer", label(r.uint(1)?, ANSWERS));
+            }
+        }
         "2a1c" | "2a1e" => temperature(r, f)?,
         "2a1d" => f.text("measured_on", temperature_site(r.uint(1)?)),
         "2a37" => heart_rate(r, f)?,
@@ -1680,6 +1704,13 @@ mod tests {
         molar[10] = 55;
         molar[11] = 0xC0;
         assert_eq!(decoded("1808", "2a18", &[], &molar)[0], "glucose_molar=5.5");
+    }
+
+    #[test]
+    fn a_glucose_meter_answers_a_request_for_records() {
+        let answer = |code| decoded("1808", "2a52", &[], &[0x06, 0x00, 0x01, code]);
+        assert_eq!(answer(1), ["meter_answer=records sent"]);
+        assert_eq!(answer(6), ["meter_answer=no records found"]);
     }
 
     #[test]

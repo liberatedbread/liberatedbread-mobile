@@ -197,6 +197,39 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('a glucose meter is listened to before it is asked', (
+      tester,
+    ) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      final notify = StreamController<List<int>>.broadcast();
+      addTearDown(notify.close);
+      final ble = FakeBleService(notifyStream: notify.stream);
+      await show(tester, ble, [
+        BleDiscoveredService(
+          uuid: _uuid('1808'),
+          characteristics: [
+            BleDiscoveredCharacteristic(
+              uuid: _uuid('2a18'),
+              canRead: false,
+              canWrite: false,
+              canNotify: true,
+            ),
+            BleDiscoveredCharacteristic(
+              uuid: _uuid('2a52'),
+              canRead: false,
+              canWrite: true,
+              canNotify: true,
+            ),
+          ],
+        ),
+      ]);
+      await until(
+        tester,
+        find.widgetWithText(ElevatedButton, 'Send latest record'),
+      );
+      expect(ble.subscriptions, containsAll([_uuid('2a18'), _uuid('2a52')]));
+    });
+
     testWidgets('a key finder can be made to alert', (tester) async {
       if (!rustReady) return markTestSkipped('Rust lib not loaded');
       final ble = FakeBleService();
