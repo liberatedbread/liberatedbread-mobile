@@ -133,27 +133,8 @@ check_frb_bindings() {
     return 0
   fi
   ./scripts/generate-bindings.sh
-  # generate-bindings.sh settles the one spelling known to vary with rustc; the
-  # -I is for the next one.
-  # -I exempts exactly one hunk: flutter_rust_bridge's header comment listing
-  # the trait methods it declined to bind takes its names from derive
-  # expansions, so `#[derive(Eq)]` reads as `assert_receiver_is_total_eq` under
-  # rustc 1.94 and `assert_fields_are_eq` under 1.97. Nothing in the bindings
-  # changes with it, and CI floats on stable, so without the exemption a rustc
-  # release fails this check for a comment. A hunk carrying anything else still
-  # fails. Keep in sync with .github/workflows/ci.yml.
-  git diff --exit-code \
-    -I '^// These function are ignored because they are on traits' \
-    lib/src/rust/ rust/src/frb_generated.rs
-  # What is left differing now is the exempted hunk alone. Put those files
-  # back, or a check that passed leaves the tree modified: a release worktree
-  # then fails its clean check, and a developer commits the comment by habit.
-  local exempt
-  exempt="$(git diff --name-only -- lib/src/rust/ rust/src/frb_generated.rs)"
-  if [[ -n "$exempt" ]]; then
-    # shellcheck disable=SC2086  # generated paths: no spaces, split on purpose
-    git checkout -- $exempt
-  fi
+  # Keep in sync with .github/workflows/ci.yml.
+  git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
   # `git diff` is blind to brand-new (untracked) files, so a first-ever
   # generated file would pass the check above.
   local untracked
