@@ -59,7 +59,7 @@ class HttpHaApiClient implements HaApiClient {
       'type': 'register_sensor',
       'data': sensor.toWebhookJson(),
     });
-    _throwForStatus(response);
+    _webhookReply(response, 'register_sensor');
   }
 
   @override
@@ -72,7 +72,6 @@ class HttpHaApiClient implements HaApiClient {
       'type': 'update_sensor_states',
       'data': [for (final s in states) s.toWebhookJson()],
     });
-    _throwForStatus(response);
     return _parseUpdateResults(response);
   }
 
@@ -223,12 +222,36 @@ class HttpHaApiClient implements HaApiClient {
     }
   }
 
-  void _throwForStatus(http.Response response) {
+  static void _throwForStatus(http.Response response) {
     final status = response.statusCode;
     if (status >= 200 && status < 300) return;
     if (status == 401 || status == 403) throw const HaAuthException();
     if (status == 404) throw const HaNotFoundException();
     throw HaServerException(status, response.body);
+  }
+
+  /// The JSON object a webhook command answered with, once it is known to mean
+  /// the command ran. See the exceptions for the 2xx replies that do not.
+  static Map<String, dynamic> _webhookReply(
+    http.Response response,
+    String context,
+  ) {
+    if (response.statusCode == 410) {
+      throw const HaRegistrationRemovedException();
+    }
+    _throwForStatus(response);
+    if (response.body.trim().isEmpty) throw const HaWebhookUnknownException();
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException catch (e) {
+      throw _malformed(response.statusCode, context, e);
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw _malformed(response.statusCode, context, 'not an object');
+    }
+    if (decoded.isEmpty) throw const HaRejectedException();
+    return decoded;
   }
 
   /// `update_sensor_states` returns `{unique_id: {"success": bool, ...}}`,
@@ -240,11 +263,8 @@ class HttpHaApiClient implements HaApiClient {
   static List<HaWebhookSensorResult> _parseUpdateResults(
     http.Response response,
   ) {
-    final body = response.body;
-    if (body.isEmpty) return const [];
+    final decoded = _webhookReply(response, 'update_sensor_states');
     try {
-      final decoded = jsonDecode(body);
-      if (decoded is! Map<String, dynamic>) return const [];
       return [
         for (final entry in decoded.entries)
           if (entry.value is Map<String, dynamic>)
@@ -257,8 +277,6 @@ class HttpHaApiClient implements HaApiClient {
                       as String?,
             ),
       ];
-    } on FormatException catch (e) {
-      throw _malformed(response.statusCode, 'update_sensor_states', e);
     } on TypeError catch (e) {
       throw _malformed(response.statusCode, 'update_sensor_states', e);
     }

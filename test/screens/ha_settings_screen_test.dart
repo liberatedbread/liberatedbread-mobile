@@ -10,6 +10,7 @@ import 'package:liberated_bread_mobile/models/ha_config.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
 import 'package:liberated_bread_mobile/screens/ha_settings_screen.dart';
 import 'package:liberated_bread_mobile/services/ha_api_client.dart';
+import 'package:liberated_bread_mobile/services/spec_codec.dart';
 
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/in_memory_settings_store.dart';
@@ -464,6 +465,57 @@ void main() {
     expect(store.values.containsKey(HaConfigNotifier.configKey), isFalse);
     // Device id survives so a re-registration reuses the same HA entry.
     expect(store.values[HaConfigNotifier.deviceIdKey], 'dev1');
+  });
+
+  testWidgets('connecting again clears what was said of the old connection', (
+    tester,
+  ) async {
+    final api = FakeHaApiClient()
+      ..registerSensorError = const HaRegistrationRemovedException();
+    await tester.pumpWidget(_wrap(store: _registeredStore(), api: api));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HaSettingsScreen)),
+    );
+    await tester.runAsync(
+      () => container
+          .read(haForwarderProvider)
+          .onDecodedValues(
+            deviceId: 'd',
+            specChar: const CharacteristicDto(
+              uuid: '0000fff2-0000-1000-8000-00805f9b34fb',
+              name: 'Status',
+              canRead: true,
+              canWrite: false,
+              canNotify: true,
+              commands: [],
+              formatFields: [],
+            ),
+            values: const [
+              DecodedValueDto(
+                name: 'mode',
+                valueType: 'string',
+                display: 'eco',
+              ),
+            ],
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('was removed from Home'), findsOneWidget);
+
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'http://192.168.1.5:8123');
+    await tester.enterText(fields.at(1), 'tok');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Connect'));
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsOneWidget);
+    expect(find.textContaining('was removed from Home'), findsNothing);
   });
 
   // F-018 / F-055: the explicitly-padded ListViews ignored MediaQuery.padding

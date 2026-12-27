@@ -44,9 +44,8 @@ final haForwarderProvider = Provider<HaSensorForwarder>((ref) {
     api: ref.watch(haApiClientProvider),
     readConfig: () => ref.read(haConfigProvider.future),
   );
-  // The status ChangeNotifier is owned here; dispose it with the provider so
-  // it doesn't leak its listener list.
-  ref.onDispose(forwarder.status.dispose);
+  // Its status listeners and its retry timer go with the provider.
+  ref.onDispose(forwarder.dispose);
   return forwarder;
 });
 

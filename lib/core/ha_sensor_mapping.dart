@@ -80,6 +80,18 @@ const Map<String, Set<String>> _deviceClassUnits = {
   'signal_strength': {'dB', 'dBm'},
 };
 
+/// Units of what goes up and down, for which an hourly average, low and high
+/// mean something. Home Assistant keeps statistics only on request, and keeps
+/// them for good, so what might be a running total (energy, distance, volume)
+/// is left out: nothing in a spec says yet which of those a field is.
+final Set<String> _measurementUnits = {
+  for (final MapEntry(:key, :value) in _deviceClassUnits.entries)
+    if (key != 'energy') ...value,
+  'rpm',
+  'ppm',
+  'bpm',
+};
+
 /// Spellings HA needs beyond the display ones.
 ///
 /// Specs write temperature units as `C`, `°C` and `degC` across the
@@ -222,6 +234,8 @@ HaSensorRegistration mapDecodedValue({
     state: state,
     deviceClass: deviceClass,
     unitOfMeasurement: unit,
+    stateClass: _measurementUnits.contains(unit) ? 'measurement' : null,
+    entityCategory: deviceClass == 'battery' ? 'diagnostic' : null,
     icon: icon,
     // Empty attributes on the next numeric reading clear a previous status.
     attributes: {'status': ?status},
@@ -242,7 +256,11 @@ HaSensorRegistration mapDecodedValue({
 /// Re-deriving it sent the Hot Wheels portal's bare-float 0.1446 m/s to HA as
 /// 0. Only a DTO built without the field's semantics in hand carries no
 /// decimals, and only that falls back to the transform's.
-num _haNumber(double decoded, DecodedValueDto value) {
+///
+/// Null, which Home Assistant shows as unknown, for a NaN or an infinity: a
+/// float32 field can hold either, and JSON can carry neither.
+num? _haNumber(double decoded, DecodedValueDto value) {
+  if (!decoded.isFinite) return null;
   final decimals =
       value.decimals ??
       decimalsForTransform(scale: value.scale, valueOffset: value.valueOffset);
