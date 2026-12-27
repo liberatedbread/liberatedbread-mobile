@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/hex.dart';
 import '../services/ble_service.dart';
 import '../services/real_spec_codec.dart';
 import '../services/spec_codec.dart';
@@ -36,3 +37,23 @@ final bleSpecCodecProvider = Provider.autoDispose.family<SpecCodec, String>((
   ref.onDispose(subscription.cancel);
   return codec;
 });
+
+/// The standard Bluetooth services among a device's own, by [normalizeUuid]
+/// form: what the app can show and drive with no spec at all.
+///
+/// Keyed by [standardServicesKey], since a list is only equal to itself.
+final standardServicesProvider = FutureProvider.autoDispose
+    .family<Map<String, ServiceDto>, String>((ref, key) async {
+      if (key.isEmpty) return const {};
+      final found = await ref
+          .watch(specCodecProvider)
+          .identifyStandardProfiles(key.split(','));
+      return {
+        for (final service in found) normalizeUuid(service.uuid): service,
+      };
+    });
+
+/// The [standardServicesProvider] key for a set of discovered services.
+String standardServicesKey(Iterable<String> serviceUuids) => ({
+  for (final uuid in serviceUuids) normalizeUuid(uuid),
+}.toList()..sort()).join(',');

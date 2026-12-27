@@ -592,7 +592,7 @@ void main() {
       serviceUuids: <String>[_batteryService],
     );
     expect(profiles, hasLength(1));
-    expect(profiles.single.profileName, 'Battery Service');
+    expect(profiles.single.name, 'Battery Service');
   });
 
   testWidgets('every bundled spec parses on this phone, and how long it takes', (

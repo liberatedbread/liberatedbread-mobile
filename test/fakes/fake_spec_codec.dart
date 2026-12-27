@@ -429,9 +429,17 @@ class FakeSpecCodec implements SpecCodec {
   }
 
   @override
-  Future<List<ProfileInfoDto>> identifyStandardProfiles(
+  Future<List<ServiceDto>> identifyStandardProfiles(
     List<String> serviceUuids,
   ) async => const [];
+
+  @override
+  Future<List<DecodedValueDto>> decodeStandardValue({
+    required String serviceUuid,
+    required String charUuid,
+    List<List<int>> recent = const [],
+    required List<int> bytes,
+  }) async => const [];
 
   @override
   Future<EntityWriteDto> encodeEntityValue({

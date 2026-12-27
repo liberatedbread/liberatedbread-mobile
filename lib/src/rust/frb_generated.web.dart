@@ -1061,14 +1061,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PrintMediaDto> dco_decode_list_print_media_dto(dynamic raw);
 
   @protected
-  List<ProfileCharacteristicDto> dco_decode_list_profile_characteristic_dto(
-    dynamic raw,
-  );
-
-  @protected
-  List<ProfileInfoDto> dco_decode_list_profile_info_dto(dynamic raw);
-
-  @protected
   List<PulseOxSessionDto> dco_decode_list_pulse_ox_session_dto(dynamic raw);
 
   @protected
@@ -1539,12 +1531,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PrintMediaDto dco_decode_print_media_dto(dynamic raw);
-
-  @protected
-  ProfileCharacteristicDto dco_decode_profile_characteristic_dto(dynamic raw);
-
-  @protected
-  ProfileInfoDto dco_decode_profile_info_dto(dynamic raw);
 
   @protected
   PulseOxHistoryChunkDto dco_decode_pulse_ox_history_chunk_dto(dynamic raw);
@@ -3055,16 +3041,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<ProfileCharacteristicDto> sse_decode_list_profile_characteristic_dto(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ProfileInfoDto> sse_decode_list_profile_info_dto(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<PulseOxSessionDto> sse_decode_list_pulse_ox_session_dto(
     SseDeserializer deserializer,
   );
@@ -3681,14 +3657,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PrintMediaDto sse_decode_print_media_dto(SseDeserializer deserializer);
-
-  @protected
-  ProfileCharacteristicDto sse_decode_profile_characteristic_dto(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ProfileInfoDto sse_decode_profile_info_dto(SseDeserializer deserializer);
 
   @protected
   PulseOxHistoryChunkDto sse_decode_pulse_ox_history_chunk_dto(
@@ -5650,18 +5618,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_profile_characteristic_dto(
-    List<ProfileCharacteristicDto> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_profile_info_dto(
-    List<ProfileInfoDto> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_pulse_ox_session_dto(
     List<PulseOxSessionDto> self,
     SseSerializer serializer,
@@ -6437,18 +6393,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_print_media_dto(PrintMediaDto self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_profile_characteristic_dto(
-    ProfileCharacteristicDto self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_profile_info_dto(
-    ProfileInfoDto self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_pulse_ox_history_chunk_dto(

@@ -248,7 +248,7 @@ fn decode_blood_pressure(
 }
 
 /// mmHg per kPa.
-const MMHG_PER_KPA: f64 = 7.50061683;
+pub(crate) const MMHG_PER_KPA: f64 = 7.50061683;
 
 /// Whether the blood-pressure characteristic's format names each flag bit
 /// (`flags_unit_kpa`, `flags_timestamp_present`, ...) rather than one whole
@@ -371,7 +371,7 @@ fn decode_sig_blood_pressure(
     }))
 }
 
-fn decode_sfloat(raw: u16) -> Option<f64> {
+pub(crate) fn decode_sfloat(raw: u16) -> Option<f64> {
     let exponent = i32::from((raw >> 12) as u8);
     let exponent = if exponent >= 8 {
         exponent - 16

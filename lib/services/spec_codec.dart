@@ -70,8 +70,6 @@ export '../src/rust/api/device_api.dart'
         ScannedDeviceDto,
         NetworkDeviceDto,
         SpecIdentityDto,
-        ProfileInfoDto,
-        ProfileCharacteristicDto,
         NetworkEntityDto,
         NetworkEntitySurfaceDto,
         NetworkStateProbeDto,
@@ -295,10 +293,19 @@ abstract class SpecCodec {
     required List<int> bytes,
   });
 
-  /// Identify any standard Bluetooth profiles among the given service UUIDs.
-  Future<List<ProfileInfoDto>> identifyStandardProfiles(
-    List<String> serviceUuids,
-  );
+  /// The services among [serviceUuids] the Bluetooth SIG defines and the core
+  /// can read or drive with no spec, shaped like a spec's own.
+  Future<List<ServiceDto>> identifyStandardProfiles(List<String> serviceUuids);
+
+  /// Decode a value of a standard service. [recent] is the notifications of
+  /// the same characteristic just before [bytes], oldest first: a cadence is
+  /// the difference between two of them.
+  Future<List<DecodedValueDto>> decodeStandardValue({
+    required String serviceUuid,
+    required String charUuid,
+    List<List<int>> recent = const [],
+    required List<int> bytes,
+  });
 
   /// Encode a setpoint for a `number`/`climate` entity into the write that
   /// applies it, and say where to send it.

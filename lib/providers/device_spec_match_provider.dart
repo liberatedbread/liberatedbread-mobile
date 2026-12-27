@@ -364,6 +364,36 @@ bool isContradictedNameOnlyMatch(
 /// which device this is, and [gattFingerprintOf] leaves them out.
 const Set<String> _infrastructureServices = {'1800', '1801', '180a', '180f'};
 
+/// Whether [uuid] is one of the services nearly every peripheral has.
+bool isInfrastructureService(String uuid) =>
+    _infrastructureServices.contains(normalizeUuid(uuid));
+
+/// Whether nothing speaks for [match] but services the Bluetooth SIG defined
+/// for everyone: no name, no advertisement, no service of the maker's own.
+bool restsOnStandardServicesOnly(SpecMatch match) =>
+    match.confidence == MatchConfidence.possible &&
+    !match.matchedByNamePrefix &&
+    !match.advertised &&
+    match.matchedServiceUuids.isEmpty &&
+    match.serviceDataEvidence == ServiceDataEvidence.none;
+
+/// Whether the core's own profiles ([standard], by service) account for every
+/// one of [characteristics], those of the services every peripheral has aside.
+bool isStandardDevice(
+  List<FoundCharacteristic> characteristics,
+  Map<String, ServiceDto> standard,
+) {
+  final telling = [
+    for (final c in characteristics)
+      if (!_infrastructureServices.contains(c.service)) c,
+  ];
+  return telling.isNotEmpty &&
+      telling.every((c) {
+        final service = standard[c.service];
+        return service != null && findCharForUuid(service, c.uuid) != null;
+      });
+}
+
 /// The GATT services [entry] declares that do say which device it is.
 Set<String> tellingServicesOf(CatalogueSpec entry) => {
   for (final uuid in entry.gattServiceUuids) normalizeUuid(uuid),
@@ -1006,6 +1036,24 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
           'saved spec choice "$savedKey" for ${req.deviceName} is not in the '
           'catalogue; falling back to ranking',
         );
+      }
+
+      // A device that is wholly the published standard is what the standard
+      // says, not whichever product happens to be specified with the same
+      // service: any environmental sensor opened as a Xiaomi thermometer.
+      if (best.isNotEmpty && best.every(restsOnStandardServicesOnly)) {
+        final standard = await ref.watch(
+          standardServicesProvider(
+            standardServicesKey(req.serviceUuids),
+          ).future,
+        );
+        if (isStandardDevice(req.characteristics, standard)) {
+          Log.spec.info(
+            '${req.deviceName} has standard Bluetooth services only; '
+            'not taking it for "${best.first.entry.deviceName}"',
+          );
+          return const SpecMatchOutcome.none();
+        }
       }
 
       if (ranked.isEmpty) {
