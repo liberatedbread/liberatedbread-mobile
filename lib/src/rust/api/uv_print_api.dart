@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../uv_art.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 
 /// Take in an image: straight-alpha RGBA, row by row from the top. The pixels
 /// come last so the bridge's buffer is sized for them once, not doubled.
