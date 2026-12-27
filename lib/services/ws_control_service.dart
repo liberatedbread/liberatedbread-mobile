@@ -132,45 +132,55 @@ bool wsAcceptsAnyCertificate(WebSocketSurfaceDto surface) =>
 @visibleForTesting
 WsConnect wsConnectorFor(WebSocketSurfaceDto surface) {
   final permissive = wsAcceptsAnyCertificate(surface);
-  return (String url, Map<String, String> headers) async {
-    final client = HttpClient();
-    if (permissive) {
-      client.badCertificateCallback = (_, _, _) => true;
+  return (url, headers) =>
+      openWsSocket(url, headers, anyCertificate: permissive);
+}
+
+/// Opens one real socket, checking the server's certificate as the platform
+/// does unless [anyCertificate]. A failure is a [WsConnectionException] whose
+/// text quotes no query string.
+Future<WsSocket> openWsSocket(
+  String url,
+  Map<String, String> headers, {
+  bool anyCertificate = false,
+}) async {
+  final client = HttpClient();
+  if (anyCertificate) {
+    client.badCertificateCallback = (_, _, _) => true;
+  }
+  try {
+    // ignore: close_sinks — ownership passes to the session, which closes it.
+    final socket = await WebSocket.connect(
+      url,
+      headers: headers.isEmpty ? null : headers,
+      customClient: client,
+    );
+    return _RealWsSocket(socket, client);
+  } on SocketException catch (e) {
+    client.close(force: true);
+    if (localNetworkDeniedText(e, host: Uri.tryParse(url)?.host) != null) {
+      throw const WsLocalNetworkDeniedException();
     }
-    try {
-      // ignore: close_sinks — ownership passes to the session, which closes it.
-      final socket = await WebSocket.connect(
-        url,
-        headers: headers.isEmpty ? null : headers,
-        customClient: client,
-      );
-      return _RealWsSocket(socket, client);
-    } on SocketException catch (e) {
-      client.close(force: true);
-      if (localNetworkDeniedText(e, host: Uri.tryParse(url)?.host) != null) {
-        throw const WsLocalNetworkDeniedException();
-      }
-      throw WsConnectionException(
-        'Could not reach ${redactUrl(url)} — ${e.message}',
-      );
-    } on WebSocketException catch (e) {
-      client.close(force: true);
-      // Never e.message: dart:io builds it as "Connection to '<uri>' was not
-      // upgraded", quoting the full query string — which on a Samsung set
-      // carries the pairing token redactUrl just stripped, onto the screen
-      // and into the exportable log. The status code is all it adds.
-      final status = e.httpStatusCode;
-      throw WsConnectionException(
-        '${redactUrl(url)} refused the WebSocket upgrade'
-        '${status != null ? ' (HTTP $status)' : ''}.',
-      );
-    } on HandshakeException catch (e) {
-      client.close(force: true);
-      throw WsConnectionException(
-        'The TLS handshake with ${redactUrl(url)} failed ($e).',
-      );
-    }
-  };
+    throw WsConnectionException(
+      'Could not reach ${redactUrl(url)} — ${e.message}',
+    );
+  } on WebSocketException catch (e) {
+    client.close(force: true);
+    // Never e.message: dart:io builds it as "Connection to '<uri>' was not
+    // upgraded", quoting the full query string — which on a Samsung set
+    // carries the pairing token redactUrl just stripped, onto the screen
+    // and into the exportable log. The status code is all it adds.
+    final status = e.httpStatusCode;
+    throw WsConnectionException(
+      '${redactUrl(url)} refused the WebSocket upgrade'
+      '${status != null ? ' (HTTP $status)' : ''}.',
+    );
+  } on HandshakeException catch (e) {
+    client.close(force: true);
+    throw WsConnectionException(
+      'The TLS handshake with ${redactUrl(url)} failed ($e).',
+    );
+  }
 }
 
 class _RealWsSocket implements WsSocket {

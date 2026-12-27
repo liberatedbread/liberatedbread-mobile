@@ -93,6 +93,13 @@ or Home Assistant. H1 and H2 generalise that.
 
 ### H1: list and control
 
+**First part done, 2026-12-27:** the connection, the picker by room, and cards on
+the Saved tab for lights (on, off, brightness), switches, `input_boolean`, fans
+(on, off), buttons, scenes, scripts, sensors and binary sensors. Still to do:
+colour, fan speed, covers, climate, vacuums, media players, groups, and locks
+and alarm panels last. The cards are their own small widget, since taking the
+drawing out of the spec cards would have moved more than it shared.
+
 - **One WebSocket connection** while the app is open. `subscribe_entities`
   sends every state, then only changes, and can be limited to chosen entities.
   That replaces the vacuum's two-second polling as well.
@@ -429,7 +436,7 @@ before either is merged. TLS avoids the question.
 | Phase | Depends on | Conflicts with current work? | Size |
 |---|---|---|---|
 | 0 Forwarder correctness | nothing | **Done** | S |
-| H1 Control Home Assistant devices | nothing | Some: cards, groups | L |
+| H1 Control Home Assistant devices | nothing | **Started**; some: cards, groups | L |
 | H2 Several routes | H1, 5a addresses | **Yes**: saved devices, screens | L |
 | H3 Add to Home Assistant | H1; H2 to link it | No | S, then M |
 | H4 Readings and activity | 0; 1 for Wi-Fi devices | Some | M |
@@ -442,8 +449,7 @@ before either is merged. TLS avoids the question.
 | 5b Phone-only sensors as devices | 1 | No | M, only if wanted |
 | 5c Proxy | HA core | n/a | revisit |
 
-Next is the part of **H1** that is all new files: the WebSocket
-client, the entity list and the picker. **Settle H2's link table early**, even
+Next is the rest of **H1**: colour, covers and climate, then groups. **Settle H2's link table early**, even
 if its screens come later, because groups, quick actions and history all need
 to know what "one device" is. 3a can follow.
 

@@ -14,6 +14,7 @@ import '../providers/ha_provider.dart';
 import '../services/ha_api_client.dart';
 import '../widgets/tailscale_suggestion_card.dart';
 import '../core/error_text.dart';
+import 'ha_entity_picker_screen.dart';
 
 /// Home Assistant companion-mode setup and status.
 ///
@@ -89,8 +90,8 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         const Text(
-          'Companion mode forwards live sensor readings from your '
-          'devices (battery, power state, and more) to Home Assistant.',
+          'Control what is in your Home Assistant from this app, and send it '
+          'live readings from your devices (battery, power state, and more).',
         ),
         const SizedBox(height: 16),
         if (largeText) _stackedLabel(context, 'Home Assistant URL'),
@@ -271,6 +272,14 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
         TailscaleSuggestionCard(
           kind: classifyHaUrl(config.baseUrl),
           onLearnMore: _openTailscale,
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.lightbulb_outline),
+          title: const Text('Home Assistant devices'),
+          subtitle: const Text('Choose which to control from the Saved tab'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => HaEntityPickerScreen.open(context),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(

@@ -88,6 +88,9 @@ String friendlyHaMessage(HaApiException e, {required HaUrlKind? urlKind}) {
     HaRegistrationRemovedException() =>
       'This app was removed from Home Assistant, so nothing is being sent. '
           'To add it back, disconnect here and connect again.',
+    HaCommandException(code: 'unauthorized') =>
+      'The Home Assistant user this app signs in as is not allowed to do that.',
+    HaCommandException() => 'Home Assistant refused: ${e.message}',
     HaRejectedException() =>
       'Home Assistant refused the last reading. The rest are still sent.',
     HaServerException() =>
@@ -147,6 +150,13 @@ class HaRegistrationRemovedException extends HaApiException {
 /// nothing in it was kept. Sending it again ends the same way.
 class HaRejectedException extends HaApiException {
   const HaRejectedException() : super('Home Assistant refused the message');
+}
+
+/// Home Assistant understood a command sent over its WebSocket and would not do
+/// it. [message] is its own wording, written for a person.
+class HaCommandException extends HaApiException {
+  final String code;
+  const HaCommandException(this.code, super.message);
 }
 
 class HaServerException extends HaApiException {

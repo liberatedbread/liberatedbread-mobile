@@ -210,6 +210,9 @@ catalogue recognises (see `rankScannedDevices`).
   command channel would plug in later.
 - `http_ha_api_client.dart` — the HTTP implementation: Bearer-token
   registration, then unauthenticated pushes to `/api/webhook/{id}`.
+- `ha_link.dart` — one signed-in connection to Home Assistant's WebSocket API:
+  what it has, live states, and service calls. `ha_home.dart` keeps it
+  connected and holds the states of the entities the user chose.
 - `ha_sensor_forwarder.dart` — bridges decoded BLE readings to HA sensor
   updates; recovers dropped readings on failure and exposes forwarder health.
   The rest of a frame (headers, checksums, reserved bytes, key exchanges) is

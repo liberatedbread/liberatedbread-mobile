@@ -16,6 +16,7 @@ import '../providers/ble_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/device_spec_match_provider.dart' show parseSpecKey;
+import '../providers/ha_home_provider.dart';
 import '../providers/hub_control_provider.dart' show hubCredentialStoreProvider;
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
@@ -33,6 +34,7 @@ import '../services/saved_network_device_store.dart';
 import '../services/saved_radio_store.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/device_list_tile.dart';
+import '../widgets/ha_home_section.dart';
 import '../widgets/print/printer_picker_sheet.dart';
 import 'device_screen.dart';
 import 'network_controls_launcher.dart';
@@ -431,6 +433,9 @@ class SavedDevicesScreen extends ConsumerWidget {
     final canPrintLabels =
         ref.watch(savedPrintersProvider).valueOrNull?.isNotEmpty ?? false;
     final registry = ref.watch(numberRegistryProvider);
+    // Only whether, not the thing itself: every change of a state would
+    // rebuild the whole tab.
+    final hasHa = ref.watch(haHomeProvider.select((home) => home != null));
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -440,11 +445,16 @@ class SavedDevicesScreen extends ConsumerWidget {
         actions: const [AppSettingsMenuButton()],
       ),
       body: SafeArea(
-        child: saved.isEmpty && savedNetwork.isEmpty && savedRadios.isEmpty
+        child:
+            saved.isEmpty &&
+                savedNetwork.isEmpty &&
+                savedRadios.isEmpty &&
+                !hasHa
             ? const _EmptyState()
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
                 children: [
+                  if (hasHa) const HaHomeSection(),
                   if (saved.isNotEmpty) ...[
                     // "Bluetooth", beside "Wi-Fi" and "Radios" — not
                     // "Paired": most of these were only ever connected to,

@@ -84,6 +84,7 @@ rendering the HTTP/SOAP requests that drive Wi-Fi/LAN devices.
 - Downloadable remote spec packs — new device support without an app update
 - Find Device view — hot/cold locator with live signal strength, a rough
   distance guess, and one-tap beep/flash buttons on devices that support them
+- Control Home Assistant devices, whatever is behind them, from the Saved tab
 - Home Assistant companion mode (forward BLE sensor readings to HA)
 - Secure on-device credential storage (HA tokens live in the platform
   keychain/keystore, never in plain preferences)
@@ -108,6 +109,11 @@ and a long-lived access token (in HA: your profile → Security → Long-lived
 access tokens), and hit Connect. Forwarding happens while the app is open
 and connected to a device; nothing ever leaves your phone unless you enable
 it, and you can disconnect at any time.
+
+It works the other way round too: under **Home Assistant** on the Saved tab,
+choose which of your Home Assistant's lights, switches, fans, buttons, scenes
+and sensors to have in the app, and control them there. The app holds one
+WebSocket open for that while it is on screen, with the same token.
 
 **Remote access tip:** most Home Assistant servers are only reachable at
 home (`http://192.168.x.x:8123` or `homeassistant.local`). Instead of port

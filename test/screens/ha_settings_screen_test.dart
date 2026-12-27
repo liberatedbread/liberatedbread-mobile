@@ -443,6 +443,8 @@ void main() {
     await tester.pumpWidget(_wrap(store: store, api: FakeHaApiClient()));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Disconnect'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
     expect(find.textContaining('not deleted'), findsOneWidget);
@@ -503,6 +505,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('was removed from Home'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Disconnect'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));

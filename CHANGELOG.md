@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Home Assistant devices in this app.** Choose lights, switches, fans,
+  helpers, buttons, scenes, scripts and sensors from your Home Assistant, room
+  by room, and they appear on the Saved tab, live and ready to control,
+  whatever radio or brand is behind them. Lights that dim get a brightness
+  slider. Colour, locks, covers and thermostats are still to come. Tried
+  against a real Home Assistant server, not yet on a phone.
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its
