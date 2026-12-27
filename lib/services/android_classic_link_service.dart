@@ -145,8 +145,17 @@ class _AndroidByteLink implements ByteLink {
   Stream<Uint8List> get input => _input.stream;
 
   @override
-  Future<void> write(List<int> bytes) =>
-      _call('write', {'bytes': Uint8List.fromList(bytes)});
+  Future<void> write(
+    List<int> bytes, {
+    Duration timeout = ByteLink.writeTimeout,
+  }) =>
+      // The socket's own write waits for as long as the device takes nothing.
+      // Closing the link is what ends it.
+      _call('write', {'bytes': Uint8List.fromList(bytes)}).timeout(
+        timeout,
+        onTimeout: () =>
+            throw const ClassicLinkException('The device stopped taking data.'),
+      );
 
   @override
   Future<void> close() async {

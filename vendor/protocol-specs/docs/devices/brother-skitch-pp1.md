@@ -254,7 +254,7 @@ For invented bytes `01 02 03 04 05 06 07 08`, total length 8 and sum16
 
 The two chunks use an artificially small five-byte payload to exercise offset
 and checksum behavior. A wrapping vector in the YAML/test verifies sum16
-`0x01ff` and sum8 wraparound. `scripts/test_brother_skitch_pp1.py` rebuilds
+`0x01ff` and sum8 wraparound. `tests/test_brother_skitch_pp1.py` rebuilds
 all vectors using only the standard library for the protocol algorithms.
 
 ## Firmware — reported and advanced only

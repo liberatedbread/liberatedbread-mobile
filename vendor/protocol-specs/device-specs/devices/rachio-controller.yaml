@@ -84,6 +84,10 @@ device:
     # products. It says the device speaks HomeKit, not that it is this one.
     # The `discovery` block below still records it.
     default_port: 80
+    # Home Assistant's rachio integration knows it by this DHCP name
+    # (homeassistant/components/rachio/manifest.json).
+    dhcp_hostnames:
+      - "rachio-*"
 
   discovery:
     methods:

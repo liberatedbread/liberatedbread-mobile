@@ -569,6 +569,8 @@ class RealBleService
         BleSystemDevices {
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   final Map<String, List<BluetoothService>> _servicesCache = {};
+  final Map<String, ({int generation, Future<List<BluetoothService>> future})>
+  _serviceDiscoveries = {};
 
   /// Overridable so a test can watch the refresh happen without waiting a
   /// quarter of an hour for it.
@@ -1554,20 +1556,41 @@ class RealBleService
 
   /// Load GATT services for a device, caching the result so follow-up
   /// read/write/subscribe calls don't trigger a fresh discovery round-trip.
-  /// The cache is invalidated in [disconnect].
+  /// The cache is invalidated in [disconnect] and on a services reset.
+  ///
+  /// Callers on the same link generation share one in-flight walk. A reset
+  /// starts a new generation rather than joining a walk of the old table.
   ///
   /// An empty result is retried on the [nextEmptyDiscoveryRetryDelay]
   /// schedule: right after connect the platform may not have resolved the
   /// GATT database yet (BlueZ's ServicesResolved race on Linux), and
   /// accepting that first empty answer is what produced "no services found"
   /// on devices that definitely have them.
-  Future<List<BluetoothService>> _loadServices(String deviceId) async {
+  Future<List<BluetoothService>> _loadServices(String deviceId) {
     final cached = _servicesCache[deviceId];
-    if (cached != null) return cached;
-    // Snapshot the link generation before the platform call: discovery can
-    // outlive a caller's timeout AND the disconnect that follows it, and its
-    // result must then be discarded, not cached into the next connection.
+    if (cached != null) return Future.value(cached);
     final generation = _generationOf(deviceId);
+    final pending = _serviceDiscoveries[deviceId];
+    if (pending != null && pending.generation == generation) {
+      return pending.future;
+    }
+
+    late final Future<List<BluetoothService>> discovery;
+    discovery = _discoverAndCacheServices(deviceId, generation).whenComplete(
+      () {
+        if (identical(_serviceDiscoveries[deviceId]?.future, discovery)) {
+          _serviceDiscoveries.remove(deviceId);
+        }
+      },
+    );
+    _serviceDiscoveries[deviceId] = (generation: generation, future: discovery);
+    return discovery;
+  }
+
+  Future<List<BluetoothService>> _discoverAndCacheServices(
+    String deviceId,
+    int generation,
+  ) async {
     final device = BluetoothDevice.fromId(deviceId);
 
     // subscribeToServicesChanged: false, twice over. (1) The default (true)
@@ -1644,10 +1667,10 @@ class RealBleService
     return services;
   }
 
-  /// Monotonic per-device link generation, bumped by [disconnect]. Lets an
-  /// abandoned async result (Future.timeout does not cancel the platform
-  /// call) prove it belongs to the link that started it before writing any
-  /// per-connection state.
+  /// Monotonic per-device discovery generation, bumped by [disconnect] and
+  /// services resets. Lets an abandoned async result (Future.timeout does not
+  /// cancel the platform call) prove it belongs to the table that started it
+  /// before writing any per-connection state.
   final Map<String, int> _connectionGeneration = {};
 
   /// Overlapping owners of one physical link, per device. fbp connections

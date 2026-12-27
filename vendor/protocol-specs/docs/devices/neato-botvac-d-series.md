@@ -144,7 +144,7 @@ map across pause and resume.
 
 Example with the documentation MAC `00005e005301`:
 `b20f9ff9df7969151dd00158f`. The spec carries more vectors, and
-`scripts/test_neato_botvac_d_series_spec.py` re-derives them.
+`tests/test_neato_botvac_d_series_spec.py` re-derives them.
 
 ### Common commands
 

@@ -444,6 +444,14 @@ Special setting behaviors:
 - **Dependent settings** (`<dependent to="...">`): Hidden when parent is OFF. Example: `MMS_DECEL_THRESHOLD` depends on `MMS_DECEL_TOGGLE`
 - **Version-gated** (`<version value="^1">`): Only shown for firmware ≥ v1. Example: `LIS_ENABLE_BRAKE_INVERT`
 
+## USB console (older bars)
+
+Bars set up by cable have a text console on their USB port: 9600 baud, 8N1, press
+Return for the `#>` prompt. `sysinfo` shows the firmware, `help <command>` lists a
+command's values, and a command alone reads its setting (`brkPwm`). Adding a value
+changes it (`brkPwm 5`). The full list is under `protocol_details.usb_console` in
+the spec. It is not known whether Bluetooth bars answer it.
+
 ## Tools Used
 
 - [x] apkeep — APK download (v0.18.0, source: APKPure, XAPK format)

@@ -491,7 +491,7 @@ protocol_details:
   test_vectors:
     description: >
       Synthetic vectors independently rebuilt by
-      scripts/test_king_jim_tepra_lite.py using only the standard library for
+      tests/test_king_jim_tepra_lite.py using only the standard library for
       the algorithms. They are not presented as captured samples.
     depth:
       - {signed: -3, depth_hex: "13", write_hex: "F0 5B 13 06"}

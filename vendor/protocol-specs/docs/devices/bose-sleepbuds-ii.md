@@ -137,7 +137,7 @@ means zero timing, `0x03` mis-indexed timing.
 its stored volume whenever it leaves the case. On the bench that was an
 unknown sound at volume 100 — warn before enabling.
 
-`scripts/test_bose_sleepbuds_ii_spec.py` holds the spec's frames and examples
+`tests/test_bose_sleepbuds_ii_spec.py` holds the spec's frames and examples
 to its own layout and timing rule.
 
 See `device-specs/devices/bose-sleepbuds-ii.yaml` for the full machine-readable

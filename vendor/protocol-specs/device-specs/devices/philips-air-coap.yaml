@@ -37,7 +37,7 @@ device:
       MD5-derived AES-128-CBC key and IV, SHA-256 trailer) is transcribed
       from three independent open-source clients that agree byte for byte
       (py-air-control, aioairctrl, and aioairctrl 0.3.1 as used by the
-      Home Assistant integration). scripts/test_philips_air_coap_spec.py
+      Home Assistant integration). tests/test_philips_air_coap_spec.py
       rebuilds every example envelope in this file from the stated rule with
       invented counters. The key tables per model generation come from the
       Home Assistant integration's model classes, which are built from

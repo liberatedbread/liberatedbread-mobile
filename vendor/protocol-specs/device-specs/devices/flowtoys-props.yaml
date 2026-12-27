@@ -40,12 +40,18 @@ device:
     declares RX 6E400002 WRITE-WITH-RESPONSE ONLY; the companion app has
     separately been observed issuing no-response writes, which is behavior
     rather than an extra GATT property bit. TX 6E400003 notifies. The bridge
-    advertises as "FlowConnect <name>" and the app requests MTU 48. The
-    production app instead targets 49550001-aad5-59bd-934c-023d807e01d5
-    with characteristics 49550002-..., 49550003-... and 49550005-...; their
-    roles and framing still require a production-bridge capture.
+    advertises as "FlowConnect <name>" and the app requests MTU 48. Its
+    published build has BLE switched off, so most of these bridges are reached
+    by USB serial or OSC.
 
-    ASCII COMMAND SET (open bridge firmware; the same parser is fed by USB
+    The PRODUCTION bridge (USB or pocket, sold by Flowtoys) advertises as
+    "Flowtoys Bridge" and uses service 49550001-aad5-59bd-934c-023d807e01d5.
+    It parses no text at all: the host writes finished 21-byte radio packets to
+    49550003 and hears the packets other remotes and props send on 49550002.
+    That is documented by willemolding/flowtoys.py, whose author confirmed it
+    on hardware.
+
+    ASCII COMMAND SET (original 2021 open bridge firmware; the same parser is fed by USB
     serial at 115200 and BLE NUS writes; messages end at '\n' or 0xFF):
       's'<timeout_s>   start RF group sync (float seconds, 0 = no timeout)
       'S'              stop sync
@@ -72,26 +78,38 @@ device:
     @16-17, page @18, mode @19, and a SEPARATE command flags byte @20
     (adjust, wakeup, poweroff, force_reload, save, delete, alternate).
     Any nRF24 node with these parameters can drive props directly without
-    the vendor bridge.
+    the vendor bridge. One doubt: nRF24 channel 2 is 2402 MHz, while the FCC
+    report for the Capsule tested a single channel at 2439 MHz. Nobody has
+    explained the difference, so check the frequency before building a radio.
 
     WIFI/OSC ALTERNATE PATH: the bridge joins a configured WLAN (firmware
     defaults SSID "flowspace"/"flowarts") or falls back to AP
     "FlowConnect <name>" (WPA2 password "findyourflow") at 192.168.4.1.
     It advertises mDNS _osc._udp (instance "flowtoysconnect") and listens
-    for OSC 1.x over UDP (open firmware port 9000; the early companion app
-    sends to port 8888 — check both). OSC addresses: /wakeUp (int group,
+    for OSC 1.x over UDP on port 9000. The early companion app sends to port
+    8888, but on the bridge that port takes raw RGB frames, not OSC. OSC addresses: /wakeUp (int group,
     int isPublic), /powerOff (same), /sync (float timeout), /stopSync,
     /resetSync, /pattern (14 ints: group, isPublic, page, mode, actives,
     hue, sat, brightness, speed, density, lfo1-4), /wifiSettings (2
     strings), /globalConfig (string name, int mode), /play (string),
     /stop, /pause, /resume, /seek (float), /rgb/brightness (float).
 
+    COMMUNITY FIRMWARE 2.0.0 for the same open bridge hardware (published with
+    jonglissimo/Flowtoys-Connect-Bridge-Serial-Module) replaces the one-letter
+    commands with readable lines, `<target>.<command> <arg>,<arg>`, over USB
+    serial (115200), OSC (port 9000, dots become slashes, replies to 12000)
+    and, in one build, the same Nordic UART service. It also takes Art-Net on
+    UDP 6454. Unlike the original it can be asked what it is: send `info`. See
+    protocol_details.bridge_firmware_2.
+
     CONFIDENCE: HIGH for the RF packet layout, RF link parameters, NUS
     UUIDs, ASCII command grammar and OSC addresses — all read directly
     from the bridge firmware source Flowtoys commissioned and published,
-    cross-checked against the open companion app source. MEDIUM for the
-    production app's 4955000x BLE service (UUIDs extracted from the
-    official APK's compiled Dart library; characteristic roles unknown).
+    cross-checked against the open companion app source. HIGH for the
+    production bridge's pattern packets and notifications, which another
+    project confirmed on hardware and partly captured from the official app.
+    MEDIUM for its wake and power-off flags, which that project marks
+    unverified.
     Mode metadata (base_modes.json inside the APK) confirms the page/mode
     model: modes are numbered within pages, each with default
     hue/saturation/brightness/speed/density in 0.0-1.0.
@@ -99,11 +117,12 @@ device:
   identification:
     service_uuids:
       - "49550001-aad5-59bd-934c-023d807e01d5"
-    local_name_prefix: "FlowConnect"
+    local_name_prefixes: ["FlowConnect", "Flowtoys Bridge"]
     notes: >
       Nordic UART is shared with the Ninebot Z and unrelated peripherals and
       is not a scan matcher. FlowConnect is the documented open-bridge name;
-      production uses the vendor-specific 49550001 service. Confirm those
+      the production bridge is named "Flowtoys Bridge" and uses the
+      vendor-specific 49550001 service. Confirm those
       identities read-only after connecting before any command write.
 
   discovery:
@@ -114,7 +133,7 @@ device:
             - "49550001-aad5-59bd-934c-023d807e01d5"
           local_name:
             match: "prefix"
-            value: "FlowConnect"
+            values: ["FlowConnect", "Flowtoys Bridge"]
         notes: >
           Match the documented FlowConnect name or production vendor service,
           never bare NUS. Confirm the name/GATT table read-only after
@@ -151,8 +170,9 @@ device:
           production 49550001 service, never bare NUS. After connecting,
           confirm the already observed FlowConnect name and inspect the GATT
           table read-only before sync, configuration or group commands. The
-          open command set has no safe identification query; do not use sync
-          as a probe.
+          original firmware has no identification query; do not use sync as a
+          probe. Community firmware 2.x answers `info`, which the original
+          ignores, so that is the safe way to tell the two apart.
         ble:
           pairing_required: false
         steps:
@@ -169,7 +189,9 @@ device:
             expect: "The documented FlowConnect identity and expected characteristic layout; if only bare NUS is present, stop and leave identification unresolved."
           - action: "Group the props (button hold ~10 s from off) if not already grouped."
             actor: "user"
-          - action: "Only after read-only confirmation, send sync ('s10'), wait for the group to be learned, then drive the group with 'p'/'w'/'z' commands."
+          - action: "Production bridge (49550001): subscribe to 49550002, then press a prop's button 5 times quickly. Take the group ID and counter from the packet that arrives, add 1 to the counter, and write packets to 49550003. No sync command exists or is needed."
+            actor: "client"
+          - action: "Open bridge only: after read-only confirmation, send sync ('s10'), wait for the group to be learned, then drive the group with 'p'/'w'/'z' commands."
             actor: "client"
     factory_reset:
       confidence: "medium"
@@ -244,6 +266,21 @@ services:
           is disabled, so uppercase public-group forms are not declared as
           working commands here.
         commands:
+          bridge_info:
+            description: >
+              Ask community firmware 2.x what it is: the line "info". It
+              answers on TX with "info <name>,<version>,<board>,<device ID>".
+              The original firmware ignores it. Changes nothing.
+            value: [0x69, 0x6E, 0x66, 0x6F, 0x0A]
+            verification: "reported"
+          wake_all_v2:
+            description: "Community firmware 2.x only: wake every group, the five public ones included (\"all.wakeUp\")."
+            value: [0x61, 0x6C, 0x6C, 0x2E, 0x77, 0x61, 0x6B, 0x65, 0x55, 0x70, 0x0A]
+            verification: "reported"
+          power_off_all_v2:
+            description: "Community firmware 2.x only: turn every group off (\"all.powerOff\")."
+            value: [0x61, 0x6C, 0x6C, 0x2E, 0x70, 0x6F, 0x77, 0x65, 0x72, 0x4F, 0x66, 0x66, 0x0A]
+            verification: "reported"
           sync_groups:
             description: >
               Start RF sync so the bridge learns private group IDs from
@@ -347,29 +384,117 @@ services:
           primarily logs to USB serial; the companion app does not depend
           on notify content for basic control.
   - uuid: "49550001-aad5-59bd-934c-023d807e01d5"
-    name: "Flowtoys Connect service (production app)"
+    name: "Flowtoys Bridge service (production bridge)"
     notes: >
-      Vendor-specific service the production "flowtoys connect" app
-      (com.flowtoys.app) connects to. UUIDs recovered from the compiled
-      Dart library of the official APK; characteristic roles and the
-      on-wire encoding are NOT yet established (Flutter AOT hides the
-      command builder). Candidates: 49550002 write, 49550003 notify,
-      49550005 auxiliary (e.g. show/file transfer) — unverified. The CCC
-      descriptor 0x2902 is referenced. Needs one BLE capture against a
-      production bridge to pin down.
+      The bridge sold by Flowtoys. It relays radio packets and does not read
+      them, so the host builds each 21-byte packet itself. No pairing, one
+      phone at a time. Needs an ATT MTU of at least 24; the bridge offers 64.
+
+      PACKET: group ID u16 BIG-endian @0; counter u32 little-endian @2;
+      lfo 1-4 @6-9; hue @10; saturation @11; brightness @12; speed @13;
+      density @14; overrides @15; two zero bytes @16; page @18; mode @19;
+      flags @20. Page and mode count from 0 here and from 1 on the props, so
+      "page 1 mode 2" is 0, 1.
+
+      OVERRIDES (@15) says which values the prop should take: 0x01 all four
+      lfo, 0x02 hue, 0x04 saturation, 0x08 brightness, 0x10 speed, 0x20
+      density. With a bit clear the prop keeps its own setting.
+
+      FLAGS (@20): 0x08 restart the pattern (sent on every pattern change),
+      0x02 wake, 0x04 power off, 0x01 adjust active, 0x10 save, 0x20 delete,
+      0x40 alternate. Only 0x08 is confirmed on hardware.
+
+      GROUP AND COUNTER: a prop obeys a packet only if its counter is higher
+      than the last one it saw for that group. So listen first. Every packet
+      on 49550002 carries its group's ID and current counter; send the next
+      command with that counter plus 1. A made-up high counter works but
+      makes the owner's other remotes go unheard until they catch up. There
+      is no known broadcast ID: send one packet per group.
+
+      SENDING: write each packet three times, about 200 ms apart, with the
+      SAME counter, because radio packets get lost and props ignore repeats.
+      Send no more than one new packet per group every 50 ms.
     characteristics:
-      - uuid: "49550002-aad5-59bd-934c-023d807e01d5"
-        name: "Characteristic 2 (role unknown)"
-        properties: ["write"]
-        notes: "Referenced by the production app; presumed command write."
       - uuid: "49550003-aad5-59bd-934c-023d807e01d5"
-        name: "Characteristic 3 (role unknown)"
+        name: "Radio packet to props"
+        properties: ["write", "write_without_response"]
+        notes: "One 21-byte packet per write, without response. See the service notes for the layout."
+        commands:
+          set_group_pattern:
+            description: >
+              Switch a group to a pattern. Group 0x1f37 to page 1 mode 1 with
+              saturation, brightness and speed bytes of 128, counter 5, is
+              1f37 05000000 00000000 00 80 80 80 00 0d 0000 00 00 08.
+            encoding: "bytes"
+            template: ["{group_id}", "{counter}", "{lfo1}", "{lfo2}", "{lfo3}", "{lfo4}", "{hue}", "{saturation}", "{brightness}", "{speed}", "{density}", "{overrides}", 0x00, 0x00, "{page}", "{mode}", 0x08]
+            parameters: &flowtoys_packet
+              group_id: {type: "uint16", endianness: "big", min: 1, max: 65535, description: "The group's radio ID, bytes 1-2 of a notification from it."}
+              counter: {type: "uint32", endianness: "little", min: 0, max: 4294967295, description: "The group's last heard counter plus 1. Keep it the same for the repeats."}
+              page: {type: "uint8", min: 0, max: 15, description: "Pattern page, counted from 0 (the prop's page minus 1)."}
+              mode: {type: "uint8", min: 0, max: 63, description: "Pattern within the page, counted from 0 (the prop's mode minus 1)."}
+              overrides: {type: "uint8", min: 0, max: 63, default: 0, description: "Which values below apply: 1 lfo, 2 hue, 4 saturation, 8 brightness, 16 speed, 32 density; add them up."}
+              hue: {type: "uint8", min: 0, max: 255, default: 0}
+              saturation: {type: "uint8", min: 0, max: 255, default: 0}
+              brightness: {type: "uint8", min: 0, max: 255, default: 0}
+              speed: {type: "uint8", min: 0, max: 255, default: 0}
+              density: {type: "uint8", min: 0, max: 255, default: 0}
+              lfo1: {type: "uint8", min: 0, max: 255, default: 0}
+              lfo2: {type: "uint8", min: 0, max: 255, default: 0}
+              lfo3: {type: "uint8", min: 0, max: 255, default: 0}
+              lfo4: {type: "uint8", min: 0, max: 255, default: 0}
+            verification: "reported"
+          adjust_group_pattern:
+            description: >
+              Change colour, brightness, speed or density of the pattern a
+              group is already playing, without restarting it. Send the page
+              and mode it is on.
+            encoding: "bytes"
+            template: ["{group_id}", "{counter}", "{lfo1}", "{lfo2}", "{lfo3}", "{lfo4}", "{hue}", "{saturation}", "{brightness}", "{speed}", "{density}", "{overrides}", 0x00, 0x00, "{page}", "{mode}", 0x00]
+            parameters: *flowtoys_packet
+            verification: "reported"
+          wake_packet_group:
+            description: "Turn a group's props on. Same packet with the wake flag; send the group's page and mode."
+            encoding: "bytes"
+            template: ["{group_id}", "{counter}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{page}", "{mode}", 0x02]
+            parameters: &flowtoys_power
+              group_id: {type: "uint16", endianness: "big", min: 1, max: 65535, description: "The group's radio ID."}
+              counter: {type: "uint32", endianness: "little", min: 0, max: 4294967295, description: "The group's last heard counter plus 1."}
+              page: {type: "uint8", min: 0, max: 15, default: 0}
+              mode: {type: "uint8", min: 0, max: 63, default: 0}
+            verification: "hypothesis"
+          power_off_packet_group:
+            description: "Turn a group's props off. Same packet with the power-off flag."
+            encoding: "bytes"
+            template: ["{group_id}", "{counter}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{page}", "{mode}", 0x04]
+            parameters: *flowtoys_power
+            verification: "hypothesis"
+      - uuid: "49550002-aad5-59bd-934c-023d807e01d5"
+        name: "Radio packets heard"
         properties: ["notify"]
-        notes: "Referenced by the production app; presumed notifications."
+        notes: >
+          22 bytes: one unexplained byte (it varies; perhaps signal strength),
+          then the 21-byte packet. Ignore any other length. The bridge reports
+          what props and other remotes send, never the host's own writes, so
+          this is not an acknowledgement. Changing the mode on a prop sends
+          one packet. Pressing a prop's button 5 times quickly selects page 5
+          mode 1 (page 4, mode 0 here), which announces its group; that is a
+          setting, not a pattern to display. In packets from props the
+          overrides byte is 0 and the lfo bytes hold other data. No battery,
+          firmware version or full state is reported.
+        format:
+          - {offset: 1, length: 2, name: "group_id", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 3, length: 4, name: "counter", type: "uint32", endianness: "little", role: "framing", notes: "Send the next command with this plus 1."}
+          - {offset: 19, length: 1, name: "page", type: "uint8", notes: "Counted from 0."}
+          - {offset: 20, length: 1, name: "mode", type: "uint8", notes: "Counted from 0."}
+          - {offset: 21, length: 1, name: "flags", type: "uint8"}
+      - uuid: "49550004-aad5-59bd-934c-023d807e01d5"
+        name: "Characteristic 4 (role unknown)"
+        properties: ["write", "write_without_response"]
+        notes: "Purpose unknown; do not write to it."
       - uuid: "49550005-aad5-59bd-934c-023d807e01d5"
         name: "Characteristic 5 (role unknown)"
-        properties: ["write", "notify"]
-        notes: "Referenced by the production app; purpose unknown."
+        properties: ["write", "write_without_response"]
+        notes: "Purpose unknown; do not write to it."
 
 features:
   - type: "firmware_update"
@@ -411,6 +536,36 @@ features:
         brain/HID-PROTOCOL.md, not from an update executed by this project.
 
 protocol_details:
+  bridge_firmware_2:
+    verification: "reported"
+    applies_to: "Open bridge hardware (Bridge V1, REV-A1) running community firmware 2.0.0. Not the original 2021 firmware and not the production bridge."
+    transports:
+      usb_serial: "115200 8N1"
+      osc: "UDP 9000, replies to the last sender on UDP 12000; group3.brightness becomes /group3/brightness"
+      art_net: "UDP 6454; 3 channels per group in RGB mode, 8 in pattern mode"
+      ble: "Nordic UART, only in the REV-A1 BLE build"
+    line: "<target>.<command> <arg>,<arg> then LF. Root commands have no target. At most 511 characters."
+    replies: "<path> <value>,<value>. Errors are 'error <path>,<reason>'; lines starting with # are debug output. Replies carry no request ID and can arrive between other lines."
+    targets:
+      all: "Every public and learned group"
+      public: "public.orange, public.green, public.aqua, public.blue, public.purple (radio IDs 1-5)"
+      learned: "group1, group2 and so on: slots in the order learned, not radio IDs. sync.list gives the radio ID of each slot."
+    read_only:
+      info: "Name, firmware version, board and device ID; also printed at start-up"
+      rf.ok: "Whether the radio is working"
+      rf.failures: "Radio failures seen"
+      sync.active: "Whether it is learning groups"
+      sync.groups: "How many private groups it knows"
+      sync.list: "Their radio IDs"
+    group_commands:
+      pattern: "page,mode; counted from 1, pages 1-16 and modes 1-64"
+      color: "hue,saturation,brightness; each 0-1"
+      rgb: "red,green,blue; each 0-1; plays the solid-colour pattern"
+      wakeUp: "no arguments"
+      powerOff: "no arguments"
+      brightness: "0-1; likewise hue, saturation, speed, density and lfo1 to lfo4"
+    learning: "sync.start [seconds], then put the prop on page 2 mode 1; sync.stop ends it and sync.clear forgets every learned group."
+    notes: "It starts only while button 1 is held at power-up. It sends nothing to the props until the first command."
   usb_firmware_update:
     verification: "reported"
     framing:
@@ -457,9 +612,22 @@ entities:
       Control is per GROUP, not per prop: each group ID maps to one light
       entity. Color/effect go through the set_pattern command (page/mode
       select the effect; hue/sat/brightness set the color); wake/power-off
-      map to the light's on/off.
+      map to the light's on/off. On the production bridge a client also has to
+      listen for the group's counter first (see that service's notes), so the
+      entity is not bound to a command here.
 
 helpful_urls:
+  - title: "flowtoys.py: production bridge protocol and client"
+    url: "https://github.com/willemolding/flowtoys.py"
+    kind: "implementation"
+    description: >
+      MIT. The packet layout, timing, group and counter rules and worked examples behind the
+      49550001 service, confirmed on hardware by its author.
+  - title: "Community bridge firmware 2.0.0 and serial module"
+    url: "https://github.com/jonglissimo/Flowtoys-Connect-Bridge-Serial-Module"
+    kind: "implementation"
+    description: >
+      Newer firmware for the open bridge, with the readable command lines and the info query.
   - title: "Flowtoys capsule light instructions"
     url: "https://www.manualslib.com/manual/2044501/Flowtoys-Capsule-Light.html"
     kind: "manual"

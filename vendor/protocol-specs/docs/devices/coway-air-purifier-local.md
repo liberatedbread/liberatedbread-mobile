@@ -173,7 +173,7 @@ are single JSON keys that contain a dot.
 nothing about the update protocol, its image or its signing is known. The
 spec's `features` entry marks every part of it `unknown`.
 
-`scripts/test_coway_air_purifier_local_spec.py` rebuilds every example in the
+`tests/test_coway_air_purifier_local_spec.py` rebuilds every example in the
 spec from its stated rules, using only the standard library (AES included):
 P001, the fragments, the settings protobuf, P002 and its decryption, the
 identity and scan replies, the status codes, the enrolment exchange, the MQTT

@@ -22,7 +22,7 @@ cannot be recovered once the account is gone. See
 
 The machine-readable spec is
 `device-specs/devices/ge-cync-ble-mesh.yaml`. Its stdlib test,
-`scripts/test_ge_cync_ble_mesh_spec.py`, rebuilds every vector on this page
+`tests/test_ge_cync_ble_mesh_spec.py`, rebuilds every vector on this page
 from the stated rules.
 
 !!! note "Out of scope: the Wi-Fi path"

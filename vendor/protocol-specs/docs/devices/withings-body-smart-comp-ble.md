@@ -223,7 +223,7 @@ authentication, measurement and device-profile code and documentation. This
 project did not contact hardware or use real credentials, addresses or health
 data.
 
-`scripts/test_withings_local_protocols.py` independently checks SHA-1 and
+`tests/test_withings_local_protocols.py` independently checks SHA-1 and
 mutual-proof layouts, exact-MAC behavior, WPP bounds/fragmentation, exponent
 scaling, per-user/time/type deduplication, model routing and FragFsm. Its
 regression preserves Bob, guest and Alice at one timestamp and suppresses only

@@ -210,7 +210,7 @@ out[7] = (b[6] & 0x0f) | (b[0] & 0xf0)
 No key, nonce or server input is involved. With documentation MAC
 `aa:bb:cc:dd:ee:ff`, the expected security-access write is `01 a1 dd ee ff`, chipId is
 `ad ec 4a 44 cd 2e cf fb`, and the full activation write is
-`01 02 ad ec 4a 44 cd 2e cf fb`. `scripts/test_foreo_peach2_spec.py` independently
+`01 02 ad ec 4a 44 cd 2e cf fb`. `tests/test_foreo_peach2_spec.py` independently
 transcribes and checks these vectors.
 
 ## Paywall and cloud

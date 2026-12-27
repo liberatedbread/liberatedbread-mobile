@@ -647,7 +647,7 @@ helpful_urls:
 evidence:
   offline_verification: >
     The dock vector exactly matches the retained protocol-verification.log
-    tuya35_dock_expected_hex. scripts/test_eufy_mower_e15_spec.py independently
+    tuya35_dock_expected_hex. tests/test_eufy_mower_e15_spec.py independently
     rebuilds it from struct/json/AESGCM, decrypts it, rejects a one-bit
     ciphertext change, and checks DP 107 CAIYAQ==, DP 108 CAIQAQ==, DP 107
     EAUYAQ== plus malformed Base64/varint/wire/repeat/range cases. Stateful

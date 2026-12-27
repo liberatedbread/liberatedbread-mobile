@@ -12,6 +12,12 @@ class FakeClassicLinks implements ClassicLinkService {
   final List<ClassicDevice> paired;
   List<List<int>> Function(List<int> written)? reply;
   Object? connectError;
+
+  /// Whether the device has stopped taking what is written.
+  bool stalled = false;
+
+  /// How long each write was given.
+  final List<Duration> writeTimeouts = [];
   bool allowed = true;
 
   final List<List<int>> written = [];
@@ -57,8 +63,16 @@ class FakeByteLink implements ByteLink {
   Stream<Uint8List> get input => _input.stream;
 
   @override
-  Future<void> write(List<int> bytes) async {
+  Future<void> write(
+    List<int> bytes, {
+    Duration timeout = ByteLink.writeTimeout,
+  }) async {
     _links.written.add(bytes);
+    _links.writeTimeouts.add(timeout);
+    if (_links.stalled) {
+      await Future<void>.delayed(timeout);
+      throw const ClassicLinkException('The device stopped taking data.');
+    }
     for (final piece in _links.reply?.call(bytes) ?? const <List<int>>[]) {
       push(piece);
     }

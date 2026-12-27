@@ -959,7 +959,7 @@ protocol_details:
     booleans: "true / false, lower-case."
     escaping: "Zik_Manager escapes '&' inside free text as '\\&'. No other escaping is recorded; avoid '&' and non-ASCII in names."
   requests:
-    # command name -> request text. scripts/test_parrot_zik_spec.py frames each
+    # command name -> request text. tests/test_parrot_zik_spec.py frames each
     # line and checks it against the command's bytes.
     get_software_version: "GET /api/software/version/get"
     get_battery: "GET /api/system/battery/get"

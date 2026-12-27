@@ -255,7 +255,7 @@ Deliberately deferred:
 - MagicPairing, private-key/IRK/ENC requests, and all key distribution;
 - identity-message parsing and every other settings write.
 
-The independent test is `scripts/test_airpods_pro_3_aap_spec.py`.
+The independent test is `tests/test_airpods_pro_3_aap_spec.py`.
 
 ## Linux observations on one Pro 3 pair
 

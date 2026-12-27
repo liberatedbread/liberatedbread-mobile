@@ -35,7 +35,7 @@ Protocol source: this implements the flow in pywemo's
 reference and has been exercised against real hardware across several device
 generations. Its encryption derivation in turn credits Vadim Kantorov's
 ``wemosetup``. The encryption reproduces the spec's published test vectors —
-see ``scripts/test_wemo_spec.py`` and ``scripts/test_wemo.py``. If this script
+see ``tests/test_wemo_spec.py`` and ``tests/test_wemo.py``. If this script
 fails against your device, pywemo itself is the better-tested fallback.
 
 VERIFICATION SCAFFOLDING — NOT A SUPPORTED CLIENT.
@@ -47,7 +47,7 @@ the spec is confirmed it should be deleted; see issue #16.
 For actually using a Wemo device, use pywemo (https://github.com/pywemo/pywemo).
 It is maintained and tested against far more hardware than this is, and it is
 what our documentation points people at. The spec is this project's
-contribution; `scripts/test_wemo_spec.py` is what proves the spec stands on its
+contribution; `tests/test_wemo_spec.py` is what proves the spec stands on its
 own without any client.
 """
 

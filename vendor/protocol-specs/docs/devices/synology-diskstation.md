@@ -35,6 +35,23 @@ infrastructure).
 **Admin**: DSM at `https://<ip>:5001/` (HTTPS default) or `http://<ip>:5000/`
 (HTTP default). Both are DSM defaults and commonly reconfigured.
 
+## DSM's own API
+
+The app does not use this. It is here for anyone writing a local client, and
+comes from Synology's published login and File Station guides, not from a test.
+
+1. Ask what is there: `GET /webapi/entry.cgi?api=SYNO.API.Info&version=1&method=query`.
+   Older DSM uses `/webapi/query.cgi`. The reply gives each API's path and its
+   lowest and highest version. Use those rather than fixed ones.
+2. Log in with `SYNO.API.Auth`, method `login`. Send the password in a POST body
+   over HTTPS, never in the URL. Accounts with two-step sign-in also need
+   `otp_code`.
+3. Send the returned `sid` with each request (`_sid`, or the cookie), and the
+   `synotoken` as `SynoToken` if there was one.
+4. Log out with method `logout`.
+
+No Synology account or QuickConnect is needed on the LAN.
+
 ## References
 
 - <https://kb.synology.com/en-us/DSM/tutorial/What_network_ports_are_used_by_Synology_services>

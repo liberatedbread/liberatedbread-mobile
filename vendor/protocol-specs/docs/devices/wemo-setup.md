@@ -23,7 +23,7 @@ Wemo hardware remains recoverable after the January 2026 shutdown.
     [wemosetup](https://github.com/vadimkantorov/wemosetup) for the encryption
     derivation.
 
-    The spec is checked by implementing it: `scripts/test_wemo_spec.py`
+    The spec is checked by implementing it: `tests/test_wemo_spec.py`
     transcribes the published algorithm using nothing but `hashlib`, `base64`
     and `openssl`, and asserts it reproduces the spec's own test vectors. If
     that transcription cannot be written, the spec is underspecified and CI

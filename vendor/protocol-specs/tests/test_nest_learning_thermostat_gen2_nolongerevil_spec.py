@@ -25,7 +25,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = ROOT / "device-specs" / "devices" / "nest-learning-thermostat-gen2-nolongerevil.yaml"
-FIXTURE_DIR = ROOT / "scripts" / "fixtures" / "nest-gen2-nolongerevil"
+FIXTURE_DIR = ROOT / "tests" / "fixtures" / "nest-gen2-nolongerevil"
 RECEIPT_KEYS = {"object_revision", "object_timestamp", "object_key"}
 FORBIDDEN_VALUE_KEYS = {
     "target_temperature",

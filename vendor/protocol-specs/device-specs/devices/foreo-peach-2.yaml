@@ -995,7 +995,7 @@ protocol_details:
         out[7] = (b[6] & 0x0F) | (b[0] & 0xF0)
 
       No key, no nonce, no server input — pure MAC arithmetic.
-      `scripts/test_foreo_peach2_spec.py` transcribes this algorithm and
+      `tests/test_foreo_peach2_spec.py` transcribes this algorithm and
       asserts the vectors below.
     test_vectors:
       description: >

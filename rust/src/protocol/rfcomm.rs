@@ -156,6 +156,9 @@ const ESCAPE: u8 = 0x7d;
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamAlarms {
     pub slots: u8,
+    /// Every command that writes a slot. Whoever keeps the list of alarms
+    /// would not know it if anyone else sent one.
+    pub commands: Vec<String>,
     set: String,
     clear: String,
     once: f64,
@@ -224,7 +227,15 @@ fn alarms(
         [byte] => Some(f64::from(byte)),
         _ => None,
     };
+    let writes_a_slot = |c: &&StreamCommand| {
+        let named = settable(c);
+        named.contains(&"slot") && named.iter().all(|name| wanted.contains(name))
+    };
     Some(StreamAlarms {
+        commands: usable()
+            .filter(writes_a_slot)
+            .map(|c| c.name.clone())
+            .collect(),
         slots: u8::try_from(slots).ok().filter(|n| *n > 0)?,
         set: set.name.clone(),
         clear: clear.name.clone(),
@@ -792,7 +803,10 @@ impl ClassicSpec {
         let alarms = alarms(&raw.scheduling, &raw.protocol_details, &commands, &variants);
         if let Some(alarms) = &alarms {
             // The list of alarms does this, and would not know it was done.
-            entities.retain(|e| !e.actions.iter().any(|a| a.command == alarms.clear));
+            entities.retain(|e| {
+                let does = |a: &EntityAction| alarms.commands.contains(&a.command);
+                !e.actions.iter().any(does)
+            });
         }
         let used: Vec<&str> = here.iter().flat_map(|e| commands_of(e)).collect();
         for name in elsewhere.iter().flat_map(|e| commands_of(e)) {

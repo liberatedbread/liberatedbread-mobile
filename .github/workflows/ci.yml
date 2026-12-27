@@ -572,20 +572,9 @@ jobs:
           # rather than on cargo's bookkeeping.
           ./scripts/ci-install-frb.sh
           ./scripts/generate-bindings.sh
-          # generate-bindings.sh settles the one spelling known to vary with
-          # rustc; the -I is for the next one.
-          # -I exempts exactly one hunk. flutter_rust_bridge writes a header
-          # comment listing the trait methods it declined to bind, and it takes
-          # those names from derive expansions -- `#[derive(Eq)]` reads as
-          # `assert_receiver_is_total_eq` under rustc 1.94 and
-          # `assert_fields_are_eq` under 1.97. Nothing in the bindings changes
-          # with it. This job floats on stable while the output is committed, so
-          # without the exemption a rustc release turns every open PR red for a
-          # comment. A hunk carrying anything else still fails, and so does a
-          # hunk that touches this comment alongside real drift.
-          git diff --exit-code \
-            -I '^// These function are ignored because they are on traits' \
-            lib/src/rust/ rust/src/frb_generated.rs
+          # Exact, whatever rustc this floats on: generate-bindings.sh drops
+          # the one comment that varies with it.
+          git diff --exit-code lib/src/rust/ rust/src/frb_generated.rs
           # `git diff` is blind to brand-new (untracked) files, so a first-ever
           # generated file would pass the check above. Keep in sync with
           # scripts/test.sh.
@@ -676,7 +665,7 @@ jobs:
       # status check, which only reports once a report arrives — a repo setting,
       # not something this file can assert.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/lcov.info
           flags: unit
@@ -760,7 +749,7 @@ jobs:
       # there, which also records why these uploads once silently went nowhere
       # and why a CODECOV_TOKEN gate is the wrong fix for it.
       - name: Upload discovery coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/netdisco-lcov.info
           flags: netdisco
@@ -856,7 +845,7 @@ jobs:
       # there, which also records why these uploads once silently went nowhere
       # and why a CODECOV_TOKEN gate is the wrong fix for it.
       - name: Upload Rust coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/rust-lcov.info
           flags: rust

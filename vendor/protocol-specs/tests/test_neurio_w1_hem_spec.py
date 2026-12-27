@@ -327,4 +327,5 @@ def test_no_owner_identifiers_leak():
     for address in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text):
         if address.startswith("127."):
             continue
-        assert re.fullmatch(r"192\.168\.1\.5\d", address), address
+        # 192.168.4.1 is the sensor's own setup address, the same on every unit.
+        assert address == "192.168.4.1" or re.fullmatch(r"192\.168\.1\.5\d", address), address

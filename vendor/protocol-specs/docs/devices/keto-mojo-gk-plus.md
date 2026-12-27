@@ -144,7 +144,7 @@ dump of up to 1000 records, decode the base-100 value and pick the newest
 timestamp. The schema cannot express any of them, so a client implements
 `payload_formats.RecordFrame` and keeps its own history.
 
-`scripts/test_keto_mojo_gk_plus_spec.py` transcribes the frame check and the
+`tests/test_keto_mojo_gk_plus_spec.py` transcribes the frame check and the
 record decode with the standard library. It pins the four frames that appear
 literally in the integration, and it decodes every worked example in the
 spec.

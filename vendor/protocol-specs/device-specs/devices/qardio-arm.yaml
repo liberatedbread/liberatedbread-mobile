@@ -496,7 +496,7 @@ payload_formats:
       Offsets 0-6 are fixed and declared in the
       characteristic's format block; this entry gives the walk over the
       optional tail and the SFLOAT rule, with worked examples that
-      scripts/test_qardio_arm_spec.py decodes. The examples are constructed
+      tests/test_qardio_arm_spec.py decodes. The examples are constructed
       from the SIG layout to exercise a decoder — no raw QardioArm frame
       has been published — so they show what a conformant record looks
       like, not which flags the cuff sets.

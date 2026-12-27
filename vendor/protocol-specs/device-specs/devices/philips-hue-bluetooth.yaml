@@ -1,0 +1,407 @@
+# Philips Hue lights over Bluetooth (no bridge) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the vendor's "Hue Bluetooth" Android app 1.37.0
+# (services, characteristics, field names), and three open clients for the
+# bytes (HueBLE, hue-ble-ctl, philble; see helpful_urls). Nothing here was run
+# by this project.
+
+device:
+  name: "Philips Hue Light (Bluetooth)"
+  manufacturer: "Signify (Philips Hue)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Signify documents the bridge API, not this one."
+  testing:
+    status: untested
+  protocol: "ble"
+  category: "light"
+  category_hierarchy: ["light", "bulb"]
+  notes: >
+    Hue bulbs, lamps and light strips with the Bluetooth badge (2019 on). They
+    carry a Bluetooth Low Energy control service beside their Zigbee radio, so
+    a phone can drive them with no Hue Bridge, account or internet. Lights
+    behind a bridge are a different spec: hue-bridge.
+
+    Every setting is a plain GATT value with no framing, checksum or
+    application-layer encryption. The light insists on a bond instead: before
+    it, only device information and a few empty values can be read, and the
+    control characteristics refuse.
+
+    There are two ways to set the same things. Power, brightness, colour
+    temperature and colour each have a characteristic of their own (0002 to
+    0005). Characteristic 0007 takes all of them together as a list of
+    type-length-value entries, plus a fade time and effects, and reports the
+    whole state back. The vendor app uses 0007; open clients use both.
+
+  identification:
+    service_uuids:
+      - "0000fe0f-0000-1000-8000-00805f9b34fb"
+    local_name_prefixes: ["Hue Lamp", "Hue light", "Hue bulb", "Hue ambiance lamp"]
+    local_name_advisory: true  # the owner can rename it
+    service_data:
+      - uuid: "0000fe0f-0000-1000-8000-00805f9b34fb"
+        notes: >
+          Layout unknown. Two LCA006 bulbs both sent 02 10 0e be 02. The vendor
+          app reads from it whether the light is open for pairing.
+    notes: >
+      0xFE0F is assigned to Signify, so it says Hue without the name. It is in
+      the advertised service list and also carries service data. Names seen in
+      open clients and in the vendor app are listed; owners can change them.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "0000fe0f-0000-1000-8000-00805f9b34fb"
+        verification: "reported"
+        notes: "How HueBLE finds lights, and how the vendor app appears to."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      Bonding is the whole setup. A light takes a new bond only for a short
+      while after it is powered on, or after a reset.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Power-cycle the light, connect from close by, and bond."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Switch the light off and on again at the wall."
+            actor: "user"
+            notes: "Opens the pairing window. How long it lasts is not known."
+          - action: "Bring the phone or computer within a metre."
+            actor: "user"
+            notes: "The vendor app asks for this. What enforces it is not known."
+          - action: "Scan for service 0xFE0F and connect."
+            actor: "client"
+          - action: "Bond, accepting the confirmation automatically."
+            actor: "client"
+            notes: >
+              Reading 932c32bd-0002 before bonding makes most systems start it.
+              On Linux, HueBLE registers a pairing agent that accepts the
+              prompt, because a plain pair request fails on some machines.
+          - action: "Read 932c32bd-0007."
+            actor: "client"
+            expect: "At least 01 01 <on> 02 01 <brightness>. A refusal means there is no bond."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: >
+        Drops every bond and the settings on the light. A light bonded to
+        another phone or a voice assistant may need it before it will bond again.
+      procedures:
+        - name: "Reset from an app that still has the light"
+          verified: false
+          basis: >
+            The vendor app offers a reset for a light it is bonded to, and
+            hue-ble-ctl's README tells users to reset there when every value
+            reads empty.
+          steps:
+            - action: "In the Hue app, open the light's settings and reset it."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        A bonded client just reconnects. A new one needs the power-cycle window,
+        or a reset if the light still refuses.
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: ["Bluetooth bond"]
+      notes: "The bond is the only access control."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: >
+        Power-cycle the light and bond within the window. If it still refuses,
+        reset it from the app or assistant that owns it.
+    enter_pairing_mode:
+      required: true
+      notes: "The window follows power-on. Its length is not known."
+      procedures:
+        - name: "Power-cycle a bulb or lamp"
+          verified: false
+          basis: "The vendor app's pairing instructions."
+          steps:
+            - action: "Switch the light off and on again at the wall."
+              actor: "user"
+    notes: >
+      No PIN is shown. Some hosts are asked to confirm, and the client can accept
+      for the user. Reads and writes made while bonding is in progress fail, so
+      wait for it to finish.
+
+  variants:
+    - model: "White"
+      notes: >
+        LWA001 for one, whose published GATT listing has no colour temperature
+        (0004) or colour (0005) characteristic.
+    - model: "White and colour"
+      notes: "LCA006 for one. Adds 0004 and 0005."
+    - model: "Gradient"
+      notes: "Reported to use colour or a gradient, never a colour temperature. Its gradient entry is not decoded."
+
+services:
+  - uuid: "932c32bd-0000-47a2-835a-a8d455b859dd"
+    name: "Light Control"
+    notes: >
+      Needs a bond. Which characteristics exist depends on the model, so check
+      before offering a control. 0001 (reads empty) and 0006 (refuses reads,
+      perhaps identify) are not understood.
+    characteristics:
+      - uuid: "932c32bd-0002-47a2-835a-a8d455b859dd"
+        name: "Power"
+        properties: ["read", "write", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "power"
+            type: "uint8"
+            values:
+              0: "off"
+              1: "on"
+        commands:
+          turn_on:
+            description: "Turn the light on."
+            value: [0x01]
+            verification: "reported"
+          turn_off:
+            description: "Turn the light off."
+            value: [0x00]
+            verification: "reported"
+      - uuid: "932c32bd-0003-47a2-835a-a8d455b859dd"
+        name: "Brightness"
+        properties: ["read", "write", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "brightness"
+            type: "uint8"
+            notes: "1 to 254, not a percentage."
+        commands:
+          set_brightness:
+            description: "Set the brightness, 1 to 254."
+            template: ["{brightness}"]
+            parameters:
+              brightness: { type: "uint8", min: 1, max: 254 }
+            verification: "reported"
+      - uuid: "932c32bd-0004-47a2-835a-a8d455b859dd"
+        name: "Colour Temperature"
+        properties: ["read", "write", "notify"]
+        notes: "Absent from white-only lights. Reads ffff while the light shows a colour."
+        format:
+          - offset: 0
+            length: 2
+            name: "color_temperature"
+            type: "uint16"
+            endianness: "little"
+            unit: "mired"
+            notes: "65535 means the light is showing a colour, not a white."
+        commands:
+          set_color_temperature:
+            description: "Set the white point in mireds. 153 is coolest, 500 warmest."
+            template: ["{mireds}"]
+            parameters:
+              mireds:
+                type: "uint16"
+                endianness: "little"
+                min: 153
+                max: 500
+                unit: "mired"
+                notes: "Some models stop at 454."
+            verification: "reported"
+      - uuid: "932c32bd-0005-47a2-835a-a8d455b859dd"
+        name: "Colour"
+        properties: ["read", "write", "notify"]
+        notes: "Colour models only. Reads ffffffff while the light shows a white."
+        format:
+          - offset: 0
+            length: 2
+            name: "x"
+            type: "uint16"
+            endianness: "little"
+            notes: "CIE 1931 x, times 65535."
+          - offset: 2
+            length: 2
+            name: "y"
+            type: "uint16"
+            endianness: "little"
+            notes: "CIE 1931 y, times 65535."
+        commands:
+          set_color_xy:
+            description: "Set the colour as CIE 1931 x and y, each times 65535."
+            template: ["{x}", "{y}"]
+            parameters:
+              x: { type: "uint16", endianness: "little", min: 0, max: 65535 }
+              y: { type: "uint16", endianness: "little", min: 0, max: 65535 }
+            notes: "RGB has to be converted first; see protocol_details.rgb_to_xy."
+            verification: "reported"
+      - uuid: "932c32bd-0007-47a2-835a-a8d455b859dd"
+        name: "Combined Light State"
+        properties: ["read", "write", "notify"]
+        notes: >
+          The whole state in one value, and the best one to subscribe to. Entries
+          are type, length, value (protocol_details.combined_state). A report
+          opens with power and brightness, which are laid out here. What follows
+          depends on the mode.
+        format_match:
+          offset: 0
+          value: 0x01
+          notes: "The power entry comes first in every report seen."
+        format:
+          - offset: 2
+            length: 1
+            name: "power"
+            type: "uint8"
+            values:
+              0: "off"
+              1: "on"
+          - offset: 5
+            length: 1
+            name: "brightness"
+            type: "uint8"
+            notes: "1 to 254."
+        commands:
+          set_brightness_with_fade:
+            description: "Set the brightness over a fade time."
+            template: [0x02, 0x01, "{brightness}", 0x05, 0x02, "{fade}"]
+            parameters:
+              brightness: { type: "uint8", min: 1, max: 254 }
+              fade: { type: "uint16", endianness: "little", default: 4, min: 0, max: 65535, description: "Tenths of a second." }
+            verification: "reported"
+          set_effect:
+            description: "Start a built-in effect, or stop it with 0."
+            template: [0x06, 0x01, "{effect}"]
+            parameters:
+              effect: { type: "uint8", min: 0, max: 17, description: "See protocol_details.effects." }
+            notes: "Which effects a model supports is not known in advance."
+            verification: "reported"
+      - uuid: "932c32bd-1005-47a2-835a-a8d455b859dd"
+        name: "Power-on State"
+        properties: ["read", "write"]
+        notes: >
+          Hypothesis: what the light does when power returns, in the entries of
+          0007. An LWA001 read 01 01 01 02 01 fe here while it was off. No write
+          is documented, so none is offered.
+  - uuid: "0000fe0f-0000-1000-8000-00805f9b34fb"
+    name: "Device Configuration"
+    notes: >
+      Also the advertised service. Several other 97fe6561 characteristics exist
+      and are not understood; one probably opens the light for another bond.
+    characteristics:
+      - uuid: "97fe6561-0001-4f62-86e9-b71ee2da3d22"
+        name: "Zigbee Address"
+        properties: ["read"]
+        notes: "Eight bytes, least significant first. Unique to the light, so do not publish it."
+      - uuid: "97fe6561-0003-4f62-86e9-b71ee2da3d22"
+        name: "Light Name"
+        properties: ["read", "write"]
+        notes: "UTF-8 text. The light has a maximum length, which is not known."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: "Readable without a bond: manufacturer, model (2a24, for example LWA001) and firmware (2a28)."
+  - uuid: "9da2ddf1-0000-44d0-909c-3f3d3cb34a7b"
+    name: "Firmware Update"
+    notes: "Control point 9da2ddf1-0001. The transfer is not decoded. Do not write here."
+  - uuid: "b8843add-0000-4aa1-8794-c3f462030bda"
+    name: "Schedules"
+    notes: "Wake-up, sleep and timer routines that run on the light. The records are not decoded."
+
+entities:
+  - platform: "light"
+    name: "Light"
+    features: ["brightness", "color_temperature"]
+    state_characteristic: "932c32bd-0007-47a2-835a-a8d455b859dd"
+    state_mapping:
+      is_on: "power"
+      brightness: "brightness"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+    notes: >
+      Hide the colour temperature when the light has no 0004 characteristic.
+      Colour is not bound: set_color hands over RGB, and set_color_xy needs a
+      conversion no role describes.
+
+protocol_details:
+  combined_state:
+    entry: "type (1 byte), length (1 byte), value. Entries follow each other with nothing between; numbers are little-endian."
+    types:
+      0x01: "Power, 1 byte: 0 off, 1 on"
+      0x02: "Brightness, 1 byte: 1 to 254"
+      0x03: "Colour temperature, 2 bytes: mireds"
+      0x04: "Colour, 4 bytes: x then y, each times 65535"
+      0x05: "Fade time, 2 bytes: tenths of a second"
+      0x06: "Effect, 1 byte"
+      0x07: "Unknown; perhaps the gradient"
+      0x08: "Effect speed, 1 byte"
+    write_rule: "Send only the entries to change."
+    read_rule: "Walk the entries by length, skip unknown types, and stop at one cut short."
+    examples:
+      - { bytes: "01 01 00 02 01 fe", meaning: "Off, full brightness. Read from an LWA001." }
+      - { bytes: "01 01 01 02 01 80 03 02 72 01", meaning: "On, brightness 128, 370 mireds. Computed, not captured." }
+      - { bytes: "02 01 80 05 02 0a 00", meaning: "Write: brightness 128 over one second. Computed." }
+    verification: "reported"
+  effects:
+    0: "none"
+    1: "candle"
+    2: "fireplace"
+    3: "prism"
+    9: "sunrise"
+    10: "sparkle"
+    11: "opal"
+    12: "glisten"
+    13: "sunset"
+    14: "underwater"
+    15: "cosmos"
+    16: "sunbeam"
+    17: "enchant"
+  rgb_to_xy: >
+    Scale each channel to 0..1 and undo the sRGB curve. Then
+    X = 0.4124R + 0.3576G + 0.1805B, Y = 0.2126R + 0.7152G + 0.0722B,
+    Z = 0.0193R + 0.1192G + 0.9505B, x = X/(X+Y+Z), y = Y/(X+Y+Z). This is the
+    standard sRGB conversion; a light clips what it cannot show. Black has no
+    colour, so turn the light off instead.
+  black_box_limits: "Neither the vendor app nor the open clients show a keep-alive or an idle timeout."
+
+remaining_unknowns:
+  - "The layout of the 0xFE0F service data, and which bit says the light is open for pairing."
+  - "How long the pairing window lasts, how many bonds a light keeps, and which characteristic reopens it."
+  - "What 932c32bd-0001 and -0006 do, and whether -1005 is the power-on state."
+  - "The schedule, gradient and firmware formats."
+  - "Which effects and colour temperatures each model supports."
+  - "How the Bluetooth smart plug differs. It is on and off only."
+
+helpful_urls:
+  - title: "HueBLE: Python client for Hue Bluetooth lights"
+    url: "https://github.com/flip-dots/HueBLE"
+    kind: "implementation"
+    description: "Characteristics, value ranges, combined-state entries, effects and the Linux pairing workaround."
+  - title: "hue-ble-ctl"
+    url: "https://github.com/Mic92/hue-ble-ctl"
+    kind: "implementation"
+    description: "Publishes a full GATT listing of an LWA001, with values."
+  - title: "philble"
+    url: "https://github.com/npaun/philble"
+    kind: "implementation"
+    description: "An earlier client: advertised names and the 454 mired limit on some models."

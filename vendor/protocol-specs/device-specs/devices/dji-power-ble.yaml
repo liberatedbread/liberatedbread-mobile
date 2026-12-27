@@ -637,7 +637,7 @@ protocol_details:
       declared: false
       reason: "Vendor manuals describe update paths, but no local BLE update/bootloader/recovery protocol was established. No feature, reboot command, image transfer or recovery claim is made."
   test_vectors:
-    provenance: "Entirely synthetic known-answer vectors generated for this spec. Pair key, challenges, sequence numbers, timestamps, accessory metadata and measurements are invented. No captured private payload, account credential, serial or owner address is used. scripts/test_dji_power_spec.py transcribes the algorithms independently with the Python standard library and does not import the upstream client."
+    provenance: "Entirely synthetic known-answer vectors generated for this spec. Pair key, challenges, sequence numbers, timestamps, accessory metadata and measurements are invented. No captured private payload, account credential, serial or owner address is used. tests/test_dji_power_spec.py transcribes the algorithms independently with the Python standard library and does not import the upstream client."
     pair_key_ascii: "0123456789abcdef0123456789abcdef"
     auth_start_frame_hex: "550e046602ab0110205a6a00739e"
     auth_check_frame_hex: "553304c202ab0210205a6a01112233443031323334353637383961626364656630313233343536373839616263646566008335"

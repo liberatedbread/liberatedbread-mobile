@@ -62,7 +62,6 @@ Future<LinuxRfcommLink> openLinuxRfcomm(
 /// read would need an isolate parked in it that nothing could then interrupt.
 class LinuxRfcommLink implements ByteLink {
   static const _interval = Duration(milliseconds: 25);
-  static const _writeTimeout = Duration(seconds: 15);
 
   final int _fd;
   late final StreamController<Uint8List> _input = StreamController(
@@ -94,7 +93,10 @@ class LinuxRfcommLink implements ByteLink {
   }
 
   @override
-  Future<void> write(List<int> bytes) {
+  Future<void> write(
+    List<int> bytes, {
+    Duration timeout = ByteLink.writeTimeout,
+  }) {
     if (_closed) {
       return Future.error(
         const SppTransportException('send', 'the link is closed'),
@@ -102,7 +104,7 @@ class LinuxRfcommLink implements ByteLink {
     }
     final fd = _fd;
     final data = Uint8List.fromList(bytes);
-    final ms = _writeTimeout.inMilliseconds;
+    final ms = timeout.inMilliseconds;
     final write = _writing.then(
       (_) => Isolate.run(() {
         final clock = Stopwatch()..start();

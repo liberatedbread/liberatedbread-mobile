@@ -103,7 +103,7 @@ valid data, report unavailable rather than a healthy default. Timestamp cached
 advertisements and expose staleness; the upstream cache has no demonstrated
 expiry.
 
-`scripts/test_quicklynks_bm2_spec.py` independently decrypts the constructed
+`tests/test_quicklynks_bm2_spec.py` independently decrypts the constructed
 vectors, checks packed fields and both advertisement generations, and rejects
 malformed values. These checks do not prove firmware coverage, electrical
 accuracy or safe installation.

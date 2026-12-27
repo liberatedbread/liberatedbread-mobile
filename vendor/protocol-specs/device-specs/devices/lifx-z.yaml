@@ -483,7 +483,7 @@ lifx_lan_protocol:
 # implementable from this file alone (the same bar test_wemo_spec.py holds the
 # Wemo surface to). Every field is little-endian and its offset is within the
 # structure that carries it. Each message's `example` is a full datagram as
-# hex; scripts/test_lifx_spec.py transcribes each one from the field tables and
+# hex; tests/test_lifx_spec.py transcribes each one from the field tables and
 # constants here and checks it reproduces the example, so a layout that drifts
 # from the wire fails there rather than on a strip.
 payload_formats:

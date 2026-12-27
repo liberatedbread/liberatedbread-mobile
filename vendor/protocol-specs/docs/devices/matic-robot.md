@@ -299,7 +299,7 @@ map and default-false setting encoding were not substituted for the primary
 schema/tests.
 
 `device-specs/devices/matic-robot.yaml` carries exact protobufs, limits,
-recovery rules and synthetic vectors. `scripts/test_matic_robot_spec.py`
+recovery rules and synthetic vectors. `tests/test_matic_robot_spec.py`
 independently reimplements those rules with the standard library only (YAML and
 pytest are just loaders/runners). It covers pairing frames, Base64 discovery,
 commands/status, timeout/expiry, a synthetic DER/SAN certificate, and atomic

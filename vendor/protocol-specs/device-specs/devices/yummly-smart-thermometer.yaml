@@ -31,7 +31,7 @@ device:
       room temperature. The XW3 (T3 + P3) facts are that project's reading
       of the vendor app and have been run against nothing. Every fixed
       frame and worked vector below is checked by
-      scripts/test_yummly_smart_thermometer_spec.py against the algorithm
+      tests/test_yummly_smart_thermometer_spec.py against the algorithm
       the spec states.
   protocol: "ble"
   transport: "ble-gatt"
@@ -963,7 +963,7 @@ protocol_details:
       client cannot treat any bit position as fixed. Restated from the
       source project's transcription of the vendor app; the worked vectors
       marked "computed" were produced from this statement of the algorithm
-      and are checked by scripts/test_yummly_smart_thermometer_spec.py.
+      and are checked by tests/test_yummly_smart_thermometer_spec.py.
     algorithm:
       - "Read the packed value little-endian from its bytes: 3 bytes for the core temperature (24 bits, W = 20), 2 bytes for the body temperature (16 bits, W = 12), 1 byte for battery (8 bits, W = 4)."
       - "s = packed >> W (the top four bits; 0 <= s <= 15, and for W = 12 or W = 4 only s < W is meaningful)."

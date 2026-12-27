@@ -191,7 +191,7 @@ decryption. A singleton reply is a JSON object; batched notices are a list of
 objects. Validate each `commandType` rather than merging arbitrary payloads.
 The full algorithm and a synthetic ciphertext vector are in
 `device-specs/devices/eufymake-e1.yaml` and
-`scripts/test_eufymake_e1_spec.py`.
+`tests/test_eufymake_e1_spec.py`.
 
 ## Local control plane observed on E1
 

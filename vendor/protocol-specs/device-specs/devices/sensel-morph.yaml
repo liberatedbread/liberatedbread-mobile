@@ -1,0 +1,182 @@
+# Sensel Morph (USB) — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only):
+#   - Sensel's MIT-licensed API: register list and message framing.
+#   - The MIT-licensed Sensel-Morph-Liberation project's notes, measured on a real
+#     Morph.
+
+device:
+  name: "Sensel Morph (USB)"
+  manufacturer: "Sensel"
+  manufacturer_status: "unsupported"
+  model: "Morph pressure-sensitive touch surface"
+  protocol: "uart"
+  category: "other"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No Morph has been connected here. Framing comes from the maker's library, and an open project measured the same on a real unit.
+  notes: >
+    A flat pressure-sensitive pad that took magnetic overlays: piano, drums, video
+    editing and more. Over USB it gives up to 16 touches with position and force, or
+    the whole pressure image.
+
+
+    The musical overlays also work as ordinary MIDI over USB or Bluetooth, and need
+    nothing from this spec.
+
+
+    Identify-only because it needs a cable and a client for binary registers.
+  discovery:
+    none: >
+      Reached by cable, so there is nothing to scan for. The person picks the
+      serial port, and the first read below proves what is on it.
+  setup:
+    required: false
+    confidence: high
+    notes: "Nothing to set up: plug in, open the port and read the magic letters."
+    methods:
+      - type: "wired"
+        verified: false
+        description: >
+          Connect the Morph's USB port and open the serial port it adds.
+    factory_reset:
+      applicable: false
+      effect: >
+        Raw data needs no stored setup, so there is nothing to reset. Overlay layouts stay in the unit.
+    rejoin:
+      requires_factory_reset: false
+      notes: "No network is involved, so there is nothing to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      notes: "No password or account. Holding the cable is the only credential."
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Only one program can hold the serial port. Close the maker's app first."
+    enter_pairing_mode:
+      required: false
+    notes: "A cable link. Nothing pairs."
+
+bus:
+  link:
+    type: "uart"
+    baud: 115200
+    framing: "8N1"
+    logic_level: "USB CDC virtual serial port"
+    verification: "reported"
+  style: "request_response"
+  checksum:
+    algorithm: "sum8-mod256"
+    scope: "Payload bytes only, not the header. One byte after the payload, in both directions."
+    verification: "reported"
+  notes: >
+    Binary registers. A read is 81, register, size. A write is 01, register, size,
+    payload, checksum. Numbers are little-endian.
+  messages:
+    - name: "read_magic"
+      description: "Six fixed letters that prove this is a Morph."
+      direction: "bidirectional"
+      request: "81 00 06"
+      response: "01 00 06 00 53 33 4e 53 33 31 8b"
+      writes: false
+      verification: "reported"
+      notes: "The payload is `S3NS31`."
+    - name: "read_frame"
+      description: "One frame of touches or pressure, once scanning is on."
+      direction: "bidirectional"
+      request: "81 26 00"
+      writes: false
+      verification: "reported"
+    - name: "read_grid_columns"
+      description: "Number of sensor columns, 16-bit."
+      direction: "bidirectional"
+      request: "81 10 02"
+      writes: false
+      verification: "reported"
+    - name: "read_grid_rows"
+      description: "Number of sensor rows, 16-bit."
+      direction: "bidirectional"
+      request: "81 12 02"
+      writes: false
+      verification: "reported"
+
+protocol_details:
+  usb:
+    vendor_id: "2c2f"
+    product_id_seen: "0003"
+    notes: "Measured on one unit. The same cable also carries MIDI, trackpad and touch-screen interfaces; only the serial one has raw data."
+  replies:
+    fixed_read: "01, register, size[2], payload, checksum"
+    variable_read: "03, register, 00, size[2], payload, checksum. Ask with size 00."
+    write: "05, register"
+  registers:
+    - {address: "00", size: 6, name: "Magic letters", access: "read"}
+    - {address: "06", size: 1, name: "Protocol version", access: "read"}
+    - {address: "07", size: 1, name: "Firmware major", access: "read"}
+    - {address: "08", size: 1, name: "Firmware minor", access: "read"}
+    - {address: "09", size: 2, name: "Firmware build", access: "read"}
+    - {address: "10", size: 2, name: "Sensor columns", access: "read"}
+    - {address: "12", size: 2, name: "Sensor rows", access: "read"}
+    - {address: "14", size: 4, name: "Active width in micrometres", access: "read"}
+    - {address: "18", size: 4, name: "Active height in micrometres", access: "read"}
+    - {address: "23", size: 1, name: "Detail: 0 high, 1 medium, 2 low", access: "read and write"}
+    - {address: "24", size: 1, name: "What each frame holds (see frame.contents)", access: "read and write"}
+    - {address: "25", size: 1, name: "Scanning: 0 off, 1 on request", access: "read and write"}
+    - {address: "26", size: 0, name: "Read one frame", access: "read, variable size"}
+    - {address: "28", size: 1, name: "Frame contents this unit supports", access: "read"}
+    - {address: "40", size: 1, name: "Most touches at once", access: "read"}
+    - {address: "4b", size: 1, name: "Extra fields per touch", access: "read and write"}
+    - {address: "71", size: 1, name: "Battery percent", access: "read"}
+    - {address: "84", size: 1, name: "Number of lights", access: "read"}
+    - {address: "a0", size: 1, name: "Position scale, as a power of two", access: "read"}
+    - {address: "a1", size: 1, name: "Force scale, as a power of two", access: "read"}
+  start_scanning:
+    notes: "Ask for touches, then turn scanning on. Each write is answered by 05 and the register."
+    writes: ["0124010404", "0125010101"]
+  stop_scanning: "0125010000"
+  frame:
+    header: "contents[1], counter[1], time[4], then each section that `contents` names"
+    contents: {1: "pressure", 2: "labels", 4: "touches", 8: "tilt sensor"}
+    section_order: "Touches, tilt sensor, then compressed pressure and labels."
+    touches: "count[1], then per touch: ID[1], state[1], x[2], y[2], force[2], area[2]. Extra groups follow if register 4b asks for them."
+    touch_state: {0: "invalid", 1: "started", 2: "moved", 3: "ended"}
+    extra_fields: {1: "ellipse, 6 bytes", 2: "change since last frame, 8 bytes", 4: "bounding box, 8 bytes", 8: "peak, 6 bytes"}
+    scaling: >
+      Divide positions by 2 to the power of register a0 (256 on the measured unit)
+      for millimetres from the top left, and force by 2 to the power of a1. Area
+      counts sensor cells. Touch IDs are reused, so they do not name a finger.
+      The unit of the time field is not known.
+    pressure: >
+      Compressed with a run-length scheme. The open Sensel-Morph-Liberation
+      project documents and implements it.
+
+local_access:
+  status: native
+  summary: "Touches and pressure over USB, with no account or cloud. The maker's own library is open source."
+  covers:
+    - "Identity, size, battery and frames of touches"
+  not_covered:
+    - "Loading new overlay layouts, which has no public description"
+    - "Raw data over Bluetooth, which nobody has shown to exist"
+    - "Setting the lights: the registers are listed, the write is not tested"
+
+remaining_unknowns:
+  - "How the maker's app sends overlay layouts to the unit."
+  - "What unit the frame time uses."
+
+helpful_urls:
+  - title: "sensel/sensel-api"
+    url: "https://github.com/sensel/sensel-api"
+    description: "The maker's open library: register list, framing and examples."
+  - title: "sensel/morph-docs"
+    url: "https://github.com/sensel/morph-docs"
+    kind: "manual"
+    description: "The maker's product and API documentation."

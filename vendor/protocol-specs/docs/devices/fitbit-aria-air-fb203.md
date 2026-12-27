@@ -174,7 +174,7 @@ The pinned community source documents real H01/A16 app/scale captures and had
 **23/23 decoder tests passing** in the retained research on 2026-11-27. This is
 attributed researcher evidence, not independent hardware reproduction here.
 
-`scripts/test_fitbit_aria_air_fb203_spec.py` contains an independent
+`tests/test_fitbit_aria_air_fb203_spec.py` contains an independent
 standard-library AES-128/CCM transcription and reproduces both synthetic
 vectors in the YAML. It checks exact encode/decode output, raw flag and
 hundredths parsing, wrong-key rejection, modification of every wire region and

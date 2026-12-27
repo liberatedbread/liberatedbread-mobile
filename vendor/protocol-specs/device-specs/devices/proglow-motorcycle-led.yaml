@@ -36,9 +36,11 @@ device:
     Sibling product: the same app and protocol drive Custom Dynamics
     "Magical Wizards" 12V systems (per the app's Google Play listing).
   identification:
-    local_name_prefix: "Multi_LED"
-    service_uuids:
-      - "00001000-0000-1000-8000-00805f9b34fb"
+    local_names: ["Multi_LED"]
+    notes: >
+      By name only. 0x1000 is the control service, but it is also the standard
+      Bluetooth Classic service-discovery class, which headphones and phones
+      list too: AirPods were taken for this controller on it.
 
   discovery:
     methods:
@@ -51,7 +53,10 @@ device:
           The app scans unfiltered and matches the advertised name exactly
           ("Multi_LED"), then parses manufacturer-specific data: byte 6 =
           firmware version, byte 7 = device type, byte 8 = paired flag
-          (1 = bound). Whether the device also advertises the 0x1000 service
+          (1 = bound); offsets include the 2-byte company ID. The models are in
+          protocol_details.advertisement. A unit already paired is left out of
+          the vendor app's list, so one that will not show up there may just
+          need the pairing reset. Whether the device also advertises the 0x1000 service
           UUID is unproven, so name matching is the documented mechanism.
     identity:
       stable_keys: ["address"]
@@ -101,6 +106,10 @@ device:
             - action: "Touch the blue battery-monitor wire on/off to the positive battery terminal 15 times."
               actor: "user"
               expect: "LED accessories start flashing and color-cycling; the controller is ready to be paired to a new phone."
+              notes: >
+                15 is the count in the vendor's current support article. The 2022
+                printed manuals (PG-BTBOX-1 and MW-BTBOX-1) say 5. Follow the
+                manual that came with the unit, and stop once the lights flash.
         - name: "Power cycle"
           steps:
             - action: "Remove power (or battery) for a few seconds and reapply."
@@ -152,7 +161,7 @@ services:
                 max_length: 6
                 description: "The per-device generated six-byte secret; no shared default exists."
           sync_time:
-            description: "Sync device time and protection settings (12 bytes in the current app; 2023 V3.3-era on-wire captures show a 14-byte frame with 3 extra trailing bytes)"
+            description: "Sync device time and protection settings (12 bytes in the current app; the V3.3 capture from 2023 shows a 15-byte frame, with 3 extra trailing bytes)"
             template: [0x3C, 0x00, "{second}", "{minute}", "{hour}", "{day}", "{month}", "{year_low}", "{year_high}", "{battery_protection}", "{brake_signal}", "{brake_override}"]
             parameters:
               second:
@@ -304,6 +313,39 @@ services:
       - uuid: "00001005-0000-1000-8000-00805f9b34fb"
         name: "Register Write"
         properties: ["write"]
+
+protocol_details:
+  # Data for a scanner; the schema cannot match on manufacturer payload bytes.
+  advertisement:
+    verification: "reported"
+    source: "The vendor app's scan handling. No raw advertisement has been captured."
+    offsets_include_company_id: true
+    company_id: "unknown"
+    min_length: 9
+    fields:
+      - { offset: 0, length: 2, name: "company_id", endianness: "little" }
+      - { offset: 2, length: 4, name: "unknown" }
+      - { offset: 6, length: 1, name: "firmware_version" }
+      - { offset: 7, length: 1, name: "device_type" }
+      - { offset: 8, length: 1, name: "paired", notes: "1 = already paired to a phone." }
+    device_types:
+      0x00: { model: "Magical Wizards", generation: 1 }
+      0x01: { model: "ProGLOW LEDs", generation: 1 }
+      0x02: { model: "Magical Wizards 2", generation: 2 }
+      0x03: { model: "ProGLOW LEDs 2", generation: 2 }
+    notes: >
+      The commands in this spec are the first generation's. The second adds
+      motion and motion-colour commands that are not mapped yet.
+  identity_check:
+    verification: "reported"
+    steps:
+      - "Confirm service 0x1000 has 0x1001 and 0x1002."
+      - "Read the firmware revision (0x2A26). It answers before the password; one unit gave V3.3."
+      - "Turn on notifications on 0x1002. Join packets up before parsing, because one notification can hold part of a state packet or several."
+      - "Send the stored password. On 4D 09 01 stop; do not try others."
+    notes: >
+      Nothing before the password changes the controller. Whether a reset unit
+      accepts whichever password it is sent first is not proven.
 
 entities:
   - platform: "light"

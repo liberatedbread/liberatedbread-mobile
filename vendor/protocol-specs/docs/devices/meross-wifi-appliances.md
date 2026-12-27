@@ -130,7 +130,7 @@ update clients if the shared key changed.
 
 ## Verification
 
-`scripts/test_meross_wifi_appliances_spec.py` reconstructs the MD5 signature,
+`tests/test_meross_wifi_appliances_spec.py` reconstructs the MD5 signature,
 AES-256-CBC/zero-padding vector, UDP probe and identity binding, Config.Key
 payload, ToggleX messages, and garage open/close writes. It also checks the
 cleartext exemptions, advanced safety gates, stock-versus-owner-selected

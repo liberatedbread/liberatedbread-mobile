@@ -21,17 +21,11 @@ import base64
 import http.server
 import shutil
 import subprocess
-import sys
 import threading
-from pathlib import Path
 
 import pytest
 
-_scripts_dir = Path(__file__).resolve().parent
-if str(_scripts_dir) not in sys.path:
-    sys.path.insert(0, str(_scripts_dir))
-
-import wemo_setup  # noqa: E402
+import wemo_setup
 
 pytestmark = pytest.mark.skipif(
     shutil.which("openssl") is None, reason="openssl binary not available"

@@ -38,7 +38,7 @@ device:
       Nobody on this project has driven a watch from this document. No
       hardware, vendor app, account, exported key, BLE capture or key service
       was used. The synthetic vectors in protocol_details.test_vectors are
-      rebuilt by scripts/test_fossil_hybrid_hr_spec.py from the rules stated
+      rebuilt by tests/test_fossil_hybrid_hr_spec.py from the rules stated
       here (pure-stdlib AES-128, CRC-32 and CRC-32C) with an invented key. They
       check internal consistency, not that a watch accepts the frames.
   protocol: "ble"

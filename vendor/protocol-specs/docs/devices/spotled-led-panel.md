@@ -137,7 +137,7 @@ Thus three 96×16 frames have `9 + 3 * 4620 + 10 + 8 = 13887` bytes of records;
 the separate 15-byte data header brings the payload to 13902 bytes. The spec's
 `synthetic_three_frame_vector` uses solid red, green and blue frames and has
 SHA-256 `b5ea06e26a8327c98d799fd9c5df1d7587ec828b006010e9010fd61e0f53d5d6`.
-`scripts/test_spotled_led_panel.py` builds and parses that complete payload,
+`tests/test_spotled_led_panel.py` builds and parses that complete payload,
 including every checksum and the 7280-byte receive-window split.
 
 ## Upload flow control

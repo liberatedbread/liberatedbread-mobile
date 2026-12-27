@@ -762,7 +762,8 @@ rust/src/
 │   └── profiles/
 │       ├── mod.rs      # StandardProfile enum + UUID normalization
 │       ├── battery.rs  # Battery Service (0x180F)
-│       └── device_info.rs  # Device Information (0x180A)
+│       ├── device_info.rs  # Device Information (0x180A)
+│       └── sig.rs      # Heart Rate, Fitness Machine and the other SIG services
 └── spec/
     ├── mod.rs
     ├── types.rs        # DeviceSpec, Service, Characteristic, Command, etc.
@@ -883,6 +884,16 @@ same YAML skip the parse and clone the inner `DeviceSpec` from the cached
 - Text characteristics: UTF-8 decode with null trim, hex fallback
 - `decode_value` → `{"value": String("...")}`
 
+**`profiles/sig.rs`** — `SigServiceProtocol`:
+- One table (`SERVICES`) of the SIG's measurement and alert services: each
+  characteristic's fields, units and fixed commands. Adding a service is a row
+  and, if its record is new, a decoder
+- `decode_after()` takes the notifications before the latest, because a cadence
+  is the difference of two running totals and a gym machine may split one set of
+  readings over several records
+- Fitness machines are read only: starting a belt from a phone needs the control
+  point's own handshake and safety rules, which are not implemented
+
 ### Mock Simulator — `mock/simulator.rs`
 
 `MockDeviceState` generates realistic fake readings:
@@ -923,7 +934,8 @@ Public API functions:
 | `match_device_to_spec(specs, name, uuids)` | Return every matching spec with categorical reasons (`Vec<MatchResult>`) |
 | `encode_command(spec_yaml, service_uuid, char, cmd, params)` | Encode command → bytes via `dispatch::select_protocol` |
 | `decode_value(spec_yaml, service_uuid, char, bytes)` | Decode bytes → values via `dispatch::select_protocol` |
-| `identify_standard_profiles(uuids)` | Identify standard BT profiles |
+| `identify_standard_profiles(uuids)` | The standard services among these, shaped like a spec's |
+| `decode_standard_value(service, char, recent, bytes)` | Decode a standard service's value with no spec |
 
 Both `encode_command` and `decode_value` take optional `spec_yaml` and
 optional `service_uuid`; spec wins over standard profile when both are

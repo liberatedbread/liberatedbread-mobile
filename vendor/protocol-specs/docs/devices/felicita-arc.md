@@ -82,7 +82,7 @@ command is declared; display sleep in the public driver is a disconnect.
 
 ## Validation and omissions
 
-`scripts/test_felicita_arc_spec.py` uses synthetic frames to check positive and
+`tests/test_felicita_arc_spec.py` uses synthetic frames to check positive and
 negative weight, all battery endpoints, invalid raw values, short/long frames,
 non-digits and inert command encodings. No scale is contacted.
 

@@ -111,8 +111,7 @@ device:
     app: 0000ff12/ff14/ff15-... (probably an accessory/remote family on
     service 0000ff10-..., not SP6xxE).
   identification:
-    service_uuids:
-      - "0000ffe0-0000-1000-8000-00805f9b34fb"
+    local_name_prefix: "SP6"
     manufacturer_data:
       company_id: 20563
       company_id_hex: "0x5053"
@@ -125,8 +124,9 @@ device:
     methods:
       - type: "ble_scan"
         ble:
-          service_uuids:
-            - "0000ffe0-0000-1000-8000-00805f9b34fb"
+          local_name:
+            match: "prefix"
+            value: "SP6"
           manufacturer_data:
             company_id: 20563
             match: "masked"

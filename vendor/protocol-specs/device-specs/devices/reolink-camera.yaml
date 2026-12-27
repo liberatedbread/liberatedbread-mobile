@@ -69,6 +69,10 @@ device:
     # Discovery is WS-Discovery on UDP 3702, which onvif.yaml declares as
     # the platform catch-all; what THIS device volunteers on its own is its
     # vendor's MAC block, which ranks a candidate but never identifies it.
+    # Home Assistant's reolink integration knows it by this DHCP name
+    # (homeassistant/components/reolink/manifest.json).
+    dhcp_hostnames:
+      - "reolink*"
     mac_prefixes:
       - prefix: "EC:71:DB"
         confidence: "medium"

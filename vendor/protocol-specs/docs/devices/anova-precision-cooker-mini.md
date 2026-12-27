@@ -141,7 +141,7 @@ Two exact source vectors are:
 | Set target 65.0 | `eyJzZXRwb2ludCI6IDY1LjB9` |
 | Stop | `eyJjb21tYW5kIjogInN0b3AifQ==` |
 
-`scripts/test_anova_precision_cooker_mini.py` independently rebuilds these and
+`tests/test_anova_precision_cooker_mini.py` independently rebuilds these and
 additional synthetic vectors using only the standard library and the spec.
 
 ### Responses and limitations

@@ -133,7 +133,7 @@ XW2 `01 ac` probe request are declared `advanced`; update mode advertises as
 `DFU T3` / `DFU P3` on XW3 and is unobserved on XW2. No vendor image is
 obtainable any more.
 
-`scripts/test_yummly_smart_thermometer_spec.py` re-implements the rotation
+`tests/test_yummly_smart_thermometer_spec.py` re-implements the rotation
 decode and the challenge code with the standard library and holds the spec's
 vectors and published frames to them.
 

@@ -369,6 +369,10 @@ run the fully open [WireOS](https://github.com/os-vector/wire-os).
   APKPure still lists the package id but serves zero versions, and
   APKMirror/APKCombo have no copy (checked 2026-08-04). The Web Bluetooth
   setup pages are the de facto onboarding client now.
+- wire-pod does not check who connects to it: it asks for a client certificate
+  but accepts a connection without a valid one, and the setup page can change
+  your robot's settings. Keep it on your home network and do not forward its
+  ports.
 - Only one wire-pod instance per network, and no other host may be named
   `escapepod` (mDNS hostname collision).
 

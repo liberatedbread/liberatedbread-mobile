@@ -335,7 +335,7 @@ protocol_details:
     status_decoded: {dc: true, ac: true, light: true, battery_percent: 73, input_w: 300, output_w: 150, remaining_min: 120}
     settings_frame: "a5 65 00 00 00 06 03 b5 04 aa 55 03 af 27"
     settings_decoded: {flags: "0xb5", eco_hours: 4, reserved: "aa55", hardware: "0x03", firmware: "0xaf"}
-    provenance: "The two notification vectors are public integration fixtures; the status request is the published observed request. scripts/test_allpowers_r600_spec.py independently validates and reassembles them."
+    provenance: "The two notification vectors are public integration fixtures; the status request is the published observed request. tests/test_allpowers_r600_spec.py independently validates and reassembles them."
 
 entities:
   - platform: "sensor"

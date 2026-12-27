@@ -45,7 +45,7 @@ device:
       author's write-up. The Bluetooth codec transcription was checked
       against coway-local's own published P001/P002 vectors before invented
       vectors were generated for this spec;
-      scripts/test_coway_air_purifier_local_spec.py rebuilds and parses every
+      tests/test_coway_air_purifier_local_spec.py rebuilds and parses every
       example here from the rules as stated. Wire facts are `reported`.
   protocol: "wifi"
   transport: "mqtts"
@@ -988,7 +988,7 @@ protocol_details:
     status_codes: "Field 3 was 61, 2, 5 and 0 across attempts and is read as the fan's last state; the Bluetooth path's 72 never appears."
     app_extras: "The vendor app also reports progress to its cloud (pairing-step-history); nothing on the fan depends on it."
   test_vectors:
-    note: "All values invented: RFC 7042 documentation MAC 00:00:5E:00:53:2A, placeholder server 192.168.1.50, made-up token, key and IV. scripts/test_coway_air_purifier_local_spec.py rebuilds each from the rules above."
+    note: "All values invented: RFC 7042 documentation MAC 00:00:5E:00:53:2A, placeholder server 192.168.1.50, made-up token, key and IV. tests/test_coway_air_purifier_local_spec.py rebuilds each from the rules above."
     mac: "00005E00532A"
     serial: "LOCAL000005E00532A"
     bluetooth_name: "Example fan"

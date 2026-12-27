@@ -17,7 +17,7 @@ device:
       by this project, and no Casambi account or owner network was accessed.
       Wire facts are reported from static app analysis and pinned public clients.
       All cryptographic and state vectors below are fresh synthetic examples,
-      independently transcribed in scripts/test_casambi_evolution_spec.py.
+      independently transcribed in tests/test_casambi_evolution_spec.py.
   protocol: "ble"
   transport: "ble-gatt"
   category: "light"
@@ -638,7 +638,7 @@ protocol_details:
       - "After the final block send 05 APPLY without response. Never send apply for an incomplete or unverified container."
     recovery: "Interrupted-update result and update-mode advertising are unknown; do not infer Nordic DFU defaults"
   test_vectors:
-    provenance: "Fresh synthetic inputs generated for this spec: private scalars 1 and 2, sequential nonces/keys and invented unit/target ids. No real network secret, topology, address or capture. scripts/test_casambi_evolution_spec.py independently rebuilds every value."
+    provenance: "Fresh synthetic inputs generated for this spec: private scalars 1 and 2, sequential nonces/keys and invented unit/target ids. No real network secret, topology, address or capture. tests/test_casambi_evolution_spec.py independently rebuilds every value."
     node_info:
       hex: "012b9e00051234000102030405060708090a0b0c0d0e0f"
       expected: {raw_version: 43, protocol: 11, mtu: 158, unit_id: 5, flags: 4660, nonce_hex: "000102030405060708090a0b0c0d0e0f"}

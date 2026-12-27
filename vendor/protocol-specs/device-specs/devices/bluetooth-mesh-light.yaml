@@ -1,0 +1,501 @@
+# Bluetooth Mesh lights, any brand — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; derived facts only):
+#   - Bluetooth SIG "Mesh Protocol" and "Mesh Model" specifications, whose
+#     sample messages are reproduced by tests/test_bluetooth_mesh_light_spec.py.
+#   - Read for cross-checking, no code used: BlueZ's mesh daemon and tests, and
+#     Nordic's nRF Connect SDK light clients.
+#   - Interoperability facts from two vendor lighting apps (Sengled, Lume Cube).
+
+device:
+  name: "Bluetooth Mesh light (any brand)"
+  manufacturer: "Various (Bluetooth SIG standard)"
+  manufacturer_status: "active"
+  model: "Lights that use the standard Bluetooth Mesh light models"
+  protocol: "ble"
+  category: "light"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No mesh bulb has been set up or driven from this spec. The key derivation
+      and encryption reproduce the sample messages in the Bluetooth Mesh
+      specification byte for byte; the setup exchange has not been replayed.
+  notes: >
+    One spec for every bulb, strip or lamp that follows the Bluetooth SIG Mesh
+    standard, because they all take the same commands whoever made them. Sengled's
+    Bluetooth bulbs (B11, B12) are one example.
+
+
+    The two services say a device is on, or can join, a standard mesh. They do
+    not say it is a light: mesh switches, plugs and sensors advertise the same
+    way. What a device really is comes from its composition data, read after it
+    has been set up.
+
+
+    Identify-only for now. Driving one needs a client that can set the device up,
+    keep its keys and a message counter, and encrypt every message. A client that
+    does what `protocol_details` describes would earn `supported`.
+
+
+    Older "Bluetooth mesh" lights often use a private scheme instead, and this
+    spec does not apply to them: GE Cync, AwoX and EGLO (Telink), Casambi, and
+    BRmesh.
+  identification:
+    # Kept to the shared service UUIDs on purpose: a service_data tie-breaker
+    # here could outrank a product's own spec, which is the better answer.
+    service_uuids:
+      - "00001827-0000-1000-8000-00805f9b34fb"
+      - "00001828-0000-1000-8000-00805f9b34fb"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "00001827-0000-1000-8000-00805f9b34fb"
+            - "00001828-0000-1000-8000-00805f9b34fb"
+        notes: >
+          0x1827 means the device is waiting to be set up; 0x1828 means it already
+          belongs to somebody's mesh. A spec for a particular product that also
+          matches is the better answer. A node may stop advertising 0x1828 when
+          its proxy feature is off, and is then reachable only through another node.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: >
+        A set-up node may change its Bluetooth address. The lasting identity is
+        the device UUID before setup and the node address on its mesh afterwards.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: >
+      A new or reset light must be added to a mesh before it takes any command.
+      Whoever adds it creates the keys, so no maker account is needed for the
+      standard steps.
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: >
+          Connect to the light, exchange public keys, prove any setup code, and
+          send it a network key and an address. Then add an application key and
+          bind it to the light models. Byte layouts are in
+          `protocol_details.provisioning` and `protocol_details.configuration`.
+        ble:
+          protocol: "Bluetooth Mesh provisioning over GATT (PB-GATT)"
+          service_uuid: "00001827-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "00002adb-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "00002adc-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+          pin_source: "Usually none. The capabilities message says whether the device wants a printed code or shows one."
+        steps:
+          - action: "Power the light. If it was used before, reset it first."
+            actor: user
+            expect: "It advertises 0x1827."
+          - action: "Connect, subscribe to 0x2ADC, and run the exchange in `protocol_details.provisioning` through 0x2ADB."
+            actor: client
+            expect: "The light sends Complete (0x08) and then advertises 0x1828."
+          - action: "Save the network key, device key, node address and message counter."
+            actor: client
+          - action: "Reconnect, subscribe to 0x2ADE, read the composition data, add an application key, and bind it to each light model."
+            actor: client
+            expect: "Each status reply starts with 0 after its opcode."
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: >
+        Removes the node from its mesh and wipes the keys it was given. It then
+        advertises 0x1827 again and anybody in range can add it.
+      procedures:
+        - name: "From the current owner's app: remove the light"
+          verified: false
+          basis: "Bluetooth Mesh specification, Config Node Reset message."
+          steps:
+            - action: "Delete the light in the app or hub that set it up. That sends the reset message 0x8049."
+              actor: user
+              expect: "The light advertises 0x1827 again."
+        - name: "At the light: the maker's own reset"
+          verified: false
+          basis: "The standard leaves the hardware reset to the maker; bulbs commonly count quick power cycles."
+          steps:
+            - action: "Follow the maker's instructions for that light. The number and timing of power cycles differ between products."
+              actor: user
+              expect: "The light advertises 0x1827 again."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: >
+        A light uses no Wi-Fi, so a new router changes nothing. Moving it to a
+        different mesh means removing it from the old one, which is the reset. A
+        second phone can join the same mesh by being given its keys.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device:
+        - "Network key, application keys and the node's address"
+        - "Device key, worked out by both sides during setup and never sent"
+      issued_to_client:
+        - "Network key, application key and IV index (made or already held by the client)"
+        - "Device key and node address, one pair per light"
+      notes: >
+        Save these. Losing the network or device key means resetting every light.
+        The client's own message counter must be saved too; see
+        `protocol_details.counters`.
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: none
+    enter_pairing_mode:
+      required: true
+      indicator: "The light advertises 0x1827. Many bulbs also blink or pulse."
+      notes: >
+        A new light is ready as soon as it has power. One that already belongs to
+        a mesh must be reset first; see `setup.factory_reset`. Whether the ready
+        state times out is up to the maker.
+    exclusivity:
+      single_connection: unknown
+      single_bond: false
+      recovery: >
+        Several clients can share a mesh if each holds the keys and uses its own
+        source address. If the previous owner's keys are lost, reset the light.
+    unpair:
+      supported: false
+      requires_factory_reset: true
+      clears: "Leaving the mesh is the reset itself: keys, address and bindings all go."
+    notes: >
+      Phones do not pair with a mesh light in their Bluetooth settings. Security
+      comes from the mesh keys handed over during setup, which encrypt every
+      message.
+
+services:
+  - uuid: "00001827-0000-1000-8000-00805f9b34fb"
+    name: "Mesh Provisioning Service"
+    notes: "Present until the light is set up."
+    characteristics:
+      - uuid: "00002adb-0000-1000-8000-00805f9b34fb"
+        name: "Mesh Provisioning Data In"
+        properties: ["write_without_response"]
+      - uuid: "00002adc-0000-1000-8000-00805f9b34fb"
+        name: "Mesh Provisioning Data Out"
+        properties: ["notify"]
+        notes: "Subscribe before writing."
+  - uuid: "00001828-0000-1000-8000-00805f9b34fb"
+    name: "Mesh Proxy Service"
+    notes: "Present once the light is on a mesh. One connected light passes messages on to all the others."
+    characteristics:
+      - uuid: "00002add-0000-1000-8000-00805f9b34fb"
+        name: "Mesh Proxy Data In"
+        properties: ["write_without_response"]
+        notes: "Takes encrypted packets only. A bare light message written here is ignored."
+      - uuid: "00002ade-0000-1000-8000-00805f9b34fb"
+        name: "Mesh Proxy Data Out"
+        properties: ["notify"]
+        notes: "Subscribe before writing. The node sends a Secure Network Beacon first."
+
+protocol_details:
+  byte_order: >
+    Setup, network and transport fields are big-endian. Access messages (the
+    configuration and light messages) are little-endian after the opcode.
+  advertising:
+    unprovisioned: "Service data 0x1827: device UUID[16], OOB information[2]."
+    proxy: >
+      Service data 0x1828: type[1] then, for type 0, the 8-byte network ID; for
+      type 1, an 8-byte hash and 8-byte random identifying one node. Mesh 1.1 adds
+      types 2 and 3, private forms of the same two. A client that holds the
+      network key can recognise its own mesh from type 0.
+  proxy_framing:
+    layout: "Byte 0 is (part << 6) | type; the rest is the packet."
+    part: {0: "whole packet", 1: "first part", 2: "middle part", 3: "last part"}
+    type: {0: "network PDU", 1: "mesh beacon", 2: "proxy configuration", 3: "provisioning PDU"}
+    notes: >
+      Every write and notification on both services uses this. At the default MTU
+      a write holds 20 bytes, so most encrypted packets take two. A new
+      connection's filter forwards only messages for addresses it knows; sending
+      any message adds the client's own address, which is enough to get replies.
+  provisioning:
+    steps:
+      - "Client sends Invite (0x00): attention seconds[1]. The light may blink that long."
+      - "Light sends Capabilities (0x01): elements[1], algorithms[2], public key type[1], static code[1], output size[1], output action[2], input size[1], input action[2]."
+      - "Client sends Start (0x02): algorithm[1]=0, public key[1]=0, method[1], action[1], size[1]. All zero means no setup code."
+      - "Each side sends Public Key (0x03): P-256 X[32] then Y[32]. Client first."
+      - "Input Complete (0x04), no data, only when the user types a code into the device."
+      - "Each side sends Confirmation (0x05)[16]. Client first."
+      - "Each side sends Random (0x06)[16]. Client first. Check the light's confirmation against its random; stop if they differ."
+      - "Client sends Data (0x07): encrypted setup data[25] and check value[8]."
+      - "Light sends Complete (0x08), or Failed (0x09) with a reason[1] at any point."
+    keys: >
+      s1(m) = AES-CMAC(zero key, m). k1(N, salt, P) = AES-CMAC(AES-CMAC(salt, N), P).
+      Secret = the P-256 shared X coordinate. ConfirmationSalt = s1(Invite data ||
+      Capabilities data || Start data || client public key || light public key),
+      145 bytes with no message-type bytes. ConfirmationKey = k1(secret,
+      ConfirmationSalt, "prck"). Confirmation = AES-CMAC(ConfirmationKey, own
+      random || AuthValue), where AuthValue is 16 zero bytes with no setup code.
+      ProvisioningSalt = s1(ConfirmationSalt || client random || light random).
+      SessionKey = k1(secret, ProvisioningSalt, "prsk"). SessionNonce = last 13
+      bytes of k1(secret, ProvisioningSalt, "prsn"). DeviceKey = k1(secret,
+      ProvisioningSalt, "prdk").
+    setup_data: >
+      Network key[16], key index[2], flags[1], IV index[4], node address[2],
+      encrypted with AES-CCM under SessionKey and SessionNonce, 8-byte check value,
+      no extra data. A light with several elements takes that many addresses in a
+      row, starting at the one given.
+    algorithms: >
+      Bit 0 of the algorithms field is the scheme above, which every mesh 1.0
+      light has. Mesh 1.1 adds a stronger one in bit 1, not described here.
+    caution: >
+      Setup with no code does not prove which device answered, so somebody in
+      range during those few seconds could stand in the middle. Do it at home.
+  key_derivation:
+    network: >
+      T = AES-CMAC(s1("smk2"), network key). T1 = AES-CMAC(T, 00 01); T2 =
+      AES-CMAC(T, T1 || 00 02); T3 = AES-CMAC(T, T2 || 00 03). NID = low 7 bits of
+      T1; encryption key = T2; privacy key = T3.
+    network_id: 'Last 8 bytes of AES-CMAC(AES-CMAC(s1("smk3"), network key), "id64" || 01).'
+    application_key_id: 'Low 6 bits of AES-CMAC(AES-CMAC(s1("smk4"), application key), "id6" || 01).'
+  encryption:
+    upper_transport: >
+      AES-CCM over the access message, 4-byte check value. Nonce: type[1] (01
+      application key, 02 device key), 00, sequence[3], source[2], destination[2],
+      IV index[4]. Light messages use the application key; configuration messages
+      use the light's device key.
+    lower_transport: >
+      Up to 15 bytes: one header byte (0x40 | application key ID, or 0x00 for a
+      device key) then the encrypted message. Longer ones split into 12-byte
+      parts: header byte with 0x80 set, then 3 bytes holding the low 13 bits of
+      the first part's sequence (<< 10), part number (<< 5) and last part number.
+      Each part takes the next sequence number, and the light replies with an
+      acknowledgement listing the parts it has; resend any that are missing.
+    network: >
+      Byte 0 = (IV index & 1) << 7 | NID. Header = hop limit[1], sequence[3],
+      source[2]. Encrypt destination[2] || transport PDU with AES-CCM under the
+      encryption key, 4-byte check value (8 for control messages, whose hop-limit
+      byte has 0x80 set). Nonce: 00, header[6], 00 00, IV index[4]. Then XOR the
+      header with the first 6 bytes of AES-ECB(privacy key, five zero bytes || IV
+      index || first 7 encrypted bytes).
+  counters: >
+    Every packet from one source address carries a 24-bit sequence number that
+    must only go up. Lights remember the highest they have seen and silently drop
+    anything lower, so a client that restarts from zero looks connected but
+    controls nothing. Save the counter ahead of use. Read the IV index from the
+    Secure Network Beacon: 01, flags[1], network ID[8], IV index[4], check
+    value[8]. Two clients must never share a source address.
+  configuration:
+    notes: "Sent under the light's device key, to its first address, after setup."
+    messages:
+      - {name: "Composition data get", opcode: "8008", parameters: "page[1] = 0", reply: "02: page[1], company[2], product[2], version[2], replay list size[2], features[2], then per element: location[2], standard model count[1], vendor model count[1], model IDs[2 each], vendor model IDs[4 each]"}
+      - {name: "Application key add", opcode: "00", parameters: "3 bytes, little-endian: network key index | application key index << 12; key[16]", reply: "8003: status[1], indexes[3]"}
+      - {name: "Model application bind", opcode: "803d", parameters: "element address[2], application key index[2], model ID[2]", reply: "803e: status[1], then the same fields"}
+      - {name: "Node reset", opcode: "8049", parameters: "none", reply: "804a", caution: "Removes the light from the mesh and wipes its keys."}
+      - {name: "Group add", opcode: "801b", parameters: "element address[2], group address[2], model ID[2]", reply: "801f: status[1], then the same fields"}
+      - {name: "Group remove", opcode: "801c", parameters: "same as group add", reply: "801f: status[1], then the same fields"}
+    order: "Read composition data, add the application key, then bind it to each light model listed. Status 0 is success."
+  models:
+    - {id: "1000", name: "Generic OnOff Server", controls: "on and off"}
+    - {id: "1300", name: "Light Lightness Server", controls: "brightness"}
+    - {id: "1303", name: "Light CTL Server", controls: "brightness with colour temperature"}
+    - {id: "1306", name: "Light CTL Temperature Server", controls: "colour temperature alone; often on the light's second address"}
+    - {id: "1307", name: "Light HSL Server", controls: "colour"}
+    - {id: "130a", name: "Light HSL Hue Server", controls: "hue alone"}
+    - {id: "130b", name: "Light HSL Saturation Server", controls: "saturation alone"}
+  light_messages:
+    notes: >
+      Offer only what the light's model list includes. Some lights list these
+      models but are really driven by the maker's own messages (Lume Cube's app
+      switches its lights with a vendor message), so confirm with a get. `length`
+      is the parameter bytes without the optional fade.
+    transaction: >
+      `count` goes up by one for each new command. A repeat of the same count
+      within six seconds is taken as a resend and ignored.
+    fade: >
+      Optional last two bytes: fade time, then a start delay in 5 ms steps. Fade
+      time is steps (low 6 bits, 0-62) with the unit in the top 2 bits: 0 = 100 ms,
+      1 = 1 s, 2 = 10 s, 3 = 10 min.
+    set:
+      - {name: "On or off", opcode: "8202", unacknowledged: "8203", length: 2, parameters: "state[1] (0 off, 1 on), count[1]"}
+      - {name: "Brightness", opcode: "824c", unacknowledged: "824d", length: 3, parameters: "lightness[2], count[1]"}
+      - {name: "Colour temperature and brightness", opcode: "825e", unacknowledged: "825f", length: 7, parameters: "lightness[2], kelvin[2], tint[2] (0 = neutral), count[1]"}
+      - {name: "Colour temperature alone", opcode: "8264", unacknowledged: "8265", length: 5, parameters: "kelvin[2], tint[2], count[1]"}
+      - {name: "Colour", opcode: "8276", unacknowledged: "8277", length: 7, parameters: "lightness[2], hue[2], saturation[2], count[1]"}
+    get:
+      - {name: "On or off", opcode: "8201", reply: "8204: state[1]"}
+      - {name: "Brightness", opcode: "824b", reply: "824e: lightness[2]"}
+      - {name: "Colour temperature and brightness", opcode: "825d", reply: "8260: lightness[2], kelvin[2]"}
+      - {name: "Colour temperature range", opcode: "8262", reply: "8263: status[1], lowest kelvin[2], highest kelvin[2]"}
+      - {name: "Colour", opcode: "826d", reply: "8278: lightness[2], hue[2], saturation[2]"}
+    reply_notes: "During a fade the first three status replies above add the target values and time left."
+    scaling:
+      lightness: "0 to 65535, 0 is off. Percent x 655.35."
+      kelvin: "800 to 20000. Ask for the range; bulbs commonly do about 2000 to 6500."
+      hue: "0 to 65535 for 0 to 360 degrees."
+      saturation: "0 to 65535."
+      colour_lightness: "In a colour message 32768 is the full, pure colour and 65535 is white."
+  groups:
+    addresses: "c000 to feff. ffff is every light."
+    notes: >
+      Add the group address to each light model you want it to control: on/off,
+      brightness, colour temperature and colour are separate models. Then send a light message
+      to the group address as if it were one light. Use the unacknowledged form, or
+      every light replies.
+  scenes:
+    models: {server: "1203", setup: "1204"}
+    messages:
+      - {name: "Save", opcode: "8246", unacknowledged: "8247", parameters: "scene[2]", reply: "8245: status[1], current scene[2], saved scenes[2 each]"}
+      - {name: "Recall", opcode: "8242", unacknowledged: "8243", parameters: "scene[2], count[1]", reply: "5e: status[1], current scene[2]"}
+      - {name: "Delete", opcode: "829e", unacknowledged: "829f", parameters: "scene[2]", reply: "8245: same as save"}
+    notes: "A scene is a number from 1 to 65535. Save stores how each light looks now. Recall may add a fade."
+  schedules:
+    models: {time: "1200", time_setup: "1201", scheduler: "1206", scheduler_setup: "1207"}
+    needs: >
+      A light runs schedules only if it knows the time. If it has no time model, its
+      schedules may never run. Set the time after setup and after any power cut.
+    messages:
+      - {name: "Set time", opcode: "5c", parameters: "seconds[5], fraction[1], uncertainty[1], authority and leap seconds[2], zone[1]", reply: "5d: same fields"}
+      - {name: "Set schedule", opcode: "60", unacknowledged: "61", parameters: "entry[10]", reply: "5f: entry[10]"}
+    time_fields:
+      seconds: "Since 2000-01-01 00:00:00 TAI. That is UTC plus the leap seconds, 37 as of 2017."
+      authority_and_leap_seconds: "Bit 0 is 1 for a trusted clock. The other 15 bits are leap seconds + 255."
+      zone: "64 + the offset from UTC in quarter hours. Send it again when the clocks change."
+    entry_bits:
+      order: "Packed from the lowest bit up, low byte first."
+      fields:
+        - {name: "slot", bits: 4}
+        - {name: "year", bits: 7, notes: "Last two digits. 100 is every year."}
+        - {name: "months", bits: 12, notes: "Bit 0 is January."}
+        - {name: "day", bits: 5, notes: "0 is every day."}
+        - {name: "hour", bits: 5, notes: "24 is every hour."}
+        - {name: "minute", bits: 6, notes: "60 is every minute."}
+        - {name: "second", bits: 6, notes: "60 is every second."}
+        - {name: "weekdays", bits: 7, notes: "Bit 0 is Monday."}
+        - {name: "action", bits: 4, notes: "0 off, 1 on, 2 recall a scene, 15 nothing."}
+        - {name: "fade", bits: 8}
+        - {name: "scene", bits: 16}
+      example:
+        access_message: "6040fe7f703ce013000000"
+        values: {slot: 0, year: 100, months: 0xfff, day: 0, hour: 7, minute: 30, second: 0, weekdays: 0x1f, action: 1, fade: 0, scene: 0}
+        meaning: "Slot 0: on at 07:30, Monday to Friday. Worked out from the rules, not captured."
+    clear: "Write the slot again with action 15."
+  standard_samples:
+    notes: "Sample keys and messages printed in the Bluetooth Mesh specification. Public test values, not anybody's keys."
+    keys:
+      network_key: "7dd7364cd842ad18c17c2b820c84c3d6"
+      application_key: "63964771734fbd76e3b40519d1d94a48"
+      device_key: "9d6dd0e96eb25dc19a40ed9914f8f03f"
+      network_id_7bit: 0x68
+      encryption_key: "0953fa93e7caac9638f58820220a398e"
+      privacy_key: "8b84eedec100067d670971dd2aa700cf"
+      network_id_64bit: "3ecaff672f673370"
+      application_key_id: 0x26
+    messages:
+      - name: "Message 6: application key add, in two parts"
+        key: "device"
+        iv_index: 0x12345678
+        sequence: 0x3129ab
+        source: 0x0003
+        destination: 0x1201
+        ttl: 4
+        access_message: "0056341263964771734fbd76e3b40519d1d94a48"
+        network_pdus:
+          - "68cab5c5348a230afba8c63d4e686364979deaf4fd40961145939cda0e"
+          - "681615b5dd4a846cae0c032bf0746f44f1b8cc8ce5edc57e55beed49c0"
+      - name: "Message 22: application message to a labelled group"
+        key: "application"
+        label_uuid: "0073e7e4d8b9440faf8415df4c56c0e1"
+        iv_index: 0x12345677
+        sequence: 0x07080b
+        source: 0x1234
+        destination: 0xb529
+        ttl: 3
+        access_message: "d50a0048656c6c6f"
+        network_pdus:
+          - "e8d85caecef1e3ed31f3fdcf88a411135fea55df730b6b28e255"
+  worked_examples:
+    - name: "On"
+      key: "application"
+      iv_index: 0x12345678
+      sequence: 0x000100
+      source: 0x0001
+      destination: 0x1201
+      ttl: 4
+      access_message: "82020101"
+      network_pdus: ["68697ce43cb45cbcc7e01cd47f145da1274da5adb1f4"]
+      proxy_writes: ["4068697ce43cb45cbcc7e01cd47f145da1274da5", "c0adb1f4"]
+    - name: "Brightness 50%"
+      key: "application"
+      iv_index: 0x12345678
+      sequence: 0x000101
+      source: 0x0001
+      destination: 0x1201
+      ttl: 4
+      access_message: "824c008002"
+      network_pdus: ["688e44c6a84f81247d735fa6616f598df5fd2382b798a8"]
+      proxy_writes: ["40688e44c6a84f81247d735fa6616f598df5fd23", "c082b798a8"]
+    - name: "2700 K at 50% brightness"
+      key: "application"
+      iv_index: 0x12345678
+      sequence: 0x000102
+      source: 0x0001
+      destination: 0x1201
+      ttl: 4
+      access_message: "825e00808c0a000003"
+      network_pdus: ["682549f70d1c56a3e982ecb91e1c4a3670a1552def51656f57ecd9"]
+      proxy_writes: ["40682549f70d1c56a3e982ecb91e1c4a3670a155", "c02def51656f57ecd9"]
+    - name: "Pure green"
+      key: "application"
+      iv_index: 0x12345678
+      sequence: 0x000103
+      source: 0x0001
+      destination: 0x1201
+      ttl: 4
+      access_message: "827600805555ffff04"
+      network_pdus: ["680bf19e4dc7c2c673a22211687bb10a5d5533388700ecab0058a9"]
+      proxy_writes: ["40680bf19e4dc7c2c673a22211687bb10a5d5533", "c0388700ecab0058a9"]
+    - name: "Bind application key 0 to the brightness model"
+      key: "device"
+      iv_index: 0x12345678
+      sequence: 0x000104
+      source: 0x0001
+      destination: 0x1201
+      ttl: 4
+      access_message: "803d011200000013"
+      network_pdus: ["689cff458a03071c971b4325800864480a2d097d6aa2d5008e73"]
+      proxy_writes: ["40689cff458a03071c971b4325800864480a2d09", "c07d6aa2d5008e73"]
+
+local_access:
+  status: native
+  summary: "Phone or computer to light over Bluetooth, with keys the owner makes. No account, hub or internet is part of the standard."
+  covers:
+    - "On and off, brightness, colour temperature and colour, on lights that list those models"
+    - "Every light on the mesh through one connected light"
+    - "Groups, and scenes and schedules on lights that list those models"
+  not_covered:
+    - "Key changes and firmware updates"
+    - "Makers' own messages, such as effects"
+    - "The stronger setup scheme added in Mesh 1.1"
+
+evidence:
+  standard: "Key derivation, network packets, segmentation and encryption reproduce sample messages 6 and 22 from the Mesh specification exactly."
+  cross_checks: >
+    Setup order and key rules agree with BlueZ. Light message layouts agree
+    between Nordic's SDK and the messages Sengled's app sends. The
+    worked examples were computed here from the standard's sample keys.
+  hardware: "None tried."
+
+remaining_unknowns:
+  - "Whether any particular retail bulb accepts setup from an app other than its maker's. The standard allows it; makers can demand a code."
+  - "The hardware reset for each product."
+  - "Which retail lights list the standard light models and still need vendor messages."
+
+helpful_urls:
+  - title: "Bluetooth Mesh Protocol specification"
+    url: "https://www.bluetooth.com/specifications/specs/mesh-protocol/"
+    kind: "standard"
+    description: "Setup, keys, encryption, proxy connection and configuration messages."
+  - title: "Bluetooth Mesh Model specification"
+    url: "https://www.bluetooth.com/specifications/specs/mesh-model-1-1/"
+    kind: "standard"
+    description: "The on/off, lightness, colour temperature and colour messages."
+  - title: "BlueZ mesh source"
+    url: "https://github.com/bluez/bluez/tree/master/mesh"
+    description: "Open mesh implementation for Linux; mesh-cfgclient can set nodes up."

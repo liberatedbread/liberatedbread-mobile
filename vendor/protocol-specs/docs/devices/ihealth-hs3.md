@@ -89,7 +89,7 @@ RFCOMM is a byte stream: one read can contain a partial frame, several frames,
 or noise. Keep a persistent buffer, preserve partial headers, wait for all 11
 weight bytes, and decode every complete frame in order. The independent test
 transcription checks all 12 split positions plus noise/coalescing and invalid
-digits in `scripts/test_ihealth_hs3_spec.py`.
+digits in `tests/test_ihealth_hs3_spec.py`.
 
 Both openScale generations suppress identical weight bytes within 60 seconds.
 That is client policy, not a record ID, and can discard a genuine repeated

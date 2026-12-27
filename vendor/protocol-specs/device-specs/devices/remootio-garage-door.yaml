@@ -349,7 +349,7 @@ protocol_details:
       state_change: '{"event":{"cnt":72,"type":"StateChange","state":"open","t100ms":18342}}'
       handling: "Accept only authenticated events; keep event counter separate from action id. Logging-enabled events may identify keys and must be privacy-scrubbed."
     synthetic_query_vector:
-      provenance: "Newly generated with invented sequential keys and fixed IV; no real credential, device, session or actuation. scripts/test_remootio_garage_door_spec.py reproduces it locally."
+      provenance: "Newly generated with invented sequential keys and fixed IV; no real credential, device, session or actuation. tests/test_remootio_garage_door_spec.py reproduces it locally."
       api_secret_key_hex: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
       api_auth_key_hex: "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
       session_key_base64: "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8="

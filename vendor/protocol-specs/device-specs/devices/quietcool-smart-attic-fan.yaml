@@ -769,7 +769,7 @@ evidence:
     firmware images and hashes, including 4.5. OTA transfer and installation
     remain outside this bounded profile; no executable update surface is added.
   offline_verification: >
-    scripts/test_quietcool_smart_attic_fan_spec.py independently transcribes
+    tests/test_quietcool_smart_attic_fan_spec.py independently transcribes
     the published matcher, stream decoder, login/state normalizers, humidity
     rules and command sequences using only the Python standard library for
     protocol operations. PyYAML only reads the spec and pytest only runs it.

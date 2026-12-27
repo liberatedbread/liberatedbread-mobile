@@ -1,0 +1,159 @@
+# Peloton Bike PL-01 sensor cable — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only):
+#   - PeloMon articles and source by the original researcher, with ride recordings.
+#     The research notes re-decoded all 8,420 frames of one recording.
+
+device:
+  name: "Peloton Bike (PL-01) Sensor Cable"
+  manufacturer: "Peloton"
+  manufacturer_status: "active"
+  model: "PL-01, the original Peloton Bike"
+  protocol: "uart"
+  category: "fitness"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No bike has been connected here. Another project's ride recording decodes completely with these rules.
+  notes: >
+    The first Peloton Bike sends cadence, power and resistance to its screen over a
+    short cable with a headphone-style plug. A small adapter can listen to it and
+    share the numbers with any app, with no membership.
+
+
+    Original Bike only. Bike+ and later models differ.
+
+
+    THE SIGNAL IS NOT 3.3 V OR 5 V. It was measured inverted at about -5.5 to -6 V, so
+    a plain USB-to-TTL cable is wrong and may be damaged. Check with a meter first.
+
+
+    Identify-only: it needs an adapter, not a phone.
+  discovery:
+    none: >
+      Reached by cable, so there is nothing to scan for. The person picks the
+      serial port, and the first read below proves what is on it.
+  setup:
+    required: false
+    confidence: medium
+    notes: "Nothing to set up on the bike. The work is the adapter."
+    methods:
+      - type: "wired"
+        verified: false
+        description: >
+          With the bike unplugged, fit a splitter in the cable between bike and screen, and feed the bike-to-screen line through an RS-232 level converter to a serial adapter. Leave the screen connected: it asks the questions.
+    factory_reset:
+      applicable: false
+      effect: >
+        Listening stores nothing on the bike.
+    rejoin:
+      requires_factory_reset: false
+      notes: "No network is involved, so there is nothing to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      notes: "No password or account. Holding the cable is the only credential."
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Listen beside the screen and do not send. Two senders on one line corrupt each other."
+    enter_pairing_mode:
+      required: false
+    notes: "A cable link. Nothing pairs."
+
+bus:
+  link:
+    type: "uart"
+    baud: 19200
+    framing: "8N1"
+    logic_level: "Inverted, about -5.5 to -6 V (RS-232 style). Not TTL."
+    verification: "reported"
+    wiring:
+      - signal: "screen to bike"
+        connector: "headphone-style plug: tip"
+        verification: "reported"
+      - signal: "bike to screen"
+        connector: "headphone-style plug: first ring"
+        verification: "reported"
+      - signal: "ground"
+        connector: "headphone-style plug: second ring"
+        notes: "The sleeve also looks like ground; the difference is not settled."
+        verification: "reported"
+  style: "request_response"
+  checksum:
+    algorithm: "sum8-mod256"
+    scope: "Every byte before the checksum, including the start byte. The final F6 is not counted."
+    verification: "reported"
+  notes: >
+    The screen asks for cadence, power and resistance in turn, one request about
+    every 100 ms. A listener needs only the bike-to-screen line and should never
+    send.
+  messages:
+    - name: "cadence"
+      description: "Pedal speed in rpm."
+      direction: "bidirectional"
+      request: "f5 41 36 f6"
+      response: "f1 41 03 35 37 30 d1 f6"
+      writes: false
+      verification: "reported"
+      notes: "Example reply: 75 rpm."
+    - name: "power"
+      description: "Power in tenths of a watt."
+      direction: "bidirectional"
+      request: "f5 44 39 f6"
+      response: "f1 44 04 34 33 32 31 03 f6"
+      writes: false
+      verification: "reported"
+      notes: "Example reply: 123.4 W."
+    - name: "raw_resistance"
+      description: "Resistance sensor position. Not a percentage."
+      direction: "bidirectional"
+      request: "f5 4a 3f f6"
+      response: "f1 4a 04 36 35 34 30 0e f6"
+      writes: false
+      verification: "reported"
+      notes: "Example reply: 456."
+
+protocol_details:
+  reply: "f1, type[1], length[1], payload, checksum[1], f6"
+  payload: >
+    ASCII digits with the last digit first: 35 37 30 is "570", which reads
+    backwards as 075.
+  resistance_table: >
+    At power-on the screen sends f7 00 to f7 1e and the bike returns 31 rising
+    sensor values, in the same digit form. Entry i is i x 100/30 percent; draw a
+    straight line between entries. The replies do not say which entry they are, so
+    match them to the requests in order. The table differs per bike.
+  not_sent: >
+    The link has no speed or distance. Software works them out from power, so they
+    are estimates.
+  caution: >
+    One newer open project swaps the power and resistance codes and sums only the
+    payload. Every real reply in the original ride recording fails that sum.
+
+local_access:
+  status: native
+  summary: "Live cadence, power and resistance from the bike's own cable, with no membership."
+  covers:
+    - "Cadence, power and raw resistance"
+  not_covered:
+    - "Changing the resistance: it is a manual knob"
+    - "Bike+ and later models"
+
+remaining_unknowns:
+  - "What the start-up exchange `fe 00` means."
+  - "Whether any other requests exist. None that writes has been seen."
+
+helpful_urls:
+  - title: "PeloMon part I: decoding Peloton"
+    url: "https://ihaque.org/posts/2020/10/15/pelomon-part-i-decoding-peloton/"
+    description: "The original work: recordings, message format and resistance table."
+  - title: "PeloMon part III: hardware"
+    url: "https://ihaque.org/posts/2020/12/28/pelomon-part-iii-hardware/"
+    description: "The level conversion used to connect a microcontroller."

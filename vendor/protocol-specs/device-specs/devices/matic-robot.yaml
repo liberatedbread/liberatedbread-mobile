@@ -29,7 +29,7 @@ device:
       household map or firmware update was used by this project. Protocol facts
       are reported from the pinned independent implementation and its synthetic
       and upstream hardware-verification records. Independent standard-library
-      tests in scripts/test_matic_robot_spec.py exercise only this document's
+      tests in tests/test_matic_robot_spec.py exercise only this document's
       synthetic fixtures; they do not establish hardware acceptance.
   protocol: "wifi"
   transport: "tls"

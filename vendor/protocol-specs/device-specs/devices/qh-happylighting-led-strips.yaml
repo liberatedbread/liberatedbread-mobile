@@ -63,9 +63,9 @@ device:
       - "QLAMP"
       - "QHM"
       - "Triones"
-    service_uuids:
-      - "0000ffd5-0000-1000-8000-00805f9b34fb"
-      - "0000ffe0-0000-1000-8000-00805f9b34fb"
+    notes: >
+      By name, as the vendor app does. Unrelated devices use 0xFFD5 and 0xFFE0
+      too; look for them after connecting, to pick the layout.
 
   discovery:
     methods:
@@ -74,9 +74,6 @@ device:
           local_name:
             match: "regex"
             value: "^(Dream|QLAMP|QHM|Triones)"
-          service_uuids:
-            - "0000ffd5-0000-1000-8000-00805f9b34fb"
-            - "0000ffe0-0000-1000-8000-00805f9b34fb"
     identity:
       stable_keys: ["address"]
       display: "local_name"

@@ -58,7 +58,7 @@ typedef CommandSender =
 class TypedCommandWidget extends StatelessWidget {
   final String deviceId;
   final String serviceUuid;
-  final String specYaml;
+  final String? specYaml;
   final CharacteristicDto specChar;
   final Set<String> excludedCommands;
 
@@ -186,7 +186,7 @@ class TypedCommandWidget extends StatelessWidget {
 class _CommandControl extends ConsumerStatefulWidget {
   final String deviceId;
   final String serviceUuid;
-  final String specYaml;
+  final String? specYaml;
   final String charUuid;
   final CommandDto command;
   final CommandSender? sender;

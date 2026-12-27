@@ -200,7 +200,7 @@ device:
             test_vectors:
               description: >
                 Computed from the algorithm above with the standard library;
-                scripts/test_sengled_wifi_bulb_spec.py reproduces every one.
+                tests/test_sengled_wifi_bulb_spec.py reproduces every one.
                 Addresses, SSID and passphrase are placeholders.
               input:
                 key_ascii: "MTlCaWppbmdTaGFuZ2hhaVdpU2VuZ2xlZEZpMjBBQUJBU0U2NA=="
@@ -1096,7 +1096,10 @@ remaining_unknowns:
   - "The meaning of config_state, bind_state and mqtt_state in the search_devices reply, and of the mode values behind get_device_mode / set_color_mode."
   - "Whether the bulb verifies the broker certificate at all (both reference brokers are self-signed and the bulbs connect); whether the CA must persist across re-provisioning."
   - "The body the bulb POSTs to accessCloud.json, and whether any field in either reply besides host/port is read."
-  - "Whether the 'Os$' prefix seen on vendor-cloud update messages is ever required."
+  - "Whether the 'Os$' prefix is ever needed on a direct MQTT connection. The app uses it for commands it sends through Sengled's cloud, and SengledTools publishes a plain array to the bulb."
+  - "The app has an encrypted form of the setup messages too. Which bulbs need it, and how it is encrypted, is not established."
+  - "Which bulbs can be given Wi-Fi over Bluetooth. The app has that path (setConfigParams, then configState for progress), but its services are not recorded."
+  - "Whether the Matter bulb the app knows (W41-N13) answers UDP 9080 as well."
   - "The energy units of consumption and consumptionTime."
   - "Factory-reset count: five cycles (support.com, SengledTools) versus ten (a retailer guide); the blink confirmation is from support.com only."
   - "Which W-series models beyond W31-N15 and W11-N13 are colour; the setup-AP SSID suffix rule; the OUI(s) of the Wi-Fi modules (not recorded here because the only MACs in the sources are the authors' own units)."

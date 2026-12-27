@@ -76,7 +76,7 @@ stop notifications and disconnect cleanly so another client can read the probe.
 
 ## Validation and omissions
 
-`scripts/test_thermoworks_bluedot_spec.py` uses synthetic vectors with a
+`tests/test_thermoworks_bluedot_spec.py` uses synthetic vectors with a
 documentation-range identifier to verify exact length, signed little-endian
 values, Celsius/Fahrenheit conversion, alarm flags, probe disconnect and
 malformed/truncated frames. No heating, fan, alarm or other command exists in

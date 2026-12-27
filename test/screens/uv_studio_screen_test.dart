@@ -476,6 +476,14 @@ void main() {
     expect(find.text('0 to 60'), findsOneWidget);
     expect(rig.enabled(print), isFalse);
     await rig.type(height, '12.5');
+    expect(rig.enabled(print), isTrue);
+    // A mistake after a good one does not print at the good one's height.
+    await rig.type(height, '61');
+    expect(find.text('0 to 60'), findsOneWidget);
+    expect(rig.typed(height), '61');
+    expect(rig.enabled(print), isFalse);
+    await rig.type(height, '12.5');
+    expect(find.text('0 to 60'), findsNothing);
     expect((await rig.printOn(printer)).surfaceMm, 12.5);
   });
 

@@ -10,7 +10,7 @@
 ## Known facts (public + observed)
 
 ### The control protocol is documented and unauthenticated
-LIFX publishes machine-readable message definitions in [LIFX/public-protocol](https://github.com/LIFX/public-protocol) (`protocol.yml`). Every device listens on **UDP port 56700** for a 36-byte header plus a typed payload, all little-endian. There is no authentication — anything on the LAN can drive a strip. The byte-exact layout of the header and the control messages is transcribed into `device-specs/devices/lifx-z.yaml` under `payload_formats`, and `scripts/test_lifx_spec.py` proves the spec reproduces its own example datagrams.
+LIFX publishes machine-readable message definitions in [LIFX/public-protocol](https://github.com/LIFX/public-protocol) (`protocol.yml`). Every device listens on **UDP port 56700** for a 36-byte header plus a typed payload, all little-endian. There is no authentication — anything on the LAN can drive a strip. The byte-exact layout of the header and the control messages is transcribed into `device-specs/devices/lifx-z.yaml` under `payload_formats`, and `tests/test_lifx_spec.py` proves the spec reproduces its own example datagrams.
 
 ### Colour is HSBK; the strip is multizone
 Colour is HSBK (hue/saturation/brightness as full-`u16` channels, kelvin the white point). LIFX Z is a multizone strip — commonly eight zones — controlled either whole (`SetColor` 102) or per zone (`SetColorZones` 501 … `StateMultiZone` 506).
@@ -56,7 +56,7 @@ A `GetService` (type 2) broadcast to `255.255.255.255:56700` is answered by ever
 
 ## Spec output (clean-room)
 - Spec: `device-specs/devices/lifx-z.yaml` (control-plane `payload_formats`, `lifx_lan_protocol`, `setup`).
-- Verification: `scripts/test_lifx_spec.py`.
+- Verification: `tests/test_lifx_spec.py`.
 
 ## References (URLs only)
 - https://github.com/LIFX/public-protocol

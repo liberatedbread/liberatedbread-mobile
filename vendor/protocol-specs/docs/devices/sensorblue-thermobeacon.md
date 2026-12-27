@@ -61,7 +61,7 @@ Discard the whole measurement if temperature exceeds 100 °C or humidity exceeds
 exact estimate rules are in the YAML and any UI must label the result estimated.
 Millivolts are the authoritative battery value.
 
-`scripts/test_sensorblue_thermobeacon_spec.py` checks public sanitized and
+`tests/test_sensorblue_thermobeacon_spec.py` checks public sanitized and
 synthetic boundary vectors, signed values, invalid ranges and both packet lengths.
 
 ## Out of Scope

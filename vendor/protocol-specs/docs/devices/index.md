@@ -79,6 +79,9 @@ spec's `device.setup` block; the patterns are explained in
 | [Bluetti Power Station](bluetti-power-station.md) | BLE | Complete | None needed | Bluetti (Shenzhen Poweroak) |
 | [Marstek Venus E V2 / V3](marstek-venus-e.md) | BLE (read-only normal commands) | Identify-only (untested) | V2 direct BLE; dedicated versioned parser; V3 unproven (medium) | Marstek Energy |
 | [Johnson JLX LDM330/LDM130 Laser Distance Meters](jlx-laser-distance-meter.md) | BLE | Spec Available | None needed (medium) | Johnson Level & Tool (Precaster Enterprises OEM) |
+| [Bosch GLM Laser Distance Meters](bosch-glm-rangefinder.md) | BLE | Spec Available (untested) | None needed (medium) | Bosch |
+| [Leica DISTO D1 / D110 Laser Distance Meters](leica-disto-d1.md) | BLE | Spec Available (untested) | None needed (medium) | Leica Geosystems |
+| [Amazon Cloud Cam](amazon-cloud-cam.md) | BLE (setup only) | Spec Available (untested, no video) | Wi-Fi over Bluetooth (low) | Amazon |
 | [Belkin Wemo Smart Devices](wemo-devices.md) | WiFi | In Progress | [SoftAP + SOAP](wemo-setup.md) (medium) | Belkin |
 | [Anki Vector Robot](vector-robot.md) | WiFi + BLE | Research | BLE provisioning (high) | Anki / Digital Dream Labs |
 | [Matic Robot (4MA0001)](matic-robot.md) | WiFi (Hermes gRPC/TLS) + BLE enrollment | Identify-only (untested) | Local-adapter passkey enrollment (high); factory-fresh Wi-Fi onboarding not reconstructed | Matic Robots |
@@ -93,11 +96,13 @@ spec's `device.setup` block; the patterns are explained in
 | [Sony Bravia TVs](sony-bravia.md) | WiFi | Spec Available | PSK or on-TV PIN (medium) | Sony |
 | [Vizio SmartCast TVs](vizio-smartcast.md) | WiFi | Spec Available | On-TV PIN pairing (medium) | Vizio |
 | [Denon AVR-S720W](denon-avr-s720w.md) | WiFi (HTTP `/goform/` + ASCII on 23 + UPnP) | Spec Available | On-receiver menu / Ethernet (medium) | Denon |
+| [Bluetooth Mesh lights, any brand](bluetooth-mesh-light.md) | BLE (Bluetooth SIG Mesh) | Identify-only (untested; needs a client with mesh setup and encryption) | Add to a mesh; the client makes the keys (medium) | Various (standard) |
 | [Philips Hue Bridge](hue-bridge.md) | WiFi | Complete | Wired + link button (high) | Signify / Philips Hue |
+| [Philips Hue Lights (Bluetooth)](philips-hue-bluetooth.md) | BLE | Spec Available | Bond after a power cycle (medium) | Signify / Philips Hue |
 | [Enphase Envoy](enphase-envoy.md) | WiFi | Complete | Wired / SoftAP (low) | Enphase Energy |
 | [HomeWizard P1 Meter](homewizard-p1-meter.md) | WiFi (HTTP v1 / HTTPS v2) | Spec Available (untested) | App + v1 toggle or v2 button token (medium) | HomeWizard |
 | [HomeWizard Energy Socket](homewizard-energy-socket.md) | WiFi (HTTP v1, GET-only) | Spec Available (untested) | App + Local API toggle (medium) | HomeWizard |
-| [Neurio W1-HEM / Generac PWRview Home Energy Monitor](neurio-w1-hem.md) | WiFi (read-only HTTP) | Spec Available (untested) | Already-networked: none; new setup needs withdrawn app (low) | Neurio / Generac |
+| [Neurio W1-HEM / Generac PWRview Home Energy Monitor](neurio-w1-hem.md) | WiFi (HTTP) | Spec Available (untested) | Already-networked: none; new setup over the sensor's own network (low) | Neurio / Generac |
 | [Dyson Air Purifier](dyson-air-purifier.md) | WiFi | Complete | SoftAP, sticker creds (medium) | Dyson |
 | [iRobot Roomba (Wi-Fi models)](irobot-roomba.md) | WiFi (MQTT over TLS 8883) | Complete | Button-press or account credential extraction (medium) | iRobot / Picea Robotics |
 | [iRobot Roomba V4 (105/205/Combo 405)](irobot-roomba-v4.md) | Cloud MQTT/WebSocket custom authorizer | Identify-only (capture-verified) | Gigya + /v2/login + short-lived IoT credentials (medium) | iRobot / Picea Robotics |
@@ -129,7 +134,9 @@ spec's `device.setup` block; the patterns are explained in
 | [devolo Home Control](devolo-home-control.md) | Z-Wave | Spec Available | Exclude/re-include to any Z-Wave controller (medium) | devolo AG |
 | [OBD-II Bluetooth Adapters](obd2-bluetooth-adapter.md) | BLE + Bluetooth Classic | Complete | Pairing (medium) | Generic / ScanTool / Vgate |
 | [OBDLink MX+](obdlink-mx-plus.md) | BLE + Bluetooth Classic | In Progress | Button pairing (medium) | OBD Solutions / ScanTool |
+| [RaceChrono DIY GPS and CAN Devices](racechrono-ble-diy.md) | BLE | Spec Available (untested) | None needed (medium) | Home-built |
 | [Quin / Daviky Smart Pill Boxes](quin-pillcalendar.md) | Bluetooth Classic SPP (BLE discovery) | Spec Available | None needed; wake box (medium) | ZHUHAI QUIN TECHNOLOGY / Daviky |
+| [Quin / Daviky A-1281 Pill Dispenser](quin-a1281.md) | Bluetooth Classic SPP (BLE discovery) | Spec Available | None needed; wake it (medium) | ZHUHAI QUIN TECHNOLOGY / Daviky |
 | [Triumph Tiger 900](triumph-tiger-900.md) | OBD-II (CAN) | In Progress | None needed | Triumph Motorcycles |
 | [BMW Motorcycle Diagnostics](bmw-motorcycle-diagnostics.md) | OBD-II (BMW D-CAN) | In Progress | None needed | BMW Motorrad |
 | [Nissan Leaf Battery Data (ZE0 / AZE0 / ZE1)](nissan-leaf-obd2.md) | OBD-II (CAN, via BLE ELM327) | In Progress | Plug in an adapter (read-only) | Nissan (NissanConnect EV ended UK/EU 2026-03-30) |
@@ -262,6 +269,13 @@ spec's `device.setup` block; the patterns are explained in
 | [Philips Wi-Fi Air Purifiers and Humidifiers (encrypted CoAP)](philips-air-coap.md) | WiFi (CoAP UDP 5683, encrypted) | Spec Available | Philips app joins it to Wi-Fi once; then no account (medium) | Philips / Versuni (active) |
 | [Quicklynks BM2 Battery Monitor](quicklynks-bm2.md) | BLE GATT + passive advertisements | Spec Available | None needed (read-only) | Quicklynks |
 | [WaterRower ComModule / SmartRow](waterrower-smartrow.md) | BLE FTMS + SmartRow ASCII | Spec Available | None needed (local telemetry) | WaterRower |
+| [WaterRower S4 / S5 Monitor (USB)](waterrower-s4-s5.md) | USB serial (19200, ASCII) | Identify-only (untested) | Cable only (high) | WaterRower (active) |
+| [Keiser M Series (M3i, M3iX, M5i)](keiser-m-series.md) | BLE (broadcast only) | Spec Available (untested) | None needed (medium) | Keiser (active) |
+| [PetSafe SMART DOG Trainer](petsafe-smart-dog-trainer.md) | BLE | Spec Available (untested) | ble_direct + owner PIN (medium) | PetSafe (active) |
+| [Peloton Bike (PL-01) sensor cable](peloton-bike-pl01.md) | Wired serial (19200, RS-232 levels) | Identify-only (untested; level converter required) | Cable tap (medium) | Peloton (active) |
+| [Radtel RT-950 Pro](radtel-rt-950-pro.md) | Serial (programming cable) | Identify-only (untested, read-only) | Cable only (medium) | Radtel |
+| [DENALI CANsmart / HEX ezCAN](denali-cansmart.md) | USB HID | Identify-only (untested) | Cable only (medium) | HEX Innovate / DENALI |
+| [Sensel Morph (USB)](sensel-morph.md) | USB serial (binary registers) | Identify-only (untested) | Cable only (high) | Sensel (product discontinued) |
 | [Oral-B iO Smart Brush and iO Sense Charger](oral-b-io-smartbrush.md) | BLE GATT + manufacturer advertisements | Spec Available | None needed for brush reads; charger provisioning unresolved | Procter & Gamble |
 | [Eye-Fi X2 / Mobi / Mobi Pro Wi-Fi SD Cards](eye-fi-cards.md) | WiFi (card-initiated HTTP/SOAP 59278) | Spec Available (untested) | Existing card configuration required; reset-card activation unsolved | Eye-Fi (services discontinued) |
 | [Truma iNet X / iNet X Pro](truma-inet-x.md) | BLE (CBOR; strict read-only) | Spec Available (untested) | Add-device Just Works bond (medium) | Truma |

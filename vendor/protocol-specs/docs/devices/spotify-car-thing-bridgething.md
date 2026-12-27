@@ -172,7 +172,7 @@ or webapp surface instead of reimplementing that legacy JSON dialect.
 
 ## Verification and remaining unknowns
 
-`scripts/test_bridgething_spec.py` uses an independent standard-library
+`tests/test_bridgething_spec.py` uses an independent standard-library
 MessagePack/DEAD codec and the spec's upstream golden fixtures. It checks exact
 re-encoding, split/coalesced reads, resynchronization, frame/network/gzip caps,
 compression decisions, UUID correlation, typed errors, and transfer-fragment

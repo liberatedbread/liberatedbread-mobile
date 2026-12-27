@@ -180,7 +180,7 @@ and
 The two clients corroborate token-free GETs and compatibility quirks; they are
 not proof of behavior on every model/firmware.
 
-`scripts/test_awair_local_spec.py` uses synthetic Element, legacy Omni and
+`tests/test_awair_local_spec.py` uses synthetic Element, legacy Omni and
 nested backplate fixtures on a loopback HTTP server. It checks version/path
 selection, flat/nested identity parsing, JSON under `text/html`, exact supported
 models, and that requests carry no authorization material. No external device

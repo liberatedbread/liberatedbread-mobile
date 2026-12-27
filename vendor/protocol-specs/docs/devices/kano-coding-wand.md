@@ -87,7 +87,7 @@ All custom UUIDs share the base `64a7xxxx-f691-4b93-a6f4-0968f5b648f8`.
 **LED colour** is 16-bit RGB565, high byte first, after the on/off byte:
 `rgb565 = ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3)`. Red is
 `01 f8 00`, green `01 07 e0`, blue `01 00 1f`, white `01 ff ff`, off `00 00 00`.
-`scripts/test_kano_coding_wand_spec.py` transcribes the packing and holds the
+`tests/test_kano_coding_wand_spec.py` transcribes the packing and holds the
 spec's vectors to it.
 
 **Orientation** arrives as eight bytes — four signed 16-bit little-endian

@@ -381,7 +381,7 @@ protocol_details:
       boundary: "Text uploads are rendered image pages, not a simple string command. Delay units, text rasterization and other YSTP depths/variants are not established. Synthetic vectors contain only primary colors and a grayscale palette, not captured user media."
     example_program_header_hex: "aa55ffff26000100c102080200000901010c01001c060000030003000d01001d09000000003000100000a504"
     example_graphic_item_hex: "aa55ffff1d000200c1020901010c01000d01000e01001403010d0311040001000a5c04"
-    example_note: "Synthetic 48x16 program-0 header and item declarations, sequences 1 and 2; no user media or unit identifier. Reproduce both with scripts/test_loypro_led_display.py."
+    example_note: "Synthetic 48x16 program-0 header and item declarations, sequences 1 and 2; no user media or unit identifier. Reproduce both with tests/test_loypro_led_display.py."
   playback:
     verification: "confirmed"
     tag: "0x36"

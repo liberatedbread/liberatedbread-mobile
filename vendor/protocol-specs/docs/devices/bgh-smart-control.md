@@ -180,7 +180,7 @@ ACKs, and one client that parsed them as status showed 255 °C.
 
 See `device-specs/devices/bgh-smart-control.yaml` for the full spec. Its
 example frames are built from invented values, and
-`scripts/test_bgh_smart_control_spec.py` rebuilds every one of them from the
+`tests/test_bgh_smart_control_spec.py` rebuilds every one of them from the
 header rule and decodes the status frames.
 
 ### Firmware update

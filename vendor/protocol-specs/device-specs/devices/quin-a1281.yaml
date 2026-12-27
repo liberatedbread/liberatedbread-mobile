@@ -1,0 +1,485 @@
+# Quin / Daviky A-1281 rotating pill dispenser — Device Specification
+# Status: Spec Available. Every byte layout was recovered by static analysis of
+#         the vendor Android app (PillCalendar 3.10.1, versionCode 127, read
+#         2026-12-25). Nothing has been run against a dispenser or seen in a
+#         capture, so every fact is `reported` at best. The A170 and A1310 use
+#         a different codec: quin-pillcalendar.yaml.
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Quin / Daviky Rotating Pill Dispenser (A-1281)"
+  manufacturer: "ZHUHAI QUIN TECHNOLOGY CO., LTD. (brand Daviky)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Nothing is published. Everything here comes from the vendor's Android app and help pages."
+  testing:
+    status: untested
+    notes: "No command has been tried. The A170, a sibling with a different codec, has been."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "medication_management"]
+  type: "smart-pill-box"
+  notes: >
+    A locked dispenser with a carousel that turns to the next compartment when
+    one of up to six alarms comes due. It runs on four AA cells, with a CR2032
+    as backup. The phone sets the clock, the alarms and the ring.
+
+    TRANSPORT. The same as the A170: the vendor app finds the dispenser by name
+    with a BLE scan, then opens an insecure RFCOMM socket to the Serial Port
+    Profile at the same address. No pairing, PIN or bond.
+
+    FRAMES. Phone to dispenser: 23 23 23 ("###"), a group byte (01 set, 02
+    query), an operation byte, then the whole frame's length as a big-endian
+    16-bit number, then data. There is no checksum. Replies start 23 or 24; see
+    bluetooth_classic.serial.framing.
+
+    One alarm frame carries all six alarms, so changing one means sending all
+    six. The dispenser cannot report what it holds.
+  safety_advisory:
+    severity: "warning"
+    summary: >
+      Unverified reminder control: writing the alarms replaces all six and can
+      silence a medication reminder.
+    detail: >
+      No command here has been tested on hardware. Check every alarm on the
+      dispenser after writing it (its screen shows how many are set and the
+      next one), and keep an independent reminder until its owner has checked
+      the schedule.
+    acknowledge_required: true
+
+  identification:
+    local_name_prefix: "A-1281"
+    notes: >
+      The vendor app lists any name starting "A-128" but only drives one that
+      is exactly "A-1281". FCC papers call the A1281D and A-1281-D the same
+      circuit; what name those advertise is not known. No MAC prefix is
+      recorded.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "A-1281"
+        verification: "reported"
+        notes: "What the vendor app does. The dispenser has to be awake to appear."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No network and no credentials. From the vendor app's code, not replayed."
+    methods:
+      - type: "none"
+        verified: false
+        description: >
+          Wake the dispenser, find it by name, open the serial link, ask for
+          firmware and serial number, then set the clock and write the alarms.
+        steps:
+          - action: "Press any key on the dispenser, or shake it gently, so the screen lights. Keep it lit: Bluetooth drops when the screen sleeps."
+            actor: "user"
+          - action: "Scan BLE for the name A-1281 and keep the address."
+            actor: "client"
+          - action: "Open an insecure RFCOMM socket to 00001101-0000-1000-8000-00805f9b34fb at that address."
+            actor: "client"
+            timeout_seconds: 10
+          - action: "Send query_firmware_version, wait 100 ms, send query_serial_number. The link is ready when both have answered."
+            actor: "client"
+          - action: "Send set_clock with the host's local time."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure has been found. clear_all_alarms empties the schedule."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Nothing to rejoin: a new phone scans and connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No Wi-Fi, no bond, no key."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Not pairing: this only wakes the dispenser so it can be found."
+      procedures:
+        - name: "Wake the dispenser"
+          verified: false
+          basis: "The vendor's A-1281 help page and quick start sheet. Not tried by this project."
+          indicator: "The screen lights."
+          steps:
+            - action: "Press any key, or shake the dispenser gently up and down."
+              actor: "user"
+              expect: "The screen lights and the dispenser appears in a BLE scan."
+    unpair:
+      supported: false
+      requires_factory_reset: false
+      notes: "Nothing to unpair."
+    notes: "Basis: the vendor Android app opens the socket with the insecure constructor and never bonds."
+
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "Static analysis of the vendor Android app: an insecure RFCOMM socket by SPP UUID. Not run by this project."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM API. How the vendor's iOS app reaches this model is not established."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "discovery_only"
+  address_shared_with_ble: "unknown"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "The only profile the vendor app uses, opened by UUID, so SDP gives the channel."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "prefix"
+    max_in_flight: 2
+    framing:
+      length_prefix: false
+      checksum: "none"
+      tx_start_bytes: "23 23 23"
+      rx_start_bytes: ["23", "24"]
+      resync: "scan_to_start_bytes"
+      notes: >
+        Requests carry their whole length, big-endian, at offset 5. Replies
+        have two bytes in the same place, which the vendor app skips; they are
+        probably the same length, but nobody has looked, so split replies by
+        the fixed length on each command's `response`. The app also accepts a
+        shorter reply form that starts with a single 24; its layouts are in
+        protocol_details.short_replies.
+    read_chunk_bytes: 1024
+    inter_write_delay_ms: 50
+    connect_timeout_ms: 10000
+    verification: "reported"
+  wake_required: true
+  verification: "reported"
+  notes: >
+    The vendor app opens the serial link to the address its BLE scan returned,
+    so it depends on both radios sharing one; nobody has checked.
+
+initialization:
+  - command: "query_firmware_version"
+    expect_response: false
+    delay_ms: 100
+    notes: "The vendor app sends the serial-number query 100 ms later without waiting."
+  - command: "query_serial_number"
+    expect_response: true
+    notes: "The link is up once both replies have arrived."
+
+commands:
+  query_serial_number:
+    description: "Serial number: 13 ASCII bytes."
+    transport: "rfcomm"
+    value: [0x23, 0x23, 0x23, 0x02, 0x06, 0x00, 0x07]
+    response:
+      prefix: "23 ?? ?? 02 06"
+      length: 20
+      format:
+        - offset: 5
+          length: 2
+          name: "frame_length"
+          type: "uint16"
+          endianness: "big"
+          role: "framing"
+          notes: "Skipped by the vendor app. By analogy with the requests it should be the whole frame's length."
+        - offset: 7
+          length: 13
+          name: "serial_number"
+          type: "string"
+          role: "identity"
+          notes: "ASCII, no terminator."
+      notes: "The short form starts 24 02 06 and carries 15 characters from offset 5."
+      verification: "reported"
+    verification: "reported"
+  query_firmware_version:
+    description: "Firmware version as three bytes a b c, shown as \"a.b.c\"."
+    transport: "rfcomm"
+    value: [0x23, 0x23, 0x23, 0x02, 0x07, 0x00, 0x07]
+    response:
+      prefix: "23 ?? ?? 02 07"
+      length: 10
+      format:
+        - offset: 5
+          length: 2
+          name: "frame_length"
+          type: "uint16"
+          endianness: "big"
+          role: "framing"
+          notes: "Skipped by the vendor app. By analogy with the requests it should be the whole frame's length."
+        - offset: 7
+          length: 3
+          name: "firmware_version"
+          type: "bytes"
+          role: "identity"
+          notes: "Major first, each printed in decimal."
+      notes: "The short form starts 24 02 07 with the version at offset 5."
+      verification: "reported"
+    verification: "reported"
+  query_ring:
+    description: "Ring type and volume."
+    transport: "rfcomm"
+    value: [0x23, 0x23, 0x23, 0x02, 0x08, 0x00, 0x07]
+    response:
+      prefix: "23 ?? ?? 02 08"
+      length: 9
+      format:
+        - offset: 5
+          length: 2
+          name: "frame_length"
+          type: "uint16"
+          endianness: "big"
+          role: "framing"
+          notes: "Skipped by the vendor app. By analogy with the requests it should be the whole frame's length."
+        - offset: 7
+          length: 1
+          name: "ring_type"
+          type: "uint8"
+          values: {1: "Ring A", 2: "Ring B", 3: "Ring C"}
+          notes: "Single byte."
+        - offset: 8
+          length: 1
+          name: "volume"
+          type: "uint8"
+          values: {1: "silent", 2: "low", 3: "medium", 4: "loud"}
+          notes: "Single byte. Not the same scale as the A170, where 0 is off."
+      notes: "The short form starts 24 02 08 with the ring at offset 5 and the volume at 6."
+      verification: "reported"
+    verification: "reported"
+  set_ring:
+    description: "Set the ring, sending back the volume the dispenser reported."
+    transport: "rfcomm"
+    template: [0x23, 0x23, 0x23, 0x01, 0x09, 0x00, 0x09, "{ring_type}", "{volume}"]
+    parameters:
+      ring_type:
+        type: "uint8"
+        required: true
+        min: 1
+        max: 3
+        labels: ["Ring A", "Ring B", "Ring C"]
+      volume:
+        type: "uint8"
+        source: "state:query_ring.volume"
+        description: "The volume read back from query_ring, so choosing a ring does not change it."
+    notes: "One frame carries both settings. Example: 23 23 23 01 09 00 09 02 03 is Ring B, medium."
+    response:
+      expected: "unknown"
+      notes: "The vendor app parses no reply to this frame. If the box answers, the reply's length is unknown and a client loses sync on it."
+    verification: "reported"
+  set_ring_volume:
+    description: "Set the volume, sending back the ring the dispenser reported."
+    transport: "rfcomm"
+    template: [0x23, 0x23, 0x23, 0x01, 0x09, 0x00, 0x09, "{ring_type}", "{volume}"]
+    parameters:
+      ring_type:
+        type: "uint8"
+        source: "state:query_ring.ring_type"
+        description: "The ring read back from query_ring."
+      volume:
+        type: "uint8"
+        required: true
+        min: 1
+        max: 4
+        labels: ["silent", "low", "medium", "loud"]
+    response:
+      expected: "unknown"
+      notes: "The vendor app parses no reply to this frame. If the box answers, the reply's length is unknown and a client loses sync on it."
+    verification: "reported"
+  set_clock:
+    description: "Set the clock to local time, shown as 24-hour. No date is sent."
+    transport: "rfcomm"
+    template: [0x23, 0x23, 0x23, 0x01, 0x01, 0x00, 0x0B, "{hour}", "{minute}", "{second}", 0x00]
+    parameters:
+      hour: {type: "uint8", required: true, min: 0, max: 23, unit: "h"}
+      minute: {type: "uint8", required: true, min: 0, max: 59, unit: "min"}
+      second: {type: "uint8", required: true, min: 0, max: 59, unit: "s"}
+    example_body: "23 23 23 01 01 00 0B 0E 05 09 00"
+    example_notes: "14:05:09. Computed from the app's encoder, not captured."
+    notes: >
+      The last byte is the display format: 00 for 24-hour. The app's encoder
+      can also send a 12-hour hour with 01 for PM or 02 for AM, and can leave
+      the seconds out (length 0A), but every screen uses the form here.
+    response:
+      expected: "unknown"
+      notes: "The vendor app parses no reply to this frame. If the box answers, the reply's length is unknown and a client loses sync on it."
+    verification: "reported"
+  set_alarms:
+    description: "Write all six daily alarms in one frame."
+    transport: "rfcomm"
+    template: [0x23, 0x23, 0x23, 0x01, 0x02, 0x00, 0x1F, "{hour_1}", "{minute_1}", "{enabled_1}", 0x00, "{hour_2}", "{minute_2}", "{enabled_2}", 0x00, "{hour_3}", "{minute_3}", "{enabled_3}", 0x00, "{hour_4}", "{minute_4}", "{enabled_4}", 0x00, "{hour_5}", "{minute_5}", "{enabled_5}", 0x00, "{hour_6}", "{minute_6}", "{enabled_6}", 0x00]
+    parameters:
+      hour_1: {type: "uint8", required: true, min: 0, max: 23, unit: "h", description: "Alarm 1: hour, 24-hour clock. 0 when unused."}
+      minute_1: {type: "uint8", required: true, min: 0, max: 59, unit: "min", description: "Alarm 1: minute. 0 when unused."}
+      enabled_1: {type: "uint8", required: true, min: 0, max: 1, labels: ["off", "on"], description: "Alarm 1: whether it rings."}
+      hour_2: {type: "uint8", required: true, min: 0, max: 23, unit: "h", description: "Alarm 2: hour, 24-hour clock. 0 when unused."}
+      minute_2: {type: "uint8", required: true, min: 0, max: 59, unit: "min", description: "Alarm 2: minute. 0 when unused."}
+      enabled_2: {type: "uint8", required: true, min: 0, max: 1, labels: ["off", "on"], description: "Alarm 2: whether it rings."}
+      hour_3: {type: "uint8", required: true, min: 0, max: 23, unit: "h", description: "Alarm 3: hour, 24-hour clock. 0 when unused."}
+      minute_3: {type: "uint8", required: true, min: 0, max: 59, unit: "min", description: "Alarm 3: minute. 0 when unused."}
+      enabled_3: {type: "uint8", required: true, min: 0, max: 1, labels: ["off", "on"], description: "Alarm 3: whether it rings."}
+      hour_4: {type: "uint8", required: true, min: 0, max: 23, unit: "h", description: "Alarm 4: hour, 24-hour clock. 0 when unused."}
+      minute_4: {type: "uint8", required: true, min: 0, max: 59, unit: "min", description: "Alarm 4: minute. 0 when unused."}
+      enabled_4: {type: "uint8", required: true, min: 0, max: 1, labels: ["off", "on"], description: "Alarm 4: whether it rings."}
+      hour_5: {type: "uint8", required: true, min: 0, max: 23, unit: "h", description: "Alarm 5: hour, 24-hour clock. 0 when unused."}
+      minute_5: {type: "uint8", required: true, min: 0, max: 59, unit: "min", description: "Alarm 5: minute. 0 when unused."}
+      enabled_5: {type: "uint8", required: true, min: 0, max: 1, labels: ["off", "on"], description: "Alarm 5: whether it rings."}
+      hour_6: {type: "uint8", required: true, min: 0, max: 23, unit: "h", description: "Alarm 6: hour, 24-hour clock. 0 when unused."}
+      minute_6: {type: "uint8", required: true, min: 0, max: 59, unit: "min", description: "Alarm 6: minute. 0 when unused."}
+      enabled_6: {type: "uint8", required: true, min: 0, max: 1, labels: ["off", "on"], description: "Alarm 6: whether it rings."}
+    example_body: "23 23 23 01 02 00 1F 08 1E 01 00 14 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    example_notes: "08:30 and 20:00 on, the other four unused. Computed, not captured."
+    notes: >
+      Four bytes per alarm: hour, minute, on or off, and 00. Every alarm is
+      daily; there is no date and no weekday choice. Set the clock first.
+    advanced: true
+    advanced_reason: >
+      Replaces all six medication reminders at once. The dispenser cannot
+      report what it held, so any alarm left out of the frame is lost.
+    response:
+      expected: "unknown"
+      notes: "The vendor app parses no reply to this frame. If the box answers, the reply's length is unknown and a client loses sync on it."
+    verification: "reported"
+  clear_all_alarms:
+    description: "Turn off and empty all six alarms."
+    transport: "rfcomm"
+    value: [0x23, 0x23, 0x23, 0x01, 0x02, 0x00, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    advanced: true
+    advanced_reason: "Silences every medication reminder on the dispenser until the alarms are written again."
+    response:
+      expected: "unknown"
+      notes: "The vendor app parses no reply to this frame. If the box answers, the reply's length is unknown and a client loses sync on it."
+    verification: "reported"
+
+scheduling:
+  supported: true
+  mechanism: "on_device_rules"
+  confidence: "medium"
+  runs_without_a_client: true
+  summary: >
+    The dispenser holds six daily alarms and turns its carousel when one comes
+    due, with no phone present. It counts them on screen as 1 of 6, 2 of 6 and
+    so on, and shows the next one.
+  device_clock_dependency: >
+    The phone sets the clock. The vendor says to reconnect after a daylight
+    saving change.
+  storage:
+    slots: 6
+    editor:
+      purpose: "What a client needs to build an alarm editor without parsing prose."
+      set_command: "set_alarms"
+      clear_command: "clear_all_alarms"
+      send_first: ["set_clock"]
+      user_fields: ["hour", "minute", "enabled"]
+      field_pattern: "<field>_<slot>, slot 1 to 6"
+      rewrite_all_slots: true
+      readable: false
+  limitations:
+    - "Every alarm is daily: no weekdays, no one-shot dates."
+    - "No read-back, and one frame replaces all six."
+  verification: "reported"
+
+entities:
+  - platform: "select"
+    name: "Ring Tone"
+    state_command: "query_ring"
+    state_field: "query_ring.ring_type"
+    state_mapping:
+      options: {"1": "Ring A", "2": "Ring B", "3": "Ring C"}
+    commands:
+      select_option: "set_ring"
+  - platform: "select"
+    name: "Volume"
+    state_command: "query_ring"
+    state_field: "query_ring.volume"
+    state_mapping:
+      options: {"1": "silent", "2": "low", "3": "medium", "4": "loud"}
+    commands:
+      select_option: "set_ring_volume"
+  - platform: "button"
+    name: "Clear All Alarms"
+    icon: "mdi:alarm-off"
+    commands:
+      press: "clear_all_alarms"
+
+protocol_details:
+  short_replies:
+    description: >
+      A second reply form the vendor app accepts: one 24, then the group and
+      operation bytes, two bytes it skips, then the data. Which form a given
+      dispenser sends is not known.
+    frames:
+      "24 02 06": {length: 20, answers: "query_serial_number", data: "15 ASCII bytes at offset 5"}
+      "24 02 07": {length: 8, answers: "query_firmware_version", data: "3 bytes at offset 5"}
+      "24 02 08": {length: 7, answers: "query_ring", data: "ring at offset 5, volume at offset 6"}
+    verification: "reported"
+  battery: "The vendor app has no battery query for this model. The screen flashes a battery icon when the AA cells run low."
+  at_the_dispenser:
+    - "Turning the dispenser over at the window to take the pills stops the alarm."
+    - "ERR! on the screen means the carousel is stuck: take out the inner container and press +."
+  firmware_update:
+    offered: false
+    notes: >
+      The app has an upload for this model: 23 23 23 1F 11 14, a CRC-32 and a
+      length (both little-endian), then the image. Afterwards it sends the
+      A170's accept or reject frame, which does not fit this codec and looks
+      like a mistake in the app, so how an update is meant to finish is
+      unknown. No image has been obtained. A client should not offer it.
+  test_vectors:
+    description: "Computed from the app's encoders. None is a capture."
+    frames:
+      - {hex: "23 23 23 02 07 00 07", meaning: "ask for the firmware version"}
+      - {hex: "23 23 23 01 09 00 09 02 03", meaning: "Ring B, medium"}
+      - {hex: "23 23 23 01 01 00 0B 0E 05 09 00", meaning: "clock 14:05:09"}
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "PillCalendar for Android, package com.quin.pillcalendar, version 3.10.1 (versionCode 127)"
+      obtained_via: "third-party APK mirror, 2026-09-27"
+      description: "The frame layouts, reply offsets, connect handshake and name matching."
+    - type: "vendor_documentation"
+      artifact: "The PillCalendar app's A-1281 help page, read 2026-09-28"
+      description: "Waking, stopping an alarm, the jam message and the 1 of 6 display."
+    - type: "vendor_documentation"
+      artifact: "Quick start sheet filed under FCC ID 2ASRB-A1281"
+      description: "Batteries and first use. The grant lists A-1281, A1281D and A-1281-D as the same circuit."
+
+remaining_unknowns:
+  - "Which of the two reply forms a dispenser sends, and what the two skipped bytes hold."
+  - "Whether it acknowledges any set."
+  - "What A1281D, A1281-Pro and A1281D-Pro units advertise, and whether they use this codec."
+  - "Whether both radios share one address, and what the dispenser shows over BLE."
+  - "How an update finishes. No image has been obtained."
+
+helpful_urls:
+  - title: "PillCalendar on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.quin.pillcalendar"
+    kind: "vendor_support"
+    description: "The vendor Android app this spec was recovered from."

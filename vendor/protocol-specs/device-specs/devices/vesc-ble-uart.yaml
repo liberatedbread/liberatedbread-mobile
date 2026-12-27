@@ -44,6 +44,8 @@ device:
     COMM_SET_POS 9, COMM_REBOOT 29, COMM_ALIVE 30, COMM_FORWARD_CAN 34 (relay a
     packet to another VESC over CAN), up to COMM_MOTOR_ESTOP 159. GET_VALUES (4)
     returns the live telemetry block (voltage/current/RPM/duty/temps).
+    COMM_GET_VALUES_SELECTIVE (50) returns only the fields asked for; see
+    protocol_details.selective_telemetry.
 
     SAFETY: the COMM/BLE channel has NO authentication by design — anyone in BLE
     range who knows the protocol can command duty/current/RPM. Restrict BLE range
@@ -221,6 +223,26 @@ services:
         name: "TX (notify)"
         properties: ["notify"]
         notes: "COMM packet replies (telemetry, fw version)."
+
+protocol_details:
+  selective_telemetry:
+    notes: >
+      Ask with command 50 and a big-endian 32-bit mask. The reply repeats the
+      command and mask, then gives the chosen fields in bit order, lowest first.
+      Values are big-endian whole numbers to divide by the scale, not IEEE floats.
+      Read the firmware version first: older firmware lacks this command.
+    fields:
+      - {bit: 0, name: "FET temperature", type: "int16", divide_by: 10, unit: "C"}
+      - {bit: 1, name: "Motor temperature", type: "int16", divide_by: 10, unit: "C"}
+      - {bit: 2, name: "Motor current", type: "int32", divide_by: 100, unit: "A"}
+      - {bit: 3, name: "Input current", type: "int32", divide_by: 100, unit: "A"}
+      - {bit: 6, name: "Duty cycle", type: "int16", divide_by: 1000, unit: "fraction"}
+      - {bit: 7, name: "Electrical RPM", type: "int32", divide_by: 1, unit: "rpm"}
+      - {bit: 8, name: "Input voltage", type: "int16", divide_by: 10, unit: "V"}
+      - {bit: 15, name: "Fault code", type: "uint8", divide_by: 1}
+      - {bit: 17, name: "Controller ID", type: "uint8", divide_by: 1}
+    input_voltage_request: "020532000001007b5c03"
+    firmware_version_request: "020100000003"
 
 entities:
   - platform: "sensor"

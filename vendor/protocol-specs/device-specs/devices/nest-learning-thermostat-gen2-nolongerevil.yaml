@@ -514,8 +514,8 @@ protocol_details:
     auxiliary_services: "Weather, log upload, pro-info, OTA, NLE settings API and control API are not implemented despite discovery aliases/URLs."
     credential_provenance: "No observed-password cloud-issued/per-device/unrecoverable assertion and no credential extraction."
   loopback_evidence:
-    fixtures: "scripts/fixtures/nest-gen2-nolongerevil/{entry,subscribe,put,pairing}.json"
-    test: "scripts/test_nest_learning_thermostat_gen2_nolongerevil_spec.py"
+    fixtures: "tests/fixtures/nest-gen2-nolongerevil/{entry,subscribe,put,pairing}.json"
+    test: "tests/test_nest_learning_thermostat_gen2_nolongerevil_spec.py"
     boundary: "Real HTTP requests only to 127.0.0.1 on an ephemeral port; wholly synthetic values, no retained capture, hardware connection or external device request."
 
 local_access:

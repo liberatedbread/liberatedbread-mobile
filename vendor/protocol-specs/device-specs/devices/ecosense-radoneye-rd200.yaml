@@ -563,7 +563,7 @@ evidence:
       description: >
         V1 command definitions, framing, measurement/status/configuration
         layouts and chunked history. This project’s constructed vectors are
-        independently decoded by scripts/test_ecosense_radoneye_rd200_spec.py.
+        independently decoded by tests/test_ecosense_radoneye_rd200_spec.py.
     - type: "vendor_documentation"
       url: "https://ecosense.io/pages/rd200-faq-en"
       description: "Single-phone connection, no-cloud operation, hourly history, no calendar timestamp and destructive app data reset."

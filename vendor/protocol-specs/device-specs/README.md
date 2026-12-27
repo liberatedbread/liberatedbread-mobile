@@ -234,7 +234,7 @@ follow it. In practice that means:
   and an abandoned one.
 
 `devices/wemo-devices.yaml` is the worked reference — it is written so a Wemo
-device can be provisioned from that file alone. `scripts/test_wemo_spec.py`
+device can be provisioned from that file alone. `tests/test_wemo_spec.py`
 proves it: the module transcribes the published algorithm using nothing but
 `hashlib`, `base64` and `openssl`, imports none of our own code, and asserts
 the transcription reproduces the spec's own test vectors. If the transcription
@@ -711,7 +711,7 @@ nothing. An entity that says `write_characteristic` where the vocabulary says
 `command_characteristic` validates, reads correctly to a human, and cannot be
 written to by any client.
 
-`scripts/test_device_specs.py` enforces this: every key used in those three
+`tests/test_device_specs.py` enforces this: every key used in those three
 blocks must be one `schema.json` declares. If you need a key that does not
 exist, add it to the schema in the same change — that is the cheap half, and
 it is what makes the value reachable.

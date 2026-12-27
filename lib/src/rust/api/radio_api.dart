@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `block_dtos`, `from_channel`, `from_limit`, `from_tone`, `model_or_error`, `none`, `power_from_name`, `power_name`, `power_names`, `to_channel`, `to_limit`, `to_tone`, `uv5r_layout`, `uv5r_model_or_error`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 
 /// Every radio these codecs can program, both families.
 ///

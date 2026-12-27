@@ -38,7 +38,7 @@ device:
       types and the enable procedure come from SolarEdge's own SunSpec
       technical note (v3.2); control registers come from SolarEdge's 2017
       power-control note as implemented by solaredge-modbus-multi and Home
-      Assistant core. scripts/test_solaredge_modbus_tcp_spec.py rebuilds
+      Assistant core. tests/test_solaredge_modbus_tcp_spec.py rebuilds
       every example frame from the MBAP rule and decodes the example
       replies with their scale factors.
   protocol: "wifi"

@@ -115,7 +115,7 @@ For the fourth batch, the 32-byte CBOR body is
 invented assigned source `0x1234`, the complete 50-byte request is
 `000034122b00030000000000000000000200a162746e836653797374656d695265736f757263657369506f7765724d676d74`;
 announce it on control as `01 32 00`. All four CBOR literals and the frame
-vector are reproduced by `scripts/test_truma_inet_specs.py`. These are
+vector are reproduced by `tests/test_truma_inet_specs.py`. These are
 source-derived reported findings, not a hardware-validated strict-read sequence.
 
 ## Control exchange and fragmentation

@@ -41,19 +41,20 @@ device:
           channels/cts response shape, the channel type enum, field units and
           the NOT_SYNCHRONIZED timestamp sentinel.
     notes: >
-      The local read is vendor-documented, so nothing here was reverse
-      engineered. The vendor page itself is inconsistent about field casing
+      The local read is vendor-documented. The setup and configuration paths
+      were read from the vendor's installer app. The vendor page itself is inconsistent about field casing
       (channel voltage printed as V_V, CT reactive power printed as q_Var);
       owner-posted bodies from real units use v_V and q_VAR throughout. The
       spec declares the observed spelling as primary and the documented
       spelling as a fallback. The license above is the neurio-python
       repository's; the vendor documentation carries no open licence.
   notes: >
-    SCOPE: the W1 sensor's one local read, GET /current-sample over plain HTTP
-    on port 80. It returns a full snapshot: per-logical-channel cumulative
+    SCOPE: the W1 sensor's local HTTP on port 80. The main read is GET
+    /current-sample. It returns a full snapshot: per-logical-channel cumulative
     import/export energy, real and reactive power and voltage, plus raw
     readings for the four CT ports. The sensor measures at 1 Hz (vendor user
-    guide). There are no controls and no writes.
+    guide). The rest is setup: joining Wi-Fi and describing how the sensor is
+    wired. Those paths come from the vendor's installer app and are untested.
 
     WHY IT MATTERS: Generac (which acquired Neurio in 2019 and sold the sensor
     as the PWRview Home Energy Monitor) ended support for the W1-HEM and the
@@ -112,10 +113,11 @@ device:
       The sensor must be on the owner's 2.4 GHz Wi-Fi (802.11b/g/n) before it
       can be read. The vendor flow had the homeowner join a Wi-Fi network the
       sensor hosts and hand it the home network's credentials using the Neurio
-      app; that app is withdrawn. The setup AP's SSID, address and the
-      provisioning request format were not established, so this spec cannot
-      yet replace the app for a factory-fresh or re-homed sensor. A sensor
-      that is already on the network needs no setup for reads.
+      app; that app is withdrawn. The requests it made are known from the
+      installer app and are written out below, untested. The sensor also
+      serves setup pages of its own, which the installer app sends owners of
+      firmware older than 1.4.1 to. A sensor that is already on the network
+      needs no setup for reads.
     methods:
       - type: "none"
         name: "Already-networked sensor: read directly"
@@ -136,8 +138,8 @@ device:
             actor: "client"
             expect: "Fresh readings each poll; the sensor samples at 1 Hz."
       - type: "softap_http"
-        name: "Sensor-hosted Wi-Fi network (vendor app flow)"
-        role: "historical"
+        name: "Sensor-hosted Wi-Fi network"
+        role: "alternative"
         verified: false
         description: >
           How a new or re-homed sensor was put on Wi-Fi. On power-up without a
@@ -145,22 +147,28 @@ device:
           chime); the homeowner joined it and entered the home Wi-Fi details in
           the Neurio app. A long chime about a minute later means it joined; a
           falling tone means it failed and has restarted its own network for
-          another try. The app is withdrawn; whether the same pages can be
-          driven from a browser is reported by owners but not documented.
+          another try. The app is withdrawn, but everything it did here was
+          plain HTTP to the sensor at 192.168.4.1. On firmware older than
+          1.4.1 the vendor's instruction is to open that address in a browser
+          instead. The network's name was not found, and open_network is
+          unverified.
         softap:
           open_network: true
-        cloud:
-          provider: "Neurio / Generac PWRview app (withdrawn 2025-03-10)"
-          local_alternative: >
-            None established. The sensor-hosted network is local, but its SSID,
-            gateway address and request format were never recorded here. Treat
-            open_network as unverified.
+          gateway_ip: "192.168.4.1"
+          port: 80
         steps:
           - action: "Switch the sensor's breaker on at its handle (do not open the panel cover) and listen for the short chime that means its own Wi-Fi network is up."
             actor: "user"
             expect: "Short chime; the sensor-hosted network appears in a phone's Wi-Fi list."
-          - action: "Join the sensor-hosted network and submit the home 2.4 GHz SSID and passphrase through the vendor flow."
+          - action: "Join the sensor-hosted network."
             actor: "user"
+          - action: "GET http://192.168.4.1/index.html and find 'Firmware Version:'. Below 1.4.1, stop here and open http://192.168.4.1 in a browser to finish by hand."
+            actor: "client"
+            expect: "A firmware version."
+          - action: "GET /scan_results.txt for the networks the sensor can see (payload_formats.WifiScan) and let the owner pick their 2.4 GHz network."
+            actor: "client"
+          - action: "GET /wifi_connect with as0 (SSID), at0 (the security value from the scan) and ap0 (passphrase), each URL-encoded. See the join_wifi command."
+            actor: "client"
             expect: "Long chime about a minute later; falling tone means the join failed and the sensor reopens its own network."
           - action: "Find the new DHCP address and GET /current-sample."
             actor: "client"
@@ -184,9 +192,7 @@ device:
         Reported vendor behaviour: when the sensor cannot join its saved
         network (for example after a router or SSID change) it plays a falling
         tone and starts hosting its own Wi-Fi network again so new credentials
-        can be entered. That is the rejoin route; it does not need a reset, but
-        it does need the (withdrawn) provisioning flow, whose wire format is
-        unknown. Keeping the old SSID and passphrase on a new router avoids the
+        can be entered. That is the rejoin route; it does not need a reset. Keeping the old SSID and passphrase on a new router avoids the
         question entirely.
       steps:
         - action: "If possible, configure the new router with the old SSID and passphrase on 2.4 GHz."
@@ -194,15 +200,17 @@ device:
           expect: "The sensor rejoins on its own and needs no reprovisioning."
         - action: "Otherwise, switch the sensor's breaker off and on at its handle (do not open the panel cover), wait for the short chime of its own network, then reprovision."
           actor: "user"
-          expect: "Sensor-hosted network appears; provisioning format is unestablished."
+          expect: "The sensor-hosted network appears; continue with the setup method above."
     credentials:
-      wifi_passphrase_protection: "unknown"
+      wifi_passphrase_protection: "plaintext"
       stored_on_device:
         - "Home Wi-Fi SSID and passphrase"
         - "Vendor cloud association (now defunct)"
         - "Optional local HTTP Basic credentials, if the reported Basic-auth mode is enabled"
       issued_to_client: []
       notes: >
+        The home Wi-Fi passphrase goes to the sensor in a plain HTTP URL, so
+        set it up away from prying eyes and keep that URL out of logs.
         The documented read needs no token. In the reported Basic-auth mode the
         client stores the owner's local username and password, which are not
         the cloud account login. Do not publish real sensor IDs; the sensorId
@@ -247,6 +255,93 @@ commands:
       - {name: "channels", type: "array"}
       - {name: "cts", type: "array"}
     verification: "reported"
+  read_device_info:
+    description: "Device details, including firmwareVersion. Firmware 1.4.1 and later."
+    transport: "http"
+    method: "GET"
+    path: "/device-info"
+    returns:
+      - {name: "firmwareVersion", type: "string"}
+    verification: "reported"
+  read_wifi_info:
+    description: "Which network the sensor is on and whether it is connected."
+    transport: "http"
+    method: "GET"
+    path: "/wifi-info"
+    verification: "reported"
+  read_ct_readings:
+    description: "Live readings straight from the four CT ports, as the installer app shows them while wiring is checked."
+    transport: "http"
+    method: "GET"
+    path: "/latest"
+    verification: "reported"
+  read_basic_settings:
+    description: "How the sensor was told it is wired: numPhases, numSolarPhases and tie-in."
+    transport: "http"
+    method: "GET"
+    path: "/basic-settings"
+    verification: "reported"
+  read_channel_settings:
+    description: "The six logical channels: ch, enabled, type, label and which CTs (ct_1 to ct_4) each one adds up, plus which CTs are reversed."
+    transport: "http"
+    method: "GET"
+    path: "/advanced-settings"
+    verification: "reported"
+  read_ct_types:
+    description: "The CT model selected for each port, neurct_1 to neurct_4."
+    transport: "http"
+    method: "GET"
+    path: "/ct-config"
+    notes: "The same path with query parameters CHANGES the CT types, and the app fills in 0 for any port left out. Send it bare to read."
+    verification: "reported"
+  scan_wifi:
+    description: "Networks the sensor can see. Text, not JSON; see payload_formats.WifiScan."
+    transport: "http"
+    method: "GET"
+    path: "/scan_results.txt"
+    verification: "reported"
+  join_wifi:
+    description: "Join a Wi-Fi network. Used on the sensor's own network at 192.168.4.1."
+    transport: "http"
+    method: "GET"
+    path: "/wifi_connect"
+    arguments: {as0: "{ssid}", at0: "{security}", ap0: "{passphrase}"}
+    parameters:
+      ssid: {type: "string", required: true, description: "2.4 GHz network name; URL-encode it."}
+      security: {type: "string", required: true, description: "securityValue of that network in the scan."}
+      passphrase: {type: "string", required: true, description: "URL-encode it. Leave the argument out for an open network."}
+    notes: "The passphrase travels in a plain HTTP URL. The reply says nothing about success; listen for the chime."
+    verification: "reported"
+  set_wifi_country:
+    description: "Set the Wi-Fi country. The app does this before joining a network."
+    transport: "http"
+    method: "GET"
+    path: "/wifi_saveCountry"
+    arguments: {country: "{country}"}
+    parameters:
+      country: {type: "string", required: true, description: "The app sends a number here; the list of countries was not extracted."}
+    verification: "reported"
+  save_basic_settings:
+    description: "Tell the sensor how it is wired. Read basic settings first and note them. The reply is the word success."
+    transport: "http"
+    method: "GET"
+    path: "/settings.basic_save"
+    arguments: {phase: "{phase}", solar: "{solar}", tieIn: "{tie_in}"}
+    parameters:
+      phase: {type: "string", required: true, description: "Number of phases, as in numPhases."}
+      solar: {type: "string", required: true, description: "Number of solar phases, as in numSolarPhases."}
+      tie_in: {type: "string", required: true, description: "Where solar joins the panel, as in tie-in. Copy the form the read returns."}
+    notes: "Changes which channels /current-sample reports and how they add up."
+    verification: "reported"
+  play_chime:
+    description: "Play a sound on the sensor's buzzer, which helps tell which unit you are talking to."
+    transport: "http"
+    method: "GET"
+    path: "/chimes/play"
+    arguments: {chime: "{chime}"}
+    parameters:
+      chime: {type: "integer", required: true, allowed: [4, 0], labels: ["success", "failure"], default: 4}
+    verification: "reported"
 
 http_endpoints:
   - method: "GET"
@@ -254,8 +349,8 @@ http_endpoints:
     name: "Current sample"
     description: >
       Latest measurement snapshot from the sensor itself, independent of the
-      cloud. Not a REST resource family: this is the only documented local
-      path. Parse the body as JSON. See payload_formats.CurrentSample for every
+      cloud. Not a REST resource family, and the only path the vendor
+      documents. Parse the body as JSON. See payload_formats.CurrentSample for every
       field, unit and sign rule.
     response_body:
       content_type: "application/json"
@@ -268,6 +363,22 @@ http_endpoints:
     verification: "reported"
 
 payload_formats:
+  WifiScan:
+    description: "Text reply of GET /scan_results.txt: one heading line, then eight lines per network."
+    delimiter: "\n"
+    fields:
+      - {index: 0, name: "id"}
+      - {index: 1, name: "ssid", description: "Hex-encoded."}
+      - {index: 2, name: "securityValue", description: "Send this back as at0 when joining."}
+      - {index: 3, name: "securityName"}
+      - {index: 4, name: "rssi", unit: "dBm"}
+      - {index: 5, name: "channel"}
+      - {index: 6, name: "bssid"}
+      - {index: 7, name: "flag"}
+    parse_rules:
+      - "Drop the first line, then take the rest eight at a time. Lines end in LF or CRLF."
+      - "Decode ssid from hex before showing it."
+    example: "networks\n0\n4578616d706c65\n4\nWPA2\n-50\n6\n00:00:5e:00:53:01\n0"
   CurrentSample:
     description: "One JSON object returned by GET /current-sample."
     fields:
@@ -386,13 +497,14 @@ cloud:
     Wi-Fi provisioning went through the withdrawn app.
 
 remaining_unknowns:
-  - "SSID pattern, gateway address and request format of the sensor-hosted setup network, and whether a browser can complete provisioning without the app."
+  - "Name of the sensor-hosted setup network, and whether the setup requests work as written on a real sensor. They are the installer app's and were never replayed."
+  - "Exact values for the country, tie-in and CT-type settings."
   - "How the reported HTTP Basic-auth mode is turned on, whether it has default credentials, and which firmware versions have it."
   - "Sign convention of p_W on CT and NET channels (import vs export positive) across installs."
   - "Which firmware adds cts[].i_A, and whether channel-level current exists anywhere."
   - "Whether sensorId's low six bytes are the Wi-Fi MAC (one owner sample suggests so; unconfirmed)."
   - "Any factory-reset procedure."
-  - "Local web UI pages owners mention on port 80."
+  - "Local web pages on port 80 beyond the paths listed; the vendor app points owners of firmware before 1.4.1 to them."
   - "Expansion-port Modbus pinout and register map."
   - "Whether the vendor's V_V and q_Var spellings ever occur on real firmware, or are documentation typos."
 
@@ -413,8 +525,16 @@ evidence:
     Home Assistant community posts (2018-2021) show real bodies using v_V and
     q_VAR, a four-channel three-phase layout and per-CT i_A on a 2021 unit.
     No real sensor IDs or readings were copied into this spec or its tests.
+  static_analysis: >
+    The vendor's installer app, com.neurio 1.0.11 (41), sha256
+    6e7bbbc8df2493755e3cc42f7ac18560dc42b4050eeefe456e00c173bcef60bb, read on
+    2026-12-25: the setup address, paths, query names, the scan format and the
+    1.4.1 firmware check. It also saves the channel table through
+    /settings.advanced_save and cloud account links through /commissioning;
+    neither is declared, the first because its parameter list was not worked
+    out and the second because the cloud is going away.
   open_questions: >
-    Provisioning without the app, the Basic-auth mode, reset, and the power
+    Provisioning on a real sensor, the Basic-auth mode, reset, and the power
     sign convention are open; see remaining_unknowns.
   artifacts:
     - type: "vendor_documentation"

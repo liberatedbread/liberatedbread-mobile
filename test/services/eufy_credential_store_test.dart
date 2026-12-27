@@ -149,6 +149,25 @@ void main() {
       },
     );
 
+    test(
+      'another account takes the place of the last, printers and all',
+      () async {
+        final backing = InMemorySettingsStore();
+        final store = EufyCredentialStore(backing);
+        await store.save(_account());
+        await store.save(
+          const EufyAccount(
+            userId: '43',
+            email: 'other@example.com',
+            broker: 'broker.example',
+            devices: [EufyDevice(stationSn: 'ST-002', secretKey: '001122')],
+          ),
+        );
+        expect(await store.stationSerials(), ['ST-002']);
+        expect((await store.account())!.userId, '43');
+      },
+    );
+
     test('forgetDevice clears one printer only', () async {
       final store = EufyCredentialStore(InMemorySettingsStore());
       await store.save(

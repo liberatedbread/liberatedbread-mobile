@@ -111,7 +111,7 @@ an absolute angle. Raw direct-BLE events are documented, not hub-specific dimmin
 Battery response opcode 20 carries uint16le raw voltage, decoded as
 `raw × 3.6 / 1024` volts, not a percentage.
 
-`scripts/test_flic_2_duo_spec.py` independently checks advertising, fragment
+`tests/test_flic_2_duo_spec.py` independently checks advertising, fragment
 reassembly, Chaskey vectors, full/quick derivation, replay rejection, reliable
 acknowledgements and malformed Duo bitstreams.
 

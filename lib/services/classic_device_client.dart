@@ -239,8 +239,18 @@ class ClassicDeviceClient extends ChangeNotifier {
     for (final back in command.readBack) {
       // Asked now, not taken from an old reading: this goes back to the
       // device as its own setting.
-      await _exchange(_command(back.command), const {}, wait: true);
-      final value = readings[back.command]?[back.field]?.rawNumber;
+      final frame = await _exchange(
+        _command(back.command),
+        const {},
+        wait: true,
+      );
+      final value = frame == null
+          ? null
+          : _session
+                .decode(name: back.command, bytes: frame.bytes)
+                .where((v) => v.name == back.field)
+                .firstOrNull
+                ?.rawNumber;
       if (value == null) {
         throw ClassicDeviceException(
           'The device did not say what its ${humanizeName(back.parameter)} is now, and '
@@ -321,7 +331,16 @@ class ClassicDeviceClient extends ChangeNotifier {
     try {
       log.add(TrafficDirection.sent, bytes);
       _changed();
-      await link.write(bytes);
+      try {
+        await link.write(bytes);
+      } on Object {
+        // Part of it may have gone out, and the device would take the next
+        // command for the rest of this one.
+        if (_link == link) {
+          await _end('The device stopped taking commands. Connect again.');
+        }
+        rethrow;
+      }
       if (plan.writeDelayMs > 0) {
         _breath = Future.delayed(Duration(milliseconds: plan.writeDelayMs));
       }

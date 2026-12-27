@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reply for now. Soundcore audio, Canon Ivy printers, Parrot Zik headphones and
   Beddit sleep trackers have their commands too. None of it has been tried on
   the real devices yet.
+- **Standard Bluetooth devices, whoever made them.** Heart rate straps,
+  thermometers, scales, blood pressure cuffs, pulse oximeters, glucose meters,
+  bike and running sensors, power meters, gym machines and weather sensors that
+  follow the Bluetooth standard now show their readings instead of raw bytes.
+  Key finders can be made to alert. Gym machines are read, not controlled. Not
+  yet tried on real hardware.
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
@@ -30,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Big Ass Fans i6, es6 and Haiku fans on firmware 3.** Speed, light, Auto
   Comfort, motion sensing and the rest of the fan's settings, over your own
   network. Not yet tried on a real fan.
+- **Fourteen more devices in the catalogue**, from the refreshed specs, among
+  them Keiser bikes and PetSafe trainers.
 - **A serial terminal.** Open any USB serial adapter, or a paired Bluetooth
   serial module such as an HC-05, from the USB tab: pick a speed, type text or
   hex, and see what comes back.
@@ -110,6 +118,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same phone, and sends nothing to the network.
 
 ### Fixed
+
+- **Ember mugs are not asked to pair just by being opened.** The app read the
+  mug's protected key by itself, which could drop the connection. It now reads
+  it only when you ask.
+- **A plain weather sensor is no longer called a Xiaomi thermometer**, nor a
+  plain key finder an iTag, just for using the same standard Bluetooth service.
+- **Pill box alarms stay as the app shows them.** The raw commands could change
+  an alarm without the alarm list knowing, so it still said "Sent". And a change
+  made while another was being sent is no longer lost if the link drops.
+- **A Bluetooth printer that stops taking data no longer hangs the app** on
+  Android, and on Linux a long label gets the whole job's time, not 15 seconds.
+- **Other fixes.** Forgetting a Casambi network asks first. Signing in to a
+  second eufyMake account no longer mixes it with the first. Inverting a height
+  map leaves its transparent parts flat. A mistyped object height stops a UV
+  print from using the last one.
 
 - **Wi-Fi fans, purifiers and on/off sensors show their state.** Some showed
   "State unknown" even after the device had answered.

@@ -151,7 +151,7 @@ initialisation.
 
 ## Validation and remaining gaps
 
-`scripts/test_echelon_connect_spec.py` rebuilds every example write from the
+`tests/test_echelon_connect_spec.py` rebuilds every example write from the
 stated frame layout and decodes the example notifications with the stated
 offsets and scales. All test values are invented.
 

@@ -647,7 +647,7 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*$"
       },
-      "description": "Optional, finer-grained classification as an ordered domain/kind[/subtype] path, independent of the legacy flat `category` icon bucket. Current domains are `display`, `light`, and `measurement`; the allowed paths are enforced by scripts/test_taxonomy.py. Examples: ['display', 'led_matrix'] for a sign/panel rather than a lighting fixture, ['measurement', 'distance'] for a laser distance meter, and ['measurement', 'health', 'pulse_oximetry'] for a pulse oximeter."
+      "description": "Optional, finer-grained classification as an ordered domain/kind[/subtype] path, independent of the legacy flat `category` icon bucket. Current domains are `display`, `light`, and `measurement`; the allowed paths are enforced by tests/test_taxonomy.py. Examples: ['display', 'led_matrix'] for a sign/panel rather than a lighting fixture, ['measurement', 'distance'] for a laser distance meter, and ['measurement', 'health', 'pulse_oximetry'] for a pulse oximeter."
     },
     "commercial_party": {
       "type": "object",
@@ -2375,6 +2375,16 @@
                   "description": "Further company IDs the same device family advertises, e.g. older firmware or a rebadged model. Govee's H5075 uses 0xEC88 while the H5177 uses 0x0001; SwitchBot moved from 0x0059 to 0x0969. A scanner should treat every ID here as equivalent to `company_id`."
                 }
               }
+            },
+            "dhcp_hostnames": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{2,}[a-z0-9_*-]*$"
+              },
+              "description": "Names this device gives when it asks a router for an address (DHCP option 12), in lower case with `*` for the part that varies: `roomba-*`. Compared without regard to case. This is the one signal a router keeps for a device that is ASLEEP: a docked Roomba answers no probe, but its lease is still in the router's list under this name. List a name only if it stands for this product by itself. An operating system (`tizen*`), a module vendor or a word (`hub*`) names many products, so leave those out. Cite where each name comes from. The owner or the router can rename a device, so a missing name means nothing."
             },
             "mac_prefixes": {
               "type": "array",
@@ -8168,7 +8178,7 @@
           },
           "example_body": {
             "type": "string",
-            "description": "The exact request this command produces, as bytes go out. The highest-value field here for the same reason test vectors are for crypto: it turns 'my request is rejected and I cannot tell which half is wrong' into a diff. Where `body` is a literal with no `{name}` placeholders the two must parse to the same document -- `scripts/test_device_specs.py` diffs them for every http and websocket command -- so a worked example belongs only on a command that has blanks to fill."
+            "description": "The exact request this command produces, as bytes go out. The highest-value field here for the same reason test vectors are for crypto: it turns 'my request is rejected and I cannot tell which half is wrong' into a diff. Where `body` is a literal with no `{name}` placeholders the two must parse to the same document -- `tests/test_device_specs.py` diffs them for every http and websocket command -- so a worked example belongs only on a command that has blanks to fill."
           },
           "example_notes": {
             "type": "string"
@@ -8460,7 +8470,7 @@
           },
           "state_command": {
             "type": "string",
-            "description": "The NAME of the request that fetches this entity's state: a key of the top-level `commands` block (`get_on_off`, `get_power_status`, `get_sysinfo`) or the `name` of an `http_endpoints` entry (`GetBinaryState`, `Lights`). It is a name, never a wire token -- a consumer resolves it to a declared command or endpoint and sends THAT, so a value that resolves to neither (a bare JSON-RPC method, a vendor command string that appears only in a `body`) is a poll nothing can issue. A one-path-POST API therefore declares its state reads as `commands` entries carrying the `body` (Divoom's `{\"Command\": \"Channel/GetOnOff\"}`, Sony's JSON-RPC document) and points here at the command's key. On a BLE spec the same key may name a characteristic's `commands` entry. `state_endpoint` may restate the path for readers; the command's own `path` is what a consumer executes. `scripts/test_device_specs.py` enforces the resolution rule."
+            "description": "The NAME of the request that fetches this entity's state: a key of the top-level `commands` block (`get_on_off`, `get_power_status`, `get_sysinfo`) or the `name` of an `http_endpoints` entry (`GetBinaryState`, `Lights`). It is a name, never a wire token -- a consumer resolves it to a declared command or endpoint and sends THAT, so a value that resolves to neither (a bare JSON-RPC method, a vendor command string that appears only in a `body`) is a poll nothing can issue. A one-path-POST API therefore declares its state reads as `commands` entries carrying the `body` (Divoom's `{\"Command\": \"Channel/GetOnOff\"}`, Sony's JSON-RPC document) and points here at the command's key. On a BLE spec the same key may name a characteristic's `commands` entry. `state_endpoint` may restate the path for readers; the command's own `path` is what a consumer executes. `tests/test_device_specs.py` enforces the resolution rule."
           },
           "state_path": {
             "type": "string",

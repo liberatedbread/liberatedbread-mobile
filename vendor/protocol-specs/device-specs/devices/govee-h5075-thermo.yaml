@@ -9,7 +9,7 @@
 #
 # A command marked `verification: confirmed` was sent to that unit and its response
 # recorded. `reported` means a named source says so and it was not reproduced here.
-# `hypothesis` means it is inferred and untested. The seventeen other models this
+# `hypothesis` means it is inferred and untested. The twenty other models this
 # file covers were not tested at all; see device.variants.
 
 device:
@@ -30,15 +30,15 @@ device:
       its reply recorded, and the captures are published alongside.
 
       `mostly-verified` is claimed for the H5075 protocol surface, which is what
-      this document mostly is. It is not claimed for the variant list: seventeen
-      of the eighteen models here were never in the room and nothing
-      model-specific about any of them is confirmed. Of the four physical tests
-      on the H5075 itself that once stood here, three are done: sub-zero to
-      -10.6 C for the sign bit, up to 56.7 C for the mask divergence, and a
-      battery pull for the factory reset. The fourth cannot be closed rather
-      than merely being outstanding. The battery error flag needs a nearly dead
-      cell, and the cells that shipped with this unit read 100 percent
-      throughout.
+      this document mostly is. It is not claimed for the variant list: twenty
+      of the twenty-one models here were never in the room and nothing
+      model-specific about any of them is confirmed. Two physical tests on the
+      H5075 itself are done: sub-zero to -10.6 C for the sign bit, and up to
+      56.7 C for the mask divergence. Two are open. The battery error flag needs
+      a nearly dead cell, and the cells that shipped with this unit read 100
+      percent throughout. The factory reset by battery pull is recorded both as
+      done and as not done in earlier revisions, with no capture either way, so
+      treat it as not tested.
   protocol: "ble"
   category: "sensor"
   category_hierarchy: ["measurement", "temperature"]
@@ -195,35 +195,57 @@ device:
 
 
     OTHER MODELS. This file also covers H5051, H5052, H5071, H5072, H5074, H5100,
-    H5101, H5104, H5105, H5110, H5111, H5112, H5129, H5174, H5177, H5178 and H5179.
-    None of them was tested. Their entries carry the source they came from and
-    nothing here should be read as confirming them.
+    H5101, H5102, H5103, H5104, H5105, H5108, H5110, H5111, H5112, H5129, H5174,
+    H5177, H5178 and H5179. None of them was tested. Their entries carry the source
+    they came from and nothing here should be read as confirming them.
 
-    Their advertisement layouts differ, all of it reported
-    rather than confirmed, sourced from the govee-ble parser and from wcbonner's
-    GoveeBTTempLogger:
+    Their advertisement layouts differ. Each one is in
+    protocol_details.advertisement_layouts as offsets, types and an example, all of
+    it reported rather than confirmed, sourced from the govee-ble parser and from
+    wcbonner's GoveeBTTempLogger.
 
-      H5129                 same 6 byte format as the H5075
-      H5177, H5174, H5100   manufacturer 0x0001, 6 bytes, the same 24 bit
-                            temperature and humidity encoding at bytes 2-4 and
-                            battery at byte 5
-      H5074                 manufacturer 0xEC88, 7 bytes, temperature int16 little
-                            endian over 100 at bytes 1-2, humidity uint16 little
-                            endian over 100 at bytes 3-4, battery at byte 5
-      H5179                 manufacturer 0xEC88, 9 bytes, temperature int16 little
-                            endian over 100 at bytes 4-5
-      H5071, H5051, H5052   9 bytes, the H5179 little endian layout at bytes 1-5
-      H5178, B5178          9 bytes, manufacturer 0x0001, with a sensor id byte at
-                            index 2 where 0 is the primary and 1 the remote
-      H5112                 8 bytes, a probe variant
-
-    Note that the digit-splitting correction above applies to every model using the
-    24 bit combined encoding, which is the H5075, the H5129, and the H5177, H5174
-    and H5100 group. It does not apply to the little endian layouts, which carry
+    The digit-splitting correction above applies to every model using the 24 bit
+    combined encoding, including the H5177 group. It does not apply to the little
+    endian layouts (H5051, H5052, H5071, H5074 and the long H5179 form), which carry
     temperature and humidity in separate fields and never had the defect.
 
   identification:
-    local_name_prefix: "GVH5075"
+    # One entry per model and name form, not a short "GVH5" prefix: Govee also
+    # numbers plugs (H508x, H5160, H5161), a PM2.5 meter (H5106), meat probes
+    # (H5055, H518x), buttons and door, motion and leak sensors (H512x) and a
+    # gateway (H5151) in the H5xxx range, and none of those speaks this layout.
+    local_name_prefixes:
+      - "GVH5051"
+      - "Govee_H5051"
+      - "GVH5052"
+      - "Govee_H5052"
+      - "GVH5071"
+      - "Govee_H5071"
+      - "GVH5072"
+      - "GVH5074"
+      - "Govee_H5074"
+      - "GVH5075"
+      - "GVH5100"
+      - "GVH5101"
+      - "GVH5102"
+      - "GVH5103"
+      - "GVH5104"
+      - "GVH5105"
+      - "GVH5108"
+      - "GVH5110"
+      - "GVH5111"
+      - "GV5111"
+      - "GVH5112"
+      - "GV5112"
+      - "GVH5129"
+      - "GV5129"
+      - "GVH5174"
+      - "GVH5177"
+      - "GVH5178"
+      - "B5178"
+      - "GVH5179"
+      - "Govee_H5179"
+      - "GV5179"
     service_uuids:
       # Advertised as the 16-bit UUID 0xEC88, written here in full 128-bit form.
       # Earlier revisions of this file had 000088ec-..., which is this value byte
@@ -251,23 +273,35 @@ device:
         ble:
           local_name:
             match: "regex"
-            value: "^(GVH5|Govee_H5)"
+            value: "^((GVH|GV|Govee_H)5(05[12]|07[1245]|1(0[0-58]|1[0-2]|29|7[4789]))|B5178)"
           manufacturer_data:
             company_id: 60552
             description: "Manufacturer ID 0xEC88 (Govee H5074/H5075/H5179). H5177 uses 0x0001."
         notes: >
-          Matches this unit, which advertises GVH5075_BBCC, and the two models in
-          device.variants that use the other name form (H5074 as Govee_H5074_XXXX,
-          H5179 as Govee_H5179_XXXX). The sku digit is pinned to 5 deliberately: a
-          bare "GVH" prefix — what this spec carried previously — also claims every
-          Govee light (GVH6…/GVH7…/GVH8…, see govee-rgb-light.yaml and
-          govee-rgbic-light.yaml), which speaks a different protocol on a different
-          service. It still overlaps the H5xxx plugs (govee-h5080-plug.yaml, whose
-          Pro units advertise GVH5086…); the manufacturer-data payload separates
-          them, since a plug carries a plug goodsType and no temp/humidity triple.
+          Matches this unit, which advertises GVH5075_BBCC, and the other models in
+          device.variants under each name form reported for them. The models are
+          written out because the H5xxx range is shared: H508x, H5160 and H5161
+          are plugs (govee-h5080-plug.yaml), and H5055, H5106, H512x, H5151 and
+          H518x are other kinds of sensor. Lights are GVH6, GVH7 and GVH8.
           Whether the name and the manufacturer ID are ANDed or ORed is the
           consumer's choice, which this spec does not make; matching on the company
           ID alone finds all three thermo models.
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 76
+            match: "prefix"
+            pattern: "0215494e54454c4c495f524f434b535f48575075"
+            description: >
+              The H5075's scan response: an iBeacon with the proximity UUID that
+              spells INTELLI_ROCKS_HW and major 0x5075.
+        notes: >
+          For a scanner that catches the scan response without the name. The
+          company ID is Apple's only because Apple owns the iBeacon format, so
+          a client that names the maker from it calls this an Apple device. The
+          whole prefix has to match; 0x004C alone says nothing. Captured on one
+          H5075. Other models' beacons have not been seen, so they are not
+          listed.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -327,22 +361,39 @@ device:
   variants:
     # Only the H5075 row was tested. Every other row here is carried from the source
     # named against it and is not hardware confirmed.
+    - model: "H5051"
+      identification:
+        local_name_prefixes: ["GVH5051", "Govee_H5051"]
+      notes: "Untested. Reported 9-byte little-endian layout. govee-ble parser."
+    - model: "H5052"
+      identification:
+        local_name_prefixes: ["GVH5052", "Govee_H5052"]
+      notes: "Untested. Reported 9-byte little-endian layout. govee-ble parser."
+    - model: "H5071"
+      identification:
+        local_name_prefixes: ["GVH5071", "Govee_H5071"]
+      notes: >
+        Untested. Reported 9-byte little-endian layout, temperature at bytes
+        1-2 and humidity at bytes 3-4. govee-ble parser.
     - model: "H5072"
       identification:
         local_name_prefix: "GVH5072"
-      notes: "Untested. No format detail in any source consulted."
+      notes: >
+        Untested. Reported by the govee-ble parser to use the H5075's 6-byte
+        packed layout.
     - model: "H5074"
       identification:
-        local_name_prefix: "Govee_H5074"
+        local_name_prefixes: ["GVH5074", "Govee_H5074"]
       notes: >
-        Untested. 7-byte manufacturer data, int16 LE temperature and uint16 LE
-        humidity, both hundredths, then a battery byte. Reported by wcbonner
-        goveebttemplogger.cpp and Bluetooth-Devices/govee-ble parser.py, which agree.
-        Note the name prefix does not start with GVH.
+        Untested. 7-byte little-endian layout. Reported by GoveeBTTempLogger
+        and the govee-ble parser, which agree. Seen as Govee_H5074 as well as
+        GVH5074.
     - model: "H5075"
       identification:
         local_name_prefix: "GVH5075"
-      notes: "Confirmed on hardware. 6-byte format, the packed 24-bit encoding above."
+      notes: >
+        Confirmed on hardware. 6-byte format, the packed 24-bit encoding
+        above.
     - model: "H5100"
       identification:
         local_name_prefix: "GVH5100"
@@ -351,6 +402,14 @@ device:
       identification:
         local_name_prefix: "GVH5101"
       notes: "Untested."
+    - model: "H5102"
+      identification:
+        local_name_prefix: "GVH5102"
+      notes: "Untested. Reported by the govee-ble parser to share the H5100 layout."
+    - model: "H5103"
+      identification:
+        local_name_prefix: "GVH5103"
+      notes: "Untested. Reported by the govee-ble parser to share the H5100 layout."
     - model: "H5104"
       identification:
         local_name_prefix: "GVH5104"
@@ -359,16 +418,39 @@ device:
       identification:
         local_name_prefix: "GVH5105"
       notes: >
-        Untested. Reported to use a random address, and the model the encrypted
-        handshake reports come from.
+        Untested. Reported to use a random address, and the model the
+        encrypted handshake reports come from.
+    - model: "H5108"
+      identification:
+        local_name_prefix: "GVH5108"
+      notes: >
+        Untested. The sensor in the GoveeLife Smart Thermometer R1, a
+        refrigerator and freezer kit sold with a B5108 Wi-Fi gateway. The
+        sensor broadcasts its readings, so nothing needs the gateway or an
+        account to read them. Alerts and long history do go through the
+        gateway to Govee's cloud. Rated for -40 to 70 C.
     - model: "H5110"
       identification:
         local_name_prefix: "GVH5110"
       notes: "Untested."
     - model: "H5111"
       identification:
-        local_name_prefix: "GVH5111"
-      notes: "Untested. Reported 8-byte format under manufacturer 0x0001."
+        local_name_prefixes: ["GVH5111", "GV5111"]
+      notes: >
+        Untested. Reported 8-byte format under manufacturer 0x0001,
+        temperature only. Seen as GV5111 as well as GVH5111.
+    - model: "H5112"
+      identification:
+        local_name_prefixes: ["GVH5112", "GV5112"]
+      notes: >
+        Untested. Reported 8-byte format in which byte 7 says which of two
+        probes the reading is from. Seen as GV5112.
+    - model: "H5129"
+      identification:
+        local_name_prefixes: ["GVH5129", "GV5129"]
+      notes: >
+        Untested. Reported by the govee-ble parser to use the H5075's 6-byte
+        packed layout. Seen as GV5129.
     - model: "H5174"
       identification:
         local_name_prefix: "GVH5174"
@@ -377,57 +459,45 @@ device:
       identification:
         local_name_prefix: "GVH5177"
       notes: >
-        Untested. Reported 6-byte format under manufacturer 0x0001, and roughly a
-        month of one-minute history. An earlier revision of this file said the H5177
-        uses the same 24-bit encoding as the H5075. GoveeBTTempLogger still decodes
-        it with the older floating form at goveebttemplogger.cpp:656, so the two
-        genuinely differ as of that source.
-    - model: "H5179"
-      identification:
-        local_name_prefix: "Govee_H5179"
-      notes: >
-        Untested. Reported 9-byte format, int16 LE temperature and uint16 LE
-        humidity in hundredths at bytes 4-7, battery at byte 8. Name prefix does not
-        start with GVH.
-    - model: "H5129"
-      identification:
-        local_name_prefix: "H5129"
-      notes: >
-        Untested. Reported to use the same 6-byte packed format as the H5075, which
-        means the digit-splitting decode above applies to it. Reported by the
-        Bluetooth-Devices/govee-ble parser, which matches on the local name
-        substring.
-    - model: "H5071"
-      identification:
-        local_name_prefix: "H5071"
-      notes: >
-        Untested. Reported 9-byte little-endian layout with temperature and humidity
-        in bytes 1-5, the same shape as the H5179. Reported by the govee-ble parser.
-    - model: "H5051"
-      identification:
-        local_name_prefix: "H5051"
-      notes: "Untested. Reported to share the H5071 9-byte LE layout. govee-ble parser."
-    - model: "H5052"
-      identification:
-        local_name_prefix: "H5052"
-      notes: "Untested. Reported to share the H5071 9-byte LE layout. govee-ble parser."
+        Untested. Reported 6-byte format under manufacturer 0x0001, and
+        roughly a month of one-minute history. It uses the H5075's packed
+        encoding one byte later. GoveeBTTempLogger divides the whole packed
+        value for this model instead of splitting its digits, which leaves the
+        humidity in the temperature; the govee-ble parser splits them.
     - model: "H5178"
       identification:
-        local_name_prefix: "H5178"
+        local_name_prefixes: ["GVH5178", "B5178"]
       notes: >
-        Untested. Reported 9-byte format under manufacturer 0x0001 carrying a sensor
-        id at byte index 2, where 0 is the primary sensor and 1 the remote, so one
-        advertiser can report two sensors. The B5178 shares the format. Reported by
-        the govee-ble parser.
-    - model: "H5112"
+        Untested. Reported 9-byte format under manufacturer 0x0001 carrying a
+        sensor id at byte index 2, where 0 is the primary sensor and 1 the
+        remote, so one advertiser reports two sensors. Seen as B5178.
+    - model: "H5179"
       identification:
-        local_name_prefix: "GV5112"
+        local_name_prefixes: ["GVH5179", "Govee_H5179", "GV5179"]
       notes: >
-        Untested. Reported 8-byte probe variant. The govee-ble parser matches either
-        GV5112 or H5112, so the name prefix here will miss half of them; a client
-        wanting this model should match both.
+        Untested. Two reported layouts: 9 bytes little-endian, and the H5100's
+        6-byte packed form under the name GV5179.
 
 payload_formats:
+  H5108_Advertisement:
+    description: >
+      Reported by the govee-ble parser, not checked on a sensor. Manufacturer
+      data of 6 or 8 bytes. The parser goes by the name and size and does not
+      check the company ID for this model; the related models use 0x0001.
+    fields:
+      - index: 2
+        name: "temp_humidity_packed"
+        description: "Bytes 2 to 4, the H5075's 24-bit encoding."
+      - index: 5
+        name: "battery_and_error"
+        description: "Bits 0-6: battery percent. Bit 7: sensor error, so ignore the reading."
+    example: "00 00 82 bf 20 64"
+    parse_rules:
+      - "raw is bytes 2 to 4, big-endian. Bit 23 is the sign; v = raw & 0x7FFFFF."
+      - "temperature in C = (v // 1000) / 10, negated if the sign is set. humidity in % = (v % 1000) / 10."
+      - "The example is made up: v = 0x02BF20 = 180000, so -18.0 C, battery 100."
+      - "A humidity number is always there. Whether the freezer probe measures humidity is not known."
+      - "Bytes 6 and 7 of the long form are not decoded."
   H5075_Advertisement:
     description: >
       The 6-byte manufacturer payload under company ID 0xEC88. Confirmed against
@@ -498,6 +568,18 @@ services:
       Custom 128-bit service whose UUID spells "INTELLI_ROCKS_HW" in ASCII, reading
       forward on the wire. Present on this unit and enumerated without pairing. It is
       not advertised as a service UUID; see device.identification.
+    initialization:
+      - characteristic: "494e5445-4c4c-495f-524f-434b535f2011"
+        subscribe: true
+        notes: "Answers come back as notifications here, so open them before asking."
+      - characteristic: "494e5445-4c4c-495f-524f-434b535f2011"
+        write: [0xAA, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xA0]
+        delay_ms: 500
+        notes: >
+          A throwaway read of the current measurement, because this unit drops the
+          first command after connecting about two times in three. If it is answered,
+          so much the better. The 500 ms wait is a guess, not a measurement. An H5105
+          is reported to hang up on any unencrypted write, this one included.
     characteristics:
       - uuid: "494e5445-4c4c-495f-524f-434b535f2011"
         name: "Device Data / Command"
@@ -520,6 +602,32 @@ services:
           value rather than an unimplemented opcode.
         framing:
           checksum: "xor"
+        # Only the aa 0a answer is laid out. A characteristic can carry one
+        # format, so the battery answer (aa 08, percent at byte 2) has none and
+        # format_match keeps it from being read as a temperature.
+        format_match:
+          offset: 1
+          value: 0x0A
+          notes: "The opcode, echoed in every answer. 0x0A is the current measurement."
+        format:
+          - { offset: 0, length: 1, name: "prefix", type: "uint8", role: "framing" }
+          - { offset: 1, length: 1, name: "opcode", type: "uint8", role: "framing" }
+          - offset: 2
+            length: 2
+            name: "temperature"
+            type: "int16"
+            endianness: "little"
+            scale: 0.01
+            unit: "C"
+          - offset: 4
+            length: 2
+            name: "humidity"
+            type: "uint16"
+            endianness: "little"
+            scale: 0.01
+            unit: "%"
+          - { offset: 6, length: 13, name: "padding", type: "bytes", role: "framing" }
+          - { offset: 19, length: 1, name: "checksum", type: "uint8", role: "framing" }
         commands:
           get_current_measurement:
             description: >
@@ -540,6 +648,7 @@ services:
             verification: "confirmed"
             observed: true
             value: [0xAA, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xA0]
+            retry: { attempts: 3 }
             packet_layout:
               "0": "0xAA, read prefix"
               "1": "0x0A, opcode"
@@ -860,29 +969,173 @@ features:
         enumeration.
 
 entities:
+  # Temperature and Humidity are H5075 only, because only that model is known to
+  # answer aa 0a. The others broadcast their readings; the layouts are in
+  # protocol_details.advertisement_layouts.
   - platform: "sensor"
     name: "Temperature"
     device_class: "temperature"
     unit: "C"
-    precision: 0.1
+    precision: 0.01
+    variants: ["H5075"]
+    state_characteristic: "494e5445-4c4c-495f-524f-434b535f2011"
+    state_command: "get_current_measurement"
+    state_mapping: { value: "temperature" }
     notes: >
-      From advertisement bytes 1 to 3. The wire value is Celsius whatever the display
-      is set to. Connecting and reading aa 0a gives the same measurement to 0.01 C.
+      Also in the advertisement, bytes 1 to 3, to a tenth of a degree and
+      without a connection. The wire value is Celsius whatever the display is
+      set to.
   - platform: "sensor"
     name: "Humidity"
     device_class: "humidity"
     unit: "%"
-    precision: 0.1
-    notes: "From advertisement bytes 1 to 3. aa 0a gives it to 0.01 % over a connection."
+    precision: 0.01
+    variants: ["H5075"]
+    state_characteristic: "494e5445-4c4c-495f-524f-434b535f2011"
+    state_command: "get_current_measurement"
+    state_mapping: { value: "humidity" }
+    notes: >
+      Also in the advertisement, bytes 1 to 3, to a tenth of a percent and
+      without a connection.
   - platform: "sensor"
     name: "Battery"
     device_class: "battery"
     unit: "%"
     notes: >
-      Advertisement byte 4, or aa 08 on ...2011. Not byte 5, which is always zero on
+      Advertisement byte 4, or aa 08 on ...2011. Not bound to either: the schema
+      cannot bind an entity to an advertisement, and ...2011 has one format, which
+      the temperature and humidity answer uses. Not byte 5, which is always zero on
       this unit. Bluetooth-Devices/govee-ble treats the top bit of the battery byte
       as an error flag; it was never seen set here, so that is carried from the
       source rather than confirmed.
+
+protocol_details:
+  # Data for a scanner. The schema has no way yet to bind an entity to an
+  # advertisement (proposal P6 in docs/contributing/spec-evolution.md), so a
+  # consumer has to read this block by name.
+  advertisement_layouts:
+    entity_binding:
+      supported: false
+      reason: "Entities cannot name an advertisement as their source, and no field semantics express a decimal digit split."
+    selection: >
+      Pick the layout by model, taken from the advertised name, and by payload
+      length. Offsets count from the first byte after the 2-byte company ID. The
+      0x0001 company ID belongs to Nokia and is widely misused, so it is listed to
+      find the right record in a broadcast already known to be Govee, never to
+      recognise one.
+    encodings:
+      packed_decimal:
+        length: 3
+        endianness: "big"
+        sign_mask: 0x800000
+        magnitude_mask: 0x7FFFFF
+        sign_applies_to: "temperature"
+        temperature: { floor_divide: 1000, scale: 0.1, unit: "C" }
+        humidity: { modulo: 1000, scale: 0.1, unit: "%" }
+      battery_byte:
+        mask: 0x7F
+        unit: "%"
+        error_mask: 0x80
+        notes: "The error bit is reported, never seen set. When set, ignore the reading."
+    valid_temperature_c: { min: -40, max: 100, verification: "reported" }
+    layouts:
+      - id: "packed_at_1"
+        models: ["H5075"]
+        verification: "confirmed"
+        company_ids: [0xEC88]
+        lengths: [6]
+        packed_offset: 1
+        battery_offset: 4
+        example: { payload: "000418876100", temperature_c: 26.8, humidity_percent: 42.3, battery_percent: 97 }
+      - id: "packed_at_1_siblings"
+        models: ["H5072", "H5129"]
+        verification: "reported"
+        company_ids: [0xEC88]
+        lengths: [6]
+        packed_offset: 1
+        battery_offset: 4
+        example: { payload: "000341c26400", temperature_c: 21.3, humidity_percent: 44.2, battery_percent: 100 }
+        notes: "The example is an H5075 broadcast from a public test fixture; the layout is the same."
+      - id: "packed_at_2"
+        models: ["H5100", "H5101", "H5102", "H5103", "H5104", "H5105", "H5108", "H5110", "H5174", "H5177"]
+        verification: "reported"
+        company_ids: [0x0001]
+        lengths: [6, 8]
+        packed_offset: 2
+        battery_offset: 5
+        example: { payload: "010103362664", temperature_c: 21.0, humidity_percent: 47.0, battery_percent: 100 }
+        notes: "The example is an H5177 broadcast from a public test fixture."
+      - id: "gv5179_packed"
+        models: ["H5179"]
+        local_name_prefix: "GV5179"
+        verification: "reported"
+        company_ids: [0x0001]
+        lengths: [6]
+        packed_offset: 2
+        battery_offset: 5
+        example: { payload: "010103362664", temperature_c: 21.0, humidity_percent: 47.0, battery_percent: 100 }
+        notes: "Made-up example. The parser checks the name and size only, so the company ID is an assumption from the related models."
+      - id: "temperature_only"
+        models: ["H5111"]
+        verification: "reported"
+        company_ids: [0x0001]
+        lengths: [8]
+        packed_offset: 2
+        battery_offset: 5
+        humidity: false
+        example: { payload: "01010332c0640000", temperature_c: 20.9, battery_percent: 100 }
+        notes: "Example quoted in GoveeBTTempLogger, which prints 21.0 because it rounds the whole packed value. The low digits are not a humidity reading."
+      - id: "two_probes"
+        models: ["H5112"]
+        verification: "reported"
+        company_ids: [0x0001]
+        lengths: [8]
+        packed_offset: 2
+        battery_offset: 5
+        probe: { offset: 7, values: { 0x41: 1, 0x82: 2 } }
+        humidity_on_probe: 1
+        example: { payload: "0101033626640041", temperature_c: 21.0, humidity_percent: 47.0, battery_percent: 100, probe: 1 }
+        notes: "Made-up example. The company ID is an assumption from the related models."
+      - id: "primary_and_remote"
+        models: ["H5178"]
+        verification: "reported"
+        company_ids: [0x0001]
+        lengths: [9]
+        packed_offset: 3
+        battery_offset: 6
+        sensor: { offset: 2, values: { 0: "primary", 1: "remote" } }
+        example: { payload: "010101002af7640003", temperature_c: 1.0, humidity_percent: 99.9, battery_percent: 100, sensor: "remote" }
+        notes: "The example is from a public test fixture."
+      - id: "little_endian_at_1"
+        models: ["H5074"]
+        verification: "reported"
+        company_ids: [0xEC88]
+        lengths: [7]
+        temperature: { offset: 1, type: "int16", endianness: "little", scale: 0.01, unit: "C" }
+        humidity: { offset: 3, type: "uint16", endianness: "little", scale: 0.01, unit: "%" }
+        battery_offset: 5
+        example: { payload: "000a0ab0186402", temperature_c: 25.7, humidity_percent: 63.2, battery_percent: 100 }
+        notes: "Made-up example."
+      - id: "little_endian_at_1_long"
+        models: ["H5051", "H5052", "H5071"]
+        verification: "reported"
+        company_ids: [0xEC88]
+        lengths: [9]
+        temperature: { offset: 1, type: "int16", endianness: "little", scale: 0.01, unit: "C" }
+        humidity: { offset: 3, type: "uint16", endianness: "little", scale: 0.01, unit: "%" }
+        battery_offset: 5
+        example: { payload: "000a0ab01864000000", temperature_c: 25.7, humidity_percent: 63.2, battery_percent: 100 }
+        notes: "Made-up example."
+      - id: "little_endian_at_4"
+        models: ["H5179"]
+        verification: "reported"
+        company_ids: [0x8801, 0xEC88]
+        lengths: [9]
+        temperature: { offset: 4, type: "int16", endianness: "little", scale: 0.01, unit: "C" }
+        humidity: { offset: 6, type: "uint16", endianness: "little", scale: 0.01, unit: "%" }
+        battery_offset: 8
+        example: { payload: "ec0001010a0ab01864", temperature_c: 25.7, humidity_percent: 63.2, battery_percent: 100 }
+        notes: "Example quoted in GoveeBTTempLogger. A version byte in front of 88 EC makes a host report company 0x8801 with ec as the first payload byte."
 
 helpful_urls:
   - title: "GoveeBTTempLogger"

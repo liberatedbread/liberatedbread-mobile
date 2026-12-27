@@ -22,10 +22,15 @@ check, then **talks** to it over Bluetooth Classic: an insecure RFCOMM socket
 to the Serial Port Profile, opened to the address the BLE scan returned. There
 is no GATT in the protocol at all.
 
+A box does accept a BLE connection, and lists a generic serial-style service
+([below](#over-ble)), but no control is confirmed there. The full order of steps
+for a client, with test bytes, is `protocol_details.client_session` in the spec.
+
 Everything here comes from static analysis of the vendor Android app
-(PillCalendar 3.10.1, read 2026-09-27). No box has been driven from this spec
-and no traffic has been captured, so every byte is `reported`. The quickest way
-to change that is one HCI snoop session; see
+(PillCalendar 3.10.1, read 2026-09-27). An A170 was tried on real hardware on
+2026-12-25: setting the time works, so `set_clock` is confirmed. No traffic was
+kept, so every other command is still `reported`. One HCI snoop session would
+change that; see
 [Why an A170 might misbehave](#why-an-a170-might-misbehave).
 
 Machine-readable spec: `device-specs/devices/quin-pillcalendar.yaml`. Where
@@ -35,12 +40,12 @@ this page and the spec disagree, the spec wins.
 
 | Property | Value |
 |----------|-------|
-| Models | **A170**: 7 alarm slots, weekday repeats, 3 ring types and a sound switch. **A1310**: 6 alarm slots, fingerprint reader, speaker volume, a custom recorded ring, early pick-up lock. A third model the app supports, the A-1281, uses a different codec and is not covered here. |
-| Advertised name | Starts `A170` or `A1310`. Whether it is the bare model name or carries a suffix is not established. |
+| Models | **A170**: 7 alarm slots, weekday repeats, 3 ring types and a sound switch. **A1310**: 6 alarm slots, fingerprint reader, speaker volume, a custom recorded ring, early pick-up lock. The [A-1281](quin-a1281.md) uses different frames and has its own page. |
+| Advertised name | Starts `A170` or `A1310`. The one A170 seen advertises exactly `A170`. |
 | Chipset | Unknown |
 | Radio | Dual-mode Bluetooth: BLE advertising (used only to find the box) plus BR/EDR with SPP (all control). The app assumes one address for both. |
 | Power | Rechargeable battery; the box reports charge level, low battery and charging |
-| FCC ID | Unknown (not looked up) |
+| FCC ID | 2ASRB-A170 and 2ASRB-A1310 |
 | Vendor app | PillCalendar: Android `com.quin.pillcalendar`, iOS App Store id1592652731 |
 
 Retail listings don't give these model numbers, and the boxes may be sold
@@ -72,7 +77,7 @@ A client's first contact is the same as the vendor app's, with two fixes:
      middle of the dial. The button flashes twice.
 
    Neither animation gives a hold time, and how long the box stays awake and
-   connectable is not established. None of this has been tried on a unit.
+   connectable is not established.
 2. **Scan BLE** for a local name starting `A170` or `A1310` and keep the
    address.
 3. **Open an insecure RFCOMM socket** to
@@ -86,9 +91,17 @@ A client's first contact is the same as the vendor app's, with two fixes:
    unused ones written disabled and 50 ms between frames. Writing only the
    slots in use is how old alarms survive (defect 1 below).
 
-**Factory reset**: none is known, and none is needed to change hands. The box
-holds no bond and no credentials, and a new client overwrites every setting
-it has. To clear a box, write every slot disabled. The app's help text
+**Factory reset**, from the vendor's help pages (not tried here). It clears every
+alarm, and on an A1310 the custom rings and fingerprints too:
+
+- **A170**: hold the button and open and close the outer cover 3 times. Release
+  it, open and close the cover 2 times until the screen shows "system reset",
+  then press the button once.
+- **A1310**: with the box awake and the top lid open, hold Retrieve and Cancel
+  together until the voice prompt.
+
+None is needed to change hands. The box holds no bond and no credentials, and a
+new client overwrites every setting it has. The app's help text
 says a box that "cannot be discovered" may be bound to someone else's
 account and sends the user to customer service. Nothing in the box's protocol
 carries an owner, so that looks like the vendor cloud's account record and not
@@ -207,8 +220,9 @@ reply formats and units there.
 | `query_ring` | `23 47 05 00` | `26 47 05 type vol` | A170 | type 1-3; vol 0 = off, 1 = on |
 | `set_ring` / `set_ring_volume` | `23 53 05 <type 1-3> <vol 0-3>` | none parsed | A170 | one frame, two controls; send the other byte back unchanged |
 | `set_time_format` | `23 53 02 00` | none parsed | both | the app always sends `00`; meaning unknown (12/24 h?) |
-| `set_clock` | `23 53 01 YY MM DD hh mm ss` | none parsed | both | YY = year − 2000; plain binary, not BCD |
+| `set_clock` | `23 53 01 YY MM DD hh mm ss` | none parsed | both | **confirmed on an A170**; YY = year − 2000; plain binary, not BCD |
 | `set_alarm_slot` | `23 53 03 slot en rep YY MM DD hh mm 00` | none parsed | both | see below |
+| `set_daily_alarm` | `23 53 03 <slot> 01 01 YY MM DD hh mm 00` | none parsed | both | **advanced**; every day at one time, dated today |
 | `clear_alarm_slot` | `23 53 03 <slot> 00 00 01 01 01 01 01 00` | none parsed | both | **advanced**; the disabled form of `set_alarm_slot`, bound to one button per slot |
 | `firmware_push` | `23 53 06 <crc16 LE> <len u32 LE> <image>` | `26 53 06 <crc16 LE>` | both | **advanced**; no image exists |
 | `firmware_commit` / `firmware_abort` | `23 53 07 01` / `23 53 07 00` | none parsed | both | after the CRC echo |
@@ -245,27 +259,45 @@ has no known length and costs a naive client its sync.
 - `repeat` (A170): `00` one-shot, `01` every day, otherwise one bit per
   weekday. The A1310 always gets `01`.
 
-  | Weekday index | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+  | Weekday | Sun | Mon | Tue | Wed | Thu | Fri | Sat |
   |---|---|---|---|---|---|---|---|
   | Bit | `0x80` | `0x02` | `0x04` | `0x08` | `0x10` | `0x20` | `0x40` |
 
   Bit 0 is reserved for "every day", which the app sends instead of all seven
-  bits. Index 0 is probably Sunday. That isn't confirmed.
+  bits. Two places in the app agree on this order. The box itself hasn't been
+  checked.
 - Date: the one-shot date for a one-shot reminder, and **the day of the
   write** for a repeating one. Time is 24-hour. All fields are plain binary.
 
 Worked examples, computed from the app's encoder (not captured):
 
 ```
-23 53 03 01 01 2A 1A 09 1B 08 1E 00   slot 1, on, weekday idx 1+3+5 (0x2A), 08:30, written 2026-09-27
+23 53 03 01 01 2A 1A 09 1B 08 1E 00   slot 1, on, Mon+Wed+Fri (0x2A), 08:30, written 2026-09-27
 23 53 03 02 01 01 1A 09 1B 14 00 00   slot 2, on, every day, 20:00
-23 53 03 03 01 C0 1A 09 1B 07 2D 00   slot 3, on, weekday idx 0+6 (0xC0), 07:45
+23 53 03 03 01 C0 1A 09 1B 07 2D 00   slot 3, on, Sun+Sat (0xC0), 07:45
 23 53 03 04 01 00 1A 0A 03 0C 0F 00   slot 4, on, one-shot 2026-10-03 12:15
 23 53 03 07 00 00 01 01 01 01 01 00   slot 7, cleared
 23 53 01 1A 09 1B 0E 05 09            clock 2026-09-27 14:05:09
 ```
 
-There is no command to read a slot back, so a client can only overwrite.
+There is no command to read a slot back, so a client can only overwrite. The
+screen shows how many alarms are set (`1/7`) and the next time, so a person can
+check. `scheduling.storage.editor` in the spec lists what an alarm editor needs.
+
+When an alarm is due the screen lights, the blue light flashes and the box sounds
+for about 15 minutes. On an A170, opening the outer cover stops the sound, and one
+press of the button cancels the alarm. The box doesn't report either one, and no
+command silences a ringing alarm: the vendor app's "turn off" rewrites the slot
+as disabled.
+
+### Over BLE
+
+A connected A170 lists service `ff00` with `ff01` (read), `ff02` (write, with and
+without response) and `ff03` (notify). That is the usual shape of a serial
+bridge, so the same frames may work there, which would give iPhones a way in.
+Nobody has seen an answer yet. A safe test is to subscribe to `ff03`, write the
+firmware query `23 47 06 00` to `ff02`, and look for `26 47 06` and three bytes.
+Many unrelated products use `ff00`, so never identify a pill box by it.
 
 ### Unsolicited frames
 
@@ -449,7 +481,7 @@ or battery reply behind it.
 
 One Android HCI snoop session settles almost every open question in the spec:
 the advertised name, whether the BR/EDR address is the BLE address, every
-reply length, the weekday bit order, whether sets are acknowledged, and
+reply length, whether the box counts weekdays as the app does, whether sets are acknowledged, and
 whether a deleted slot keeps ringing.
 
 1. On the phone, enable Developer options, turn on **Enable Bluetooth HCI
@@ -499,7 +531,7 @@ If that connects and answers, the BR/EDR address is the BLE address, and
 - [x] apkeep: vendor Android app (XAPK)
 - [x] jadx: static analysis of the app's device layer
 - [ ] Android HCI snoop log of an app session (pending hardware)
-- [ ] `bluetoothctl` / `sdptool` against a real unit (pending hardware)
+- [ ] `bluetoothctl` / `sdptool` against a real unit
 
 ## References
 

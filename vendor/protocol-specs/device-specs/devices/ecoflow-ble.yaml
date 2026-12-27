@@ -57,7 +57,7 @@ device:
     notes: >
       Nobody on this project has driven an EcoFlow unit from this document.
       No hardware, vendor app, account, user ID, capture or key table was
-      used. scripts/test_ecoflow_ble_spec.py rebuilds every example in
+      used. tests/test_ecoflow_ble_spec.py rebuilds every example in
       protocol_details.test_vectors from the stated rules with a
       pure-standard-library AES-128, secp160r1 arithmetic and CRCs, using
       invented keys and one invented key-table entry. The six plain Delta 2

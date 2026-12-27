@@ -1,0 +1,232 @@
+# RaceChrono DIY Bluetooth devices — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only):
+#   - RaceChrono's published DIY Bluetooth API and its two example devices.
+
+device:
+  name: "RaceChrono DIY GPS and CAN Devices"
+  manufacturer: "Various (home-built, to RaceChrono's public API)"
+  manufacturer_status: "active"
+  protocol: "ble"
+  category: "vehicle"
+  testing:
+    status: untested
+    notes: >
+      No device has been connected here. Everything comes from RaceChrono's published
+      API and example code.
+  notes: >
+    Home-built boxes that send GPS position or a vehicle's CAN messages to a phone. They
+    follow the API RaceChrono publishes for its lap-timing app, so any client can read
+    them.
+
+
+    A device can offer GPS, CAN, a display feed, or any mix. Check which characteristics
+    it has. CAN messages arrive raw, and what they mean depends on the vehicle.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/aollin/racechrono-ble-diy-device"
+    notes: "RaceChrono publishes the API for anyone to build to."
+  identification:
+    service_uuids: ["00001ff8-0000-1000-8000-00805f9b34fb"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00001ff8-0000-1000-8000-00805f9b34fb"]
+        notes: >
+          The API needs this service, and both example devices advertise it. They are named
+          `RC DIY #` and part of their address, but a builder can pick any name.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Connect and turn on notifications."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, then subscribe to the GPS or CAN characteristic."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Power the device."
+            actor: "user"
+          - action: "Connect and subscribe. For CAN, write a filter first."
+            actor: "client"
+    factory_reset:
+      applicable: false
+      confidence: "medium"
+      effect: "The API stores nothing on the device, so there is nothing to reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network is involved. Any phone can connect."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The examples have no password, so anyone in range can read the position."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The example devices leave every characteristic open."
+
+services:
+  - uuid: "00001ff8-0000-1000-8000-00805f9b34fb"
+    name: "RaceChrono DIY service"
+    notes: "Numbers are high byte first, except the CAN packet ID in 0x0001."
+    characteristics:
+      - uuid: "00000001-0000-1000-8000-00805f9b34fb"
+        name: "CAN messages"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 4, name: "packet_id", type: "uint32", endianness: "little", notes: "The CAN ID, low byte first."}
+        notes: "The CAN ID, then 1 to 16 bytes of data that run to the end of the notification."
+      - uuid: "00000002-0000-1000-8000-00805f9b34fb"
+        name: "CAN filter"
+        properties: ["write"]
+        notes: "Chooses which CAN messages the device passes on. It sends nothing to the vehicle."
+        commands:
+          deny_all:
+            description: "Pass no CAN messages. Send this before allowing single ones."
+            encoding: "bytes"
+            value: [0x00]
+            verification: "reported"
+          allow_all:
+            description: "Pass every CAN message."
+            encoding: "bytes"
+            template: [0x01, "{interval_hi}", "{interval_lo}"]
+            parameters:
+              interval_hi: {type: "uint8", description: "High byte of the shortest time between updates of one ID, in ms."}
+              interval_lo: {type: "uint8", description: "Low byte of the same."}
+            verification: "reported"
+            notes: "A busy bus has more messages than Bluetooth can carry, so some will be missed."
+          allow_one:
+            description: "Pass one CAN ID as well as those already allowed."
+            encoding: "bytes"
+            template: [0x02, "{interval_hi}", "{interval_lo}", "{id_3}", "{id_2}", "{id_1}", "{id_0}"]
+            parameters:
+              interval_hi: {type: "uint8", description: "High byte of the shortest time between updates, in ms."}
+              interval_lo: {type: "uint8", description: "Low byte of the same."}
+              id_3: {type: "uint8", description: "Highest byte of the CAN ID."}
+              id_2: {type: "uint8", description: "Next byte."}
+              id_1: {type: "uint8", description: "Next byte."}
+              id_0: {type: "uint8", description: "Lowest byte."}
+            verification: "reported"
+            notes: "The ID here is high byte first, the opposite of 0x0001."
+      - uuid: "00000003-0000-1000-8000-00805f9b34fb"
+        name: "GPS position"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "sync", type: "uint8", mask: 0xE0, role: "framing", notes: "Matches the sync bits in 0x0004 when both belong together."}
+          - {offset: 0, length: 3, name: "time_in_hour", type: "uint24", endianness: "big", mask: 0x1FFFFF, scale: 2, unit: "ms", role: "timestamp"}
+          - {offset: 3, length: 1, name: "fix_quality", type: "uint8", mask: 0xC0}
+          - {offset: 3, length: 1, name: "satellites", type: "uint8", mask: 0x3F, no_reading: {values: {63: "not known"}}}
+          - {offset: 4, length: 4, name: "latitude", type: "int32", endianness: "big", scale: 0.0000001, unit: "°", no_reading: {values: {2147483647: "no position"}}}
+          - {offset: 8, length: 4, name: "longitude", type: "int32", endianness: "big", scale: 0.0000001, unit: "°", no_reading: {values: {2147483647: "no position"}}}
+          - {offset: 12, length: 2, name: "altitude", type: "uint16", endianness: "big", scale: 0.1, value_offset: -500, unit: "m", no_reading: {bits: {0x8000: "whole-metre form or not known"}}}
+          - {offset: 14, length: 2, name: "speed", type: "uint16", endianness: "big", scale: 0.01, unit: "km/h", no_reading: {bits: {0x8000: "0.1 km/h form or not known"}}}
+          - {offset: 16, length: 2, name: "bearing", type: "uint16", endianness: "big", scale: 0.01, unit: "°", no_reading: {values: {65535: "not known"}}}
+          - {offset: 18, length: 1, name: "hdop", type: "uint8", scale: 0.1, no_reading: {values: {255: "not known"}}}
+          - {offset: 19, length: 1, name: "vdop", type: "uint8", scale: 0.1, no_reading: {values: {255: "not known"}}}
+        notes: >
+          Altitude and speed switch to a coarser form when the value is too big, and set
+          the top bit to say so. FFFF means not known. Otherwise the low 15 bits are metres plus
+          500, or tenths of a km/h. The fields above cover the normal form, up to 2776.7 m and
+          327.67 km/h.
+      - uuid: "00000004-0000-1000-8000-00805f9b34fb"
+        name: "GPS date and hour"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "sync", type: "uint8", mask: 0xE0, role: "framing"}
+          - {offset: 0, length: 3, name: "date_and_hour", type: "uint24", endianness: "big", mask: 0x1FFFFF, role: "timestamp"}
+        notes: "The number is (year - 2000) x 8928 + (month - 1) x 744 + (day - 1) x 24 + hour."
+      - uuid: "00000005-0000-1000-8000-00805f9b34fb"
+        name: "Display setup"
+        properties: ["indicate", "write"]
+        notes: "Used by a device that shows values from the app. See `protocol_details.display_feed`."
+      - uuid: "00000006-0000-1000-8000-00805f9b34fb"
+        name: "Display values"
+        properties: ["write_without_response"]
+        notes: "Up to four values per write. Each is a value number, then a 32-bit number."
+
+entities:
+  - platform: "sensor"
+    name: "Speed"
+    device_class: "speed"
+    unit: "km/h"
+    state_characteristic: "00000003-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "speed"
+  - platform: "sensor"
+    name: "Altitude"
+    unit: "m"
+    state_characteristic: "00000003-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "altitude"
+  - platform: "sensor"
+    name: "Satellites"
+    state_characteristic: "00000003-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "satellites"
+
+protocol_details:
+  matching_time: >
+    The full time is split over 0x0003 and 0x0004. Use them together only when their sync
+    bits match. If they differ, wait for the next update of either.
+  privacy: "The position is personal. Keep it out of logs and reports."
+  display_feed:
+    direction: "Reversed. The device asks for values, and the client works them out and writes them."
+    requests_on_0005:
+      0: "Remove all"
+      1: "Remove one: value number"
+      2: "Add, more to come: value number, part number from 0, up to 17 characters of the formula"
+      3: "Add, last part: same layout"
+      4: "Send everything again"
+      5: "Send one again: value number"
+    replies_on_0005:
+      0: "Added: value number"
+      1: "Parts out of order: value number"
+      2: "Bad formula: value number, error (2 bytes), position (2 bytes), length (2 bytes)"
+    formulas: "RaceChrono's own formula language. A client needs its own reader for it."
+    position_scale: "Latitude and longitude are degrees x 6000000 here, not x 10000000."
+  examples:
+    notes: "Worked out from the rules, not captured."
+    gps:
+      bytes: "34b18a481eb246c0ffeced301964168023280c0f"
+      values: {sync: 1, time_in_hour: 2712340, fix_quality: 1, satellites: 8, latitude: 51.5, longitude: -0.125, altitude: 150.0, speed: 57.6, bearing: 90.0, hdop: 1.2, vdop: 1.5}
+      time: "45 minutes 12.34 seconds past the hour"
+    date_and_hour:
+      bytes: "23ad06"
+      time: "2026-12-25, 14:00 to 14:59"
+
+local_access:
+  status: native
+  summary: "GPS and CAN data straight from the device over Bluetooth, with no account."
+  covers:
+    - "Position, speed, altitude and time"
+    - "Raw CAN messages, with a choice of which to receive"
+  not_covered:
+    - "What each vehicle's CAN messages mean"
+    - "Working out RaceChrono formulas for a device with a display"
+
+remaining_unknowns:
+  - "How closely home-built devices follow the API."
+  - "What each fix quality number means. The API does not say."
+
+helpful_urls:
+  - title: "RaceChrono DIY Bluetooth API"
+    url: "https://github.com/aollin/racechrono-ble-diy-device"
+    kind: "protocol_writeup"
+    description: "The API and two example devices, from RaceChrono."
+  - title: "RaceChrono DIY tutorial"
+    url: "https://racechrono.com/article/2572"
+    description: "How to build a device and use it with the app."

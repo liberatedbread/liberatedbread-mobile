@@ -132,7 +132,7 @@ wire    = counter + C + D
 The key and IV are the hex characters themselves. Do not hex-decode them.
 `protocol_details.envelope.test_vectors` in the spec carries three worked
 envelopes built from invented counters, and
-`scripts/test_philips_air_coap_spec.py` rebuilds each of them.
+`tests/test_philips_air_coap_spec.py` rebuilds each of them.
 
 ### Control document
 

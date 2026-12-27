@@ -824,6 +824,7 @@ Current Rust test modules:
 - `protocol::profiles` — UUID normalization (Cow), lookup
 - `protocol::profiles::battery` — Battery protocol
 - `protocol::profiles::device_info` — Device info protocol
+- `protocol::profiles::sig` — the other SIG services' records
 - `spec::parser` — YAML parsing + post-deserialize validation
 
 Plus integration tests under `rust/tests/`:

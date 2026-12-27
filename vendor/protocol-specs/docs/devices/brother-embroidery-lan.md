@@ -83,7 +83,7 @@ to select this spec.
 
 The spec also carries an **84-byte desktop-derived** SNMP GetRequest. Its
 varbind order is host description, physical address, then Brother IP data. It
-is reconstructed independently in `scripts/test_brother_embroidery_lan.py` and
+is reconstructed independently in `tests/test_brother_embroidery_lan.py` and
 is explicitly **not a network capture**.
 
 ## TLS: user-approved TOFU, never trust-all

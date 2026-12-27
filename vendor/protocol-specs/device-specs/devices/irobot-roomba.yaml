@@ -82,10 +82,30 @@ device:
     # Gates this spec into the network match path. Never evidence on its own —
     # 8883 is the registered MQTT-over-TLS port and names no vendor.
     default_port: 8883
+    # The name in the router's lease list, which is there even while a docked
+    # robot sleeps and answers nothing. The robot gives the same name in its
+    # discovery reply (see `hostname` below), and Home Assistant's roomba
+    # integration looks for both (homeassistant/components/roomba/manifest.json).
+    # Whether the 2025 models in irobot-roomba-v4.yaml use it is not known.
+    dhcp_hostnames:
+      - "irobot-*"
+      - "roomba-*"
     mac_prefixes:
       - "4C:B9:EA"
       - "50:14:79"
       - "AC:F4:73"
+      # The same source lists these three beside "roomba-*". They belong to
+      # AzureWave, which makes the radio module, so laptops carry them too: a
+      # rule on the prefix alone would block those and miss other robots.
+      - prefix: "80:A5:89"
+        confidence: "low"
+        notes: "AzureWave Technology's block (registries/ieee-oui.tsv), a radio-module maker."
+      - prefix: "DC:F5:05"
+        confidence: "low"
+        notes: "AzureWave Technology's block (registries/ieee-oui.tsv), a radio-module maker."
+      - prefix: "20:4E:F6"
+        confidence: "low"
+        notes: "AzureWave Technology's block (registries/ieee-oui.tsv), a radio-module maker."
 
   discovery:
     methods:
@@ -99,21 +119,30 @@ device:
           probe_hex: "69726f626f746d6373"
           # An AWAKE robot answers the probe. A robot never beacons on its own
           # (a listen-only scanner finds nothing), AND a docked, idle robot
-          # sleeps its Wi-Fi and answers neither this probe nor its own 8883
+          # goes silent and answers neither this probe nor its own 8883
           # broker until it is woken. See `notes` below and the dated field test
           # in irobot_lan_protocol.discovery.notes — that is why passive_ok is
           # false but active probing is still not a guarantee.
           passive_ok: false
           response_format: "json"
           notes: >
-            Discovery only reaches a robot whose Wi-Fi is awake. A robot that
-            has been docked and idle powers its radio down and goes silent on
-            the LAN: it will not answer this UDP probe, an mDNS query, or a TCP
-            connection to 8883. Wake it first — press a button, or reboot it by
+            Discovery only reaches a robot that is awake. One that has been
+            docked and idle goes silent on the LAN: it will not answer this UDP
+            probe, an mDNS query, or a TCP connection to 8883. Wake it first — press a button, or reboot it by
             holding CLEAN for ~20 seconds (Home Assistant's own docs tell you to
             reboot the robot for auto-discovery) — then probe within the wake
             window. This is the single most common reason a scan of a segment
-            that provably has robots on it comes back empty.
+            that provably has robots on it comes back empty. The vendor's app
+            can still start such a robot, but over iRobot's cloud, which the
+            robot keeps a connection to. No way to wake one from the LAN is
+            documented.
+
+            If the robot's address is known, from the router's lease list for
+            instance, send the probe there as well as to the broadcast address,
+            and more than once. Home Assistant tries up to seven times, six
+            seconds apart. A broadcast is easily lost on Wi-Fi, and a firewall
+            on the client lets an answer in only from an address it saw the
+            client ask.
           identity_mapping:
             stable_keys:
               # `Roomba-<blid>` / `iRobot-<blid>` — the BLID is the substring
@@ -130,19 +159,18 @@ device:
     # above. A parser that assumes everything on 5678 is its own protocol will
     # mis-report the other vendor's hardware.
     #
-    # mDNS is NOT listed. Robots are reported to be visible on 5353, but no
-    # source this spec draws on names the service type they advertise, and an
-    # `mdns` method cannot be written without one. An earlier revision of this
-    # file guessed `_amzn-wplay._tcp` — that is Amazon's Whisperplay (Fire TV),
-    # not iRobot, and it appeared in no other spec in the catalogue. A wrong
-    # service type is worse than a missing one: it sends a client hunting on
-    # somebody else's protocol and reports their hardware as robots. If someone
-    # captures the real type, add the method then.
+    # mDNS is NOT listed, although robots announce themselves there. Home
+    # Assistant looks for `_amzn-alexa._tcp.local.` with a name that starts with
+    # `iRobot-` or `Roomba-` (homeassistant/components/roomba/manifest.json).
+    # The type is named after Amazon's Alexa, not after iRobot, so a client that
+    # took it for a robot would report somebody else's hardware. Go by the name
+    # instead: the patterns in `dhcp_hostnames` above fit it, and the type is in
+    # registries/shared-service-types.tsv. An earlier revision of this file
+    # guessed `_amzn-wplay._tcp`, which is Amazon's Whisperplay (Fire TV).
     #
-    # A 2026-08-14 field test did not settle it either way: a 60-second mDNS
-    # enumeration on a segment with three (docked, idle) robots surfaced no
-    # iRobot service at all — consistent with the robots being asleep, not with
-    # any claim about the type. One trap that test exposed: a scanner that
+    # Asleep, a robot is silent here too: in a 2026-08-14 field test, a
+    # 60-second mDNS enumeration on a segment with three (docked, idle) robots
+    # surfaced no iRobot service at all. One trap that test exposed: a scanner that
     # queries `_roomba._tcp` / `_irobot._tcp` will see those exact names come
     # back via multicast loopback — its OWN queries echoed by the kernel, not a
     # robot's answer. Always confirm a candidate service type against the

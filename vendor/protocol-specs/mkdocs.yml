@@ -50,6 +50,7 @@ nav:
       - Methodology: getting-started/methodology.md
       - Keeping Devices Alive: keeping-devices-alive.md
       - Blocking Updates & the Cloud: blocking-vendor-updates.md
+      - "Router Setup: Block by Device": router-setup.md
       - Custom Firmware: custom-firmware.md
       - MARS/CAP Mods & Transmit Unlocks: mars-cap-mods.md
   - Devices:
@@ -112,6 +113,9 @@ nav:
           - Bluetti Power Station: devices/bluetti-power-station.md
           - Marstek Venus E V2 / V3 (read-only): devices/marstek-venus-e.md
           - Johnson JLX Laser Distance Meters: devices/jlx-laser-distance-meter.md
+          - Bosch GLM Laser Distance Meters: devices/bosch-glm-rangefinder.md
+          - Leica DISTO D1 / D110 Laser Distance Meters: devices/leica-disto-d1.md
+          - "Amazon Cloud Cam (Bluetooth setup)": devices/amazon-cloud-cam.md
           - Beurer PO60 Pulse Oximeter: devices/beurer-po60-pulse-oximeter.md
           - Beurer Series 800 Blood Pressure Monitor: devices/beurer-series800-blood-pressure.md
           - QardioArm A100/A101 Blood Pressure Monitor: devices/qardio-arm.md
@@ -178,6 +182,9 @@ nav:
           - Ecosense / FTLab RadonEye RD200: devices/ecosense-radoneye-rd200.md
           - Quicklynks BM2 Battery Monitor: devices/quicklynks-bm2.md
           - WaterRower ComModule / SmartRow: devices/waterrower-smartrow.md
+          - WaterRower S4 / S5 Monitor (USB): devices/waterrower-s4-s5.md
+          - Keiser M Series (M3i, M5i): devices/keiser-m-series.md
+          - PetSafe SMART DOG Trainer: devices/petsafe-smart-dog-trainer.md
           - Echelon Connect Bikes and Stride Treadmills (pre-July-2025 firmware): devices/echelon-connect.md
           - BowFlex SelectTech 560 Smart Dumbbells: devices/bowflex-selecttech-560.md
           - Fossil Hybrid HR / Gen 6 Hybrid Watches: devices/fossil-hybrid-hr.md
@@ -258,8 +265,11 @@ nav:
           - "Fitbit Aria Air FB203 H01/A16": devices/fitbit-aria-air-fb203.md
           - "Withings Body Smart WBS13 / Body Comp WBS12": devices/withings-body-smart-comp-ble.md
           - "Oura Ring Gen3 and Ring 4": devices/oura-ring.md
+          - "Philips Hue Lights (Bluetooth)": devices/philips-hue-bluetooth.md
+          - "Bluetooth Mesh Lights (any brand)": devices/bluetooth-mesh-light.md
       - Bluetooth Classic Devices:
           - Quin / Daviky Smart Pill Boxes: devices/quin-pillcalendar.md
+          - "Quin / Daviky Rotating Pill Dispenser (A-1281)": devices/quin-a1281.md
           - "94Fifty Smart Sensor Basketball": devices/94fifty-basketball.md
           - "Sony Smart Tennis Sensor SSE-TN1W (Classic ATCAP)": devices/sony-smart-tennis-sensor.md
           - "AB Shutter 3 and Generic Bluetooth HID Remotes": devices/ab-shutter-3.md
@@ -407,6 +417,7 @@ nav:
       - Vehicle, OBD-II & Bus:
           - OBD-II Bluetooth Adapters: devices/obd2-bluetooth-adapter.md
           - OBDLink MX+: devices/obdlink-mx-plus.md
+          - RaceChrono DIY GPS and CAN Devices: devices/racechrono-ble-diy.md
           - Triumph Tiger 900: devices/triumph-tiger-900.md
           - BMW Motorcycle Diagnostics: devices/bmw-motorcycle-diagnostics.md
           - Nissan Leaf Battery Data (OBD-II): devices/nissan-leaf-obd2.md
@@ -416,6 +427,10 @@ nav:
           - NIU Electric Scooter: devices/niu-escooter.md
       - Other Wired Devices:
           - "Cricut legacy USB cutters (query only)": devices/cricut-legacy-usb.md
+          - "Peloton Bike (PL-01) sensor cable": devices/peloton-bike-pl01.md
+          - Radtel RT-950 Pro: devices/radtel-rt-950-pro.md
+          - DENALI CANsmart / HEX ezCAN (USB): devices/denali-cansmart.md
+          - Sensel Morph (USB): devices/sensel-morph.md
   - Reverse Engineering Workspace:
       - Executive Summary: EXEC_SUMMARY.md
       - Candidate Devices & Hardware Sourcing: research/device-candidates.md

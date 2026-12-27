@@ -260,7 +260,7 @@ has no network-level rollback.
 
 ## Validation and omissions
 
-`scripts/test_casambi_evolution_spec.py` uses PyYAML only to read the spec and
+`tests/test_casambi_evolution_spec.py` uses PyYAML only to read the spec and
 otherwise transcribes P-256, AES-128, CTR, CMAC, invocation and state algorithms
 with the Python standard library. It checks a fresh node-information packet, both ECDH directions,
 transport key, auth digest, outgoing/incoming encrypted packets, every declared

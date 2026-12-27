@@ -7370,11 +7370,20 @@ pub(crate) fn decode_with_protocol(
     bytes: &[u8],
 ) -> anyhow::Result<Vec<DecodedValueDto>> {
     let decoded = proto.decode_value(char_uuid, bytes)?;
+    Ok(present(proto, char_uuid, &decoded))
+}
+
+/// Decoded fields with everything their protocol says about showing them.
+fn present(
+    proto: &dyn DeviceProtocol,
+    char_uuid: &str,
+    decoded: &crate::codec::types::DecodedValues,
+) -> Vec<DecodedValueDto> {
     // Presentation metadata is looked up by field name rather than by position:
     // `decode_all_fields` collapses a repeated field name into one entry, so the
     // two lists are not guaranteed to line up index for index.
     let meta = proto.field_meta_for_characteristic(char_uuid);
-    Ok(decoded
+    decoded
         .iter()
         .map(|(name, value)| {
             let mut dto = DecodedValueDto::from((name.as_str(), value));
@@ -7425,58 +7434,100 @@ pub(crate) fn decode_with_protocol(
             }
             dto
         })
-        .collect())
+        .collect()
 }
 
 // ── Standard profile types and API ─────────────────────────────────────────
 
-/// Info about a recognized standard Bluetooth profile.
-#[derive(Debug, Clone)]
-pub struct ProfileInfoDto {
-    pub service_uuid: String,
-    pub profile_name: String,
-    pub characteristics: Vec<ProfileCharacteristicDto>,
-}
-
-/// A characteristic within a standard profile.
-#[derive(Debug, Clone)]
-pub struct ProfileCharacteristicDto {
-    pub uuid: String,
-    pub name: String,
-    pub can_read: bool,
-    pub can_write: bool,
-    pub can_notify: bool,
-}
-
-/// Given a list of discovered service UUIDs, return info about any that
-/// match recognized standard Bluetooth profiles (Battery, Device Info, etc.).
+/// The services among `service_uuids` that the Bluetooth SIG defines and this
+/// core can read or drive with no device spec: Battery, Heart Rate, Fitness
+/// Machine and the rest of [`profiles`].
 ///
-/// Services that don't match a standard profile are omitted from the result.
-pub fn identify_standard_profiles(service_uuids: Vec<String>) -> Vec<ProfileInfoDto> {
+/// In the shape a spec's own services come in, so one set of controls draws
+/// both. Values are read with [`decode_standard_value`], and commands encoded
+/// by passing no spec. Services with no built-in profile are left out.
+pub fn identify_standard_profiles(service_uuids: Vec<String>) -> Vec<ServiceDto> {
     service_uuids
         .iter()
         .filter_map(|uuid| {
-            profiles::lookup(uuid).map(|profile| ProfileInfoDto {
+            let profile = profiles::lookup(uuid)?;
+            let proto = profile.create_protocol();
+            Some(ServiceDto {
                 // Lowercased for the same reason `match_device_to_spec`
                 // lowercases its matched UUIDs: Dart callers get one
                 // predictable casing regardless of what the platform's
                 // scanner reported.
-                service_uuid: uuid.to_ascii_lowercase(),
-                profile_name: profile.name().to_string(),
+                uuid: uuid.to_ascii_lowercase(),
+                name: profile.name().to_string(),
                 characteristics: profile
                     .characteristics()
                     .into_iter()
-                    .map(|c| ProfileCharacteristicDto {
-                        uuid: c.uuid,
-                        name: c.name,
-                        can_read: c.can_read,
-                        can_write: c.can_write,
-                        can_notify: c.can_notify,
-                    })
+                    .map(|c| standard_characteristic(profile, proto.as_ref(), c))
                     .collect(),
             })
         })
         .collect()
+}
+
+fn standard_characteristic(
+    profile: profiles::StandardProfile,
+    proto: &dyn DeviceProtocol,
+    c: profiles::ProfileCharacteristicInfo,
+) -> CharacteristicDto {
+    CharacteristicDto {
+        commands: proto
+            .commands_for_characteristic(&c.uuid)
+            .into_iter()
+            .map(|name| CommandDto {
+                description: profile
+                    .command_description(&c.uuid, &name)
+                    .unwrap_or_default()
+                    .to_string(),
+                name,
+                parameters: Vec::new(),
+                is_fixed: true,
+                is_encodable: true,
+                unsupported_encoding: None,
+                locate: None,
+                advanced: false,
+                advanced_reason: None,
+            })
+            .collect(),
+        // Where each field sits depends on the record's own flags, so there is
+        // no offset or length to state.
+        format_fields: proto
+            .fields_for_characteristic(&c.uuid)
+            .into_iter()
+            .map(|name| FormatFieldDto {
+                name,
+                field_type: "standard".to_string(),
+                offset: 0,
+                length: 0,
+            })
+            .collect(),
+        uuid: c.uuid,
+        name: c.name,
+        can_read: c.can_read,
+        can_write: c.can_write,
+        can_notify: c.can_notify,
+    }
+}
+
+/// Decode a value of a standard service, whatever any spec says about it.
+///
+/// `recent` is the notifications of the same characteristic just before
+/// `bytes`, oldest first: a cadence is the difference between two records and
+/// a gym machine may split one set of readings over several. Empty is fine and
+/// yields what the one record holds by itself.
+pub fn decode_standard_value(
+    service_uuid: String,
+    char_uuid: String,
+    recent: Vec<Vec<u8>>,
+    bytes: Vec<u8>,
+) -> anyhow::Result<Vec<DecodedValueDto>> {
+    let proto = select_protocol(None, Some(&service_uuid))?;
+    let decoded = proto.decode_after(&char_uuid, &recent, &bytes)?;
+    Ok(present(proto.as_ref(), &char_uuid, &decoded))
 }
 
 // ── Device adoption (WiFi SoftAP setup) ──────────────────────────────────────
@@ -11199,7 +11250,7 @@ device:
 
         let battery = profiles
             .iter()
-            .find(|p| p.profile_name == "Battery Service")
+            .find(|p| p.name == "Battery Service")
             .unwrap();
         assert_eq!(battery.characteristics.len(), 1);
         assert_eq!(battery.characteristics[0].name, "Battery Level");
@@ -11208,7 +11259,7 @@ device:
 
         let device_info = profiles
             .iter()
-            .find(|p| p.profile_name == "Device Information")
+            .find(|p| p.name == "Device Information")
             .unwrap();
         assert_eq!(device_info.characteristics.len(), 7);
     }
@@ -11227,10 +11278,7 @@ device:
         let uuids = vec!["0000180F-0000-1000-8000-00805F9B34FB".to_string()];
         let profiles = identify_standard_profiles(uuids);
         assert_eq!(profiles.len(), 1);
-        assert_eq!(
-            profiles[0].service_uuid,
-            "0000180f-0000-1000-8000-00805f9b34fb"
-        );
+        assert_eq!(profiles[0].uuid, "0000180f-0000-1000-8000-00805f9b34fb");
     }
 
     #[test]

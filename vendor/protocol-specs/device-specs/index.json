@@ -692,6 +692,30 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Amazon Cloud Cam",
+    "path": "device-specs/devices/amazon-cloud-cam.yaml",
+    "protocol": "ble",
+    "category": "camera",
+    "manufacturer": "Amazon",
+    "manufacturer_status": "shutdown",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "cloudcam-rescue",
+        "url": "https://github.com/dvdcastro/cloudcam-rescue",
+        "kind": "implementation",
+        "description": "The Bluetooth listing and setup client, plus an untested MQTT broker and video receiver."
+      },
+      {
+        "title": "AWS security bulletin AWS-2025-013",
+        "url": "https://aws.amazon.com/security/security-bulletins/AWS-2025-013/",
+        "description": "CVE-2025-6031 and Amazon's advice to stop using the camera."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Amcrest / Dahua IP Camera / NVR",
     "path": "device-specs/devices/amcrest-dahua-camera.yaml",
     "protocol": "wifi",
@@ -3302,6 +3326,35 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Bluetooth Mesh light (any brand)",
+    "path": "device-specs/devices/bluetooth-mesh-light.yaml",
+    "protocol": "ble",
+    "category": "light",
+    "manufacturer": "Various (Bluetooth SIG standard)",
+    "manufacturer_status": "active",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Bluetooth Mesh Protocol specification",
+        "url": "https://www.bluetooth.com/specifications/specs/mesh-protocol/",
+        "kind": "standard",
+        "description": "Setup, keys, encryption, proxy connection and configuration messages."
+      },
+      {
+        "title": "Bluetooth Mesh Model specification",
+        "url": "https://www.bluetooth.com/specifications/specs/mesh-model-1-1/",
+        "kind": "standard",
+        "description": "The on/off, lightness, colour temperature and colour messages."
+      },
+      {
+        "title": "BlueZ mesh source",
+        "url": "https://github.com/bluez/bluez/tree/master/mesh",
+        "description": "Open mesh implementation for Linux; mesh-cfgclient can set nodes up."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Bluetti Power Station (EP500 / V1 MODBUS family)",
     "path": "device-specs/devices/bluetti-power-station.yaml",
     "protocol": "ble",
@@ -3521,6 +3574,40 @@
         "url": "https://www.bosch-ebike.com/fileadmin/EBC/Service/Downloads/Bedienungsanleitungen/MY2024/BES2/Nyon2_BUI350/Bosch-eBike-Manual-BUI350_Nyon2_MY24_US_oReg_v1.pdf",
         "kind": "manual",
         "description": "Bosch's manual for the Nyon (2021), which it files under model number BUI350 — the number the app's device record carries. The Kiox is BUI330.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Bosch GLM Laser Distance Meter",
+    "path": "device-specs/devices/bosch-glm-rangefinder.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Bosch (Robert Bosch Power Tools)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "distance"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Bosch-GLM50C-Rangefinder (BLE)",
+        "url": "https://github.com/ketan/Bosch-GLM50C-Rangefinder",
+        "kind": "implementation",
+        "description": "Python and ESP32 clients for the GLM 50-27 CG."
+      },
+      {
+        "title": "BOSCH-GLM-rangefinder (Bluetooth Classic)",
+        "url": "https://github.com/philipptrenz/BOSCH-GLM-rangefinder",
+        "kind": "implementation",
+        "description": "Python client for the GLM 100 C and GLM 50 C. No longer maintained."
+      },
+      {
+        "title": "ImageMeter: supported Bluetooth devices",
+        "url": "https://www.imagemeter.com/manual/bluetooth/devices/",
+        "description": "Which Bosch models are Classic, BLE, or need the newer pairing."
       }
     ],
     "schema_version": "2020-12"
@@ -4824,6 +4911,29 @@
         "url": "https://github.com/Koenkk/zigbee-herdsman-converters/blob/89ab46f435273bee930cec78e2f2d050e6fa5af8/src/devices/danalock.ts",
         "kind": "implementation",
         "description": "Independent Zigbee lock/state/battery/PIN/action/OTA route; no extra unimplemented spec is added here."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "DENALI CANsmart / HEX ezCAN (USB)",
+    "path": "device-specs/devices/denali-cansmart.yaml",
+    "protocol": "uart",
+    "category": "other",
+    "manufacturer": "HEX Innovate / DENALI Electronics",
+    "manufacturer_status": "active",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "HEX ezCAN software and manual",
+        "url": "https://hexezcan.com/software/",
+        "kind": "manual",
+        "description": "The vendor's downloads, including the user manual."
+      },
+      {
+        "title": "DENALI CANsmart software",
+        "url": "https://denalielectronics.com/pages/cansmart-software",
+        "description": "DENALI's version of the same app."
       }
     ],
     "schema_version": "2020-12"
@@ -6809,6 +6919,18 @@
     ],
     "testing_status": "untested",
     "helpful_urls": [
+      {
+        "title": "flowtoys.py: production bridge protocol and client",
+        "url": "https://github.com/willemolding/flowtoys.py",
+        "kind": "implementation",
+        "description": "MIT. The packet layout, timing, group and counter rules and worked examples behind the 49550001 service, confirmed on hardware by its author.\n"
+      },
+      {
+        "title": "Community bridge firmware 2.0.0 and serial module",
+        "url": "https://github.com/jonglissimo/Flowtoys-Connect-Bridge-Serial-Module",
+        "kind": "implementation",
+        "description": "Newer firmware for the open bridge, with the readable command lines and the info query.\n"
+      },
       {
         "title": "Flowtoys capsule light instructions",
         "url": "https://www.manualslib.com/manual/2044501/Flowtoys-Capsule-Light.html",
@@ -9755,6 +9877,7 @@
     "manufacturer": "iRobot (Picea Robotics since 2026-01)",
     "manufacturer_status": "active",
     "aliases": [
+      "Roomba 104 Combo",
       "Roomba 105",
       "Roomba 205",
       "Roomba Combo 405",
@@ -10323,6 +10446,43 @@
     "manufacturer": "Acrisure",
     "manufacturer_status": "active",
     "testing_status": "untested",
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Keiser M Series Bike / Elliptical (M3i, M5i)",
+    "path": "device-specs/devices/keiser-m-series.yaml",
+    "protocol": "ble",
+    "category": "fitness",
+    "manufacturer": "Keiser Corporation",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Keiser M3i",
+      "Keiser M3iX",
+      "Keiser M3i Total Body Trainer",
+      "Keiser M5i Strider"
+    ],
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Keiser Developer Zone: M Series direct communication",
+        "url": "https://dev.keiser.com/mseries/direct/",
+        "kind": "vendor_support",
+        "description": "The broadcast format from the manufacturer."
+      },
+      {
+        "title": "Keiser.MSeries.BLE-Parser",
+        "url": "https://github.com/KeiserCorp/Keiser.MSeries.BLE-Parser",
+        "kind": "implementation",
+        "description": "Keiser's MIT-licensed C# parser."
+      },
+      {
+        "title": "Keiser M3i installation and operation manual",
+        "url": "https://static.keiser.com/media/keiser-m3i-indoor-stationary-bike-manual.pdf",
+        "kind": "manual",
+        "description": "Pages 13-14: setting the bike ID and miles or kilometres."
+      }
+    ],
     "schema_version": "2020-12"
   },
   {
@@ -11045,6 +11205,34 @@
         "url": "https://www.bluetooth.com/specifications/assigned-numbers/",
         "kind": "standard",
         "description": "Company identifiers (0x0397 is LEGO System A/S) and member service UUIDs (0xFEF6 is Wicentric)."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Leica DISTO D1 / D110 Laser Distance Meter",
+    "path": "device-specs/devices/leica-disto-d1.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Leica Geosystems",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "distance"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "leica-disto-transfer",
+        "url": "https://github.com/FablabPPR/leica-disto-transfer",
+        "kind": "implementation",
+        "description": "Python client for the D1 and D110: characteristics, unit codes, commands and timing."
+      },
+      {
+        "title": "ImageMeter: supported Bluetooth devices",
+        "url": "https://www.imagemeter.com/manual/bluetooth/devices/",
+        "description": "Which Leica models are Classic, BLE or encrypted."
       }
     ],
     "schema_version": "2020-12"
@@ -13510,6 +13698,28 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Peloton Bike (PL-01) Sensor Cable",
+    "path": "device-specs/devices/peloton-bike-pl01.yaml",
+    "protocol": "uart",
+    "category": "fitness",
+    "manufacturer": "Peloton",
+    "manufacturer_status": "active",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "PeloMon part I: decoding Peloton",
+        "url": "https://ihaque.org/posts/2020/10/15/pelomon-part-i-decoding-peloton/",
+        "description": "The original work: recordings, message format and resistance table."
+      },
+      {
+        "title": "PeloMon part III: hardware",
+        "url": "https://ihaque.org/posts/2020/12/28/pelomon-part-iii-hardware/",
+        "description": "The level conversion used to connect a microcontroller."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Petronics Mousr",
     "path": "device-specs/devices/petronics-mousr.yaml",
     "protocol": "ble",
@@ -13524,6 +13734,25 @@
         "url": "https://www.kickstarter.com/projects/525985345/mousr-the-robotic-mouse-that-plays-with-your-cat/faqs",
         "kind": "vendor_support",
         "description": "Product background and the Bluetooth-direct control model."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "PetSafe SMART DOG Trainer",
+    "path": "device-specs/devices/petsafe-smart-dog-trainer.yaml",
+    "protocol": "ble",
+    "category": "other",
+    "manufacturer": "PetSafe (Radio Systems Corporation)",
+    "manufacturer_status": "active",
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "SMART DOG Trainer operating guide (PDF)",
+        "url": "https://www.petsafe.net/media/manuals/PDT00-15748_Smart_Dog%C2%AE_Trainer_Manual.pdf",
+        "kind": "manual",
+        "description": "Connecting, static levels, lights, and the PIN reset."
       }
     ],
     "schema_version": "2020-12"
@@ -13574,6 +13803,41 @@
         "url": "https://manualsnet.com/philips/ac0850-20-ac0850",
         "kind": "manual",
         "description": "Manual for the AC0850/20 compact purifier: first-time Wi-Fi setup with the Air+ app, the 3-second hold that re-enters pairing mode, and the 5-second mode-button hold that resets the filter counter.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Philips Hue Light (Bluetooth)",
+    "path": "device-specs/devices/philips-hue-bluetooth.yaml",
+    "protocol": "ble",
+    "category": "light",
+    "manufacturer": "Signify (Philips Hue)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "light",
+      "bulb"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "HueBLE: Python client for Hue Bluetooth lights",
+        "url": "https://github.com/flip-dots/HueBLE",
+        "kind": "implementation",
+        "description": "Characteristics, value ranges, combined-state entries, effects and the Linux pairing workaround."
+      },
+      {
+        "title": "hue-ble-ctl",
+        "url": "https://github.com/Mic92/hue-ble-ctl",
+        "kind": "implementation",
+        "description": "Publishes a full GATT listing of an LWA001, with values."
+      },
+      {
+        "title": "philble",
+        "url": "https://github.com/npaun/philble",
+        "kind": "implementation",
+        "description": "An earlier client: advertised names and the 454 mired limit on some models."
       }
     ],
     "schema_version": "2020-12"
@@ -14219,6 +14483,30 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Quin / Daviky Rotating Pill Dispenser (A-1281)",
+    "path": "device-specs/devices/quin-a1281.yaml",
+    "protocol": "bluetooth_classic",
+    "category": "health",
+    "manufacturer": "ZHUHAI QUIN TECHNOLOGY CO., LTD. (brand Daviky)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "health",
+      "medication_management"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "PillCalendar on Google Play",
+        "url": "https://play.google.com/store/apps/details?id=com.quin.pillcalendar",
+        "kind": "vendor_support",
+        "description": "The vendor Android app this spec was recovered from."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Quin / Daviky Smart Pill Box (A170, A1310)",
     "path": "device-specs/devices/quin-pillcalendar.yaml",
     "protocol": "bluetooth_classic",
@@ -14231,7 +14519,8 @@
       "medication_management"
     ],
     "openness": "undocumented",
-    "testing_status": "untested",
+    "testing_status": "verified",
+    "testing_detail": "minimally-verified",
     "helpful_urls": [
       {
         "title": "A170 Smart Pill Organizer bilingual instruction manual (PDF)",
@@ -14320,6 +14609,30 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "RaceChrono DIY GPS and CAN Devices",
+    "path": "device-specs/devices/racechrono-ble-diy.yaml",
+    "protocol": "ble",
+    "category": "vehicle",
+    "manufacturer": "Various (home-built, to RaceChrono's public API)",
+    "manufacturer_status": "active",
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "RaceChrono DIY Bluetooth API",
+        "url": "https://github.com/aollin/racechrono-ble-diy-device",
+        "kind": "protocol_writeup",
+        "description": "The API and two example devices, from RaceChrono."
+      },
+      {
+        "title": "RaceChrono DIY tutorial",
+        "url": "https://racechrono.com/article/2572",
+        "description": "How to build a device and use it with the app."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Rachio Controller",
     "path": "device-specs/devices/rachio-controller.yaml",
     "protocol": "wifi",
@@ -14374,6 +14687,23 @@
         "url": "https://www.manualslib.com/manual/951814/Radio-Thermostat-Ct50.html",
         "kind": "manual",
         "description": "Surviving copy of the operation manual; Radio Thermostat Company of America has shut down.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Radtel RT-950 Pro (programming cable)",
+    "path": "device-specs/devices/radtel-rt-950-pro.yaml",
+    "protocol": "uart",
+    "category": "other",
+    "manufacturer": "Radtel",
+    "manufacturer_status": "active",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "CHIRP pull request 1778: RT-950 Pro",
+        "url": "https://github.com/kk7ds/chirp/pull/1778",
+        "description": "Support for reading and writing this radio in CHIRP. Not merged as of December 2026."
       }
     ],
     "schema_version": "2020-12"
@@ -15084,6 +15414,29 @@
         "url": "https://www.manualslib.com/manual/3741920/Sengled-W11-N11.html",
         "kind": "manual",
         "description": "Aggregator copy of the manual for the W11-N11 A19 Wi-Fi bulb (2700 K and 5000 K editions), 18 pages: Sengled Home app setup and the 2.4 GHz-only requirement. Pages 10-18 of the bundle are a different product (a light strip). ManualsLib answers non-browser clients with 403, so link checkers report it as blocked, not dead. No vendor-hosted PDF could be verified from here; Sengled's Zendesk support site did not complete a TLS handshake when checked.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Sensel Morph (USB)",
+    "path": "device-specs/devices/sensel-morph.yaml",
+    "protocol": "uart",
+    "category": "other",
+    "manufacturer": "Sensel",
+    "manufacturer_status": "unsupported",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "sensel/sensel-api",
+        "url": "https://github.com/sensel/sensel-api",
+        "description": "The maker's open library: register list, framing and examples."
+      },
+      {
+        "title": "sensel/morph-docs",
+        "url": "https://github.com/sensel/morph-docs",
+        "kind": "manual",
+        "description": "The maker's product and API documentation."
       }
     ],
     "schema_version": "2020-12"
@@ -17493,6 +17846,23 @@
         "url": "https://support.vizio.com/s/article/How-to-Reset-your-VIZIO-SmartCast-TV?language=en_US",
         "kind": "vendor_support",
         "description": "Vendor article giving the on-screen factory-reset path (Menu, Admin & Privacy, Reset to Factory Settings) and the PIN it asks for.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "WaterRower S4 / S5 Monitor (USB)",
+    "path": "device-specs/devices/waterrower-s4-s5.yaml",
+    "protocol": "uart",
+    "category": "fitness",
+    "manufacturer": "WaterRower",
+    "manufacturer_status": "active",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "WaterRower: water rowing machines",
+        "url": "https://www.waterrower.com/",
+        "description": "The maker. It gives the USB protocol document to developers."
       }
     ],
     "schema_version": "2020-12"

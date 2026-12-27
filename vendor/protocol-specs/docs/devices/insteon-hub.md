@@ -85,7 +85,7 @@ published Talos advisories (2018), and the local API is plain HTTP, so keep
 the hub off the internet.
 
 See `device-specs/devices/insteon-hub.yaml` for the full spec. The checksum
-rule and the frame layouts are tested in `scripts/test_insteon_hub_spec.py`.
+rule and the frame layouts are tested in `tests/test_insteon_hub_spec.py`.
 
 ## References
 

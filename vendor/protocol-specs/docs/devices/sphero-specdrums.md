@@ -75,7 +75,7 @@ Reject SysEx, System Common, interleaved real-time data, reserved headers,
 truncation, high-bit data and orphan running status. No ring color/tap-to-note,
 channel or velocity mapping is asserted.
 
-Synthetic examples checked by `scripts/test_sphero_specdrums_spec.py`:
+Synthetic examples checked by `tests/test_sphero_specdrums_spec.py`:
 
 ```text
 80 80 90 3c 64             one channel message at timestamp 0

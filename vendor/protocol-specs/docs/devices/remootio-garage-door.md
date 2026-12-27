@@ -118,7 +118,7 @@ message markers and enrolment are unresolved. No BLE commands are declared.
 
 ## Validation and omissions
 
-`scripts/test_remootio_garage_door_spec.py` reproduces the synthetic vector with
+`tests/test_remootio_garage_door_spec.py` reproduces the synthetic vector with
 standard-library HMAC/JSON handling and the OpenSSL AES equivalent named in the
 spec. It also tests tampered MACs, malformed base64/IV/padding, action-ID wrap
 and fragmented JSON input. Nothing opens a socket or actuates a relay.

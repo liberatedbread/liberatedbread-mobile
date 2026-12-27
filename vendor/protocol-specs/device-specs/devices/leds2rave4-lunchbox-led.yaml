@@ -112,19 +112,21 @@ device:
     or PIXELY GLOW. The LED Chord / LED Hue seller is Shenzhen Sperll
     Optoelectronic Technology Co., Ltd.
   identification:
-    local_name_prefixes: ["SP1", "LBXDRMSKIN_LED_", "SpotLED_"]
+    local_name_prefixes: ["SP107E", "SP110E", "LBXDRMSKIN_LED_", "SpotLED_"]
     service_uuids:
-      - "0000ffe0-0000-1000-8000-00805f9b34fb"
       - "0000ff20-0000-1000-8000-00805f9b34fb"
+    notes: >
+      The SP107E and SP110E are known by name only. 0xFFE0 is the serial service
+      of countless unrelated modules, and a bare "SP1" would claim the SP105E,
+      which speaks another protocol (sp105e-magic-led).
   discovery:
     methods:
       - type: "ble_scan"
         ble:
           local_name:
             match: "prefix"
-            values: ["SP1", "LBXDRMSKIN_LED_", "SpotLED_"]
+            values: ["SP107E", "SP110E", "LBXDRMSKIN_LED_", "SpotLED_"]
           service_uuids:
-            - "0000ffe0-0000-1000-8000-00805f9b34fb"
             - "0000ff20-0000-1000-8000-00805f9b34fb"
         notes: >
           Some SPOTLED advertisement samples contain only 0x1812, so do not
@@ -153,7 +155,7 @@ device:
           client only has to scan, connect and write. Verification covers the
           SPOTLED generation; SP107E/SP110E remain source-derived.
         ble:
-          advertised_name: "SP1 / LBXDRMSKIN_LED_ / SpotLED_"
+          advertised_name: "SP107E / SP110E / LBXDRMSKIN_LED_ / SpotLED_"
           pairing_required: false
         steps:
           - action: "Power the device and scan for its advertisement."

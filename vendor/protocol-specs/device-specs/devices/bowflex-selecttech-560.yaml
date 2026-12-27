@@ -362,7 +362,7 @@ evidence:
     Reviewed 2026-12-13. No open-source client, protocol write-up or capture
     for this product was found; searches for the service UUID returned
     nothing. The UUID timestamps were decoded with the Python standard
-    library (scripts/test_bowflex_selecttech_560_spec.py).
+    library (tests/test_bowflex_selecttech_560_spec.py).
   open_questions: >
     Advertised name and advertisement contents; properties of all thirteen
     characteristics; rep-count, position, event, selected-weight and battery

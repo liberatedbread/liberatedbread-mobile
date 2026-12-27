@@ -592,7 +592,7 @@ evidence:
     implementations, their command/payload maps, a community V2/V3 support
     statement, alternate framing helpers, an annotated OTA narrative and a
     separate V3 wired installation. No raw capture or new hardware observation
-    was claimed. The focused tests in scripts/test_marstek_venus_e_spec.py
+    was claimed. The focused tests in tests/test_marstek_venus_e_spec.py
     transcribe the published algorithms with the standard library and rebuild
     the exact and synthetic vectors.
   app_static_analysis: >

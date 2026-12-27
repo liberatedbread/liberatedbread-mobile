@@ -125,7 +125,7 @@ The device's own maximum run time is not known. The HT25-0000 start accepts up
 to 65535 s (about 18 h) and the protobuf start templates up to 16383 s (about
 4.6 h), so a client should cap runs to what the owner intends.
 
-`scripts/test_orbit_bhyve_ble_spec.py` transcribes the handshake, keystream,
+`tests/test_orbit_bhyve_ble_spec.py` transcribes the handshake, keystream,
 trailer and inner CRC. It reproduces every frame vector in the spec, which uses
 an invented key, and checks the CRC rule against four plaintext requests
 published upstream.

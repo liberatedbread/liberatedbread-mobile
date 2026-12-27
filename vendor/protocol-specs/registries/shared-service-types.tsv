@@ -1,5 +1,6 @@
 type	kind	reason
 _airplay._tcp.local.	mdns	Every AirPlay receiver: Apple TVs, many TVs and speakers.
+_amzn-alexa._tcp.local.	mdns	Named after Amazon's Alexa, not after a product. A Roomba announces it, and only the name in front of it says so.
 _companion-link._tcp.local.	mdns	Apple's companion-link service; Apple TVs, HomePods, Macs.
 _device-info._tcp.local.	mdns	Apple/Avahi device-info record; carries a model string but names no product.
 _googlecast._tcp.local.	mdns	Every Cast receiver: Chromecasts, Android TVs, speakers, some VIDAA sets.

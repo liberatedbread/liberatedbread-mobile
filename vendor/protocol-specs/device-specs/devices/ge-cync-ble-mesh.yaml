@@ -739,7 +739,7 @@ evidence:
   documentation_review: >
     Reviewed 2026-11-29. The crypto was checked line by line across dimond,
     cync2mqtt, AwoX and telinkpp, which agree. Every vector in
-    protocol_details.test_vectors was rebuilt by scripts/test_ge_cync_ble_mesh_spec.py
+    protocol_details.test_vectors was rebuilt by tests/test_ge_cync_ble_mesh_spec.py
     from the stated rules with a stdlib AES checked against FIPS-197.
   open_questions: >
     What a Cync node advertises; whether the 0xda query gets a 0xdb reply;

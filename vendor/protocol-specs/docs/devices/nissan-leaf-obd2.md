@@ -247,7 +247,7 @@ A ZE1 group `0x01` reply:
 7BB 27 FF FF FF FF FF FF FF
 ```
 
-`scripts/test_nissan_leaf_obd2_spec.py` decodes this and the other vectors in the spec
+`tests/test_nissan_leaf_obd2_spec.py` decodes this and the other vectors in the spec
 (ZE0, AZE0, group `0x02`, `0x04`, `0x61`, VCM and meter frames) from the spec's own
 tables.
 

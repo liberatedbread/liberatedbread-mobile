@@ -11,19 +11,13 @@ import base64
 import hashlib
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-# Make scripts/ importable
-_scripts_dir = Path(__file__).resolve().parent
-if str(_scripts_dir) not in sys.path:
-    sys.path.insert(0, str(_scripts_dir))
-
-import wemo_control  # noqa: E402
-import wemo_discover  # noqa: E402
-import wemo_setup  # noqa: E402
+import wemo_control
+import wemo_discover
+import wemo_setup
 
 SETUP_XML = b"""<?xml version="1.0"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0">

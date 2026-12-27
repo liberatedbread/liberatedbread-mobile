@@ -15,7 +15,7 @@ device:
       app, the public Design Database Transfer desktop client, official model
       lists and manuals. The 84-byte SNMP request is desktop-derived, not a
       capture. JSON examples are synthetic and independently parsed by
-      scripts/test_brother_embroidery_lan.py.
+      tests/test_brother_embroidery_lan.py.
   protocol: "wifi"
   transport: "https"
   category: "tool"

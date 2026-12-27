@@ -24,7 +24,7 @@ device:
       React Native bundle corroborates the service and all three characteristics,
       not COBS, protobuf opcodes or live compatibility. Independent standard-
       library framing and decode checks are in
-      scripts/test_anova_precision_cooker_nano.py; vectors are not captures.
+      tests/test_anova_precision_cooker_nano.py; vectors are not captures.
   openness:
     status: "documented_api"
     reverse_engineered: true

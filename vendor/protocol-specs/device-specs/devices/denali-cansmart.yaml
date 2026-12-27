@@ -1,0 +1,589 @@
+# DENALI CANsmart / HEX ezCAN (USB) — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only):
+#   - Static analysis of the vendor's macOS apps, DENALI 2609.6 and HEX 2612.2. Both
+#     agree unless noted. The Windows apps are encrypted and were not read.
+#   - HEX's public ezCAN user manual, for ratings and what the readings mean.
+
+device:
+  name: "DENALI CANsmart / HEX ezCAN (USB)"
+  manufacturer: "HEX Innovate / DENALI Electronics"
+  manufacturer_status: "active"
+  model: "CANsmart, ezCAN Generation II and ezCAN PURE"
+  protocol: "uart"
+  category: "other"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No controller has been connected here. Everything comes from reading the vendor's
+      apps, and no real exchange has been recorded.
+  notes: >
+    A box that wires lights, horns and heated gear into a motorcycle and switches four
+    12 V circuits from the bike's own controls. DENALI's CANsmart and HEX's ezCAN are the
+    same platform and speak the same protocol.
+
+
+    Over USB it reports its serial number, versions, voltages, temperature and the
+    current on each circuit. No account is needed for that.
+
+
+    It is a USB HID device, not a serial port. The schema has no USB type, so it is filed
+    as `uart` like the other cable devices.
+
+
+    It can also switch the circuits by hand, set each electronic fuse, choose what each
+    circuit does and set light brightness. None of those writes has been tried on real
+    hardware. Firmware updates are left out.
+  discovery:
+    none: >
+      Reached by cable, so there is nothing to scan for. The vendor's apps look for USB
+      ID 1c40:044a, and the serial number request proves what is on it.
+  setup:
+    required: false
+    confidence: medium
+    notes: "Nothing to set up. The vendor's app sends nothing before its first request."
+    methods:
+      - type: "wired"
+        verified: false
+        description: >
+          Connect the controller's USB port. The manual says to turn the ignition on
+          before reading diagnostics.
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Should put the setup back to its defaults and lose the owner's choices. Save the
+        roles, rules and fuse limits first.
+      procedures:
+        - name: "Restore defaults over USB"
+          verified: false
+          basis: "Read from the vendor's app, which sends this command. Not tried on hardware."
+          steps:
+            - action: "Connect the USB port and turn the ignition on."
+            - action: "Send restore_defaults and allow 10 seconds for the reply."
+    rejoin:
+      requires_factory_reset: false
+      notes: "No network is involved, so there is nothing to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      notes: >
+        No password was found on these commands. Registration is between the vendor's app and
+        its server.
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A cable link. Nothing pairs."
+
+bus:
+  link:
+    type: "uart"
+    logic_level: "USB HID reports, USB 2.0 full speed. There is no baud rate."
+    verification: "reported"
+  style: "request_response"
+  checksum:
+    algorithm: "other"
+    scope: "XOR of every byte before it, including the first."
+    verification: "reported"
+  notes: >
+    A request is 53, total length, command, data, checksum. A reply is 4D, total length,
+    the same command, data, checksum. The length counts every byte, so it is the data
+    plus 4. A reply whose command is FF is an error, and its second data byte is the code.
+    Each request below is the whole packet, before it is put in a USB report.
+  messages:
+    - name: "read_serial"
+      description: "The unit's serial number."
+      direction: "bidirectional"
+      request: "53 04 04 53"
+      writes: false
+      verification: "reported"
+      notes: "Eight data bytes: a leading digit, one unknown byte, the number (32-bit, high byte first) and a 16-bit suffix. Shown as `EZ`, the digit, then the number as six digits. It identifies one unit, so keep it out of logs."
+    - name: "read_versions"
+      description: "Hardware and firmware versions."
+      direction: "bidirectional"
+      request: "53 04 14 43"
+      writes: false
+      verification: "reported"
+      notes: "Thirteen data bytes. Byte 3 is the hardware version. The rest are version pairs, see `versions`."
+    - name: "read_versions_newer"
+      description: "The same, for hardware whose version byte starts with 1."
+      direction: "bidirectional"
+      request: "53 04 15 42"
+      writes: false
+      verification: "reported"
+      notes: "The vendor app sends this second, only when byte 3 of the first reply is 10 to 1F."
+    - name: "read_stored_info"
+      description: "The product ID, which says which bike the unit is for."
+      direction: "bidirectional"
+      request: "53 05 1a 1f 53"
+      writes: false
+      verification: "reported"
+      notes: "32 data bytes. The first four are the product ID, low byte first. FFFFFFFF means none was written."
+    - name: "read_battery_voltage"
+      description: "Battery voltage. Other inputs use the same command, see `voltage_inputs`."
+      direction: "bidirectional"
+      request: "53 05 12 00 44"
+      writes: false
+      verification: "reported"
+      notes: "The input number, then millivolts as 32 bits, low byte first."
+    - name: "read_temperature"
+      description: "Temperature inside the unit."
+      direction: "bidirectional"
+      request: "53 04 1e 49"
+      writes: false
+      verification: "reported"
+      notes: "A signed 16-bit number, low byte first, in hundredths of a degree Celsius."
+    - name: "read_average_current"
+      description: "Average current on circuit 0. Circuits are 0 to 3."
+      direction: "bidirectional"
+      request: "53 05 a4 00 f2"
+      writes: false
+      verification: "reported"
+      notes: "The circuit number, then milliamps as 32 bits, low byte first."
+    - name: "read_peak_current"
+      description: "Peak current on circuit 0 since the ignition came on."
+      direction: "bidirectional"
+      request: "53 05 a6 00 f0"
+      writes: false
+      verification: "reported"
+      notes: "Same layout as the average."
+    - name: "read_fuse_state"
+      description: "State of circuit 0's electronic fuse."
+      direction: "bidirectional"
+      request: "53 05 a5 00 f3"
+      writes: false
+      verification: "reported"
+      notes: "The circuit number, then one state byte. What each state means is not worked out."
+    - name: "read_fuse_limit"
+      description: "Settings of circuit 0's electronic fuse."
+      direction: "bidirectional"
+      request: "53 05 a8 00 fe"
+      writes: false
+      verification: "reported"
+      notes: "The circuit number, then three 32-bit numbers, low byte first. The second is the limit in milliamps."
+    - name: "read_can_active"
+      description: "Whether the bike's data is arriving."
+      direction: "bidirectional"
+      request: "53 04 0f 58"
+      writes: false
+      verification: "reported"
+      notes: "One byte: 0 means no data."
+    - name: "read_roles"
+      description: "What each output is set up to do."
+      direction: "bidirectional"
+      request: "53 04 0e 59"
+      writes: false
+      verification: "reported"
+      notes: "32 data bytes, one role per output. Circuits 0 to 3 come first. See `circuit_roles`."
+    - name: "read_rule"
+      description: "One rule of the setup, here rule 0."
+      direction: "bidirectional"
+      request: "53 05 4b 00 1d"
+      writes: false
+      verification: "reported"
+      notes: "Counting data bytes from 0: 22 is the event, 23 the action, 25 to 28 the event value, 29 to 32 the action value and 33 to 36 the outputs. A shorter 33-byte reply has the outputs in byte 24. Numbers are low byte first. The earlier bytes are not worked out."
+    - name: "write_roles"
+      description: "Set what each output does. Only the start of the packet is shown."
+      direction: "bidirectional"
+      request: "53 24 0d"
+      writes: true
+      verification: "reported"
+      notes: "Add all 32 role bytes, then the checksum. Read them first, change the circuits you want and send the rest back unchanged. The rules must follow, see `circuit_roles.steps`."
+    - name: "circuit_on"
+      description: "Turn circuit 0 on, whatever the bike is doing."
+      direction: "bidirectional"
+      request: "53 0a af 01 00 64 01 02 00 90"
+      writes: true
+      verification: "reported"
+      notes: "Data is 1, circuit, power, 1, 2, 0. Power is probably a percentage. The app only turns horns and accessories fully on or off. The circuit stays under manual control until it is released."
+    - name: "circuit_off"
+      description: "Turn circuit 0 off, whatever the bike is doing."
+      direction: "bidirectional"
+      request: "53 0a af 01 00 00 01 02 00 f4"
+      writes: true
+      verification: "reported"
+      notes: "The same command with power 0."
+    - name: "circuit_release"
+      description: "Give circuit 0 back to its normal control."
+      direction: "bidirectional"
+      request: "53 0a af 00 00 00 01 02 00 f5"
+      writes: true
+      verification: "reported"
+      notes: "Send it after circuit_on or circuit_off."
+    - name: "all_circuits_off"
+      description: "Turn every circuit off."
+      direction: "bidirectional"
+      request: "53 0a af 01 ff 00 01 02 00 0b"
+      writes: true
+      verification: "reported"
+      notes: "Circuit FF means all of them."
+    - name: "all_circuits_release"
+      description: "Give every circuit back to its normal control."
+      direction: "bidirectional"
+      request: "53 0a af 00 ff 00 01 02 00 0a"
+      writes: true
+      verification: "reported"
+      notes: "Send this when a test ends or fails."
+    - name: "set_fuse_limit_1"
+      description: "Step 1 of 3 in setting a fuse limit, here circuit 0 to 10 A."
+      direction: "bidirectional"
+      request: "53 06 a1 00 32 c6"
+      writes: true
+      advanced: true
+      advanced_reason: "Raises or lowers the current at which the circuit cuts off. Set above what the wire and accessory can take, a fault can overheat them. Read the old limit first so you can put it back."
+      verification: "reported"
+      notes: "Data is the circuit, then the limit in amps times 5, one byte. Send all three steps in order. See `electronic_fuse`."
+    - name: "set_fuse_limit_2"
+      description: "Step 2 of 3 in setting a fuse limit, here circuit 0 to 10 A."
+      direction: "bidirectional"
+      request: "53 06 a2 00 0a fd"
+      writes: true
+      advanced: true
+      advanced_reason: "Raises or lowers the current at which the circuit cuts off. Set above what the wire and accessory can take, a fault can overheat them. Read the old limit first so you can put it back."
+      verification: "reported"
+      notes: "Data is the circuit, then the limit in amps, one byte. Send all three steps in order. See `electronic_fuse`."
+    - name: "set_fuse_limit_3"
+      description: "Step 3 of 3 in setting a fuse limit, here circuit 0 to 10 A."
+      direction: "bidirectional"
+      request: "53 09 a3 00 00 12 7a 00 91"
+      writes: true
+      advanced: true
+      advanced_reason: "Raises or lowers the current at which the circuit cuts off. Set above what the wire and accessory can take, a fault can overheat them. Read the old limit first so you can put it back."
+      verification: "reported"
+      notes: "Data is the circuit, then the limit in amps times 800000, 32 bits, low byte first. Send all three steps in order. See `electronic_fuse`."
+    - name: "reset_fuse"
+      description: "Reset circuit 0's electronic fuse after it trips."
+      direction: "bidirectional"
+      request: "53 05 a0 00 f6"
+      writes: true
+      verification: "reported"
+      notes: "Find the fault first. The manual resets it by turning the ignition off and on."
+    - name: "enable_rule"
+      description: "Let a rule drive some circuits, here rule 5 on circuit 0."
+      direction: "bidirectional"
+      request: "53 09 4e 05 01 00 00 00 10"
+      writes: true
+      verification: "reported"
+      notes: "Data is the rule, then the circuits as 32 bits, low byte first. Circuit 0 is 1, circuit 1 is 2, circuit 2 is 4 and circuit 3 is 8. Rule numbers depend on the bike, see `rule_numbers`."
+    - name: "disable_rule"
+      description: "Stop a rule driving some circuits, here rule 5 on circuit 0."
+      direction: "bidirectional"
+      request: "53 09 4f 05 01 00 00 00 11"
+      writes: true
+      verification: "reported"
+      notes: "Same data as enable_rule."
+    - name: "set_light_brightness"
+      description: "Low-beam brightness of light pair 1, here 50% by day and 20% by night."
+      direction: "bidirectional"
+      request: "53 0b 4c 01 79 08 32 14 00 02 40"
+      writes: true
+      verification: "reported"
+      notes: "This is for the BMW R1200LC group at data version 113, where the rule is 121. Data is 1, rule, 8, day percent, night percent, 0, 2. See `light_brightness`."
+    - name: "set_accessory_off_delay"
+      description: "How long an accessory stays on, here 30 seconds."
+      direction: "bidirectional"
+      request: "53 0b 4c 01 75 08 30 75 00 00 2d"
+      writes: true
+      verification: "reported"
+      notes: "For the same bikes and version, where the rule is 117. The last four data bytes are milliseconds, low byte first."
+    - name: "clear_rule_outputs"
+      description: "Stop rule 0 driving anything. Part of changing a role."
+      direction: "bidirectional"
+      request: "53 0b 4c 01 00 10 00 00 00 00 05"
+      writes: true
+      advanced: true
+      advanced_reason: "Clears the rule for every circuit, not just one. A circuit stops working until its rules are enabled again. Save every rule with read_rule first."
+      verification: "reported"
+      notes: "Data is 1, rule, 10, then the circuits it should drive, 32 bits, low byte first."
+    - name: "restore_defaults"
+      description: "Put the setup back to its defaults."
+      direction: "bidirectional"
+      request: "53 04 4d 1a"
+      writes: true
+      advanced: true
+      advanced_reason: "Erases the owner's setup. Save the roles, rules and fuse limits first. The vendor's app can set the controller up again."
+      verification: "reported"
+      notes: "The app allows 10 seconds for the reply."
+
+protocol_details:
+  usb:
+    vendor_id: "1c40"
+    product_id: "044a"
+    notes: >
+      The apps also contain 0483:a00f. That is a default in a shared library, and the
+      controller code replaces it.
+  usb_report:
+    layout: "01, data length, part number from 1, number of parts, data, then zeros to fill the report"
+    data_offset: 4
+    data_per_report: "Report size minus 4. Read the size from the device's own descriptor."
+    timeout_ms: 500
+    notes: "Replies carry the length at byte 1 and data from byte 4. Join the parts, then check the packet."
+  versions:
+    hardware: {offset: 3, length: 1}
+    pairs: "Major is one byte, minor is 16 bits, low byte first. They start at bytes 4, 0, 7 and 10."
+    notes: "The app shows them in that order after the hardware version, with no names."
+  voltage_inputs:
+    unit: "mV"
+    inputs:
+      - {number: 0, name: "Battery"}
+      - {number: 4, name: "CAN connector"}
+      - {number: 7, name: "Horn"}
+      - {number: 8, name: "Ignition"}
+      - {number: 9, name: "Brake"}
+      - {number: 10, name: "High beam"}
+      - {number: 11, name: "Left turn"}
+      - {number: 12, name: "Right turn"}
+    notes: "The manual shows input voltages only on ezCAN PURE. Other models may not answer for all of them."
+  products:
+    - {bike: "BMW R1200LC", ids: [0, 1, 4, 9, 13, 17, 39]}
+    - {bike: "BMW K1600", ids: [2, 8, 10, 14, 18, 40]}
+    - {bike: "BMW R1200", ids: [3, 5, 15, 19]}
+    - {bike: "BMW F800", ids: [6, 7, 16, 20]}
+    - {bike: "BMW R1300", ids: [35, 36, 41]}
+    - {bike: "BMW F450GS", ids: [49, 50]}
+    - {bike: "KTM or Husqvarna", ids: [21, 22, 43, 46, 47]}
+    - {bike: "Harley-Davidson", ids: [11, 12, 27, 29]}
+    - {bike: "Triumph", ids: [23, 25]}
+    - {bike: "Honda", ids: [24, 26, 42]}
+    - {bike: "Land Rover", ids: [28]}
+    - {bike: "Yamaha", ids: [30, 31]}
+    - {bike: "Ducati", ids: [32, 33]}
+    - {bike: "ezCAN PURE (12 V inputs, any bike)", ids: [34, 45]}
+    - {bike: "Aprilia", ids: [37, 38]}
+    - {bike: "CFMoto", ids: [44, 48]}
+  error_codes:
+    0x13: "The controller's memory could not be read. The app reads the memory status and tries again."
+  data_version:
+    offset: 8
+    length: 2
+    notes: "In the reply to read_versions, low byte first. Together with the product ID it decides the rule numbers."
+  circuit_roles:
+    values:
+      0x00: "Lights 1 left"
+      0x01: "Lights 1 right"
+      0x02: "Lights 1 pair"
+      0x03: "Lights 2 left"
+      0x04: "Lights 2 right"
+      0x05: "Lights 2 pair"
+      0x06: "Brake light"
+      0x07: "Accessory"
+      0x08: "Horn"
+      0x09: "Left turn"
+      0x0a: "Right turn"
+      0x0b: "Run, brake and turn, left"
+      0x0c: "Run, brake and turn, right"
+      0x0d: "Heated gear"
+      0x0e: "Disabled"
+      0x0f: "Light bar"
+      0x10: "Accessory while running"
+      0x11: "Reverse light"
+      0x12: "Front fog, left"
+      0x13: "Front fog, right"
+      0x14: "Front fog pair"
+      0x15: "ezBUS"
+      0x1a: "Run, brake and turn, left (alternative)"
+      0x1b: "Run, brake and turn, right (alternative)"
+      0x26: "Scottoiler"
+      0x27: "Cornering fog, left"
+      0x28: "Cornering fog, right"
+      0x29: "Cornering fog pair"
+      0x38: "ezBUS power"
+      0x39: "Accessory power"
+    notes: "The app has more roles, for AdMore, MotoLights, Smart T3, DS2, D7 PRO and Exposure lights. They are left out because a role alone does not set those up."
+    steps:
+      - "Save the roles, the fuse limits and every rule."
+      - "Check that the product ID and data version are in `rule_numbers`. Stop if they are not."
+      - "Send write_roles."
+      - "Send clear_rule_outputs for every rule. This clears all four circuits, so each one has to be set up again."
+      - "For each circuit, send enable_rule for every rule listed for its role."
+      - "Set the fuse limits, then read everything back."
+    steps_notes: >
+      This is the order the vendor's app uses. A new role without the rules leaves the
+      circuit following its old ones. Lights need the `lights` rules and those of their pair. The app
+      also rewrites options such as flashing with the horn, which are not worked out. It
+      leaves out the last rule in `lights` when one of them is on.
+  electronic_fuse:
+    unit: "A"
+    min: 1
+    max: 25
+    step: 1
+    notes: >
+      The app sets whole amps. The manual rates a circuit for 15 A continuous and the
+      whole unit for 30 A, and suggests 25 A in total. It says to pick a fuse 30% above
+      what the accessory draws. The fuse protects the wiring, so use wire that can carry the limit.
+  light_brightness:
+    unit: "%"
+    min: 0
+    max: 100
+    value: "Day percent, night percent, 0, 2"
+    order: "In `rule_numbers`, `brightness` lists the rules for pair 1 low beam, pair 1 high beam, pair 2 low beam, pair 2 high beam."
+    defaults: "Low beam 50 by day and 20 by night. High beam 100 for both."
+    notes: >
+      The last two bytes hold an extra option when it is on: 0 becomes its value and 2
+      becomes 6. Read the rule first and keep them. Bikes with no `brightness` list store it
+      some other way.
+  rule_numbers:
+    verification: "reported"
+    notes: >
+      The controller runs a list of rules, and their numbers change with the bike and the
+      data version. `data` is the first and last version a line is good for. Refuse any
+      other version, because the same number can be a different rule. HEX's app
+      has every line. DENALI's stops at 105 and agrees up to 104, except on CFMoto. A
+      rule the app would skip on that bike is left out. `accessory_on` is
+      enabled to turn an accessory on and disabled to turn it off.
+    bikes:
+      - bike: "BMW R1200LC, K1600, R1300, F450GS"
+        ids: [0, 2, 4, 8, 9, 10, 13, 14, 17, 18, 35, 36, 39, 40, 41, 49, 50]
+        versions:
+          - {data: [98, 103], accessory: [0, 6, 13, 103], accessory_on: 5, horn: [6, 0, 1, 10, 14, 93], brake_light: [0, 4, 11, 42, 43, 47], lights: [0, 11, 44, 45, 30, 15, 83, 84, 1], lights_1: [107, 105, 65, 67, 50, 92], lights_2: [108, 106, 66, 51, 92], accessory_off_delay: 103, brightness: [107, 105, 108, 106]}
+          - {data: [104, 104], accessory: [0, 6, 13, 108], accessory_on: 5, horn: [6, 0, 1, 10, 14, 95], brake_light: [0, 4, 11, 42, 43, 47], lights: [0, 11, 44, 45, 30, 15, 83, 84, 1], lights_1: [112, 110, 65, 67, 50, 94], lights_2: [113, 111, 66, 51, 94], accessory_off_delay: 108, brightness: [112, 110, 113, 111]}
+          - {data: [105, 110], accessory: [0, 6, 13, 110], accessory_on: 5, horn: [6, 0, 1, 10, 14, 97], brake_light: [0, 4, 11, 44, 45, 49], lights: [0, 11, 46, 47, 30, 15, 85, 86, 1], lights_1: [114, 112, 67, 69, 52, 96], lights_2: [115, 113, 68, 53, 96], accessory_off_delay: 110, brightness: [114, 112, 115, 113]}
+          - {data: [111, 112], accessory: [0, 6, 13, 116], accessory_on: 5, horn: [6, 0, 1, 10, 15, 98, 14], brake_light: [0, 4, 11, 45, 46, 50], lights: [0, 11, 47, 48, 31, 16, 86, 87, 1], lights_1: [120, 118, 68, 70, 53, 97], lights_2: [121, 119, 69, 54, 97], accessory_off_delay: 116, brightness: [120, 118, 121, 119]}
+          - {data: [113, 113], accessory: [0, 6, 13, 117], accessory_on: 5, horn: [6, 0, 1, 10, 15, 98, 14], brake_light: [0, 4, 11, 45, 46, 50], lights: [0, 11, 47, 48, 31, 16, 86, 87, 1], lights_1: [121, 119, 68, 70, 53, 97], lights_2: [122, 120, 69, 54, 97], accessory_off_delay: 117, brightness: [121, 119, 122, 120]}
+      - bike: "BMW R1200, F800"
+        ids: [3, 5, 6, 7, 15, 16, 19, 20]
+        versions:
+          - {data: [98, 106], accessory: [0, 6, 13, 113], accessory_on: 5, horn: [6, 0, 1, 10, 15, 99, 14], brake_light: [0, 4, 11, 44, 45, 49], lights: [0, 11, 46, 47, 31, 16, 92, 93, 71, 1], lights_1: [117, 115, 69, 74, 52, 94], lights_2: [118, 116, 70, 75, 53, 94], accessory_off_delay: 113, brightness: [117, 115, 118, 116]}
+          - {data: [107, 110], accessory: [0, 6, 13, 116], accessory_on: 5, horn: [6, 0, 1, 10, 15, 100, 14], brake_light: [0, 4, 11, 44, 45, 49], lights: [0, 11, 46, 47, 31, 16, 92, 93, 71, 1], lights_1: [120, 118, 69, 74, 52, 94], lights_2: [121, 119, 70, 75, 53, 94], accessory_off_delay: 116, brightness: [120, 118, 121, 119]}
+          - {data: [111, 112], accessory: [0, 6, 13, 121], accessory_on: 5, horn: [6, 0, 1, 10, 15, 100, 14], brake_light: [0, 4, 11, 44, 45, 49], lights: [0, 11, 46, 47, 31, 16, 92, 93, 71, 1], lights_1: [125, 123, 69, 74, 52, 94], lights_2: [126, 124, 70, 75, 53, 94], accessory_off_delay: 121, brightness: [125, 123, 126, 124]}
+          - {data: [113, 113], accessory: [0, 6, 13, 122], accessory_on: 5, horn: [6, 0, 1, 10, 15, 100, 14], brake_light: [0, 4, 11, 44, 45, 49], lights: [0, 11, 46, 47, 31, 16, 92, 93, 71, 1], lights_1: [126, 124, 69, 74, 52, 94], lights_2: [127, 125, 70, 75, 53, 94], accessory_off_delay: 122, brightness: [126, 124, 127, 125]}
+      - bike: "Harley-Davidson"
+        ids: [11, 12]
+        versions:
+          - {data: [98, 105], accessory: [0, 6, 13, 108], accessory_on: 5, horn: [6, 0, 1, 10, 14, 95], brake_light: [0, 4, 11, 45], lights: [0, 11, 43, 30, 15, 88, 89, 67, 1], lights_1: [112, 110, 65, 70, 48, 90], lights_2: [113, 111, 66, 71, 49, 90], accessory_off_delay: 108, brightness: [112, 110, 113, 111]}
+          - {data: [106, 106], accessory: [2, 8, 17], accessory_on: 7, horn: [8, 2, 3, 14, 18, 108], brake_light: [2, 6, 15, 54], lights: [2, 15, 52, 34, 19, 98, 99, 77, 3], lights_1: [75, 80, 57, 100], lights_2: [76, 81, 58, 100]}
+          - {data: [107, 109], accessory: [2, 8, 15, 123], accessory_on: 7, horn: [8, 2, 3, 12, 16, 106], brake_light: [2, 6, 13, 52], lights: [2, 13, 50, 32, 17, 95, 96, 74, 3], lights_1: [127, 125, 72, 77, 55, 97], lights_2: [126, 73, 78, 56, 97], accessory_off_delay: 123}
+          - {data: [110, 110], accessory: [2, 8, 15, 123], accessory_on: 7, horn: [8, 2, 3, 12, 16, 108], brake_light: [2, 6, 13, 52], lights: [2, 13, 50, 32, 17, 97, 98, 74, 3], lights_1: [127, 125, 72, 75, 55, 99], lights_2: [126, 73, 80, 56, 99], accessory_off_delay: 123}
+          - {data: [111, 113], accessory: [2, 8, 15], accessory_on: 7, horn: [8, 2, 3, 12, 17, 109, 16], brake_light: [2, 6, 13, 53], lights: [2, 13, 51, 33, 18, 98, 99, 75, 3], lights_1: [73, 76, 56, 100], lights_2: [74, 81, 57, 100]}
+      - bike: "KTM or Husqvarna"
+        ids: [21, 22, 43]
+        versions:
+          - {data: [98, 101], accessory: [2, 8, 15, 119], accessory_on: 7, horn: [8, 2, 3, 12, 108, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 44, 45, 46, 47, 31, 95, 96, 60, 61, 3], lights_1: [123, 121, 77, 79, 62, 55, 57, 58, 107], lights_2: [124, 122, 78, 63, 56, 59, 107], accessory_off_delay: 119, brightness: [123, 121, 124, 122]}
+          - {data: [102, 105], accessory: [2, 8, 15, 122], accessory_on: 7, horn: [8, 2, 3, 12, 17, 109, 16], brake_light: [2, 6, 13, 50], lights: [2, 13, 45, 46, 47, 48, 32, 96, 97, 61, 62, 3], lights_1: [126, 124, 78, 80, 63, 56, 58, 59, 108], lights_2: [127, 125, 79, 64, 57, 60, 108], accessory_off_delay: 122, brightness: [126, 124, 127, 125]}
+          - {data: [106, 107], accessory: [2, 8, 15, 125], accessory_on: 7, horn: [8, 2, 3, 12, 17, 112, 16], brake_light: [2, 6, 13, 51], lights: [2, 13, 46, 47, 48, 49, 32, 97, 98, 62, 63, 3], lights_1: [127, 79, 81, 64, 57, 59, 60, 111], lights_2: [80, 65, 58, 61, 111], accessory_off_delay: 125}
+          - {data: [108, 110], accessory: [2, 8, 15, 122], accessory_on: 7, horn: [8, 2, 3, 12, 17, 109, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 32, 95, 96, 60, 61, 3], lights_1: [126, 124, 77, 79, 62, 55, 57, 58, 108], lights_2: [127, 125, 78, 63, 56, 59, 108], accessory_off_delay: 122, brightness: [126, 124, 127, 125]}
+          - {data: [111, 112], accessory: [2, 8, 15, 127], accessory_on: 7, horn: [8, 2, 3, 12, 17, 109, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 32, 95, 96, 60, 61, 3], lights_1: [77, 79, 62, 55, 57, 58, 108], lights_2: [78, 63, 56, 59, 108], accessory_off_delay: 127}
+          - {data: [113, 113], accessory: [2, 8, 15], accessory_on: 7, horn: [8, 2, 3, 12, 17, 109, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 32, 95, 96, 60, 61, 3], lights_1: [77, 79, 62, 55, 57, 58, 108], lights_2: [78, 63, 56, 59, 108]}
+      - bike: "Triumph"
+        ids: [23, 25]
+        versions:
+          - {data: [98, 104], accessory: [2, 8, 15, 104], accessory_on: 7, horn: [8, 2, 3, 12, 16, 90], brake_light: [2, 6, 13, 44], lights: [2, 13, 41, 42, 32, 17, 80, 81, 3], lights_1: [108, 106, 62, 64, 47, 89], lights_2: [109, 107, 63, 48, 89], accessory_off_delay: 104, brightness: [108, 106, 109, 107]}
+          - {data: [105, 106], accessory: [2, 8, 15, 107], accessory_on: 7, horn: [8, 2, 3, 12, 16, 93], brake_light: [2, 6, 13, 45], lights: [2, 13, 42, 43, 32, 17, 81, 82, 3], lights_1: [111, 109, 63, 65, 48, 92], lights_2: [112, 110, 64, 49, 92], accessory_off_delay: 107, brightness: [111, 109, 112, 110]}
+          - {data: [107, 110], accessory: [2, 8, 15, 109], accessory_on: 7, horn: [8, 2, 3, 12, 16, 93], brake_light: [2, 6, 13, 45], lights: [2, 13, 42, 43, 32, 17, 81, 82, 3], lights_1: [113, 111, 63, 65, 48, 92], lights_2: [114, 112, 64, 49, 92], accessory_off_delay: 109, brightness: [113, 111, 114, 112]}
+          - {data: [111, 112], accessory: [2, 8, 15, 115], accessory_on: 7, horn: [8, 2, 3, 12, 17, 94, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 33, 18, 82, 83, 3], lights_1: [119, 117, 64, 66, 49, 93], lights_2: [120, 118, 65, 50, 93], accessory_off_delay: 115, brightness: [119, 117, 120, 118]}
+          - {data: [113, 113], accessory: [2, 8, 15, 116], accessory_on: 7, horn: [8, 2, 3, 12, 17, 94, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 33, 18, 82, 83, 3], lights_1: [120, 118, 64, 66, 49, 93], lights_2: [121, 119, 65, 50, 93], accessory_off_delay: 116, brightness: [120, 118, 121, 119]}
+      - bike: "Honda"
+        ids: [24, 26, 42]
+        versions:
+          - {data: [98, 104], accessory: [0, 6, 13, 97], accessory_on: 5, horn: [6, 0, 1, 10, 14, 87], brake_light: [0, 4, 11, 41], lights: [0, 11, 38, 39, 30, 15, 77, 78, 1], lights_1: [101, 99, 59, 61, 44, 86], lights_2: [102, 100, 60, 45, 86], accessory_off_delay: 97, brightness: [101, 99, 102, 100]}
+          - {data: [105, 106], accessory: [0, 6, 13, 100], accessory_on: 5, horn: [6, 0, 1, 10, 14, 90], brake_light: [0, 4, 11, 42], lights: [0, 11, 39, 40, 30, 15, 78, 79, 1], lights_1: [104, 102, 60, 62, 45, 89], lights_2: [105, 103, 61, 46, 89], accessory_off_delay: 100, brightness: [104, 102, 105, 103]}
+          - {data: [107, 110], accessory: [0, 6, 13, 102], accessory_on: 5, horn: [6, 0, 1, 10, 14, 90], brake_light: [0, 4, 11, 42], lights: [0, 11, 39, 40, 30, 15, 78, 79, 1], lights_1: [106, 104, 60, 62, 45, 89], lights_2: [107, 105, 61, 46, 89], accessory_off_delay: 102, brightness: [106, 104, 107, 105]}
+          - {data: [111, 112], accessory: [0, 6, 13, 108], accessory_on: 5, horn: [6, 0, 1, 10, 15, 91, 14], brake_light: [0, 4, 11, 43], lights: [0, 11, 40, 41, 31, 16, 79, 80, 1], lights_1: [112, 110, 61, 63, 46, 90], lights_2: [113, 111, 62, 47, 90], accessory_off_delay: 108, brightness: [112, 110, 113, 111]}
+          - {data: [113, 113], accessory: [0, 6, 13, 109], accessory_on: 5, horn: [6, 0, 1, 10, 15, 91, 14], brake_light: [0, 4, 11, 43], lights: [0, 11, 40, 41, 31, 16, 79, 80, 1], lights_1: [113, 111, 61, 63, 46, 90], lights_2: [114, 112, 62, 47, 90], accessory_off_delay: 109, brightness: [113, 111, 114, 112]}
+      - bike: "Harley-Davidson"
+        ids: [27, 29]
+        versions:
+          - {data: [98, 105], accessory: [0, 6, 13, 99], accessory_on: 5, horn: [6, 0, 1, 10, 14, 88], brake_light: [0, 4, 11, 42], lights: [0, 11, 89, 30, 15, 78, 79, 1], lights_1: [103, 101, 60, 62, 45, 87], lights_2: [104, 102, 61, 46, 87], accessory_off_delay: 99, brightness: [103, 101, 104, 102]}
+          - {data: [106, 106], accessory: [0, 6, 13, 102], accessory_on: 5, horn: [6, 0, 1, 10, 14, 91], brake_light: [0, 4, 11, 43], lights: [0, 11, 92, 30, 15, 79, 80, 1], lights_1: [106, 104, 61, 63, 46, 90], lights_2: [107, 105, 62, 47, 90], accessory_off_delay: 102, brightness: [106, 104, 107, 105]}
+          - {data: [107, 110], accessory: [0, 6, 13, 104], accessory_on: 5, horn: [6, 0, 1, 10, 14, 91], brake_light: [0, 4, 11, 43], lights: [0, 11, 92, 30, 15, 79, 80, 1], lights_1: [108, 106, 61, 63, 46, 90], lights_2: [109, 107, 62, 47, 90], accessory_off_delay: 104, brightness: [108, 106, 109, 107]}
+          - {data: [111, 112], accessory: [0, 6, 13, 110], accessory_on: 5, horn: [6, 0, 1, 10, 15, 92, 14], brake_light: [0, 4, 11, 44], lights: [0, 11, 93, 31, 16, 80, 81, 1], lights_1: [114, 112, 62, 64, 47, 91], lights_2: [115, 113, 63, 48, 91], accessory_off_delay: 110, brightness: [114, 112, 115, 113]}
+          - {data: [113, 113], accessory: [0, 6, 13, 111], accessory_on: 5, horn: [6, 0, 1, 10, 15, 92, 14], brake_light: [0, 4, 11, 44], lights: [0, 11, 93, 31, 16, 80, 81, 1], lights_1: [115, 113, 62, 64, 47, 91], lights_2: [116, 114, 63, 48, 91], accessory_off_delay: 111, brightness: [115, 113, 116, 114]}
+      - bike: "Yamaha"
+        ids: [30, 31]
+        versions:
+          - {data: [98, 98], accessory: [0, 6, 13, 93], accessory_on: 5, horn: [6, 0, 1, 10, 15, 80, 14], brake_light: [0, 4, 11, 26], lights: [0, 11, 23, 24, 16, 67, 68, 48, 1], lights_1: [97, 95, 46, 49, 29, 69], lights_2: [98, 96, 47, 30, 69], accessory_off_delay: 93, brightness: [97, 95, 98, 96]}
+          - {data: [99, 106], accessory: [0, 6, 13, 93], accessory_on: 5, horn: [6, 0, 1, 10, 15, 80, 14], brake_light: [0, 4, 11, 26], lights: [0, 11, 23, 24, 16, 67, 68, 48, 1], lights_1: [97, 95, 46, 50, 29, 69], lights_2: [98, 96, 47, 30, 69], accessory_off_delay: 93, brightness: [97, 95, 98, 96]}
+          - {data: [107, 110], accessory: [0, 6, 13, 95], accessory_on: 5, horn: [6, 0, 1, 10, 15, 80, 14], brake_light: [0, 4, 11, 26], lights: [0, 11, 23, 24, 16, 67, 68, 48, 1], lights_1: [99, 97, 46, 50, 29, 69], lights_2: [100, 98, 47, 30, 69], accessory_off_delay: 95, brightness: [99, 97, 100, 98]}
+          - {data: [111, 112], accessory: [0, 6, 13, 101], accessory_on: 5, horn: [6, 0, 1, 10, 15, 80, 14], brake_light: [0, 4, 11, 26], lights: [0, 11, 23, 24, 16, 67, 68, 48, 1], lights_1: [105, 103, 46, 50, 29, 69], lights_2: [106, 104, 47, 30, 69], accessory_off_delay: 101, brightness: [105, 103, 106, 104]}
+          - {data: [113, 113], accessory: [0, 6, 13, 102], accessory_on: 5, horn: [6, 0, 1, 10, 15, 80, 14], brake_light: [0, 4, 11, 26], lights: [0, 11, 23, 24, 16, 67, 68, 48, 1], lights_1: [106, 104, 46, 50, 29, 69], lights_2: [107, 105, 47, 30, 69], accessory_off_delay: 102, brightness: [106, 104, 107, 105]}
+      - bike: "Ducati"
+        ids: [32, 33]
+        versions:
+          - {data: [98, 105], accessory: [3, 9, 16, 113], accessory_on: 8, horn: [9, 3, 4, 13, 17, 104], brake_light: [3, 7, 14, 49], lights: [3, 14, 46, 47, 33, 18, 94, 95, 4], lights_1: [117, 115, 77, 62, 103], lights_2: [118, 116, 78, 63, 103], accessory_off_delay: 113, brightness: [117, 115, 118, 116]}
+          - {data: [106, 106], accessory: [3, 9, 16, 116], accessory_on: 8, horn: [9, 3, 4, 13, 17, 107], brake_light: [3, 7, 14, 50], lights: [3, 14, 47, 48, 33, 18, 95, 96, 4], lights_1: [120, 118, 78, 63, 106], lights_2: [121, 119, 79, 64, 106], accessory_off_delay: 116, brightness: [120, 118, 121, 119]}
+          - {data: [107, 107], accessory: [3, 9, 16, 118], accessory_on: 8, horn: [9, 3, 4, 13, 17, 107], brake_light: [3, 7, 14, 50], lights: [3, 14, 47, 48, 33, 18, 95, 96, 4], lights_1: [122, 120, 78, 63, 106], lights_2: [123, 121, 79, 64, 106], accessory_off_delay: 118, brightness: [122, 120, 123, 121]}
+          - {data: [108, 110], accessory: [3, 9, 16, 123], accessory_on: 8, horn: [9, 3, 4, 13, 22, 112], brake_light: [3, 7, 14, 55], lights: [3, 14, 52, 53, 38, 23, 100, 101, 4], lights_1: [127, 125, 83, 68, 111], lights_2: [126, 84, 69, 111], accessory_off_delay: 123}
+          - {data: [111, 113], accessory: [3, 9, 16], accessory_on: 8, horn: [9, 3, 4, 13, 23, 113, 17], brake_light: [3, 7, 14, 56], lights: [3, 14, 53, 54, 39, 24, 101, 102, 4], lights_1: [84, 69, 112], lights_2: [85, 70, 112]}
+      - bike: "ezCAN PURE"
+        ids: [34, 45]
+        versions:
+          - {data: [98, 106], accessory: [2, 8, 15, 95], accessory_on: 7, horn: [8, 2, 3, 12, 19, 91, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 39, 20, 82, 83, 3], lights_1: [99, 97, 65, 49, 90], lights_2: [100, 98, 66, 50, 90], accessory_off_delay: 95, brightness: [99, 97, 100, 98]}
+          - {data: [107, 110], accessory: [2, 8, 15, 97], accessory_on: 7, horn: [8, 2, 3, 12, 19, 91, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 39, 20, 82, 83, 3], lights_1: [101, 99, 65, 49, 90], lights_2: [102, 100, 66, 50, 90], accessory_off_delay: 97, brightness: [101, 99, 102, 100]}
+          - {data: [111, 112], accessory: [2, 8, 15, 103], accessory_on: 7, horn: [8, 2, 3, 12, 19, 91, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 39, 20, 82, 83, 3], lights_1: [107, 105, 65, 49, 90], lights_2: [108, 106, 66, 50, 90], accessory_off_delay: 103, brightness: [107, 105, 108, 106]}
+          - {data: [113, 113], accessory: [2, 8, 15, 104], accessory_on: 7, horn: [8, 2, 3, 12, 19, 91, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 39, 20, 82, 83, 3], lights_1: [108, 106, 65, 49, 90], lights_2: [109, 107, 66, 50, 90], accessory_off_delay: 104, brightness: [108, 106, 109, 107]}
+      - bike: "Aprilia"
+        ids: [37, 38]
+        versions:
+          - {data: [98, 106], accessory: [2, 8, 15, 106], accessory_on: 7, horn: [8, 2, 3, 12, 17, 96, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 33, 18, 86, 87, 3], lights_1: [110, 108, 68, 70, 53, 95], lights_2: [111, 109, 69, 54, 95], accessory_off_delay: 106, brightness: [110, 108, 111, 109]}
+          - {data: [107, 110], accessory: [2, 8, 15, 108], accessory_on: 7, horn: [8, 2, 3, 12, 17, 96, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 33, 18, 86, 87, 3], lights_1: [112, 110, 68, 70, 53, 95], lights_2: [113, 111, 69, 54, 95], accessory_off_delay: 108, brightness: [112, 110, 113, 111]}
+          - {data: [111, 112], accessory: [2, 8, 15, 113], accessory_on: 7, horn: [8, 2, 3, 12, 17, 96, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 33, 18, 86, 87, 3], lights_1: [117, 115, 68, 70, 53, 95], lights_2: [118, 116, 69, 54, 95], accessory_off_delay: 113, brightness: [117, 115, 118, 116]}
+          - {data: [113, 113], accessory: [2, 8, 15, 114], accessory_on: 7, horn: [8, 2, 3, 12, 17, 96, 16], brake_light: [2, 6, 13, 49], lights: [2, 13, 46, 47, 33, 18, 86, 87, 3], lights_1: [118, 116, 68, 70, 53, 95], lights_2: [119, 117, 69, 54, 95], accessory_off_delay: 114, brightness: [118, 116, 119, 117]}
+      - bike: "CFMoto"
+        ids: [44, 48]
+        versions:
+          - {data: [98, 107], accessory: [0, 6, 13, 97], accessory_on: 5, horn: [6, 0, 1, 10, 14, 90], brake_light: [0, 4, 11, 40, 41, 43], lights: [0, 11, 30, 15, 78, 79, 1], lights_1: [101, 99, 61, 46, 89], lights_2: [102, 100, 62, 47, 89], accessory_off_delay: 97, brightness: [101, 99, 102, 100]}
+          - {data: [108, 110], accessory: [0, 6, 13, 100], accessory_on: 5, horn: [6, 0, 1, 10, 14, 92], brake_light: [0, 4, 11, 40, 41, 45], lights: [0, 11, 42, 43, 30, 15, 80, 81, 1], lights_1: [104, 102, 63, 48, 91], lights_2: [105, 103, 64, 49, 91], accessory_off_delay: 100, brightness: [104, 102, 105, 103]}
+          - {data: [111, 112], accessory: [0, 6, 13, 106], accessory_on: 5, horn: [6, 0, 1, 10, 15, 93, 14], brake_light: [0, 4, 11, 41, 42, 46], lights: [0, 11, 43, 44, 31, 16, 81, 82, 1], lights_1: [110, 108, 64, 49, 92], lights_2: [111, 109, 65, 50, 92], accessory_off_delay: 106, brightness: [110, 108, 111, 109]}
+          - {data: [113, 113], accessory: [0, 6, 13, 107], accessory_on: 5, horn: [6, 0, 1, 10, 15, 93, 14], brake_light: [0, 4, 11, 41, 42, 46], lights: [0, 11, 43, 44, 31, 16, 81, 82, 1], lights_1: [111, 109, 64, 49, 92], lights_2: [112, 110, 65, 50, 92], accessory_off_delay: 107, brightness: [111, 109, 112, 110]}
+      - bike: "KTM or Husqvarna"
+        ids: [46, 47]
+        versions:
+          - {data: [98, 103], accessory: [0, 6, 13, 98], accessory_on: 5, horn: [6, 0, 1, 10, 14, 88], brake_light: [0, 4, 11, 42], lights: [0, 11, 39, 40, 30, 15, 78, 79, 1], lights_1: [102, 100, 60, 62, 45, 87], lights_2: [103, 101, 61, 46, 87], accessory_off_delay: 98, brightness: [102, 100, 103, 101]}
+          - {data: [104, 104], accessory: [2, 8, 15, 102], accessory_on: 7, horn: [8, 2, 3, 12, 16, 90], brake_light: [2, 6, 13, 44], lights: [2, 13, 41, 42, 32, 17, 80, 81, 3], lights_1: [106, 104, 62, 64, 47, 89], lights_2: [107, 105, 63, 48, 89], accessory_off_delay: 102, brightness: [106, 104, 107, 105]}
+          - {data: [105, 110], accessory: [2, 8, 15, 105], accessory_on: 7, horn: [8, 2, 3, 12, 16, 93], brake_light: [2, 6, 13, 45], lights: [2, 13, 42, 43, 32, 17, 81, 82, 3], lights_1: [109, 107, 63, 65, 48, 92], lights_2: [110, 108, 64, 49, 92], accessory_off_delay: 105, brightness: [109, 107, 110, 108]}
+          - {data: [111, 112], accessory: [2, 8, 15, 111], accessory_on: 7, horn: [8, 2, 3, 12, 17, 94, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 33, 18, 82, 83, 3], lights_1: [115, 113, 64, 66, 49, 93], lights_2: [116, 114, 65, 50, 93], accessory_off_delay: 111, brightness: [115, 113, 116, 114]}
+          - {data: [113, 113], accessory: [2, 8, 15, 112], accessory_on: 7, horn: [8, 2, 3, 12, 17, 94, 16], brake_light: [2, 6, 13, 46], lights: [2, 13, 43, 44, 33, 18, 82, 83, 3], lights_1: [116, 114, 64, 66, 49, 93], lights_2: [117, 115, 65, 50, 93], accessory_off_delay: 112, brightness: [116, 114, 117, 115]}
+      - bike: "Voge"
+        ids: [51, 52]
+        versions:
+          - {data: [98, 113], accessory: [2, 8, 15, 111], accessory_on: 7, horn: [8, 2, 3, 12, 17, 93, 16], brake_light: [2, 6, 13, 42, 43, 47], lights: [2, 13, 44, 45, 33, 18, 83, 84, 3], lights_1: [115, 113, 65, 67, 50, 92], lights_2: [116, 114, 66, 51, 92], accessory_off_delay: 111, brightness: [115, 113, 116, 114]}
+      - bike: "Ducati"
+        ids: [53, 54]
+        versions:
+          - {data: [98, 107], accessory: [3, 9, 16, 118], accessory_on: 8, horn: [9, 3, 4, 13, 17, 107], brake_light: [3, 7, 14, 50], lights: [3, 14, 47, 48, 33, 18, 95, 96, 4], lights_1: [122, 120, 78, 63, 106], lights_2: [123, 121, 79, 64, 106], accessory_off_delay: 118, brightness: [122, 120, 123, 121]}
+          - {data: [108, 110], accessory: [3, 9, 16, 123], accessory_on: 8, horn: [9, 3, 4, 13, 22, 112], brake_light: [3, 7, 14, 55], lights: [3, 14, 52, 53, 38, 23, 100, 101, 4], lights_1: [127, 125, 83, 68, 111], lights_2: [126, 84, 69, 111], accessory_off_delay: 123}
+          - {data: [111, 113], accessory: [3, 9, 16], accessory_on: 8, horn: [9, 3, 4, 13, 23, 113, 17], brake_light: [3, 7, 14, 56], lights: [3, 14, 53, 54, 39, 24, 101, 102, 4], lights_1: [84, 69, 112], lights_2: [85, 70, 112]}
+  never_send:
+    commands: ["01", "06", "08", "13", "1b", "1d", "20", "26", "27", "38", "3e", "49", "76", "7e", "ad"]
+    also: "Any packet that starts with 54. Those go to the firmware loader."
+    reason: >
+      These restart the controller, replace its firmware, change its identity or
+      registration, or do something not fully worked out. The list may not be complete, so a client should
+      send only the requests in `messages`.
+
+local_access:
+  status: native
+  summary: "Readings, circuit switching, fuse limits and circuit roles over USB, with no account or cloud."
+  covers:
+    - "Serial number, versions and which bike the unit is for"
+    - "Battery and input voltages, temperature, and current on each of the four circuits"
+    - "Switching circuits by hand, and electronic fuse limits"
+    - "What each circuit does, and light brightness"
+  not_covered:
+    - "Options such as flashing with the horn, heated gear levels and turn signal lights"
+    - "Firmware updates, which come from the vendor's server"
+    - "Accessories on the ezBUS port"
+
+remaining_unknowns:
+  - "The USB report size, which needs a real unit."
+  - "Which version pair is the main firmware."
+  - "What the fuse states mean."
+  - "Whether any write works as described on a real controller."
+  - "Whether the power byte in circuit_on is a percentage."
+  - "The full rule set for heated gear, turn signals, ezBUS and add-on lights."
+  - "Whether first-generation controllers use the same USB ID and commands."
+
+helpful_urls:
+  - title: "HEX ezCAN software and manual"
+    url: "https://hexezcan.com/software/"
+    kind: "manual"
+    description: "The vendor's downloads, including the user manual."
+  - title: "DENALI CANsmart software"
+    url: "https://denalielectronics.com/pages/cansmart-software"
+    description: "DENALI's version of the same app."

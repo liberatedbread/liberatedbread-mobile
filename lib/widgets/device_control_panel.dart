@@ -15,6 +15,7 @@ import '../providers/device_spec_match_provider.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/saved_device_provider.dart' show savedDevicesProvider;
 import '../providers/spec_choice_provider.dart';
+import '../providers/spec_codec_provider.dart';
 import '../screens/device_type_picker_screen.dart' show chooseDeviceType;
 import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
@@ -113,6 +114,23 @@ class DeviceControlPanel extends ConsumerWidget {
     // gain their names when it does rather than on the next unrelated
     // rebuild.
     final registry = ref.watch(numberRegistryProvider);
+
+    // What the core reads with no spec: the services the Bluetooth SIG
+    // defines. A spec that describes one keeps the last word on it.
+    final standard =
+        ref
+            .watch(
+              standardServicesProvider(
+                standardServicesKey(services.map((s) => s.uuid)),
+              ),
+            )
+            .valueOrNull ??
+        const <String, ServiceDto>{};
+    final standardNames = {
+      for (final service in services)
+        if (!isInfrastructureService(service.uuid))
+          ?standard[normalizeUuid(service.uuid)]?.name,
+    };
 
     // valueOrNull rather than asData: on a recompute (e.g. a spec choice was
     // just saved) riverpod re-emits AsyncLoading, and asData would go null —
@@ -457,9 +475,18 @@ class DeviceControlPanel extends ConsumerWidget {
     // List order: the services still on the main surface, then the Advanced
     // row, then the services under it. Positions, not copies — a card's key
     // is its position in `services`, wherever the list puts it.
-    final serviceOrder = <int>[
+    // With no spec, what the device is for comes before what every device has.
+    bool leads(int i) =>
+        match == null &&
+        !isInfrastructureService(services[i].uuid) &&
+        standard.containsKey(normalizeUuid(services[i].uuid));
+    final mainPositions = [
       for (var i = 0; i < services.length; i++)
         if (!groupAdvanced || !advancedPositions.contains(i)) i,
+    ];
+    final serviceOrder = <int>[
+      ...mainPositions.where(leads),
+      ...mainPositions.where((i) => !leads(i)),
       if (groupAdvanced) ...advancedPositions,
     ];
     final primaryCount = groupAdvanced
@@ -524,10 +551,16 @@ class DeviceControlPanel extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'No typed controls matched this device. Its raw Bluetooth '
-                  'services are below; values and writes are hexadecimal '
-                  'bytes. If you know what it is, choose its type to get its '
-                  'controls.',
+                  standardNames.isEmpty
+                      ? 'No typed controls matched this device. Its raw '
+                            'Bluetooth services are below; values and writes '
+                            'are hexadecimal bytes. If you know what it is, '
+                            'choose its type to get its controls.'
+                      : 'This device uses standard Bluetooth: '
+                            '${standardNames.join(', ')}. Anything the '
+                            'standard does not cover is shown as hexadecimal '
+                            'bytes. If you know what it is, choosing its type '
+                            'may add more controls.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -709,6 +742,7 @@ class DeviceControlPanel extends ConsumerWidget {
           deviceId: deviceId,
           service: service,
           matched: match,
+          standard: standard[normalizeUuid(service.uuid)],
           registry: registry,
           handledCharacteristics:
               healthPlan?.handledCharacteristicUuids ?? const {},
@@ -1350,6 +1384,10 @@ class _ServiceCard extends StatefulWidget {
   final BleDiscoveredService service;
   final MatchedSpec? matched;
 
+  /// The core's own definition of this service, when the Bluetooth SIG
+  /// defines it. Draws whatever [matched] does not describe.
+  final ServiceDto? standard;
+
   /// The vendored Bluetooth SIG registry, for naming standard services the
   /// matched spec does not describe. `AsyncValue` because it is indexed once
   /// on a background load: until it lands the card shows the bare UUID, which
@@ -1376,6 +1414,7 @@ class _ServiceCard extends StatefulWidget {
     required this.deviceId,
     required this.service,
     required this.matched,
+    this.standard,
     required this.registry,
     required this.handledCharacteristics,
     required this.foldedForReadings,
@@ -1476,6 +1515,23 @@ class _ServiceCardState extends State<_ServiceCard> {
               leading: const Icon(Icons.monitor_heart_outlined),
               title: Text(specChar?.name ?? 'Health measurement'),
               subtitle: const Text('Shown in the measurement panel above.'),
+            );
+          }
+          final standard = widget.standard;
+          final standardChar = standard == null
+              ? null
+              : findCharForUuid(standard, char.uuid);
+          // A spec that only names the characteristic says less than the
+          // standard does.
+          if (standardChar != null &&
+              (specChar == null ||
+                  specChar.formatFields.isEmpty && specChar.commands.isEmpty)) {
+            return TypedCharacteristicWidget(
+              deviceId: widget.deviceId,
+              serviceUuid: service.uuid,
+              specYaml: null,
+              specChar: standardChar,
+              discovered: char,
             );
           }
           if (matched != null && specChar != null) {

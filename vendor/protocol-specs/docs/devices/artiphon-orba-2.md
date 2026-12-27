@@ -100,7 +100,7 @@ exposed as an ordinary command here.
 
 The canonical public specification reports replaying 31 captured writes and
 acceptance of synthesized writes by a live Orba 2. This project has not run
-the hardware. `scripts/test_artiphon_orba_2_spec.py` independently rebuilds
+the hardware. `tests/test_artiphon_orba_2_spec.py` independently rebuilds
 short and fragmented reference vectors, including the mandatory FX trailer.
 
 Open: the exact metronome enum, battery reply semantics, preset-file

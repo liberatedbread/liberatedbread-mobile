@@ -10,7 +10,7 @@
 #     property.py, client.py, session.py, encryption.py, cflbinary.py, README
 #   - Apple Support "How to reset your AirPort base station" (archived)
 #   - Apple Technical Q&A QA1312 (retired): the _airport._tcp service type
-# Every frame below and in scripts/test_apple_airport_acp_spec.py was built
+# Every frame below and in tests/test_apple_airport_acp_spec.py was built
 # from the rule in protocol_details with the invented admin password
 # "example-owner-pw". The rule was first checked against node-acp's own
 # published unit-test vectors (password "testing"); none is copied here.

@@ -1275,9 +1275,16 @@ fn hex_framed_tcp_lights_are_driven_and_read_back() {
     );
     let mut reply = vec![0u8; 17];
     (reply[0], reply[1], reply[4], reply[16]) = (0x38, 1, 0x40, 0x83);
-    let state = read(&yaml, &light, reply);
+    let state = read(&yaml, &light, reply.clone());
     assert_eq!(state["is_on"], "1");
     assert_eq!(state["brightness"], "64");
+    let request = [0x38, 0, 0, 0, 0x10, 0x83];
+    assert!(plain_lan_decode_binary_reply(request.to_vec(), reply.clone()).is_reply);
+    reply[16] = 0;
+    assert!(
+        !plain_lan_decode_binary_reply(request.to_vec(), reply.clone()).is_reply,
+        "a frame that does not close as the spec says is not one"
+    );
 }
 
 /// The SPOTLED spec, which names no handler and binds no commands, comes out

@@ -104,7 +104,7 @@ Programme IDs have no offline name mapping. Scores, pressure, zone values and
 coverage are not medical or dental-health conclusions. Polling the `0303` status
 byte does not reliably detect every short active-brushing interval.
 
-`scripts/test_oclean_toothbrushes_spec.py` independently checks routing, time
+`tests/test_oclean_toothbrushes_spec.py` independently checks routing, time
 encodings, layouts, fragmentation, duplicate handling, malformed records and the
 Air 1 fallback contract without real health history.
 

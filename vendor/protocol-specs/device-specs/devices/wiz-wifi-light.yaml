@@ -56,6 +56,10 @@ device:
 
   identification:
     default_port: 38899
+    # Home Assistant's wiz integration knows it by this DHCP name
+    # (homeassistant/components/wiz/manifest.json).
+    dhcp_hostnames:
+      - "wiz_*"
 
   discovery:
     methods:

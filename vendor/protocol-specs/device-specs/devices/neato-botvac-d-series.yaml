@@ -804,7 +804,7 @@ protocol_details:
       test_vectors:
         # Inputs are RFC 7042 documentation MACs and an all-zero MAC; none
         # identifies a real robot. Outputs computed from the algorithm above
-        # and checked by scripts/test_neato_botvac_d_series_spec.py.
+        # and checked by tests/test_neato_botvac_d_series_spec.py.
         - serial_number_value: "<serial>,00005e005301,P"
           mac12: "00005e005301"
           skey: "b20f9ff9df7969151dd00158f"

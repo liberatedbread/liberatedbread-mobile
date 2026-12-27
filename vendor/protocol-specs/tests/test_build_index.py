@@ -7,20 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 import tempfile
 from pathlib import Path
 
 import jsonschema
 import pytest
 
-# Make scripts/ importable
-_scripts_dir = Path(__file__).resolve().parent
-if str(_scripts_dir) not in sys.path:
-    sys.path.insert(0, str(_scripts_dir))
-
-import build_index  # noqa: E402
-import generate_index  # noqa: E402
+import build_index
+import generate_index
 
 
 def minimal_valid_spec() -> dict:

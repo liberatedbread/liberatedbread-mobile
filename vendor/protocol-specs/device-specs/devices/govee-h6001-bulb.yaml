@@ -258,9 +258,9 @@ services:
     name: "Govee OTA Service"
     notes: >
       Firmware update service. Not needed for control. Present in the APK
-      (the app's first-generation OTA manager) and H6001 gained OTA capability in newer firmware,
-      but no public H6001 GATT dump confirms 0xfd00 on-device — treat as
-      unverified.
+      (the app's first-generation OTA manager), but no public H6001 GATT dump
+      confirms 0xfd00 on-device, and whether this bulb can be updated at all
+      is not known.
     characteristics:
       - uuid: "0000fd01-0000-1000-8000-00805f9b34fb"
         name: "OTA Write"
@@ -295,8 +295,8 @@ features:
         The 0xfd00 service (write fd01, notify fd02) is the Govee app's
         first-generation OTA path; govee-rgbic-light places the same path on
         the H605x lamp line. That H6001 firmware carries it is app-derived
-        only: no public H6001 GATT dump shows 0xfd00 on-device, and newer
-        H6001 firmware is only reported to have gained OTA.
+        only: no public H6001 GATT dump shows 0xfd00 on-device, and nothing shows
+        an H6001 taking an update.
 
 entities:
   - platform: "light"

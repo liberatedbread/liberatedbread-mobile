@@ -16,7 +16,7 @@ device:
       project. Protocol facts come from static analysis of the public Android
       companion app and Brother's PP1/PP1E operation manual. Every protocol
       fact is reported, not confirmed. Test vectors are synthetic and are
-      independently rebuilt by scripts/test_brother_skitch_pp1.py.
+      independently rebuilt by tests/test_brother_skitch_pp1.py.
   protocol: "ble"
   transport: "ble-gatt"
   category: "tool"
@@ -571,7 +571,7 @@ protocol_details:
   test_vectors:
     description: >
       Synthetic documentation vectors, not captures and not tied to a real
-      unit. scripts/test_brother_skitch_pp1.py independently rebuilds command
+      unit. tests/test_brother_skitch_pp1.py independently rebuilds command
       frames and design envelopes using only the Python standard library for
       the algorithms, then decodes the response examples against these
       layouts.

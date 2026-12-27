@@ -124,7 +124,9 @@ device:
       lock on their own, so store them like a house key and never log them.
 
   identification:
-    local_name_prefix: "S2"
+    notes: >
+      Known by the whole shape of the name (the pattern in discovery). A bare
+      "S2" also claimed phones and watches.
     manufacturer_data:
       description: >
         The BLE advertisement local name encodes the last 6 MAC octets in
@@ -152,7 +154,7 @@ device:
         ble:
           local_name:
             match: "regex"
-            value: "^S[0-9]"
+            value: "^S[0-9][0-9A-Za-z]*_[0-9a-fA-F]{6}$"
         notes: >
           Rebadged TTLock deadbolts commonly advertise an "S2xx"-style name whose
           suffix is the reversed last-6-MAC. Because OEMs rename freely, confirm

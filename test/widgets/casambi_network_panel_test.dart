@@ -110,6 +110,13 @@ void main() {
 
     await tester.tap(find.text('Forget this network'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(settings.values, isNotEmpty);
+    await tester.tap(find.text('Forget this network'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
+    await tester.pumpAndSettle();
     expect(settings.values, isEmpty);
     expect(find.text('Get the key'), findsOneWidget);
     expect(
@@ -137,6 +144,8 @@ void main() {
     );
 
     await tester.tap(find.text('Forget this network'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     expect(await container.read(casambiNetworkProvider(other).future), isNull);
   });

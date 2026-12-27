@@ -16,9 +16,9 @@ record rate).
 
 Verified end to end against one unit (`GVH5075_BBCC`, firmware 1.04.07,
 hardware 1.03.02) from a Raspberry Pi 5 on BlueZ 5.82 with bleak 3.0.2, on
-2026-08-12/13 (sub-zero sign-bit check 2026-08-16). Seventeen sibling
-models (H5051/H5052, H5071/H5072/H5074, H5100–H5112 family, H5129,
-H5174/H5177–H5179) are covered by the spec but were **not tested** — their
+2026-08-12/13 (sub-zero sign-bit check 2026-08-16). Twenty sibling
+models (H5051/H5052, H5071/H5072/H5074, H5100–H5105, H5108, H5110–H5112,
+H5129, H5174, H5177–H5179) are covered by the spec but were **not tested** — their
 advertisement layouts differ and are carried from community parsers.
 
 Machine-readable spec: `device-specs/devices/govee-h5075-thermo.yaml`.
@@ -27,11 +27,11 @@ Machine-readable spec: `device-specs/devices/govee-h5075-thermo.yaml`.
 
 | Property | Value |
 |----------|-------|
-| Model Number | H5075 (+ 17 untested sibling models, see spec `device.variants`) |
+| Model Number | H5075 (+ 20 untested sibling models, see spec `device.variants`) |
 | Chipset | Telink TLSR8253F512 BLE SoC |
 | Radio | BLE (legacy advertising, ~2.04 s interval) |
 | FCC ID | 2AQA6-H5075 (grantee Shenzhen Intellirocks Tech, granted 2019-12-13) |
-| Advertised name | `GVH5075_XXXX` (H5074 and H5179 use `Govee_<model>_XXXX`) |
+| Advertised name | `GVH5075_XXXX`. Siblings also use `Govee_H5074_…`, `Govee_H5179_…`, `GV5111…`, `GV5112…`, `GV5129…`, `GV5179…` and `B5178…` |
 | Advertised service | 16-bit UUID `0xEC88` (`0000ec88-0000-1000-8000-00805f9b34fb`) |
 | Manufacturer company ID | `0xEC88` (60552) |
 
@@ -40,6 +40,11 @@ The scan response carries an iBeacon frame whose proximity UUID spells
 sees it, and it is not advertised as a service UUID — though a GATT service
 with that UUID does exist once connected. Note that btmon prints iBeacon
 fields byte-swapped.
+
+**It is not an Apple device.** iBeacon is Apple's format and carries Apple's
+company ID (`0x004C`) whoever makes the hardware, so a scanner that names the
+maker from that ID gets it wrong. The spec matches the beacon by its full
+prefix: `02 15`, the UUID, then major `50 75`.
 
 ## Initial Setup
 
@@ -56,7 +61,7 @@ payload. Connect only when you want the two-decimal reading, the record
 count, or history.
 
 **Factory reset**: pull the batteries for 10+ seconds. There are no stored
-credentials and no pairing state to clear (not executed on the test unit —
+credentials and no pairing state to clear (not tested —
 expected behaviour of a broadcast-only device).
 
 **Rebinding**: trivial — no persistent connection state; just scan from the
@@ -94,6 +99,26 @@ Worked example: `00 04 18 87 61 00` → raw `0x041887` = 268423 → 26.8 °C,
 The encoding has no room for exactly 100.0 % humidity (would carry into the
 temperature digits); clamp vs overflow is untested.
 
+### What a client can do with the spec today
+
+The spec schema cannot bind a reading to an advertisement yet. So the spec
+gives both halves:
+
+- **Without connecting**: `protocol_details.advertisement_layouts` holds the
+  decode as data, with an example payload for every model. A scanner has to be
+  written to read it.
+- **Connected (H5075 only)**: the Temperature and Humidity entities poll
+  `aa 0a` and read the answer from `…2011`. A client that already follows
+  entity bindings needs nothing new. Battery is not bound, because one
+  characteristic can carry only one reply layout.
+
+### H5108 (GoveeLife Smart Thermometer R1)
+
+The refrigerator and freezer sensor broadcasts too, so you can read it without
+its Wi-Fi gateway or an account. The packed value sits one byte later (bytes 2
+to 4). Byte 5 is the battery, with a sensor-error flag in its top bit. This comes
+from the open `govee-ble` parser and has not been checked on a sensor.
+
 ### BLE Services
 
 | UUID | Name | Description |
@@ -102,8 +127,8 @@ temperature digits); clamp vs overflow is untested.
 | `494e5445-…-2011` | Device Data / Command (read/write/notify) | 20-byte command channel; byte 0 = `0xAA` read / `0x33` set, byte 1 = opcode, byte 19 = XOR of bytes 0–18 |
 | `494e5445-…-2012` | History Download Request (read/write/notify) | Write `33 01` here to start a history transfer |
 | `494e5445-…-2013` | History Download Response (read/notify) | Subscribe **before** writing `…2012`; subscribing afterwards yields nothing and is not recoverable |
-| `00010203-…-1912` | Govee Auth Service | Carries only `…2b12` on this unit; **no handshake was required** — every command answered in the clear |
-| `00010203-…-2b12` | Auth Config (read/write-without-response/notify) | Reads back a single `0x00` |
+| `00010203-…-1912` | Telink OTA Service | Firmware updates. Carries only `…2b12` on this unit; **no handshake was required** — every command answered in the clear |
+| `00010203-…-2b12` | Telink OTA Data (read/write-without-response/notify) | Reads back a single `0x00`. Do not write to it: a write starts an update |
 | `00001800-…-34fb` | Generic Access | Device name, appearance (unset), connection params |
 | `0000180a-…-34fb` | Device Information | PnP ID only — no version strings; use `aa 0d`/`aa 0e` instead |
 

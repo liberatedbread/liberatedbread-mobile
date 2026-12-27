@@ -38,7 +38,7 @@ primary key and the response the distinct common key. `requestId` correlates
 replies. Only `DT002` / `xTool Omni Printer O1` is accepted as this model.
 
 The spec carries a synthetic request with requestId 305419896 and IV
-`000102030405060708090a0b0c0d0e0f`. `scripts/test_xtool_o1_omni_spec.py`
+`000102030405060708090a0b0c0d0e0f`. `tests/test_xtool_o1_omni_spec.py`
 reproduces its ciphertext using the public fixed key, not an owner credential.
 
 ### Instruction envelope

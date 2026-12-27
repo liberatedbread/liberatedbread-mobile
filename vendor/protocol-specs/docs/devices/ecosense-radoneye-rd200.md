@@ -195,7 +195,7 @@ Use the manuals' exact conversion **1 pCi/L = 37 Bq/m³**. Multiplying Bq/m³ by
 0.027 is only a presentation approximation. Preserve native values and round
 only when displaying them.
 
-`scripts/test_ecosense_radoneye_rd200_spec.py` independently constructs and
+`tests/test_ecosense_radoneye_rd200_spec.py` independently constructs and
 parses both measurement generations, status, exact lengths, malformed/non-finite
 inputs, unit conversion, and the advanced history-erase boundary. Passing these
 checks does not establish hardware compatibility.

@@ -5,5 +5,5 @@ pytest~=8.3
 # constraint can turn a green `ruff check .` red on an unrelated PR. 0.14.14 is
 # what `~=0.14` last resolved to; bump deliberately.
 ruff==0.14.14
-# AES-128-CBC for scripts/test_rabbit_air_spec.py (Rabbit Air LAN crypto proof)
+# AES-128-CBC for tests/test_rabbit_air_spec.py (Rabbit Air LAN crypto proof)
 cryptography~=46.0

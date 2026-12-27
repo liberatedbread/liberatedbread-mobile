@@ -1,6 +1,7 @@
 """Regression tests for advertised-name/service identity collisions."""
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -15,6 +16,7 @@ def load(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
 def specs():
     return {
         path.stem: load(path)
@@ -571,3 +573,119 @@ def test_atc_thermometer_is_known_by_the_address_in_its_own_payload():
     assert service_data_evidence(spec, {uuid: atc1441}) == 2
     assert service_data_evidence(spec, {uuid: pvvx}) == 2
     assert service_data_evidence(spec, {uuid: other}) == 1
+
+
+def short(uuid16):
+    return f"0000{uuid16}-0000-1000-8000-00805f9b34fb"
+
+
+# Classic service classes, serial modules and SDK examples: no product's own.
+GENERIC = {short(u) for u in ("00ff", "1000", "ffd5", "ffe0", "ffe5")}
+
+
+def test_generic_services_never_identify_alone():
+    offenders = []
+    for stem, spec in specs().items():
+        device = spec["device"]
+        blocks = [device.get("identification") or {}]
+        blocks += [
+            m.get("ble") or {}
+            for m in device.get("discovery", {}).get("methods") or []
+            if m.get("type") == "ble_scan"
+        ]
+        if any(
+            GENERIC & set(b.get("service_uuids") or []) and not b.get("require_name_and_service")
+            for b in blocks
+        ):
+            offenders.append(stem)
+    assert not offenders, "Go by name, or set require_name_and_service: " + ", ".join(offenders)
+
+
+def matching(name, services=(), company=None):
+    return {
+        stem for stem, spec in specs().items() if matches(spec, name, list(services), company)
+    }
+
+
+def test_airpods_are_not_a_motorcycle_light():
+    services = [short(u) for u in ("1000", "110b", "110c", "110e", "111e", "1200")]
+    assert matching("AirPods Pro", services) == set()
+    assert matching("Multi_LED") == {"proglow-motorcycle-led"}
+
+
+def test_govee_thermometers_plugs_and_lights_are_kept_apart():
+    for name in ("GVH5075_BBCC", "GVH5177_1234", "Govee_H5074_1234", "Govee_H5179_1234"):
+        assert matching(name) == {"govee-h5075-thermo"}, name
+    assert matching("GVH5086ABCD") == {"govee-h5080-plug"}
+    assert "govee-rgbic-light" in matching("GVH6199ABCD")
+    assert "govee-h5075-thermo" not in matching("GVH6199ABCD")
+
+
+def test_an_h5075_is_known_by_its_beacon_and_other_beacons_are_not():
+    """Its scan response is an iBeacon, under Apple's company ID and no name."""
+    spec = specs()["govee-h5075-thermo"]
+    beacon = bytes.fromhex("0215494e54454c4c495f524f434b535f48575075f2ffc2")
+    assert matches(spec, "", [], 76, beacon)
+    # Another iBeacon, another Govee major, an Apple record, no payload.
+    assert not matches(spec, "", [], 76, bytes.fromhex("0215" + "11" * 16 + "50750001c5"))
+    assert not matches(spec, "", [], 76, beacon.replace(b"\x50\x75", b"\x50\x74"))
+    assert not matches(spec, "", [], 76, bytes.fromhex("1005031c"))
+    assert not matches(spec, "", [], 76)
+
+
+def test_names_that_replaced_a_generic_service_still_match():
+    for name, stem in {
+        "LEDGlowMoto": "seeblue-motorcycle-led",
+        "SP105E": "sp105e-magic-led",
+        "SP107E": "leds2rave4-lunchbox-led",
+        "SP630E": "banlanx-sp6xxe",
+        "Slacker_1234567890": "motool-slacker",
+        "Triones~0001": "qh-happylighting-led-strips",
+        "D11s_0001": "fichero-d11-printer",
+        "SF-GGS-CB": "spider-farmer-ggs",
+        "S202_abcdef": "ttlock-sciener-ble",
+    }.items():
+        assert matching(name) == {stem}, name
+    assert "ttlock-sciener-ble" not in matching("S24 Ultra")
+    badge = "bluetooth-led-name-badge"
+    assert badge in matching("LSLED", [short("fee0")])
+    assert badge not in matching("Amazfit Bip", [short("fee0")])
+
+
+def test_hue_and_aranet_are_known():
+    fe0f = short("fe0f")
+    assert matching("Hue Lamp", [fe0f]) == {"philips-hue-bluetooth"}
+    assert matching("Desk", [fe0f]) == {"philips-hue-bluetooth"}
+    assert matching("Aranet4 00000") == {"aranet4"}
+    assert matching("", [short("fce0")]) == {"aranet4"}
+
+
+def test_bosch_glm_request_frames_carry_the_documented_checksum():
+    """CRC-8, polynomial 0xA6, initial 0xAA, over every frame the spec states."""
+    spec = specs()["bosch-glm-rangefinder"]
+
+    def crc(data):
+        value = 0xAA
+        for byte in data:
+            value ^= byte
+            for _ in range(8):
+                value = ((value << 1) ^ (0xA6 if value & 0x80 else 0)) & 0xFF
+        return value
+
+    char = spec["services"][0]["characteristics"][0]
+    details = spec["protocol_details"]
+    frames = [bytes(char["commands"]["request_readings"]["value"])]
+    frames += [bytes.fromhex(h) for h in details["classic_models"]["requests"].values()]
+    frames += [bytes.fromhex(e["bytes"]) for e in details["request_frame"]["examples"]]
+    assert len(frames) == 9
+    for frame in frames:
+        assert crc(frame[:-1]) == frame[-1], frame.hex(" ")
+
+
+def test_the_h5108_example_decodes_as_stated():
+    fmt = specs()["govee-h5075-thermo"]["payload_formats"]["H5108_Advertisement"]
+    data = bytes.fromhex(fmt["example"])
+    raw = int.from_bytes(data[2:5], "big")
+    magnitude = (raw & 0x7FFFFF) // 1000 / 10
+    assert (-magnitude if raw & 0x800000 else magnitude) == -18.0
+    assert data[5] & 0x7F == 100

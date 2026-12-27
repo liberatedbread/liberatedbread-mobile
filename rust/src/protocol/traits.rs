@@ -62,6 +62,20 @@ pub trait DeviceProtocol: Send + Sync {
     /// Decode raw bytes from a BLE read/notify into named values.
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError>;
 
+    /// [`Self::decode_value`] given the records that came just before, oldest
+    /// first, for a protocol whose reading takes more than one: a cadence
+    /// sensor sends running totals, and a rate is the difference of two.
+    ///
+    /// Defaults to ignoring them.
+    fn decode_after(
+        &self,
+        char_uuid: &str,
+        _recent: &[Vec<u8>],
+        bytes: &[u8],
+    ) -> Result<DecodedValues, ProtocolError> {
+        self.decode_value(char_uuid, bytes)
+    }
+
     /// List available command names for a characteristic, in the order the
     /// spec declares them. Callers must not sort: the order is the author's.
     fn commands_for_characteristic(&self, char_uuid: &str) -> Vec<String>;
@@ -73,9 +87,7 @@ pub trait DeviceProtocol: Send + Sync {
     /// Presentation metadata for each format field, in the same order as
     /// [`Self::fields_for_characteristic`].
     ///
-    /// Defaults to empty: the built-in SIG profiles decode fixed layouts that
-    /// carry no spec-declared scaling, so only the spec-driven protocol has
-    /// anything to report here.
+    /// Defaults to empty, for a protocol whose values say all there is to say.
     fn field_meta_for_characteristic(&self, _char_uuid: &str) -> Vec<FieldMeta> {
         Vec::new()
     }

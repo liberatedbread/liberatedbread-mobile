@@ -82,6 +82,13 @@ opcodes (Request Control `0x00`, Set Target Power `0x05`, Start `0x07`…). A
 concrete FTMS-speaking machine should cite that file rather than re-listing the
 profile.
 
+### Bluetooth Mesh lights
+
+Lights on the Bluetooth SIG Mesh standard (`0x1827` before setup, `0x1828` after)
+share one spec, [Bluetooth Mesh lights](../devices/bluetooth-mesh-light.md),
+whoever made them. A maker's own spec is only needed for what the standard does
+not cover, such as its reset gesture or vendor messages.
+
 > **Convention.** When a service or characteristic is SIG-standard, say so and
 > point at the GSS rather than restating the byte layout. A future schema field
 > (`standard: true`) is proposed in

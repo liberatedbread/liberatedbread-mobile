@@ -33,7 +33,7 @@ Don't unpair in the vendor app, and export the key again after any of these.
 
 The machine-readable spec is
 [`device-specs/devices/fossil-hybrid-hr.yaml`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/fossil-hybrid-hr.yaml).
-Its synthetic vectors are rebuilt by `scripts/test_fossil_hybrid_hr_spec.py`.
+Its synthetic vectors are rebuilt by `tests/test_fossil_hybrid_hr_spec.py`.
 
 ## Hardware
 

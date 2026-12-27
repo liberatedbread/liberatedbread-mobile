@@ -146,6 +146,30 @@ device:
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
+  usb_console:
+    notes: >
+      A separate text console on the bar's USB port, from the maker's 2018 Mac
+      instructions. It covers the older bars set up by cable; nobody has shown that
+      a Bluetooth bar answers it. A command alone reads the setting; with a value
+      it changes it. Turn the ignition on without starting the engine, and refit
+      the dust cap afterwards.
+    link: "USB serial, 9600 baud, 8N1. Press Return for the `#>` prompt."
+    firmware: "2.0.2 or later for every command here."
+    identify: "`sysinfo` gives the serial number and firmware version. Keep the serial number out of logs."
+    help: "`help <command>` lists its values. Safe to use for finding out what a bar supports."
+    commands:
+      - {name: "senLevel", values: "off, or low, medium, high, sport, each with 1 to 3", default: "medium3", effect: "How easily slowing down lights the brake light"}
+      - {name: "brkPwm", values: "0 to 7", default: "7", effect: "Brake light brightness"}
+      - {name: "brkFlash", values: "0, 2, 4, 6, 8, 10", default: "4", effect: "Brake light flashing, 0 is off"}
+      - {name: "decelDelay", values: "0 to 3", default: "2", effect: "Extra seconds of brake light after slowing"}
+      - {name: "licStatus", values: "on, off", default: "off", effect: "Number plate light"}
+      - {name: "tailStatus", values: "on, off", default: "on", effect: "Tail light"}
+      - {name: "signal", values: "standard, sequential", default: "sequential", effect: "Turn signal style"}
+      - {name: "brkStrobe", values: "off, 5s, 10s, 20s, on", default: "5s", effect: "White strobe while braking"}
+      - {name: "accStrobe", values: "on, off", default: "off", effect: "White strobe while slowing"}
+      - {name: "tipOver", values: "on, off", default: "on", effect: "Hazard lights if the bike falls over"}
+    reset: "`defaultCfg` puts every setting back to its default."
+    unknown: "Which line ending the bar needs. The manual's turn-signal example also leaves out the word `signal`."
   protobuf:
     package: "messaging_common"
     schema_file: "lightbar.pb.dart"

@@ -22,7 +22,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = ROOT / "device-specs" / "devices" / "awair-local.yaml"
-FIXTURE_DIR = ROOT / "scripts" / "fixtures" / "awair-local"
+FIXTURE_DIR = ROOT / "tests" / "fixtures" / "awair-local"
 OLD_CONFIG_PATH = "/settings/config/data"
 NEW_CONFIG_PATH = "/settings/data"
 LATEST_PATH = "/air-data/latest"

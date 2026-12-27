@@ -14,6 +14,9 @@ routing out, on UniFi, MikroTik, OPNsense, OpenWrt, Firewalla and consumer
 routers — is the shared how-to at
 [liberatedbread.com/firewall](https://liberatedbread.com/firewall/).
 
+On OpenWrt and MikroTik, [Router Setup](router-setup.md) does both halves: it
+finds your devices, asks what each may do, and writes the rules.
+
 !!! warning "Firewall first. A DNS list is the second layer."
     A device that ignores the resolver your router hands out, hardcodes one,
     or connects to a literal address walks straight past any DNS list. Block
@@ -67,11 +70,12 @@ The docs build publishes every list next to the [JSON API](api/index.md):
 | `/api/v1/blocklists/devices/<id>/<profile>.<format>` | One device — prefer these: block what you own |
 | `/api/v1/blocklists/index.json` | Every egress entry, which files exist, and which specs have no egress data yet |
 
-Two profiles:
+Three profiles:
 
 | Profile | Blocks | For |
 |---------|--------|-----|
 | `updates` | Only names with a `firmware_check` or `firmware_download` role | Stopping the update while the vendor app usually keeps working away from home (where a device's update offer rides its main cloud link, that link is listed too). Weakest: it stops the update hosts the specs *name*, and vendors move update traffic without notice. |
+| `ads` | Only names with an `advertising` or `telemetry` role | A TV that phones home about what you watch. Published only for devices with such names, which today means [LG](devices/lg-webos.md). It does not touch the ads inside a streaming app. |
 | `cloud` | Every name the device itself contacts, except time | Cutting the device off. The DNS companion to the firewall rule. |
 
 Formats, by what you run:
@@ -201,9 +205,10 @@ robot's local password — the vendor app's, or a password tool's — not to the
 robot. The [spec](devices/irobot-roomba.md) records them as `app` hosts, so
 the generated lists carry nothing for it: a list built from those names would
 break the password route and leave the robot untouched. The robot's own
-connection is to an AWS IoT endpoint no public source names. Firewall it by
-address, which needs no hostname — the
-[Roomba worked example](https://liberatedbread.com/firewall/) walks through it.
+connection is to an AWS IoT endpoint no public source names. Firewall the robot
+itself, which needs no hostname: [Router Setup](router-setup.md) does it on
+OpenWrt and MikroTik, and the
+[Roomba worked example](https://liberatedbread.com/firewall/) covers the rest.
 
 ## After the vendor is gone
 

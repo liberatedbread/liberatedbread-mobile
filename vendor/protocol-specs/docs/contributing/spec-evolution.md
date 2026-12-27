@@ -14,7 +14,7 @@ library — solves the same problems from the opposite direction.
 ## First, the thing not to lose
 
 The design decision that makes this registry worth having is **implementable from
-the file**. The bytes are in the YAML; `scripts/test_wemo_spec.py` proves a spec
+the file**. The bytes are in the YAML; `tests/test_wemo_spec.py` proves a spec
 can be transcribed into a working client using only the standard library. That is
 the bar, and every proposal below is judged against it: does it make specs *more*
 reproducible from the file alone, or does it push knowledge back out into code?
@@ -677,7 +677,7 @@ P12, the schema change is not the interesting part.
 **Status: landed.** `$defs/mdns_txt_match`, `identification.mdns_txt_match` and
 `discovery.methods[].mdns.{txt_match,platform_fallback}` are in `schema.json`;
 `ratgdo` and the new `esphome-device` are the two halves of the worked example,
-and `scripts/test_esphome_spec.py` holds the family to it. Kept here as the
+and `tests/test_esphome_spec.py` holds the family to it. Kept here as the
 worked reasoning; the rest of this section is written as it was proposed.
 
 **Problem.** `identification.mdns_service_type` is a single string, matched by
@@ -914,7 +914,7 @@ in the mobile app, which is the second half of this change.
 ### P18 — An executable account-token flow { #p18 }
 
 **Status: landed.** `token_flow` is in `schema.json` on `setup_method`, the
-iRobot Roomba and eufyMake E1 specs carry one, and `scripts/test_token_flow.py`
+iRobot Roomba and eufyMake E1 specs carry one, and `tests/test_token_flow.py`
 drives both from the YAML. The rest of this section is written as it was
 proposed.
 
@@ -1155,6 +1155,32 @@ platform. Letting service data find a device by itself is a later step.
 
 **Compatibility.** Additive. A client that ignores both ranks as it did before.
 
+### P25 — The name in a router's lease list { #p25 }
+
+**Status: landed.** `identification.dhcp_hostnames` is in `schema.json`, eight
+specs state it, and `scripts/router_setup.py` reads it.
+
+**Problem.** Every discovery method asks a device a question, and a device that
+is asleep does not answer. A docked Roomba goes silent between jobs, so a scan
+misses exactly the device its owner wants to block. The router still knows it,
+by the name it gave when it asked for an address, and no field held that name.
+
+**Evidence.** Home Assistant finds these devices from DHCP by name, in each
+integration's `manifest.json`: `irobot-*` and `roomba-*`, `roborock-*`,
+`yeelink-*`, `wiz_*`, `twinkly-*`, `rachio-*`, `reolink*` and `zengge_*`. A MAC
+prefix is no substitute. Three of the prefixes it lists for Roombas belong to
+AzureWave, which makes the radio, and laptops carry them too.
+
+**Proposal, as landed.** A list of names in lower case, with `*` for the part
+that varies, compared without regard to case. A match counts as much as a reply
+to a probe, so the [spec-format guide](../api/spec-format.md) asks for names that
+point at one product, and for a comment saying where each one comes from.
+
+**Compatibility.** Additive. The mobile app does not read the key. It can't see a
+router's lease list, but the same names turn up in mDNS, so it could.
+
+**Effort.** Schema, eight specs, script, tests and docs: done.
+
 ## Strategic / optional
 
 ### P7 — A normalized capability vocabulary { #p7 }
@@ -1269,6 +1295,7 @@ this page classifiable.
 | [P22](#p22) | Keeping a BLE link open | High | Low | **Landed (schema)** — needs the mobile consumer |
 | [P23](#p23) | A name and a service together | High | Low | **Landed (schema)** — needs the mobile consumer |
 | [P24](#p24) | Breaking ties between matches | Medium | Low | **Landed (schema)** — needs the mobile consumer |
+| [P25](#p25) | The name in a router's lease list | Medium | Very low | **Landed** |
 | [P7](#p7) | Normalized capability vocabulary | High | Medium | Needs a design pass |
 | [P8](#p8) | Rename `command_class` → `adapter_class` | Low | Low | Governance |
 | [P9](#p9) | SemVer the schema | Medium | Low | Governance — enables the rest |

@@ -1,0 +1,198 @@
+# Radtel RT-950 Pro (programming cable) — Device Spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (facts only):
+#   - PE1HVH's RT-950 Pro protocol and memory notes, measured on a real radio.
+#   - Radtel's own programming software bundle, for the cable's driver.
+
+device:
+  name: "Radtel RT-950 Pro (programming cable)"
+  manufacturer: "Radtel"
+  manufacturer_status: "active"
+  model: "RT-950 Pro handheld radio"
+  protocol: "uart"
+  category: "other"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No radio has been connected here. An open project measured the link and the
+      memory map on one RT-950 Pro with firmware 0.29.
+  notes: >
+    A handheld two-way radio with APRS and GPS. Over its programming cable it hands
+    over its channels, zone names and settings, which makes a backup possible
+    without Radtel's software.
+
+
+    This spec only reads. Writing is left out on purpose: older units with 960
+    channels appear to keep calibration data where newer ones keep channels.
+
+
+    This is the Pro. The plain RT-950 is a different radio inside, and nothing here
+    was checked on it.
+  discovery:
+    none: >
+      Reached by cable, so there is nothing to scan for. The person picks the
+      serial port, and the model reply below proves what is on it.
+  setup:
+    required: false
+    confidence: medium
+    notes: "Nothing to set up: plug in the cable, turn the radio on and open the port."
+    methods:
+      - type: "wired"
+        verified: false
+        description: >
+          Connect Radtel's USB programming cable and open its serial port. Radtel
+          bundles a CH340-family driver for it.
+    factory_reset:
+      applicable: false
+      effect: >
+        Reading the radio stores nothing on it, so there is nothing to reset.
+    rejoin:
+      requires_factory_reset: false
+      notes: "No network is involved, so there is nothing to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      notes: >
+        No password. The scrambling on this link is not security: the client picks
+        the key and sends it in the clear. A backup can hold the owner's callsign and
+        private channels, so treat it as personal.
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Only one program can hold the serial port. Close CHIRP or Radtel's software first."
+    enter_pairing_mode:
+      required: false
+    notes: "A cable link. Nothing pairs. The radio's own Bluetooth is not covered here."
+
+bus:
+  link:
+    type: "uart"
+    baud: 115200
+    framing: "8N1"
+    logic_level: "Through the USB programming cable"
+    verification: "reported"
+  style: "request_response"
+  checksum:
+    algorithm: "none"
+    verification: "reported"
+  notes: >
+    Send the messages in this order: start, bands, model, choose_key, reads, end. The
+    model request cannot be skipped, because without it the radio ignores choose_key.
+  messages:
+    - name: "start_session"
+      description: "Puts the radio in programming mode. The text is PROGRAMBT9000U."
+      direction: "bidirectional"
+      request: "50 52 4f 47 52 41 4d 42 54 39 30 30 30 55"
+      response: "06"
+      writes: false
+      verification: "reported"
+    - name: "read_bands"
+      description: "16 bytes that look like the radio's band limits in MHz."
+      direction: "bidirectional"
+      request: "46"
+      response: "01 36 01 74 04 00 05 20 02 00 02 60 01 03 30 04"
+      writes: false
+      verification: "reported"
+      notes: "The band reading is a guess. No reply carries the firmware version."
+    - name: "read_model"
+      description: "12 characters: RT-950 padded with spaces. It does not say Pro."
+      direction: "bidirectional"
+      request: "4d"
+      response: "52 54 2d 39 35 30 20 20 20 20 20 20"
+      writes: false
+      verification: "reported"
+      notes: "Stop if this does not start with RT-950."
+    - name: "choose_key"
+      description: "Picks the scrambling key. This frame picks key 1, `CO 7`."
+      direction: "bidirectional"
+      request: "53 45 4e 44 20 01 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+      response: "06"
+      writes: false
+      verification: "reported"
+    - name: "read_first_block"
+      description: "Reads 128 bytes at address 0000, the first four channels."
+      direction: "bidirectional"
+      request: "52 00 00 80"
+      writes: false
+      verification: "reported"
+      notes: "The reply repeats these 4 bytes, then sends 128 scrambled bytes. Allow 3 seconds."
+    - name: "read_aprs_block"
+      description: "Reads the 128 bytes of APRS settings."
+      direction: "bidirectional"
+      request: "54 00 00 80"
+      writes: false
+      verification: "reported"
+      notes: "A separate address space from the other reads."
+    - name: "end_session"
+      description: "Ends programming mode. There is no reply."
+      direction: "bidirectional"
+      request: "45"
+      writes: false
+      verification: "reported"
+
+protocol_details:
+  read_block:
+    request: "52, address high byte, address low byte, 80"
+    block_size: 128
+    reply: "The same 4 bytes, then 128 scrambled bytes"
+  scrambling:
+    key_for_choose_key_frame: "43 4f 20 37"
+    rule: >
+      XOR each data byte with key byte (position mod 4). Leave the data byte alone
+      when it is 00 or FF, when it equals the key byte or the key byte's complement,
+      or when the key byte is 20. Doing it twice gives the original back.
+    example:
+      plain: "00206514"
+      scrambled: "006f6523"
+      notes: "Worked out from the rule, not captured. It is 146.52 MHz as a channel stores it."
+  memory:
+    firmware: "0.29, with 10 zones of 99 channels"
+    regions:
+      - {start: 0x0000, length: 0x7BC0, name: "Channels, 990 of 32 bytes"}
+      - {start: 0x8000, length: 0x0060, name: "VFO A, B and C, 32 bytes each"}
+      - {start: 0x8080, length: 0x0080, name: "State the radio keeps for itself"}
+      - {start: 0x9000, length: 0x004D, name: "Settings, one per byte"}
+      - {start: 0xA000, length: 0x0200, name: "DTMF"}
+      - {start: 0xB000, length: 0x0200, name: "Broadcast FM, AM and SSB"}
+      - {start: 0xC000, length: 0x00A0, name: "Zone names, 10 of 16 bytes"}
+      - {start: 0xD000, length: 0x0300, name: "Broadcast channel names"}
+  channel_record:
+    size: 32
+    empty: "Byte 0 is FF."
+    fields:
+      - {offset: 0, length: 4, name: "Receive frequency", encoding: "BCD, little-endian, 10 Hz units"}
+      - {offset: 4, length: 4, name: "Transmit frequency", encoding: "BCD, little-endian, 10 Hz units"}
+      - {offset: 8, length: 2, name: "Receive tone", encoding: "see tones"}
+      - {offset: 10, length: 2, name: "Transmit tone", encoding: "see tones"}
+      - {offset: 14, length: 1, name: "Power", encoding: "low four bits: 0 high, 1 medium, 2 low"}
+      - {offset: 15, length: 1, name: "Flags", encoding: "bit 6 narrow, bit 3 busy lockout, bit 2 scan, bit 0 AM"}
+      - {offset: 20, length: 12, name: "Name", encoding: "text, padded with FF"}
+    tones: >
+      Little-endian. 0 or FFFF is off, 1 to 105 is a normal DCS code by position in
+      the list, 106 to 210 the same list inverted, and 600 or more is a CTCSS tone in
+      tenths of a hertz.
+
+local_access:
+  status: native
+  summary: "Channels and settings over the programming cable, with no account or cloud."
+  covers:
+    - "Identity and a full read of the channels, zone names, settings and APRS block"
+  not_covered:
+    - "Writing, which can reach calibration data on older units"
+    - "Firmware updates, which use a different exchange"
+    - "The radio's Bluetooth link"
+
+remaining_unknowns:
+  - "How to tell an older 960-channel radio apart before reading."
+  - "Whether the plain RT-950 answers the same way."
+
+helpful_urls:
+  - title: "CHIRP pull request 1778: RT-950 Pro"
+    url: "https://github.com/kk7ds/chirp/pull/1778"
+    description: "Support for reading and writing this radio in CHIRP. Not merged as of December 2026."

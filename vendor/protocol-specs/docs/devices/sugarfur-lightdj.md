@@ -222,4 +222,4 @@ resets.
 
 The complete command templates and independent vectors are in
 `device-specs/devices/sugarfur-lightdj.yaml` and
-`scripts/test_sugarfur_lightdj_spec.py`.
+`tests/test_sugarfur_lightdj_spec.py`.

@@ -126,7 +126,7 @@ are not stable protocol constants.
    failures can use `2f 02 2f 01`.
 
 The spec carries the public synthetic vector with ciphertext
-`a38a8772d3acb6db5c2b516dd56987c8`. `scripts/test_oura_ring_spec.py`
+`a38a8772d3acb6db5c2b516dd56987c8`. `tests/test_oura_ring_spec.py`
 independently reproduces it with standard-library AES and also checks the NIST
 AES primitive vector.
 

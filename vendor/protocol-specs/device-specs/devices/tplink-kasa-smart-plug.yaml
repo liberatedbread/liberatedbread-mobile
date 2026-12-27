@@ -60,7 +60,7 @@ device:
 
     This spec is transcribed from softScheck's write-up and python-kasa; the
     on-the-wire cipher and command vectors below are reproduced by
-    scripts/test_kasa_spec.py from the YAML alone. Live discovery, reads and
+    tests/test_kasa_spec.py from the YAML alone. Live discovery, reads and
     core switching on selected legacy Kasa hardware are confirmed in
     device.testing; commands and features not named there retain their own
     narrower verification grades.
@@ -482,7 +482,7 @@ protocol_details:
       test_vectors:
         description: >
           Reproducible with the algorithm above and nothing else; asserted by
-          scripts/test_kasa_spec.py. Bytes are hex. The tiny inputs pin the
+          tests/test_kasa_spec.py. Bytes are hex. The tiny inputs pin the
           cipher direction; the get_sysinfo vector is the canonical discovery
           datagram softScheck and python-kasa both publish.
         cases:

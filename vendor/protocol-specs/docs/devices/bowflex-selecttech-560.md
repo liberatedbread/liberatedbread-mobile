@@ -137,7 +137,7 @@ documentation-range MAC instead.
 
 ## Validation
 
-`scripts/test_bowflex_selecttech_560_spec.py` checks the UUID table (lowercase,
+`tests/test_bowflex_selecttech_560_spec.py` checks the UUID table (lowercase,
 thirteen characteristics, one off-base) and reproduces the version-1
 generation dates with the Python standard library. It also checks that the
 16 weight steps agree between pounds and kilograms, and that the spec declares

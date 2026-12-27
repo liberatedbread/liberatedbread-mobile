@@ -24,8 +24,8 @@ Machine-readable spec: `device-specs/devices/govee-h6101-backlight.yaml`.
 |----------|-------|
 | Model Number | H6101, H6104 |
 | Radio | BLE only |
-| Advertised name | `ihoment_H6101_…` / `ihoment_H6104_…` (unconfirmed; Minger rebadges of contemporary gear exist) |
-| Advertised service | `0000ffe0-0000-1000-8000-00805f9b34fb` |
+| Advertised name | `ihoment_H6101_…` / `ihoment_H6104_…`, possibly `Govee_…` or `Minger_…` (all unconfirmed) |
+| GATT service | `0000ffe0-0000-1000-8000-00805f9b34fb`. Many unrelated serial modules use it too, so go by the name |
 | Manufacturer company ID | `0xEC88` (60552), or `0x88XX` when a version byte leads the payload — match the `88 EC` bytes at offset 0 or 1. App-confirmed as the parser requirement, but unverified on the air for this discontinued pair |
 
 ## Initial Setup
@@ -42,12 +42,9 @@ No pairing or bonding: the strips advertise on power-up and accept open
 writes from any connected central. Power on, scan, connect, write to
 `0xFFE1`.
 
-**Factory reset**: unverified. Rapid power cycling is the near-universal
-reset for mains-powered smart lights and what Govee's published help text
-points users at, but the toggle count varies across the family. Toggle
-power ~5 times (about a second in each state) and watch for a
-self-initiated blink followed by re-advertising as unprovisioned; if the
-strip just comes back on unchanged, try three cycles.
+**Factory reset**: unverified. Switch the strip off and on five times in quick
+succession at whatever controls its power. Govee's documentation for its lights says it then flashes and
+breathes slowly, ready to be added again.
 
 **Rebinding**: nothing to rejoin — BLE-only, no bond held; any central may
 connect once the previous one disconnects.
@@ -77,7 +74,7 @@ service is absent.
 |--------|---------|
 | `33 01 01 00×16 33` | Power on |
 | `33 01 00 00×16 32` | Power off |
-| `33 04 <0–100> 00×16 <xor>` | Set brightness (percent) |
+| `33 04 <20–254> 00×16 <xor>` | Set brightness (20 = 1 %, 254 = 100 %) |
 | `33 05 02 <R> <G> <B> 00×13 <xor>` | Set RGB color (manual mode) |
 | `33 05 04 <id_lo> <id_hi> 00×14 <xor>` | Apply built-in scene (16-bit little-endian id) |
 | `AA 01 00×17 AB` | Keep-alive / power-state query (response payload byte 0 = power) |

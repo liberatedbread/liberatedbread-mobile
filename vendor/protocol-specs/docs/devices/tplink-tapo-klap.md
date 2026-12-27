@@ -185,7 +185,7 @@ not delay or weaken the complete KLAP implementation notes.
 
 ## Verification
 
-`scripts/test_tapo_klap_spec.py` independently reconstructs the fixed-seed v1/v2
+`tests/test_tapo_klap_spec.py` independently reconstructs the fixed-seed v1/v2
 proofs and encrypted sessions, header-first TDP broadcast/unicast CRC packets,
 314-byte RSA handshake, RSA key wrap and AES passthrough envelope using only the
 standard library and the OpenSSL command-line AES primitive. It separately checks

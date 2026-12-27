@@ -91,7 +91,7 @@ characters, trim whitespace and cap at 64 characters.
 
 ## Validation and omissions
 
-`scripts/test_allpowers_r600_spec.py` independently rebuilds and parses the
+`tests/test_allpowers_r600_spec.py` independently rebuilds and parses the
 public status/settings fixtures, checks XOR and tests fragmentation,
 coalescing, noise recovery and malformed frames. No hardware is contacted.
 

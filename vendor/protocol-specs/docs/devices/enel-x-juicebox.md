@@ -102,7 +102,7 @@ v09, 2 on v07; 0 pauses), `M` offline amps (EEPROM; 3 / 2 digits), `C006`,
 **Hash**: `h = (h ^ ((h<<5) + (h>>2) + ord(c))) & 0xFFFF` over the payload
 before `!`; `h mod 35³` as three base-35 digits, least-significant first,
 alphabet `0-9 A-N Z P-Y` (digit 24 is `Z`; `O` never appears).
-`scripts/test_enel_x_juicebox_spec.py` holds the spec's frames and six
+`tests/test_enel_x_juicebox_spec.py` holds the spec's frames and six
 server-captured `CMD` frames from juicepassproxy to that rule.
 
 **Console** (TCP 2000, prompt `>`): `list` shows `# 1 UDPC host:port (n)`;

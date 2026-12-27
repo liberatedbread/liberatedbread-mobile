@@ -9,17 +9,21 @@ turns those facts into the formats people actually paste into a resolver:
 hosts files, Pi-hole adlists, AdGuard Home rules, dnsmasq (OpenWrt), Unbound
 (OPNsense / pfSense), RouterOS and RPZ.
 
-Two profiles:
+Three profiles:
 
 ``updates``
     Only hosts with a ``firmware_check`` or ``firmware_download`` role. For an
     owner who still wants the vendor app away from home but not the update that
     removes the local protocol. Weaker than it sounds: it stops the update hosts
     the specs NAME, and vendors move update traffic without notice.
+``ads``
+    Only hosts with an ``advertising`` or ``telemetry`` role: what a smart TV
+    contacts to show ads and report viewing. Streaming apps bring ad hosts of
+    their own, which no device spec lists.
 ``cloud``
     Everything the device itself contacts. The DNS half of cutting it off.
 
-Neither profile blocks an entry carrying the ``time`` role, whatever else it
+No profile blocks an entry carrying the ``time`` role, whatever else it
 serves. A device that loses its clock loses its schedules, so NTP hosts are
 REDIRECTED to a LAN NTP server when one is given (``--time-server``) and
 otherwise listed in the header, never sinkholed; any other clock (an HTTPS API
@@ -72,8 +76,10 @@ SOURCE_URL = "https://github.com/liberatedbread/liberatedbread-protocol-specs"
 FIREWALL_URL = "https://liberatedbread.com/firewall/"
 
 FIRMWARE_ROLES = frozenset({"firmware_check", "firmware_download"})
+AD_ROLES = frozenset({"advertising", "telemetry"})
 TIME_ROLES = frozenset({"time"})
 DEVICE_SIDE = frozenset({"device", "both"})
+PROFILE_ROLES = {"updates": FIRMWARE_ROLES, "ads": AD_ROLES}  # "cloud" takes every role
 
 PROFILES = {
     "updates": (
@@ -81,6 +87,11 @@ PROFILES = {
         "from home, usually keeps working; where a device's update offer rides its main cloud "
         "link, that link is listed too. It stops the update hosts the specs NAME; vendors move "
         "update traffic without notice, so this is the weakest list here."
+    ),
+    "ads": (
+        "Advertising and usage-tracking hosts the device's own firmware contacts. Updates, the "
+        "vendor app and streaming keep working. Ads inside a streaming app come from that app's "
+        "own servers, which are not in this list."
     ),
     "cloud": (
         "Every host the device itself contacts, except time sources. The DNS half of cutting "
@@ -304,7 +315,7 @@ def select(
             # a LAN NTP server; any other clock (an HTTPS API that also sets the
             # time, a hardcoded server's address) is left reachable, and said so.
             (time if e.is_ntp and e.host else sel.excluded).append(e)
-        elif profile == "cloud" or FIRMWARE_ROLES & set(e.roles):
+        elif profile == "cloud" or PROFILE_ROLES[profile] & set(e.roles):
             wanted.append(e)
 
     for e in wanted:
@@ -719,7 +730,9 @@ def build_site(
     for prefix, scope, slug, subset in scopes:
         for profile in PROFILES:
             sel = select(subset, profile, scope, slug)
-            if sel.empty:
+            # Most devices show no ads, and an ads list with nothing in it would
+            # read as though they did.
+            if sel.empty or (profile == "ads" and not sel.block):
                 continue
             for _fmt, (ext, render) in FORMATS.items():
                 path = f"{prefix}{profile}.{ext}"

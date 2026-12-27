@@ -14,7 +14,7 @@
 #   - Nomkid/Blingsox (MIT, 2022): node/src/sling/binary.ts, austin.ts, box.ts.
 #   - Slinger discussion #567 (post-reset admin password, reset hold time)
 #     and support.com's "How to Reset a Slingbox" (reset indications).
-# Every frame below and in scripts/test_slingbox_spec.py was built from the
+# Every frame below and in tests/test_slingbox_spec.py was built from the
 # rule in protocol_details with the invented admin password "example-pw",
 # the invented session id 0x5A3C, an invented client random and an invented
 # box challenge. No capture from a real box is reproduced.
@@ -35,7 +35,7 @@ device:
       the fixed-key TEA, the session-key derivation and the payload
       layouts are transcribed from three independent open clients
       (Slinger, SlingboxLib, slingboxstream-py) that agree on them.
-      scripts/test_slingbox_spec.py checks that a transcription of the
+      tests/test_slingbox_spec.py checks that a transcription of the
       dynamic-key rule matches a second, independently written one and
       rebuilds every example frame here.
   protocol: "lan"
@@ -456,7 +456,7 @@ protocol_details:
       client_random: "00112233445566778899aabbccddeeff"
       box_challenge: "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
       key_words: "0x7a722e5e 0xcf0e0401 0xce6757ca 0x796b58c2"
-      notes: "Invented inputs; scripts/test_slingbox_spec.py recomputes the key with two independent transcriptions of the rule."
+      notes: "Invented inputs; tests/test_slingbox_spec.py recomputes the key with two independent transcriptions of the rule."
   opcodes:
     "0x0065": "Status. Empty request; the box also sends 0x65 on its own (channel / input status; see message_header.unsolicited). SlingboxLib."
     "0x0066": "Keep-alive. Empty payload, every 10 s. No reply awaited."

@@ -210,7 +210,7 @@ mapping check; a clean-disconnect test; and bonding/reset documentation. Button
 timestamp semantics and operations outside the minimal command set are left
 out rather than guessed.
 
-`scripts/test_genki_wave.py` independently implements COBS and stream
+`tests/test_genki_wave.py` independently implements COBS and stream
 reassembly with the Python standard library, checks every fixed write against
 its pre-COBS bytes, and exercises the motion, raw-motion, battery, spectrogram
 and device-information structures. These are synthetic checks, not hardware

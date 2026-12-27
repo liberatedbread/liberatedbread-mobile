@@ -72,6 +72,11 @@ device:
   identification:
     default_port: 80
     ssid_prefix: "Twinkly_"
+    # Home Assistant's twinkly integration knows it by this DHCP name
+    # (homeassistant/components/twinkly/manifest.json).
+    dhcp_hostnames:
+      - "twinkly-*"
+      - "twinkly_*"
 
   discovery:
     methods:

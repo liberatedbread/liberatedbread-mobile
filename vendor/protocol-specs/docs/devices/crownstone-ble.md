@@ -6,7 +6,7 @@
 > **Manufacturer Status**: Shutdown (the cloud service is gone and the Android app has been pulled)
 
 Machine-readable spec: [`device-specs/devices/crownstone-ble.yaml`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/crownstone-ble.yaml).
-Test vectors: `scripts/test_crownstone_ble_spec.py`.
+Test vectors: `tests/test_crownstone_ble_spec.py`.
 
 ## Overview
 

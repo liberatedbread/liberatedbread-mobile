@@ -24,7 +24,7 @@ device:
       payload layout below is read from one open-source client
       (mtxmiller/hotwheels-portal) whose author captured them from a portal
       on firmware 1.2.5. The float decodes and the NDEF/base64 arithmetic
-      are reproduced by scripts/test_hot_wheels_id_race_portal_spec.py.
+      are reproduced by tests/test_hot_wheels_id_race_portal_spec.py.
   protocol: "ble"
   transport: "ble-gatt"
   category: "other"
@@ -649,7 +649,7 @@ protocol_details:
     id-to-name table is not reproduced; the open client's roadmap lists
     "car name lookup from Mattel ID" as unfinished.
   test_vectors:
-    note: "Held by scripts/test_hot_wheels_id_race_portal_spec.py. The speed values are measurements from the source and identify no unit; the car id is INVENTED (placeholder UID aa:bb:cc:dd:ee:ff)."
+    note: "Held by tests/test_hot_wheels_id_race_portal_spec.py. The speed values are measurements from the source and identify no unit; the car id is INVENTED (placeholder UID aa:bb:cc:dd:ee:ff)."
     speed_float32_le:
       - {hex: "b01c143e", value: 0.1446}
       - {hex: "ae388c3f", value: 1.0955}

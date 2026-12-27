@@ -15,7 +15,7 @@ measurement handler exists.
 
 Only v13 and v23 have redacted physical-advertisement evidence in the public
 parser fixtures. Other versions below are reported from synthetic app
-comparisons, not physical verification. `scripts/test_bluemaestro_tempo_disc_spec.py`
+comparisons, not physical verification. `tests/test_bluemaestro_tempo_disc_spec.py`
 checks an independent decoder against those public and synthetic vectors.
 
 ## Initial Setup

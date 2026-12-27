@@ -1,0 +1,208 @@
+# Bosch GLM laser distance meters over Bluetooth — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two open clients, one for the BLE models and one for the older
+# Bluetooth Classic models (see helpful_urls), and ImageMeter's device table.
+# The checksum was worked out here from the frames those clients send.
+
+device:
+  name: "Bosch GLM Laser Distance Meter"
+  manufacturer: "Bosch (Robert Bosch Power Tools)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  category: "sensor"
+  category_hierarchy: ["measurement", "distance"]
+  notes: >
+    Handheld laser distance meters with Bluetooth. The services below are those
+    of the GLM 50-27 CG, a BLE model. Press the meter's button and the reading
+    arrives as a notification, in metres.
+
+    Bosch sells two generations under very similar names. The GLM 100 C and the
+    first GLM 50 C use a Bluetooth Classic serial link instead, with short
+    request frames (protocol_details.classic_models). A client for one does not
+    work on the other.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Class 2 laser. Do not look into the beam or point it at people."
+
+  identification:
+    service_uuids:
+      - "02a6c0d0-0451-4000-b000-fb3210111989"
+    notes: >
+      The meter advertises this service, which is Bosch's own. Its name contains
+      "GLM", but the exact form is not recorded in any source, so it is not
+      matched on.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "02a6c0d0-0451-4000-b000-fb3210111989"
+        verification: "reported"
+        notes: "How the ESP32 client finds the meter."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Turn on Bluetooth on the meter, then connect. Neither BLE client bonds with it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, subscribe, and ask the meter to send its readings."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn on Bluetooth on the meter."
+            actor: "user"
+          - action: "Scan for service 02a6c0d0 and connect."
+            actor: "client"
+          - action: "Subscribe to 02a6c0d1, then write c0 55 02 01 00 1a to it."
+            actor: "client"
+          - action: "Press the measure button."
+            actor: "user"
+            expect: "A frame that starts c0 55 10 06."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again, subscribe again, and repeat the request."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      This is the GLM 50-27 CG. ImageMeter reports that newer models such as the
+      EXLM100-39CG have a pairing mode of their own.
+
+  variants:
+    - model: "GLM 50-27 CG"
+      notes: "The model both BLE clients were written for."
+    - model: "GLM 50-27 C, 100-25 C, 120 C, 150 C, 150-27 C, 165-27 C, 400 C"
+      notes: "BLE according to ImageMeter. Whether they use these frames is not established."
+    - model: "GLM 100 C and the first GLM 50 C"
+      notes: "Bluetooth Classic. Not reachable through the services here; see protocol_details.classic_models."
+
+services:
+  - uuid: "02a6c0d0-0451-4000-b000-fb3210111989"
+    name: "Measurement"
+    verification: "reported"
+    initialization:
+      - characteristic: "02a6c0d1-0451-4000-b000-fb3210111989"
+        subscribe: true
+        delay_ms: 500
+        notes: "One client waits half a second here. It is not known to be needed."
+      - characteristic: "02a6c0d1-0451-4000-b000-fb3210111989"
+        write: [0xC0, 0x55, 0x02, 0x01, 0x00, 0x1A]
+        notes: "Asks the meter to send each reading as it is taken."
+    characteristics:
+      - uuid: "02a6c0d1-0451-4000-b000-fb3210111989"
+        name: "Commands and Readings"
+        properties: ["write", "indicate"]
+        notes: "One characteristic for both directions. Write with response."
+        format_match:
+          offset: 2
+          value: 0x10
+          notes: "A reading starts c0 55 10 06. Other frames arrive here too and are not decoded."
+        format:
+          - offset: 7
+            length: 4
+            name: "distance"
+            type: "float32"
+            endianness: "little"
+            unit: "m"
+            device_class: "distance"
+        commands:
+          request_readings:
+            description: "Ask the meter to send each reading as it is taken."
+            value: [0xC0, 0x55, 0x02, 0x01, 0x00, 0x1A]
+            verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Distance"
+    device_class: "distance"
+    unit: "m"
+    state_characteristic: "02a6c0d1-0451-4000-b000-fb3210111989"
+    state_mapping:
+      value: "distance"
+
+protocol_details:
+  request_frame:
+    layout: "c0, command, length of the data, the data, checksum"
+    checksum: >
+      CRC-8 over everything before it: polynomial 0xA6, initial value 0xAA, no
+      reflection, no final XOR. Worked out here from the six request frames in
+      the open clients, BLE and Classic, all of which it reproduces.
+    examples:
+      - { bytes: "c0 55 02 01 00 1a", meaning: "BLE: send readings" }
+      - { bytes: "c0 40 00 ee", meaning: "Classic: measure" }
+      - { bytes: "c0 41 00 96", meaning: "Classic: laser on" }
+  reading_frame:
+    layout: "c0 55 10 06, three bytes not understood, distance as a little-endian float in metres, then bytes not understood"
+    example: "c0 55 10 06 00 00 00 00 00 20 40 is 2.5 m. Built from the layout, not captured."
+  classic_models:
+    applies_to: ["GLM 100 C", "GLM 50 C (first version)"]
+    transport: "Bluetooth Classic RFCOMM: channel 1 on the GLM 100 C, channel 5 on the GLM 50 C"
+    names: "The device name contains GLM100C or GLM50C."
+    requests:
+      measure: "c0 40 00 ee"
+      laser_on: "c0 41 00 96"
+      laser_off: "c0 42 00 1e"
+      backlight_on: "c0 47 00 20"
+      backlight_off: "c0 48 00 62"
+    reply: "status, length, data, checksum. For measure, bytes 2 to 5 are a little-endian uint32 in steps of 0.05 mm."
+    status_codes:
+      0: "ok"
+      1: "communication timeout"
+      3: "checksum error"
+      4: "unknown command"
+      5: "invalid access level"
+      8: "hardware error"
+      10: "device not ready"
+    reference_point: >
+      The distance is from the top of the meter. Add 40 mm for the tripod socket
+      or 110 mm for the back edge.
+    verification: "reported"
+    not_offered: "A client has to open the serial link itself. This spec's services cannot carry it."
+
+remaining_unknowns:
+  - "The other fields of the reading frame, such as the measuring mode and angle."
+  - "Whether a BLE model can be told to measure, and with which bytes."
+  - "The advertised name."
+  - "Which other BLE models use these frames, and how the newer pairing models work."
+
+helpful_urls:
+  - title: "Bosch-GLM50C-Rangefinder (BLE)"
+    url: "https://github.com/ketan/Bosch-GLM50C-Rangefinder"
+    kind: "implementation"
+    description: "Python and ESP32 clients for the GLM 50-27 CG."
+  - title: "BOSCH-GLM-rangefinder (Bluetooth Classic)"
+    url: "https://github.com/philipptrenz/BOSCH-GLM-rangefinder"
+    kind: "implementation"
+    description: "Python client for the GLM 100 C and GLM 50 C. No longer maintained."
+  - title: "ImageMeter: supported Bluetooth devices"
+    url: "https://www.imagemeter.com/manual/bluetooth/devices/"
+    description: "Which Bosch models are Classic, BLE, or need the newer pairing."

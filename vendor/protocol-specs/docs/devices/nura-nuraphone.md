@@ -279,7 +279,7 @@ profile management fails offline.
 
 ## Independent vectors
 
-`scripts/test_nura_nuraphone_spec.py` uses only standard-library algorithms for
+`tests/test_nura_nuraphone_spec.py` uses only standard-library algorithms for
 AES/GHASH, framing, counters, codecs and official-app gate predicates (plus the
 repository's normal YAML/test runner). It reproduces:
 
