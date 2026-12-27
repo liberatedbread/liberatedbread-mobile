@@ -665,7 +665,7 @@ jobs:
       # status check, which only reports once a report arrives — a repo setting,
       # not something this file can assert.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/lcov.info
           flags: unit
@@ -749,7 +749,7 @@ jobs:
       # there, which also records why these uploads once silently went nowhere
       # and why a CODECOV_TOKEN gate is the wrong fix for it.
       - name: Upload discovery coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/netdisco-lcov.info
           flags: netdisco
@@ -845,7 +845,7 @@ jobs:
       # there, which also records why these uploads once silently went nowhere
       # and why a CODECOV_TOKEN gate is the wrong fix for it.
       - name: Upload Rust coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
         with:
           files: coverage/rust-lcov.info
           flags: rust
