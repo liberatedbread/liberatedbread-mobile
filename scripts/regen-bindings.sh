@@ -28,6 +28,20 @@ regen_frb_bindings() {
     return 0
   fi
 
+  # A codegen other than the pinned one rewrites every binding, and those edits
+  # to tracked files make the next `git pull` refuse to merge. Leave them alone,
+  # as test.sh does. In a subshell: ci-versions.sh defines a lot of names.
+  local pinned installed
+  # shellcheck source=ci-versions.sh
+  pinned="$(source "$project/scripts/ci-versions.sh" && printf '%s' "$CI_FRB_VERSION")"
+  installed="$(flutter_rust_bridge_codegen --version 2>/dev/null \
+    | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
+  if [[ "$installed" != "$pinned" ]]; then
+    log "Rust is newer than the FFI bindings, but codegen ${installed:-unknown} != pinned ${pinned} — skipping regen."
+    log "  If you changed rust/src/api, run ./scripts/ci-install-frb.sh and relaunch."
+    return 0
+  fi
+
   log "Rust changed since the last generate — regenerating FFI bindings..."
   "$project/scripts/generate-bindings.sh"
 }
