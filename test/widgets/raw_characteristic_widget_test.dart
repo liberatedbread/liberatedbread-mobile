@@ -64,6 +64,42 @@ void main() {
     expect(find.text('55 aa'), findsOneWidget);
   });
 
+  testWidgets('Ember DSK is read only after an explicit request', (
+    tester,
+  ) async {
+    const dskUuid = 'fc54000e-236c-4c94-8fa9-944a3e5353fa';
+    final fake = FakeBleService(
+      readValues: const {
+        dskUuid: [1, 2, 3],
+      },
+    );
+    await tester.pumpWidget(
+      _wrap(
+        const RawCharacteristicWidget(
+          deviceId: '01',
+          serviceUuid: 'fc543622-236c-4c94-8fa9-944a3e5353fa',
+          characteristic: BleDiscoveredCharacteristic(
+            uuid: dskUuid,
+            canRead: true,
+            canWrite: false,
+            canNotify: false,
+          ),
+        ),
+        fake,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fake.reads, isEmpty);
+    expect(find.text('(no value)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Read this characteristic again'));
+    await tester.pumpAndSettle();
+
+    expect(fake.reads.map((read) => read.charUuid), [dskUuid]);
+    expect(find.text('01 02 03'), findsOneWidget);
+  });
+
   testWidgets('read error is surfaced in the subtitle', (tester) async {
     final fake = FakeBleService(readError: StateError('denied'));
     await tester.pumpWidget(

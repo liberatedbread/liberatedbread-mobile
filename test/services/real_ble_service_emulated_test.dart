@@ -1401,6 +1401,48 @@ void main() {
       },
     );
 
+    test(
+      'parallel discoveries after a services reset share one platform walk',
+      () async {
+        ble.add(EmulatedPeripheral.bulb(id: _bulbId));
+        await service.connect(_bulbId);
+        await service.discoverServices(_bulbId);
+
+        ble.pushServicesReset(_bulbId);
+        await Future<void>.delayed(Duration.zero);
+        final discovered = await Future.wait([
+          for (var i = 0; i < 25; i++) service.discoverServices(_bulbId),
+        ]);
+
+        expect(discovered, everyElement(hasLength(2)));
+        expect(
+          ble.platformCalls.where((c) => c == 'discoverServices:$_bulbId'),
+          hasLength(2),
+          reason: 'the initial walk and one shared walk after the reset',
+        );
+      },
+    );
+
+    test('a reset during discovery does not join the old-table walk', () async {
+      ble.add(EmulatedPeripheral.bulb(id: _bulbId)).discoveryBlocksFor =
+          const Duration(milliseconds: 50);
+      await service.connect(_bulbId);
+      final oldWalk = service.discoverServices(_bulbId);
+      await _until(
+        () => ble.platformCalls.contains('discoverServices:$_bulbId'),
+      );
+
+      ble.pushServicesReset(_bulbId);
+      await Future<void>.delayed(Duration.zero);
+      final newWalk = service.discoverServices(_bulbId);
+      await Future.wait([oldWalk, newWalk]);
+
+      expect(
+        ble.platformCalls.where((c) => c == 'discoverServices:$_bulbId'),
+        hasLength(2),
+      );
+    });
+
     test('caches the tree so later reads do not re-discover', () async {
       ble.add(EmulatedPeripheral.bulb(id: _bulbId));
       await service.connect(_bulbId);

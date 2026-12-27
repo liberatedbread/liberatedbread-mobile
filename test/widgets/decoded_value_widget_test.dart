@@ -704,6 +704,57 @@ void main() {
     expect(ble.reads, hasLength(2));
   });
 
+  testWidgets('Ember DSK is not read initially or after another characteristic '
+      'is written, but its refresh button still reads it', (tester) async {
+    const serviceUuid = 'fc543622-236c-4c94-8fa9-944a3e5353fa';
+    const dskUuid = 'fc54000e-236c-4c94-8fa9-944a3e5353fa';
+    const dskChar = CharacteristicDto(
+      uuid: dskUuid,
+      name: 'DSK',
+      canRead: true,
+      canWrite: false,
+      canNotify: false,
+      commands: [],
+      formatFields: [
+        FormatFieldDto(name: 'dsk', fieldType: 'bytes', offset: 0, length: 20),
+      ],
+    );
+    final ble = FakeBleService();
+    await tester.pumpWidget(
+      _wrap(
+        const DecodedValueWidget(
+          deviceId: 'dev',
+          serviceUuid: serviceUuid,
+          specYaml: 'yaml',
+          specChar: dskChar,
+          canRead: true,
+          canNotify: false,
+        ),
+        ble: ble,
+        codec: FakeSpecCodec(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(ble.reads, isEmpty);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(DecodedValueWidget)),
+    );
+    await writeServiceCommand(
+      container,
+      deviceId: 'dev',
+      serviceUuid: serviceUuid,
+      charUuid: 'fc540014-236c-4c94-8fa9-944a3e5353fa',
+      bytes: const [1, 2, 3, 4],
+    );
+    await tester.pumpAndSettle();
+    expect(ble.reads, isEmpty);
+
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pumpAndSettle();
+    expect(ble.reads.map((read) => read.charUuid), [dskUuid]);
+  });
+
   testWidgets('updates on a notify event', (tester) async {
     final controller = StreamController<List<int>>.broadcast();
     addTearDown(controller.close);

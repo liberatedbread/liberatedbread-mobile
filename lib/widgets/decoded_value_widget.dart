@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decoded_number.dart';
+import '../core/gatt_read_policy.dart';
 import '../core/hex.dart';
 import '../core/log.dart';
 import '../core/value_format.dart';
@@ -252,6 +253,9 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
   int _arrivalSeq = 0;
   int _appliedSeq = 0;
 
+  bool get _canReadAutomatically =>
+      widget.canRead && allowsAutomaticGattRead(widget.specChar.uuid);
+
   @override
   void initState() {
     super.initState();
@@ -282,7 +286,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
     _readUnanswered = false;
     _arrivalSeq = 0;
     _appliedSeq = 0;
-    if (widget.canRead) unawaited(_read(generation));
+    if (_canReadAutomatically) unawaited(_read(generation));
     if (widget.canNotify) _subscribe(generation);
   }
 
@@ -443,7 +447,7 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
         serviceWriteKey(widget.deviceId, widget.serviceUuid),
       ),
       (_, _) {
-        if (widget.canRead && !_readUnanswered) _read(_generation);
+        if (_canReadAutomatically && !_readUnanswered) _read(_generation);
       },
     );
     return ListTile(
