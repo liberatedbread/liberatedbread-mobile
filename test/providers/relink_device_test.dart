@@ -9,6 +9,8 @@ import 'package:liberated_bread_mobile/models/ble_advertisement.dart';
 import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
+import 'package:liberated_bread_mobile/services/ble_credentials.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/device_group_store.dart';
 import 'package:liberated_bread_mobile/services/health_history_store.dart';
 import 'package:liberated_bread_mobile/services/reading_history_store.dart';
@@ -56,6 +58,7 @@ void main() {
   late HealthHistoryStore health;
   late InMemorySettingsStore secrets;
   late RabbitAirKeyStore rabbitAir;
+  late DeviceCredentialStore credentials;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -68,6 +71,7 @@ void main() {
     health = HealthHistoryStore(prefs);
     secrets = InMemorySettingsStore();
     rabbitAir = RabbitAirKeyStore(secrets);
+    credentials = DeviceCredentialStore(secrets);
 
     await saved.save(
       SavedDevice(
@@ -97,6 +101,7 @@ void main() {
     healthHistory: health,
     readingHistory: ReadingHistoryStore(prefs),
     rabbitAir: rabbitAir,
+    credentials: credentials,
   );
 
   test('the row moves with its name, category and matched spec', () async {
@@ -266,6 +271,18 @@ void main() {
       expect(saved.byId(_old), isNull);
     },
   );
+
+  test('a padlock keeps its password, and a newer one wins', () async {
+    await credentials.save(bleCredentialIdentity(_old), 'unlock', '0102');
+    await credentials.save(bleCredentialIdentity(_old), 'admin', '0304');
+    await credentials.save(bleCredentialIdentity(_new), 'admin', 'ffff');
+    expect((await relink()).secretMoved, isTrue);
+    expect(await credentials.credentials(bleCredentialIdentity(_new)), {
+      'unlock': '0102',
+      'admin': 'ffff',
+    });
+    expect(await credentials.credentials(bleCredentialIdentity(_old)), isEmpty);
+  });
 
   test('re-linking a device to itself changes nothing', () async {
     await groups.create(name: 'Office', deviceIds: [_old]);

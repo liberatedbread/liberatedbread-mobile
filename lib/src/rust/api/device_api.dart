@@ -1142,6 +1142,25 @@ Future<List<Uint8List>> encodeCommandWrites({
   params: params,
 );
 
+/// [`encode_command_writes`] for a command that carries stored credentials
+/// (`source: credential:<name>` on a `bytes` parameter), by credential name.
+/// One that is missing or of the wrong length fails the encode.
+Future<List<Uint8List>> encodeCommandWritesWithCredentials({
+  required String specYaml,
+  String? serviceUuid,
+  required String charUuid,
+  required String commandName,
+  required Map<String, double> params,
+  required Map<String, Uint8List> credentials,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeCommandWritesWithCredentials(
+  specYaml: specYaml,
+  serviceUuid: serviceUuid,
+  charUuid: charUuid,
+  commandName: commandName,
+  params: params,
+  credentials: credentials,
+);
+
 /// Encode one RGB888 frame into the ordered BLE writes that display it,
 /// dispatched on the spec's `protocol_handler`.
 ///
@@ -3243,7 +3262,7 @@ class HttpRequestDto {
     required this.body,
     this.scheme,
     this.headers = const [],
-    this.pathFallback = null,
+    this.pathFallback,
   });
 
   @override

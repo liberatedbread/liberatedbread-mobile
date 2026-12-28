@@ -1492,8 +1492,8 @@ void main() {
           ble.platformCalls
               .where((c) => c.startsWith('discoverServices'))
               .length,
-          6,
-          reason: 'one attempt plus five retries',
+          9,
+          reason: 'one attempt, five retries and three after the bond',
         );
 
         expect(await service.discoverServices(_bulbId), isEmpty);
@@ -1501,12 +1501,53 @@ void main() {
           ble.platformCalls
               .where((c) => c.startsWith('discoverServices'))
               .length,
-          6,
+          9,
           reason: 'the settled verdict is cached, not re-laddered',
+        );
+        expect(
+          ble.platformCalls.where((c) => c.startsWith('createBond')),
+          hasLength(1),
         );
       },
       timeout: const Timeout(Duration(seconds: 60)),
     );
+
+    for (final accepts in [true, false]) {
+      test(
+        'bonds once with a device that hides its services, '
+        '${accepts ? 'and finds them' : 'and settles for none if refused'}',
+        () async {
+          final lock = ble.add(EmulatedPeripheral.bulb(id: _bulbId))
+            ..hidesServicesUntilBonded = true
+            ..acceptsPairing = accepts;
+          await service.connect(_bulbId);
+
+          final found = accepts ? isNotEmpty : isEmpty;
+          expect(await service.discoverServices(_bulbId), found);
+          expect(await service.discoverServices(_bulbId), found);
+          expect(
+            lock.bondState,
+            accepts ? EmulatedBondState.bonded : EmulatedBondState.none,
+          );
+          expect(
+            ble.platformCalls.where((c) => c.startsWith('createBond')),
+            hasLength(1),
+            reason: 'a refused dialog must not come straight back',
+          );
+        },
+        timeout: const Timeout(Duration(seconds: 60)),
+      );
+    }
+
+    test('does not bond with a device that shows its services', () async {
+      ble.add(EmulatedPeripheral.bulb(id: _bulbId));
+      await service.connect(_bulbId);
+      expect(await service.discoverServices(_bulbId), isNotEmpty);
+      expect(
+        ble.platformCalls.where((c) => c.startsWith('createBond')),
+        isEmpty,
+      );
+    });
 
     test('throws when the peripheral fails discovery outright', () async {
       final bulb = ble.add(EmulatedPeripheral.bulb(id: _bulbId));

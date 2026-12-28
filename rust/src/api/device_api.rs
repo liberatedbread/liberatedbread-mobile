@@ -6427,6 +6427,27 @@ pub fn encode_command_writes(
     Ok(proto.encode_command_writes(&char_uuid, &command_name, &params)?)
 }
 
+/// [`encode_command_writes`] for a command that carries stored credentials
+/// (`source: credential:<name>` on a `bytes` parameter), by credential name.
+/// One that is missing or of the wrong length fails the encode.
+pub fn encode_command_writes_with_credentials(
+    spec_yaml: String,
+    service_uuid: Option<String>,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    credentials: HashMap<String, Vec<u8>>,
+) -> anyhow::Result<Vec<Vec<u8>>> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let proto = crate::protocol::generic::GenericProtocol::scoped(spec, service_uuid);
+    Ok(proto.encode_command_writes_with_credentials(
+        &char_uuid,
+        &command_name,
+        &params,
+        &credentials,
+    )?)
+}
+
 pub(crate) fn encode_command_writes_with_spec(
     spec: std::sync::Arc<DeviceSpec>,
     service_uuid: Option<String>,

@@ -3249,6 +3249,11 @@ pub struct Parameter {
     pub value_offset: Option<f64>,
     #[serde(default)]
     pub unit: Option<String>,
+    /// How many bytes a `bytes` value may hold.
+    #[serde(default)]
+    pub min_length: Option<usize>,
+    #[serde(default)]
+    pub max_length: Option<usize>,
     /// Free-form documentation about the parameter.
     #[serde(default)]
     pub notes: Option<String>,
@@ -3381,6 +3386,8 @@ impl std::fmt::Display for AutoRole {
 impl Default for Parameter {
     fn default() -> Self {
         Self {
+            min_length: None,
+            max_length: None,
             value_type: ValueType::Bytes,
             min: None,
             max: None,
@@ -3423,6 +3430,15 @@ impl Parameter {
     /// `source`, which nothing parsed.
     pub fn is_user_settable(&self) -> bool {
         self.auto.is_none() && self.default.is_none() && self.source.is_none()
+    }
+
+    /// The stored credential this parameter is filled from, if it names one.
+    pub fn credential_name(&self) -> Option<&str> {
+        use crate::protocol::http::{parse_source, SourceScheme};
+        match self.source.as_deref().and_then(parse_source)? {
+            SourceScheme::Credential(name) => Some(name),
+            _ => None,
+        }
     }
 
     /// The type a client gives this parameter's value as. A number stands for

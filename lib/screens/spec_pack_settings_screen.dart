@@ -461,13 +461,6 @@ class _SpecPackSettingsScreenState
     }
   }
 
-  /// Drop both pack caches after a mutation, through a container captured
-  /// BEFORE the first await. Doing it via `ref` behind a `mounted` check
-  /// skipped it whenever the user backed out mid-download: the pack landed
-  /// on (or left) disk while the non-autoDispose catalogue kept matching
-  /// devices against the old or removed specs until the app restarted. Run
-  /// from a `finally`, because a throw after a partial write or a partial
-  /// clear still changed the disk.
   /// Shows an install's or update's outcome the moment it is known, then
   /// adds which built-in definitions it replaced once THAT is known.
   ///
@@ -502,6 +495,13 @@ class _SpecPackSettingsScreenState
     }
   }
 
+  /// Drop both pack caches after a mutation, through a container captured
+  /// BEFORE the first await. Doing it via `ref` behind a `mounted` check
+  /// skipped it whenever the user backed out mid-download: the pack landed
+  /// on (or left) disk while the non-autoDispose catalogue kept matching
+  /// devices against the old or removed specs until the app restarted. Run
+  /// from a `finally`, because a throw after a partial write or a partial
+  /// clear still changed the disk.
   static void _invalidatePacks(ProviderContainer container) {
     container
       ..invalidate(installedSpecPacksProvider)

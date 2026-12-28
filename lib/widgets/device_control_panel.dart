@@ -22,6 +22,7 @@ import '../services/number_registry.dart';
 import '../services/reading_recorder.dart' show recordedEntity;
 import '../services/spec_codec.dart';
 import 'binary_sensor_card.dart';
+import 'ble_credentials_section.dart';
 import 'casambi_network_panel.dart';
 import 'entity_sensor_card.dart';
 import 'entity_cards/ble_entity_action_card.dart';
@@ -662,6 +663,13 @@ class DeviceControlPanel extends ConsumerWidget {
           key: const ValueKey('casambi-network-panel'),
           deviceId: deviceId,
           manufacturerData: manufacturerData,
+        ),
+      // Above the controls, because it is why they do not work yet.
+      if (match != null)
+        BleCredentialsSection(
+          key: const ValueKey('ble-credentials'),
+          deviceId: deviceId,
+          specYaml: match.yaml,
         ),
       if (listedControls.isNotEmpty)
         _ControlsSection(

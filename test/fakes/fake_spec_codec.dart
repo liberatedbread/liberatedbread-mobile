@@ -382,6 +382,28 @@ class FakeSpecCodec implements SpecCodec {
     return encoded;
   }
 
+  /// The credentials of the last [encodeCommandWritesWithCredentials] call.
+  Map<String, List<int>>? encodedCredentials;
+
+  @override
+  Future<List<Uint8List>> encodeCommandWritesWithCredentials({
+    required String specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required Map<String, List<int>> credentials,
+  }) {
+    encodedCredentials = credentials;
+    return encodeCommandWrites(
+      specYaml: specYaml,
+      serviceUuid: serviceUuid,
+      charUuid: charUuid,
+      commandName: commandName,
+      params: params,
+    );
+  }
+
   @override
   Future<List<Uint8List>> encodeCommandWrites({
     String? specYaml,

@@ -840,6 +840,9 @@ pub fn framing_scheme_name(characteristic: &Characteristic) -> Option<String> {
 /// Only parameters the template actually references count. A spec may declare
 /// a parameter it does not use, and an unused `bytes` definition costs the
 /// command nothing.
+///
+/// A `bytes` parameter naming a stored credential is carried: its value comes
+/// from the credential store, through [`encode_command_with_bytes`].
 fn unsupported_parameter_kind(command: &Command) -> Option<String> {
     let template = command.template.as_ref()?;
     let defs = command.parameters.as_ref()?;
@@ -848,11 +851,31 @@ fn unsupported_parameter_kind(command: &Command) -> Option<String> {
             continue;
         };
         let def = defs.params.get(name.as_str())?;
-        if !def.carried_type().is_encodable_param() {
+        let stored = def.value_type == ValueType::Bytes && def.credential_name().is_some();
+        if !stored && !def.carried_type().is_encodable_param() {
             return Some(format!("{} parameter '{name}'", def.value_type));
         }
     }
     None
+}
+
+/// Refuse a value of the wrong length. A short one would shift every byte
+/// after it, and padding to `fixed_length` would then hide that.
+fn check_byte_length(name: &str, len: usize, def: &Parameter) -> Result<(), ProtocolError> {
+    if def.min_length.is_none_or(|min| len >= min) && def.max_length.is_none_or(|max| len <= max) {
+        return Ok(());
+    }
+    let wants = match (def.min_length, def.max_length) {
+        (Some(min), Some(max)) if min == max => format!("{min}"),
+        (Some(min), Some(max)) => format!("{min} to {max}"),
+        (Some(min), None) => format!("{min} or more"),
+        (None, max) => format!("up to {}", max.unwrap_or_default()),
+    };
+    Err(ProtocolError::ParameterInvalid {
+        name: name.to_string(),
+        value: len as f64,
+        reason: format!("must be {wants} bytes long"),
+    })
 }
 
 /// The text a number stands for; see [`Parameter::carried_type`].
@@ -927,8 +950,9 @@ pub fn encode_command(
 /// `bytes`-typed template parameters (a `{payload}` a protobuf/CRC builder
 /// produced). The header, message-type and framing still come from the spec
 /// template — only the opaque payload is filled here. The FFI's numeric-only
-/// param map cannot carry these, which is why they stay a Rust-side entry
-/// point (set_playlist, and any other command whose payload this crate builds).
+/// param map cannot carry these, so they come from a Rust payload builder
+/// (set_playlist) or, for a `source: credential:<name>` parameter, from the
+/// credential store, filed under the credential's name.
 pub fn encode_command_with_bytes(
     command: &Command,
     params: &HashMap<String, f64>,
@@ -1001,10 +1025,15 @@ pub fn encode_command_with_bytes(
                 }
                 // A `bytes` template param (an opaque payload a Rust builder
                 // produced) is appended verbatim — it has no numeric coercion.
-                if matches!(def.map(|d| &d.value_type), Some(ValueType::Bytes)) {
+                if let Some(def) = def.filter(|d| d.value_type == ValueType::Bytes) {
+                    let credential = def.credential_name();
                     let payload = bytes_params
                         .get(name.as_str())
-                        .ok_or_else(|| ProtocolError::ParameterMissing(name.clone()))?;
+                        .or_else(|| credential.and_then(|c| bytes_params.get(c)))
+                        .ok_or_else(|| {
+                            ProtocolError::ParameterMissing(credential.unwrap_or(name).to_string())
+                        })?;
+                    check_byte_length(name, payload.len(), def)?;
                     bytes.extend_from_slice(payload);
                     continue;
                 }
@@ -3384,6 +3413,64 @@ mod tests {
             }
             other => panic!("expected UnsupportedParameterType, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_stored_credential_fills_a_bytes_parameter() {
+        let stored = || {
+            let mut p = param(ValueType::Bytes, None, None);
+            p.source = Some("credential:unlock_password".into());
+            p.min_length = Some(2);
+            p.max_length = Some(2);
+            p
+        };
+        let mut sum = param(ValueType::Uint8, None, None);
+        sum.auto = Some(AutoRole::SubtractChecksum);
+        sum.checksum_start = Some(0);
+        sum.checksum_xor = Some(0x5A);
+        let mut cmd = bare_cmd();
+        cmd.template = Some(vec![
+            TemplateElement::Byte(0x01),
+            TemplateElement::Param("old".into()),
+            TemplateElement::Param("new".into()),
+            TemplateElement::Param("sum".into()),
+        ]);
+        cmd.parameters = Some(pset([("old", stored()), ("new", stored()), ("sum", sum)]));
+        assert_eq!(unsupported_parameter_kind(&cmd), None);
+
+        let send = |held: &[(&str, &[u8])]| {
+            let held = held
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_vec()))
+                .collect();
+            encode_command_with_bytes(&cmd, &HashMap::new(), &held)
+        };
+        // 0x5A - (0x01 + 0x10 + 0x20 + 0x10 + 0x20) = 0xF9, mod 256.
+        assert_eq!(
+            send(&[("unlock_password", &[0x10, 0x20])]).unwrap(),
+            [0x01, 0x10, 0x20, 0x10, 0x20, 0xF9]
+        );
+        // The error names what to ask for, not the parameter.
+        assert!(matches!(
+            send(&[]),
+            Err(ProtocolError::ParameterMissing(name)) if name == "unlock_password"
+        ));
+        for wrong in [&[0x10][..], &[0x10, 0x20, 0x30][..]] {
+            assert!(matches!(
+                send(&[("unlock_password", wrong)]),
+                Err(ProtocolError::ParameterInvalid { .. })
+            ));
+        }
+
+        // Bytes nobody stored still have no way in.
+        let mut typed = stored();
+        typed.source = None;
+        cmd.parameters
+            .as_mut()
+            .unwrap()
+            .params
+            .insert("old".into(), typed);
+        assert!(unsupported_parameter_kind(&cmd).is_some());
     }
 
     #[test]

@@ -3,10 +3,13 @@
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_blue_plus_platform_interface/flutter_blue_plus_platform_interface.dart'
-    show DeviceIdentifier, FlutterBluePlusPlatform;
+    show
+        BmBondStateEnum,
+        BmCreateBondRequest,
+        DeviceIdentifier,
+        FlutterBluePlusPlatform;
 import 'package:permission_handler/permission_handler.dart';
 import '../core/constants.dart';
 import '../core/error_text.dart';
@@ -1663,6 +1666,31 @@ class RealBleService
       );
     }
 
+    // A device may hide its table from a central it is not bonded to: the
+    // BIO-key TouchLock answers discovery with no services and no error, so
+    // [_pairingAware] never sees a refusal. Bond once, then look again. Not
+    // retried: a dismissed dialog must not come back on the next read.
+    if (services.isEmpty) {
+      Log.ble.info(
+        'no services on $deviceId; pairing once in case it hides them '
+        'from devices it is not paired with',
+      );
+      try {
+        if (await _bondForDiscovery(deviceId)) {
+          // A few looks: the table may take a moment to arrive.
+          for (var look = 0; look < 3 && services.isEmpty; look++) {
+            await Future<void>.delayed(nextEmptyDiscoveryRetryDelay(look)!);
+            attempt += 1;
+            services = await device.discoverServices(
+              subscribeToServicesChanged: false,
+            );
+          }
+        }
+      } catch (e) {
+        Log.ble.info('pairing with $deviceId did not help', error: e);
+      }
+    }
+
     // Only on a cache miss, so this is once per connection, not per read.
     // The elapsed time is diagnostic: a discovery that "finished" within a
     // few ms of connecting almost certainly raced service resolution rather
@@ -1692,9 +1720,9 @@ class RealBleService
       }
     }
     // Cached in BOTH cases — but an empty result only reaches this line
-    // after the full retry ladder exhausted, so it is a settled verdict for
-    // this connection, not the not-yet-resolved race (the ladder absorbed
-    // that). Without caching it, every later read/write/subscribe against a
+    // after the full retry ladder exhausted and one bond was tried, so it is a
+    // settled verdict for this connection, not the not-yet-resolved race (the
+    // ladder absorbed that). Without caching it, every later read/write/subscribe against a
     // genuinely service-less device would silently re-run the ~6s ladder
     // before failing. The cache still clears on disconnect, so a reconnect
     // gets a fresh discovery — which is also why the generation check
@@ -2049,6 +2077,44 @@ class RealBleService
         ),
       );
     });
+  }
+
+  /// Bond with a device and wait for it, answering whether discovery is worth
+  /// repeating. Apple platforms cannot be asked: CoreBluetooth pairs by itself.
+  ///
+  /// flutter_blue_plus's own `createBond` refuses to run off Android, though
+  /// its Linux half implements it (BlueZ `Pair`), so Linux asks that half.
+  Future<bool> _bondForDiscovery(String deviceId) async {
+    if (Platform.isAndroid) {
+      await BluetoothDevice.fromId(deviceId).createBond();
+      return true;
+    }
+    if (!Platform.isLinux) return false;
+    final platform = FlutterBluePlusPlatform.instance;
+    final id = DeviceIdentifier(deviceId);
+    // Listening before the request, so the answer cannot land first.
+    final settled = Completer<bool>();
+    final states = platform.onBondStateChanged
+        .where((r) => r.remoteId == id)
+        .where((r) => r.bondState != BmBondStateEnum.bonding)
+        .listen((r) {
+          if (!settled.isCompleted) {
+            settled.complete(r.bondState == BmBondStateEnum.bonded);
+          }
+        });
+    try {
+      final changed = await platform
+          .createBond(BmCreateBondRequest(remoteId: id, pin: null))
+          .timeout(const Duration(seconds: 30));
+      if (!changed) return false;
+      // BlueZ's Pair answers only once paired, so silence after it is a yes.
+      return await settled.future.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => true,
+      );
+    } finally {
+      await states.cancel();
+    }
   }
 
   /// Run [operation], turning a pairing refusal into something the user can act

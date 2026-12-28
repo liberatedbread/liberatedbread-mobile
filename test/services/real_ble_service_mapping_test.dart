@@ -98,10 +98,7 @@ void main() {
         Permission.bluetoothConnect,
         Permission.locationWhenInUse,
       ]) {
-        statuses = {
-          ...allGranted,
-          if (denied != null) denied: PermissionStatus.denied,
-        };
+        statuses = {...allGranted, ?denied: PermissionStatus.denied};
         requested = [];
         checked.clear();
         final service = RealBleService()..isAndroid = true;
