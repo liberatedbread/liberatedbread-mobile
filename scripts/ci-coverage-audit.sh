@@ -71,6 +71,10 @@ ALLOWED_ABSENT=(
   # custom_glyphs_test.dart checks what can go wrong: that the bundled font
   # has a glyph at every code point named here.
   'lib/core/icons/custom_glyphs.dart'
+  # `const` name tables for numbered light modes. light_modes_catalogue_test.dart
+  # sends every number they name through the real encoder, so one the device's
+  # spec would refuse fails there.
+  'lib/core/light_mode_names.dart'
 )
 
 # Generated output, ignored by codecov.yml for the reasons argued there. Keep
