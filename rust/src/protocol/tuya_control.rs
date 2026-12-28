@@ -104,7 +104,7 @@ fn alarm_words(spec: &DeviceSpec) -> BTreeMap<String, Vec<String>> {
     let table = spec
         .extensions
         .get("protocol_details")
-        .and_then(|d| d.get("tuya_lan_protocol")?.get("dps")?.get("table"))
+        .and_then(|d| d.get("dps")?.get("table"))
         .and_then(|t| t.as_sequence());
     let words = |dp: &str| -> Vec<String> {
         table
@@ -673,11 +673,10 @@ device:
   category: "sensor"
 protocol_handler: "tuya_lan"
 protocol_details:
-  tuya_lan_protocol:
-    dps:
-      table:
-        - dp: 2
-          values: ["alarm", "normal"]
+  dps:
+    table:
+      - dp: 2
+        values: ["alarm", "normal"]
 commands:
   dp_query:
     transport: "tcp-json"

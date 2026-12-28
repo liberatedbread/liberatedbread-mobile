@@ -42,6 +42,14 @@ const MAX_MESSAGE: usize = 256 * 1024;
 /// The state command the pushed readings are filed under.
 pub const STATE_COMMAND: &str = "session_state";
 
+/// What a client keeps from a pairing: its certificate, that certificate's
+/// key, and the television's key ([`server_key_fingerprint`]).
+pub const PAIRING_CREDENTIALS: [&str; 3] = [
+    "androidtv_client_cert",
+    "androidtv_client_key",
+    "androidtv_server_key",
+];
+
 // ── The spec's side ─────────────────────────────────────────────────────────
 
 /// Which key each of the spec's commands presses. The spec states the code

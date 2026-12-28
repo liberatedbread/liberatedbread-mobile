@@ -27,11 +27,13 @@ Future<SecureSocket> connectSecureSocket(
   int port, {
   Duration? timeout,
   bool Function(X509Certificate certificate)? onBadCertificate,
+  SecurityContext? context,
 }) async {
   NetworkOverrides.global?.refuse(host);
   return SecureSocket.connect(
     host,
     port,
+    context: context,
     timeout: timeout,
     onBadCertificate: onBadCertificate,
   );

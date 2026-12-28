@@ -10,10 +10,12 @@ import '../core/group_actions.dart'
         kYeelightTransport;
 import '../core/log.dart';
 import '../models/network_device.dart';
+import 'android_tv_control_service.dart';
 import 'ecp2_control_service.dart';
 import 'http_control_service.dart';
 import 'json_fields.dart';
 import 'kasa_control_service.dart';
+import 'lan_session.dart';
 import 'limitlessled_control_service.dart';
 import 'plain_lan_control_service.dart';
 import 'popled_udp_control_service.dart';
@@ -24,6 +26,7 @@ import 'rabbit_air_control_service.dart';
 import 'soap_control_service.dart';
 import 'spec_codec.dart';
 import 'tls_trust.dart';
+import 'tuya_control_service.dart';
 import 'yeelight_control_service.dart';
 
 /// Reads the credentials stored for one device, name → value.
@@ -136,6 +139,13 @@ class NetworkCommandSender {
   /// Opens the WebSocket. Injected so a test answers from canned frames.
   final WsConnect? _wsConnect;
 
+  /// What the device said of itself at discovery. A Tuya device's id and
+  /// protocol version are in it, and a session needs both.
+  final Map<String, String> deviceTxt;
+
+  /// How to open an encrypted session, by the handler it belongs to.
+  final Map<String, LanSessionOpener> _lanOpeners;
+
   /// Values for the `credential:`-sourced parameters this spec declares,
   /// name → value, as [DeviceCredentialStore] holds them.
   ///
@@ -194,6 +204,8 @@ class NetworkCommandSender {
     this.wsCredential,
     this.onCredentialIssued,
     this._wsConnect,
+    this.deviceTxt = const {},
+    this._lanOpeners = const {},
   }) : _ecp2Service = ecp2,
        _yeelight = yeelight ?? YeelightControlClient(_codec),
        _plainLan = plainLan ?? PlainLanControlClient(_codec),
@@ -418,6 +430,11 @@ class NetworkCommandSender {
   WsSession? _ws;
   Future<WsSession>? _wsOpening;
 
+  /// The encrypted session of a device in [_lanOpeners], under the same
+  /// guard.
+  LanSession? _lan;
+  Future<LanSession>? _lanOpening;
+
   /// Set by [close], so a connect still in flight closes its socket rather
   /// than handing it to nobody.
   bool _closed = false;
@@ -462,6 +479,10 @@ class NetworkCommandSender {
     final ws = _ws;
     _ws = null;
     _wsOpening = null;
+    final lan = _lan;
+    _lan = null;
+    _lanOpening = null;
+    await (lan?.close() ?? Future<void>.value());
     await (session?.close() ?? Future<void>.value());
     // DISCONNECT rather than a dropped socket: a broker that serves one local
     // client leaves the owner's own app locked out until it notices.
@@ -470,6 +491,11 @@ class NetworkCommandSender {
     // one a television handed out.
     await (ws?.dispose() ?? Future<void>.value());
   }
+
+  /// Whether [transport] is a handler whose device is spoken to over one
+  /// encrypted session, read and driven alike.
+  static bool isLanSessionTransport(String? transport) =>
+      transport == kAndroidTvTransport || transport == kTuyaTransport;
 
   /// Whether [action] rides a transport with no read-back coupling. HTTP,
   /// Kasa, Yeelight, LimitlessLED, popled and Rabbit Air sends are
@@ -485,6 +511,7 @@ class NetworkCommandSender {
       action.transport == limitlessledTransport ||
       action.transport == philipsAirTransport ||
       action.transport == popledTransport ||
+      isLanSessionTransport(action.transport) ||
       action.transport == mqttTransport ||
       action.transport == websocketTransport ||
       action.transport == rabbitAirTransport;
@@ -538,6 +565,11 @@ class NetworkCommandSender {
         await _sendPhilipsAir(action, values);
       case popledTransport:
         await _sendPopled(action, values);
+      case kAndroidTvTransport:
+      case kTuyaTransport:
+        await (await _openLan(
+          action.transport,
+        )).send(action.commandName, values);
       case mqttTransport:
         await _sendMqtt(action, values);
       case websocketTransport:
@@ -1020,6 +1052,50 @@ class NetworkCommandSender {
   /// moment" (retried) when a later open fails.
   bool _ecp2Proven = false;
 
+  Future<LanSession> _openLan(String transport) async {
+    if (_closed) throw StateError('NetworkCommandSender is closed');
+    final held = _lan;
+    if (held != null) {
+      if (held.isOpen) return held;
+      _lan = null;
+      await held.close();
+    }
+    return _lanOpening ??= _connectLan(
+      transport,
+    ).whenComplete(() => _lanOpening = null);
+  }
+
+  Future<LanSession> _connectLan(String transport) async {
+    final open = _lanOpeners[transport];
+    if (open == null) {
+      throw StateError('no session opener for "$transport"');
+    }
+    final session = await open(
+      LanSessionTarget(
+        host: host,
+        txt: deviceTxt,
+        specYaml: specYaml,
+        credentials: await currentCredentials(),
+      ),
+    );
+    if (_closed) {
+      await session.close();
+      throw StateError('NetworkCommandSender is closed');
+    }
+    return _lan = session;
+  }
+
+  /// The readings of a device on an encrypted session.
+  Future<Map<String, String>> readLanSession(String transport) async =>
+      (await _openLan(transport)).state();
+
+  /// Drop the session, for a key that has just changed.
+  Future<void> resetLanSession() async {
+    final held = _lan;
+    _lan = null;
+    await held?.close();
+  }
+
   /// Ask the device for one state command's reading: the name→value pairs the
   /// codec decodes and, where the transport has one, the text they came from,
   /// which is what an instanced entity's children are listed out of.
@@ -1034,6 +1110,10 @@ class NetworkCommandSender {
     if (capabilities?.protocolHandler == philipsAirTransport) {
       final fields = await _philipsAir.readStatus(host, philipsAirPort);
       return (fields: fields, raw: null);
+    }
+    final handler = capabilities?.protocolHandler;
+    if (handler != null && isLanSessionTransport(handler)) {
+      return (fields: await readLanSession(handler), raw: null);
     }
     switch (transport) {
       case 'http':
