@@ -34,8 +34,10 @@ fn slingbox(datagram: &[u8]) -> Option<BTreeMap<String, String>> {
         return None;
     }
     let name: Vec<u16> = datagram[56..120]
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .take_while(|unit| *unit != 0)
         .collect();
     let mut fields = BTreeMap::from([
