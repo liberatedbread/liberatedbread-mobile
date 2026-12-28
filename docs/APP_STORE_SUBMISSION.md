@@ -311,6 +311,13 @@ self-classification report — a once-a-year email (template at the bottom) to
 > in the review above when shipping the RT-950 Pro profile; this paragraph is not a
 > declaration that it qualifies under the standard-algorithm answer.
 >
+> **The Hunter NODE-BT login masks a PIN; it encrypts nothing.** The controller
+> has the phone answer a random challenge with its owner's PIN, both XORed with a
+> fixed byte (`rust/src/protocol/hunter_node.rs`), and every message after that
+> is plain JSON. It is authentication by a vendor's own obfuscation, so include
+> it with the XOR above in the review; this paragraph is not a declaration that
+> it qualifies.
+>
 > **Unusual padding is not a non-standard scheme.** The Wyze local light API
 > (`rust/src/protocol/wyze_mesh.rs`) is standard AES-128-CBC, and only the
 > bytes that fill up the last block are Wyze's own (always 0x05). The cipher

@@ -112,6 +112,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time of each, and are still there the next time you connect. These are the
   ones the app received: it cannot fetch what the meter saved to its own
   clipboard.
+- **Controls for four more Bluetooth devices.** The Anova Precision Cooker Mini
+  can be set, started and stopped, and shows its water temperature, state and
+  timer; it asks before it heats, and shows which unit it is using. A Hunter
+  NODE-BT sprinkler controller takes your PIN once, then waters either station
+  for up to five minutes, stops, and shows its battery and state. The Yogasleep
+  Dohm Connect has its power switch and fan speed, and Bose Sleepbuds II their
+  volume. Stopping never asks. Not yet tried on real hardware.
 
 ### Changed
 

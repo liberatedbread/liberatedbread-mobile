@@ -278,6 +278,27 @@ bool _namesPairing(String? text) {
       lower.contains('not authorized');
 }
 
+/// The Sleepbuds II's Audio Data characteristic.
+const _boseAudioData = '1cbd5f8f-6c18-4309-9354-703e7d42a74e';
+
+/// Whether a write refused with [error] is to be sent once more without
+/// asking for a response.
+///
+/// For one characteristic alone. A pair of Sleepbuds II offers both kinds of
+/// write on it and each bud takes only one: the left refuses the acknowledged
+/// kind with ATT error 0x42, and the right ignores the other. Sending it again
+/// is safe because the frame says what everything is to be, not what to change.
+bool retryWithoutResponse(
+  Object error, {
+  required String charUuid,
+  required bool canWriteWithoutResponse,
+}) =>
+    canWriteWithoutResponse &&
+    normalizeUuid(charUuid) == _boseAudioData &&
+    error is FlutterBluePlusException &&
+    error.platform != ErrorPlatform.fbp &&
+    error.code == 0x42;
+
 /// Decide whether a write should be sent WITHOUT a response, given a
 /// characteristic's advertised write properties.
 ///
@@ -2002,13 +2023,23 @@ class RealBleService
     await _pairingAware(deviceId, () async {
       // Inside the classifier for the reason readCharacteristic gives.
       final char = await _findCharacteristic(deviceId, serviceUuid, charUuid);
-      return char.write(
-        value,
-        withoutResponse: useWriteWithoutResponse(
-          canWriteWithResponse: char.properties.write,
-          canWriteWithoutResponse: char.properties.writeWithoutResponse,
-        ),
+      final withoutResponse = useWriteWithoutResponse(
+        canWriteWithResponse: char.properties.write,
+        canWriteWithoutResponse: char.properties.writeWithoutResponse,
       );
+      try {
+        await char.write(value, withoutResponse: withoutResponse);
+      } catch (e) {
+        if (withoutResponse ||
+            !retryWithoutResponse(
+              e,
+              charUuid: charUuid,
+              canWriteWithoutResponse: char.properties.writeWithoutResponse,
+            )) {
+          rethrow;
+        }
+        await char.write(value, withoutResponse: true);
+      }
     });
   }
 

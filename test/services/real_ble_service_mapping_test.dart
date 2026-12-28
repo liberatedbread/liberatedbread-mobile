@@ -240,6 +240,38 @@ void main() {
     });
   });
 
+  group('retryWithoutResponse', () {
+    const audio = '1CBD5F8F-6C18-4309-9354-703E7D42A74E';
+    bool retry(
+      Object error, {
+      String charUuid = audio,
+      bool canWriteWithoutResponse = true,
+    }) => retryWithoutResponse(
+      error,
+      charUuid: charUuid,
+      canWriteWithoutResponse: canWriteWithoutResponse,
+    );
+    FlutterBluePlusException refused(ErrorPlatform platform, int code) =>
+        FlutterBluePlusException(platform, 'writeCharacteristic', code, '');
+
+    test('only for the refusal a Sleepbud gives', () {
+      expect(retry(refused(ErrorPlatform.android, 0x42)), isTrue);
+      expect(retry(refused(ErrorPlatform.apple, 0x42)), isTrue);
+      expect(retry(refused(ErrorPlatform.android, 0x05)), isFalse);
+      expect(retry(refused(ErrorPlatform.fbp, 0x42)), isFalse);
+      expect(retry(StateError('0x42')), isFalse);
+    });
+
+    test('and only on its characteristic, when it takes the other kind', () {
+      final error = refused(ErrorPlatform.android, 0x42);
+      expect(retry(error, canWriteWithoutResponse: false), isFalse);
+      expect(
+        retry(error, charUuid: '0000ffe1-0000-1000-8000-00805f9b34fb'),
+        isFalse,
+      );
+    });
+  });
+
   group('useWriteWithoutResponse (write-mode selection)', () {
     test('with-response only -> use response (false)', () {
       expect(

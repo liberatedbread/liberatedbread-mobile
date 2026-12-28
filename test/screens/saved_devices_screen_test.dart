@@ -23,6 +23,7 @@ import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
 import 'package:liberated_bread_mobile/screens/radio_device_screen.dart';
 import 'package:liberated_bread_mobile/screens/saved_devices_screen.dart';
 import 'package:liberated_bread_mobile/services/hub_credential_store.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/rabbit_air_key_store.dart';
 import 'package:liberated_bread_mobile/services/roomba_credential_store.dart';
 import 'package:liberated_bread_mobile/services/panel_resolution_cache.dart';
@@ -188,6 +189,9 @@ void main() {
       await RabbitAirKeyStore(
         store,
       ).saveUserKey('ble-aa', '00112233445566778899aabbccddeeff');
+      final credentials = DeviceCredentialStore(store);
+      final identity = DeviceCredentialStore.bleIdentity('aa');
+      await credentials.save(identity, 'pin', '4821');
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -208,6 +212,7 @@ void main() {
       expect(find.text('Removed Purifier'), findsOneWidget);
       expect(find.byType(SnackBarAction), findsNothing);
       expect(await RabbitAirKeyStore(store).userKey('ble-aa'), isNull);
+      expect(await credentials.credentials(identity), isEmpty);
     });
 
     /// A saved Hue bridge with a pairing on file, mounted.

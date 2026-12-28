@@ -9,6 +9,7 @@ import 'package:liberated_bread_mobile/models/ble_advertisement.dart';
 import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/device_group_store.dart';
 import 'package:liberated_bread_mobile/services/health_history_store.dart';
 import 'package:liberated_bread_mobile/services/reading_history_store.dart';
@@ -97,6 +98,7 @@ void main() {
     healthHistory: health,
     readingHistory: ReadingHistoryStore(prefs),
     rabbitAir: rabbitAir,
+    credentials: DeviceCredentialStore(secrets),
   );
 
   test('the row moves with its name, category and matched spec', () async {
@@ -266,6 +268,18 @@ void main() {
       expect(saved.byId(_old), isNull);
     },
   );
+
+  test('what the spec had the user enter moves too', () async {
+    final credentials = DeviceCredentialStore(secrets);
+    final (from, to) = (
+      DeviceCredentialStore.bleIdentity(_old),
+      DeviceCredentialStore.bleIdentity(_new),
+    );
+    await credentials.save(from, 'pin', '4821');
+    expect((await relink()).secretMoved, isTrue);
+    expect(await credentials.read(to, 'pin'), '4821');
+    expect(await credentials.credentials(from), isEmpty);
+  });
 
   test('re-linking a device to itself changes nothing', () async {
     await groups.create(name: 'Office', deviceIds: [_old]);

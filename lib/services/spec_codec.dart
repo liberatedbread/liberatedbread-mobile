@@ -35,6 +35,7 @@ export '../src/rust/api/device_api.dart'
     show
         DeviceSpecDto,
         EntityDto,
+        AskFirstDto,
         EntityActionDto,
         EntityWriteDto,
         ServiceDto,
@@ -320,11 +321,15 @@ abstract class SpecCodec {
   /// one: a family spec can declare two entities with one name (the
   /// walking pad's WiLink and FTMS "Target Speed"), and by name alone Rust
   /// refuses rather than encoding against the wrong one.
+  ///
+  /// [current] is what [EntityActionDto.currentFrom] just read, for an action
+  /// that names one: the value goes out inside that frame.
   Future<EntityWriteDto> encodeEntityValue({
     required String specYaml,
     required String entityName,
     int? entityIndex,
     required double value,
+    List<int>? current,
   });
 
   /// Encode one RGB888 image frame into the ordered BLE writes that display

@@ -62,10 +62,10 @@ class EntityPollCoordinator {
     if (last != null && DateTime.now().difference(last) < coalesceWindow) {
       return Future.value();
     }
-    final send = _send(deviceId, specYaml, poll, commandName).whenComplete(() {
-      _inFlight.remove(key);
-      _lastSent[key] = DateTime.now();
-    });
+    final send = _send(deviceId, specYaml, poll, commandName)
+        // One that failed was not sent: the next may go at once.
+        .then((_) => _lastSent[key] = DateTime.now())
+        .whenComplete(() => _inFlight.remove(key));
     _inFlight[key] = send;
     return send;
   }

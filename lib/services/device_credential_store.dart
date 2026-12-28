@@ -24,6 +24,10 @@ import 'settings_store.dart';
 /// Backed by [SettingsStore], so production writes land in the platform
 /// keychain and tests inject an in-memory fake.
 class DeviceCredentialStore {
+  /// The identity a Bluetooth device's values are kept under. The network
+  /// side's are `mac:` and `host:` (`identityFor`).
+  static String bleIdentity(String deviceId) => 'ble:$deviceId';
+
   final SettingsStore _store;
 
   const DeviceCredentialStore(this._store);

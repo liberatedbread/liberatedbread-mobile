@@ -169,6 +169,36 @@ void main() {
       expect(supportedGroupOps(spec), isEmpty);
     });
 
+    test('leaves out an action that has a question to ask', () {
+      final on = _action('turn_on');
+      final spec = _spec(
+        category: 'light',
+        entities: [
+          _entity(
+            'Heater',
+            platform: 'switch',
+            actions: [
+              EntityActionDto(
+                fixedParams: const {},
+                role: on.role,
+                serviceUuid: on.serviceUuid,
+                characteristicUuid: on.characteristicUuid,
+                commandName: on.commandName,
+                userParams: const [],
+                askFirst: const AskFirstDto(
+                  message: 'Heat?',
+                  confirmLabel: 'Heat',
+                  params: [],
+                ),
+              ),
+              _action('turn_off'),
+            ],
+          ),
+        ],
+      );
+      expect(supportedGroupOps(spec), {GroupOp.turnOff});
+    });
+
     // The schema has no lock platform: SESAME's and Yale's bolts are
     // switches whose turn_off is `unlock`. The device screen asks before any
     // switch on a lock moves; a group run cannot ask, so it must not send.

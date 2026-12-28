@@ -185,7 +185,9 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
           );
     } catch (e) {
       if (!mounted || generation != _generation) return;
-      if (_value.status != EntityValueStatus.loading) return;
+      // An earlier failure gives way to this one: "enter the PIN" must not
+      // outlive a PIN that was entered and turned down.
+      if (_value.status == EntityValueStatus.live) return;
       setState(() {
         _value = EntityLiveValue(
           entity: widget.entity,
@@ -400,6 +402,14 @@ class _EntityValueBuilderState extends ConsumerState<EntityValueBuilder> {
     // card keeps its last state. The Lumalou streams its clock once a second
     // between state reports.
     if (decoded.isEmpty) return;
+    // The answer to another tile's question, on a characteristic that
+    // carries them all.
+    final field = widget.entity.valueField;
+    if (widget.entity.poll != null &&
+        field != null &&
+        !decoded.any((value) => value.name == field)) {
+      return;
+    }
     // Older bytes than what is on screen; see [_arrivalSeq].
     if (seq < _appliedSeq) return;
     _appliedSeq = seq;

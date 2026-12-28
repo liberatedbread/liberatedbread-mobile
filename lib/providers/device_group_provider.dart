@@ -149,6 +149,7 @@ Future<void> forgetDevice({
   required DeviceGroupsNotifier groups,
   required String deviceId,
   RabbitAirKeyStore? rabbitAir,
+  DeviceCredentialStore? credentials,
   DirectAttRouter? directAtt,
   SpecChoicesNotifier? specChoices,
   SavedDesignsStore? savedDesigns,
@@ -162,7 +163,9 @@ Future<void> forgetDevice({
     savedDesigns: savedDesigns,
     panelResolutions: panelResolutions,
   );
-  // The one secret a BLE record can own: a Rabbit Air driven over BLE files
+  // What its spec had the user enter: a Hunter NODE-BT's PIN.
+  await credentials?.forget(DeviceCredentialStore.bleIdentity(deviceId));
+  // And the one secret with a store of its own: a Rabbit Air driven over BLE files
   // its AES user key under the BLE identity until a handshake reveals the
   // Thing ID (RabbitAirBleControl.bleScope), and nothing else ever clears
   // that scope. Forgetting the device has to mean forgetting it — see the
@@ -192,7 +195,8 @@ Future<void> forgetDevice({
 /// - LED designs saved against it, and its remembered panel size;
 /// - health measurements and other readings recorded from it;
 /// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one and
-///   holds none under [newId] yet.
+///   holds none under [newId] yet;
+/// - the values its spec had the user enter, on the same terms.
 ///
 /// The order is the crash-safe one: every write under [newId] lands before
 /// anything under [oldId] is removed, so dying half-way leaves the old row
@@ -211,6 +215,7 @@ Future<({bool secretMoved})> relinkDevice({
   String? newName,
   DateTime? now,
   RabbitAirKeyStore? rabbitAir,
+  DeviceCredentialStore? credentials,
   DirectAttRouter? directAtt,
   SpecChoicesNotifier? specChoices,
   Map<String, String> specChoiceMap = const {},
@@ -286,6 +291,25 @@ Future<({bool secretMoved})> relinkDevice({
     }
   }
 
+  if (credentials != null) {
+    final (from, to) = (
+      DeviceCredentialStore.bleIdentity(oldId),
+      DeviceCredentialStore.bleIdentity(newId),
+    );
+    try {
+      final held = await credentials.credentials(to);
+      for (final MapEntry(key: name, :value) in (await credentials.credentials(
+        from,
+      )).entries) {
+        if (held.containsKey(name)) continue;
+        await credentials.save(to, name, value);
+        secretMoved = true;
+      }
+    } on Object {
+      // A locked keychain: the value is asked for again.
+    }
+  }
+
   // The row: the old record's identity under the new id. A row the new id
   // already has (the user connected afresh) keeps its own match, which was
   // made against the device as it is now.
@@ -311,6 +335,7 @@ Future<({bool secretMoved})> relinkDevice({
   await healthHistory?.clear(oldId);
   await readingHistory?.clear(oldId);
   await rabbitAir?.forget('ble-$oldId');
+  await credentials?.forget(DeviceCredentialStore.bleIdentity(oldId));
   await directAtt?.forget(oldId);
   return (secretMoved: secretMoved);
 }
