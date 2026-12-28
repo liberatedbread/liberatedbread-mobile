@@ -16,11 +16,13 @@
 | Characteristic | UUID | Properties |
 |---------------|------|------------|
 | Device Type | 0313fb4e-198b-4f64-a883-52b218c10ccc | read |
-| Temp Channel 1 | ab06bd91-cc16-11e4-8830-0800200c9a66 | read, notify |
-| Temp Channel 2 | ab06bd92-cc16-11e4-8830-0800200c9a66 | read, notify |
+| Temp Channel 1 | ab06bd91-cc16-11e4-8830-0800200c9a66 | read |
+| Temp Channel 2 | ab06bd92-cc16-11e4-8830-0800200c9a66 | read |
 | Battery Level (SIG) | 00002a19-0000-1000-8000-00805f9b34fb | read, notify |
-| Heat Channel 1 | 90759319-1668-44da-9ef3-492d593bd1e5 | read, write, notify |
-| Heat Channel 2 | 80c37f00-cc16-11e4-8830-0800200c9a66 | read, write, notify |
+| Heat Channel 1 | 90759319-1668-44da-9ef3-492d593bd1e5 | read, write |
+| Heat Channel 2 | 80c37f00-cc16-11e4-8830-0800200c9a66 | read, write |
+
+Properties are from a 7V rev1 controller, firmware 4, read on 2026-12-27.
 
 ## Data Formats
 
@@ -54,5 +56,8 @@
 5. Write 1-byte heat levels to Heat chars
 
 ## Confidence
-HIGH — all UUIDs from ldstr→stfld IL pairs, all formats from IL bytecode.
-Remaining: confirm °F vs °C, verify notification support, test heat >100.
+HIGH — all UUIDs and formats from the app, then checked on a 7V rev1
+controller with no garment attached (2026-12-27). Heat levels 0-100 read back
+exactly, and a level survived 65 seconds without a link. Device type reads
+0x01, which does not fit the nibble rule above.
+Remaining: confirm °F vs °C, test heat >100, measure the output under load.

@@ -113,6 +113,13 @@ nav:
           - Bluetti Power Station: devices/bluetti-power-station.md
           - Marstek Venus E V2 / V3 (read-only): devices/marstek-venus-e.md
           - Johnson JLX Laser Distance Meters: devices/jlx-laser-distance-meter.md
+          - Huepar S60-BT Laser Distance Meters: devices/huepar-s60-bt.md
+          - UNI-T Bluetooth Environmental Meters: devices/uni-t-environmental-meters.md
+          - Tramex Data Loggers and Moisture Meters: devices/tramex-moisture-meters.md
+          - Hioki Instruments with the Z3210 Adapter: devices/hioki-z3210-instruments.md
+          - OWON Bluetooth Multimeters: devices/owon-bluetooth-multimeter.md
+          - Skywatch BL Pocket Weather Stations: devices/skywatch-bl.md
+          - Atlas Wearables Wristband: devices/atlas-wristband.md
           - Bosch GLM Laser Distance Meters: devices/bosch-glm-rangefinder.md
           - Leica DISTO D1 / D110 Laser Distance Meters: devices/leica-disto-d1.md
           - "Amazon Cloud Cam (Bluetooth setup)": devices/amazon-cloud-cam.md
@@ -184,6 +191,11 @@ nav:
           - WaterRower ComModule / SmartRow: devices/waterrower-smartrow.md
           - WaterRower S4 / S5 Monitor (USB): devices/waterrower-s4-s5.md
           - Keiser M Series (M3i, M5i): devices/keiser-m-series.md
+          - "Pantelligent Smart Frying Pan": devices/pantelligent.md
+          - "Revogi Delite Bluetooth Lights": devices/revogi-delite.md
+          - "Senic Nuimo Controller": devices/senic-nuimo.md
+          - "Nautilus and Schwinn Bluetooth Consoles": devices/nautilus-schwinn-consoles.md
+          - "Pacif-i Smart Pacifier": devices/pacifi-smart-pacifier.md
           - PetSafe SMART DOG Trainer: devices/petsafe-smart-dog-trainer.md
           - Echelon Connect Bikes and Stride Treadmills (pre-July-2025 firmware): devices/echelon-connect.md
           - BowFlex SelectTech 560 Smart Dumbbells: devices/bowflex-selecttech-560.md
@@ -309,7 +321,7 @@ nav:
           - Coway Airmega Wi-Fi Purifiers (local server): devices/coway-air-purifier-local.md
           - "Nest Learning Thermostat Gen 2 (NoLongerEvil v7 host server)": devices/nest-learning-thermostat-gen2-nolongerevil.md
           - iRobot Roomba (Wi-Fi models): devices/irobot-roomba.md
-          - "iRobot Roomba V4 (105/205/Combo 405)": devices/irobot-roomba-v4.md
+          - "iRobot Roomba V4 (105/205/Combo 405/Max 705 Vac)": devices/irobot-roomba-v4.md
           - "Neato Botvac Connected / D3–D7 (serial, via bridge)": devices/neato-botvac-d-series.md
           - LIFX Z: devices/lifx-z.md
           - Lutron Caseta Smart Bridge 2: devices/lutron-caseta-smart-bridge.md

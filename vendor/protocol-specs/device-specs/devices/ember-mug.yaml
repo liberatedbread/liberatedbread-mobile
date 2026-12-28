@@ -33,8 +33,12 @@ device:
       body styles and only the Mug 2 was tested, and the characteristic table is
       not uniform across them. The first unit arrived already claimed. Subsequent
       resets on both Mug 2 units verified the reset and unclaimed-write behavior,
-      and the official app completed a fresh guest claim on the fw-394 unit; an
-      independent client still cannot reproduce the app's UDSK derivation.
+      and the official app completed a fresh guest claim on the fw-394 unit.
+
+      2026-12-27: the public UDSK formula was checked offline against the
+      2026-08 capture of the fw-367 unit. It gives exactly the value the
+      official app had left there. Nobody has yet used it here to claim a
+      reset Mug 2.
 
       A second Ember Mug 2 on 2026-08-19, firmware 394, hardware 10, serial
       <serial>: the characteristic table enumerated identical to the first
@@ -89,11 +93,19 @@ device:
 
     Pairing/auth: a claimed mug permits local reads and writes without cloud
     access. A new or factory-reset mug rejects every write, including UDSK,
-    until the official app completes its initial claim flow. Public clients
-    that write a random UDSK therefore cannot initialize an unclaimed mug.
-    Two official-app clients derived the same UDSK on one unit, including a
-    fresh guest install with no account, but the local derivation remains
-    unknown. Treat UDSK/DSK details as partially understood.
+    until it is claimed by writing the right UDSK. That value is computed
+    from the mug's own BLE address; see protocol_details.claim. A random
+    UDSK does not work.
+
+    TWO SEPARATE THINGS STAND BETWEEN A CLIENT AND THE MUG. The claim decides
+    whether the mug accepts writes, and lasts until a factory reset. The BLE
+    bond decides whether this phone or computer can connect again once the
+    mug has left pairing mode. Bonding does not claim the mug, and claiming
+    it does not bond.
+
+    Ember Mug 3 is reported to work the same way by python-ember-mug users.
+    It has not been tested here, and its factory reset takes a SHORTER button
+    hold than a Mug 2; see setup.factory_reset.
 
     Temperature values are little-endian uint16 centi-degrees C. Target 0x0000
     disables temperature control. python-ember-mug enforces setpoint bounds of
@@ -132,9 +144,9 @@ device:
 
     An unclaimed mug refuses every write with ATT 0x03. Target, LED and mug name
     were each refused after the reset, having each been written successfully an
-    hour earlier while claimed. UDSK itself is refused too, so a client cannot
-    bootstrap by inventing and writing that value. The official app's claim flow
-    derives a device-specific UDSK; its derivation remains the missing piece.
+    hour earlier while claimed. The UDSK values tried on that bench were
+    refused too. Which values were tried was not recorded, and the formula was
+    not known then.
 
     This mug also caps its ATT MTU at 23. BlueZ asked 517 and got 23, leaving a
     twenty byte payload, and it does not answer prepare-write, so no client can
@@ -254,55 +266,51 @@ device:
       with no client at all: unpaired it holds a fixed 135 F (~57 C) default
       target, inside the 49-63 C client-safe settable range. Third-party write
       access is the part that needs initial setup: a new or factory-reset mug
-      rejects every write, including UDSK, with ATT 0x03. Use the official app
-      to complete that claim before connecting another client. A fresh guest
-      install with no account completed the claim on the fw-394 test unit, and
-      two app installs derived the same UDSK locally. The derivation itself is
-      still unknown and a network-blocked claim has not been tested, so this
-      document cannot yet automate first-time claiming.
+      rejects writes with ATT 0x03 until it is claimed. The official app does
+      this, and needs no account. A client can also do it itself by writing
+      the computed UDSK (protocol_details.claim): reported to work on a new
+      Mug 3 that had never met the app, not yet tried on a reset Mug 2.
     methods:
       - type: "ble_direct"
         verified: false
         description: >
-          Complete the official app's initial claim if the mug is new or was
-          factory reset, then scan and connect directly. An already-claimed
-          mug can skip the app. Temperature reads work before the claim;
-          setpoint and LED writes require it.
+          Pair once in pairing mode. If the mug is new or was factory reset,
+          claim it as well. Temperature reads work before the claim; setpoint
+          and LED writes need it.
         ble:
           advertised_name: "Ember"
-          # HARDWARE, and this one is genuinely both. Left true, with the split
-          # spelled out, because neither plain answer is safe for a client.
+          # HARDWARE: a bond is not checked for each read, but it is what lets
+          # a client come back later. See device.pairing.
           #
-          # Not required for ordinary use: seventeen of the eighteen
+          # Seventeen of the eighteen
           # characteristics on a Mug 2 were read on a link BlueZ reported as
-          # Paired: no. Temperature, target, battery, liquid state, firmware, mug
-          # id, LED, all of it, with no pairing and no bonding at any point.
+          # Paired: no.
           #
           # Required to reach the DSK: fc54000e answers a plain read with ATT
-          # Insufficient Authentication and needs an encrypted link. Since reading
-          # the DSK is step one of the vendor's own unlock sequence, a client that
-          # concludes it never needs to pair gets everything except the one
-          # characteristic the claim flow starts from.
+          # Insufficient Authentication and needs an encrypted link.
           pairing_required: true
-          pin_source: "No BLE PIN; ordinary state reads need no pairing, while the DSK read needs an encrypted link."
+          pin_source: "No PIN. Accept the pairing request if the phone or computer shows one."
         steps:
-          - action: "Put the mug in pairing mode by holding the button on the base until the LED shows the pairing colour."
+          - action: "Close the Ember app, then hold the button on the base until the light blinks blue, and let go at once."
             actor: "user"
             expect: "Mug advertises with local name Ember*; the manufacturer ID depends on firmware (0x03C1/961 on fw 394, 0xFFFF on fw 367)."
-          - action: "For a new or factory-reset mug, complete the initial claim in the official Ember app, then close the app so it releases the single BLE connection."
-            actor: "user"
+          - action: "Connect and pair while the light is blinking blue."
+            actor: "client"
+            expect: "A bond that is stored, so the next connection works without the button."
             notes: >
-              A fresh guest install with no account completed this on the
-              fw-394 test unit. Do not substitute a random UDSK write: an
-              unclaimed mug rejects that write too, and the app's deterministic
-              UDSK derivation has not been independently reproduced.
-          - action: "Connect and read the device state characteristics to confirm the link."
+              Ask the system to pair, or on Apple platforms read the DSK,
+              fc54000e, which makes the system ask. On Linux a pairing agent
+              must be registered first, or the mug drops the connection.
+          - action: "Read fc54000f. If all twenty bytes are zero, claim the mug: write the UDSK computed from its address, read it back and compare."
+            actor: "client"
+            notes: >
+              See protocol_details.claim. If the mug refuses the write, complete
+              the setup in the official Ember app instead, then close the app.
+              No account is needed.
+          - action: "Read the device state characteristics to confirm the link."
             actor: "client"
             request:
               protocol: "ble_gatt"
-            notes: >
-              Ordinary state reads need no BLE pairing. Reading the DSK starts
-              an encrypted-link negotiation and needs a working pairing agent.
     factory_reset:
       confidence: "high"
       effect: >
@@ -312,9 +320,19 @@ device:
         unit, 01 Fahrenheit on the fw-394 unit), so detect a reset by the
         UDSK, not the unit. Firmware, hardware, serial, address and DSK
         survive. Writes are then refused with ATT 0x03 until the mug is
-        re-claimed through the Ember app.
+        claimed again.
       procedures:
-        - name: "Factory reset"
+        - name: "Factory reset (Ember Mug 3)"
+          verified: false
+          basis: >
+            Ember's support page for the Mug 3. It pairs at 5 seconds and
+            resets at 7, so letting go at the first blue matters.
+          hold_seconds: 7
+          indicator: "The light blinks yellow. Blinking blue, at 5 seconds, is only pairing mode."
+          steps:
+            - action: "Press and hold the button on the base for 7 seconds, past blinking blue, until the light blinks yellow."
+              actor: "user"
+        - name: "Factory reset (Ember Mug 2)"
           # Run against hardware (fw-367 on 2026-08-16 and fw-394 on 2026-08-19),
           # which is what `verified` means: the LED sequence and the post-reset
           # state below were observed, not read off a support page. The app's
@@ -347,58 +365,63 @@ device:
     credentials:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device:
-        - "UDSK claim value"
+        - "UDSK claim value, which is computed from the BLE address and so is not a secret"
       issued_to_client:
-        - "DSK read from the mug over an encrypted link; the official app derives and writes the UDSK during the initial claim"
+        - "DSK, read from the mug over an encrypted link. The UDSK does not depend on it"
   pairing:
-    required: false
-    confidence: "high"
+    required: true
+    confidence: "medium"
     security_mode: "just_works"
-    bonding: "optional"
+    bonding: "required"
     exclusivity:
       single_connection: true
       single_bond: false
       recovery: >
-        Close the Ember app and wait before retrying. Three quick sessions in
-        succession put the mug into a state where it refuses connections
-        outright, reproduced on the bench; it clears on its own.
+        Close the Ember app on every phone nearby and try again. If the mug
+        still drops the connection, hold the button until the light blinks
+        blue, let go, and pair again.
+      notes: >
+        On the bench a mug twice began to refuse every connection: the link
+        came up and died with 0x3e, 44 times in a row on one unit. A button
+        hold to blinking blue fixed it. That was put down to three quick
+        sessions in a row, but it is also what an unbonded client outside
+        pairing mode would see, and the bond state was not recorded.
     enter_pairing_mode:
       required: true
-      indicator: "The base LED changes to the pairing pattern."
+      indicator: "The base light blinks blue. A Travel Mug shows PAIR."
       notes: >
-        Only the vendor's claim flow needs this. Ordinary reads do not: on a
-        link BlueZ reported as unpaired, seventeen of the eighteen
-        characteristics on a Mug 2 answered — temperature, target, battery,
-        liquid state, firmware, mug id, LED, all of it.
+        Needed for the first connection from each phone or computer, not for
+        later ones. A Mug 3 is reported to stay pairable for about 20 seconds.
       procedures:
-        - name: "Hold the button on the base until the LED shows the pairing pattern"
+        - name: "Hold the button on the base until the light blinks blue"
           glyph: "generic/hold-button.svg"
-          verified: false
-          basis: >
-            The vendor app's own instructions and python-ember-mug's claim
-            sequence. Not run on the bench, where every session that mattered
-            reached the mug without it.
+          verified: true
+          basis: "Done on the fw-367 Mug 2, which took a connection straight after. Ember's Mug 3 page gives 5 seconds."
           power_state: "on"
-          indicator: "Base LED changes to the pairing pattern."
+          indicator: "The light blinks blue."
           steps:
             - action: "Hold the button on the base of the mug."
               actor: "user"
-            - action: "Release when the LED shows the pairing pattern."
+            - action: "Let go as soon as it blinks blue. Holding on leads to a factory reset, which on a Mug 3 is only 2 seconds later."
               actor: "user"
     notes: >
-      The trap here is not whether pairing is required — it is not — but what
-      happens when a client touches the one characteristic that is protected.
-      Reading the DSK returns an insufficient-authentication error, and BlueZ
-      responds by starting SMP on its own, without the application asking for
-      it. On a host with no pairing agent registered, which is the normal state
-      of a headless Home Assistant box, bluetoothd answers its own confirmation
-      request in the negative, SMP fails with a passkey-entry error and the mug
-      drops the connection. Since reading the DSK is step one of the vendor's
-      unlock sequence, a client that correctly concludes it never needs to pair
-      still gets everything except the characteristic that flow starts from.
-      Note also that completing SMP created a long-term key on this bench even
-      though BlueZ had requested no bonding: a client doing this bonds to the
-      mug whether it meant to or not.
+      What the bond is for: an owner of a Mug 2 found that a Mac without a
+      stored bond could connect only in pairing mode, and that once it had
+      bonded, the same program reconnected at any time (python-ember-mug issue
+      105). The mug does not check for a bond on each read: seventeen of the
+      eighteen characteristics answered here on an unpaired link.
+
+      Writes: every write session captured on our bench ran on an encrypted
+      link with stored keys. The same Mug 2 owner reports writes working
+      before any bond was stored, so encryption may not be needed for them.
+      Either way a bond does not replace the claim.
+
+      The trap is the DSK. Reading it returns an insufficient-authentication
+      error, and BlueZ answers by starting to pair on its own. With no pairing
+      agent, which is normal on a headless Home Assistant box, that fails and
+      the mug drops the connection. So register an agent and pair on purpose.
+      On macOS the system asks the user only for a signed, regular app, and if
+      nobody answers the mug hangs up after 30 seconds.
 services:
   - uuid: "fc543622-236c-4c94-8fa9-944a3e5353fa"
     name: "Ember Mug Service"
@@ -1136,7 +1159,14 @@ services:
         properties: ["read"]
         notes: >
           python-ember-mug calls this a unique ID used for auth in the app and
-          base64-encodes/decodes the byte string. Exact auth semantics unknown.
+          base64-encodes/decodes the byte string. The UDSK does not depend on
+          it, so what the app reads it for is unknown.
+
+
+          DO NOT READ THIS AUTOMATICALLY. A client that reads every readable
+          characteristic on connecting can lose the mug here, for the reason
+          below. Read it only to start pairing, while the mug is in pairing
+          mode and the user is there to accept.
 
 
           HARDWARE, and this is the one thing in this file most likely to cost a
@@ -1210,9 +1240,10 @@ services:
 
 
           So the UDSK is not a secret a client invents and keeps. That is what
-          python-ember-mug's make_writable() does, writing os.urandom(14).hex(),
-          and no fix to its encoding can make an invented value correct if the
-          device expects a derived one.
+          python-ember-mug's make_writable() does: it turns os.urandom(14).hex()
+          into 28 characters and Base64-encodes them, which makes 40 bytes. That
+          is twice what the mug takes, and no fix to the encoding can make an
+          invented value correct when the device expects a derived one.
 
 
           Forty-byte writes are impossible here, which corrects an earlier reading
@@ -1223,24 +1254,22 @@ services:
           putting forty bytes on this characteristic.
 
 
-          The derivation itself is NOT established. The app snapshot is
-          unobfuscated and names generateUdsk, verifyUdsk, _utilSha256Hash and
-          _utilByteReorder, and its debug strings give the sequence: read the DSK,
-          derive a UDSK, write it, read it back, compare, unlock only on a match.
-          Those are function names, not disassembly, and the algorithm is not
-          guessed at here. Two searches against the known DSK and UDSK pair from
-          this unit came back empty: 3283 candidate transforms of the DSK, MAC,
-          serial and mug id, then every 20-byte window of the app snapshot as an
-          XOR constant through SHA-1 and SHA-256, about 45 million candidates. So
-          the derivation is not a simple keyed hash of the DSK over any constant
-          stored plainly in the app.
+          THE DERIVATION, settled 2026-12-27. It is a SHA-256 over the mixed
+          bytes of the BLE address: see protocol_details.claim. The formula was
+          published in python-ember-mug issue 88. It reproduces the value read
+          here from the fw-367 unit, which the official app had written.
+
+
+          What is open is the write. On this bench an unclaimed Mug 2 refused
+          every UDSK it was offered, on a plain link and an encrypted one, but
+          the computed value was not known to be among them. A new Mug 3 is
+          reported to accept it.
         commands:
           set_udsk:
             verification: "reported"
             description: >
-              Write the 20-byte UDSK previously derived by the official app
-              for this mug. A random value cannot bootstrap an unclaimed mug;
-              its derivation remains unknown.
+              Claim the mug: write the 20 bytes computed from its BLE address
+              (protocol_details.claim), then read them back and compare.
             template: ["{udsk_bytes}"]
             parameters:
               udsk_bytes:
@@ -1366,8 +1395,12 @@ services:
         name: "Statistics"
         properties: ["notify"]
         notes: >
-          python-ember-mug subscribes only when debug is enabled and logs raw
-          bytes as statistics; payload format was not found.
+          A log of what happened to the drink, according to python-ember-mug
+          issue 97, from a Mug 2 on firmware 406. The mug sends the stored log
+          to the first client that subscribes, then new records as they come.
+          The layout is in payload_formats.StatisticsPacket and
+          StatisticsRecord. It fits the records below, but was not checked
+          further here.
 
 
           HARDWARE: captured on a Mug 2, and no other public source has it. It is
@@ -1425,11 +1458,6 @@ services:
           whenever the gate reopens.
 
 
-          What the fields mean is unknown. The ff ff ff ff runs may be unset
-          timestamps, which would fit a mug whose clock has never been set, but
-          that is a guess recorded so the next capture has something to falsify.
-
-
           Note that this file's previous format block described a one-byte uint8
           event id, which matches only the terminator.
         format:
@@ -1438,6 +1466,11 @@ services:
             name: "record_id"
             type: "uint8"
             role: "framing"
+            values:
+              1: "whole record"
+              2: "first part of a record"
+              4: "last part of a record"
+              5: "end"
             # HARDWARE: 05 alone terminates a burst. Ids 1, 2 and 4 are followed
             # by a subtype byte, a length byte, and that many payload bytes.
 
@@ -1468,13 +1501,10 @@ services:
           order; only this note called it open.
 
 
-          Byte 3 is NOT settled. It was written at 0x40 against the same RGB and
-          the colour still read as yellow with no call either way on intensity. An
-          unnoticed dimming and an ignored byte look identical to an observer who
-          was not told to expect one, so it is recorded as unresolved rather than
-          as no effect. Ember's app writes it on its own path, logging "Writing LED
-          brightness value (", which is evidence for the label and not for the
-          effect.
+          Byte 3 is brightness, not alpha. With the app's slider at 100 percent
+          it read ff, and at 50 percent 7f, with the colour unchanged. Whether
+          the dimming is visible was not settled: written at 0x40 the colour
+          still read as yellow, and nobody was watching for a change.
 
 
           One practical thing this file assumed and the device contradicted: the
@@ -1592,6 +1622,71 @@ features:
         foreground-service entries. The Firmware characteristic (fc54000c)
         may carry a bootloader version at bytes 4-5 on some firmware; fw 367
         returns only four bytes.
+
+payload_formats:
+  StatisticsPacket:
+    description: "One notification on fc540013. Reported by python-ember-mug issue 97 (Mug 2, firmware 406); the framing also fits our capture."
+    fields:
+      - {index: 0, length: 1, name: "packet_type", type: "uint8", values: {1: "whole record", 2: "first part of a record", 4: "last part of a record", 5: "end"}}
+      - {index: 1, length: 1, name: "subtype", type: "uint8", description: "00 with types 1 and 2, 01 with type 4."}
+      - {index: 2, length: 1, name: "payload_length", type: "uint8"}
+      - {index: 3, name: "payload", description: "payload_length bytes."}
+    parse_rules:
+      - "05 is one byte long and has no other fields."
+      - "A type 1 payload is a StatisticsRecord. For a longer one, join the payloads of a type 2 packet and the type 4 packet after it."
+  StatisticsRecord:
+    description: "A record, once joined. Numbers are high byte first, unlike the rest of this mug. Reported by the same source."
+    fields:
+      - {index: 0, length: 1, name: "start", type: "uint8", description: "00."}
+      - {index: 1, length: 1, name: "kind", type: "uint8", values: {5: "liquid state changed", 7: "target set by an app", 15: "heating started", 16: "ten-minute sample", 21: "snapshot at the pour"}}
+      - {index: 2, length: 1, name: "subkind", type: "uint8", description: "Kind 5: the new liquid state, with the codes of fc540008. The same every time for the other kinds."}
+      - {index: 3, length: 4, name: "time", type: "uint32", endianness: "big", unit: "s", description: "Seconds since the pour. If the clock, fc540006, was set, Unix time instead; those values are above 1000000000."}
+      - {index: 7, length: 1, name: "separator", type: "uint8", description: "Reported as ff. Our capture has fc."}
+      - {index: 8, name: "fields", description: "Depends on the kind; see StatisticsTargetFields, StatisticsSampleFields and StatisticsSnapshotFields. Kind 5 has none."}
+    parse_rules:
+      - "7fff and 7fffffff mean no value. Trailing ff bytes are padding."
+    example: "00 05 02 00 00 00 03 fc"
+  StatisticsTargetFields:
+    description: "Kinds 7 and 15, from index 8 of the record."
+    fields:
+      - {index: 0, length: 2, name: "target_temperature", type: "int16", endianness: "big", scale: 0.01, unit: "C"}
+  StatisticsSampleFields:
+    description: "Kind 16, from index 8 of the record."
+    fields:
+      - {index: 0, length: 1, name: "liquid_level", type: "uint8", description: "0 to 30, as fc540005."}
+      - {index: 1, length: 2, name: "temperature", type: "int16", endianness: "big", scale: 0.01, unit: "C"}
+  StatisticsSnapshotFields:
+    description: "Kind 21, from index 8 of the record. The source marks both meanings as a guess."
+    fields:
+      - {index: 0, length: 2, name: "unknown", description: "05 00."}
+      - {index: 2, length: 2, name: "battery", type: "uint16", endianness: "big", unit: "%", description: "Probably the battery level."}
+      - {index: 4, length: 2, name: "battery_temperature", type: "int16", endianness: "big", scale: 0.01, unit: "C", description: "Probably. Sent twice, here and at index 6."}
+
+protocol_details:
+  claim:
+    description: >
+      A mug whose UDSK, fc54000f, reads as twenty zero bytes is unclaimed and
+      refuses writes. To claim it, write the UDSK below with response, read it
+      back and compare. The claim lasts until a factory reset, so this is not
+      needed on every connection.
+    address: >
+      The six bytes of the BLE address in the order it is written, called a0
+      to a5. Where the system hides the address, as on Apple platforms, they
+      are bytes 0-5 of the mug id, fc54000d, which reads without pairing.
+    mixed: ["a0", "a0 xor a1", "a1 xor a2", "a2 xor a3", "a3 xor a4", "a4 xor a5", "a5"]
+    udsk: "The last 13 bytes of SHA-256(mixed), followed by the 7 mixed bytes."
+    example:
+      address: "e7aabbccddee"
+      mixed: "e74d11771133ee"
+      udsk: "cceb6d3295063453973f4ccb5be74d11771133ee"
+      notes: "A made-up address."
+    evidence:
+      - "Formula: python-ember-mug issue 88 and pull request 89."
+      - "Mug 2, firmware 367: gives the value the official app wrote, checked against our capture."
+      - "Mug 3: a new mug that had never met the app accepted it, read it back, and then took target temperatures (a comment on pull request 89)."
+      - "Not tried: claiming a factory-reset Mug 2 this way."
+      - "Not tried: claiming with the official app while its internet access is blocked. The guest claim we recorded had networking on. The formula itself needs no network."
+    unknown: "The author of issue 88 saw a mug go back to refusing writes after a time, which they suspected came from an earlier random value. Check fc54000f if writes start to fail."
 
 entities:
   - platform: "sensor"
@@ -1800,6 +1895,18 @@ helpful_urls:
   - title: "python-ember-mug: mug.py"
     url: "https://github.com/sopelj/python-ember-mug/blob/main/ember_mug/mug.py"
     description: "Connect, claim-write and read/write flow."
+  - title: "python-ember-mug issue 88: the UDSK formula"
+    url: "https://github.com/sopelj/python-ember-mug/issues/88"
+    description: "Where the formula was published. Pull request 89 implements it and has the Mug 3 result."
+  - title: "python-ember-mug issue 105: pairing on macOS"
+    url: "https://github.com/sopelj/python-ember-mug/issues/105"
+    description: "Tests on a Mug 2 showing that reconnecting outside pairing mode needs a stored bond."
+  - title: "The statistics stream, decoded"
+    url: "https://github.com/gwhillhouse/ember-mug-app/blob/main/docs/statistics-stream.md"
+    description: "The full account of the fc540013 log, with what was confirmed and what is a guess."
+  - title: "python-ember-mug issue 97: the statistics log"
+    url: "https://github.com/sopelj/python-ember-mug/issues/97"
+    description: "Layout of the records on fc540013."
   - title: "python-ember-mug: data.py"
     url: "https://github.com/sopelj/python-ember-mug/blob/main/ember_mug/data.py"
     description: "Field decoding for each characteristic."

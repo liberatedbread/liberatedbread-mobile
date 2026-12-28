@@ -504,6 +504,17 @@ services:
           - {offset: 10, length: 1, name: "cadence", type: "uint8", unit: "rpm", notes: "Bike. Crank cadence; both clients read this byte."}
           - {offset: 11, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", no_reading: {values: {0: "no reading"}}, notes: "Treadmill (from the console's grips or strap). 0 means no reading. Workout telemetry only, not for medical use. Not established for bikes."}
 
+  - uuid: "02f00000-0000-0000-0000-00000000fe00"
+    name: "Firmware update (FreqChip)"
+    notes: "Used by the vendor's updater. Which machines have it is not known. No command is declared, because any use of it replaces the firmware; see features."
+    characteristics:
+      - uuid: "02f00000-0000-0000-0000-00000000ff01"
+        name: "Update send"
+        properties: ["write"]
+      - uuid: "02f00000-0000-0000-0000-00000000ff02"
+        name: "Update receive"
+        properties: ["notify"]
+
 payload_formats:
   Echelon_Frame:
     description: "Framing shared by every documented write and notification, bikes and treadmills alike."
@@ -590,17 +601,45 @@ protocol_details:
     treadmill_d2_incline_3: {hex: "f0d20103c6", incline: 3}
     treadmill_d1_hr_130: {hex: "f0d1090000000000000000824c", heart_rate_bpm: 130}
 
+  firmware_update:
+    verification: "reported"
+    basis: "Static analysis of Echelon Fit 2.8.7. Never tried."
+    byte_order: "little"
+    messages:
+      read_info: "00 03 00, address (4 bytes), 00 00"
+      storage_address: "01 03 00, address (4 bytes), length (2 bytes)"
+      erase_page: "03 07 00, address (4 bytes). Pages are 4096 bytes."
+      write_data: "05 09 00, address (4 bytes), length (2 bytes), data. The app sends the MTU less 12 bytes at a time."
+      finish_and_restart: "09 10 00, file length (4 bytes), checksum (4 bytes)"
+    write_answer: "Result, command, length (1 byte each), address (4 bytes), bytes written (2 bytes)."
+    checksum: "A table-driven 32-bit sum that leaves out the first 256 bytes of the file. It is not an ordinary CRC-32 of the file."
+    vectors:
+      - {message: "erase_page", address: 4096, frame_hex: "03070000100000"}
+      - {message: "write_data", address: 305419896, data_hex: "74657374", frame_hex: "05090078563412040074657374"}
+
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["unknown"]
+      mechanisms: ["freqchip_ota"]
+      transport: "ble"
+      services: ["02f00000-0000-0000-0000-00000000fe00"]
       image:
         signing: "unknown"
-        source: "unknown"
+        source: "vendor_cloud"
+        notes: "The app downloads a separate signature file with the image. What checks it is not known. No image was obtained."
+      enter:
+        how: "unknown"
+        notes: "The updater looks for a device advertising the shared fff0 service. How a machine gets there is not known."
+      dfu_mode:
+        notes: "Not established. The fff0 service the updater looks for is shared by many products, so it does not identify a machine in update mode."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
       notes: >
-        Echelon delivered new firmware in July 2025 through its own app
-        (press reports); how the image reaches the machine is not documented
-        by any source used here. Installing that firmware takes the machine
+        The vendor's app 2.8.7 updates machines with a FreqChip radio over
+        this service; protocol_details.firmware_update has the messages.
+        Other machines may use another route. Echelon delivered new firmware
+        in July 2025 through its own app (press reports). Installing that firmware takes the machine
         out of this spec's scope, and no source describes a rollback. Do not
         write anything to the machine other than the commands above.
 
@@ -715,6 +754,9 @@ evidence:
     - type: "community_report"
       url: "https://github.com/cagnulein/qdomyos-zwift/wiki/Equipment-Compatibility"
       description: "Which bike models support software resistance; EX-8s not working."
+    - type: "static_analysis"
+      artifact: "Echelon Fit for Android, com.viatek.fitnation.echelon_android 2.8.7 (286)"
+      description: "The vendor's app uses the same service, write and notify characteristics. It also has a separate firmware updater on service 02f00000-0000-0000-0000-00000000fe00; see features."
   documentation_review: >
     Reviewed 2026-11-15. Two independent bike clients agree on UUIDs, stream
     start and the cadence and resistance bytes. Treadmill details have a

@@ -148,3 +148,20 @@ def test_hotwired_frame_and_battery_bits():
     assert fill(set_heat, status=1, level=5).hex() == "aa01050000000055"
     # Bits 5-7 of the byte counted from the top, i.e. the low three.
     assert int(f"{0x14:08b}"[5:], 2) == 0x14 & 0x07 == 4
+
+
+def test_gerbing_hardware_results():
+    """From a 7V rev1 controller: battery notifies, heat and temperature do not."""
+    chars = {c["uuid"][:8]: c for s in GERBING["services"] for c in s["characteristics"]}
+    assert chars["00002a19"]["properties"] == ["read", "notify"]
+    for heat in ("90759319", "80c37f00"):
+        assert chars[heat]["properties"] == ["read", "write"]
+        assert {c["verification"] for c in chars[heat]["commands"].values()} == {"confirmed"}
+    for temperature in ("ab06bd91", "ab06bd92"):
+        assert chars[temperature]["properties"] == ["read"]
+
+
+def test_gerbing_says_a_lost_link_is_not_off():
+    assert GERBING["protocol_details"]["link_loss"]["keeps_level"] is True
+    detail = GERBING["device"]["safety_advisory"]["detail"]
+    assert "does not turn the heat setting off" in " ".join(detail.split())

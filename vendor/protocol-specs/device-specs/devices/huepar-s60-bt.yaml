@@ -1,0 +1,349 @@
+# Huepar S60R-BT and S60G-BT laser distance meters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Huepar app for Android 2.4.016 and 3.2.029, static analysis: identifiers,
+#     commands and both reading layouts. 3.2.029 has the same identifiers and
+#     command bytes; its readings code was not decompiled.
+#   - FCC 2BONQ-S60-BT and Huepar's product pages: names and maker.
+
+device:
+  name: "Huepar S60-BT Laser Distance Meter (S60R-BT, S60G-BT)"
+  manufacturer: "Huepar (Zhuhai Levelsure Technology Co., Ltd.)"
+  manufacturer_status: "active"
+  aliases: ["Huepar S60R-BT", "Huepar S60G-BT", "Huepar S60-BT", "Huepar SB-60BT", "LDM-S"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a meter by this project."
+  protocol: "ble"
+  type: "laser-distance-meter"
+  category: "sensor"
+  category_hierarchy: ["measurement", "distance"]
+  notes: >
+    A pocket laser distance meter that sends its readings to the Huepar app,
+    and that the app can trigger and set up. S60R-BT is the red-beam model and
+    S60G-BT the green one.
+
+    THE APP KNOWS FOUR LASER METER FAMILIES, by the start of the name: LDM-S,
+    LDM-GQ, LDM-BLM and LDM-LM. Its picture for LDM-S is the S60, and the
+    five units and the modes it offers for LDM-S match the S60R-BT's listing,
+    so this spec follows LDM-S. That link has not been checked on a meter.
+    The FCC ID is 2BONQ-S60-BT.
+
+    READINGS ARE ALWAYS IN METRES, whatever unit the display shows. Each value
+    says for itself how many digits follow the decimal point. The spec format
+    has one fixed scale for each field, so the digits and the decimal places
+    are separate fields here and a client has to combine them.
+
+    The LDM-GQ family sends longer readings in a different layout. See
+    payload_formats.GQReadingBlock.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Huepar publishes an app but no protocol."
+
+  identification:
+    local_name_prefix: "LDM-"
+    notes: >
+      The app treats any name containing LDM as a laser meter and tells the
+      families apart by the text after it. The S60's exact name was not found.
+      The service, fff0, is used by many unrelated products, so it is not a
+      matcher.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "LDM-"
+        notes: "From the app's own name check. LDM-S is expected for an S60."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or PIN was found in the app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, subscribe to fff1, write commands to fff2."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the meter on and switch its Bluetooth on."
+            actor: "user"
+          - action: "Connect, find service fff0 and subscribe to fff1."
+            actor: "client"
+          - action: "Write get_status to fff2, then measure."
+            actor: "client"
+            expect: "A status message, then a reading that starts f1 04 01."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No account or password was found, so anyone nearby may be able to connect while Bluetooth is on."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+
+  variants:
+    - {model: "S60R-BT", notes: "Red beam, 60 m (200 ft)."}
+    - {model: "S60G-BT", notes: "Green beam. Same FCC family; the same messages are assumed."}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Laser meter"
+    verification: "hypothesis"
+    notes: >
+      One of three laser meter services the app knows; it uses whichever the
+      meter has. The others are ae30 (subscribe ae02, write ae01) and 1000
+      (subscribe 1002, write 1001), with the same messages. fff0 is the most
+      likely for an S60.
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Readings"
+        properties: ["notify"]
+        notes: >
+          Several kinds of message arrive here; see protocol_details.messages.
+          The fields below are only for a reading with one distance in it,
+          which has length 7: new, continuous or stored. Readings with
+          several values, such as an area, and the short continuous reading
+          without a mode are not decoded here. A client that wants those has
+          to read the list in payload_formats.Reading.
+        format_match: {offset: 4, value: 0x07, notes: "Low byte of the length. The five-byte echo f1 04 03 00 07 also has 07 here, as its check byte, but ends before the first field, so there is nothing to decode."}
+        format:
+          - {offset: 5, length: 1, name: "display_unit", type: "uint8", values: {1: "m, 3 decimals", 2: "ft", 3: "in", 4: "in, 1/32 fractions", 5: "ft and in, 1/32 fractions"}, notes: "What the display shows. The value itself is in metres."}
+          - {offset: 6, length: 1, name: "mode", type: "uint8", values: {1: "Distance", 2: "Continuous", 3: "Area", 4: "Volume", 7: "Angle and height", 8: "Triangle height", 10: "Triangle base, sum", 11: "Triangle, helper line", 16: "Height tracking"}}
+          - {offset: 7, length: 1, name: "value_kind", type: "uint8", mask: 0xf0, values: {1: "Angle", 2: "Distance", 3: "Result"}}
+          - {offset: 7, length: 1, name: "value_coding", type: "uint8", mask: 0x0f, values: {0: "negative", 1: "positive", 15: "float"}, notes: "Float means the next four bytes are a little-endian float, and digits and decimal_places do not apply."}
+          - {offset: 8, length: 1, name: "decimal_places", type: "uint8", mask: 0xf0, notes: "Digits after the decimal point."}
+          - {offset: 8, length: 4, name: "digits", type: "uint32", endianness: "big", mask: 0x0fffffff, notes: "The value in metres without its decimal point."}
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write_without_response"]
+        notes: "f1, two command bytes, data, then the sum of everything after f1. The app leaves 200 ms between commands."
+        commands:
+          measure:
+            description: "Take a measurement, like pressing the meter's button."
+            value: [0xf1, 0x04, 0x01, 0x01, 0x06]
+            verification: "reported"
+          start_continuous:
+            description: "Measure continuously."
+            value: [0xf1, 0x01, 0x01, 0x02, 0x04]
+            verification: "reported"
+          stop_continuous:
+            description: "Stop measuring continuously."
+            value: [0xf1, 0x04, 0x03, 0x00, 0x07]
+            verification: "reported"
+          back:
+            description: "Go back or clear, like the meter's return button."
+            value: [0xf1, 0x04, 0x00, 0x01, 0x05]
+            verification: "reported"
+          get_status:
+            description: "Ask for the battery, reference point, unit and mode."
+            value: [0xf1, 0x02, 0x02, 0x01, 0x05]
+            verification: "reported"
+          angle_on:
+            description: "Send the tilt angle live."
+            value: [0xf1, 0x02, 0x03, 0x01, 0x06]
+            verification: "reported"
+          angle_off:
+            description: "Stop sending the tilt angle."
+            value: [0xf1, 0x02, 0x03, 0x00, 0x05]
+            verification: "reported"
+          get_version:
+            description: "Ask for the firmware version. The reply was not decoded."
+            value: [0xf1, 0x03, 0x03, 0x06]
+            verification: "reported"
+          set_mode:
+            description: "Measuring mode."
+            template: [0xf1, 0x01, 0x01, "{value}", "{check}"]
+            parameters:
+              value: {type: "uint8", allowed: [1, 2, 3, 4, 7, 8, 10, 11, 16], default: 1, labels: ["Distance", "Continuous", "Area", "Volume", "Angle and height", "Triangle height", "Triangle base, sum", "Triangle, helper line", "Height tracking"], description: "Measuring mode."}
+              check: {type: "uint8", auto: "checksum", checksum_start: 1, description: "Sum of every byte after f1."}
+            verification: "reported"
+          set_reference:
+            description: "Which part of the meter distances start from."
+            template: [0xf1, 0x01, 0x02, "{value}", "{check}"]
+            parameters:
+              value: {type: "uint8", min: 1, max: 3, default: 3, labels: ["Front edge", "Middle", "Back edge"], description: "Which part of the meter distances start from."}
+              check: {type: "uint8", auto: "checksum", checksum_start: 1, description: "Sum of every byte after f1."}
+            verification: "reported"
+          set_unit:
+            description: "Unit shown on the display."
+            template: [0xf1, 0x01, 0x03, "{value}", "{check}"]
+            parameters:
+              value: {type: "uint8", min: 1, max: 5, default: 1, labels: ["m, 3 decimals", "ft", "in", "in, 1/32 fractions", "ft and in, 1/32 fractions"], description: "Unit shown on the display."}
+              check: {type: "uint8", auto: "checksum", checksum_start: 1, description: "Sum of every byte after f1."}
+            verification: "reported"
+          get_history:
+            description: "Ask for stored readings. Each arrives as f1 03 01, laid out like a reading."
+            template: [0xf1, 0x03, 0x01, "{count}", "{check}"]
+            parameters:
+              count: {type: "uint8", min: 1, max: 255, default: 20, description: "How many. The app asks for 20. How many the meter stores is not known."}
+              check: {type: "uint8", auto: "checksum", checksum_start: 1, description: "Sum of every byte after f1."}
+            verification: "reported"
+
+payload_formats:
+  Reading:
+    description: "f1 04 01 (new), f1 04 02 (continuous) or f1 03 01 (stored)."
+    fields:
+      - {index: 0, length: 3, name: "header", description: "f1 and the two command bytes."}
+      - {index: 3, length: 2, name: "length", description: "Bytes from index 5 up to the check byte, high byte first."}
+      - {index: 5, length: 1, name: "display_unit", description: "See the format above."}
+      - {index: 6, length: 1, name: "mode", description: "See the format above."}
+      - {index: 7, name: "values", description: "A list. Each has a tag byte and then its value."}
+    parse_rules:
+      - "High half of the tag: 1 angle, 2 distance, 3 result. Low half: 1 positive, 0 negative, f float."
+      - "Distance or result: four bytes, high byte first. The top four bits are the decimal places, the other 28 the digits, in metres."
+      - "Angle: two bytes, high byte first, in tenths of a degree."
+      - "Float, any kind: four bytes, low byte first."
+      - "The result is square metres in mode 3 and cubic metres in mode 4."
+      - "A continuous reading of length 5 has no mode or tag: the unit, then one distance."
+      - "The last byte is the sum of everything after f1."
+    example: "f1 04 01 00 07 01 01 31 30 00 30 39 d8"
+  GQReadingBlock:
+    description: "LDM-GQ and LDM-BLM. 28 bytes from index 5 of f1 04 04 (new), f1 04 05 (stake-out) and f1 04 06 (continuous); one or more in f1 03 04 (stored)."
+    fields:
+      - {index: 0, length: 4, name: "third_value", description: "High byte first."}
+      - {index: 4, length: 4, name: "second_value", description: "High byte first."}
+      - {index: 8, length: 4, name: "first_value", description: "High byte first."}
+      - {index: 12, length: 4, name: "main_value", description: "High byte first."}
+      - {index: 16, length: 4, name: "attributes", description: "One byte for each value, in the same order. Bits 0-1 decimal places, bits 2-3 shown on the display, bits 4-7 kind: 0 length, 1 area, 2 volume, 3 angle, 4 calculated length."}
+      - {index: 20, length: 1, name: "mode", description: "Bits 0-4 mode, bits 6-7 continuous."}
+      - {index: 21, length: 1, name: "settings", description: "Bit 0 angle unit (0 degrees, 1 percent), bits 1-3 add or subtract, bits 4-7 reference point."}
+      - {index: 22, length: 1, name: "unit", description: "Bits 0-3 step, bit 4 minus sign, bits 5-7 unit: 1 m, 2 ft, 3 in, 4 in and 1/32, 5 ft, in and 1/32, 6 m with 2 decimals."}
+      - {index: 23, length: 5, name: "unknown", description: "Not used by the app."}
+    parse_rules:
+      - "Unlike a Reading, values are in the display unit."
+      - "Units 4 and 5 are not plain numbers. Unit 4: 1/32 count, then three bytes of the whole part. Unit 5: 1/32 count, inches, then two bytes of feet."
+      - "Angles are in tenths of a degree, or whole percent."
+
+protocol_details:
+  checks: "The last byte of every message is the low byte of the sum of everything after f1."
+  messages:
+    "f1 01 01": "Mode changed: byte 3 is the mode"
+    "f1 02 01": "Live angle: two 16-bit values from byte 5, high byte first. The first hex digit is 1 for positive and anything else for negative; the rest is tenths of a degree"
+    "f1 02 02": "Status: byte 5 battery percent, 6 reference point, 7 unit, 8 mode"
+    "f1 02 04": "Live angle on LDM-GQ: two signed 16-bit values from byte 5, high byte first, in tenths of a degree"
+    "f1 03 01": "Stored reading"
+    "f1 04 00": "Echo of back"
+    "f1 04 01": "New reading"
+    "f1 04 02": "Continuous reading"
+    "f1 04 03": "Echo of stop_continuous"
+    "f1 05 01": "Error: byte 3 is the code"
+  history_on_gq: "LDM-GQ and LDM-BLM use f1 03 04, the count and the check instead of f1 03 01."
+  app_start: "The app asks for status 0.3 s after connecting, turns the angle on at 0.6 s and asks for the version at 1 s. It turns the angle off when it leaves."
+
+entities:
+  - platform: "button"
+    name: "Measure"
+    icon: "mdi:ruler"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "measure"
+  - platform: "button"
+    name: "Start Continuous"
+    icon: "mdi:play"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "start_continuous"
+  - platform: "button"
+    name: "Stop Continuous"
+    icon: "mdi:stop"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "stop_continuous"
+  - platform: "button"
+    name: "Back"
+    icon: "mdi:arrow-left"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "back"
+  - platform: "select"
+    name: "Mode"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mode"
+    commands:
+      select_option: "set_mode"
+  - platform: "select"
+    name: "Display Unit"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "display_unit"
+    commands:
+      select_option: "set_unit"
+  - platform: "select"
+    name: "Measure From"
+    command_characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+    commands:
+      select_option: "set_reference"
+  - platform: "sensor"
+    name: "Distance Digits (metres)"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "digits"
+  - platform: "sensor"
+    name: "Decimal Places"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "decimal_places"
+  - platform: "sensor"
+    name: "Value Kind"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "value_kind"
+
+remaining_unknowns:
+  - "The S60's advertised name, and which of the three services it has."
+  - "Whether an S60R-BT made now still sends the LDM-S readings, or the LDM-GQ ones."
+  - "How it splits a reading that does not fit in one notification."
+  - "What the error codes and the version reply mean."
+  - "Whether the green and red models differ."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Huepar for Android, com.pairlink.futian.huepar 2.4.016 (24016)"
+      sha256: "210809cf2b7f0b39eeed7815d251554e78235a7cba304fa81f096804abdf05a2"
+      description: "Hash of the XAPK. Identifiers, commands, both reading layouts and the family names."
+    - type: "static_analysis"
+      artifact: "Huepar for Android, com.pairlink.futian.huepar 3.2.029 (30079)"
+      sha256: "6dd17cb75a81025327529eefccd5b9770324491ca2196a3037e1a408282ecd57"
+      description: "Hash of the arm64 XAPK. The same identifiers, command bytes and family names."
+
+helpful_urls:
+  - title: "Huepar app"
+    url: "https://huepar.com/pages/huepar-app"
+    kind: "vendor_support"
+    description: "Android and iOS downloads."
+  - title: "ImageMeter: supported Bluetooth devices"
+    url: "https://www.imagemeter.com/manual/bluetooth/devices/"
+    kind: "other"
+    description: "Lists the S60(G)-BT as Bluetooth LE with remote trigger."

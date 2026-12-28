@@ -1,0 +1,316 @@
+# Nautilus and Schwinn Bluetooth consoles — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source:
+#   - cagnulein/qdomyos-zwift (GPL-3.0, afd4f90): names, identifiers, frame
+#     lengths and offsets, read as facts. No code was copied.
+#   - Schwinn 170 owner's manual: how to make the console sync.
+#   - Bowflex Toolbox for Android 1.00: the firmware update service, by
+#     static analysis.
+
+device:
+  name: "Nautilus / Schwinn Cardio Console (170, 270, B616, E, M and T series)"
+  manufacturer: "Nautilus, Inc. (now BowFlex / Johnson Health Tech)"
+  manufacturer_status: "unsupported"
+  aliases: ["Schwinn 170", "Schwinn 270", "Nautilus B616", "Nautilus B628", "Nautilus U616", "Nautilus E-series elliptical", "Nautilus M7", "Nautilus T-series treadmill", "Schwinn 570T"]
+  testing:
+    status: untested
+    notes: "From one open-source client. Not tried on a machine by this project."
+  protocol: "ble"
+  type: "cardio-console"
+  category: "fitness"
+  notes: >
+    Older Nautilus and Schwinn bikes, ellipticals and treadmills with their own
+    Bluetooth format. The console streams speed, cadence, power, heart rate
+    and resistance; which of them depends on the machine. No way to set
+    resistance, incline or speed is known, so this spec only reads.
+
+    Every machine shares the same characteristics under a different service.
+    Messages have no type byte: their LENGTH says which kind they are.
+    payload_formats lists each one.
+
+    NOT COVERED: newer BowFlex and Schwinn machines such as the IC4 and C6,
+    which use the standard fitness service, and the Max Trainer.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/cagnulein/qdomyos-zwift"
+    license: "GPL-3.0"
+    notes: "GPL: read it for facts, do not copy from it into a differently licensed client."
+
+  identification:
+    local_name_prefixes: ["SCHWINN 170/270", "Schwinn 170/270", "NAUTILUS B", "Nautilus B", "NAUTILUS E", "Nautilus E", "NAUTILUS M", "Nautilus M", "NAUTILUS T", "Nautilus T", "NAUTILUS 616", "Nautilus 616", "SCHWINN T", "Schwinn T", "SCHWINN 570T", "Schwinn 570T"]
+    service_uuids:
+      - "b1f93401-d4bd-4839-b7d7-b7434e9656cc"  # B-series bike
+      - "f755c9cf-e1fc-4ecd-8d90-f2d7ebf56b81"  # B616 bike
+      - "44f8d44f-7e03-4baf-9cc1-bd5a9c7a076b"  # B-series bike
+      - "3a1a1d3f-3d83-4c43-aa7b-81664ed75ec8"  # elliptical, layout A
+      - "ac8f2400-9804-11e3-b25b-0002a5d5c51b"  # elliptical, layout B
+      - "b6492080-7f04-11e4-a8b1-0002a5d5c51b"  # elliptical, layout B
+      - "219fbae0-9df6-11e5-a87d-0002a5d5c51b"  # elliptical, layout B
+      - "7df7a3f7-f013-492f-a58e-68a8f078ab96"  # elliptical, layout C
+      - "89e14b5e-a841-48ad-b580-935f4545fffc"  # treadmill
+      - "f12f71ab-c228-45f2-98a2-6654f9adbe78"  # treadmill
+      - "19df5b20-31c7-11e6-a336-0002a5d5c51b"  # treadmill
+      - "688a15a0-3a30-11e6-b3f8-0002a5d5c51b"  # treadmill
+      - "4b2387a0-be8e-11e3-8039-0002a5d5c51b"  # treadmill
+    notes: "The client that knows these machines ignores case in the name. The services are unique to them but may not be advertised."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "(?i)^(schwinn (170/270|t|570t)|nautilus ([bemt]|616))"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or pairing. The 170 manual says workouts sync only while the console is idle."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "One open-source client."
+        description: "Connect, subscribe to both notify characteristics, send start_stream once."
+        ble:
+          pairing_required: false
+          write_characteristic: "1717b3c0-9803-11e3-90e1-0002a5d5c51b"
+          read_characteristic: "a46a4a80-9803-11e3-8f3c-0002a5d5c51b"
+        steps:
+          - action: "Wake the console and close any other app connected to it."
+            actor: "user"
+          - action: "Connect and see which of the listed services is present. That tells you the kind of machine."
+            actor: "client"
+          - action: "Subscribe to a46a4a80 and 6be8f580, then write start_stream to 1717b3c0."
+            actor: "client"
+            expect: "Messages of 12, 14, 17 or 20 bytes once you start moving."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Nothing about Bluetooth needs a reset. For a console that will not sync, the 170 manual says to unplug it for 5 minutes."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["User profiles and workouts"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+
+services:
+  - uuid: "b1f93401-d4bd-4839-b7d7-b7434e9656cc"
+    name: "Console"
+    notes: "One machine has one of the services in identification.service_uuids. The characteristics are the same in all of them."
+    characteristics:
+      - uuid: "1717b3c0-9803-11e3-90e1-0002a5d5c51b"
+        name: "Command"
+        properties: ["write"]
+        commands:
+          start_stream:
+            description: "Sent once, after subscribing. Whether the console needs it is not known."
+            value: [0x07, 0x01, 0xD3, 0x00, 0x1F, 0x05, 0x01]
+            notes: "For the Schwinn 170/270 the client also writes to 5ec4e520-9804-11e3-b4b9-0002a5d5c51b."
+            verification: "reported"
+      - uuid: "a46a4a80-9803-11e3-8f3c-0002a5d5c51b"
+        name: "Live data 1"
+        properties: ["notify"]
+        notes: "Decode by length; see payload_formats."
+      - uuid: "6be8f580-9803-11e3-ab03-0002a5d5c51b"
+        name: "Live data 2"
+        properties: ["notify"]
+        notes: "Decode by length; see payload_formats."
+
+  - uuid: "05da75e0-2f49-11e6-93a8-0002a5d5c51b"
+    name: "Firmware update"
+    notes: "Used by the vendor's Bowflex Toolbox app. Which consoles have it is not known. The command characteristic has the same identifier as the one above but takes different messages here."
+    characteristics:
+      - uuid: "1717b3c0-9803-11e3-90e1-0002a5d5c51b"
+        name: "Update command"
+        properties: ["write"]
+        notes: "See protocol_details.firmware_update for the frame and the full list."
+        commands:
+          console_info:
+            description: "Ask for the machine class and what firmware package is loaded. Changes nothing."
+            value: [0x05, 0x00, 0x9B, 0x00, 0x60]
+            notes: "The answer is ConsoleInfo, read from the data record."
+            verification: "reported"
+          begin_update:
+            description: "Open an update session. The console then asks the user to confirm on its own screen."
+            value: [0x05, 0x00, 0x93, 0x00, 0x68]
+            advanced: true
+            advanced_reason: "Starts a firmware update. What an unfinished one does to the console is not known."
+            verification: "reported"
+          cancel_update:
+            description: "Cancel an open update session."
+            value: [0x05, 0x00, 0x96, 0x00, 0x65]
+            verification: "reported"
+      - uuid: "35ddd0a0-9803-11e3-9a8b-0002a5d5c51b"
+        name: "Update acknowledgement"
+        properties: ["notify"]
+        notes: "Byte 1 is the command being answered. Read the data record when it arrives."
+      - uuid: "4ed124e0-9803-11e3-b14c-0002a5d5c51b"
+        name: "Update data record"
+        properties: ["read"]
+        notes: "The answer to the last command."
+      - uuid: "ec865fc0-9803-11e3-8bf6-0002a5d5c51b"
+        name: "Update stream"
+        properties: ["write"]
+        notes: "Takes the 4096-byte sectors, split to fit the connection. The app waits 14 ms between pieces."
+
+payload_formats:
+  ConsoleInfo:
+    description: "Answer to console_info, 29 bytes. Little-endian."
+    fields:
+      - {index: 3, length: 1, name: "status", description: "0 means success, as in every answer."}
+      - {index: 4, length: 1, name: "command", description: "0x60."}
+      - {index: 6, length: 1, name: "protocol_version"}
+      - {index: 11, length: 2, name: "machine_class", description: "Must match the package. All three known packages are for class 43."}
+      - {index: 14, length: 2, name: "sector_size", unit: "B"}
+      - {index: 17, length: 2, name: "sector_count"}
+      - {index: 20, length: 4, name: "package_length", unit: "B"}
+      - {index: 25, length: 4, name: "package_crc", description: "CRC-32 with every bit inverted."}
+  BikeRide:
+    description: "Nautilus B-series, 14 bytes. Two-byte values are little-endian in every message."
+    fields:
+      - {index: 1, length: 1, name: "cadence", unit: "rpm"}
+      - {index: 3, length: 2, name: "speed", scale: 0.01, description: "Miles per hour. The B616 sends km/h unless its console is set to miles."}
+      - {index: 6, length: 2, name: "power", unit: "W", scale: 0.01}
+  SchwinnRide:
+    description: "Schwinn 170 and 270, 14 bytes."
+    fields:
+      - {index: 3, length: 2, name: "speed", scale: 0.01}
+      - {index: 6, length: 2, name: "power", unit: "W", scale: 0.01}
+  SchwinnCrank:
+    description: "Schwinn 170 and 270, 17 bytes."
+    fields:
+      - {index: 4, length: 2, name: "crank_turns", description: "Running count of pedal turns."}
+    parse_rules:
+      - "Cadence is the change in the count, divided by the milliseconds between two messages, times 60000."
+      - "The count wraps at 65536. Ignore a cadence of 255 or more."
+  HeartRateAndResistance:
+    description: "Every bike and elliptical, 20 bytes."
+    fields:
+      - {index: 16, length: 1, name: "heart_rate", unit: "bpm", description: "Not reported for the Schwinn bikes."}
+      - {index: 18, length: 1, name: "resistance", description: "The console's level."}
+    parse_rules:
+      - "The Nautilus M7 is different; see M7Ride."
+  EllipticalRideAC:
+    description: "Ellipticals with layout A or C, 14 bytes."
+    fields:
+      - {index: 3, length: 2, name: "speed", scale: 0.01, description: "Layout C is in miles per hour."}
+      - {index: 5, length: 1, name: "cadence", unit: "rpm", description: "At index 1 in layout C."}
+  EllipticalRideB:
+    description: "Ellipticals with layout B, 12 bytes."
+    fields:
+      - {index: 5, length: 1, name: "cadence", unit: "rpm"}
+      - {index: 7, length: 2, name: "speed", scale: 0.1}
+  M7Ride:
+    description: "Nautilus M7, 20 bytes. Index 1 is the kind."
+    fields:
+      - {index: 1, length: 1, name: "kind", description: "0x5e is the ride; 0x31 is heart rate and level."}
+      - {index: 2, length: 2, name: "speed", scale: 0.01, description: "Kind 0x5e."}
+      - {index: 5, length: 1, name: "cadence", unit: "rpm", description: "Kind 0x5e."}
+      - {index: 7, length: 2, name: "power", unit: "W", scale: 0.01, description: "Kind 0x5e."}
+    parse_rules:
+      - "For kind 0x31, heart rate is at index 17 and resistance at index 19."
+  TreadmillRun:
+    description: "Nautilus and Schwinn treadmills, 12 bytes."
+    fields:
+      - {index: 3, length: 2, name: "speed", unit: "mph", scale: 0.01}
+      - {index: 6, length: 1, name: "incline", unit: "%", description: "Not sent by the T628."}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      services: ["05da75e0-2f49-11e6-93a8-0002a5d5c51b"]
+      image:
+        signing: "unknown"
+        algorithm: "crc_only"
+        source: "bundled_in_app"
+        format: "A 22-byte header, 96 bytes of metadata, then console, Bluetooth, audio and animation images."
+        notes: >
+          Three packages, all for machine class 43. The app names a Bowflex 3D
+          Trainer, and does not say which consoles are class 43. Nothing in
+          the app checks a signature; whether the console does is not known.
+          One of the four stored checksums, for the Bluetooth image, does not
+          match its contents in any of the packages, for unknown reasons.
+      enter:
+        how: "command"
+        command: "begin_update"
+        notes: "The user has to confirm on the console."
+      dfu_mode:
+        notes: "The app sends the whole image over the connection it already has. How the console looks while it installs is not established."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "From static analysis of the vendor's app. Never tried. Steps are in protocol_details.firmware_update."
+
+protocol_details:
+  firmware_update:
+    frame: "Length of the whole message, 00, checksum, 00, command, then any data. The checksum makes all the bytes add up to 0, modulo 256."
+    commands:
+      0x60: "Console information"
+      0x61: "Prepare a sector: cb, sector number, cb, size"
+      0x62: "Store the sector and return its checksum: cd ff ff ff ff"
+      0x63: "Check the whole package"
+      0x64: "Install it"
+      0x65: "Cancel"
+      0x67: "Ask how many bytes have arrived"
+      0x68: "Open an update session"
+      0x69: "Ask whether the user has confirmed"
+    sequence:
+      - "Subscribe to the acknowledgement. After every command, wait for it and then read the data record. Byte 3 is the status, 0 for success."
+      - "Send 0x60. Stop unless the machine class and the sector size, 4096, match the package."
+      - "Send 0x68, then 0x69 every 2 seconds while its status is 16. The user is being asked on the console."
+      - "For each sector, counting from 0, send 0x61 and write the sector's bytes to the stream. The last one is padded with ff."
+      - "Send 0x67 until the count at bytes 6-7 stops growing. If it is complete send 0x62, and compare the inverted CRC-32 at bytes 6-9 with the sector's. If either is wrong, send the sector again, at most 3 times."
+      - "Send 0x63, and only if it succeeds 0x64."
+    vectors:
+      - {command: 0x60, data_hex: "", frame_hex: "05009b0060"}
+      - {command: 0x61, data_hex: "cb0100cb0010", frame_hex: "0b00ed0061cb0100cb0010"}
+      - {command: 0x65, data_hex: "", frame_hex: "0500960065"}
+      - {command: 0x68, data_hex: "", frame_hex: "0500930068"}
+
+entities:
+  - {platform: "sensor", name: "Speed"}
+  - {platform: "sensor", name: "Cadence", unit: "rpm"}
+  - {platform: "sensor", name: "Power", device_class: "power", unit: "W"}
+  - {platform: "sensor", name: "Heart Rate", unit: "bpm"}
+  - {platform: "sensor", name: "Resistance"}
+  - {platform: "sensor", name: "Incline", unit: "%"}
+
+remaining_unknowns:
+  - "Any command that changes resistance, incline or speed."
+  - "Whether start_stream is needed."
+  - "How the console says whether it is set to miles or kilometres."
+  - "How stored workouts are transferred."
+  - "Which consoles have the firmware update service, and what an unfinished update does."
+
+helpful_urls:
+  - title: "qdomyos-zwift"
+    url: "https://github.com/cagnulein/qdomyos-zwift"
+    kind: "implementation"
+    description: "The client these facts come from (GPL-3.0)."
+  - title: "Schwinn 170 owner's manual (PDF)"
+    url: "https://download.bowflex.com/supportdocs/AM_OM/Schwinn/SCH.170.MY16.AM.OM.WARR.EN.pdf"
+    kind: "manual"
+    description: "Page 20 covers Bluetooth; page 36 covers a console that will not sync."

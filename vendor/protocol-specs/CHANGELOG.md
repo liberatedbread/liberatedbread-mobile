@@ -8,6 +8,84 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Ember mugs: how to claim and pair** (`ember-mug`): the claim key is computed from the
+  mug's BLE address, checked against our Mug 2 capture. Pairing is now marked as required,
+  because an unpaired device cannot reconnect outside pairing mode. Also adds the Mug 3's
+  shorter factory reset and removes one unit's key from the notes.
+
+- **Gerbing Thermogauge tested on hardware** (`gerbing-thermogauge`): heat levels, battery
+  notifications and use without pairing are confirmed on a 7 V controller. It keeps its heat
+  level when the Bluetooth link drops, so clients have to turn it off first. The device type
+  byte does not reliably say how many outputs there are.
+
+- **Parrot Zik firmware is still downloadable** (`parrot-zik`): direct links, sizes and hashes
+  for the last Zik 2 and Zik 3 versions, and how an upload resumes.
+
+- **Firmware update protocols** for Nautilus and Schwinn consoles
+  (`nautilus-schwinn-consoles`) and Echelon machines with a FreqChip radio
+  (`echelon-connect`). From the vendors' apps; not tried.
+
+- **Roomba Max 705 Vac** (`irobot-roomba-v4`): local control over MQTT, its factory reset and
+  its firmware signature check. The 104, 105, 205 and Combo 405 still have no known local
+  control. From public research and the vendor's files; not tried on a robot.
+
+- **`local_access.internet_block_safe`**: set to `false` when only some models in a spec work
+  without the cloud. The router helper then does not suggest blocking the device.
+
+- **Wemo**: Switch F7C027 as its own device, coffee maker modes, the appliance attribute
+  format, and joining Wi-Fi on Outdoor Plugs that take no channel. Corrects the model numbers
+  of the Motion sensor (F7C028) and Link (F7C031), and the Crock-Pot's second control URL.
+
+- **Huepar S60-BT laser distance meters** (`huepar-s60-bt`): measure, continuous mode, units,
+  reference point, angle and stored readings. From the vendor's app; not tried on a meter.
+
+- **UNI-T environmental meters** (`uni-t-environmental-meters`): readings and buttons of the
+  UT333BT, UT353BT, UT363BT and UT383BT, and the reading layouts of the UT325F and UT372D.
+  Not tried on a meter.
+
+- **Tramex data loggers and moisture meters** (`tramex-moisture-meters`): broadcast readings,
+  and starting, stopping and downloading a logger. Not tried on a Tramex.
+
+- **Hioki instruments with the Z3210 adapter** (`hioki-z3210-instruments`): the text commands
+  for identity and readings. Not tried on a Hioki.
+
+- **Pantelligent**: temperature and battery are unsigned, as the vendor's app reads them.
+
+- **OWON Bluetooth multimeters** (`owon-bluetooth-multimeter`): live readings from the B35,
+  B41T, CM2100B and OW18E, and the B35 family's buttons. From open-source clients. The
+  decimal point moves between readings, so digits and decimal places are separate fields.
+  Not tried on a meter.
+
+- **Skywatch BL weather stations** (`skywatch-bl`): wind, temperature, humidity, pressure,
+  UV and battery, the owner's corrections and compass calibration. Not tried on a Skywatch.
+
+- **Atlas wristband** (`atlas-wristband`): find by vibration, battery, firmware version,
+  clock and restart. Workout transfer is outlined only. Not tried on a wristband.
+
+- **Pacif-i, Nissan Leaf, Matic, Ember, Echelon**: Pacif-i versions are named by their data
+  (`a0`, `5a`), since nothing ties either to 2017. The Leaf's 2013-2017 state of charge
+  position now comes from Leaf Spy instead of an assumption. Matic tokens have an optional name field. Ember clients
+  are warned not to read the mug's key automatically. Echelon's own app agrees on the
+  Bluetooth identifiers.
+
+- **Pantelligent smart frying pan** (`pantelligent`): pan temperature and battery, from
+  the vendor's app. Not tried on a pan.
+
+- **Revogi Delite Bluetooth lights** (`revogi-delite`): power, common colours, effects
+  and state for the LTB bulbs, strips and candle. Not tried on a light.
+
+- **Senic Nuimo controller** (`senic-nuimo`): every input, the LED display and battery,
+  from Senic's own SDKs. Not tried on a Nuimo.
+
+- **Nautilus and Schwinn consoles** (`nautilus-schwinn-consoles`): live data from the
+  Schwinn 170/270 and older Nautilus machines. Read-only, not tried on a machine.
+
+- **Pacif-i smart pacifier** (`pacifi-smart-pacifier`): both versions' temperature
+  broadcasts and the second version's start and stop commands, with a warning that it is not
+  a medical device. Not tried on a Pacif-i.
+
+- **Twinkly** (`twinkly-lights`): Wi-Fi setup over Bluetooth for Generation II.
+
 - **Keiser M Series bikes and ellipticals** (`keiser-m-series`): cadence, power, heart
   rate, distance and gear from the bike's Bluetooth broadcast. From Keiser's own
   documentation; not tried on a bike.
@@ -32,8 +110,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Groups, scenes and schedules** for Bluetooth Mesh lights (`bluetooth-mesh-light`).
 
-- **A170 pill box, now tried on hardware** (`quin-pillcalendar`): setting the clock is
-  confirmed. Also a one-step daily
+- **A170 pill box, now tried on hardware and fully working** (`quin-pillcalendar`): the
+  clock, alarm, ring and battery commands are confirmed. Also a one-step daily
   alarm command, which weekday each repeat bit means, factory resets for the A170 and
   A1310, how an alarm ends at the box, a machine-readable guide to building an alarm
   editor, and the services the A170 lists over BLE.

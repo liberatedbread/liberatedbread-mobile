@@ -7116,6 +7116,10 @@
           "description": "'native': the device speaks a local protocol as shipped -- the normal case in this registry. 'bridge_hardware': a local interface exists but reaching it needs an adapter that is not part of the product (a BLE-to-UART bridge, a CAN interface). 'replacement_hardware': no local interface exists on the stock part, and local control means swapping a component for an aftermarket one. 'firmware_replacement': the stock hardware can be freed, but only by replacing its firmware. 'none_known': no path known today -- an honest dead end, not an omission.",
           "default": "native"
         },
+        "internet_block_safe": {
+          "type": "boolean",
+          "description": "Whether blocking all internet access is safe across every variant covered by this spec. Set false for a mixed family whose local protocol exists only on some models or firmware; router guidance must identify the model before suggesting a block. Defaults to true when omitted."
+        },
         "summary": {
           "type": "string"
         },

@@ -28,16 +28,18 @@ firewalled off the internet entirely.
     who worked it out.
 
 Covered generations: **690, 890, 960, 980, e5/e6, i3–i8, j7/j9, s9**, plus the
-**Braava jet m6**.
+**Braava jet m6**. The m6 shares discovery, credentials and MQTT framing, but
+vacuum-only commands, bin sensors and settings are not implied for it.
 
-!!! danger "The 2025 line has no local broker"
+!!! danger "Several 2025 x05 models have no local broker"
     Roomba **105 / 205 / Combo 405** — the "V4 protocol" reboot — **refuse**
     connections on 8883. Connection refused, not a timeout: there is nothing
     listening. Cloud credentials are still retrievable, but there is no local
     broker to use them against. Reported against firmware `p25-105` (Home
-    Assistant community, 2026-04). If you are buying a robot to control
-    locally, buy a 2024-or-earlier model. For V4's separate cloud
-    custom-authorizer protocol, see [iRobot Roomba V4](irobot-roomba-v4.md).
+    Assistant community, 2026-04). This negative result is model-specific:
+    public W155040 research and its 8.6.2 firmware show a local broker on the
+    Roomba Max 705 Vac. For the separate cloud custom-authorizer protocol and
+    that exception, see [iRobot Roomba V4](irobot-roomba-v4.md).
 
     **An answer to the discovery below doesn't prove local control.** A 104
     Combo [answered it](https://community.home-assistant.io/t/1017110) and had

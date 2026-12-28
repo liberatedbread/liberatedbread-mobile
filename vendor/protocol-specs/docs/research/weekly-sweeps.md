@@ -92,8 +92,8 @@ the gap previously recorded for Hot Wheels and Mousr, and names the
 - **Decent Espresso DE1**: the vendor already publishes the app and local
   BLE/LAN options; consolidate/link those first. **Dreem 2** has prior-art
   raw-BLE streaming but still needs the write sequence and capture evidence.
-  **Pantelligent** still lacks a GATT map and **Lockitron Bolt** lacks a
-  proven local pairing/key path; neither gains an invented spec.
+  **Pantelligent** now has a [spec](../devices/pantelligent.md) from its app.
+  **Lockitron Bolt** lacks a proven local pairing/key path, so it has none.
 
 ### Additional research integrations
 

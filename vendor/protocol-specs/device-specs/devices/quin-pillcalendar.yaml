@@ -2,8 +2,8 @@
 # Status: Spec Available. Byte layouts come from static analysis of the vendor
 #         Android app (PillCalendar 3.10.1, versionCode 127, read 2026-09-27),
 #         re-checked on 2026-09-28 and 2026-12-25. An A170 has since been tried
-#         on real hardware (device.testing): setting the clock is confirmed.
-#         No traffic was kept, so the rest stays `reported`. The A-1281 is a separate spec,
+#         on real hardware and fully works (device.testing). No traffic was
+#         kept, so reply layouts stay `reported`. The A-1281 is a separate spec,
 #         quin-a1281.yaml. This is the dual-mode worked example in
 #         docs/protocols/bluetooth-classic-common.md.
 # Copyright 2026 Pigs Can Fly Labs LLC
@@ -23,12 +23,15 @@ device:
       and no other spec in this catalogue documents it.
   testing:
     status: verified
-    detail: minimally-verified
+    detail: mostly-verified
     notes: >
-      The project owner tried an A170 on real hardware on 2026-12-25 and it
-      worked. Setting the clock is confirmed (set_clock). No traffic was kept
-      and the other commands were not reported on, so they still say
-      `reported`. On the same unit the
+      The project owner set the clock and alarms on a real A170 and reports
+      that it fully works (2026-12-25 and 26). The A170's clock, alarm, ring,
+      battery, serial and version commands are therefore `confirmed`. No
+      traffic was kept, so reply layouts still say `reported`, as do the
+      firmware commands, the time-format flag's meaning and everything only
+      an A1310 has. Weekday repeats and volume levels 2 and 3 were not
+      reported on individually. On the same unit the
       advertised name was exactly A170, and its GATT table was listed
       (protocol_details.ble_gatt). The A1310 has not been tried.
   protocol: "bluetooth_classic"
@@ -551,7 +554,7 @@ commands:
           notes: "ASCII (the app decodes it with the platform default, UTF-8). No terminator."
       notes: "A reply split across two reads makes the vendor app throw and drop the rest of the read, which fails its connect handshake."
       verification: "reported"
-    verification: "reported"
+    verification: "confirmed"
   query_firmware_version:
     description: "Firmware version as three bytes a b c, shown as \"a.b.c\". The other half of the connect handshake."
     transport: "rfcomm"
@@ -570,7 +573,7 @@ commands:
             prints each in decimal joined by dots, so 26 47 06 01 02 03 is
             "1.2.3". Single bytes, so byte order does not apply.
       verification: "reported"
-    verification: "reported"
+    verification: "confirmed"
   query_battery:
     description: "Battery charge in percent (the third payload byte)."
     transport: "rfcomm"
@@ -594,7 +597,7 @@ commands:
           notes: "Single byte, so no byte order applies. No scale: 0x5A is 90 %."
       notes: "Example: 26 47 08 xx xx 5A is 90 %."
       verification: "reported"
-    verification: "reported"
+    verification: "confirmed"
   query_early_pickup:
     description: "Whether pills may be taken before the alarm time. The vendor app sends this only to an A1310."
     transport: "rfcomm"
@@ -644,7 +647,7 @@ commands:
             encoder also accepts 2 and 3, which no screen sends; what they
             sound like is unknown.
       verification: "reported"
-    verification: "reported"
+    verification: "confirmed"
   set_ring:
     description: "A170 only. Set the ring type, sending back the volume the box reported."
     transport: "rfcomm"
@@ -672,7 +675,7 @@ commands:
     response:
       expected: "unknown"
       notes: "The vendor app parses no reply to this frame. If the box does answer, the reply's length is unknown and a client loses sync on it."
-    verification: "reported"
+    verification: "confirmed"
   set_ring_volume:
     description: "A170 only. Set the volume byte, sending back the ring type the box reported."
     transport: "rfcomm"
@@ -693,7 +696,7 @@ commands:
     response:
       expected: "unknown"
       notes: "The vendor app parses no reply to this frame. If the box does answer, the reply's length is unknown and a client loses sync on it."
-    verification: "reported"
+    verification: "confirmed"
 
   # ---- clock ------------------------------------------------------------------
   set_time_format:
@@ -868,7 +871,7 @@ commands:
     response:
       expected: "unknown"
       notes: "The vendor app parses no reply to this frame. If the box does answer, the reply's length is unknown and a client loses sync on it."
-    verification: "reported"
+    verification: "confirmed"
   set_daily_alarm:
     description: "Set one slot to ring every day at a time: set_alarm_slot with enabled 01 and repeat 01."
     transport: "rfcomm"
@@ -925,7 +928,7 @@ commands:
     response:
       expected: "unknown"
       notes: "The vendor app parses no reply to this frame. If the box does answer, the reply's length is unknown and a client loses sync on it."
-    verification: "reported"
+    verification: "confirmed"
   clear_alarm_slot:
     description: "Disable one alarm slot: set_alarm_slot with enabled 00, repeat 00 and the 01 01 01 01 01 filler."
     transport: "rfcomm"
@@ -954,7 +957,7 @@ commands:
     response:
       expected: "unknown"
       notes: "The vendor app parses no reply to this frame. If the box does answer, the reply's length is unknown and a client loses sync on it."
-    verification: "reported"
+    verification: "confirmed"
 
   # ---- firmware update ----------------------------------------------------------
   firmware_push:

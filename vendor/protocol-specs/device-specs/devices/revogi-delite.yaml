@@ -1,0 +1,395 @@
+# Revogi Delite Bluetooth lights (LTB012, LTB211, LTB210, LTB010, LTB006) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Revogi Delite for Android 1.69, static analysis: names, frames, status
+#     replies, clock, timer and effects.
+#   - kprinssu/node-smart-bulb (MIT, archived): packets seen to work on a bulb.
+#   - Revogi quick guides for each model, and the LTB211 manual (German,
+#     French, Italian).
+
+device:
+  name: "Revogi Delite Bluetooth Light"
+  manufacturer: "Revogi Innovation Co., Ltd."
+  manufacturer_status: "unsupported"
+  aliases: ["Revogi LTB012", "Revogi LTB211", "Revogi LTB210", "Revogi LTB010", "Revogi LTB006", "Delite Bluetooth Smart Bulb", "Satechi LED bulb (Delite app)"]
+  testing:
+    status: untested
+    notes: "Read from the vendor's app and checked against community packets. Not tried on a light by this project."
+  protocol: "ble"
+  type: "bulb"
+  category: "light"
+  category_hierarchy: ["light", "led"]
+  notes: >
+    Bluetooth bulbs, light strips and a battery candle that share the Delite
+    app and one frame format. Control is direct: no account, hub or pairing.
+
+    THE CHECK BYTE is one more than the sum of the bytes from the third byte
+    on, and the light ignores a frame that gets it wrong. The spec format has
+    no name for a sum that starts at one, so the commands here are complete
+    frames for common colours. A client that wants a free colour or
+    brightness builds the frame in protocol_details.colour_frame itself.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/kprinssu/node-smart-bulb"
+    license: "MIT"
+    notes: "Community code covers colour and power. The rest comes from the vendor's app."
+
+  identification:
+    local_name_advisory: true  # the app lets the owner rename a light
+    local_names: ["DELIGHT", "DELIGHT-1", "DELIGHT-2", "SATECHILED-0", "BLEBULB", "BLEBULB-1", "BLEBULB-2", "BLEBULB-3", "BLEBULB-10", "BLEBULB-11", "LEDBELF"]
+    notes: >
+      The light's service, fff0, is used by hundreds of unrelated products, so
+      it is not a matcher. The app itself matches these names exactly and
+      nothing else.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^(DELIGHT(-[12])?|SATECHILED-0|BLEBULB(-(1|2|3|10|11))?|LEDBELF)$"
+        notes: "The app ignores anything weaker than -95 dBm."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Power the light and connect. The app handles up to ten at once."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Revogi's quick guides and static analysis of its app."
+        description: "Connect, subscribe to replies, ask for the state."
+        ble:
+          pairing_required: false
+          service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Turn the light on at the wall, or switch on the candle, and close the Delite app."
+            actor: "user"
+          - action: "Scan for one of the names and connect."
+            actor: "client"
+          - action: "Subscribe to fff4, then write request_state to fff3."
+            actor: "client"
+            expect: "A reply starting 0f, with 04 as its third byte."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the light back to its factory settings. The manual does not list what is cleared."
+      description: "The LTB211 manual puts this in the app, under the light's own settings. No button or switch sequence is given."
+      procedures:
+        - name: "Over Bluetooth"
+          verified: false
+          basis: "The LTB211 manual for what it does; static analysis of the app for the command."
+          steps:
+            - action: "Connect and write restore_defaults to fff3."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Light name", "Schedules"]
+      issued_to_client: []
+      notes: "Nothing protects the light: anyone in range can control it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "On firmware 3.17 to 3.20 the app sends two extra frames that appear to switch pairing off. They are not listed as commands."
+
+  variants:
+    - {model: "Colour bulb (LTB012, LTB211)", notes: "DELIGHT, SATECHILED-0, BLEBULB, BLEBULB-10."}
+    - {model: "White bulb with adjustable colour temperature", notes: "DELIGHT-1, BLEBULB-1, BLEBULB-11."}
+    - {model: "Candle (LTB006)", notes: "DELIGHT-2, BLEBULB-2. Runs on four AA cells."}
+    - {model: "Light strip (LTB210, LTB010)", notes: "LEDBELF, BLEBULB-3."}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Light control"
+    notes: "Leave 50 ms between writes when driving several lights, as the app does."
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Version"
+        properties: ["read"]
+        notes: "13 bytes or more. The app also sends firmware updates here; that is left out."
+        format:
+          - {offset: 11, length: 1, name: "firmware_major", type: "uint8"}
+          - {offset: 12, length: 1, name: "firmware_minor", type: "uint8", notes: "Two digits: 3 and 17 is version 3.17."}
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write_without_response"]
+        commands:
+          power_on:
+            description: "Turn on with the colour and brightness it had before."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0x00, 0x00, 0x00, 0xFE, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xFF, 0xFF]
+            notes: "Brightness 0xfe is the app's value for on."
+            verification: "reported"
+          power_off:
+            description: "Turn off."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xFF, 0xFF]
+            notes: "Brightness 0xff is the app's value for off, and the light reports 255 while off. Community code sends brightness 0 instead, which this app would show as on."
+            verification: "reported"
+          white_full:
+            description: "White, full brightness."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0xFF, 0xFF, 0xFF, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC9, 0xFF, 0xFF]
+            verification: "reported"
+          white_half:
+            description: "White, half brightness."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0xFF, 0xFF, 0xFF, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x65, 0xFF, 0xFF]
+            verification: "reported"
+          white_low:
+            description: "White, a tenth of full brightness."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0xFF, 0xFF, 0xFF, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0xFF, 0xFF]
+            verification: "reported"
+          red:
+            description: "Red, full brightness."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0xFF, 0x00, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xCB, 0xFF, 0xFF]
+            verification: "reported"
+          green:
+            description: "Green, full brightness."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0x00, 0xFF, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xCB, 0xFF, 0xFF]
+            verification: "reported"
+          blue:
+            description: "Blue, full brightness."
+            value: [0x0F, 0x0D, 0x03, 0x00, 0x00, 0x00, 0xFF, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xCB, 0xFF, 0xFF]
+            verification: "reported"
+          effect_none:
+            description: "Stop the running effect."
+            value: [0x0F, 0x0B, 0x12, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0xFF, 0xFF]
+            verification: "reported"
+          effect_colour_cycle:
+            description: "Cycle through colours."
+            value: [0x0F, 0x0B, 0x12, 0x00, 0x02, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x17, 0xFF, 0xFF]
+            verification: "reported"
+          effect_strobe:
+            description: "Strobe."
+            value: [0x0F, 0x0B, 0x12, 0x00, 0x03, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0xFF, 0xFF]
+            notes: "Flashes quickly. Warn people with photosensitive epilepsy."
+            verification: "reported"
+          effect_candle:
+            description: "Flicker like a candle."
+            value: [0x0F, 0x0B, 0x12, 0x00, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x19, 0xFF, 0xFF]
+            verification: "reported"
+          identify:
+            description: "What the app sends when the picture of a light is tapped, to show which one it is."
+            value: [0x0F, 0x0C, 0x0C, 0x00, 0x06, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0xFF, 0xFF]
+            verification: "reported"
+          request_state:
+            description: "Ask for colour, brightness and mode."
+            value: [0x0F, 0x05, 0x04, 0x00, 0x00, 0x00, 0x05, 0xFF, 0xFF]
+            verification: "reported"
+          request_timer:
+            description: "Ask for the off timer."
+            value: [0x0F, 0x05, 0x0A, 0x00, 0x00, 0x00, 0x0B, 0xFF, 0xFF]
+            verification: "reported"
+          request_battery:
+            description: "Ask for the battery level (candle, LTB006)."
+            value: [0x0F, 0x05, 0x15, 0x00, 0x00, 0x00, 0x16, 0xFF, 0xFF]
+            verification: "reported"
+          request_serial:
+            description: "Ask for the serial number."
+            value: [0x0F, 0x05, 0x11, 0x00, 0x00, 0x00, 0x12, 0xFF, 0xFF]
+            verification: "reported"
+          cancel_timer:
+            description: "Cancel the off timer."
+            value: [0x0F, 0x0F, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0xFF, 0xFF]
+            verification: "reported"
+          remember_state_on:
+            description: "Come back with the last colour after a power cut."
+            value: [0x0F, 0x07, 0x05, 0x00, 0x00, 0x01, 0x00, 0x01, 0x08, 0xFF, 0xFF]
+            verification: "reported"
+          remember_state_off:
+            description: "Do not keep the last colour after a power cut."
+            value: [0x0F, 0x07, 0x05, 0x00, 0x00, 0x01, 0x01, 0x01, 0x09, 0xFF, 0xFF]
+            verification: "reported"
+          restore_defaults:
+            description: "Factory reset."
+            value: [0x0F, 0x05, 0x0B, 0x00, 0x00, 0x00, 0x0C, 0xFF, 0xFF]
+            notes: "What it clears is not listed. Expect the name and schedules to go."
+            verification: "reported"
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Reply"
+        properties: ["notify"]
+        notes: >
+          The third byte says which reply it is; the fields here are for the
+          state reply, 04. The others are in payload_formats. A reply can be
+          split over two notifications: collect bytes until there are four
+          more than the second byte says.
+        format_match: {offset: 2, value: 4}
+        format:
+          - {offset: 4, length: 1, name: "red", type: "uint8"}
+          - {offset: 5, length: 1, name: "green", type: "uint8"}
+          - {offset: 6, length: 1, name: "blue", type: "uint8"}
+          - {offset: 7, length: 1, name: "brightness", type: "uint8", notes: "0-200; 255 means the light is off."}
+          - {offset: 8, length: 1, name: "colour_temperature", type: "uint8", notes: "0-200."}
+          - {offset: 9, length: 1, name: "white_mode", type: "uint8", values: {0: "colour", 1: "colour_temperature"}}
+
+payload_formats:
+  TimerReply:
+    description: "Reply 0a on fff4."
+    fields:
+      - {index: 4, length: 1, name: "timer_set", description: "0 means no timer."}
+      - {index: 5, length: 1, name: "second"}
+      - {index: 6, length: 1, name: "minute"}
+      - {index: 7, length: 1, name: "hour"}
+      - {index: 8, length: 1, name: "day"}
+      - {index: 9, length: 1, name: "month"}
+      - {index: 10, length: 2, name: "year", description: "High byte first."}
+      - {index: 12, length: 3, name: "duration", unit: "s", description: "High byte first."}
+  BatteryReply:
+    description: "Reply 15 on fff4, from the candle."
+    fields:
+      - {index: 4, length: 1, name: "battery", unit: "%"}
+  SerialReply:
+    description: "Reply 11 on fff4."
+    fields:
+      - {index: 4, length: 16, name: "serial_number", description: "ASCII. Identifies one light, so keep it out of logs."}
+
+protocol_details:
+  frame:
+    layout: "0f, length, command, 00, data, check, ff ff"
+    length: "The whole frame is four bytes longer than the length byte says."
+    check: "(1 + every byte from index 2 up to the check) & 0xff"
+  colour_frame:
+    verification: "reported"
+    layout: "0f 0d 03 00 R G B brightness temperature mode 00 00 00 00 check ff ff"
+    brightness: "0-200. 254 is on with the old settings, 255 is off."
+    temperature: "0-200, across the bulb's range (2700-6500 K in Revogi's guide). Which end is warm was not established."
+    mode: "0 uses R G B, 1 uses the temperature."
+    community_examples:
+      red: "0f 0d 03 00 ff 00 00 c8 00 c8 00 c8 00 00 5b ff ff"
+      "on": "0f 0d 03 00 ff ff ff c8 03 13 02 7f 00 00 60 ff ff"
+      "off": "0f 0d 03 00 ff ff ff 00 03 13 02 7f 00 00 98 ff ff"
+  clock_frame:
+    verification: "reported"
+    layout: "0f 0c 01 00 second minute hour day month year_high year_low 00 00 check ff ff"
+    notes: "The app sends the phone's local time on every connection. The off timer and schedules need it."
+  off_timer_frame:
+    verification: "reported"
+    layout: "0f 0f 09 00 02 second minute hour day month year_high year_low 00 00 00 00 check ff ff"
+    notes: "The time is when the light goes off, not how long from now."
+  rename_frame:
+    verification: "reported"
+    layout: "0f 17 02 00, 20 bytes of name padded with zeros, check, ff ff"
+    notes: "At most 18 bytes of UTF-8. The app sends the first 20 bytes, waits 50 ms, then sends the other 7."
+  proximity_setting: >
+    The app has a setting that turns the light off when the phone goes out of
+    range and on when it returns. If a light goes off whenever a client
+    disconnects, that setting is probably on.
+  not_decoded: "Schedules (commands 13 and 14), random mode (17 and 18), the sunlight effect's location bytes, and firmware update."
+
+entities:
+  - platform: "light"
+    name: "Light"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+  - platform: "button"
+    name: "White"
+    icon: "mdi:lightbulb-on"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "white_full"
+  - platform: "button"
+    name: "White 50%"
+    icon: "mdi:lightbulb-on-50"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "white_half"
+  - platform: "button"
+    name: "White 10%"
+    icon: "mdi:lightbulb-on-10"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "white_low"
+  - platform: "button"
+    name: "Red"
+    icon: "mdi:palette"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "red"
+  - platform: "button"
+    name: "Green"
+    icon: "mdi:palette"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "green"
+  - platform: "button"
+    name: "Blue"
+    icon: "mdi:palette"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "blue"
+  - platform: "button"
+    name: "Colour Cycle"
+    icon: "mdi:looks"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "effect_colour_cycle"
+  - platform: "button"
+    name: "Candle"
+    icon: "mdi:candle"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "effect_candle"
+  - platform: "button"
+    name: "Stop Effect"
+    icon: "mdi:stop"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "effect_none"
+  - platform: "button"
+    name: "Identify"
+    icon: "mdi:magnify"
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "identify"
+  - platform: "sensor"
+    name: "Brightness"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "brightness"
+
+remaining_unknowns:
+  - "Whether every model accepts brightness 0 as off, as community code sends."
+  - "Which end of the temperature range is warm."
+  - "What restore_defaults clears."
+  - "Whether white-only bulbs and the candle accept the colour presets."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Revogi Delite for Android, com.revogi.delite 1.69"
+      sha256: "c3522bd8eb65a338b54bb3a390f66e60702b1979d693f025c1fc332492c976b0"
+      description: "Hash of the XAPK. Names, frames, check byte, replies."
+
+helpful_urls:
+  - title: "LTB012 quick guide (PDF)"
+    url: "https://www.revogi.com/support/wp-content/uploads/2016/06/LTB012-Bluetooth-Smart-Bulb.pdf"
+    kind: "manual"
+    description: "The colour bulb and the Delite app."
+  - title: "LTB211 manual (PDF; German, French, Italian)"
+    url: "https://www.revogi.com/support/wp-content/uploads/2016/01/LTB211-Smart-Bluetooth-Light-Bulb-de-fr-it.pdf"
+    kind: "manual"
+    description: "Every app setting, including the factory reset."
+  - title: "node-smart-bulb"
+    url: "https://github.com/kprinssu/node-smart-bulb"
+    kind: "implementation"
+    description: "Archived MIT client with working packets."
