@@ -601,6 +601,9 @@ lost upload key. Back the upload key up off every build machine anyway.
 
 ## Google Play, the first time
 
+- **Microphone** (`RECORD_AUDIO`): used only for lights that follow music, and
+  processed on the device. Play does not count that as collected, so it is not
+  in the data safety form.
 - **Data safety**: declare **Approximate location**, collected and shared
   with third parties (RepeaterBook, myGMRS), optional, processed ephemerally,
   purpose *App functionality*; nothing else. Since the Radio tab's "Suggest

@@ -448,6 +448,12 @@ self-classification report — a once-a-year email (template at the bottom) to
 Draft copy below — **review/edit before pasting**, especially brand names and the
 safety wording. Then add screenshots for the required sizes.
 
+**Microphone.** "Follow music with this phone" listens while its switch is on
+and stops when the app goes to the background. Each piece of sound becomes a
+loudness and a colour on the device and is dropped: nothing is stored or sent,
+so there is no Audio Data entry to declare. The permission is asked for when
+the switch is first turned on.
+
 If App Review asks about the **Export tokens & passwords** screen (settings
 menu → `lib/screens/secrets_export_screen.dart`), it changes no form answer:
 it reads what the app already holds and either copies it to the clipboard or
