@@ -19821,8 +19821,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ImageWritePlanDto dco_decode_image_write_plan_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ImageWritePlanDto(
       serviceUuid: dco_decode_String(arr[0]),
       writes: dco_decode_list_image_write_dto(arr[1]),
@@ -19831,6 +19831,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       completionPoll: dco_decode_opt_box_autoadd_completion_poll_dto(arr[4]),
       interWriteDelayMs: dco_decode_u_32(arr[5]),
       stream: dco_decode_opt_box_autoadd_windowed_stream_dto(arr[6]),
+      finishedReply: dco_decode_opt_list_prim_u_8_strict(arr[7]),
     );
   }
 
@@ -26363,6 +26364,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_stream = sse_decode_opt_box_autoadd_windowed_stream_dto(
       deserializer,
     );
+    var var_finishedReply = sse_decode_opt_list_prim_u_8_strict(deserializer);
     return ImageWritePlanDto(
       serviceUuid: var_serviceUuid,
       writes: var_writes,
@@ -26371,6 +26373,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       completionPoll: var_completionPoll,
       interWriteDelayMs: var_interWriteDelayMs,
       stream: var_stream,
+      finishedReply: var_finishedReply,
     );
   }
 
@@ -34061,6 +34064,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     sse_encode_u_32(self.interWriteDelayMs, serializer);
     sse_encode_opt_box_autoadd_windowed_stream_dto(self.stream, serializer);
+    sse_encode_opt_list_prim_u_8_strict(self.finishedReply, serializer);
   }
 
   @protected

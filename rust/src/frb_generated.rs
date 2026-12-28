@@ -19618,6 +19618,7 @@ impl SseDecode for crate::api::device_api::ImageWritePlanDto {
         let mut var_interWriteDelayMs = <u32>::sse_decode(deserializer);
         let mut var_stream =
             <Option<crate::api::device_api::WindowedStreamDto>>::sse_decode(deserializer);
+        let mut var_finishedReply = <Option<Vec<u8>>>::sse_decode(deserializer);
         return crate::api::device_api::ImageWritePlanDto {
             service_uuid: var_serviceUuid,
             writes: var_writes,
@@ -19626,6 +19627,7 @@ impl SseDecode for crate::api::device_api::ImageWritePlanDto {
             completion_poll: var_completionPoll,
             inter_write_delay_ms: var_interWriteDelayMs,
             stream: var_stream,
+            finished_reply: var_finishedReply,
         };
     }
 }
@@ -29717,6 +29719,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::ImageWritePlanDto
             self.completion_poll.into_into_dart().into_dart(),
             self.inter_write_delay_ms.into_into_dart().into_dart(),
             self.stream.into_into_dart().into_dart(),
+            self.finished_reply.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -35144,6 +35147,7 @@ impl SseEncode for crate::api::device_api::ImageWritePlanDto {
         );
         <u32>::sse_encode(self.inter_write_delay_ms, serializer);
         <Option<crate::api::device_api::WindowedStreamDto>>::sse_encode(self.stream, serializer);
+        <Option<Vec<u8>>>::sse_encode(self.finished_reply, serializer);
     }
 }
 

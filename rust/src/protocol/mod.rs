@@ -37,6 +37,7 @@ pub mod http;
 pub mod hunter_node;
 pub mod ibbq;
 pub mod idotmatrix;
+pub mod iledcolor;
 pub mod image_upload;
 pub mod inmotion;
 pub mod ipixel;
@@ -315,6 +316,10 @@ pub struct EncodedFrame {
     /// A payload the device takes one receive window at a time, sent between
     /// two of [`Self::writes`]. None for most handlers.
     pub stream: Option<WindowedStream>,
+    /// A reply opening with this, to any of [`Self::reply_waits`], says the
+    /// device needs nothing more: it already holds what is being sent. The
+    /// writes after it are not sent, and the upload succeeded.
+    pub finished_reply: Option<Vec<u8>>,
 }
 
 /// A long payload whose pace the DEVICE sets: it states how many bytes it can
@@ -416,6 +421,14 @@ pub struct PanelProbe {
     pub decode: PanelSizeDecoder,
 }
 
+/// One manufacturer-specific advertisement record: company id, and the bytes
+/// after it.
+pub type ManufacturerRecord = (u16, Vec<u8>);
+
+/// Reads `(width, height)` out of a panel's advertisement, where the spec's
+/// one-byte `resolution_advertisement` cannot say how.
+pub type AdvertisedSizeDecoder = fn(&[ManufacturerRecord]) -> Option<(u32, u32)>;
+
 /// The write that makes a panel state its size, and where it answers.
 #[derive(Debug, Clone)]
 pub struct PanelQuery {
@@ -436,6 +449,8 @@ pub struct ImageUploadHandler {
     pub animate: Option<AnimationEncoder>,
     /// Set where the device states its own size on request.
     pub panel: Option<PanelProbe>,
+    /// Set where the advertisement states the size.
+    pub advertised: Option<AdvertisedSizeDecoder>,
     /// Set where a setting travels as a transfer of its own (see
     /// `codec::types::exchange_framing_scheme`).
     pub exchange: Option<ExchangeEncoder>,
@@ -449,6 +464,7 @@ impl ImageUploadHandler {
             encode,
             animate: None,
             panel: None,
+            advertised: None,
             exchange: None,
         }
     }
@@ -460,7 +476,20 @@ impl ImageUploadHandler {
 /// encodable but hidden).
 const IMAGE_UPLOAD_HANDLERS: &[ImageUploadHandler] = &[
     ImageUploadHandler::still(daniao::HANDLER_NAME, daniao::encode_doodle_frame),
-    ImageUploadHandler::still(idotmatrix::HANDLER_NAME, idotmatrix::encode_framed_upload),
+    ImageUploadHandler {
+        animate: Some(idotmatrix::encode_animation),
+        ..ImageUploadHandler::still(idotmatrix::HANDLER_NAME, idotmatrix::encode_framed_upload)
+    },
+    ImageUploadHandler {
+        animate: Some(iledcolor::encode_animation),
+        advertised: Some(iledcolor::advertised_size),
+        ..ImageUploadHandler::still(iledcolor::HANDLER_NAME, iledcolor::encode_image)
+    },
+    ImageUploadHandler {
+        animate: Some(coolledx::encode_animation),
+        advertised: Some(coolledx::advertised_size),
+        ..ImageUploadHandler::still(coolledx::HANDLER_NAME, coolledx::encode_image)
+    },
     ImageUploadHandler::still(
         ledbadge_bitmap::HANDLER_NAME,
         ledbadge_bitmap::encode_badge_bitmap,

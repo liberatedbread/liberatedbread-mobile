@@ -409,6 +409,9 @@ pub struct ImageWritePlanDto {
     /// A payload the device takes a window at a time, sent between two of
     /// [`Self::writes`].
     pub stream: Option<WindowedStreamDto>,
+    /// A reply to one of `reply_waits` that opens with this says the device
+    /// already holds what is being sent: stop there, successfully.
+    pub finished_reply: Option<Vec<u8>>,
 }
 
 /// Before write `before_write`, send `window_query` and read the device's
@@ -1326,6 +1329,13 @@ pub fn advertised_resolution(
     else {
         return Ok(None);
     };
+    if let Some(read) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.advertised) {
+        let size = read(&manufacturer_data).filter(|(width, height)| {
+            feature.max_width.is_none_or(|max| *width <= max)
+                && feature.max_height.is_none_or(|max| *height <= max)
+        });
+        return Ok(size.map(|(width, height)| PanelResolutionDto { width, height }));
+    }
     let Some(adv) = feature.resolution_advertisement.as_ref() else {
         return Ok(None);
     };
@@ -7013,6 +7023,7 @@ fn image_plan_in(
 ) -> ImageWritePlanDto {
     ImageWritePlanDto {
         service_uuid,
+        finished_reply: frame.finished_reply,
         inter_write_delay_ms: frame.inter_write_delay_ms,
         next_frame_index: frame_index.wrapping_add(frame.packets),
         writes: frame

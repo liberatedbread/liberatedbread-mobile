@@ -3692,6 +3692,10 @@ class ImageWritePlanDto {
   /// [`Self::writes`].
   final WindowedStreamDto? stream;
 
+  /// A reply to one of `reply_waits` that opens with this says the device
+  /// already holds what is being sent: stop there, successfully.
+  final Uint8List? finishedReply;
+
   const ImageWritePlanDto({
     required this.serviceUuid,
     required this.writes,
@@ -3700,6 +3704,7 @@ class ImageWritePlanDto {
     this.completionPoll,
     this.interWriteDelayMs = 0,
     this.stream,
+    this.finishedReply,
   });
 
   @override
@@ -3710,7 +3715,8 @@ class ImageWritePlanDto {
       replyWaits.hashCode ^
       completionPoll.hashCode ^
       interWriteDelayMs.hashCode ^
-      stream.hashCode;
+      stream.hashCode ^
+      finishedReply.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3723,7 +3729,8 @@ class ImageWritePlanDto {
           replyWaits == other.replyWaits &&
           completionPoll == other.completionPoll &&
           interWriteDelayMs == other.interWriteDelayMs &&
-          stream == other.stream;
+          stream == other.stream &&
+          finishedReply == other.finishedReply;
 }
 
 /// A rendered Kasa request: the JSON to send, before the cipher and framing.

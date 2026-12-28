@@ -41,25 +41,27 @@
 //! This module carries only the algorithms YAML cannot express: PNG assembly
 //! and the CRC32.
 //!
-//! What this handler produces per frame is a complete STATIC image upload
-//! (command type 2). The spec's `animation: true` rides on GIF uploads
-//! (command type 1) — a whole-file format this per-frame encoder cannot
-//! assemble, so "animation" here means replacing the displayed image each
-//! frame, exactly like the live paths of the other displays.
+//! A still is a PNG under command type 2 ([`encode_framed_upload`]). An
+//! animation is one GIF under command type 1, which the panel then loops by
+//! itself ([`encode_animation`]). The panel answers each GIF chunk on 0xFA03,
+//! `05 00 01 00 <status>`: 1 is "next chunk", 3 is "finished", 0 and 2 are
+//! refusals.
 
 use super::image_upload::{
     check_payload, declared_max_chunk_size, image_feature, is_writable, validate_rgb_canvas,
 };
-use super::{EncodedFrame, EncodedWrite};
+use super::{EncodedFrame, EncodedWrite, ReplyWait};
 use crate::codec::types::encode_command;
 use crate::error::ProtocolError;
-use crate::spec::types::{Characteristic, DeviceSpec};
+use crate::spec::types::{Characteristic, CharacteristicProperty, DeviceSpec};
 use std::collections::HashMap;
 
 /// `protocol_handler` name this module implements (see the device spec's
 /// top-level `protocol_handler` key).
 pub const HANDLER_NAME: &str = "idotmatrix_image";
 
+/// Framed-upload command type for an animated GIF (spec: "1=GIF").
+const CMD_TYPE_GIF: u8 = 0x01;
 /// Framed-upload command type for a static image (spec: "2=Image").
 const CMD_TYPE_IMAGE: u8 = 0x02;
 /// Framed-upload sub-type (spec: "always 0x00 in framed uploads").
@@ -89,6 +91,21 @@ const UPLOAD_IMAGE_CHUNK: &str = "upload_image_chunk";
 /// sends, so it is not a neutral value.
 const DISPLAY_SECONDS_FALLBACK: u16 = 0;
 const MATERIAL_TYPE_PLAIN: u8 = 0x0C;
+
+/// The GIF counterpart, and what its header carries when the spec declares no
+/// defaults: `05 00 0d` in the public capture.
+const UPLOAD_GIF_CHUNK: &str = "upload_gif_chunk";
+const GIF_DISPLAY_SECONDS: u16 = 5;
+const GIF_MATERIAL_TYPE: u8 = 0x0D;
+
+/// Statuses of a chunk's answer.
+const STATUS_INVALID: u8 = 0;
+const STATUS_NEXT: u8 = 1;
+const STATUS_ERROR: u8 = 2;
+const STATUS_FINISHED: u8 = 3;
+/// The spec's pacing for image and GIF writes.
+const GIF_WRITE_DELAY_MS: u32 = 20;
+const ACK_TIMEOUT_MS: u32 = 8_000;
 
 /// Encode one RGB888 frame as a complete framed static-image upload.
 ///
@@ -147,40 +164,18 @@ pub fn encode_framed_upload(
         }
     }
 
-    // The image file the device decodes, and the whole-file facts every
-    // chunk header repeats.
+    // The image file the device decodes.
     let png = encode_png(rgb, width, height);
-    let total_len = png.len() as u32;
-    let crc = crc32_ieee(&png);
-
-    // Chunk ceiling: the upload characteristic's own declaration when it
-    // makes one, the protocol's documented 4096 otherwise. The u16 packet
-    // length field bounds it either way.
-    let chunk_payload = declared_max_chunk_size(upload_char)
-        .unwrap_or(DEFAULT_CHUNK_PAYLOAD)
-        .min(u16::MAX as usize - FRAME_HEADER_LEN);
     // The header's trailing fields come from the spec's own
     // upload_image_chunk defaults, so a spec correction reaches the wire.
-    let display_seconds: u16 =
-        header_default(upload_char, "display_seconds").unwrap_or(DISPLAY_SECONDS_FALLBACK);
-    let material_type: u8 =
-        header_default(upload_char, "material_type").unwrap_or(MATERIAL_TYPE_PLAIN);
-
-    for (i, chunk) in png.chunks(chunk_payload).enumerate() {
-        let mut packet = Vec::with_capacity(FRAME_HEADER_LEN + chunk.len());
-        packet.extend_from_slice(&((chunk.len() + FRAME_HEADER_LEN) as u16).to_le_bytes());
-        packet.push(CMD_TYPE_IMAGE);
-        packet.push(SUB_TYPE_FRAMED);
-        packet.push(if i == 0 {
-            CHUNK_FIRST
-        } else {
-            CHUNK_CONTINUATION
-        });
-        packet.extend_from_slice(&total_len.to_le_bytes());
-        packet.extend_from_slice(&crc.to_le_bytes());
-        packet.extend_from_slice(&display_seconds.to_le_bytes());
-        packet.push(material_type);
-        packet.extend_from_slice(chunk);
+    let header = FileHeader {
+        command_type: CMD_TYPE_IMAGE,
+        display_seconds: header_default(upload_char, UPLOAD_IMAGE_CHUNK, "display_seconds")
+            .unwrap_or(DISPLAY_SECONDS_FALLBACK),
+        material_type: header_default(upload_char, UPLOAD_IMAGE_CHUNK, "material_type")
+            .unwrap_or(MATERIAL_TYPE_PLAIN),
+    };
+    for packet in framed_file(upload_char, &header, &png)? {
         push_packet(
             &mut writes,
             &upload_char.uuid,
@@ -195,6 +190,140 @@ pub fn encode_framed_upload(
         packets,
         ..Default::default()
     })
+}
+
+/// [`super::AnimationEncoder`]: a GIF the panel stores and loops by itself.
+pub fn encode_animation(
+    spec: &DeviceSpec,
+    frames: &[&[u8]],
+    width: u32,
+    height: u32,
+    delay_ms: u32,
+    max_payload_per_write: usize,
+) -> Result<EncodedFrame, ProtocolError> {
+    if frames.is_empty() {
+        return Err(ProtocolError::ImageDimensionsInvalid {
+            reason: "an animation needs at least one frame".to_string(),
+        });
+    }
+    for rgb in frames {
+        validate_rgb_canvas(spec, rgb, width, height)?;
+    }
+    check_payload(max_payload_per_write)?;
+    let upload_char = resolve_upload_characteristic(spec)?;
+    let notify = resolve_ack_characteristic(spec, upload_char)?;
+    let gif = super::popled::encode_animated_gif(frames, width, height, delay_ms)?;
+    let header = FileHeader {
+        command_type: CMD_TYPE_GIF,
+        display_seconds: header_default(upload_char, UPLOAD_GIF_CHUNK, "display_seconds")
+            .unwrap_or(GIF_DISPLAY_SECONDS),
+        material_type: header_default(upload_char, UPLOAD_GIF_CHUNK, "material_type")
+            .unwrap_or(GIF_MATERIAL_TYPE),
+    };
+    let packets = framed_file(upload_char, &header, &gif)?;
+
+    let mut plan = EncodedFrame {
+        packets: packets.len() as u32,
+        inter_write_delay_ms: GIF_WRITE_DELAY_MS,
+        finished_reply: Some(gif_ack(STATUS_FINISHED)),
+        ..Default::default()
+    };
+    let last = packets.len() - 1;
+    for (i, packet) in packets.into_iter().enumerate() {
+        push_packet(
+            &mut plan.writes,
+            &upload_char.uuid,
+            packet,
+            max_payload_per_write,
+        );
+        plan.reply_waits.push(ReplyWait {
+            after_write: plan.writes.len() - 1,
+            characteristic_uuid: notify.uuid.clone(),
+            expect_prefix: gif_ack(if i == last {
+                STATUS_FINISHED
+            } else {
+                STATUS_NEXT
+            }),
+            must_carry: None,
+            error_prefixes: vec![gif_ack(STATUS_INVALID), gif_ack(STATUS_ERROR)],
+            timeout_ms: ACK_TIMEOUT_MS,
+        });
+    }
+    Ok(plan)
+}
+
+/// The panel's answer to a GIF chunk.
+fn gif_ack(status: u8) -> Vec<u8> {
+    vec![0x05, 0x00, CMD_TYPE_GIF, SUB_TYPE_FRAMED, status]
+}
+
+/// The notify characteristic beside the upload one.
+fn resolve_ack_characteristic<'a>(
+    spec: &'a DeviceSpec,
+    upload: &Characteristic,
+) -> Result<&'a Characteristic, ProtocolError> {
+    spec.services
+        .iter()
+        .filter(|s| {
+            s.characteristics
+                .iter()
+                .any(|c| c.uuid.eq_ignore_ascii_case(&upload.uuid))
+        })
+        .flat_map(|s| &s.characteristics)
+        .find(|c| c.properties.contains(&CharacteristicProperty::Notify))
+        .ok_or_else(|| ProtocolError::ImageUploadUnsupported {
+            reason: "spec has no notify characteristic beside the upload one, where the panel \
+                     answers each part of an animation"
+                .to_string(),
+        })
+}
+
+/// What a file's chunk headers say beyond its length and checksum.
+struct FileHeader {
+    command_type: u8,
+    display_seconds: u16,
+    material_type: u8,
+}
+
+/// `file` as the framed packets that carry it.
+fn framed_file(
+    upload_char: &Characteristic,
+    header: &FileHeader,
+    file: &[u8],
+) -> Result<Vec<Vec<u8>>, ProtocolError> {
+    // Whole-file facts every chunk header repeats.
+    let total_len =
+        u32::try_from(file.len()).map_err(|_| ProtocolError::ImageDimensionsInvalid {
+            reason: "the picture is too large for the panel's length field".to_string(),
+        })?;
+    let crc = crc32_ieee(file);
+    // Chunk ceiling: the upload characteristic's own declaration when it
+    // makes one, the protocol's documented 4096 otherwise. The u16 packet
+    // length field bounds it either way.
+    let chunk_payload = declared_max_chunk_size(upload_char)
+        .unwrap_or(DEFAULT_CHUNK_PAYLOAD)
+        .min(u16::MAX as usize - FRAME_HEADER_LEN);
+    Ok(file
+        .chunks(chunk_payload)
+        .enumerate()
+        .map(|(i, chunk)| {
+            let mut packet = Vec::with_capacity(FRAME_HEADER_LEN + chunk.len());
+            packet.extend_from_slice(&((chunk.len() + FRAME_HEADER_LEN) as u16).to_le_bytes());
+            packet.push(header.command_type);
+            packet.push(SUB_TYPE_FRAMED);
+            packet.push(if i == 0 {
+                CHUNK_FIRST
+            } else {
+                CHUNK_CONTINUATION
+            });
+            packet.extend_from_slice(&total_len.to_le_bytes());
+            packet.extend_from_slice(&crc.to_le_bytes());
+            packet.extend_from_slice(&header.display_seconds.to_le_bytes());
+            packet.push(header.material_type);
+            packet.extend_from_slice(chunk);
+            packet
+        })
+        .collect())
 }
 
 /// The characteristic the upload runs over: the writable characteristic that
@@ -219,16 +348,20 @@ fn resolve_upload_characteristic(spec: &DeviceSpec) -> Result<&Characteristic, P
         })
 }
 
-/// The declared `default` of one `upload_image_chunk` parameter on the upload
+/// The declared `default` of one parameter of `command` on the upload
 /// characteristic, when it is a whole number that fits the header field.
 /// `None` (the caller's fallback applies) when the command, the parameter or
 /// a usable default is absent — a default that does not fit is a spec error
 /// that must not be truncated onto the wire.
-fn header_default<T: TryFrom<i64>>(upload_char: &Characteristic, param: &str) -> Option<T> {
+fn header_default<T: TryFrom<i64>>(
+    upload_char: &Characteristic,
+    command: &str,
+    param: &str,
+) -> Option<T> {
     let default = upload_char
         .commands
         .as_ref()?
-        .get(UPLOAD_IMAGE_CHUNK)?
+        .get(command)?
         .parameters
         .as_ref()?
         .params
@@ -651,6 +784,83 @@ services:
             .writes
             .iter()
             .all(|w| w.characteristic_uuid == UPLOAD_CHAR));
+    }
+
+    /// 8none1's capture of the app: 10127 bytes, CRC 834AE4E8, in chunks of
+    /// 4096 whose headers it prints.
+    #[test]
+    fn gif_chunk_headers_match_the_public_capture() {
+        let spec = spec();
+        let upload = resolve_upload_characteristic(&spec).unwrap();
+        let header = FileHeader {
+            command_type: CMD_TYPE_GIF,
+            display_seconds: GIF_DISPLAY_SECONDS,
+            material_type: GIF_MATERIAL_TYPE,
+        };
+        let sent = framed_file(upload, &header, &[0x47; 10_127]).unwrap();
+        assert_eq!(sent.len(), 3);
+        let captured: [[u8; 9]; 3] = [
+            [0x10, 0x10, 0x01, 0x00, 0x00, 0x8F, 0x27, 0x00, 0x00],
+            [0x10, 0x10, 0x01, 0x00, 0x02, 0x8F, 0x27, 0x00, 0x00],
+            [0x9F, 0x07, 0x01, 0x00, 0x02, 0x8F, 0x27, 0x00, 0x00],
+        ];
+        for (packet, captured) in sent.iter().zip(captured) {
+            assert_eq!(packet[..9], captured);
+            assert_eq!(packet[9..13], sent[0][9..13]);
+            assert_eq!(packet[13..16], [0x05, 0x00, 0x0D]);
+        }
+    }
+
+    #[test]
+    fn an_animation_is_one_gif_acknowledged_chunk_by_chunk() {
+        // Noise, so the file outgrows one chunk.
+        let mut seed = 1u32;
+        let frames: Vec<Vec<u8>> = (0..4)
+            .map(|_| {
+                (0..32 * 32 * 3)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                        (seed >> 16) as u8
+                    })
+                    .collect()
+            })
+            .collect();
+        let slices: Vec<&[u8]> = frames.iter().map(Vec::as_slice).collect();
+        let plan = encode_animation(&spec(), &slices, 32, 32, 120, 509).unwrap();
+        assert!(plan.packets > 1);
+        assert_eq!(plan.reply_waits.len(), plan.packets as usize);
+        assert!(plan
+            .writes
+            .iter()
+            .all(|w| w.characteristic_uuid == UPLOAD_CHAR && w.bytes.len() <= 509));
+
+        // The acknowledgements 8none1 records: one per chunk, then the end.
+        let (last, earlier) = plan.reply_waits.split_last().unwrap();
+        assert!(earlier.iter().all(|w| w.expect_prefix == [5, 0, 1, 0, 1]));
+        assert_eq!(last.expect_prefix, [5, 0, 1, 0, 3]);
+        assert_eq!(last.after_write, plan.writes.len() - 1);
+        assert!(last.characteristic_uuid.contains("fa03"));
+
+        // Strip each chunk's header and the file is a looping GIF.
+        let mut file = Vec::new();
+        let mut from = 0;
+        for wait in &plan.reply_waits {
+            let packet: Vec<u8> = plan.writes[from..=wait.after_write]
+                .iter()
+                .flat_map(|w| w.bytes.clone())
+                .collect();
+            assert_eq!(packet[..2], (packet.len() as u16).to_le_bytes());
+            file.extend_from_slice(&packet[FRAME_HEADER_LEN..]);
+            from = wait.after_write + 1;
+        }
+        let mut decoder = gif::DecodeOptions::new().read_info(&file[..]).unwrap();
+        let mut delays = Vec::new();
+        while let Some(frame) = decoder.read_next_frame().unwrap() {
+            delays.push(frame.delay);
+        }
+        assert_eq!(delays, [12; 4]);
+        assert!(encode_animation(&spec(), &[], 32, 32, 120, 509).is_err());
+        assert!(encode_animation(&spec(), &[&[0; 5]], 32, 32, 120, 509).is_err());
     }
 
     #[test]
