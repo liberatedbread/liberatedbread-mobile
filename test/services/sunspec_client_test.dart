@@ -343,7 +343,10 @@ void main() {
     });
 
     test('a silent peer times out', () async {
-      server.listen((_) {});
+      // Silent, but listening: an accepted socket nobody holds is garbage, and
+      // a collection closes it with the request unread. The client is then
+      // told "connection reset", which is a peer that left, not a silent one.
+      server.listen((socket) => socket.listen(seen.add));
       final transport = SocketSunSpecTransport();
       await transport.open(
         '127.0.0.1',
@@ -354,6 +357,7 @@ void main() {
         transport.exchange([1, 2, 3], const Duration(milliseconds: 50)),
         throwsA(isA<TimeoutException>()),
       );
+      expect(seen.single, [1, 2, 3]);
       await transport.close();
     });
 

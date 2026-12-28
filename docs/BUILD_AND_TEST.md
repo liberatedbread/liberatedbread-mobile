@@ -1133,8 +1133,9 @@ request:
   On `main` and on a manual dispatch nothing is gated, so a Dart-only change
   that breaks iOS shows up on its merge commit.
 - **`ios-build` is advisory** (`continue-on-error`). Hosted macOS runners have
-  repeatedly gone 15 minutes without picking the job up and then cancelled it,
-  so a red iOS job no longer fails the run. Look at its result anyway.
+  repeatedly gone 15 minutes without picking the job up, so an iOS job that
+  runs and fails does not fail the run. Look at its result anyway. One that no
+  runner ever picked up still does: GitHub cancels it, and the run goes red.
 - **`macos-desktop` runs only by hand** (Actions → CI → Run workflow).
 
 | Job | Runner | What it does |
@@ -1203,23 +1204,24 @@ passes `--target-dir` explicitly: on Android that is the Gradle build directory
 (`cargokit/build_pod.sh`). Every job therefore recompiles the Rust crate for
 its cross-target from scratch.
 
-That sounds worth fixing and is not. Measured directly — a from-scratch build
-of the whole 87-crate dependency graph into an empty target dir:
+It is closer than it used to be, and still not worth it. Measured in December
+2026 on a desktop held to three jobs, a from-scratch build against one with the
+dependencies already there, per target:
 
-| | |
-|---|---|
-| compile time saved | **13.6s** |
-| cache that would buy it | **366 MB** |
+| | dev | release |
+|---|---|---|
+| whole build | 42s | 83s |
+| the crate alone | 20s | 57s |
+| compile time saved | **22s** | **26s** |
 
-Restoring 366 MB costs several seconds before decompression even at a generous
-100 MB/s, has to be re-uploaded whenever the lockfile moves, and competes with
-the 2 GB Flutter SDK cache every job depends on inside the repo's 10 GB budget.
-The dependencies are light (serde, indexmap, serde_yaml, thiserror, anyhow,
-flutter_rust_bridge), which is why the number is so small. It is a losing trade
-on Android and still a losing one on the 10x-billed macOS runner, where 13.6s
-is worth about two billed minutes and the cache round-trip would eat most of
-it. Revisit only if the dependency graph grows heavy enough to move that 13.6s
-substantially.
+(It was 13.6s when the dependencies were serde and friends; the cryptography
+since — `rsa`, `p256`, `dimpl` — is what grew it.) One release target's
+dependencies are 109 MB compressed, and `android-build` alone has six
+target-and-profile pairs. The repo is at its 10 GB cache limit without them:
+12.7 GB on 2026-12-28, with the 1.7 GB Linux Flutter SDK, which six jobs
+restore, evicted between two runs that day. A Gradle `transforms` entry of
+1.5 GB, saved afresh by every push to `main`, is most of the churn. Free that
+first; then this is worth measuring again.
 
 The other iOS candidates were checked and rejected for the same
 measure-first reason: `pod install` runs in **1.6s** (the plugin pods are local

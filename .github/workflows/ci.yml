@@ -509,7 +509,11 @@ jobs:
   unit-tests:
     name: Flutter (unit + widget tests, coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Above what a healthy cold run needs. It was 20, set when the suite took a
+    # minute; at some 6,000 tests the job takes 14-18, and run 52254849116 was
+    # cancelled at 20 with every test passing, because two caches had been
+    # evicted and the codegen build had to be done again.
+    timeout-minutes: 30
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -616,8 +620,14 @@ jobs:
       # LB_REQUIRE_RUST_LIB: the step above built the library, so one that is
       # present but will not load (wrong arch, missing symbol, content-hash
       # mismatch) fails here instead of turning every FFI suite into a skip.
+      #
+      # --concurrency: a test isolate per core, as scripts/test.sh passes. The
+      # test runner's own default is half the cores, two of this machine's four,
+      # which left it idle about half the time. An eighth of the suite, held to
+      # two hyperthreaded cores with coverage on: 144 and 154 s at two, 114 and
+      # 119 s at four.
       - run: >-
-          flutter test --coverage
+          flutter test --coverage --concurrency="$(nproc)"
           --exclude-tags=netdisco,live_ble,live_radio,live_wifi,hardware
         env:
           LB_REQUIRE_RUST_LIB: '1'
@@ -1100,11 +1110,11 @@ jobs:
       #
       # --target-platform android-x64 because the AVD is x86_64 (see arch:
       # below) and a warm-up is only worth the ABIs the real build will use.
-      # Without it this step built the crate FOUR times — armv7 (~26s), arm64
-      # (~12s), x86_64 (~11s), x86 (~11s) — while the test-phase build that
-      # follows compiles exactly x86_64 and x86, which is what the emulator
-      # loads. The two arm builds were pure waste, plus the arm engine
-      # artifacts and packaging on top.
+      # Without it this step also builds the crate for the two arm ABIs, about
+      # half a minute each, while the test-phase build that follows compiles
+      # only x86_64, which is what the emulator loads — plus the arm engine
+      # artifacts and packaging on top. (32-bit x86 used to be built here too;
+      # rust_builder/cargokit/gradle/plugin.gradle says why it is gone.)
       - name: Warm up Gradle, cargokit and Rust build caches
         timeout-minutes: 25
         run: |
@@ -1214,10 +1224,13 @@ jobs:
     timeout-minutes: 95
     needs: [changes, analyze, rust]
     # Path-gated on pull requests (scripts/ci-changes.sh says when), always on
-    # main. And ADVISORY: hosted macOS runners have repeatedly gone 15 minutes
-    # without picking the job up and then cancelled it, so a red or cancelled
-    # iOS job does not fail the run. Read its result; it is still the only
-    # thing that builds and runs the iOS app.
+    # main. And ADVISORY: a red iOS job does not fail the run. Read its result;
+    # it is still the only thing that builds and runs the iOS app.
+    #
+    # continue-on-error covers a job that RAN. Hosted macOS runners have
+    # repeatedly gone 15 minutes without picking the job up; GitHub then
+    # cancels it ("not acquired by Runner of type hosted"), and that does turn
+    # the run red with every other job green (run 52249271461).
     if: needs.changes.outputs.ios == 'true'
     continue-on-error: true
     steps:
@@ -1304,6 +1317,14 @@ jobs:
       # --no-pub because the `flutter pub get` step above already ran; without
       # it every invocation re-resolves the whole dependency set.
       #
+      # -d names the simulator the tests will run on, for two reasons. Without
+      # it flutter_tools passes `-destination generic/platform=iOS Simulator`,
+      # which ignores ONLY_ACTIVE_ARCH and builds arm64 AND x86_64: the crate,
+      # every pod and the Dart framework, twice, for a slice nothing here runs.
+      # And the test step passes `-destination id=<simulator>`, so its build
+      # had a different ARCHS from this one and was not incremental against it:
+      # 223-466s of Xcode, where the note above measured 64s.
+      #
       # WHERE THIS STEP'S TIME ACTUALLY GOES — measured, not guessed.
       #
       # This step went from 120s (building lib/main.dart) to 223-321s when it
@@ -1337,8 +1358,11 @@ jobs:
       # skip them is unexplored.
       - name: Build iOS (simulator, no codesign) — the test entrypoint
         timeout-minutes: 25
+        env:
+          LB_IOS_UDID: ${{ steps.sim.outputs.udid }}
         run: |
           flutter build ios --debug --no-codesign --simulator --no-pub \
+            -d "$LB_IOS_UDID" \
             --target=integration_test/ci_all_test.dart \
             --dart-define=LIBERATED_BREAD_MOCK=true
 
