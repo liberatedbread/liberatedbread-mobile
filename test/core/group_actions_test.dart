@@ -169,6 +169,36 @@ void main() {
       expect(supportedGroupOps(spec), isEmpty);
     });
 
+    test('leaves out an action that has a question to ask', () {
+      final on = _action('turn_on');
+      final spec = _spec(
+        category: 'light',
+        entities: [
+          _entity(
+            'Heater',
+            platform: 'switch',
+            actions: [
+              EntityActionDto(
+                fixedParams: const {},
+                role: on.role,
+                serviceUuid: on.serviceUuid,
+                characteristicUuid: on.characteristicUuid,
+                commandName: on.commandName,
+                userParams: const [],
+                askFirst: const AskFirstDto(
+                  message: 'Heat?',
+                  confirmLabel: 'Heat',
+                  params: [],
+                ),
+              ),
+              _action('turn_off'),
+            ],
+          ),
+        ],
+      );
+      expect(supportedGroupOps(spec), {GroupOp.turnOff});
+    });
+
     // The schema has no lock platform: SESAME's and Yale's bolts are
     // switches whose turn_off is `unlock`. The device screen asks before any
     // switch on a lock moves; a group run cannot ask, so it must not send.
@@ -1089,6 +1119,34 @@ void main() {
           reason: category,
         );
       }
+    });
+
+    test('a command with its own question is left out of a group', () {
+      const water = EntityActionDto(
+        role: 'turn_on',
+        serviceUuid: 's',
+        characteristicUuid: 'c',
+        commandName: 'open',
+        userParams: [],
+        fixedParams: {},
+        askFirst: AskFirstDto(
+          message: 'Water flows.',
+          confirmLabel: 'Start',
+          params: [],
+        ),
+      );
+      final lamp = _spec(
+        category: 'light',
+        entities: [
+          _entity(
+            'Fountain',
+            platform: 'switch',
+            actions: [water, _action('turn_off')],
+          ),
+        ],
+      );
+      expect(supportedGroupOps(lamp), {GroupOp.turnOff});
+      expect(switchesToConfirm(GroupOp.turnOn, lamp), isEmpty);
     });
 
     // A spec pack can be newer than the app.

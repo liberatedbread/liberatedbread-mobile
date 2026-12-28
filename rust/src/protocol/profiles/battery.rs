@@ -3,9 +3,11 @@
 //
 //! Battery Service (0x180F) — standard Bluetooth SIG profile.
 //!
-//! This profile has a single characteristic:
 //! - Battery Level (0x2A19): uint8, 0-100%, read + notify.
+//! - Battery Level Status (0x2BED): charging, power source and faults.
 
+use super::sig::{Fields, Record};
+use super::simple::{battery_status, BATTERY_STATUS_FIELDS};
 use crate::codec::types::{DecodedValue, DecodedValues};
 use crate::error::ProtocolError;
 use crate::protocol::traits::DeviceProtocol;
@@ -13,6 +15,8 @@ use std::collections::HashMap;
 
 /// Standard Battery Level characteristic UUID (short form for matching).
 const BATTERY_LEVEL_UUID_SHORT: &str = "2a19";
+
+const BATTERY_STATUS_UUID_SHORT: &str = "2bed";
 
 /// Battery Service protocol controller.
 #[derive(Default)]
@@ -27,6 +31,10 @@ impl BatteryServiceProtocol {
     fn is_battery_level(char_uuid: &str) -> bool {
         super::normalize_uuid(char_uuid) == BATTERY_LEVEL_UUID_SHORT
     }
+
+    fn is_battery_status(char_uuid: &str) -> bool {
+        super::normalize_uuid(char_uuid) == BATTERY_STATUS_UUID_SHORT
+    }
 }
 
 impl DeviceProtocol for BatteryServiceProtocol {
@@ -40,6 +48,11 @@ impl DeviceProtocol for BatteryServiceProtocol {
     }
 
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {
+        if Self::is_battery_status(char_uuid) {
+            let mut fields = Fields::default();
+            battery_status(&mut Record::new(bytes), &mut fields)?;
+            return Ok(fields.0);
+        }
         if !Self::is_battery_level(char_uuid) {
             return Err(ProtocolError::CharacteristicNotFound {
                 uuid: char_uuid.to_string(),
@@ -65,6 +78,11 @@ impl DeviceProtocol for BatteryServiceProtocol {
     fn fields_for_characteristic(&self, char_uuid: &str) -> Vec<String> {
         if Self::is_battery_level(char_uuid) {
             vec!["battery_percent".to_string()]
+        } else if Self::is_battery_status(char_uuid) {
+            BATTERY_STATUS_FIELDS
+                .iter()
+                .map(|f| f.to_string())
+                .collect()
         } else {
             Vec::new()
         }
@@ -138,5 +156,36 @@ mod tests {
     fn fields_for_unknown_char() {
         let proto = BatteryServiceProtocol::new();
         assert!(proto.fields_for_characteristic("2a00").is_empty());
+    }
+
+    #[test]
+    fn decode_battery_status() {
+        let said = |bytes: &[u8]| -> Vec<String> {
+            BatteryServiceProtocol::new()
+                .decode_value("2bed", bytes)
+                .unwrap()
+                .iter()
+                .map(|(name, value)| format!("{name}={}", value.display()))
+                .collect()
+        };
+        // Present, wired power, charging, good; then nothing known but a fault.
+        assert_eq!(
+            said(&[0x00, 0b1010_0011, 0x00]),
+            [
+                "battery_present=yes",
+                "charging=charging",
+                "charge_level=good",
+                "wired_power=yes",
+                "wireless_power=no"
+            ]
+        );
+        assert_eq!(
+            said(&[0x07, 0b0001_0100, 0x10, 1, 0, 50, 1]),
+            [
+                "battery_present=no",
+                "service_required=yes",
+                "charging_fault=yes"
+            ]
+        );
     }
 }

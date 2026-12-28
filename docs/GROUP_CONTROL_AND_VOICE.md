@@ -87,8 +87,8 @@ reach. Of the nine TV specs, **Roku, Sony Bravia, Vizio and Panasonic Viera**
 are controllable outright, and **LG and Samsung (websocket) and Hisense
 (MQTT)** now qualify too — `qualify_network` in `rust/src/spec/bindings.rs`
 has `websocket::TRANSPORT` and `mqtt::TRANSPORT` arms — once the set is paired
-or given its credentials. Only **Android TV** (TLS-protobuf) still declares a
-transport the Rust core does not speak, so it resolves to no controls.
+or given its credentials. **Android TV** has controls on its own screen once
+paired; a group skips it, as it does every device on an encrypted session.
 
 The power-role paragraph below predates that and covers only the first four;
 which of LG, Samsung and Hisense resolve a `turn_off` or `toggle` role after

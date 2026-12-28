@@ -22,7 +22,7 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
 
 - **Export-compliance key** — `ios/Runner/Info.plist` declares
   `ITSAppUsesNonExemptEncryption = false`: the app uses only standard
-  algorithms (AES, SHA, SRP, ECDH) and needs no export documentation while it
+  algorithms (AES, SHA, SRP, ECDH, RSA) and needs no export documentation while it
   is not distributed in France (see Step 6). `true` with no
   `ITSEncryptionExportComplianceCode` is rejected at upload with
   `409 Invalid Export Compliance Code` (0.0.3, 2026-12-20).
@@ -311,10 +311,25 @@ self-classification report — a once-a-year email (template at the bottom) to
 > in the review above when shipping the RT-950 Pro profile; this paragraph is not a
 > declaration that it qualifies under the standard-algorithm answer.
 >
+> **The Hunter NODE-BT login masks a PIN; it encrypts nothing.** The controller
+> has the phone answer a random challenge with its owner's PIN, both XORed with a
+> fixed byte (`rust/src/protocol/hunter_node.rs`), and every message after that
+> is plain JSON. It is authentication by a vendor's own obfuscation, so include
+> it with the XOR above in the review; this paragraph is not a declaration that
+> it qualifies.
+>
 > **Unusual padding is not a non-standard scheme.** The Wyze local light API
 > (`rust/src/protocol/wyze_mesh.rs`) is standard AES-128-CBC, and only the
 > bytes that fill up the last block are Wyze's own (always 0x05). The cipher
 > is what counts, so the answers above stand.
+>
+> **Easee and B-hyve are standard; Cync is left out of the iOS build.** An
+> Easee charger's session (`rust/src/protocol/ble_session/easee.rs`) is
+> EC-JPAKE (RFC 8236) on P-256, SHA-256 and AES-256-GCM. A B-hyve timer's
+> (`bhyve.rs`) is AES-128 in counter mode. GE Cync's mesh (`telink.rs`) runs on
+> AES-128, but its sign-in, key derivation and packet sealing are Telink's own,
+> published by no standards body, so `ble_session/mod.rs` compiles it out for
+> iOS. Do the four steps above before removing that `cfg`.
 >
 > The crypto the app links is listed with its reasons in `rust/Cargo.toml`
 > (and `crypto` in `pubspec.yaml`); review a new entry there against this note.

@@ -13,6 +13,7 @@ import '../core/value_format.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import 'ask_first.dart';
 import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
 
@@ -381,6 +382,32 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
         confirmLabel: label,
       );
       if (!confirmed || !mounted) return;
+    }
+    // Every time, unlike an advanced one: each send starts something.
+    try {
+      final answered = await askFirst(
+        context,
+        title: humanizeName(widget.command.name),
+        deviceId: widget.deviceId,
+        specYaml: widget.specYaml,
+        ask: widget.command.askFirst,
+        chosen: _values,
+      );
+      if (answered == null || !mounted) return;
+    } catch (e) {
+      if (!mounted) return;
+      final text = friendlyErrorText(
+        e,
+        context: 'ask about ${widget.command.name}',
+        fallback: 'Nothing was sent.',
+      );
+      setState(() {
+        _status = text;
+        _failed = true;
+      });
+      _showSnack(text);
+      _announce(text);
+      return;
     }
     setState(() {
       _sending = true;

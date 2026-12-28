@@ -17,6 +17,7 @@ abstract class BleServiceLayer
         BleConnectCanceller,
         BlePacketWriter,
         BleTimedReader,
+        BleDescriptorReader,
         BleSystemDevices {
   final BleService inner;
 
@@ -67,6 +68,19 @@ abstract class BleServiceLayer
     String charUuid,
     Duration timeout,
   ) => inner.readCharacteristicWithin(deviceId, serviceUuid, charUuid, timeout);
+
+  @override
+  Future<List<int>?> readDescriptor(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    String descriptorUuid,
+  ) async {
+    final reader = inner;
+    return reader is BleDescriptorReader
+        ? reader.readDescriptor(deviceId, serviceUuid, charUuid, descriptorUuid)
+        : null;
+  }
 
   @override
   Future<void> writeCharacteristic(

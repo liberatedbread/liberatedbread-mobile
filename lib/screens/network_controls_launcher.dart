@@ -9,6 +9,7 @@ import '../models/network_device.dart';
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
 import '../services/roomba_credential_store.dart';
+import '../services/tradfri_control_service.dart';
 import 'acp_status_screen.dart';
 import 'bisecur_status_screen.dart';
 import 'ht_w01_screen.dart';
@@ -20,6 +21,7 @@ import 'network_device_screen.dart';
 import 'roomba_adoption_screen.dart';
 import 'roomba_identity.dart';
 import 'sunspec_status_screen.dart';
+import 'tradfri_gateway_screen.dart';
 
 /// Open whatever this device's controls need, from wherever the user tapped.
 ///
@@ -103,6 +105,13 @@ Future<void> openNetworkControls({
             )
           : controls.htW01Settings
           ? HtW01Screen(
+              device: device,
+              controls: controls,
+              category: category,
+              specKey: specKey,
+            )
+          : controls.capabilities?.protocolHandler == kTradfriTransport
+          ? TradfriGatewayScreen(
               device: device,
               controls: controls,
               category: category,

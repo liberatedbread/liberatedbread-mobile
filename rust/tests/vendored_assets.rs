@@ -3138,7 +3138,7 @@ fn the_vendored_rabbit_air_spec_drives_its_own_ble_adopt_card() {
 #[test]
 fn the_vendored_hisense_spec_resolves_a_remote_over_mqtt() {
     use liberated_bread_core::api::device_api::{
-        network_entities_for_device, render_network_mqtt_command,
+        network_entities_for_device, read_network_entity, render_network_mqtt_command,
     };
 
     let yaml = fs::read_to_string(spec_path("hisense-vidaa.yaml")).expect("spec reads");
@@ -3152,18 +3152,24 @@ fn the_vendored_hisense_spec_resolves_a_remote_over_mqtt() {
             "{expected:?} should be on the surface, got {names:?}"
         );
     }
-    // The remote's keys are what this set can actually be driven by. Its
-    // `Power` SWITCH is a different entity and is deliberately not drawn: its
-    // one binding is `toggle`, whose contract requires reading the state
-    // first, and its `state_topic` carries no `state_mapping` saying which
-    // field of that topic is the power state (the spec puts it in prose). A
-    // switch that can neither be read nor operated is the dead control the
-    // surface rule exists to keep off screen — the momentary key beside it
-    // works, which is the honest surface for this set.
-    assert!(
-        !names.contains("Power"),
-        "the toggle-only, mapping-less Power switch is not drivable, got {names:?}"
-    );
+    // The Power switch has only a toggle, whose contract is to read the state
+    // first, and what to read is in the spec's prose
+    // (`mqtt::bind_vidaa_power`).
+    let power = surface.entities.iter().find(|e| e.name == "Power");
+    let power = power.expect("the Power switch is drawn");
+    assert_eq!(power.actions.len(), 1);
+    assert_eq!(power.actions[0].role, "toggle");
+    let reads = |statetype: &str| {
+        let returned =
+            std::collections::HashMap::from([("statetype".to_string(), statetype.to_string())]);
+        read_network_entity(yaml.clone(), "Power".to_string(), returned)
+            .expect("reads")
+            .and_then(|reading| reading.is_on)
+    };
+    assert_eq!(reads("fake_sleep_0"), Some(false));
+    // Waking up is not asleep.
+    assert_eq!(reads("fake_sleep_1"), Some(true));
+    assert_eq!(reads("remote_launcher"), Some(true));
 
     let values = std::collections::HashMap::from([(
         "client_id".to_string(),
@@ -3943,6 +3949,9 @@ fn every_resolved_action_reports_the_transport_its_spec_declares() {
                 | Some("limitlessled_legacy_8899")
                 | Some("philips_air_coap")
                 | Some("popled_json")
+                | Some("androidtv_remote_v2")
+                | Some("tradfri_coap")
+                | Some("tuya_lan")
         ) {
             continue;
         }
@@ -4098,16 +4107,18 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
         }
     }
 
-    // Two of the four the gate was written for (upstream #127 named
-    // yeelight-wifi.yaml's `yeelight_lan` handler, and the iKettle's bodies
-    // are whole frames of hex, which `plain_lan` sends as they stand), named
-    // so a regression reads as "the Yeelight is mis-sending again" rather
-    // than as an abstract invariant.
-    // Zero sendable actions each: every command they declare is tcp-json, and
-    // none of them says how it is framed. An entity that still names a
+    // One of the four the gate was written for (upstream #127 named
+    // yeelight-wifi.yaml's `yeelight_lan` handler, `tuya_control` now frames
+    // the gas sensor's, and the iKettle's bodies are whole frames of hex,
+    // which `plain_lan` sends as they stand), named so a regression reads as
+    // "the Roborock is mis-sending again" rather than as an abstract
+    // invariant.
+    // Zero sendable actions: every command it declares is tcp-json, and
+    // nothing here can frame it. An entity that still names a
     // `state_command` survives as a reading, which is the existing rule for a
     // stateful entity that resolves no action and is not this test's business.
-    for file in ["tuya-wifi-gas-sensor.yaml", "roborock-local.yaml"] {
+    {
+        let file = "roborock-local.yaml";
         let text = fs::read_to_string(spec_path(file)).expect("spec reads");
         let surface = network_entities_for_device(text, vec![]).expect("resolves");
         let actions: Vec<&str> = surface
@@ -4416,7 +4427,7 @@ fn generic_upnp_targets_name_a_spec_only_with_the_makers_address_block() {
 #[test]
 fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
-    use liberated_bread_core::protocol::plain_lan;
+    use liberated_bread_core::protocol::{bgh, plain_lan};
     use std::collections::{BTreeMap, BTreeSet};
 
     let mut admitted: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
@@ -4439,7 +4450,13 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
             // owns may be missing here; an unsupported encoding may not.
             let mut values = BTreeMap::new();
             for (param, declared) in &command.parameters {
-                let sample = declared.min.map(|m| m as i64).unwrap_or(1).to_string();
+                // In the units a person sets, where a frame scales them.
+                let shown = |m| match kind {
+                    plain_lan::PlainKind::UdpFrame => bgh::shown(declared, m),
+                    _ => m,
+                };
+                let sample = declared.min.map(|m| shown(m) as i64);
+                let sample = sample.unwrap_or(1).to_string();
                 let sample = match declared.code_table().into_iter().next() {
                     Some((listed, _)) => listed,
                     // Words the spec does not list: only its own default goes.
@@ -4470,12 +4487,20 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
         admitted,
         vec![
             (
+                "bgh-smart-control.yaml".to_string(),
+                vec![plain_lan::UDP_FRAME]
+            ),
+            (
                 "big-ass-fans-i6.yaml".to_string(),
                 vec![plain_lan::TCP_SLIP]
             ),
             (
                 "big-ass-fans-senseme.yaml".to_string(),
                 vec![plain_lan::TCP_TAGGED]
+            ),
+            (
+                "green-mountain-grills.yaml".to_string(),
+                vec![plain_lan::UDP_TEXT]
             ),
             ("led-shop-sp108e.yaml".to_string(), vec![plain_lan::TCP_HEX]),
             (
@@ -4499,8 +4524,10 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
     assert_eq!(
         surfaced.into_iter().collect::<Vec<_>>(),
         vec![
+            "bgh-smart-control.yaml",
             "big-ass-fans-i6.yaml",
             "big-ass-fans-senseme.yaml",
+            "green-mountain-grills.yaml",
             "led-shop-sp108e.yaml",
             "magic-home-zengge-wifi.yaml",
             "sengled-wifi-bulb.yaml",
@@ -4653,8 +4680,9 @@ fn a_roku_tv_is_named_by_ecp_not_tied_with_every_dial_tv() {
 /// `tcp-json` and `udp` name a SHAPE — JSON down a socket, a datagram — that
 /// several vendors frame differently, so the handler is what says whether this
 /// app can speak it. Actions already had that gate; readings did not, so a
-/// Tuya gas sensor (0x55aa + AES) opened on seven cards whose readings could
-/// never arrive, three of them controls with no action at all. The handlers
+/// Tuya gas sensor (0x55aa + AES), before the app spoke it, opened on seven
+/// cards whose readings could never arrive, three of them controls with no
+/// action at all. The handlers
 /// the app does speak on those transports keep every reading.
 #[test]
 fn a_reading_the_app_cannot_take_is_not_a_card() {
@@ -4665,9 +4693,10 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
         network_entities_for_device(yaml, Vec::new()).expect("surface resolves")
     };
 
-    // yeelight-wifi.yaml was here until upstream #127 named its handler.
+    // yeelight-wifi.yaml was here until upstream #127 named its handler, and
+    // tuya-wifi-gas-sensor.yaml until `tuya_control` spoke its.
     {
-        let file = "tuya-wifi-gas-sensor.yaml";
+        let file = "roborock-local.yaml";
         let resolved = surface(file);
         assert!(
             resolved.entities.is_empty(),
@@ -6321,4 +6350,78 @@ fn vendored_pairing_facts_carry_pins_and_procedures() {
     let mode = p.enter_pairing_mode.expect("Ember pairing mode");
     assert!(!mode.procedures.is_empty());
     assert!(mode.procedures.iter().all(|p| p.verified.is_some()));
+}
+
+/// The devices that only answer inside a session their owner's credentials
+/// open: every control their specs declare reaches a card, what starts
+/// something asks, what stops it does not, and each body is one the session
+/// takes.
+#[test]
+fn the_vendored_session_devices_are_driven() {
+    use liberated_bread_core::api::ble_session_api::{ble_session_is_body, ble_session_setup};
+    use liberated_bread_core::api::device_api::{encode_command, load_device_spec};
+    use std::collections::HashMap;
+
+    for file in [
+        "easee-charge-max.yaml",
+        "orbit-bhyve-ble.yaml",
+        "ge-cync-ble-mesh.yaml",
+    ] {
+        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let spec = load_device_spec(yaml.clone()).expect("loads");
+        assert_eq!(spec.integration.as_deref(), Some("supported"), "{file}");
+        assert!(spec.hidden_entity_names.is_empty(), "{file}: {spec:?}");
+
+        let mut asks = 0;
+        for entity in &spec.entities {
+            assert!(
+                entity.has_format || entity.platform.as_deref() == Some("button"),
+                "{file}: {} shows no state",
+                entity.name
+            );
+            for action in &entity.actions {
+                match action.role.as_str() {
+                    "turn_off" => assert!(action.ask_first.is_none(), "{file} {}", entity.name),
+                    "turn_on" if entity.platform.as_deref() != Some("light") => {
+                        // Cync's is a plug or a light switch, and asks no more
+                        // than any other does.
+                        assert_eq!(
+                            action.ask_first.is_some(),
+                            file != "ge-cync-ble-mesh.yaml",
+                            "{file} {}",
+                            entity.name
+                        );
+                        asks += usize::from(action.ask_first.is_some());
+                    }
+                    _ => {}
+                }
+                let values: HashMap<String, f64> = action
+                    .user_params
+                    .iter()
+                    .map(|p| (p.clone(), action.max.unwrap_or(1.0)))
+                    .chain(action.fixed_params.clone())
+                    .collect();
+                let body = encode_command(
+                    Some(yaml.clone()),
+                    Some(action.service_uuid.clone()),
+                    action.characteristic_uuid.clone(),
+                    action.command_name.clone().expect("a command"),
+                    values,
+                )
+                .unwrap_or_else(|e| panic!("{file} {} {}: {e}", entity.name, action.role));
+                assert!(ble_session_is_body(body));
+            }
+        }
+        assert_eq!(asks > 0, file != "ge-cync-ble-mesh.yaml");
+
+        let setup = ble_session_setup(yaml, HashMap::new(), String::new())
+            .expect("parses")
+            .expect("needs a session");
+        assert!(!setup.missing.is_empty() && setup.problem.is_none());
+        assert!(setup.missing.iter().all(|c| !c.description.is_empty()));
+    }
+    let mug = fs::read_to_string(spec_path("ember-mug.yaml")).expect("spec reads");
+    assert!(ble_session_setup(mug, HashMap::new(), String::new())
+        .expect("parses")
+        .is_none());
 }

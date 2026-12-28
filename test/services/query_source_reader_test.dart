@@ -88,4 +88,49 @@ void main() {
     expect(readQuerySource('', _source), isEmpty);
     expect(readCurrentValue('not xml at all', _source), isNull);
   });
+
+  group('a list asked for over a WebSocket', () {
+    const inputs = QuerySourceDto(
+      method: '',
+      path: '',
+      item: 'devices',
+      valueAttribute: 'appId',
+      labelAttribute: 'label',
+      socketUri: 'ssap://tv/getExternalInputList',
+    );
+
+    test('reads each entry, and names one that gives no name', () {
+      expect(
+        readSocketQuery({
+          'devices': [
+            {'appId': 'com.webos.app.hdmi1', 'label': 'Console'},
+            {'appId': 'com.webos.app.hdmi2'},
+            {'label': 'No id'},
+            'not an entry',
+          ],
+        }, inputs),
+        const [
+          QueryEntry(value: 'com.webos.app.hdmi1', label: 'Console'),
+          QueryEntry(value: 'com.webos.app.hdmi2', label: 'HDMI2'),
+        ],
+      );
+    });
+
+    test('a source with no list is the reply itself', () {
+      const current = QuerySourceDto(
+        method: '',
+        path: '',
+        item: '',
+        valueAttribute: 'appId',
+        socketUri: 'ssap://x',
+      );
+      expect(
+        readSocketQuery({'appId': 'netflix'}, current).single.value,
+        'netflix',
+      );
+      // The home screen, or a set that answered something else.
+      expect(readSocketQuery({'appId': ''}, current), isEmpty);
+      expect(readSocketQuery(null, inputs), isEmpty);
+    });
+  });
 }

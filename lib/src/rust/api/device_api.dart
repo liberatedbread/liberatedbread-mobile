@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -110,6 +110,23 @@ Future<EntityWriteDto> encodeEntityValue({
   entityName: entityName,
   entityIndex: entityIndex,
   value: value,
+);
+
+/// [`encode_entity_value`] for an action that names an
+/// [`EntityActionDto::current_from`]: `current` is what that characteristic
+/// just read.
+Future<EntityWriteDto> encodeEntityValueInto({
+  required String specYaml,
+  required String entityName,
+  int? entityIndex,
+  required double value,
+  required List<int> current,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeEntityValueInto(
+  specYaml: specYaml,
+  entityName: entityName,
+  entityIndex: entityIndex,
+  value: value,
+  current: current,
 );
 
 /// The controls a spec declares for one discovered network device.
@@ -285,7 +302,48 @@ Future<PlainLanRequestDto> renderNetworkPlainStateRequest({
 Future<PlainLanReplyDto> plainLanDecodeReply({required List<int> payload}) =>
     RustLib.instance.api.crateApiDeviceApiPlainLanDecodeReply(payload: payload);
 
-/// Read the status frame a `plain_tcp_hex` state request was answered with.
+/// Fill a datagram's blanks from what the device has said and the client's
+/// own `sequence`. An error names the first one nothing was given for.
+Future<Uint8List> plainLanSettle({
+  required PlainLanFrameDto frame,
+  required Map<String, String> fields,
+}) => RustLib.instance.api.crateApiDeviceApiPlainLanSettle(
+  frame: frame,
+  fields: fields,
+);
+
+/// Why a device that answered its check with `fields` must not be sent
+/// `payload`, in words for the person who asked. `None` when it may be.
+Future<String?> plainLanRefusal({
+  required List<int> payload,
+  required Map<String, String> fields,
+}) => RustLib.instance.api.crateApiDeviceApiPlainLanRefusal(
+  payload: payload,
+  fields: fields,
+);
+
+/// Read a discovery reply that is a struct of bytes rather than text: what a
+/// spec's `binary:` identity keys name. `None` for a datagram that is not one
+/// of the kinds known here, this app's own broadcast coming back included.
+Future<Map<String, String>?> binaryDiscoveryFields({
+  required List<int> datagram,
+}) => RustLib.instance.api.crateApiDeviceApiBinaryDiscoveryFields(
+  datagram: datagram,
+);
+
+/// The frame that asks a device's main WebSocket for a [`QuerySourceDto`].
+Future<String> renderNetworkWebsocketQuery({
+  required String specYaml,
+  required String uri,
+  required PlatformInt64 requestId,
+}) => RustLib.instance.api.crateApiDeviceApiRenderNetworkWebsocketQuery(
+  specYaml: specYaml,
+  uri: uri,
+  requestId: requestId,
+);
+
+/// Read the status frame a `plain_tcp_hex` state request was answered with,
+/// or the datagram that answered a `plain_udp_text` or `plain_udp_frame` one.
 /// `request` is the payload that was sent, which is what says how to read it.
 Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
   required List<int> request,
@@ -1586,6 +1644,87 @@ Future<List<DecodedValueDto>> decodeStandardValue({
   bytes: bytes,
 );
 
+/// The characteristic, in the same service, whose value a command to
+/// `char_uuid` is completed with: read it just before and hand it to
+/// [`encode_standard_command`]. `None` for nearly all of them, which
+/// [`encode_command_exchange`] and [`encode_command_writes`] encode.
+Future<String?> standardCommandNeeds({
+  required String serviceUuid,
+  required String charUuid,
+}) => RustLib.instance.api.crateApiDeviceApiStandardCommandNeeds(
+  serviceUuid: serviceUuid,
+  charUuid: charUuid,
+);
+
+/// A command of a standard service that is completed with `state`, the value
+/// just read of what [`standard_command_needs`] named: an audio device's
+/// change counter, or whether a glucose sensor wants a checksum.
+Future<ImageWritePlanDto> encodeStandardCommand({
+  required String serviceUuid,
+  required String charUuid,
+  required String commandName,
+  required Map<String, double> params,
+  required List<int> state,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeStandardCommand(
+  serviceUuid: serviceUuid,
+  charUuid: charUuid,
+  commandName: commandName,
+  params: params,
+  state: state,
+);
+
+/// The signals in a Digital characteristic's value, first to last. `count` is
+/// its Number of Digitals descriptor (0x2909), when that could be read.
+Future<List<DigitalStateDto>> decodeDigitals({
+  required List<int> bytes,
+  int? count,
+}) => RustLib.instance.api.crateApiDeviceApiDecodeDigitals(
+  bytes: bytes,
+  count: count,
+);
+
+/// The write that switches signal `index`, from 0, of a Digital
+/// characteristic of `count`, and leaves its other signals alone.
+Future<Uint8List> encodeDigital({
+  required int count,
+  required int index,
+  required bool on_,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeDigital(
+  count: count,
+  index: index,
+  on_: on_,
+);
+
+/// Read an Analog characteristic's Presentation Format (0x2904) and Valid
+/// Range (0x2906) descriptors, either of which may be missing.
+Future<AnalogFormatDto> describeAnalog({
+  Uint8List? presentation,
+  Uint8List? validRange,
+}) => RustLib.instance.api.crateApiDeviceApiDescribeAnalog(
+  presentation: presentation,
+  validRange: validRange,
+);
+
+/// An Analog characteristic's value in its unit, or `None` for no number.
+Future<double?> decodeAnalog({
+  required List<int> bytes,
+  Uint8List? presentation,
+}) => RustLib.instance.api.crateApiDeviceApiDecodeAnalog(
+  bytes: bytes,
+  presentation: presentation,
+);
+
+/// The write that sets an Analog characteristic to `value`, in its unit.
+Future<Uint8List> encodeAnalog({
+  required double value,
+  Uint8List? presentation,
+  Uint8List? validRange,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeAnalog(
+  value: value,
+  presentation: presentation,
+  validRange: validRange,
+);
+
 /// Every softap setup method the given specs declare, catalogue order. Specs
 /// that fail to parse are skipped — the watcher must not lose Wemo because a
 /// different spec broke.
@@ -1692,6 +1831,104 @@ Future<WemoJoinStatus> wemoNetworkStatus({required String code}) =>
 /// split on `|`, the LAST column is `AUTHMODE/CIPHER`.
 Future<List<WemoAccessPointDto>> parseWemoApList({required String apList}) =>
     RustLib.instance.api.crateApiDeviceApiParseWemoApList(apList: apList);
+
+/// What an Analog characteristic's descriptors say about it.
+class AnalogFormatDto {
+  final String? unit;
+
+  /// Digits after the point worth showing.
+  final int places;
+
+  /// What it can be set to, in `unit`.
+  final double min;
+  final double max;
+
+  const AnalogFormatDto({
+    this.unit,
+    required this.places,
+    required this.min,
+    required this.max,
+  });
+
+  @override
+  int get hashCode =>
+      unit.hashCode ^ places.hashCode ^ min.hashCode ^ max.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AnalogFormatDto &&
+          runtimeType == other.runtimeType &&
+          unit == other.unit &&
+          places == other.places &&
+          min == other.min &&
+          max == other.max;
+}
+
+/// The question to put before a command that starts heat, water or motion,
+/// and what to check on the device first. See
+/// [`crate::spec::types::AskFirst`].
+class AskFirstDto {
+  final String message;
+  final String confirmLabel;
+
+  /// What the user supplies or may change: every parameter the command
+  /// leaves open, and every defaulted one.
+  final List<ParameterDto> params;
+
+  /// Read this and show it with the question; if it cannot be read, do not
+  /// send. Both or neither are set.
+  final String? readServiceUuid;
+  final String? readCharacteristicUuid;
+
+  /// The decoded field naming the unit the numbers are in.
+  final String? unitField;
+
+  /// The decoded field that must read [`Self::require_value`], and what to
+  /// say when it does not. All three or none are set.
+  final String? requireField;
+  final String? requireValue;
+  final String? refusal;
+
+  const AskFirstDto({
+    required this.message,
+    required this.confirmLabel,
+    required this.params,
+    this.readServiceUuid,
+    this.readCharacteristicUuid,
+    this.unitField,
+    this.requireField,
+    this.requireValue,
+    this.refusal,
+  });
+
+  @override
+  int get hashCode =>
+      message.hashCode ^
+      confirmLabel.hashCode ^
+      params.hashCode ^
+      readServiceUuid.hashCode ^
+      readCharacteristicUuid.hashCode ^
+      unitField.hashCode ^
+      requireField.hashCode ^
+      requireValue.hashCode ^
+      refusal.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskFirstDto &&
+          runtimeType == other.runtimeType &&
+          message == other.message &&
+          confirmLabel == other.confirmLabel &&
+          params == other.params &&
+          readServiceUuid == other.readServiceUuid &&
+          readCharacteristicUuid == other.readCharacteristicUuid &&
+          unitField == other.unitField &&
+          requireField == other.requireField &&
+          requireValue == other.requireValue &&
+          refusal == other.refusal;
+}
 
 /// A notification the device expects an answer to, and the answer.
 class BleAutoReplyDto {
@@ -2210,6 +2447,9 @@ class CommandDto {
   /// from the spec, because the right warning is device-specific.
   final String? advancedReason;
 
+  /// See [`EntityActionDto::ask_first`].
+  final AskFirstDto? askFirst;
+
   const CommandDto({
     required this.name,
     required this.description,
@@ -2220,6 +2460,7 @@ class CommandDto {
     this.locate,
     required this.advanced,
     this.advancedReason,
+    this.askFirst,
   });
 
   @override
@@ -2232,7 +2473,8 @@ class CommandDto {
       unsupportedEncoding.hashCode ^
       locate.hashCode ^
       advanced.hashCode ^
-      advancedReason.hashCode;
+      advancedReason.hashCode ^
+      askFirst.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2247,7 +2489,8 @@ class CommandDto {
           unsupportedEncoding == other.unsupportedEncoding &&
           locate == other.locate &&
           advanced == other.advanced &&
-          advancedReason == other.advancedReason;
+          advancedReason == other.advancedReason &&
+          askFirst == other.askFirst;
 }
 
 /// Before write `before_write`, send `request` every `interval_ms` until a
@@ -2737,6 +2980,18 @@ class DeviceSpecDto {
           storedUpload == other.storedUpload;
 }
 
+/// One signal of an Automation IO module's Digital characteristic.
+enum DigitalStateDto {
+  off,
+  on_,
+
+  /// Driven neither way.
+  floating,
+
+  /// The module cannot say.
+  unknown,
+}
+
 /// One entry of the device's stored-effect list: a stored item's id, its
 /// device-assigned slot, the `type` the firmware filed it under, and whether it
 /// is a user "DIY" effect. `type`/`diy` are diagnostic: they reveal which
@@ -2804,6 +3059,14 @@ class EntityActionDto {
   /// encoder refuses it. Empty for a plain binding.
   final Map<String, double> fixedParams;
 
+  /// The characteristic to read just before a `set_value`, and hand to
+  /// [`encode_entity_value`] as `current`: the value goes out inside the
+  /// frame that is there. `None` when it stands alone.
+  final String? currentFrom;
+
+  /// What to ask before sending this. `None` sends on the tap.
+  final AskFirstDto? askFirst;
+
   const EntityActionDto({
     required this.role,
     required this.serviceUuid,
@@ -2813,6 +3076,8 @@ class EntityActionDto {
     this.min,
     this.max,
     required this.fixedParams,
+    this.currentFrom,
+    this.askFirst,
   });
 
   @override
@@ -2824,7 +3089,9 @@ class EntityActionDto {
       userParams.hashCode ^
       min.hashCode ^
       max.hashCode ^
-      fixedParams.hashCode;
+      fixedParams.hashCode ^
+      currentFrom.hashCode ^
+      askFirst.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2838,7 +3105,9 @@ class EntityActionDto {
           userParams == other.userParams &&
           min == other.min &&
           max == other.max &&
-          fixedParams == other.fixedParams;
+          fixedParams == other.fixedParams &&
+          currentFrom == other.currentFrom &&
+          askFirst == other.askFirst;
 }
 
 /// A spec-declared sensor or control surface: what to call it, which
@@ -4015,6 +4284,18 @@ class NetworkActionDto {
   /// them the command is missing a parameter and the renderer refuses it.
   final List<NetworkFixedParamDto> fixedParams;
 
+  /// What to ask a person before every send of this action. Null for one a
+  /// tap may simply send. A caller with nobody to ask must not send it: on
+  /// a grill it lights a fire.
+  final String? confirm;
+
+  /// The values [`Self::confirm`] is about, or empty for all of them.
+  final List<String> confirmValues;
+
+  /// The choices for this action's own value, on an entity that states no
+  /// list for itself. An air conditioner's mode and fan speed differ.
+  final List<NetworkOptionDto> choices;
+
   const NetworkActionDto({
     required this.role,
     required this.commandName,
@@ -4027,6 +4308,9 @@ class NetworkActionDto {
     this.max,
     this.unit,
     this.fixedParams = const [],
+    this.confirm,
+    this.confirmValues = const [],
+    this.choices = const [],
   });
 
   @override
@@ -4041,7 +4325,10 @@ class NetworkActionDto {
       min.hashCode ^
       max.hashCode ^
       unit.hashCode ^
-      fixedParams.hashCode;
+      fixedParams.hashCode ^
+      confirm.hashCode ^
+      confirmValues.hashCode ^
+      choices.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4058,7 +4345,10 @@ class NetworkActionDto {
           min == other.min &&
           max == other.max &&
           unit == other.unit &&
-          fixedParams == other.fixedParams;
+          fixedParams == other.fixedParams &&
+          confirm == other.confirm &&
+          confirmValues == other.confirmValues &&
+          choices == other.choices;
 }
 
 /// Spec-declared capabilities of a network device's control path, so the
@@ -5132,6 +5422,81 @@ class PlainLanAskDto {
           blank == other.blank;
 }
 
+/// Bytes of a datagram to be filled from a reply field, or from the client's
+/// own counter when `field` is `sequence`.
+class PlainLanBlankDto {
+  final int offset;
+  final int length;
+  final String field;
+
+  const PlainLanBlankDto({
+    required this.offset,
+    required this.length,
+    required this.field,
+  });
+
+  @override
+  int get hashCode => offset.hashCode ^ length.hashCode ^ field.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlainLanBlankDto &&
+          runtimeType == other.runtimeType &&
+          offset == other.offset &&
+          length == other.length &&
+          field == other.field;
+}
+
+/// A question to put to the device ahead of a request.
+class PlainLanCheckDto {
+  final PlainLanFrameDto question;
+
+  /// What this device answered earlier will do.
+  final bool remembered;
+
+  /// Send the request even if nothing answers.
+  final bool optional;
+
+  const PlainLanCheckDto({
+    required this.question,
+    required this.remembered,
+    required this.optional,
+  });
+
+  @override
+  int get hashCode =>
+      question.hashCode ^ remembered.hashCode ^ optional.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlainLanCheckDto &&
+          runtimeType == other.runtimeType &&
+          question == other.question &&
+          remembered == other.remembered &&
+          optional == other.optional;
+}
+
+/// A datagram and what is still missing from it.
+class PlainLanFrameDto {
+  final Uint8List payload;
+  final List<PlainLanBlankDto> blanks;
+
+  const PlainLanFrameDto({required this.payload, required this.blanks});
+
+  @override
+  int get hashCode => payload.hashCode ^ blanks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlainLanFrameDto &&
+          runtimeType == other.runtimeType &&
+          payload == other.payload &&
+          blanks == other.blanks;
+}
+
 /// What one datagram back from a JSON-datagram device means.
 class PlainLanReplyDto {
   /// False for bytes that are not a JSON object: keep waiting.
@@ -5167,6 +5532,8 @@ class PlainLanReplyDto {
 /// complete, and how.
 class PlainLanRequestDto {
   /// `plain_udp_json` (one datagram, a JSON reply expected),
+  /// `plain_udp_text` and `plain_udp_frame` (one datagram, answered as
+  /// [`plain_lan_decode_binary_reply`] reads it),
   /// `plain_tcp_text` (one line down a socket, terminator included),
   /// `plain_tcp_hex` (one frame of bytes down a socket, complete),
   /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]) or
@@ -5181,6 +5548,8 @@ class PlainLanRequestDto {
   /// no answer is expected. Read them with
   /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` or
   /// `plain_tcp_slip` one, anything but zero means "until it stops talking".
+  /// For a datagram read by the same function, not zero marks a reading and
+  /// zero a command.
   final int replyLength;
 
   /// What to ask first, on the same socket: [`plain_lan_address`] turns the
@@ -5191,6 +5560,23 @@ class PlainLanRequestDto {
   /// [`plain_lan_decode_slip_reply`].
   final Map<int, String> names;
 
+  /// What [`plain_lan_settle`] has to fill in before `payload` can go out.
+  final List<PlainLanBlankDto> blanks;
+
+  /// How many times a datagram may be sent before the device is called
+  /// silent. One means never again without a person asking.
+  final int attempts;
+
+  /// What to ask the device first. [`plain_lan_refusal`] says whether the
+  /// answer allows this request at all.
+  final PlainLanCheckDto? check;
+
+  /// A datagram to send just ahead of this one, when it can be filled.
+  final PlainLanFrameDto? lead;
+
+  /// The port to send from and listen on, or zero for any.
+  final int localPort;
+
   const PlainLanRequestDto({
     required this.transport,
     required this.payload,
@@ -5198,6 +5584,11 @@ class PlainLanRequestDto {
     this.replyLength = 0,
     this.ask,
     this.names = const {},
+    this.blanks = const [],
+    this.attempts = 3,
+    this.check,
+    this.lead,
+    this.localPort = 0,
   });
 
   @override
@@ -5207,7 +5598,12 @@ class PlainLanRequestDto {
       port.hashCode ^
       replyLength.hashCode ^
       ask.hashCode ^
-      names.hashCode;
+      names.hashCode ^
+      blanks.hashCode ^
+      attempts.hashCode ^
+      check.hashCode ^
+      lead.hashCode ^
+      localPort.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5219,7 +5615,12 @@ class PlainLanRequestDto {
           port == other.port &&
           replyLength == other.replyLength &&
           ask == other.ask &&
-          names == other.names;
+          names == other.names &&
+          blanks == other.blanks &&
+          attempts == other.attempts &&
+          check == other.check &&
+          lead == other.lead &&
+          localPort == other.localPort;
 }
 
 /// The framed writes that set a looping playlist of stored effects — the
@@ -5325,22 +5726,36 @@ class PopledUdpSendDto {
 /// response is the schema's: every element whose local name is [`Self::item`]
 /// is one entry, the attribute named [`Self::value_attribute`] is its raw
 /// value, the element's trimmed text is its label.
+///
+/// With [`Self::socket_uri`] it is asked for on the device's WebSocket
+/// instead, and answered in JSON: [`Self::item`] is the array in the reply's
+/// payload (empty for the payload itself), [`Self::value_attribute`] and
+/// [`Self::label_attribute`] members of each entry.
 class QuerySourceDto {
   final String method;
   final String path;
   final String item;
   final String valueAttribute;
+  final String? socketUri;
+  final String? labelAttribute;
 
   const QuerySourceDto({
     required this.method,
     required this.path,
     required this.item,
     required this.valueAttribute,
+    this.socketUri,
+    this.labelAttribute,
   });
 
   @override
   int get hashCode =>
-      method.hashCode ^ path.hashCode ^ item.hashCode ^ valueAttribute.hashCode;
+      method.hashCode ^
+      path.hashCode ^
+      item.hashCode ^
+      valueAttribute.hashCode ^
+      socketUri.hashCode ^
+      labelAttribute.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5350,7 +5765,9 @@ class QuerySourceDto {
           method == other.method &&
           path == other.path &&
           item == other.item &&
-          valueAttribute == other.valueAttribute;
+          valueAttribute == other.valueAttribute &&
+          socketUri == other.socketUri &&
+          labelAttribute == other.labelAttribute;
 }
 
 /// A rendered Rabbit Air request: the plaintext envelope JSON, and the client

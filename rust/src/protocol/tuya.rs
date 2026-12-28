@@ -8,13 +8,13 @@
 //! Tuya powers a large fraction of white-label smart plugs, bulbs and sensors.
 //! Every such device beacons a small UDP datagram roughly every ten seconds to
 //! the broadcast address on port 6666 (protocol 3.1, plaintext) or 6667
-//! (protocol 3.2+, AES-128-ECB). The datagram is a self-description — device
+//! (protocol 3.2+, AES-128-ECB). One spec says 6666 can carry the encrypted
+//! form too, so either form is read whichever port it came from. The datagram is a self-description — device
 //! id, IP, protocol version, product key — NOT a control channel: driving a
-//! Tuya device needs its per-device local key, a secret issued by the Tuya
-//! cloud to the vendor's app, which this project does not have and does not
-//! ask for. So this module does exactly one thing: turn a broadcast into the
-//! facts that identify the device, for a pictogram and a "set up in the vendor
-//! app" note.
+//! Tuya device needs its per-device local key, a secret its owner has to
+//! supply, and is [`super::tuya_control`]'s job. This module does exactly one
+//! thing: turn a broadcast into the facts that identify the device, which are
+//! also the id and version a control session needs.
 //!
 //! The 6667 cipher is AES-128-ECB under a FIXED key that is the same on every
 //! Tuya device on earth — `md5("yGAdlopoPVldABfn")` — and is published in

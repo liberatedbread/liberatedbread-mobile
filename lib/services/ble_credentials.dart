@@ -10,6 +10,12 @@ import 'tls_trust.dart' show identityFor;
 /// address, or on Apple platforms the id this phone knows it by.
 String bleCredentialIdentity(String deviceId) => identityFor(mac: deviceId);
 
+/// Whether a session layer under the Bluetooth service logs in to [spec]'s
+/// device with what the user entered, as text, where any other device's
+/// credentials are bytes its commands carry.
+bool bleSessionTakesCredentials(DeviceSpecDto spec) =>
+    spec.protocolHandler == 'hunter_node_bt_json_nus';
+
 /// The stored credentials [commandName] is filled from, by credential name,
 /// or null for a command that needs none: most of them, and those must not
 /// open the keychain.

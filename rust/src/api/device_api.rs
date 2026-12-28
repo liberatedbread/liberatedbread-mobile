@@ -18,7 +18,7 @@ use crate::spec::parser::parse_device_spec;
 use crate::spec::types::{
     name_has_prefix, normalize_service_type, Characteristic, CharacteristicProperty, Command,
     DeviceSpec, Entity, FormatField, Identification, MacPrefix, MacPrefixConfidence, Parameter,
-    SafetyAdvisory, SecurityAdvisory, Service,
+    SafetyAdvisory, SecurityAdvisory, Service, TemplateElement,
 };
 
 // ── DTO types for the FFI boundary ──────────────────────────────────────────
@@ -607,6 +607,67 @@ pub struct EntityActionDto {
     /// it sends; without them the command is missing a parameter and the
     /// encoder refuses it. Empty for a plain binding.
     pub fixed_params: HashMap<String, f64>,
+    /// The characteristic to read just before a `set_value`, and hand to
+    /// [`encode_entity_value`] as `current`: the value goes out inside the
+    /// frame that is there. `None` when it stands alone.
+    pub current_from: Option<String>,
+    /// What to ask before sending this. `None` sends on the tap.
+    pub ask_first: Option<AskFirstDto>,
+}
+
+/// The question to put before a command that starts heat, water or motion,
+/// and what to check on the device first. See
+/// [`crate::spec::types::AskFirst`].
+#[derive(Debug, Clone)]
+pub struct AskFirstDto {
+    pub message: String,
+    pub confirm_label: String,
+    /// What the user supplies or may change: every parameter the command
+    /// leaves open, and every defaulted one.
+    pub params: Vec<ParameterDto>,
+    /// Read this and show it with the question; if it cannot be read, do not
+    /// send. Both or neither are set.
+    pub read_service_uuid: Option<String>,
+    pub read_characteristic_uuid: Option<String>,
+    /// The decoded field naming the unit the numbers are in.
+    pub unit_field: Option<String>,
+    /// The decoded field that must read [`Self::require_value`], and what to
+    /// say when it does not. All three or none are set.
+    pub require_field: Option<String>,
+    pub require_value: Option<String>,
+    pub refusal: Option<String>,
+}
+
+fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
+    let ask = command.ask_first.as_ref()?;
+    let referenced = |name: &str| {
+        command.template.as_ref().is_some_and(|template| {
+            template
+                .iter()
+                .any(|e| matches!(e, TemplateElement::Param(p) if p == name))
+        })
+    };
+    let read = ask
+        .read
+        .as_deref()
+        .and_then(|uuid| spec.find_decodable_characteristic(uuid));
+    Some(AskFirstDto {
+        message: ask.message.clone(),
+        confirm_label: ask.confirm_label.clone(),
+        params: command
+            .parameters
+            .iter()
+            .flat_map(|set| set.params.iter())
+            .filter(|(name, p)| referenced(name) && p.auto.is_none() && p.source.is_none())
+            .map(|(name, p)| ParameterDto::from((name.as_str(), p)))
+            .collect(),
+        read_service_uuid: read.map(|(service, _)| service.uuid.clone()),
+        read_characteristic_uuid: read.map(|(_, c)| c.uuid.clone()),
+        unit_field: ask.unit_field.clone(),
+        require_field: ask.require.as_ref().map(|r| r.field.clone()),
+        require_value: ask.require.as_ref().map(|r| r.value.clone()),
+        refusal: ask.require.as_ref().map(|r| r.refusal.clone()),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -656,6 +717,8 @@ pub struct CommandDto {
     /// The text to show at the opt-in point when `advanced` is set. Free text
     /// from the spec, because the right warning is device-specific.
     pub advanced_reason: Option<String>,
+    /// See [`EntityActionDto::ask_first`].
+    pub ask_first: Option<AskFirstDto>,
 }
 
 #[derive(Debug, Clone)]
@@ -1552,7 +1615,7 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .flat_map(governed)
                 .chain(lan_protocol_fallbacks(spec, &lan_protocols))
                 .collect(),
-            services: spec.services.iter().map(ServiceDto::from).collect(),
+            services: services_dto(spec),
             local_access_status: local_access_text(spec, "status"),
             local_access_summary: local_access_text(spec, "summary"),
             protocol_handler: spec.protocol_handler.clone(),
@@ -1560,6 +1623,23 @@ impl From<&DeviceSpec> for DeviceSpecDto {
             hidden_entity_names,
         }
     }
+}
+
+/// The spec's services, each command with the question to put before it.
+fn services_dto(spec: &DeviceSpec) -> Vec<ServiceDto> {
+    let mut services: Vec<ServiceDto> = spec.services.iter().map(ServiceDto::from).collect();
+    for (service, dto) in spec.services.iter().zip(&mut services) {
+        for (characteristic, dto) in service.characteristics.iter().zip(&mut dto.characteristics) {
+            for dto in &mut dto.commands {
+                dto.ask_first = characteristic
+                    .commands
+                    .as_ref()
+                    .and_then(|commands| commands.get(&dto.name))
+                    .and_then(|command| ask_first_dto(spec, command));
+            }
+        }
+    }
+    services
 }
 
 /// One string out of the spec's top-level `local_access:` block, trimmed
@@ -1621,6 +1701,13 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         min: action.min.map(|v| v as f64),
         max: action.max.map(|v| v as f64),
         fixed_params: action.fixed_values.iter().cloned().collect(),
+        current_from: action
+            .needs_current
+            .then(|| action.characteristic.uuid.clone()),
+        ask_first: action
+            .command_name
+            .and_then(|name| action.characteristic.commands.as_ref()?.get(name))
+            .and_then(|command| ask_first_dto(spec, command)),
     };
     let actions: Vec<EntityActionDto> = resolved.iter().map(action_dto).collect();
     // Only worth asking when the answer can be decoded: without a `format:`
@@ -1789,6 +1876,8 @@ impl From<(&Characteristic, &str, &Command)> for CommandDto {
                 .map(|kind| kind.as_str().to_string()),
             advanced: cmd.advanced,
             advanced_reason: cmd.advanced_reason.clone(),
+            // The spec has the reading a question may need: see `services_dto`.
+            ask_first: None,
             // Same as commands: `params` is an IndexMap, so plain iteration
             // yields the spec's declaration order.
             parameters: cmd
@@ -2100,7 +2189,21 @@ pub fn encode_entity_value(
     value: f64,
 ) -> anyhow::Result<EntityWriteDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    encode_entity_value_with_spec(&spec, entity_name, entity_index, value)
+    encode_entity_value_with_spec(&spec, entity_name, entity_index, value, None)
+}
+
+/// [`encode_entity_value`] for an action that names an
+/// [`EntityActionDto::current_from`]: `current` is what that characteristic
+/// just read.
+pub fn encode_entity_value_into(
+    spec_yaml: String,
+    entity_name: String,
+    entity_index: Option<u32>,
+    value: f64,
+    current: Vec<u8>,
+) -> anyhow::Result<EntityWriteDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    encode_entity_value_with_spec(&spec, entity_name, entity_index, value, Some(current))
 }
 
 /// [`encode_entity_value`] against a spec that is already parsed — the body
@@ -2110,6 +2213,7 @@ pub(crate) fn encode_entity_value_with_spec(
     entity_name: String,
     entity_index: Option<u32>,
     value: f64,
+    current: Option<Vec<u8>>,
 ) -> anyhow::Result<EntityWriteDto> {
     let entity = select_entity(spec, &entity_name, entity_index)?;
 
@@ -2143,6 +2247,17 @@ pub(crate) fn encode_entity_value_with_spec(
     let raw = transform.encode_for(value, &value_type).ok_or_else(|| {
         anyhow::anyhow!("entity '{entity_name}' declares scale 0, which cannot be inverted")
     })?;
+
+    if action.needs_current {
+        let current = current.ok_or_else(|| {
+            anyhow::anyhow!("'{entity_name}' is set inside the device's current frame, unread")
+        })?;
+        return Ok(EntityWriteDto {
+            service_uuid: action.service.uuid.clone(),
+            characteristic_uuid: action.characteristic.uuid.clone(),
+            bytes: patch_current(action, current, raw)?,
+        });
+    }
 
     let mut sent_command = None;
     let bytes = match action.command_name {
@@ -2196,6 +2311,46 @@ pub(crate) fn encode_entity_value_with_spec(
         characteristic_uuid: action.characteristic.uuid.clone(),
         bytes,
     })
+}
+
+/// `current` with the field an action's one parameter is named after set to
+/// `raw`, and every other byte as the device had it.
+fn patch_current(
+    action: &bindings::ResolvedAction<'_>,
+    mut current: Vec<u8>,
+    raw: f64,
+) -> anyhow::Result<Vec<u8>> {
+    let name = action.user_params.first().copied().unwrap_or_default();
+    let command = action
+        .command_name
+        .and_then(|command| action.characteristic.commands.as_ref()?.get(command));
+    let field = action
+        .characteristic
+        .format
+        .iter()
+        .flatten()
+        .find(|f| f.name == name);
+    let (Some(command), Some(field)) = (command, field) else {
+        anyhow::bail!("'{name}' vanished from the spec");
+    };
+    let expected = crate::codec::types::encoded_len(command);
+    if expected != Some(current.len()) {
+        anyhow::bail!(
+            "the device's frame is {} bytes, not the {expected:?} this command writes",
+            current.len()
+        );
+    }
+    let (min, max) = (action.min.map(|v| v as f64), action.max.map(|v| v as f64));
+    if min.is_some_and(|m| raw < m) || max.is_some_and(|m| raw > m) {
+        anyhow::bail!("{raw} is outside what '{name}' may be");
+    }
+    let value =
+        crate::codec::types::encode_scalar(raw, &field.field_type, name, field.is_big_endian())?;
+    current
+        .get_mut(field.offset..field.offset + value.len())
+        .ok_or_else(|| anyhow::anyhow!("'{name}' is past the end of the frame"))?
+        .copy_from_slice(&value);
+    Ok(current)
 }
 
 // ── Network (SOAP) control ──────────────────────────────────────────────────
@@ -2277,6 +2432,17 @@ pub struct NetworkActionDto {
     /// them the command is missing a parameter and the renderer refuses it.
     #[frb(default = "const []")]
     pub fixed_params: Vec<NetworkFixedParamDto>,
+    /// What to ask a person before every send of this action. Null for one a
+    /// tap may simply send. A caller with nobody to ask must not send it: on
+    /// a grill it lights a fire.
+    pub confirm: Option<String>,
+    /// The values [`Self::confirm`] is about, or empty for all of them.
+    #[frb(default = "const []")]
+    pub confirm_values: Vec<String>,
+    /// The choices for this action's own value, on an entity that states no
+    /// list for itself. An air conditioner's mode and fan speed differ.
+    #[frb(default = "const []")]
+    pub choices: Vec<NetworkOptionDto>,
 }
 
 /// A command parameter filled from a client-held value rather than the UI:
@@ -2300,12 +2466,20 @@ pub struct NetworkSourceParamDto {
 /// response is the schema's: every element whose local name is [`Self::item`]
 /// is one entry, the attribute named [`Self::value_attribute`] is its raw
 /// value, the element's trimmed text is its label.
+///
+/// With [`Self::socket_uri`] it is asked for on the device's WebSocket
+/// instead, and answered in JSON: [`Self::item`] is the array in the reply's
+/// payload (empty for the payload itself), [`Self::value_attribute`] and
+/// [`Self::label_attribute`] members of each entry.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct QuerySourceDto {
     pub method: String,
     pub path: String,
     pub item: String,
     pub value_attribute: String,
+    pub socket_uri: Option<String>,
+    pub label_attribute: Option<String>,
 }
 
 /// A spec-declared control or reading on a network device: what to draw,
@@ -2456,6 +2630,13 @@ impl NetworkActionDto {
                     value: value.clone(),
                 })
                 .collect(),
+            confirm: action.confirm.as_ref().map(|(ask, _)| ask.to_string()),
+            confirm_values: action
+                .confirm
+                .iter()
+                .flat_map(|(_, values)| values.clone())
+                .collect(),
+            choices: Vec::new(),
         }
     }
 
@@ -2483,6 +2664,9 @@ impl NetworkActionDto {
             max: control.max,
             unit: (control.role == "set_color_temperature").then(|| "K".to_string()),
             fixed_params: Vec::new(),
+            confirm: None,
+            confirm_values: Vec::new(),
+            choices: Vec::new(),
         }
     }
 }
@@ -2575,12 +2759,22 @@ fn roomba_network_entities(spec: &DeviceSpec) -> Vec<NetworkEntityDto> {
                     max: None,
                     unit: None,
                     fixed_params: Vec::new(),
+                    confirm: None,
+                    confirm_values: Vec::new(),
+                    choices: Vec::new(),
                 })
                 .collect(),
             setpoint_min: None,
             setpoint_max: None,
             setpoint_step: None,
         })
+        .collect()
+}
+
+fn option_dtos(table: Vec<(String, String)>) -> Vec<NetworkOptionDto> {
+    table
+        .into_iter()
+        .map(|(raw, label)| NetworkOptionDto { raw, label })
         .collect()
 }
 
@@ -2594,12 +2788,24 @@ fn resolve_query_source(
     source: Option<&crate::spec::types::QuerySource>,
 ) -> Option<QuerySourceDto> {
     let source = source?;
+    if source.socket_uri.is_some() {
+        return Some(QuerySourceDto {
+            method: String::new(),
+            path: String::new(),
+            item: source.item.clone(),
+            value_attribute: source.value.clone(),
+            socket_uri: source.socket_uri.clone(),
+            label_attribute: source.label.clone(),
+        });
+    }
     let (method, path) = crate::protocol::http::endpoint_request(spec, &source.command)?;
     Some(QuerySourceDto {
         method,
         path,
         item: source.item.clone(),
         value_attribute: source.value.clone(),
+        socket_uri: None,
+        label_attribute: None,
     })
 }
 
@@ -2781,13 +2987,20 @@ fn network_surface_for(
                 // from the bound command's parameter when it does not — see
                 // `bindings::entity_options`, which is the one place that
                 // decides it.
-                options: bindings::entity_options(entity, &actions)
-                    .into_iter()
-                    .map(|(raw, label)| NetworkOptionDto { raw, label })
-                    .collect(),
+                options: option_dtos(bindings::entity_options(entity, &actions)),
                 options_source: resolve_query_source(&spec, entity.options_source.as_ref()),
                 state_source: resolve_query_source(&spec, entity.state_source.as_ref()),
-                actions: actions.iter().map(NetworkActionDto::from).collect(),
+                actions: actions
+                    .iter()
+                    .map(|action| NetworkActionDto {
+                        choices: if entity.options().is_empty() {
+                            option_dtos(bindings::action_choices(action))
+                        } else {
+                            Vec::new()
+                        },
+                        ..NetworkActionDto::from(action)
+                    })
+                    .collect(),
                 setpoint_min: entity.setpoint_min().or_else(|| {
                     actions
                         .iter()
@@ -3039,7 +3252,6 @@ pub struct HttpRequestDto {
     /// two correct paths and no way to know which board answered until it
     /// asks. Defaulted on the Dart side so the callers that build a request
     /// by hand need not name it.
-    #[frb(default = "null")]
     pub path_fallback: Option<String>,
 }
 
@@ -3250,6 +3462,8 @@ pub fn yeelight_decode_reply(request_json: String, line: String) -> YeelightRepl
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlainLanRequestDto {
     /// `plain_udp_json` (one datagram, a JSON reply expected),
+    /// `plain_udp_text` and `plain_udp_frame` (one datagram, answered as
+    /// [`plain_lan_decode_binary_reply`] reads it),
     /// `plain_tcp_text` (one line down a socket, terminator included),
     /// `plain_tcp_hex` (one frame of bytes down a socket, complete),
     /// `plain_tcp_tagged` (one bracketed message, with [`Self::ask`]) or
@@ -3262,6 +3476,8 @@ pub struct PlainLanRequestDto {
     /// no answer is expected. Read them with
     /// [`plain_lan_decode_binary_reply`]. After a `plain_tcp_tagged` or
     /// `plain_tcp_slip` one, anything but zero means "until it stops talking".
+    /// For a datagram read by the same function, not zero marks a reading and
+    /// zero a command.
     #[frb(default = "0")]
     pub reply_length: u32,
     /// What to ask first, on the same socket: [`plain_lan_address`] turns the
@@ -3271,6 +3487,66 @@ pub struct PlainLanRequestDto {
     /// [`plain_lan_decode_slip_reply`].
     #[frb(default = "const {}")]
     pub names: HashMap<u32, String>,
+    /// What [`plain_lan_settle`] has to fill in before `payload` can go out.
+    #[frb(default = "const []")]
+    pub blanks: Vec<PlainLanBlankDto>,
+    /// How many times a datagram may be sent before the device is called
+    /// silent. One means never again without a person asking.
+    #[frb(default = "3")]
+    pub attempts: u32,
+    /// What to ask the device first. [`plain_lan_refusal`] says whether the
+    /// answer allows this request at all.
+    pub check: Option<PlainLanCheckDto>,
+    /// A datagram to send just ahead of this one, when it can be filled.
+    pub lead: Option<PlainLanFrameDto>,
+    /// The port to send from and listen on, or zero for any.
+    #[frb(default = "0")]
+    pub local_port: u16,
+}
+
+/// Bytes of a datagram to be filled from a reply field, or from the client's
+/// own counter when `field` is `sequence`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanBlankDto {
+    pub offset: u32,
+    pub length: u32,
+    pub field: String,
+}
+
+/// A datagram and what is still missing from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanFrameDto {
+    pub payload: Vec<u8>,
+    pub blanks: Vec<PlainLanBlankDto>,
+}
+
+/// A question to put to the device ahead of a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlainLanCheckDto {
+    pub question: PlainLanFrameDto,
+    /// What this device answered earlier will do.
+    pub remembered: bool,
+    /// Send the request even if nothing answers.
+    pub optional: bool,
+}
+
+impl From<crate::protocol::plain_lan::Blank> for PlainLanBlankDto {
+    fn from(blank: crate::protocol::plain_lan::Blank) -> Self {
+        Self {
+            offset: blank.offset as u32,
+            length: blank.length as u32,
+            field: blank.field,
+        }
+    }
+}
+
+impl From<crate::protocol::plain_lan::Frame> for PlainLanFrameDto {
+    fn from(frame: crate::protocol::plain_lan::Frame) -> Self {
+        Self {
+            payload: frame.bytes,
+            blanks: frame.blanks.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// A question whose answer completes a `plain_tcp_tagged` payload.
@@ -3298,6 +3574,15 @@ impl From<crate::protocol::plain_lan::PlainRequest> for PlainLanRequestDto {
                 blank: ask.blank,
             }),
             names: request.names.into_iter().collect(),
+            blanks: request.blanks.into_iter().map(Into::into).collect(),
+            attempts: request.attempts,
+            check: request.check.map(|check| PlainLanCheckDto {
+                question: check.question.into(),
+                remembered: check.remembered,
+                optional: check.optional,
+            }),
+            lead: request.lead.map(Into::into),
+            local_port: request.local_port,
         }
     }
 }
@@ -3354,7 +3639,55 @@ pub fn plain_lan_decode_reply(payload: Vec<u8>) -> PlainLanReplyDto {
     crate::protocol::plain_lan::decode_reply(&payload).into()
 }
 
-/// Read the status frame a `plain_tcp_hex` state request was answered with.
+/// Fill a datagram's blanks from what the device has said and the client's
+/// own `sequence`. An error names the first one nothing was given for.
+pub fn plain_lan_settle(
+    frame: PlainLanFrameDto,
+    fields: HashMap<String, String>,
+) -> anyhow::Result<Vec<u8>> {
+    let blanks: Vec<_> = frame
+        .blanks
+        .into_iter()
+        .map(|blank| crate::protocol::plain_lan::Blank {
+            offset: blank.offset as usize,
+            length: blank.length as usize,
+            field: blank.field,
+        })
+        .collect();
+    Ok(crate::protocol::plain_lan::settle(
+        &frame.payload,
+        &blanks,
+        &fields.into_iter().collect(),
+    )?)
+}
+
+/// Why a device that answered its check with `fields` must not be sent
+/// `payload`, in words for the person who asked. `None` when it may be.
+pub fn plain_lan_refusal(payload: Vec<u8>, fields: HashMap<String, String>) -> Option<String> {
+    crate::protocol::plain_lan::refusal(&payload, &fields.into_iter().collect())
+}
+
+/// Read a discovery reply that is a struct of bytes rather than text: what a
+/// spec's `binary:` identity keys name. `None` for a datagram that is not one
+/// of the kinds known here, this app's own broadcast coming back included.
+pub fn binary_discovery_fields(datagram: Vec<u8>) -> Option<HashMap<String, String>> {
+    crate::protocol::binary_discovery::fields(&datagram).map(|f| f.into_iter().collect())
+}
+
+/// The frame that asks a device's main WebSocket for a [`QuerySourceDto`].
+pub fn render_network_websocket_query(
+    spec_yaml: String,
+    uri: String,
+    request_id: i64,
+) -> anyhow::Result<String> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    Ok(crate::protocol::websocket::render_query(
+        &spec, &uri, request_id,
+    )?)
+}
+
+/// Read the status frame a `plain_tcp_hex` state request was answered with,
+/// or the datagram that answered a `plain_udp_text` or `plain_udp_frame` one.
 /// `request` is the payload that was sent, which is what says how to read it.
 pub fn plain_lan_decode_binary_reply(request: Vec<u8>, payload: Vec<u8>) -> PlainLanReplyDto {
     crate::protocol::plain_lan::decode_binary_reply(&request, &payload).into()
@@ -6614,7 +6947,7 @@ pub fn encode_command_exchange(
         else {
             return Ok(None);
         };
-        let plan = profile.exchange(&char_uuid, &command_name, &params)?;
+        let plan = profile.exchange(&char_uuid, &command_name, &params, None)?;
         return Ok(plan.map(|plan| image_plan_in(service_uuid, plan, 0)));
     };
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
@@ -7619,15 +7952,13 @@ fn standard_characteristic(
                 name: command.name.to_string(),
                 description: command.description.to_string(),
                 parameters: command.params.iter().map(standard_parameter).collect(),
-                is_fixed: command
-                    .params
-                    .iter()
-                    .all(|p| p.wire == profiles::sig::Wire::Clock),
+                is_fixed: command.params.iter().all(|p| p.wire.is_clock()),
                 is_encodable: true,
                 unsupported_encoding: None,
                 locate: None,
-                advanced: false,
-                advanced_reason: None,
+                advanced: command.caution.is_some(),
+                advanced_reason: command.caution.map(str::to_string),
+                ask_first: None,
             })
             .collect(),
         // Where each field sits depends on the record's own flags, so there is
@@ -7651,7 +7982,7 @@ fn standard_characteristic(
 }
 
 fn standard_parameter(p: &profiles::sig::ParamDef) -> ParameterDto {
-    let clock = p.wire == profiles::sig::Wire::Clock;
+    let clock = p.wire.is_clock();
     let choices = !p.labels.is_empty();
     ParameterDto {
         name: p.name.to_string(),
@@ -7691,6 +8022,112 @@ pub fn decode_standard_value(
     let proto = select_protocol(None, Some(&service_uuid))?;
     let decoded = proto.decode_after(&char_uuid, &recent, &bytes)?;
     Ok(present(proto.as_ref(), &char_uuid, &decoded))
+}
+
+/// The characteristic, in the same service, whose value a command to
+/// `char_uuid` is completed with: read it just before and hand it to
+/// [`encode_standard_command`]. `None` for nearly all of them, which
+/// [`encode_command_exchange`] and [`encode_command_writes`] encode.
+pub fn standard_command_needs(service_uuid: String, char_uuid: String) -> Option<String> {
+    profiles::lookup(&service_uuid)?.needs(&char_uuid)
+}
+
+/// A command of a standard service that is completed with `state`, the value
+/// just read of what [`standard_command_needs`] named: an audio device's
+/// change counter, or whether a glucose sensor wants a checksum.
+pub fn encode_standard_command(
+    service_uuid: String,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    state: Vec<u8>,
+) -> anyhow::Result<ImageWritePlanDto> {
+    let plan = profiles::lookup(&service_uuid)
+        .ok_or(crate::error::ProtocolError::NoProtocolForRequest)?
+        .exchange(&char_uuid, &command_name, &params, Some(&state))?
+        .ok_or_else(|| crate::error::ProtocolError::NoCommands {
+            uuid: char_uuid.clone(),
+        })?;
+    Ok(image_plan_in(service_uuid, plan, 0))
+}
+
+/// One signal of an Automation IO module's Digital characteristic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigitalStateDto {
+    Off,
+    On,
+    /// Driven neither way.
+    Floating,
+    /// The module cannot say.
+    Unknown,
+}
+
+/// The signals in a Digital characteristic's value, first to last. `count` is
+/// its Number of Digitals descriptor (0x2909), when that could be read.
+pub fn decode_digitals(bytes: Vec<u8>, count: Option<u8>) -> Vec<DigitalStateDto> {
+    use profiles::automation_io::{decode_digitals, DigitalState};
+    decode_digitals(&bytes, count)
+        .into_iter()
+        .map(|state| match state {
+            DigitalState::Off => DigitalStateDto::Off,
+            DigitalState::On => DigitalStateDto::On,
+            DigitalState::Floating => DigitalStateDto::Floating,
+            DigitalState::Unknown => DigitalStateDto::Unknown,
+        })
+        .collect()
+}
+
+/// The write that switches signal `index`, from 0, of a Digital
+/// characteristic of `count`, and leaves its other signals alone.
+pub fn encode_digital(count: u8, index: u8, on: bool) -> anyhow::Result<Vec<u8>> {
+    Ok(profiles::automation_io::encode_digital(count, index, on)?)
+}
+
+/// What an Analog characteristic's descriptors say about it.
+#[derive(Debug, Clone)]
+pub struct AnalogFormatDto {
+    pub unit: Option<String>,
+    /// Digits after the point worth showing.
+    pub places: u32,
+    /// What it can be set to, in `unit`.
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Read an Analog characteristic's Presentation Format (0x2904) and Valid
+/// Range (0x2906) descriptors, either of which may be missing.
+pub fn describe_analog(
+    presentation: Option<Vec<u8>>,
+    valid_range: Option<Vec<u8>>,
+) -> AnalogFormatDto {
+    let format = analog_format(&presentation, &valid_range);
+    AnalogFormatDto {
+        places: format.places(),
+        unit: format.unit,
+        min: format.min,
+        max: format.max,
+    }
+}
+
+/// An Analog characteristic's value in its unit, or `None` for no number.
+pub fn decode_analog(bytes: Vec<u8>, presentation: Option<Vec<u8>>) -> Option<f64> {
+    analog_format(&presentation, &None).decode(&bytes)
+}
+
+/// The write that sets an Analog characteristic to `value`, in its unit.
+pub fn encode_analog(
+    value: f64,
+    presentation: Option<Vec<u8>>,
+    valid_range: Option<Vec<u8>>,
+) -> anyhow::Result<Vec<u8>> {
+    Ok(analog_format(&presentation, &valid_range).encode(value)?)
+}
+
+fn analog_format(
+    presentation: &Option<Vec<u8>>,
+    valid_range: &Option<Vec<u8>>,
+) -> profiles::automation_io::AnalogFormat {
+    profiles::automation_io::AnalogFormat::new(presentation.as_deref(), valid_range.as_deref())
 }
 
 // ── Device adoption (WiFi SoftAP setup) ──────────────────────────────────────
@@ -11464,7 +11901,7 @@ device:
             .iter()
             .find(|p| p.name == "Battery Service")
             .unwrap();
-        assert_eq!(battery.characteristics.len(), 1);
+        assert_eq!(battery.characteristics.len(), 2);
         assert_eq!(battery.characteristics[0].name, "Battery Level");
         assert!(battery.characteristics[0].can_read);
         assert!(battery.characteristics[0].can_notify);

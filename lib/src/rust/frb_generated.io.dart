@@ -5,15 +5,19 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/ble_session_api.dart';
 import 'api/casambi_api.dart';
 import 'api/classic_api.dart';
 import 'api/device_api.dart';
+import 'api/dohm_api.dart';
 import 'api/enphase_api.dart';
 import 'api/eufy_api.dart';
 import 'api/ferrite_api.dart';
 import 'api/health_api.dart';
 import 'api/ht_w01_api.dart';
+import 'api/hunter_api.dart';
 import 'api/ipl_api.dart';
+import 'api/lan_crypto_api.dart';
 import 'api/mock_api.dart';
 import 'api/mpid_api.dart';
 import 'api/philips_air_api.dart';
@@ -54,6 +58,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_AndroidTvPairingPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairingPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_AndroidTvSessionPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSessionPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BleSessionPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSessionPtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_CatalogueHandlePtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandlePtr;
 
@@ -74,6 +90,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolErrorPtr;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_TradfriSessionPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSessionPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_TuyaSessionPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSessionPtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_UvArtworkPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUvArtworkPtr;
 
@@ -83,6 +107,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  AndroidTvPairing
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    dynamic raw,
+  );
+
+  @protected
+  AndroidTvSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    dynamic raw,
+  );
+
+  @protected
+  BleSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    dynamic raw,
+  );
 
   @protected
   CatalogueHandle
@@ -111,6 +153,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ProtocolError
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    dynamic raw,
+  );
+
+  @protected
+  TradfriSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    dynamic raw,
+  );
+
+  @protected
+  TuyaSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
     dynamic raw,
   );
 
@@ -151,6 +205,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AndroidTvPairing
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    dynamic raw,
+  );
+
+  @protected
+  AndroidTvSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    dynamic raw,
+  );
+
+  @protected
+  BleSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    dynamic raw,
+  );
+
+  @protected
   CatalogueHandle
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     dynamic raw,
@@ -171,6 +243,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PpppSession
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    dynamic raw,
+  );
+
+  @protected
+  TradfriSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    dynamic raw,
+  );
+
+  @protected
+  TuyaSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
     dynamic raw,
   );
 
@@ -205,6 +289,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<int, String> dco_decode_Map_u_32_String_None(dynamic raw);
 
   @protected
+  AndroidTvPairing
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    dynamic raw,
+  );
+
+  @protected
+  AndroidTvSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    dynamic raw,
+  );
+
+  @protected
+  BleSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    dynamic raw,
+  );
+
+  @protected
   CatalogueHandle
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     dynamic raw,
@@ -231,6 +333,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ProtocolError
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    dynamic raw,
+  );
+
+  @protected
+  TradfriSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    dynamic raw,
+  );
+
+  @protected
+  TuyaSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
     dynamic raw,
   );
 
@@ -280,6 +394,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto dco_decode_acp_status_dto(dynamic raw);
 
   @protected
+  AnalogFormatDto dco_decode_analog_format_dto(dynamic raw);
+
+  @protected
+  AndroidTvIdentityDto dco_decode_android_tv_identity_dto(dynamic raw);
+
+  @protected
+  AndroidTvPairingState dco_decode_android_tv_pairing_state(dynamic raw);
+
+  @protected
+  AndroidTvPairingStepDto dco_decode_android_tv_pairing_step_dto(dynamic raw);
+
+  @protected
+  AndroidTvStepDto dco_decode_android_tv_step_dto(dynamic raw);
+
+  @protected
+  AskFirstDto dco_decode_ask_first_dto(dynamic raw);
+
+  @protected
   BandLimitDto dco_decode_band_limit_dto(dynamic raw);
 
   @protected
@@ -324,6 +456,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleSessionChannelDto dco_decode_ble_session_channel_dto(dynamic raw);
+
+  @protected
+  BleSessionCredentialDto dco_decode_ble_session_credential_dto(dynamic raw);
+
+  @protected
+  BleSessionOutcomeDto dco_decode_ble_session_outcome_dto(dynamic raw);
+
+  @protected
+  BleSessionSetupDto dco_decode_ble_session_setup_dto(dynamic raw);
+
+  @protected
+  BleSessionStateDto dco_decode_ble_session_state_dto(dynamic raw);
+
+  @protected
+  BleSessionStepDto dco_decode_ble_session_step_dto(dynamic raw);
+
+  @protected
+  BleSessionStepKind dco_decode_ble_session_step_kind(dynamic raw);
+
+  @protected
   BloodPressureReadingDto dco_decode_blood_pressure_reading_dto(dynamic raw);
 
   @protected
@@ -336,7 +489,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto dco_decode_box_autoadd_acp_status_dto(dynamic raw);
 
   @protected
+  AskFirstDto dco_decode_box_autoadd_ask_first_dto(dynamic raw);
+
+  @protected
   BandLimitsDto dco_decode_box_autoadd_band_limits_dto(dynamic raw);
+
+  @protected
+  BleSessionSetupDto dco_decode_box_autoadd_ble_session_setup_dto(dynamic raw);
 
   @protected
   BloodPressureReadingDto dco_decode_box_autoadd_blood_pressure_reading_dto(
@@ -383,6 +542,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HtW01ReplyDto dco_decode_box_autoadd_ht_w_01_reply_dto(dynamic raw);
+
+  @protected
+  HunterRequestKind dco_decode_box_autoadd_hunter_request_kind(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_i_16(dynamic raw);
@@ -445,6 +607,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlainLanAskDto dco_decode_box_autoadd_plain_lan_ask_dto(dynamic raw);
 
   @protected
+  PlainLanCheckDto dco_decode_box_autoadd_plain_lan_check_dto(dynamic raw);
+
+  @protected
+  PlainLanFrameDto dco_decode_box_autoadd_plain_lan_frame_dto(dynamic raw);
+
+  @protected
   PrintChoiceDto dco_decode_box_autoadd_print_choice_dto(dynamic raw);
 
   @protected
@@ -488,6 +656,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StoredUploadEventDto dco_decode_box_autoadd_stored_upload_event_dto(
     dynamic raw,
   );
+
+  @protected
+  TradfriReplyDto dco_decode_box_autoadd_tradfri_reply_dto(dynamic raw);
+
+  @protected
+  TradfriRequestDto dco_decode_box_autoadd_tradfri_request_dto(dynamic raw);
 
   @protected
   TuyaBroadcastDto dco_decode_box_autoadd_tuya_broadcast_dto(dynamic raw);
@@ -626,6 +800,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceSpecDto dco_decode_device_spec_dto(dynamic raw);
 
   @protected
+  DigitalStateDto dco_decode_digital_state_dto(dynamic raw);
+
+  @protected
   EffectEntryDto dco_decode_effect_entry_dto(dynamic raw);
 
   @protected
@@ -726,6 +903,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HttpRequestDto dco_decode_http_request_dto(dynamic raw);
+
+  @protected
+  HunterRequestKind dco_decode_hunter_request_kind(dynamic raw);
 
   @protected
   int dco_decode_i_16(dynamic raw);
@@ -841,6 +1021,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BleSessionChannelDto> dco_decode_list_ble_session_channel_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<BleSessionCredentialDto> dco_decode_list_ble_session_credential_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<BleSessionOutcomeDto> dco_decode_list_ble_session_outcome_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<BleSessionStateDto> dco_decode_list_ble_session_state_dto(dynamic raw);
+
+  @protected
   List<CameraStreamDto> dco_decode_list_camera_stream_dto(dynamic raw);
 
   @protected
@@ -899,6 +1097,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DeviceSpecDto> dco_decode_list_device_spec_dto(dynamic raw);
+
+  @protected
+  List<DigitalStateDto> dco_decode_list_digital_state_dto(dynamic raw);
 
   @protected
   List<EffectEntryDto> dco_decode_list_effect_entry_dto(dynamic raw);
@@ -1041,6 +1242,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ParameterDto> dco_decode_list_parameter_dto(dynamic raw);
+
+  @protected
+  List<PlainLanBlankDto> dco_decode_list_plain_lan_blank_dto(dynamic raw);
 
   @protected
   List<PopledUdpReplyDto> dco_decode_list_popled_udp_reply_dto(dynamic raw);
@@ -1286,6 +1490,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto? dco_decode_opt_box_autoadd_acp_status_dto(dynamic raw);
 
   @protected
+  AskFirstDto? dco_decode_opt_box_autoadd_ask_first_dto(dynamic raw);
+
+  @protected
+  BleSessionSetupDto? dco_decode_opt_box_autoadd_ble_session_setup_dto(
+    dynamic raw,
+  );
+
+  @protected
   BloodPressureReadingDto?
   dco_decode_opt_box_autoadd_blood_pressure_reading_dto(dynamic raw);
 
@@ -1322,6 +1534,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HealthClockDto? dco_decode_opt_box_autoadd_health_clock_dto(dynamic raw);
+
+  @protected
+  HunterRequestKind? dco_decode_opt_box_autoadd_hunter_request_kind(
+    dynamic raw,
+  );
 
   @protected
   int? dco_decode_opt_box_autoadd_i_16(dynamic raw);
@@ -1389,6 +1606,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlainLanAskDto? dco_decode_opt_box_autoadd_plain_lan_ask_dto(dynamic raw);
 
   @protected
+  PlainLanCheckDto? dco_decode_opt_box_autoadd_plain_lan_check_dto(dynamic raw);
+
+  @protected
+  PlainLanFrameDto? dco_decode_opt_box_autoadd_plain_lan_frame_dto(dynamic raw);
+
+  @protected
   PrintChoiceDto? dco_decode_opt_box_autoadd_print_choice_dto(dynamic raw);
 
   @protected
@@ -1435,6 +1658,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   StoredUploadEventDto? dco_decode_opt_box_autoadd_stored_upload_event_dto(
     dynamic raw,
   );
+
+  @protected
+  TradfriReplyDto? dco_decode_opt_box_autoadd_tradfri_reply_dto(dynamic raw);
 
   @protected
   TuyaBroadcastDto? dco_decode_opt_box_autoadd_tuya_broadcast_dto(dynamic raw);
@@ -1512,6 +1738,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlainLanAskDto dco_decode_plain_lan_ask_dto(dynamic raw);
+
+  @protected
+  PlainLanBlankDto dco_decode_plain_lan_blank_dto(dynamic raw);
+
+  @protected
+  PlainLanCheckDto dco_decode_plain_lan_check_dto(dynamic raw);
+
+  @protected
+  PlainLanFrameDto dco_decode_plain_lan_frame_dto(dynamic raw);
 
   @protected
   PlainLanReplyDto dco_decode_plain_lan_reply_dto(dynamic raw);
@@ -1707,10 +1942,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ToneDto dco_decode_tone_dto(dynamic raw);
 
   @protected
+  TradfriItemDto dco_decode_tradfri_item_dto(dynamic raw);
+
+  @protected
+  TradfriItemKind dco_decode_tradfri_item_kind(dynamic raw);
+
+  @protected
+  TradfriReplyDto dco_decode_tradfri_reply_dto(dynamic raw);
+
+  @protected
+  TradfriRequestDto dco_decode_tradfri_request_dto(dynamic raw);
+
+  @protected
+  TradfriStepDto dco_decode_tradfri_step_dto(dynamic raw);
+
+  @protected
   TroubleshootingDto dco_decode_troubleshooting_dto(dynamic raw);
 
   @protected
   TuyaBroadcastDto dco_decode_tuya_broadcast_dto(dynamic raw);
+
+  @protected
+  TuyaStepDto dco_decode_tuya_step_dto(dynamic raw);
 
   @protected
   TxtMatchDto dco_decode_txt_match_dto(dynamic raw);
@@ -1812,6 +2065,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  AndroidTvPairing
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AndroidTvSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CatalogueHandle
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     SseDeserializer deserializer,
@@ -1838,6 +2109,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ProtocolError
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TuyaSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
     SseDeserializer deserializer,
   );
 
@@ -1878,6 +2161,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AndroidTvPairing
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AndroidTvSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CatalogueHandle
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     SseDeserializer deserializer,
@@ -1898,6 +2199,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PpppSession
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TuyaSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
     SseDeserializer deserializer,
   );
 
@@ -1940,6 +2253,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AndroidTvPairing
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AndroidTvSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CatalogueHandle
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     SseDeserializer deserializer,
@@ -1966,6 +2297,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ProtocolError
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TuyaSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
     SseDeserializer deserializer,
   );
 
@@ -2027,6 +2370,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto sse_decode_acp_status_dto(SseDeserializer deserializer);
 
   @protected
+  AnalogFormatDto sse_decode_analog_format_dto(SseDeserializer deserializer);
+
+  @protected
+  AndroidTvIdentityDto sse_decode_android_tv_identity_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AndroidTvPairingState sse_decode_android_tv_pairing_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AndroidTvPairingStepDto sse_decode_android_tv_pairing_step_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AndroidTvStepDto sse_decode_android_tv_step_dto(SseDeserializer deserializer);
+
+  @protected
+  AskFirstDto sse_decode_ask_first_dto(SseDeserializer deserializer);
+
+  @protected
   BandLimitDto sse_decode_band_limit_dto(SseDeserializer deserializer);
 
   @protected
@@ -2077,6 +2444,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleSessionChannelDto sse_decode_ble_session_channel_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionCredentialDto sse_decode_ble_session_credential_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionOutcomeDto sse_decode_ble_session_outcome_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionSetupDto sse_decode_ble_session_setup_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionStateDto sse_decode_ble_session_state_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionStepDto sse_decode_ble_session_step_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionStepKind sse_decode_ble_session_step_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BloodPressureReadingDto sse_decode_blood_pressure_reading_dto(
     SseDeserializer deserializer,
   );
@@ -2095,7 +2497,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AskFirstDto sse_decode_box_autoadd_ask_first_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BandLimitsDto sse_decode_box_autoadd_band_limits_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionSetupDto sse_decode_box_autoadd_ble_session_setup_dto(
     SseDeserializer deserializer,
   );
 
@@ -2160,6 +2572,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HtW01ReplyDto sse_decode_box_autoadd_ht_w_01_reply_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HunterRequestKind sse_decode_box_autoadd_hunter_request_kind(
     SseDeserializer deserializer,
   );
 
@@ -2252,6 +2669,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlainLanCheckDto sse_decode_box_autoadd_plain_lan_check_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanFrameDto sse_decode_box_autoadd_plain_lan_frame_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PrintChoiceDto sse_decode_box_autoadd_print_choice_dto(
     SseDeserializer deserializer,
   );
@@ -2311,6 +2738,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StoredUploadEventDto sse_decode_box_autoadd_stored_upload_event_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriReplyDto sse_decode_box_autoadd_tradfri_reply_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriRequestDto sse_decode_box_autoadd_tradfri_request_dto(
     SseDeserializer deserializer,
   );
 
@@ -2483,6 +2920,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceSpecDto sse_decode_device_spec_dto(SseDeserializer deserializer);
 
   @protected
+  DigitalStateDto sse_decode_digital_state_dto(SseDeserializer deserializer);
+
+  @protected
   EffectEntryDto sse_decode_effect_entry_dto(SseDeserializer deserializer);
 
   @protected
@@ -2603,6 +3043,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HttpRequestDto sse_decode_http_request_dto(SseDeserializer deserializer);
+
+  @protected
+  HunterRequestKind sse_decode_hunter_request_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_i_16(SseDeserializer deserializer);
@@ -2752,6 +3197,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BleSessionChannelDto> sse_decode_list_ble_session_channel_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleSessionCredentialDto> sse_decode_list_ble_session_credential_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleSessionOutcomeDto> sse_decode_list_ble_session_outcome_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleSessionStateDto> sse_decode_list_ble_session_state_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CameraStreamDto> sse_decode_list_camera_stream_dto(
     SseDeserializer deserializer,
   );
@@ -2846,6 +3311,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DeviceSpecDto> sse_decode_list_device_spec_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DigitalStateDto> sse_decode_list_digital_state_dto(
     SseDeserializer deserializer,
   );
 
@@ -3038,6 +3508,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<ParameterDto> sse_decode_list_parameter_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PlainLanBlankDto> sse_decode_list_plain_lan_blank_dto(
     SseDeserializer deserializer,
   );
 
@@ -3373,6 +3848,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AskFirstDto? sse_decode_opt_box_autoadd_ask_first_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionSetupDto? sse_decode_opt_box_autoadd_ble_session_setup_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BloodPressureReadingDto?
   sse_decode_opt_box_autoadd_blood_pressure_reading_dto(
     SseDeserializer deserializer,
@@ -3421,6 +3906,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HealthClockDto? sse_decode_opt_box_autoadd_health_clock_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HunterRequestKind? sse_decode_opt_box_autoadd_hunter_request_kind(
     SseDeserializer deserializer,
   );
 
@@ -3510,6 +4000,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlainLanCheckDto? sse_decode_opt_box_autoadd_plain_lan_check_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanFrameDto? sse_decode_opt_box_autoadd_plain_lan_frame_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PrintChoiceDto? sse_decode_opt_box_autoadd_print_choice_dto(
     SseDeserializer deserializer,
   );
@@ -3566,6 +4066,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StoredUploadEventDto? sse_decode_opt_box_autoadd_stored_upload_event_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriReplyDto? sse_decode_opt_box_autoadd_tradfri_reply_dto(
     SseDeserializer deserializer,
   );
 
@@ -3655,6 +4160,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlainLanAskDto sse_decode_plain_lan_ask_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanBlankDto sse_decode_plain_lan_blank_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanCheckDto sse_decode_plain_lan_check_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanFrameDto sse_decode_plain_lan_frame_dto(SseDeserializer deserializer);
 
   @protected
   PlainLanReplyDto sse_decode_plain_lan_reply_dto(SseDeserializer deserializer);
@@ -3900,12 +4414,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ToneDto sse_decode_tone_dto(SseDeserializer deserializer);
 
   @protected
+  TradfriItemDto sse_decode_tradfri_item_dto(SseDeserializer deserializer);
+
+  @protected
+  TradfriItemKind sse_decode_tradfri_item_kind(SseDeserializer deserializer);
+
+  @protected
+  TradfriReplyDto sse_decode_tradfri_reply_dto(SseDeserializer deserializer);
+
+  @protected
+  TradfriRequestDto sse_decode_tradfri_request_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TradfriStepDto sse_decode_tradfri_step_dto(SseDeserializer deserializer);
+
+  @protected
   TroubleshootingDto sse_decode_troubleshooting_dto(
     SseDeserializer deserializer,
   );
 
   @protected
   TuyaBroadcastDto sse_decode_tuya_broadcast_dto(SseDeserializer deserializer);
+
+  @protected
+  TuyaStepDto sse_decode_tuya_step_dto(SseDeserializer deserializer);
 
   @protected
   TxtMatchDto sse_decode_txt_match_dto(SseDeserializer deserializer);
@@ -4029,6 +4563,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    AndroidTvPairing self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    AndroidTvSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    BleSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
     SseSerializer serializer,
@@ -4059,6 +4614,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
     ProtocolError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    TradfriSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+    TuyaSession self,
     SseSerializer serializer,
   );
 
@@ -4106,6 +4675,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    AndroidTvPairing self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    AndroidTvSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    BleSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
     SseSerializer serializer,
@@ -4129,6 +4719,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPpppSession(
     PpppSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    TradfriSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+    TuyaSession self,
     SseSerializer serializer,
   );
 
@@ -4178,6 +4782,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    AndroidTvPairing self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    AndroidTvSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    BleSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
     SseSerializer serializer,
@@ -4208,6 +4833,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError(
     ProtocolError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    TradfriSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+    TuyaSession self,
     SseSerializer serializer,
   );
 
@@ -4278,6 +4917,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_acp_status_dto(AcpStatusDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_analog_format_dto(
+    AnalogFormatDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_android_tv_identity_dto(
+    AndroidTvIdentityDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_android_tv_pairing_state(
+    AndroidTvPairingState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_android_tv_pairing_step_dto(
+    AndroidTvPairingStepDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_android_tv_step_dto(
+    AndroidTvStepDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ask_first_dto(AskFirstDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_band_limit_dto(BandLimitDto self, SseSerializer serializer);
@@ -4358,6 +5030,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ble_session_channel_dto(
+    BleSessionChannelDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_credential_dto(
+    BleSessionCredentialDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_outcome_dto(
+    BleSessionOutcomeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_setup_dto(
+    BleSessionSetupDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_state_dto(
+    BleSessionStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_step_dto(
+    BleSessionStepDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_step_kind(
+    BleSessionStepKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_blood_pressure_reading_dto(
     BloodPressureReadingDto self,
     SseSerializer serializer,
@@ -4379,8 +5093,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ask_first_dto(
+    AskFirstDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_band_limits_dto(
     BandLimitsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ble_session_setup_dto(
+    BleSessionSetupDto self,
     SseSerializer serializer,
   );
 
@@ -4459,6 +5185,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_ht_w_01_reply_dto(
     HtW01ReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_hunter_request_kind(
+    HunterRequestKind self,
     SseSerializer serializer,
   );
 
@@ -4571,6 +5303,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_plain_lan_check_dto(
+    PlainLanCheckDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plain_lan_frame_dto(
+    PlainLanFrameDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_print_choice_dto(
     PrintChoiceDto self,
     SseSerializer serializer,
@@ -4645,6 +5389,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_stored_upload_event_dto(
     StoredUploadEventDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tradfri_reply_dto(
+    TradfriReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_tradfri_request_dto(
+    TradfriRequestDto self,
     SseSerializer serializer,
   );
 
@@ -4895,6 +5651,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_device_spec_dto(DeviceSpecDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_digital_state_dto(
+    DigitalStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_effect_entry_dto(
     EffectEntryDto self,
     SseSerializer serializer,
@@ -5077,6 +5839,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_http_request_dto(
     HttpRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_hunter_request_kind(
+    HunterRequestKind self,
     SseSerializer serializer,
   );
 
@@ -5276,6 +6044,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ble_session_channel_dto(
+    List<BleSessionChannelDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_session_credential_dto(
+    List<BleSessionCredentialDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_session_outcome_dto(
+    List<BleSessionOutcomeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_session_state_dto(
+    List<BleSessionStateDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_camera_stream_dto(
     List<CameraStreamDto> self,
     SseSerializer serializer,
@@ -5392,6 +6184,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_device_spec_dto(
     List<DeviceSpecDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_digital_state_dto(
+    List<DigitalStateDto> self,
     SseSerializer serializer,
   );
 
@@ -5626,6 +6424,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_parameter_dto(
     List<ParameterDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plain_lan_blank_dto(
+    List<PlainLanBlankDto> self,
     SseSerializer serializer,
   );
 
@@ -6065,6 +6869,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_ask_first_dto(
+    AskFirstDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ble_session_setup_dto(
+    BleSessionSetupDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_blood_pressure_reading_dto(
     BloodPressureReadingDto? self,
     SseSerializer serializer,
@@ -6121,6 +6937,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_health_clock_dto(
     HealthClockDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_hunter_request_kind(
+    HunterRequestKind? self,
     SseSerializer serializer,
   );
 
@@ -6227,6 +7049,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_plain_lan_check_dto(
+    PlainLanCheckDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_plain_lan_frame_dto(
+    PlainLanFrameDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_print_choice_dto(
     PrintChoiceDto? self,
     SseSerializer serializer,
@@ -6295,6 +7129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_stored_upload_event_dto(
     StoredUploadEventDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_tradfri_reply_dto(
+    TradfriReplyDto? self,
     SseSerializer serializer,
   );
 
@@ -6406,6 +7246,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_plain_lan_ask_dto(
     PlainLanAskDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_blank_dto(
+    PlainLanBlankDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_check_dto(
+    PlainLanCheckDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_frame_dto(
+    PlainLanFrameDto self,
     SseSerializer serializer,
   );
 
@@ -6743,6 +7601,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_tone_dto(ToneDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_tradfri_item_dto(
+    TradfriItemDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tradfri_item_kind(
+    TradfriItemKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tradfri_reply_dto(
+    TradfriReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tradfri_request_dto(
+    TradfriRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tradfri_step_dto(
+    TradfriStepDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_troubleshooting_dto(
     TroubleshootingDto self,
     SseSerializer serializer,
@@ -6753,6 +7641,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     TuyaBroadcastDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_tuya_step_dto(TuyaStepDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_txt_match_dto(TxtMatchDto self, SseSerializer serializer);
@@ -6912,6 +7803,108 @@ class RustLibWire implements BaseWire {
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
     : _lookup = dynamicLibrary.lookup;
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairingPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairingPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairingPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairing =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvPairingPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSession =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAndroidTvSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
@@ -7081,6 +8074,74 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolError =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProtocolErrorPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSession =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTradfriSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_liberated_bread_mobile_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSession =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTuyaSessionPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

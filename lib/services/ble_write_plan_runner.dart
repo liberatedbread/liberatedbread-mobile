@@ -313,14 +313,29 @@ Future<bool> runCommandExchange(
 }) async {
   // Sized for the smallest link: a setting is a few dozen bytes, and asking
   // the MTU would put a round trip in front of every ordinary command too.
-  final plan = await codec.encodeCommandExchange(
-    specYaml: specYaml,
-    serviceUuid: serviceUuid,
-    charUuid: charUuid,
-    commandName: commandName,
-    params: params,
-    maxPayloadPerWrite: writePayloadForMtu(0),
-  );
+  // Some standard commands are completed with what the device says right now.
+  final needed = specYaml == null
+      ? await codec.standardCommandNeeds(
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+        )
+      : null;
+  final plan = needed == null
+      ? await codec.encodeCommandExchange(
+          specYaml: specYaml,
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+          maxPayloadPerWrite: writePayloadForMtu(0),
+        )
+      : await codec.encodeStandardCommand(
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+          state: await ble.readCharacteristic(deviceId, serviceUuid, needed),
+        );
   if (plan == null) return false;
   onEncoded?.call();
   await runImageWritePlan(ble, deviceId, plan, writeTimeout: writeTimeout);

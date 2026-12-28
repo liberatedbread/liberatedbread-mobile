@@ -35,6 +35,7 @@ export '../src/rust/api/device_api.dart'
     show
         DeviceSpecDto,
         EntityDto,
+        AskFirstDto,
         EntityActionDto,
         EntityWriteDto,
         ServiceDto,
@@ -48,6 +49,8 @@ export '../src/rust/api/device_api.dart'
         PanelResolutionDto,
         ImageWriteDto,
         ImageWritePlanDto,
+        AnalogFormatDto,
+        DigitalStateDto,
         ReplyWaitDto,
         CompletionPollDto,
         StoredUploadDto,
@@ -88,6 +91,9 @@ export '../src/rust/api/device_api.dart'
         HttpRequestDto,
         KasaRequestDto,
         PlainLanAskDto,
+        PlainLanBlankDto,
+        PlainLanCheckDto,
+        PlainLanFrameDto,
         PlainLanRequestDto,
         PlainLanReplyDto,
         YeelightRequestDto,
@@ -331,11 +337,15 @@ abstract class SpecCodec {
   /// one: a family spec can declare two entities with one name (the
   /// walking pad's WiLink and FTMS "Target Speed"), and by name alone Rust
   /// refuses rather than encoding against the wrong one.
+  ///
+  /// [current] is what [EntityActionDto.currentFrom] just read, for an action
+  /// that names one: the value goes out inside that frame.
   Future<EntityWriteDto> encodeEntityValue({
     required String specYaml,
     required String entityName,
     int? entityIndex,
     required double value,
+    List<int>? current,
   });
 
   /// Encode one RGB888 image frame into the ordered BLE writes that display
@@ -383,6 +393,53 @@ abstract class SpecCodec {
     required String commandName,
     required Map<String, double> params,
     required int maxPayloadPerWrite,
+  });
+
+  /// The characteristic to read just before a command to [charUuid] of a
+  /// standard service, whose value [encodeStandardCommand] then wants. Null
+  /// for nearly every one, which [encodeCommandExchange] and
+  /// [encodeCommandWrites] encode.
+  Future<String?> standardCommandNeeds({
+    required String serviceUuid,
+    required String charUuid,
+  });
+
+  /// The plan for a command of a standard service that is completed with
+  /// [state], the value of what [standardCommandNeeds] named.
+  Future<ImageWritePlanDto> encodeStandardCommand({
+    required String serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required List<int> state,
+  });
+
+  /// The signals in an I/O module's Digital value. [count] is its Number of
+  /// Digitals descriptor, where it has one.
+  Future<List<DigitalStateDto>> decodeDigitals(List<int> bytes, {int? count});
+
+  /// The write that switches signal [index] of [count] and leaves the rest.
+  Future<List<int>> encodeDigital({
+    required int count,
+    required int index,
+    required bool on,
+  });
+
+  /// What an Analog characteristic's Presentation Format and Valid Range
+  /// descriptors say about it.
+  Future<AnalogFormatDto> describeAnalog({
+    List<int>? presentation,
+    List<int>? validRange,
+  });
+
+  /// An Analog value in its unit, or null for no number.
+  Future<double?> decodeAnalog(List<int> bytes, {List<int>? presentation});
+
+  /// The write that sets an Analog characteristic to [value], in its unit.
+  Future<List<int>> encodeAnalog(
+    double value, {
+    List<int>? presentation,
+    List<int>? validRange,
   });
 
   /// The size stated in the notifications that followed [panelProbe], or null.
@@ -621,6 +678,33 @@ abstract class SpecCodec {
   Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
     required List<int> request,
     required List<int> payload,
+  });
+
+  /// [frame] with its blanks filled from [fields]. Throws for one that has
+  /// nothing to fill it.
+  Future<Uint8List> plainLanSettle({
+    required PlainLanFrameDto frame,
+    required Map<String, String> fields,
+  });
+
+  /// Why a device that said [fields] of itself must not be sent [payload], or
+  /// null when it may be.
+  Future<String?> plainLanRefusal({
+    required List<int> payload,
+    required Map<String, String> fields,
+  });
+
+  /// The identity in a discovery reply that is a struct of bytes (the
+  /// `binary` identity dialect), or null for one that is no known kind.
+  Future<Map<String, String>?> binaryDiscoveryFields({
+    required List<int> datagram,
+  });
+
+  /// The frame that asks a device's main WebSocket for [uri].
+  Future<String> renderNetworkWebsocketQuery({
+    required String specYaml,
+    required String uri,
+    required int requestId,
   });
 
   /// The message to send, once [answer] (everything heard so far) holds what

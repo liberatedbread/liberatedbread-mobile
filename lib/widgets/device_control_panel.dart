@@ -9,6 +9,7 @@ import '../core/device_category.dart';
 import '../core/hex.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/health_measurement_plan.dart';
+import '../providers/ble_session_provider.dart';
 import '../providers/casambi_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_spec_match_provider.dart';
@@ -17,12 +18,14 @@ import '../providers/saved_device_provider.dart' show savedDevicesProvider;
 import '../providers/spec_choice_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../screens/device_type_picker_screen.dart' show chooseDeviceType;
+import '../services/ble_credentials.dart';
 import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
 import '../services/reading_recorder.dart' show recordedEntity;
 import '../services/spec_codec.dart';
 import 'binary_sensor_card.dart';
 import 'ble_credentials_section.dart';
+import 'ble_session_panel.dart';
 import 'casambi_network_panel.dart';
 import 'entity_sensor_card.dart';
 import 'entity_cards/ble_entity_action_card.dart';
@@ -35,6 +38,7 @@ import 'rabbit_air_controls_panel.dart';
 import 'raw_characteristic_widget.dart';
 import 'reading_history_card.dart';
 import 'setpoint_control_card.dart';
+import 'standard_io_card.dart';
 import 'standard_treadmill_card.dart';
 import 'switch_control_card.dart';
 import 'treadmill_control_card.dart';
@@ -158,7 +162,26 @@ class DeviceControlPanel extends ConsumerWidget {
     // Null while it resolves and for a device matching no variant, and BOTH
     // mean "do not narrow": showing everything is what shipped before this,
     // and narrowing a device we cannot identify would blank it.
-    final matchedVariants = match == null
+    //
+    // A device that only listens to its owner says what it is by what they
+    // gave, and shows nothing it would not answer until they have.
+    final sessionSetup = match == null || !mayNeedBleSession(match.spec)
+        ? null
+        : ref.watch(
+            bleSessionSetupProvider((deviceId: deviceId, specYaml: match.yaml)),
+          );
+    final session = sessionSetup?.valueOrNull;
+    final sessionClosed =
+        sessionSetup != null &&
+        !sessionSetup.hasError &&
+        (!sessionSetup.hasValue ||
+            (session != null &&
+                (session.setup.missing.isNotEmpty ||
+                    session.setup.problem != null)));
+    final sessionVariant = session?.setup.variant;
+    final matchedVariants = sessionVariant != null
+        ? {sessionVariant}
+        : match == null
         ? null
         : ref
               .watch(
@@ -237,7 +260,10 @@ class DeviceControlPanel extends ConsumerWidget {
     final seen = <String>{};
     final readings = <({EntityDto entity, String serviceUuid})>[];
     final controls = <({EntityDto entity, String? stateServiceUuid})>[];
-    for (final entity in match?.spec.entities ?? const <EntityDto>[]) {
+    for (final entity
+        in sessionClosed
+            ? const <EntityDto>[]
+            : match?.spec.entities ?? const <EntityDto>[]) {
       // An entity scoped to a model this device is NOT does not exist here —
       // it is not hidden, and it is not counted below. bindings.rs states that
       // rule where variant scoping is decided; this is the BLE end of it.
@@ -312,15 +338,19 @@ class DeviceControlPanel extends ConsumerWidget {
           .where(handledByHealthPanel)
           .map((entity) => entity.name),
     };
+    // Nothing is said of what waits for the owner's details: the panel that
+    // asks for them does.
     final hiddenNames = <String>{
-      ...?match?.spec.hiddenEntityNames,
-      ...?match?.spec.entities
-          // Another model's entity is not "not available on this device yet",
-          // it is not this device's at all. Counting it would put a permanent
-          // "2 controls are not available" on every family device.
-          .where(forThisDevice)
-          .map((e) => e.name)
-          .where((name) => !shownNames.contains(name)),
+      if (!sessionClosed) ...{
+        ...?match?.spec.hiddenEntityNames,
+        ...?match?.spec.entities
+            // Another model's entity is not "not available on this device yet",
+            // it is not this device's at all. Counting it would put a permanent
+            // "2 controls are not available" on every family device.
+            .where(forThisDevice)
+            .map((e) => e.name)
+            .where((name) => !shownNames.contains(name)),
+      },
     }.toList();
 
     // A sensor device's product is its readings; the GATT tree below them is
@@ -415,6 +445,16 @@ class DeviceControlPanel extends ConsumerWidget {
         for (final action in control.entity.actions)
           if (action.commandName case final name?)
             '${normalizeUuid(action.characteristicUuid)}|$name',
+      // And what the cards ask in order to read.
+      for (final entity in [
+        for (final control in controls) control.entity,
+        for (final reading in readings) reading.entity,
+      ])
+        if (entity.poll case EntityActionDto(
+          :final characteristicUuid,
+          commandName: final name?,
+        ))
+          '${normalizeUuid(characteristicUuid)}|$name',
     };
     final cardStateChars = <String>{
       ...readingChars,
@@ -665,11 +705,20 @@ class DeviceControlPanel extends ConsumerWidget {
           manufacturerData: manufacturerData,
         ),
       // Above the controls, because it is why they do not work yet.
-      if (match != null)
+      if (match != null && sessionSetup == null)
         BleCredentialsSection(
           key: const ValueKey('ble-credentials'),
           deviceId: deviceId,
           specYaml: match.yaml,
+          typedAsBytes: !bleSessionTakesCredentials(match.spec),
+          serviceUuids: [for (final service in services) service.uuid],
+        ),
+      if (session != null)
+        BleSessionPanel(
+          key: const ValueKey('ble-session-panel'),
+          deviceId: deviceId,
+          specYaml: match!.yaml,
+          setup: session,
         ),
       if (listedControls.isNotEmpty)
         _ControlsSection(
@@ -775,6 +824,7 @@ class DeviceControlPanel extends ConsumerWidget {
           service: service,
           matched: match,
           standard: standard[normalizeUuid(service.uuid)],
+          repeated: _repeats(services.take(position), service),
           registry: registry,
           handledCharacteristics:
               healthPlan?.handledCharacteristicUuids ?? const {},
@@ -787,6 +837,23 @@ class DeviceControlPanel extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Whether one of [before] has the UUID of [service] and one of its
+/// characteristics. The phone's Bluetooth layer finds both by their UUIDs, so
+/// whatever is asked of [service] would go to that one.
+bool _repeats(
+  Iterable<BleDiscoveredService> before,
+  BleDiscoveredService service,
+) {
+  Set<String> held(BleDiscoveredService service) => {
+    for (final c in service.characteristics) normalizeUuid(c.uuid),
+  };
+  return before.any(
+    (other) =>
+        normalizeUuid(other.uuid) == normalizeUuid(service.uuid) &&
+        held(other).intersection(held(service)).isNotEmpty,
+  );
 }
 
 const _advancedRowKey = ValueKey('advanced-services');
@@ -1420,6 +1487,10 @@ class _ServiceCard extends StatefulWidget {
   /// defines it. Draws whatever [matched] does not describe.
   final ServiceDto? standard;
 
+  /// Whether a service before this one has the same UUID and characteristics
+  /// (see [_repeats]).
+  final bool repeated;
+
   /// The vendored Bluetooth SIG registry, for naming standard services the
   /// matched spec does not describe. `AsyncValue` because it is indexed once
   /// on a background load: until it lands the card shows the bare UUID, which
@@ -1447,6 +1518,7 @@ class _ServiceCard extends StatefulWidget {
     required this.service,
     required this.matched,
     this.standard,
+    this.repeated = false,
     required this.registry,
     required this.handledCharacteristics,
     required this.foldedForReadings,
@@ -1529,91 +1601,151 @@ class _ServiceCardState extends State<_ServiceCard> {
         // children mounted offstage preserves their subscriptions — the same
         // steady state the always-expanded panel had before folding existed.
         maintainState: true,
-        children: service.characteristics.map((char) {
-          var specChar = specService == null
-              ? null
-              : findCharForUuid(specService, char.uuid);
-          if (specChar == null && matched != null) {
-            specChar = findCharacteristicSpec(
-              matched.spec,
-              char.uuid,
-            )?.characteristic;
-          }
-          if (widget.handledCharacteristics.contains(
-            normalizeUuid(char.uuid),
-          )) {
-            return ListTile(
-              dense: true,
-              leading: const Icon(Icons.monitor_heart_outlined),
-              title: Text(specChar?.name ?? 'Health measurement'),
-              subtitle: const Text('Shown in the measurement panel above.'),
-            );
-          }
-          final standard = widget.standard;
-          final standardChar = standard == null
-              ? null
-              : findCharForUuid(standard, char.uuid);
-          // A spec that only names the characteristic says less than the
-          // standard does.
-          if (standardChar != null &&
-              (specChar == null ||
-                  specChar.formatFields.isEmpty && specChar.commands.isEmpty)) {
-            return TypedCharacteristicWidget(
-              deviceId: widget.deviceId,
-              serviceUuid: service.uuid,
-              specYaml: null,
-              specChar: standardChar,
-              discovered: char,
-              excludedCommands: isStandardTreadmill(service)
-                  ? standardTreadmillCommands
-                  : const {},
-            );
-          }
-          if (matched != null && specChar != null) {
-            final setupOwnedCommands = switch (matched.spec.protocolHandler) {
-              'ipl_braun' => const {'measure_skin_tone', 'start_patch_test'},
-              'ipl_foreo' => foreoProModeCommands,
-              _ => const <String>{},
-            };
-            final typed = TypedCharacteristicWidget(
-              deviceId: widget.deviceId,
-              serviceUuid: service.uuid,
-              specYaml: matched.yaml,
-              specChar: specChar,
-              discovered: char,
-              excludedCommands: setupOwnedCommands,
-            );
-            final hasSetupOwnedCommands = specChar.commands.any(
-              (command) => setupOwnedCommands.contains(command.name),
-            );
-            if (!hasSetupOwnedCommands) return typed;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.tune),
-                  title: const Text('IPL setup commands'),
-                  subtitle: Text(
-                    matched.spec.protocolHandler == 'ipl_foreo'
-                        ? 'Use the setup panel above to unlock or disable Pro mode.'
-                        : 'Use the setup panel above to measure skin tone or start a patch test.',
-                  ),
-                ),
-                typed,
-              ],
-            );
-          }
-          return RawCharacteristicWidget(
-            deviceId: widget.deviceId,
-            serviceUuid: service.uuid,
-            characteristic: char,
-          );
-        }).toList(),
+        children: specService == null
+            ? _withoutSpec(service) ?? _characteristics(service, null)
+            : _characteristics(service, specService),
       ),
     );
     return Offstage(offstage: widget.hidden, child: card);
   }
+
+  /// What a service no spec describes shows in place of its characteristics,
+  /// or null to show those.
+  List<Widget>? _withoutSpec(BleDiscoveredService service) {
+    if (widget.repeated) {
+      return const [
+        _ServiceNote(
+          Icons.filter_none,
+          'The device has more than one of this service, and this app can '
+          'only reach the first.',
+        ),
+      ];
+    }
+    return switch (normalizeUuid(service.uuid)) {
+      '1812' => const [
+        _ServiceNote(
+          Icons.keyboard,
+          'This is a keyboard, mouse, remote or game controller. Phones keep '
+          "those to themselves: pair it in your phone's Bluetooth settings "
+          'to use it.',
+        ),
+      ],
+      '1815' => [
+        StandardIoSignals(deviceId: widget.deviceId, service: service),
+      ],
+      '181f' => [
+        const _ServiceNote(
+          Icons.info_outline,
+          'What the sensor reports, for information only. Do not decide on '
+          "treatment by it: use the sensor's own app or a meter.",
+        ),
+        ..._characteristics(service, null),
+      ],
+      _ => null,
+    };
+  }
+
+  List<Widget> _characteristics(
+    BleDiscoveredService service,
+    ServiceDto? specService,
+  ) {
+    final matched = widget.matched;
+    return service.characteristics.map((char) {
+      var specChar = specService == null
+          ? null
+          : findCharForUuid(specService, char.uuid);
+      if (specChar == null && matched != null) {
+        specChar = findCharacteristicSpec(
+          matched.spec,
+          char.uuid,
+        )?.characteristic;
+      }
+      if (widget.handledCharacteristics.contains(normalizeUuid(char.uuid))) {
+        return ListTile(
+          dense: true,
+          leading: const Icon(Icons.monitor_heart_outlined),
+          title: Text(specChar?.name ?? 'Health measurement'),
+          subtitle: const Text('Shown in the measurement panel above.'),
+        );
+      }
+      final standard = widget.standard;
+      final standardChar = standard == null
+          ? null
+          : findCharForUuid(standard, char.uuid);
+      // A spec that only names the characteristic says less than the
+      // standard does.
+      if (standardChar != null &&
+          (specChar == null ||
+              specChar.formatFields.isEmpty && specChar.commands.isEmpty)) {
+        return TypedCharacteristicWidget(
+          deviceId: widget.deviceId,
+          serviceUuid: service.uuid,
+          specYaml: null,
+          specChar: _addressed(standardChar, char),
+          discovered: char,
+          excludedCommands: isStandardTreadmill(service)
+              ? standardTreadmillCommands
+              : const {},
+        );
+      }
+      if (matched != null && specChar != null) {
+        final setupOwnedCommands = switch (matched.spec.protocolHandler) {
+          'ipl_braun' => const {'measure_skin_tone', 'start_patch_test'},
+          'ipl_foreo' => foreoProModeCommands,
+          _ => const <String>{},
+        };
+        final typed = TypedCharacteristicWidget(
+          deviceId: widget.deviceId,
+          serviceUuid: service.uuid,
+          specYaml: matched.yaml,
+          specChar: specChar,
+          discovered: char,
+          excludedCommands: setupOwnedCommands,
+        );
+        final hasSetupOwnedCommands = specChar.commands.any(
+          (command) => setupOwnedCommands.contains(command.name),
+        );
+        if (!hasSetupOwnedCommands) return typed;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.tune),
+              title: const Text('IPL setup commands'),
+              subtitle: Text(
+                matched.spec.protocolHandler == 'ipl_foreo'
+                    ? 'Use the setup panel above to unlock or disable Pro mode.'
+                    : 'Use the setup panel above to measure skin tone or start a patch test.',
+              ),
+            ),
+            typed,
+          ],
+        );
+      }
+      return RawCharacteristicWidget(
+        deviceId: widget.deviceId,
+        serviceUuid: service.uuid,
+        characteristic: char,
+      );
+    }).toList();
+  }
+
+  /// [standard] for the one of several that [char] is.
+  static CharacteristicDto _addressed(
+    CharacteristicDto standard,
+    BleDiscoveredCharacteristic char,
+  ) => char.instance == 0
+      ? standard
+      : CharacteristicDto(
+          uuid: char.address,
+          name: '${standard.name} ${char.instance + 1}',
+          canRead: standard.canRead,
+          canWrite: standard.canWrite,
+          canNotify: standard.canNotify,
+          commands: standard.commands,
+          formatFields: standard.formatFields,
+        );
 
   /// What to call a service the matched spec does not name, or null when
   /// nothing names it.
@@ -1637,6 +1769,18 @@ class _ServiceCardState extends State<_ServiceCard> {
   String? _friendlyServiceName(String uuid) =>
       widget.registry.valueOrNull?.serviceName(uuid) ??
       _compiledInServiceNames[shortUuid(uuid)];
+}
+
+/// A line in a service's card about the service as a whole.
+class _ServiceNote extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _ServiceNote(this.icon, this.text);
+
+  @override
+  Widget build(BuildContext context) =>
+      ListTile(dense: true, leading: Icon(icon), title: Text(text));
 }
 
 /// The service names the panel guaranteed synchronously before the registry

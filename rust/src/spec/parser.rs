@@ -58,6 +58,10 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::mattel_mpid::bind_commands(&mut spec);
     crate::protocol::coolledx::bind_commands(&mut spec);
     crate::protocol::plain_lan::bind_binary_state(&mut spec);
+    crate::protocol::gmg::bind(&mut spec);
+    crate::protocol::bgh::bind(&mut spec);
+    crate::protocol::websocket::bind_pickers(&mut spec);
+    crate::protocol::mqtt::bind_vidaa_power(&mut spec);
     crate::protocol::plain_tagged::bind_models(&mut spec);
     crate::protocol::plain_slip::bind_models(&mut spec);
     crate::protocol::static_ecb::bind_padding(&mut spec);
@@ -67,6 +71,13 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::brother_pt::bind_handler(&mut spec);
     crate::protocol::wyze_mesh::bind_handler(&mut spec);
     crate::protocol::casambi::bind_handler(&mut spec);
+    crate::protocol::anova_mini::bind_handler(&mut spec);
+    crate::protocol::hunter_node::bind_handler(&mut spec);
+    crate::protocol::dohm::bind_commands(&mut spec);
+    crate::protocol::android_tv::bind_handler(&mut spec);
+    crate::protocol::tradfri::bind_handler(&mut spec);
+    crate::protocol::tuya_control::bind_state(&mut spec);
+    crate::protocol::ble_session::bind_handler(&mut spec);
     validate_spec(&spec)?;
     Ok(spec)
 }
@@ -427,7 +438,12 @@ fn validate_default_source(
 fn validate_parameter(name: &str, param: &Parameter) -> Result<(), SpecError> {
     validate_auto_role(name, param)?;
     validate_default_exclusivity(name, param)?;
-    let Some((lo, hi)) = param.value_type.integer_range() else {
+    // A number written out as text is bounded like the number it is.
+    let value_type = match param.decimals {
+        Some(_) => param.carried_type(),
+        None => param.value_type.clone(),
+    };
+    let Some((lo, hi)) = value_type.integer_range() else {
         // No numeric range (string/bytes): min/max are meaningless here.
         // Reject rather than silently ignore an author's bound. `allowed`
         // gets the same treatment — its values are integers by schema, so on

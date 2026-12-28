@@ -491,7 +491,17 @@ class RealSpecCodec implements SpecCodec {
     required String entityName,
     int? entityIndex,
     required double value,
+    List<int>? current,
   }) {
+    if (current != null) {
+      return rust.encodeEntityValueInto(
+        specYaml: specYaml,
+        entityName: entityName,
+        entityIndex: entityIndex,
+        value: value,
+        current: current,
+      );
+    }
     final held = _held(specYaml);
     if (held != null) {
       return held.encodeEntityValue(
@@ -566,6 +576,65 @@ class RealSpecCodec implements SpecCodec {
     params: params,
     maxPayloadPerWrite: maxPayloadPerWrite,
   );
+
+  @override
+  Future<String?> standardCommandNeeds({
+    required String serviceUuid,
+    required String charUuid,
+  }) => rust.standardCommandNeeds(serviceUuid: serviceUuid, charUuid: charUuid);
+
+  @override
+  Future<ImageWritePlanDto> encodeStandardCommand({
+    required String serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required List<int> state,
+  }) => rust.encodeStandardCommand(
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    commandName: commandName,
+    params: params,
+    state: state,
+  );
+
+  @override
+  Future<List<DigitalStateDto>> decodeDigitals(List<int> bytes, {int? count}) =>
+      rust.decodeDigitals(bytes: bytes, count: count);
+
+  @override
+  Future<List<int>> encodeDigital({
+    required int count,
+    required int index,
+    required bool on,
+  }) => rust.encodeDigital(count: count, index: index, on_: on);
+
+  @override
+  Future<AnalogFormatDto> describeAnalog({
+    List<int>? presentation,
+    List<int>? validRange,
+  }) => rust.describeAnalog(
+    presentation: _bytesOrNull(presentation),
+    validRange: _bytesOrNull(validRange),
+  );
+
+  @override
+  Future<double?> decodeAnalog(List<int> bytes, {List<int>? presentation}) =>
+      rust.decodeAnalog(bytes: bytes, presentation: _bytesOrNull(presentation));
+
+  @override
+  Future<List<int>> encodeAnalog(
+    double value, {
+    List<int>? presentation,
+    List<int>? validRange,
+  }) => rust.encodeAnalog(
+    value: value,
+    presentation: _bytesOrNull(presentation),
+    validRange: _bytesOrNull(validRange),
+  );
+
+  static Uint8List? _bytesOrNull(List<int>? bytes) =>
+      bytes == null ? null : Uint8List.fromList(bytes);
 
   @override
   Future<PanelResolutionDto?> panelResolutionFromReply({
@@ -806,6 +875,34 @@ class RealSpecCodec implements SpecCodec {
     required List<int> request,
     required List<int> payload,
   }) => rust.plainLanDecodeBinaryReply(request: request, payload: payload);
+
+  @override
+  Future<Uint8List> plainLanSettle({
+    required PlainLanFrameDto frame,
+    required Map<String, String> fields,
+  }) => rust.plainLanSettle(frame: frame, fields: fields);
+
+  @override
+  Future<String?> plainLanRefusal({
+    required List<int> payload,
+    required Map<String, String> fields,
+  }) => rust.plainLanRefusal(payload: payload, fields: fields);
+
+  @override
+  Future<Map<String, String>?> binaryDiscoveryFields({
+    required List<int> datagram,
+  }) => rust.binaryDiscoveryFields(datagram: datagram);
+
+  @override
+  Future<String> renderNetworkWebsocketQuery({
+    required String specYaml,
+    required String uri,
+    required int requestId,
+  }) => rust.renderNetworkWebsocketQuery(
+    specYaml: specYaml,
+    uri: uri,
+    requestId: requestId,
+  );
 
   @override
   Future<Uint8List?> plainLanAddress({

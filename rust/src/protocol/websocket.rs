@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
-use crate::spec::types::{DeviceSpec, SpecCommand};
+use crate::spec::types::{DeviceSpec, QuerySource, SpecCommand};
 
 /// The transport string a command must declare — or inherit from
 /// `device.transport` — to be rendered from here.
@@ -369,6 +369,72 @@ pub fn render_command(
         channel: channel.name.clone(),
         text,
     })
+}
+
+/// The frame that asks a device's main socket for something no command of its
+/// spec declares: one of the reads [`bind_pickers`] attached.
+pub fn render_query(
+    spec: &DeviceSpec,
+    uri: &str,
+    request_id: i64,
+) -> Result<String, ProtocolError> {
+    surface(spec)
+        .and_then(|surface| {
+            let main = surface.channels.into_iter().find(|c| c.is_default)?;
+            let template = main.frame.filter(|_| main.encoding == "json")?;
+            Some(splice_json(&template, uri, "{}", request_id))
+        })
+        .ok_or_else(|| {
+            ProtocolError::UnsupportedCommandEncoding("no JSON channel to ask on".to_string())
+        })
+}
+
+/// The app that is in front, inputs included: on webOS an input is an app.
+const FOREGROUND_APP: &str = "ssap://com.webos.applicationManager/getForegroundAppInfo";
+
+/// Give a webOS set's App and Input pickers the lists they pick from.
+///
+/// The spec names both requests, and the fields to read, in the entities'
+/// notes: its `options_source` can only point at an HTTP endpoint and these
+/// are asked for on the socket. Keyed on what the picker's command sends, so
+/// it holds for any spec of the same protocol.
+pub fn bind_pickers(spec: &mut DeviceSpec) {
+    if surface(spec).is_none() {
+        return;
+    }
+    let source = |uri: &str, item: &str, value: &str, label: Option<&str>| QuerySource {
+        command: String::new(),
+        item: item.to_string(),
+        value: value.to_string(),
+        socket_uri: Some(uri.to_string()),
+        label: label.map(str::to_string),
+    };
+    for entity in &mut spec.entities {
+        if entity.platform.as_deref() != Some("select") || entity.options_source.is_some() {
+            continue;
+        }
+        let action = entity
+            .command_for_role("select_option")
+            .and_then(|name| spec.commands.get(name)?.action.as_deref());
+        let options = match action {
+            Some("ssap://system.launcher/launch") => source(
+                "ssap://com.webos.applicationManager/listLaunchPoints",
+                "launchPoints",
+                "id",
+                Some("title"),
+            ),
+            Some("ssap://tv/switchInput") => source(
+                "ssap://tv/getExternalInputList",
+                "devices",
+                "appId",
+                // Not in the spec, so the reader copes without it.
+                Some("label"),
+            ),
+            _ => continue,
+        };
+        entity.options_source = Some(options);
+        entity.state_source = Some(source(FOREGROUND_APP, "", "appId", None));
+    }
 }
 
 /// Fill a JSON frame template.

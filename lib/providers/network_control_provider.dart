@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
 import '../models/network_device.dart';
+import '../services/android_tv_control_service.dart';
 import '../services/device_credential_store.dart';
 import '../services/ecp2_control_service.dart';
 import '../services/http_control_service.dart';
 import '../services/kasa_control_service.dart';
+import '../services/lan_session.dart';
 import '../services/lifx_control_service.dart';
 import '../services/limitlessled_control_service.dart';
 import '../services/plain_lan_control_service.dart';
@@ -23,6 +25,8 @@ import '../services/rabbit_air_provision_service.dart';
 import '../services/soap_control_service.dart';
 import '../services/spec_codec.dart';
 import '../services/tls_trust.dart';
+import '../services/tradfri_control_service.dart';
+import '../services/tuya_control_service.dart';
 import '../services/yeelight_control_service.dart';
 import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
@@ -90,6 +94,25 @@ final plainLanControlClientProvider = Provider<PlainLanControlClient>(
 /// directly, as the read-only clients' are.
 final philipsAirControlClientProvider = Provider<PhilipsAirControlClient>(
   (ref) => PhilipsAirControlClient(),
+);
+
+/// How to open each encrypted LAN session, by its handler's name. A test
+/// answers for a device by putting its own opener here.
+final lanSessionOpenersProvider = Provider<Map<String, LanSessionOpener>>(
+  (ref) => const {
+    kAndroidTvTransport: AndroidTvRemote.open,
+    kTuyaTransport: TuyaControl.open,
+  },
+);
+
+/// Pairs with an Android TV.
+final androidTvPairingClientProvider = Provider<AndroidTvPairingClient>(
+  (ref) => const AndroidTvPairingClient(),
+);
+
+/// Builds the client for one TRÅDFRI gateway screen, which closes it.
+final tradfriGatewayFactoryProvider = Provider<TradfriGateway Function()>(
+  (ref) => TradfriClient.new,
 );
 
 /// The legacy LimitlessLED transport, which only moves datagrams.
@@ -314,6 +337,8 @@ final networkCommandSenderFactoryProvider =
           limitlessled: ref.read(limitlessledControlClientProvider),
           philipsAir: ref.read(philipsAirControlClientProvider),
           popled: ref.read(popledUdpClientFactoryProvider)(),
+          deviceTxt: device.txt,
+          lanOpeners: ref.read(lanSessionOpenersProvider),
           // Returned, not fire-and-forgotten: the sender awaits the save before
           // re-reading the store (so the token it just filed is findable) and
           // logs a keystore failure instead of letting it become an unhandled

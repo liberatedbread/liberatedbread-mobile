@@ -328,7 +328,11 @@ pub fn read_entity(
     }
     .trim();
 
-    if entity.on_when_nonzero() || entity.state_mapping.contains_key("on_value") {
+    if entity.on_when_nonzero()
+        || ["on_value", "off_value"]
+            .iter()
+            .any(|rule| entity.state_mapping.contains_key(*rule))
+    {
         return is_on_by_rule(entity, raw).map(EntityReading::OnOff);
     }
     if !entity.options().is_empty() {
@@ -381,7 +385,10 @@ pub fn read_entity_roles(
     let mut readings = BTreeMap::new();
     for (role, path) in &entity.state_mapping {
         // The rule keys qualify a role rather than name one.
-        if matches!(role.as_str(), "value" | "on_when" | "on_value") {
+        if matches!(
+            role.as_str(),
+            "value" | "on_when" | "on_value" | "off_value"
+        ) {
             continue;
         }
         let Some(field) = path.as_str() else {
@@ -495,6 +502,10 @@ pub(crate) fn array_path_node<'a>(
 pub(crate) fn is_on_by_rule(entity: &Entity, raw: &str) -> Option<bool> {
     if entity.on_when_nonzero() {
         return parse_number(raw).map(|n| n != 0.0);
+    }
+    // The one word a set sends for off, where everything else is on.
+    if let Some(off) = entity.state_mapping.get("off_value") {
+        return Some(raw != off.as_str()?);
     }
     match entity.state_mapping.get("on_value")? {
         serde_yaml::Value::String(on) => Some(raw == on),

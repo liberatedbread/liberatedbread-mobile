@@ -1148,6 +1148,19 @@ void _catalogueProbeTests() {
       );
     });
 
+    test('binary:<name> reads what the Rust core read from the struct', () {
+      final fields = [field('binary', 'serial', 'serial')];
+      expect(
+        readUdpIdentityFields(
+          const [0x55, 0x52],
+          fields,
+          binaryFields: const {'serial': 'GMG10001', 'other': 'x'},
+        ),
+        {'serial': 'GMG10001'},
+      );
+      expect(readUdpIdentityFields(const [0x55, 0x52], fields), isEmpty);
+    });
+
     test('field:N reads nothing from a reply of no such shape', () {
       // The rule a stray datagram on a vendor port is dropped by: it identified
       // nothing, so it does not become a row.

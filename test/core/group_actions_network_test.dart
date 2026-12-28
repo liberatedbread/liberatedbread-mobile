@@ -585,4 +585,29 @@ void main() {
       );
     });
   });
+
+  test('an action that has to ask first is never part of a group', () {
+    // Over a transport groups do send, so that only the question keeps it out.
+    NetworkActionDto asking(String role, String? confirm) => NetworkActionDto(
+      role: role,
+      commandName: role,
+      transport: 'http',
+      userParams: const [],
+      readBack: const [],
+      credentials: const [],
+      instanceParams: const [],
+      confirm: confirm,
+    );
+    final grill = _entity(
+      actions: [
+        asking('turn_on', 'This lights the grill.'),
+        asking('turn_off', null),
+      ],
+    );
+    GroupOp? planned(GroupOp op) =>
+        resolveNetworkGroupPlan(op: op, entities: [grill]).isEmpty ? null : op;
+    expect(planned(GroupOp.turnOn), isNull);
+    expect(planned(GroupOp.turnOff), GroupOp.turnOff);
+    expect(supportedNetworkGroupOps([grill]), isNot(contains(GroupOp.turnOn)));
+  });
 }

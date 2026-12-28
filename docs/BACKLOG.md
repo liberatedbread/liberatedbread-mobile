@@ -61,12 +61,6 @@ the exact sites.
 and the scan does not perform, worked out from the specs themselves. These are
 the notes behind the ones that need more than a line of explanation.
 
-- **A reader for `binary:` reply fields** would add three devices. The scan
-  skips a probe when it can read none of the reply's keys. Green Mountain
-  Grills (:8080) is the simplest: the reply is ASCII "GMG" plus the serial.
-  Slingbox (:5004) and BGH (:20910) answer with a struct whose offsets are in
-  prose. BGH also needs :20911 bound, which the Home Assistant integration
-  holds on a host running both.
 - **A bound passive listener** that applies a spec's `response_match` before
   emitting anything would add Bambu Lab (:2021, an SSDP-style NOTIFY read
   through `header:` fields) and WeatherFlow Tempest (:50222, JSON).
@@ -83,9 +77,6 @@ the notes behind the ones that need more than a line of explanation.
 - **Aqara hub (:10008)** wants a multicast send to 230.0.0.1 carrying this
   phone's address and a listen port, plus a bound socket for the reply. Its
   mDNS method already works.
-- **Tuya gas sensor (:6666)** is declared AES where the generic Tuya spec, and
-  every published client, says that port is plaintext. One spec is wrong; until
-  upstream settles it, a sensor beaconing AES there is dropped.
 - **Furbo (:32761) and eufyMake E1 (:32108)** use ThroughTek's LAN search, whose
   probe and reply bytes neither spec recovered. Both ports are the stack's
   usual one rather than an observation, and a reply carries only a P2P id, so

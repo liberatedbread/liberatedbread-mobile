@@ -26,6 +26,20 @@ verified items and most of the later asks were delivered upstream, through
   `_hap._tcp`, without a pure Matter node losing its name, and the app-side
   filter can go.
 
+## Found 2026-12-28, building Bluetooth sessions
+
+- meizu-myvu-glasses cannot be driven as written. `protocol_details.init_burst`
+  says the glasses drop app messages without about 30 opening ones, whose
+  content the spec leaves to an SDK asset (`captured_init.txt`).
+  `payload_formats.StreamReq.ability_json` is not given in full: the second
+  `airMapping` entry is only described, and nothing says which keys the glasses
+  check. It is also not said which commands work over Bluetooth LE alone, or
+  what the replies look like. Needed: the opening messages byte by byte, the
+  whole ability JSON, and one captured reply per setting.
+- ge-cync-ble-mesh has nothing a scan can match, so a light's type has to be
+  picked by hand. Needed: what its advertisement carries (name, manufacturer
+  data).
+
 ## Found 2026-12-01, building Wi-Fi setup beyond Wemo and LIFX
 
 - No `softap_http` / `softap_mqtt` / `smartconfig` setup block states a

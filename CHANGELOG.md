@@ -14,6 +14,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hundreds of files one by one. The size limit for a pack is now 64 MB, up from
   16 MB, which the default pack was close to reaching.
 
+- **Green Mountain pellet grills over Wi-Fi.** See the grill and probe
+  temperatures, set them, and turn the grill on and off. Turning it on lights a
+  fire, so the app asks every time, never sends it twice, and leaves it out of
+  groups. Turning it off never asks. Not yet tried on real hardware.
+- **BGH Smart air conditioners.** Mode, temperature, fan and off, with the room
+  temperature, over your own network. The app asks before a mode that can heat.
+  Not yet tried on real hardware.
+- **Pick an app or input on an LG webOS TV**, from the TV's own list, and turn
+  a Hisense VIDAA TV off while it is on. Not yet tried on real hardware.
+- **The Wi-Fi scan finds Green Mountain grills, Slingboxes and BGH air
+  conditioners.** Not yet tried on real hardware.
+- **Android TV and Google TV remotes.** Pair by typing the code the TV shows,
+  then use its keys, volume and inputs, and see what app is open. Not yet tried
+  on real hardware.
+- **IKEA TRÅDFRI gateways.** Pair with the code on the gateway's label, then
+  control its lights, groups, outlets and blinds without IKEA's app. Blinds ask
+  before they move. Not yet tried on real hardware.
+- **Tuya Wi-Fi gas alarms.** Enter the alarm's local key to see its readings,
+  test it and set its sound. Anything that could silence it asks first. Not yet
+  tried on real hardware.
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its
@@ -34,6 +54,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   said how fast it goes. Power meters can be zeroed, bike and running sensors
   reset, and standard clocks set to the phone's time. Not yet tried on real
   hardware.
+- **More standard Bluetooth devices.** Speakers, headsets and hearing aids that
+  follow the Bluetooth LE Audio standard: volume, mute, inputs, hearing presets,
+  and play, pause and skip. I/O modules: every switch and meter on its own, with
+  its own name and unit; turning something on asks first. Glucose sensors: the
+  reading, trend and sensor status, for information only, not for deciding on
+  treatment. Also door and motion sensors, position and speed sensors, air
+  quality, noise and pollen readings, device clocks, and whether a battery is
+  charging. A Bluetooth keyboard or mouse now says to pair it in the phone's
+  settings instead of showing raw bytes. Not yet tried on real hardware.
+- **Stored readings can be counted and stopped** on standard glucose meters and
+  pulse oximeters. Not yet tried on real hardware.
 - **Devices that hang up on a quiet phone stay connected.** While a device's
   screen is open the app now sends the small message its maker's app does, for
   Govee lights, Acaia scales, Even G1 glasses, Marstek batteries and others. Not
@@ -41,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
+- **Easee chargers, Orbit B-hyve hose timers and GE Cync lights over
+  Bluetooth**, with your own details and no cloud: a charger's PIN and serial
+  number, or the key from your Orbit or Cync account. Turn charging on and off,
+  set its current and light; open and shut each valve; switch, dim and colour a
+  light. Letting current or water flow asks first, and stopping never does. Cync
+  is not on iPhone and iPad yet. Not yet tried on real hardware.
 - **Alarms on the A170 and A1310 pill boxes.** Set times, which the box keeps
   and rings without the phone. The app sets the box's clock with them. An A170
   can ring every day, on the weekdays you pick or once; an A1310 only every
@@ -117,6 +154,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time of each, and are still there the next time you connect. These are the
   ones the app received: it cannot fetch what the meter saved to its own
   clipboard.
+- **Controls for four more Bluetooth devices.** The Anova Precision Cooker Mini
+  can be set, started and stopped, and shows its water temperature, state and
+  timer; it asks before it heats, and shows which unit it is using. A Hunter
+  NODE-BT sprinkler controller takes your PIN once, then waters either station
+  for up to five minutes, stops, and shows its battery and state. The Yogasleep
+  Dohm Connect has its power switch and fan speed, and Bose Sleepbuds II their
+  volume. Stopping never asks. Not yet tried on real hardware.
 
 - **BIO-key TouchLock padlocks.** The app pairs with one that hides its
   controls until then, keeps the password you type in, and can press Unlock,

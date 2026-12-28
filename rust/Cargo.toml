@@ -88,7 +88,7 @@ aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
 # OS randomness for the per-message IV; works on every target the app builds
 # for, unlike pulling in the whole `rand` stack for one 16-byte fill.
-getrandom = "0.4"
+getrandom = { version = "0.4", features = ["sys_rng"] }
 # Wemo SoftAP setup encryption: the passphrase key is MD5(keydata||salt) and
 # the ciphertext is base64-encoded (see protocol::wemo_setup, transcribed from
 # the spec's reproducible test vectors). AES-128-CBC/PKCS7 reuses the aes+cbc
@@ -114,6 +114,23 @@ num-bigint = "0.5"
 # (RFC 4493) and CTR are a few lines there over `aes`, tested against the
 # specs' vectors.
 p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+# The IKEA gateway's CoAP rides DTLS 1.2 with a pre-shared key and AES-128-CCM-8
+# (RFC 6655, protocol::dtls_psk). `dimpl` is the handshake and record layer:
+# sans-IO, so the socket stays in Dart, and tested upstream against OpenSSL and
+# wolfSSL. Its features are all OFF on purpose. They pull in a whole TLS
+# algorithm set (P-384, ML-KEM, ChaCha20, X.509, or aws-lc's C build) for
+# suites the gateway does not speak; the one suite it needs is wired up from
+# `aes`, `ccm` and `sha2` in protocol::dtls_psk instead. `aes-gcm` is there
+# because dimpl refuses a provider with no DTLS 1.3 suite, even for 1.2 only,
+# and Easee chargers' local session (protocol::ble_session::easee) uses it.
+dimpl = { version = "0.10", default-features = false }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+ccm = { version = "0.6", default-features = false, features = ["alloc"] }
+# An Android TV knows a paired remote by a self-signed RSA-2048 client
+# certificate (protocol::android_tv). `rsa` makes and signs with the key; the
+# certificate itself is a few DER fields written there. The key only ever signs
+# its own certificate here, and TLS (BoringSSL, through dart:io) uses it after.
+rsa = { version = "0.10", default-features = false, features = ["encoding", "getrandom", "pkcs1v15"] }
 gif = { version = "0.14", default-features = false, features = ["color_quant", "std"] }
 # UV print exports (uv_art): PNGs written a row at a time, because a whole bed
 # at 720 dpi does not fit in a phone's memory, and stamped with their physical
@@ -130,6 +147,15 @@ png = "0.18"
 # library; see src/serial.rs for the one guard that trade needs.
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 serialport = { version = "4.10", default-features = false }
+
+# Searching for RSA primes takes minutes without optimization, and a debug
+# library is what `flutter run` and the Dart tests load.
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.crypto-primes]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3
 
 # Release profile tuned for the mobile cdylib/staticlib the app ships: the
 # library rides inside every APK/IPA download, so binary size wins over the

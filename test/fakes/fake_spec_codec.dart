@@ -73,6 +73,9 @@ class FakeSpecCodec implements SpecCodec {
   /// stays what existing tests destructure.
   final List<int?> encodeEntityValueIndexes = [];
 
+  /// The `current` frame each [encodeEntityValue] call carried.
+  final List<List<int>?> encodeEntityValueCurrents = [];
+
   /// Returned by [encodeImageFrame]; defaults to a single write echoing the
   /// pixels, targeting service 'srv' / characteristic 'chr'.
   final ImageWritePlanDto? imagePlan;
@@ -469,7 +472,9 @@ class FakeSpecCodec implements SpecCodec {
     required String entityName,
     int? entityIndex,
     required double value,
+    List<int>? current,
   }) async {
+    encodeEntityValueCurrents.add(current);
     encodeEntityValueCalls.add((entityName: entityName, value: value));
     encodeEntityValueIndexes.add(entityIndex);
     if (encodeEntityValueError != null) throw encodeEntityValueError!;
@@ -577,6 +582,53 @@ class FakeSpecCodec implements SpecCodec {
     required Map<String, double> params,
     required int maxPayloadPerWrite,
   }) async => exchangePlan;
+
+  @override
+  Future<String?> standardCommandNeeds({
+    required String serviceUuid,
+    required String charUuid,
+  }) async => null;
+
+  @override
+  Future<ImageWritePlanDto> encodeStandardCommand({
+    required String serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required List<int> state,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<DigitalStateDto>> decodeDigitals(
+    List<int> bytes, {
+    int? count,
+  }) async => const [];
+
+  @override
+  Future<List<int>> encodeDigital({
+    required int count,
+    required int index,
+    required bool on,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<AnalogFormatDto> describeAnalog({
+    List<int>? presentation,
+    List<int>? validRange,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<double?> decodeAnalog(
+    List<int> bytes, {
+    List<int>? presentation,
+  }) async => null;
+
+  @override
+  Future<List<int>> encodeAnalog(
+    double value, {
+    List<int>? presentation,
+    List<int>? validRange,
+  }) => throw UnimplementedError();
 
   /// Returned by [panelResolutionFromReply].
   PanelResolutionDto? panelReplyResolution;
@@ -840,6 +892,43 @@ class FakeSpecCodec implements SpecCodec {
       fields: binaryReplyFields ?? const {},
     );
   }
+
+  /// Fills nothing: the bytes of a fake request are whatever a test says.
+  @override
+  Future<Uint8List> plainLanSettle({
+    required PlainLanFrameDto frame,
+    required Map<String, String> fields,
+  }) async => frame.payload;
+
+  /// What [plainLanRefusal] answers; the default allows everything.
+  String? plainRefusal;
+
+  @override
+  Future<String?> plainLanRefusal({
+    required List<int> payload,
+    required Map<String, String> fields,
+  }) async => plainRefusal;
+
+  /// What [binaryDiscoveryFields] answers; the default names nothing.
+  Map<String, String>? Function(List<int> datagram)? binaryDiscovery;
+
+  @override
+  Future<Map<String, String>?> binaryDiscoveryFields({
+    required List<int> datagram,
+  }) async => binaryDiscovery?.call(datagram);
+
+  /// The webOS request envelope, which is all a fake set needs to see.
+  @override
+  Future<String> renderNetworkWebsocketQuery({
+    required String specYaml,
+    required String uri,
+    required int requestId,
+  }) async => jsonEncode({
+    'id': requestId,
+    'type': 'request',
+    'uri': uri,
+    'payload': <String, Object?>{},
+  });
 
   @override
   Future<Uint8List?> plainLanAddress({
