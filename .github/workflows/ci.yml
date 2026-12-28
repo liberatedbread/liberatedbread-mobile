@@ -509,7 +509,11 @@ jobs:
   unit-tests:
     name: Flutter (unit + widget tests, coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Above what a healthy cold run needs. It was 20, set when the suite took a
+    # minute; at some 6,000 tests the job takes 14-18, and run 52254849116 was
+    # cancelled at 20 with every test passing, because two caches had been
+    # evicted and the codegen build had to be done again.
+    timeout-minutes: 30
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -616,8 +620,14 @@ jobs:
       # LB_REQUIRE_RUST_LIB: the step above built the library, so one that is
       # present but will not load (wrong arch, missing symbol, content-hash
       # mismatch) fails here instead of turning every FFI suite into a skip.
+      #
+      # --concurrency: a test isolate per core, as scripts/test.sh passes. The
+      # test runner's own default is half the cores, two of this machine's four,
+      # which left it idle about half the time. An eighth of the suite, held to
+      # two hyperthreaded cores with coverage on: 144 and 154 s at two, 114 and
+      # 119 s at four.
       - run: >-
-          flutter test --coverage
+          flutter test --coverage --concurrency="$(nproc)"
           --exclude-tags=netdisco,live_ble,live_radio,live_wifi,hardware
         env:
           LB_REQUIRE_RUST_LIB: '1'
