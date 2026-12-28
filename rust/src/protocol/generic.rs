@@ -179,6 +179,13 @@ impl DeviceProtocol for GenericProtocol {
                 uuid: char_uuid.to_string(),
             })?;
 
+        if let Some(decoded) = super::anova_mini::decode_value(&self.spec, characteristic, bytes)
+            .or_else(|| super::hunter_node::decode_value(&self.spec, characteristic, bytes))
+            .or_else(|| super::dohm::decode_value(characteristic, bytes))
+        {
+            return decoded;
+        }
+
         // Before `format_match`, which would turn away a long reading.
         if let Some(decoded) = super::precaster_ldm::decode_value(characteristic, bytes) {
             return Ok(decoded);

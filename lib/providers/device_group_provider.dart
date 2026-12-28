@@ -166,7 +166,7 @@ Future<void> forgetDevice({
     panelResolutions: panelResolutions,
   );
   // The secrets a BLE record can own. What its commands are filled from, such
-  // as a padlock's password, and a Rabbit Air's key: a Rabbit Air driven over BLE files
+  // as a padlock's password, what a session logs in with, such as a sprinkler's PIN, and a Rabbit Air's key: a Rabbit Air driven over BLE files
   // its AES user key under the BLE identity until a handshake reveals the
   // Thing ID (RabbitAirBleControl.bleScope), and nothing else ever clears
   // that scope. Forgetting the device has to mean forgetting it — see the
@@ -197,7 +197,8 @@ Future<void> forgetDevice({
 /// - LED designs saved against it, and its remembered panel size;
 /// - health measurements and other readings recorded from it;
 /// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one and
-///   holds none under [newId] yet.
+///   holds none under [newId] yet;
+/// - the values its spec had the user enter, on the same terms.
 ///
 /// The order is the crash-safe one: every write under [newId] lands before
 /// anything under [oldId] is removed, so dying half-way leaves the old row

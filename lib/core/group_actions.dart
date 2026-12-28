@@ -419,7 +419,8 @@ Iterable<({EntityDto entity, EntityActionDto action})> _controlActions(
       continue;
     }
     for (final action in entity.actions) {
-      if (action.commandName == null) continue;
+      // One that asks first has nobody to ask here.
+      if (action.commandName == null || action.askFirst != null) continue;
       yield (entity: entity, action: action);
     }
   }

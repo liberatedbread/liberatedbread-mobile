@@ -18,7 +18,7 @@ use crate::spec::parser::parse_device_spec;
 use crate::spec::types::{
     name_has_prefix, normalize_service_type, Characteristic, CharacteristicProperty, Command,
     DeviceSpec, Entity, FormatField, Identification, MacPrefix, MacPrefixConfidence, Parameter,
-    SafetyAdvisory, SecurityAdvisory, Service,
+    SafetyAdvisory, SecurityAdvisory, Service, TemplateElement,
 };
 
 // ── DTO types for the FFI boundary ──────────────────────────────────────────
@@ -607,6 +607,67 @@ pub struct EntityActionDto {
     /// it sends; without them the command is missing a parameter and the
     /// encoder refuses it. Empty for a plain binding.
     pub fixed_params: HashMap<String, f64>,
+    /// The characteristic to read just before a `set_value`, and hand to
+    /// [`encode_entity_value`] as `current`: the value goes out inside the
+    /// frame that is there. `None` when it stands alone.
+    pub current_from: Option<String>,
+    /// What to ask before sending this. `None` sends on the tap.
+    pub ask_first: Option<AskFirstDto>,
+}
+
+/// The question to put before a command that starts heat, water or motion,
+/// and what to check on the device first. See
+/// [`crate::spec::types::AskFirst`].
+#[derive(Debug, Clone)]
+pub struct AskFirstDto {
+    pub message: String,
+    pub confirm_label: String,
+    /// What the user supplies or may change: every parameter the command
+    /// leaves open, and every defaulted one.
+    pub params: Vec<ParameterDto>,
+    /// Read this and show it with the question; if it cannot be read, do not
+    /// send. Both or neither are set.
+    pub read_service_uuid: Option<String>,
+    pub read_characteristic_uuid: Option<String>,
+    /// The decoded field naming the unit the numbers are in.
+    pub unit_field: Option<String>,
+    /// The decoded field that must read [`Self::require_value`], and what to
+    /// say when it does not. All three or none are set.
+    pub require_field: Option<String>,
+    pub require_value: Option<String>,
+    pub refusal: Option<String>,
+}
+
+fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
+    let ask = command.ask_first.as_ref()?;
+    let referenced = |name: &str| {
+        command.template.as_ref().is_some_and(|template| {
+            template
+                .iter()
+                .any(|e| matches!(e, TemplateElement::Param(p) if p == name))
+        })
+    };
+    let read = ask
+        .read
+        .as_deref()
+        .and_then(|uuid| spec.find_decodable_characteristic(uuid));
+    Some(AskFirstDto {
+        message: ask.message.clone(),
+        confirm_label: ask.confirm_label.clone(),
+        params: command
+            .parameters
+            .iter()
+            .flat_map(|set| set.params.iter())
+            .filter(|(name, p)| referenced(name) && p.auto.is_none() && p.source.is_none())
+            .map(|(name, p)| ParameterDto::from((name.as_str(), p)))
+            .collect(),
+        read_service_uuid: read.map(|(service, _)| service.uuid.clone()),
+        read_characteristic_uuid: read.map(|(_, c)| c.uuid.clone()),
+        unit_field: ask.unit_field.clone(),
+        require_field: ask.require.as_ref().map(|r| r.field.clone()),
+        require_value: ask.require.as_ref().map(|r| r.value.clone()),
+        refusal: ask.require.as_ref().map(|r| r.refusal.clone()),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -1621,6 +1682,13 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         min: action.min.map(|v| v as f64),
         max: action.max.map(|v| v as f64),
         fixed_params: action.fixed_values.iter().cloned().collect(),
+        current_from: action
+            .needs_current
+            .then(|| action.characteristic.uuid.clone()),
+        ask_first: action
+            .command_name
+            .and_then(|name| action.characteristic.commands.as_ref()?.get(name))
+            .and_then(|command| ask_first_dto(spec, command)),
     };
     let actions: Vec<EntityActionDto> = resolved.iter().map(action_dto).collect();
     // Only worth asking when the answer can be decoded: without a `format:`
@@ -1787,8 +1855,13 @@ impl From<(&Characteristic, &str, &Command)> for CommandDto {
                 .locate_kind()
                 .filter(|_| !crate::codec::types::requires_ordered_writes(characteristic, cmd))
                 .map(|kind| kind.as_str().to_string()),
-            advanced: cmd.advanced,
-            advanced_reason: cmd.advanced_reason.clone(),
+            // The typed command list has one way to ask, and a command that
+            // must ask first uses it there.
+            advanced: cmd.advanced || cmd.ask_first.is_some(),
+            advanced_reason: cmd
+                .advanced_reason
+                .clone()
+                .or_else(|| cmd.ask_first.as_ref().map(|ask| ask.message.clone())),
             // Same as commands: `params` is an IndexMap, so plain iteration
             // yields the spec's declaration order.
             parameters: cmd
@@ -2100,7 +2173,21 @@ pub fn encode_entity_value(
     value: f64,
 ) -> anyhow::Result<EntityWriteDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    encode_entity_value_with_spec(&spec, entity_name, entity_index, value)
+    encode_entity_value_with_spec(&spec, entity_name, entity_index, value, None)
+}
+
+/// [`encode_entity_value`] for an action that names an
+/// [`EntityActionDto::current_from`]: `current` is what that characteristic
+/// just read.
+pub fn encode_entity_value_into(
+    spec_yaml: String,
+    entity_name: String,
+    entity_index: Option<u32>,
+    value: f64,
+    current: Vec<u8>,
+) -> anyhow::Result<EntityWriteDto> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    encode_entity_value_with_spec(&spec, entity_name, entity_index, value, Some(current))
 }
 
 /// [`encode_entity_value`] against a spec that is already parsed — the body
@@ -2110,6 +2197,7 @@ pub(crate) fn encode_entity_value_with_spec(
     entity_name: String,
     entity_index: Option<u32>,
     value: f64,
+    current: Option<Vec<u8>>,
 ) -> anyhow::Result<EntityWriteDto> {
     let entity = select_entity(spec, &entity_name, entity_index)?;
 
@@ -2143,6 +2231,17 @@ pub(crate) fn encode_entity_value_with_spec(
     let raw = transform.encode_for(value, &value_type).ok_or_else(|| {
         anyhow::anyhow!("entity '{entity_name}' declares scale 0, which cannot be inverted")
     })?;
+
+    if action.needs_current {
+        let current = current.ok_or_else(|| {
+            anyhow::anyhow!("'{entity_name}' is set inside the device's current frame, unread")
+        })?;
+        return Ok(EntityWriteDto {
+            service_uuid: action.service.uuid.clone(),
+            characteristic_uuid: action.characteristic.uuid.clone(),
+            bytes: patch_current(action, current, raw)?,
+        });
+    }
 
     let mut sent_command = None;
     let bytes = match action.command_name {
@@ -2196,6 +2295,46 @@ pub(crate) fn encode_entity_value_with_spec(
         characteristic_uuid: action.characteristic.uuid.clone(),
         bytes,
     })
+}
+
+/// `current` with the field an action's one parameter is named after set to
+/// `raw`, and every other byte as the device had it.
+fn patch_current(
+    action: &bindings::ResolvedAction<'_>,
+    mut current: Vec<u8>,
+    raw: f64,
+) -> anyhow::Result<Vec<u8>> {
+    let name = action.user_params.first().copied().unwrap_or_default();
+    let command = action
+        .command_name
+        .and_then(|command| action.characteristic.commands.as_ref()?.get(command));
+    let field = action
+        .characteristic
+        .format
+        .iter()
+        .flatten()
+        .find(|f| f.name == name);
+    let (Some(command), Some(field)) = (command, field) else {
+        anyhow::bail!("'{name}' vanished from the spec");
+    };
+    let expected = crate::codec::types::encoded_len(command);
+    if expected != Some(current.len()) {
+        anyhow::bail!(
+            "the device's frame is {} bytes, not the {expected:?} this command writes",
+            current.len()
+        );
+    }
+    let (min, max) = (action.min.map(|v| v as f64), action.max.map(|v| v as f64));
+    if min.is_some_and(|m| raw < m) || max.is_some_and(|m| raw > m) {
+        anyhow::bail!("{raw} is outside what '{name}' may be");
+    }
+    let value =
+        crate::codec::types::encode_scalar(raw, &field.field_type, name, field.is_big_endian())?;
+    current
+        .get_mut(field.offset..field.offset + value.len())
+        .ok_or_else(|| anyhow::anyhow!("'{name}' is past the end of the frame"))?
+        .copy_from_slice(&value);
+    Ok(current)
 }
 
 // ── Network (SOAP) control ──────────────────────────────────────────────────

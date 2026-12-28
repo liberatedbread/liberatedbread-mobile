@@ -12,6 +12,7 @@ import '../providers/spec_codec_provider.dart';
 import '../services/ble_credentials.dart';
 import '../services/spec_codec.dart';
 import 'confirm_dialog.dart';
+import 'decoded_value_widget.dart' show serviceWriteKey, serviceWritesProvider;
 import 'device_credentials_card.dart';
 
 /// Asks for the values a Bluetooth device's commands carry and the app has
@@ -21,10 +22,20 @@ class BleCredentialsSection extends ConsumerStatefulWidget {
   final String deviceId;
   final String specYaml;
 
+  /// Whether the values are the bytes a command carries, typed as hex. One a
+  /// session logs in with, such as a sprinkler's PIN, is kept as typed.
+  final bool typedAsBytes;
+
+  /// The device's services, whose readings are asked for again once there is
+  /// something to log in with.
+  final List<String> serviceUuids;
+
   const BleCredentialsSection({
     super.key,
     required this.deviceId,
     required this.specYaml,
+    this.typedAsBytes = true,
+    this.serviceUuids = const [],
   });
 
   @override
@@ -85,13 +96,25 @@ class _BleCredentialsSectionState extends ConsumerState<BleCredentialsSection> {
   }
 
   Future<void> _save(String name, String value) async {
-    final bytes = tryParseHex(value);
-    if (bytes == null || bytes.isEmpty) {
-      throw const FormatException('enter it as hex bytes, like 01 aa 2f');
+    var kept = value;
+    if (widget.typedAsBytes) {
+      final bytes = tryParseHex(value);
+      if (bytes == null || bytes.isEmpty) {
+        throw const FormatException('enter it as hex bytes, like 01 aa 2f');
+      }
+      kept = bytesToHex(bytes);
     }
-    await ref
-        .read(deviceCredentialStoreProvider)
-        .save(_identity, name, bytesToHex(bytes));
+    final container = ProviderScope.containerOf(context, listen: false);
+    await ref.read(deviceCredentialStoreProvider).save(_identity, name, kept);
+    for (final service in widget.serviceUuids) {
+      container
+          .read(
+            serviceWritesProvider(
+              serviceWriteKey(widget.deviceId, service),
+            ).notifier,
+          )
+          .wrote();
+    }
     if (mounted) await _refresh();
   }
 
@@ -128,15 +151,16 @@ class _BleCredentialsSectionState extends ConsumerState<BleCredentialsSection> {
         children: [
           if (_missing.isNotEmpty) ...[
             DeviceCredentialsCard(missing: _missing, onSave: _save),
-            Padding(
-              padding: const EdgeInsets.only(top: 6, left: 4),
-              child: Text(
-                'Type them as hex bytes, like 01 aa 2f.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+            if (widget.typedAsBytes)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, left: 4),
+                child: Text(
+                  'Type them as hex bytes, like 01 aa 2f.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            ),
           ],
           if (_anyHeld)
             TextButton.icon(

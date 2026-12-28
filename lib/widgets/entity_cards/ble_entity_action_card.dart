@@ -10,6 +10,7 @@ import '../../core/entity_icon.dart';
 import '../../core/error_text.dart';
 import '../../core/value_format.dart';
 import '../../services/spec_codec.dart';
+import '../ask_first.dart';
 import '../confirm_dialog.dart';
 import '../decoded_value_widget.dart';
 import '../entity_value.dart';
@@ -153,6 +154,24 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
   }) async {
     final commandName = action.commandName;
     if (commandName == null) return;
+    // Before anything is marked as sending: nothing is, and a Stop on this
+    // card must not wait for a question.
+    final Map<String, double>? answered;
+    try {
+      answered = await askFirst(
+        context,
+        title: widget.entity.name,
+        deviceId: widget.deviceId,
+        specYaml: widget.specYaml,
+        action: action,
+        chosen: params,
+      );
+    } catch (e) {
+      if (mounted) _showFailure(e, commandName);
+      return;
+    }
+    if (answered == null || !mounted) return;
+    final toSend = answered;
     // [assume] is applied HERE, not on success, and rolled back to this
     // snapshot if the write is refused. This setState is what rebuilds the
     // card for the "sending" state, and it lands long before the write
@@ -176,7 +195,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
-        params: action.withFixed(params),
+        params: action.withFixed(toSend),
         stateServiceUuid: widget.stateServiceUuid,
       );
       if (!mounted) return;
@@ -187,15 +206,7 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
       });
     } catch (e) {
       if (!mounted) return;
-      final text = friendlyErrorText(
-        e,
-        context: 'send ${action.commandName}',
-        fallback: 'The device did not accept that command.',
-      );
       setState(() {
-        _sendingRole = null;
-        _status = text;
-        _failed = true;
         // Rolled back to what was on screen before this send. The optimistic
         // value goes in above, BEFORE the write, so the control does not fall
         // through to `min` (or to no chip at all) for the length of a BLE
@@ -209,21 +220,35 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
         // the snapshot would put that stale assumption back.
         if (assume != null) _assumed = priorAssumed;
       });
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(text)));
-      // Said aloud as well: the status line swaps silently and a snackbar
-      // is a live region only on Android, so with VoiceOver a refused
-      // command sounded exactly like one that worked.
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          text,
-          Directionality.of(context),
-          assertiveness: Assertiveness.assertive,
-        ),
-      );
+      _showFailure(e, commandName);
     }
+  }
+
+  void _showFailure(Object error, String commandName) {
+    final text = friendlyErrorText(
+      error,
+      context: 'send $commandName',
+      fallback: 'The device did not accept that command.',
+    );
+    setState(() {
+      _sendingRole = null;
+      _status = text;
+      _failed = true;
+    });
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(text)));
+    // Said aloud as well: the status line swaps silently and a snackbar
+    // is a live region only on Android, so with VoiceOver a refused
+    // command sounded exactly like one that worked.
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        text,
+        Directionality.of(context),
+        assertiveness: Assertiveness.assertive,
+      ),
+    );
   }
 
   /// A fan speed or cover position as the user reads it: "40%" on the usual

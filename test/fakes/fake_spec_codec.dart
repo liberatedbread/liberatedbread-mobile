@@ -73,6 +73,9 @@ class FakeSpecCodec implements SpecCodec {
   /// stays what existing tests destructure.
   final List<int?> encodeEntityValueIndexes = [];
 
+  /// The `current` frame each [encodeEntityValue] call carried.
+  final List<List<int>?> encodeEntityValueCurrents = [];
+
   /// Returned by [encodeImageFrame]; defaults to a single write echoing the
   /// pixels, targeting service 'srv' / characteristic 'chr'.
   final ImageWritePlanDto? imagePlan;
@@ -469,7 +472,9 @@ class FakeSpecCodec implements SpecCodec {
     required String entityName,
     int? entityIndex,
     required double value,
+    List<int>? current,
   }) async {
+    encodeEntityValueCurrents.add(current);
     encodeEntityValueCalls.add((entityName: entityName, value: value));
     encodeEntityValueIndexes.add(entityIndex);
     if (encodeEntityValueError != null) throw encodeEntityValueError!;

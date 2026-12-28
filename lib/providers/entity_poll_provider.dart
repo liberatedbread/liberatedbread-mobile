@@ -62,15 +62,18 @@ class EntityPollCoordinator {
     if (last != null && DateTime.now().difference(last) < coalesceWindow) {
       return Future.value();
     }
-    final send = _send(deviceId, specYaml, poll, commandName).whenComplete(() {
-      _inFlight.remove(key);
-      _lastSent[key] = DateTime.now();
-    });
+    final send = _send(key, deviceId, specYaml, poll, commandName).whenComplete(
+      () {
+        // In braces: what this returned would be waited for, and it is itself.
+        _inFlight.remove(key);
+      },
+    );
     _inFlight[key] = send;
     return send;
   }
 
   Future<void> _send(
+    String key,
     String deviceId,
     String specYaml,
     EntityActionDto poll,
@@ -96,6 +99,8 @@ class EntityPollCoordinator {
           poll.characteristicUuid,
           bytes.toList(),
         );
+    // One that failed was not sent: the next may go at once.
+    _lastSent[key] = DateTime.now();
   }
 }
 

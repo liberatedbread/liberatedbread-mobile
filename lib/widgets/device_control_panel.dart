@@ -17,6 +17,7 @@ import '../providers/saved_device_provider.dart' show savedDevicesProvider;
 import '../providers/spec_choice_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../screens/device_type_picker_screen.dart' show chooseDeviceType;
+import '../services/ble_credentials.dart';
 import '../services/ipl_setup_session.dart' show foreoProModeCommands;
 import '../services/number_registry.dart';
 import '../services/reading_recorder.dart' show recordedEntity;
@@ -416,6 +417,16 @@ class DeviceControlPanel extends ConsumerWidget {
         for (final action in control.entity.actions)
           if (action.commandName case final name?)
             '${normalizeUuid(action.characteristicUuid)}|$name',
+      // And what the cards ask in order to read.
+      for (final entity in [
+        for (final control in controls) control.entity,
+        for (final reading in readings) reading.entity,
+      ])
+        if (entity.poll case EntityActionDto(
+          :final characteristicUuid,
+          commandName: final name?,
+        ))
+          '${normalizeUuid(characteristicUuid)}|$name',
     };
     final cardStateChars = <String>{
       ...readingChars,
@@ -671,6 +682,8 @@ class DeviceControlPanel extends ConsumerWidget {
           key: const ValueKey('ble-credentials'),
           deviceId: deviceId,
           specYaml: match.yaml,
+          typedAsBytes: !bleSessionTakesCredentials(match.spec),
+          serviceUuids: [for (final service in services) service.uuid],
         ),
       if (listedControls.isNotEmpty)
         _ControlsSection(

@@ -491,7 +491,17 @@ class RealSpecCodec implements SpecCodec {
     required String entityName,
     int? entityIndex,
     required double value,
+    List<int>? current,
   }) {
+    if (current != null) {
+      return rust.encodeEntityValueInto(
+        specYaml: specYaml,
+        entityName: entityName,
+        entityIndex: entityIndex,
+        value: value,
+        current: current,
+      );
+    }
     final held = _held(specYaml);
     if (held != null) {
       return held.encodeEntityValue(

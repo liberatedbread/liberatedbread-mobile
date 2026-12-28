@@ -815,7 +815,7 @@ pub struct PayloadFormatField {
 /// integers, `wemo-devices` quotes them, and a consumer that honoured only one
 /// spelling would silently render half the catalogue's enumerations as raw
 /// numbers.
-fn value_table(values: Option<&serde_yaml::Value>) -> Vec<(String, String)> {
+pub(crate) fn value_table(values: Option<&serde_yaml::Value>) -> Vec<(String, String)> {
     let Some(serde_yaml::Value::Mapping(map)) = values else {
         return Vec::new();
     };
@@ -3047,6 +3047,40 @@ pub struct Command {
     /// rather than failing the whole spec.
     #[serde(default)]
     pub protocol_id: Option<serde_yaml::Value>,
+    /// What to ask before sending this, for a command that starts heat, water
+    /// or motion. Stated by the handler that makes the command sendable, not
+    /// by a spec.
+    #[serde(skip)]
+    pub ask_first: Option<AskFirst>,
+}
+
+/// The question a control puts before it sends a [`Command`], and what it
+/// checks on the device first.
+///
+/// Unlike [`Command::advanced`], which keeps a command off the entity cards,
+/// this one is drawn on a card that asks. Whatever the template leaves to the
+/// user is asked for in the same place.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AskFirst {
+    pub message: String,
+    /// The word on the button that sends it.
+    pub confirm_label: String,
+    /// A characteristic to read and show with the question. Unreadable means
+    /// unsent.
+    pub read: Option<String>,
+    /// Of [`Self::read`]'s fields, the one naming the unit the user's numbers
+    /// are in. Unknown means unsent.
+    pub unit_field: Option<String>,
+    /// What [`Self::read`] must say for the command to be sent at all.
+    pub require: Option<AskRequirement>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AskRequirement {
+    pub field: String,
+    pub value: String,
+    /// What to tell the user when it says something else.
+    pub refusal: String,
 }
 
 /// What a locator command does to make the device noticeable.
@@ -3250,6 +3284,12 @@ pub struct Parameter {
     /// them from 0, a number being all that crosses to a control.
     #[serde(default)]
     pub texts: Option<Vec<String>>,
+    /// The number of decimals a `string` parameter's number is written with.
+    /// Such a parameter is a number to everything but the wire, so it may be
+    /// bounded and defaulted like one. Stated by the handlers whose devices
+    /// take their numbers as text.
+    #[serde(skip)]
+    pub decimals: Option<u8>,
     /// Human-readable labels paired with `allowed`, for UI display.
     #[serde(default)]
     pub labels: Option<Vec<String>>,
@@ -3433,6 +3473,7 @@ impl Default for Parameter {
             default: None,
             allowed: None,
             texts: None,
+            decimals: None,
             labels: None,
             values: None,
             description: None,
@@ -3484,6 +3525,13 @@ impl Parameter {
     /// some text parameters: the digits of a whole number, for one counted in
     /// a `unit`, and which of [`Self::texts`] to send.
     pub fn carried_type(&self) -> ValueType {
+        if self.value_type == ValueType::String {
+            match self.decimals {
+                Some(0) => return ValueType::Uint32,
+                Some(_) => return ValueType::Float32,
+                None => {}
+            }
+        }
         let text = self.value_type == ValueType::String && self.is_user_settable();
         match (text, &self.texts, &self.unit) {
             (true, Some(_), _) => ValueType::Uint8,
