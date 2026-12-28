@@ -18648,6 +18648,7 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
         let mut var_alarmOnce = <bool>::sse_decode(deserializer);
         let mut var_alarmWeekdays = <bool>::sse_decode(deserializer);
         let mut var_alarmCommands = <Vec<String>>::sse_decode(deserializer);
+        let mut var_clockFirst = <Vec<String>>::sse_decode(deserializer);
         return crate::api::classic_api::ClassicPlanDto {
             endpoints: var_endpoints,
             connect_timeout_ms: var_connectTimeoutMs,
@@ -18660,6 +18661,7 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
             alarm_once: var_alarmOnce,
             alarm_weekdays: var_alarmWeekdays,
             alarm_commands: var_alarmCommands,
+            clock_first: var_clockFirst,
         };
     }
 }
@@ -28575,6 +28577,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::classic_api::ClassicPlanDto {
             self.alarm_once.into_into_dart().into_dart(),
             self.alarm_weekdays.into_into_dart().into_dart(),
             self.alarm_commands.into_into_dart().into_dart(),
+            self.clock_first.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -34507,6 +34510,7 @@ impl SseEncode for crate::api::classic_api::ClassicPlanDto {
         <bool>::sse_encode(self.alarm_once, serializer);
         <bool>::sse_encode(self.alarm_weekdays, serializer);
         <Vec<String>>::sse_encode(self.alarm_commands, serializer);
+        <Vec<String>>::sse_encode(self.clock_first, serializer);
     }
 }
 

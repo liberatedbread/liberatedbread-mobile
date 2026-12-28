@@ -383,6 +383,10 @@ class ClassicPlanDto {
   /// sends these, and would not know it if anyone else did.
   final List<String> alarmCommands;
 
+  /// What to send, in order, right before the clock: the spec's own
+  /// preamble to setting it.
+  final List<String> clockFirst;
+
   const ClassicPlanDto({
     required this.endpoints,
     required this.connectTimeoutMs,
@@ -395,6 +399,7 @@ class ClassicPlanDto {
     required this.alarmOnce,
     required this.alarmWeekdays,
     required this.alarmCommands,
+    required this.clockFirst,
   });
 
   @override
@@ -409,7 +414,8 @@ class ClassicPlanDto {
       alarmSlots.hashCode ^
       alarmOnce.hashCode ^
       alarmWeekdays.hashCode ^
-      alarmCommands.hashCode;
+      alarmCommands.hashCode ^
+      clockFirst.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -426,7 +432,8 @@ class ClassicPlanDto {
           alarmSlots == other.alarmSlots &&
           alarmOnce == other.alarmOnce &&
           alarmWeekdays == other.alarmWeekdays &&
-          alarmCommands == other.alarmCommands;
+          alarmCommands == other.alarmCommands &&
+          clockFirst == other.clockFirst;
 }
 
 /// A parameter to read back from the device before sending: the value of

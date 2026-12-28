@@ -167,6 +167,10 @@ pub struct StreamAlarms {
     pub one_off: bool,
     /// The code for each day, Monday first, on a model that takes them.
     pub weekdays: Option<[u8; 7]>,
+    /// What goes out, in order, right before the clock is set: the editor's
+    /// `send_first`, but for the clock itself and anything that would want a
+    /// value from someone or be confirmed first.
+    pub clock_first: Vec<String>,
 }
 
 /// One alarm. The date is the day a one-off rings, and for a repeating one
@@ -278,6 +282,25 @@ fn alarms(
                 })
         })
     };
+    let needs_nothing = |c: &&StreamCommand| {
+        !c.command.advanced
+            && c.command
+                .parameters
+                .iter()
+                .flat_map(|p| p.params.values())
+                .all(|p| !p.is_user_settable())
+    };
+    let clock_first = storage
+        .get("editor")
+        .and_then(|e| e.get("send_first"))
+        .and_then(Value::as_sequence)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|name| usable().find(|c| c.name == name))
+        .filter(needs_nothing)
+        .map(|c| c.name.clone())
+        .collect();
     let writes_a_slot = |c: &&StreamCommand| {
         let named = settable(c);
         named.contains(&"slot") && named.iter().all(|name| wanted.contains(name))
@@ -294,6 +317,7 @@ fn alarms(
         daily: code("every_day")?,
         one_off: takes("once"),
         weekdays: weekdays().filter(|_| takes("weekdays")),
+        clock_first,
     })
 }
 

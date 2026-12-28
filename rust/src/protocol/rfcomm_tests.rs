@@ -464,6 +464,8 @@ fn the_model_says_how_many_alarms_there_are() {
         .entities
         .iter()
         .all(|e| !e.name.starts_with("Clear Alarm")));
+    // The editor's send_first, but for the clock, which wants the time.
+    assert_eq!(spec.alarms.unwrap().clock_first, ["set_time_format"]);
     let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
     assert_eq!(plain.alarms, None);
     assert!(plain.alarm_writes(&[]).is_err());

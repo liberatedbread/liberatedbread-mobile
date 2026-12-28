@@ -116,7 +116,9 @@ void main() {
     final before = DateTime.now();
     await tester.tap(find.text('Set'));
     await tester.pumpAndSettle();
-    final clock = links.written.single;
+    expect(links.written, hasLength(2));
+    expect(links.written.first, [0x23, 0x53, 0x02, 0x00]);
+    final clock = links.written.last;
     expect(clock.sublist(0, 3), [0x23, 0x53, 0x01]);
     expect(clock[3], isIn([before.year - 2000, DateTime.now().year - 2000]));
     expect(clock, hasLength(9));
@@ -140,7 +142,12 @@ void main() {
     expect(links.connects, hasLength(1));
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
+    // Its clock is set again, and then the readings follow.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     expect(find.text('Connected'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -193,7 +200,8 @@ void main() {
     links.written.clear();
     await tester.tap(find.text('Replace'));
     await settle();
-    expect(links.written.first.sublist(0, 3), [0x23, 0x53, 0x01]);
+    expect(links.written.first, [0x23, 0x53, 0x02, 0x00]);
+    expect(links.written[1].sublist(0, 3), [0x23, 0x53, 0x01]);
     expect(box.slots.keys, [1, 2, 3, 4, 5, 6, 7]);
     expect(box.slots[1]!.sublist(0, 2), [1, 1], reason: 'on, every day');
     final cleared = [0, 0, 1, 1, 1, 1, 1, 0];
@@ -261,8 +269,11 @@ void main() {
     final links = FakeClassicLinks(reply: box.answer);
     await show(tester, links, name: 'A1310');
     await tester.tap(find.textContaining('I understand'));
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
+    // The handshake, then its clock, each write spaced as the box needs.
+    for (var i = 0; i < 2; i++) {
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));

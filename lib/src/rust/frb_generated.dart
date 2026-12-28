@@ -19081,8 +19081,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ClassicPlanDto dco_decode_classic_plan_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return ClassicPlanDto(
       endpoints: dco_decode_list_classic_endpoint_dto(arr[0]),
       connectTimeoutMs: dco_decode_u_32(arr[1]),
@@ -19095,6 +19095,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       alarmOnce: dco_decode_bool(arr[8]),
       alarmWeekdays: dco_decode_bool(arr[9]),
       alarmCommands: dco_decode_list_String(arr[10]),
+      clockFirst: dco_decode_list_String(arr[11]),
     );
   }
 
@@ -25489,6 +25490,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_alarmOnce = sse_decode_bool(deserializer);
     var var_alarmWeekdays = sse_decode_bool(deserializer);
     var var_alarmCommands = sse_decode_list_String(deserializer);
+    var var_clockFirst = sse_decode_list_String(deserializer);
     return ClassicPlanDto(
       endpoints: var_endpoints,
       connectTimeoutMs: var_connectTimeoutMs,
@@ -25501,6 +25503,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       alarmOnce: var_alarmOnce,
       alarmWeekdays: var_alarmWeekdays,
       alarmCommands: var_alarmCommands,
+      clockFirst: var_clockFirst,
     );
   }
 
@@ -33416,6 +33419,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.alarmOnce, serializer);
     sse_encode_bool(self.alarmWeekdays, serializer);
     sse_encode_list_String(self.alarmCommands, serializer);
+    sse_encode_list_String(self.clockFirst, serializer);
   }
 
   @protected
