@@ -225,13 +225,20 @@ fn alarms(
     let storage = scheduling.get("storage")?;
     let slots = storage.get("slots")?;
     let slots = slots.as_u64().or_else(|| {
-        // With the model unknown, the fewest any has.
-        slots
+        let counts: Vec<u64> = slots
             .as_mapping()?
             .iter()
             .filter(|(model, _)| this_model(model))
             .filter_map(|(_, n)| n.as_u64())
-            .min()
+            .collect();
+        // With the model unknown and the models' counts apart, there is no
+        // list to keep: writing the fewest leaves the rest of a bigger box
+        // ringing what they last held, and clearing the most writes a slot a
+        // smaller one does not have.
+        match counts[..] {
+            [first, ref rest @ ..] if rest.iter().all(|n| *n == first) => Some(first),
+            _ => None,
+        }
     })?;
     let mut wanted = vec!["slot", "enabled", "repeat"];
     wanted.extend(ALARM_DATE_AND_TIME);
@@ -258,10 +265,13 @@ fn alarms(
     let choices = storage.get("editor").and_then(|e| e.get("repeat_choices"));
     let takes = |choice: &str| {
         choices.and_then(Value::as_mapping).is_none_or(|models| {
-            models
+            let mut here = models
                 .iter()
                 .filter(|(model, _)| this_model(model))
-                .all(|(_, takes)| {
+                .peekable();
+            // A list that names no model here says nothing for this one.
+            here.peek().is_some()
+                && here.all(|(_, takes)| {
                     takes
                         .as_sequence()
                         .is_some_and(|t| t.iter().any(|c| c.as_str() == Some(choice)))
