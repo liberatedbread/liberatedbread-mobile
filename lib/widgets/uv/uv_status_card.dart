@@ -5,9 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/value_format.dart';
-import '../../models/uv_printer.dart';
 import '../../services/uv/uv_printer_controller.dart';
-import '../confirm_dialog.dart';
 import 'uv_commands.dart';
 
 /// What a UV printer is doing and how far along it is, with the buttons to
@@ -16,20 +14,6 @@ class UvStatusCard extends StatelessWidget {
   final UvPrinterController printer;
 
   const UvStatusCard(this.printer, {super.key});
-
-  Future<void> _stop(BuildContext context) async {
-    final phase = printer.status.phase;
-    if (phase == UvPhase.printing || phase == UvPhase.paused) {
-      final agreed = await confirmAction(
-        context,
-        title: 'Stop printing?',
-        message: 'The print cannot be picked up again from where it stopped.',
-        confirmLabel: 'Stop printing',
-      );
-      if (!agreed || !context.mounted) return;
-    }
-    await askUvPrinter(context, () => printer.run(const UvStop()));
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +62,9 @@ class UvStatusCard extends StatelessWidget {
                     ),
                   if (status.canStop)
                     FilledButton.tonalIcon(
-                      onPressed: () => unawaited(_stop(context)),
+                      // One tap: stopping is what the button says, and what a
+                      // print going wrong wants at once.
+                      onPressed: () => send(const UvStop()),
                       icon: const Icon(Icons.stop),
                       label: const Text('Stop'),
                     ),
