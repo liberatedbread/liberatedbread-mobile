@@ -18020,8 +18020,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AskFirstDto dco_decode_ask_first_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return AskFirstDto(
       message: dco_decode_String(arr[0]),
       confirmLabel: dco_decode_String(arr[1]),
@@ -18032,6 +18032,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       requireField: dco_decode_opt_String(arr[6]),
       requireValue: dco_decode_opt_String(arr[7]),
       refusal: dco_decode_opt_String(arr[8]),
+      stopWhen: dco_decode_opt_Map_String_f_64_None(arr[9]),
     );
   }
 
@@ -21379,6 +21380,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, double>? dco_decode_opt_Map_String_f_64_None(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_Map_String_f_64_None(raw);
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
@@ -24236,6 +24243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_requireField = sse_decode_opt_String(deserializer);
     var var_requireValue = sse_decode_opt_String(deserializer);
     var var_refusal = sse_decode_opt_String(deserializer);
+    var var_stopWhen = sse_decode_opt_Map_String_f_64_None(deserializer);
     return AskFirstDto(
       message: var_message,
       confirmLabel: var_confirmLabel,
@@ -24246,6 +24254,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       requireField: var_requireField,
       requireValue: var_requireValue,
       refusal: var_refusal,
+      stopWhen: var_stopWhen,
     );
   }
 
@@ -28799,6 +28808,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Map<String, double>? sse_decode_opt_Map_String_f_64_None(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_Map_String_f_64_None(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -32250,6 +32272,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.requireField, serializer);
     sse_encode_opt_String(self.requireValue, serializer);
     sse_encode_opt_String(self.refusal, serializer);
+    sse_encode_opt_Map_String_f_64_None(self.stopWhen, serializer);
   }
 
   @protected
@@ -36094,6 +36117,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_Map_String_String_None(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_Map_String_f_64_None(
+    Map<String, double>? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_Map_String_f_64_None(self, serializer);
     }
   }
 

@@ -639,6 +639,10 @@ pub struct AskFirstDto {
     pub require_field: Option<String>,
     pub require_value: Option<String>,
     pub refusal: Option<String>,
+    /// The chosen values that make this send a stop, which goes without the
+    /// question: every one named, at the value given. `None` when the
+    /// command is never one.
+    pub stop_when: Option<HashMap<String, f64>>,
 }
 
 fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
@@ -670,6 +674,7 @@ fn ask_first_dto(spec: &DeviceSpec, command: &Command) -> Option<AskFirstDto> {
         require_field: ask.require.as_ref().map(|r| r.field.clone()),
         require_value: ask.require.as_ref().map(|r| r.value.clone()),
         refusal: ask.require.as_ref().map(|r| r.refusal.clone()),
+        stop_when: (!ask.stop_when.is_empty()).then(|| ask.stop_when.iter().cloned().collect()),
     })
 }
 

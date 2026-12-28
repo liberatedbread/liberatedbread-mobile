@@ -136,6 +136,8 @@ fn heat_is_asked_about_with_the_unit_and_stopping_is_not() {
         assert_eq!(ask.read_characteristic_uuid.as_deref(), Some(ANOVA_STATE));
         assert!(ask.unit_field.is_some(), "{command}");
         assert!(ask.params.iter().any(|p| p.name == "setpoint"));
+        // A setpoint or timer of 0 is still heat: it is asked about.
+        assert!(ask.stop_when.is_none(), "{command}");
     }
     let unit = control(&yaml, "set_temperature_unit").1.ask_first.unwrap();
     assert_eq!(unit.require_value.as_deref(), Some("idle"));
