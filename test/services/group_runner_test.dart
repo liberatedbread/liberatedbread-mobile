@@ -476,6 +476,34 @@ void main() {
       expect(codec.encodeImageCalls.single.height, 16);
     });
 
+    test(
+      'a size no panel has is refused where the spec has no limit',
+      () async {
+        final ble = FakeBleService(servicesToReturn: const [_controlService]);
+        final codec = FakeSpecCodec()
+          ..panelProbeResult = PanelProbeDto(
+            serviceUuid: _svc,
+            writeCharacteristicUuid: _cmdChar,
+            notifyCharacteristicUuid: _cmdChar,
+            bytes: Uint8List.fromList([0x01]),
+          )
+          ..panelReplyResolution = const PanelResolutionDto(
+            width: 0xFFFF,
+            height: 0xFFFF,
+          );
+        final spec = _prideSpec(
+          category: 'display',
+          imageUpload: _upload(reported: true, maxWidth: null, maxHeight: null),
+        );
+        await run(
+          GroupRunner(ble: ble, codec: codec, panelQueryListen: Duration.zero),
+          [_member('A', spec: spec, yaml: 'y')],
+        );
+        expect(codec.encodeImageCalls.single.width, 16);
+        expect(codec.encodeImageCalls.single.height, 16);
+      },
+    );
+
     /// Enough writes, paced, that a stop lands with some still to send.
     ImageWritePlanDto threeWritePlan() => ImageWritePlanDto(
       serviceUuid: _svc,

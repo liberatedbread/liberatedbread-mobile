@@ -1310,6 +1310,13 @@ fn the_vendored_spotled_panel_is_driven() {
         .unwrap()
         .expect("a size");
     assert_eq!((size.width, size.height), (96, 16));
+    // The spec states no maximum, so a size no panel has is still refused.
+    let huge = vec![
+        0x0D, 0x13, 0, 1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x14, 0x64, 1,
+    ];
+    assert!(panel_resolution_from_reply(yaml.clone(), vec![huge])
+        .unwrap()
+        .is_none());
 
     let red = [255u8, 0, 0].repeat(96 * 16);
     let still = encode_image_frame(yaml.clone(), 96, 16, red.clone(), 0, 244).unwrap();
