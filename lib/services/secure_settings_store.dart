@@ -152,6 +152,46 @@ class SecureSettingsStore implements SettingsStore {
       !prefs.containsKey(freshInstallMarkerKey) &&
       !prefs.containsKey(AppConstants.termsAcceptedKey);
 
+  /// A fresh-install verdict taken at launch and not yet acted on.
+  ///
+  /// Plain preferences, like [freshInstallMarkerKey] and for the same reason,
+  /// and NOT the keyring: the whole point is to hold the verdict while the
+  /// keyring is not being touched. Present only between [notePendingWipe] and
+  /// the [reconcileInstall] that carries it out.
+  static const String wipePendingKey = 'secure_store_wipe_pending';
+
+  /// Take the fresh-install verdict now and PERSIST it, for a caller that
+  /// will reconcile later (Linux, at the keyring's first use).
+  ///
+  /// The evidence [isFreshInstall] reads does not keep: accepting the Terms
+  /// gate writes [AppConstants.termsAcceptedKey], after which the same
+  /// install reads as an update. Holding the verdict in memory was not
+  /// enough — a first session whose keyring was locked, or that simply never
+  /// reached a secret, ended with no wipe and no marker, and the next launch
+  /// (Terms accepted, keyring open) adopted the previous install's
+  /// credentials outright. Written here, before `runApp` and so before the
+  /// gate can be accepted, the verdict survives until a session actually
+  /// opens the keyring, however many launches later that is.
+  ///
+  /// Returns the verdict, which the caller should also hand to
+  /// [reconcileInstall] as `fresh:` in case persisting it failed.
+  static Future<bool> notePendingWipe(SharedPreferences prefs) async {
+    if (prefs.containsKey(freshInstallMarkerKey)) return false;
+    if (prefs.getBool(wipePendingKey) ?? false) return true;
+    if (!isFreshInstall(prefs)) return false;
+    try {
+      await prefs.setBool(wipePendingKey, true);
+    } catch (error, stackTrace) {
+      Log.app.warning(
+        'could not record the pending first-run wipe; it now depends on this '
+        'session reaching the keyring',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    return true;
+  }
+
   SecureSettingsStore([
     FlutterSecureStorage? storage,
     FlutterSecureStorage? sweeping,
@@ -265,13 +305,43 @@ class SecureSettingsStore implements SettingsStore {
   /// Deliberately best-effort throughout: this runs before `runApp`, and a
   /// keychain that cannot be read or cleared must not become an app that will
   /// not start.
-  Future<bool> reconcileInstall(SharedPreferences prefs) async {
-    if (prefs.containsKey(freshInstallMarkerKey)) return false;
+  ///
+  /// A caller that runs this later than launch must have called
+  /// [notePendingWipe] AT launch: Linux defers it to the keyring's first use
+  /// (so first run is never stopped by an unlock prompt), by which point the
+  /// Terms gate has usually been accepted and [isFreshInstall] would read
+  /// false. A pending verdict ([wipePendingKey]) is honoured whenever this
+  /// runs. [fresh] is the same verdict held in memory, which only matters if
+  /// persisting it failed.
+  ///
+  /// [timeout] bounds the wipe; null waits for it. Linux passes null: its
+  /// caller gates every keyring call on this future, so a bound here would
+  /// only let the gate open while the delete is still running. A wipe that
+  /// never finishes then records nothing, and the next launch tries again —
+  /// sound there, because nothing can have been written to the keyring in
+  /// between.
+  Future<bool> reconcileInstall(
+    SharedPreferences prefs, {
+    bool? fresh,
+    Duration? timeout = wipeTimeout,
+  }) async {
+    // Another process may have decided since this one read its preferences.
+    // The Linux runner is single-instance for exactly this reason (see
+    // linux/my_application.cc); this is the cheap second line for a launch
+    // that slips past it, so a later session never re-wipes what an earlier
+    // one has already reconciled and started to fill.
+    await _reload(prefs);
+    if (prefs.containsKey(freshInstallMarkerKey)) {
+      // Recorded, but killed before the pending verdict was cleared.
+      if (prefs.containsKey(wipePendingKey)) await _clearPending(prefs);
+      return false;
+    }
 
     // Absent marker, but the app has run here before (an update in place, or
     // the first launch of the build that introduced the marker). Adopt the
     // install: record the decision, touch nothing.
-    if (!isFreshInstall(prefs)) {
+    final pending = prefs.getBool(wipePendingKey) ?? false;
+    if (!(pending || (fresh ?? isFreshInstall(prefs)))) {
       await _record(prefs);
       return false;
     }
@@ -281,7 +351,8 @@ class SecureSettingsStore implements SettingsStore {
       // Through [_sweeping], NOT [_storage]: on Apple platforms a
       // class-scoped deleteAll silently matches nothing written under a
       // different class, which is precisely the case this exists for.
-      await _sweeping.deleteAll().timeout(wipeTimeout);
+      final wipe = _sweeping.deleteAll();
+      await (timeout == null ? wipe : wipe.timeout(timeout));
       wiped = true;
     } catch (error, stackTrace) {
       Log.app.warning(
@@ -298,6 +369,8 @@ class SecureSettingsStore implements SettingsStore {
     return wiped;
   }
 
+  /// The marker first, then the pending verdict cleared: killed between the
+  /// two, the marker wins on the next launch and nothing is wiped twice.
   Future<void> _record(SharedPreferences prefs) async {
     try {
       await prefs.setBool(freshInstallMarkerKey, true);
@@ -305,6 +378,34 @@ class SecureSettingsStore implements SettingsStore {
       Log.app.warning(
         'could not record the install marker; this will be re-decided on the '
         'next launch',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return;
+    }
+    if (prefs.containsKey(wipePendingKey)) await _clearPending(prefs);
+  }
+
+  Future<void> _clearPending(SharedPreferences prefs) async {
+    try {
+      await prefs.remove(wipePendingKey);
+    } catch (error, stackTrace) {
+      // Harmless: the marker, already written, outranks it.
+      Log.app.warning(
+        'could not clear the pending first-run wipe',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  static Future<void> _reload(SharedPreferences prefs) async {
+    try {
+      await prefs.reload();
+    } catch (error, stackTrace) {
+      Log.app.warning(
+        'could not reload preferences before reconciling; using this '
+        'session\'s copy',
         error: error,
         stackTrace: stackTrace,
       );

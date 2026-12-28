@@ -1,5 +1,6 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -13,10 +14,24 @@ import 'core/rust_licenses.dart';
 import 'demo/demo.dart';
 import 'providers/ble_provider.dart' show isMockMode;
 import 'providers/saved_device_provider.dart';
+import 'providers/settings_store_provider.dart';
 import 'screens/channel_plan_screen.dart' show planExportServiceProvider;
+import 'services/keyring_fallback_settings_store.dart';
+import 'services/keyring_probe.dart';
 import 'services/plan_export_service.dart';
 import 'services/secure_settings_store.dart';
+import 'services/settings_store.dart';
 import 'src/rust/frb_generated.dart';
+
+/// Whether the first-run keychain wipe waits for the keyring's first use
+/// rather than running before `runApp`. Null means "on Linux"; tests set it
+/// to exercise either path on any host.
+@visibleForTesting
+bool? debugDeferKeyringWipe;
+
+/// Stands in for the Secret Service probe on the deferred path, in tests.
+@visibleForTesting
+Future<KeyringState> Function()? debugKeyringProbe;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -80,10 +95,40 @@ Future<void> main() async {
   // best-effort: a keychain that will not clear must not stop the app
   // launching.
   //
-  // Not in demo mode, whose first run has empty preferences on a phone that
-  // may hold the ordinary app's credentials.
-  if (!isMockMode && await SecureSettingsStore().reconcileInstall(prefs)) {
-    Log.app.info('fresh install: cleared credentials left by a previous one');
+  // Except on Linux, where touching a locked GNOME keyring pops its unlock
+  // dialog (and a 5 s timeout) in front of the Terms screen. There the
+  // decision is taken now, from prefs alone, and PERSISTED before runApp —
+  // accepting the Terms gate changes the evidence, and the session that
+  // finally opens the keyring may be several launches away. The wipe itself
+  // waits for the keyring's first use, still before anything reads from it;
+  // a session whose keyring is not open skips it and leaves the verdict for
+  // the next (see KeyringFallbackSettingsStore and
+  // SecureSettingsStore.notePendingWipe).
+  //
+  // And not in demo mode, which keeps its secrets in memory, and whose first
+  // run has empty preferences on a machine that may hold the ordinary app's
+  // credentials.
+  final SettingsStore? deferredStore;
+  if (isMockMode) {
+    deferredStore = null;
+  } else if (debugDeferKeyringWipe ?? Platform.isLinux) {
+    final fresh = await SecureSettingsStore.notePendingWipe(prefs);
+    deferredStore = KeyringFallbackSettingsStore(
+      probe: debugKeyringProbe ?? probeSecretServiceKeyring,
+      openSecure: SecureSettingsStore.new,
+      // Unbounded: the store gates every keyring call on this future, and
+      // bounds the wait itself (see onSecureReady there).
+      onSecureReady: (_) => _logWipe(
+        SecureSettingsStore().reconcileInstall(
+          prefs,
+          fresh: fresh,
+          timeout: null,
+        ),
+      ),
+    );
+  } else {
+    deferredStore = null;
+    await _logWipe(SecureSettingsStore().reconcileInstall(prefs));
   }
 
   runApp(
@@ -91,6 +136,8 @@ Future<void> main() async {
       overrides: [
         ...demo,
         sharedPreferencesProvider.overrideWithValue(prefs),
+        if (deferredStore != null)
+          settingsStoreProvider.overrideWithValue(deferredStore),
         // The CHIRP exporter writes into the documents directory. Overridden
         // here rather than defaulted in the provider so widget tests get a
         // temp directory without touching path_provider's platform channel.
@@ -101,4 +148,10 @@ Future<void> main() async {
       child: const LiberatedBreadApp(),
     ),
   );
+}
+
+Future<void> _logWipe(Future<bool> reconciled) async {
+  if (await reconciled) {
+    Log.app.info('fresh install: cleared credentials left by a previous one');
+  }
 }

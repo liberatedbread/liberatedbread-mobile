@@ -393,6 +393,24 @@ void main() {
       },
     );
 
+    test('a deferred wipe (Linux) trusts freshness taken at launch', () async {
+      // By the keyring's first use the Terms gate has been accepted, which
+      // on its own reads as "has run here before" and would skip the wipe.
+      SharedPreferences.setMockInitialValues({
+        AppConstants.termsAcceptedKey: AppConstants.termsVersion,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final storage = _RecordingStorage();
+
+      final wiped = await SecureSettingsStore(
+        storage,
+      ).reconcileInstall(prefs, fresh: true);
+
+      expect(wiped, isTrue);
+      expect(storage.deleteAllCalls, 1);
+      expect(prefs.getBool(SecureSettingsStore.freshInstallMarkerKey), isTrue);
+    });
+
     test('does nothing once the decision has been recorded', () async {
       SharedPreferences.setMockInitialValues({
         SecureSettingsStore.freshInstallMarkerKey: true,
@@ -482,6 +500,138 @@ void main() {
       },
       timeout: const Timeout(Duration(seconds: 30)),
     );
+  });
+
+  group('a fresh-install verdict outlives the session that took it', () {
+    // Linux takes the verdict at launch and wipes at the keyring's first use.
+    // Held only in memory, it was lost by any session that never opened the
+    // keyring (locked, or no secret ever needed); the next launch had Terms
+    // accepted and adopted the last install's credentials with no wipe.
+
+    test(
+      'a fresh launch persists it; an update or a decided one does not',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        var prefs = await SharedPreferences.getInstance();
+        expect(await SecureSettingsStore.notePendingWipe(prefs), isTrue);
+        expect(prefs.getBool(SecureSettingsStore.wipePendingKey), isTrue);
+
+        for (final seeded in <Map<String, Object>>[
+          {AppConstants.termsAcceptedKey: AppConstants.termsVersion},
+          {SecureSettingsStore.freshInstallMarkerKey: true},
+        ]) {
+          SharedPreferences.setMockInitialValues(seeded);
+          prefs = await SharedPreferences.getInstance();
+          expect(await SecureSettingsStore.notePendingWipe(prefs), isFalse);
+          expect(
+            prefs.containsKey(SecureSettingsStore.wipePendingKey),
+            isFalse,
+            reason: '$seeded',
+          );
+        }
+      },
+    );
+
+    test(
+      'a pending verdict is carried out after the Terms are accepted',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final prefs = await SharedPreferences.getInstance();
+        await SecureSettingsStore.notePendingWipe(prefs);
+        // The session ends without the keyring; a later one accepts the gate.
+        await prefs.setInt(
+          AppConstants.termsAcceptedKey,
+          AppConstants.termsVersion,
+        );
+        final storage = _WipingStorage({'ha_token': 'from the last install'});
+
+        // No `fresh:` — a later launch has nothing in memory to pass.
+        final wiped = await SecureSettingsStore(
+          storage,
+        ).reconcileInstall(prefs, timeout: null);
+
+        expect(wiped, isTrue);
+        expect(storage.deleteAllCalls, 1);
+        expect(storage.values, isEmpty);
+        expect(
+          prefs.getBool(SecureSettingsStore.freshInstallMarkerKey),
+          isTrue,
+        );
+        expect(prefs.containsKey(SecureSettingsStore.wipePendingKey), isFalse);
+      },
+    );
+
+    test('a wipe that never finishes leaves the verdict pending', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      await SecureSettingsStore.notePendingWipe(prefs);
+      unawaited(
+        SecureSettingsStore(
+          _HangingStorage(),
+        ).reconcileInstall(prefs, fresh: true, timeout: null),
+      );
+      await pumpEventQueue();
+      expect(
+        prefs.containsKey(SecureSettingsStore.freshInstallMarkerKey),
+        isFalse,
+        reason:
+            'Unbounded (the Linux gate) means nothing reached the keyring '
+            'meanwhile, so retrying next launch cannot delete anything the '
+            'user entered.',
+      );
+      expect(prefs.getBool(SecureSettingsStore.wipePendingKey), isTrue);
+    });
+
+    test('a marker left with a pending verdict wins, and tidies it', () async {
+      SharedPreferences.setMockInitialValues({
+        SecureSettingsStore.freshInstallMarkerKey: true,
+        SecureSettingsStore.wipePendingKey: true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final storage = _RecordingStorage();
+      expect(
+        await SecureSettingsStore(storage).reconcileInstall(prefs),
+        isFalse,
+      );
+      expect(storage.deleteAllCalls, 0);
+      expect(prefs.containsKey(SecureSettingsStore.wipePendingKey), isFalse);
+    });
+
+    test('a second process\'s launch snapshot does not wipe the first\'s '
+        'credentials', () async {
+      // Two instances started together on empty preferences (the Linux runner
+      // now refuses a second instance, but this must hold without that). Each
+      // holds its own cached SharedPreferences taken at launch: the shared
+      // backing store, two caches.
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefsA = await SharedPreferences.getInstance();
+      final freshA = await SecureSettingsStore.notePendingWipe(prefsA);
+      SharedPreferences.resetStatic();
+      final prefsB = await SharedPreferences.getInstance();
+      final freshB = await SecureSettingsStore.notePendingWipe(prefsB);
+      expect(identical(prefsA, prefsB), isFalse);
+      expect((freshA, freshB), (true, true));
+
+      final keyring = _WipingStorage({'ha_token': 'from the last install'});
+      // A reaches the keyring first: wipes, records, saves a credential.
+      expect(
+        await SecureSettingsStore(
+          keyring,
+        ).reconcileInstall(prefsA, fresh: freshA, timeout: null),
+        isTrue,
+      );
+      await SecureSettingsStore(keyring).write('ha_token', 'new');
+
+      // B, later, still holding its launch-time snapshot.
+      expect(
+        await SecureSettingsStore(
+          keyring,
+        ).reconcileInstall(prefsB, fresh: freshB, timeout: null),
+        isFalse,
+      );
+      expect(keyring.deleteAllCalls, 1, reason: 'one wipe, not two');
+      expect(keyring.values, {'ha_token': 'new'});
+    });
   });
 }
 
@@ -640,4 +790,24 @@ class _ThrowingStorage extends FlutterSecureStorage {
     MacOsOptions? mOptions,
     WindowsOptions? wOptions,
   }) async => throw StateError('keychain unavailable');
+}
+
+/// A [_RecordingStorage] whose deleteAll really empties it.
+class _WipingStorage extends _RecordingStorage {
+  _WipingStorage([Map<String, String> initial = const {}]) {
+    values.addAll(initial);
+  }
+
+  @override
+  Future<void> deleteAll({
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    deleteAllCalls++;
+    values.clear();
+  }
 }

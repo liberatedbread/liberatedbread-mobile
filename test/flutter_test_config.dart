@@ -31,6 +31,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:liberated_bread_mobile/core/log.dart';
+import 'package:liberated_bread_mobile/providers/settings_store_provider.dart';
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   if (Platform.environment['LB_TEST_LOGS'] == null) {
@@ -44,6 +45,12 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // per record; a test run has no reader for it and 1,076 records to keep.
   // Tests that exercise the buffer install their own.
   Log.buffer = null;
+  // The Linux settings store checks the keyring over D-Bus, with a real
+  // timeout, on first use. Inside a widget test's fake clock that timeout is
+  // a pending timer, so every test that reaches the store without overriding
+  // it failed on a Linux host. Off here; the store's own tests (and
+  // main_test's Linux-path group) drive the check explicitly.
+  debugUseKeyringFallback = false;
   await testMain();
 }
 

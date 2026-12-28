@@ -104,6 +104,16 @@ static void my_application_set_app_icon() {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+
+  // Single instance (see my_application_new): a second launch arrives here,
+  // in the FIRST process, as another activate. Raise the window it already
+  // has: a second one would start a second Dart main() in this process.
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (windows != nullptr) {
+    gtk_window_present(GTK_WINDOW(windows->data));
+    return;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -185,6 +195,15 @@ static gboolean my_application_local_command_line(GApplication* application, gch
      return TRUE;
   }
 
+  // Another instance owns APPLICATION_ID on the session bus. The activate
+  // below is forwarded to it (it raises its window) and this process exits
+  // without starting Flutter. Its command-line arguments are not passed on.
+  if (g_application_get_is_remote(application)) {
+    g_message(
+        "Liberated Bread is already running; raised its window instead of "
+        "starting a second instance.");
+  }
+
   g_application_activate(application);
   *exit_status = 0;
 
@@ -229,9 +248,30 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {}
 
+// The app people install is SINGLE INSTANCE, not the template's
+// G_APPLICATION_NON_UNIQUE. Each instance runs its own Dart main() with its own
+// launch-time copy of the preferences, over one preferences file and one
+// keyring: two of them on a fresh install both decided "fresh", and the second
+// to reach the keyring wiped the logins the first had just saved
+// (SecureSettingsStore.reconcileInstall). The preferences plugin also rewrites
+// its whole file from its own copy, so they lost each other's settings.
+//
+// A debug build is left alone, so that `flutter run` and the integration tests
+// work beside a copy that is already open. reconcileInstall reads the
+// preferences again before it wipes, which covers those, and a session with no
+// D-Bus, where GLib cannot tell that there is a first instance.
+// test/platform/linux_single_instance_test.dart pins this.
+#ifndef NDEBUG
+static const GApplicationFlags kInstanceFlags = G_APPLICATION_NON_UNIQUE;
+#elif GLIB_CHECK_VERSION(2, 74, 0)
+static const GApplicationFlags kInstanceFlags = G_APPLICATION_DEFAULT_FLAGS;
+#else
+static const GApplicationFlags kInstanceFlags = G_APPLICATION_FLAGS_NONE;
+#endif
+
 MyApplication* my_application_new() {
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_NON_UNIQUE,
+                                     "flags", kInstanceFlags,
                                      nullptr));
 }

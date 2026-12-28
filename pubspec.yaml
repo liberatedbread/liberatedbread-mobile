@@ -42,6 +42,9 @@ dependencies:
   flutter_rust_bridge: 2.9.0
   flutter_riverpod: ^2.4.0
   flutter_secure_storage: ^9.2.0
+  # The Secret Service probe in keyring_probe.dart (already in the tree via
+  # bluez); asks whether the Linux keyring is unlocked without prompting.
+  dbus: ^0.7.15
   http: ^1.2.0
   # sha256 for the hub TLS trust-on-first-use pin (hub_http_client.dart) and
   # for the ECP2 signed-session handshake (ecp2_control_service.dart).
