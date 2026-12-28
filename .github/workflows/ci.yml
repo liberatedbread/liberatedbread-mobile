@@ -1224,10 +1224,13 @@ jobs:
     timeout-minutes: 95
     needs: [changes, analyze, rust]
     # Path-gated on pull requests (scripts/ci-changes.sh says when), always on
-    # main. And ADVISORY: hosted macOS runners have repeatedly gone 15 minutes
-    # without picking the job up and then cancelled it, so a red or cancelled
-    # iOS job does not fail the run. Read its result; it is still the only
-    # thing that builds and runs the iOS app.
+    # main. And ADVISORY: a red iOS job does not fail the run. Read its result;
+    # it is still the only thing that builds and runs the iOS app.
+    #
+    # continue-on-error covers a job that RAN. Hosted macOS runners have
+    # repeatedly gone 15 minutes without picking the job up; GitHub then
+    # cancels it ("not acquired by Runner of type hosted"), and that does turn
+    # the run red with every other job green (run 52249271461).
     if: needs.changes.outputs.ios == 'true'
     continue-on-error: true
     steps:
