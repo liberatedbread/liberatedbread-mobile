@@ -5,6 +5,7 @@
 // the JSON shape and the file-sweeping live in secrets_export_test.dart; this
 // holds the screen to showing them and handing the file to the share sheet.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -154,6 +155,30 @@ void main() {
       expect(clipboard.text, isEmpty);
     });
 
+    testWidgets('copies nothing when left before the export is built', (
+      tester,
+    ) async {
+      tallSurface(tester);
+      final clipboard = _FakeClipboard(tester);
+      final built = Completer<String>();
+      await tester.pumpWidget(
+        app([
+          secretsExportProvider.overrideWithValue(
+            _SlowExport(InMemorySettingsStore({'ha_config': 'x'}), built),
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy all as JSON'));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      built.complete('{"token":"abc"}');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 61));
+      expect(clipboard.text, isNull);
+      expect(clipboard.writes, 0);
+    });
+
     testWidgets('leaves what was copied over it alone', (tester) async {
       final clipboard = await copyAll(tester);
       clipboard.text = 'a shopping list';
@@ -212,4 +237,16 @@ class _RecordingExport extends SecretsExport {
     exportCalls++;
     return stub;
   }
+}
+
+/// A [SecretsExport] whose JSON arrives only when the test says so, to leave
+/// the screen while it is still being built.
+class _SlowExport extends SecretsExport {
+  _SlowExport(super.store, this.built)
+    : super(dirResolver: () async => Directory.systemTemp);
+
+  final Completer<String> built;
+
+  @override
+  Future<String> buildJson() => built.future;
 }

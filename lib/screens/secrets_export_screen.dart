@@ -174,11 +174,18 @@ class _SecretsExportScreenState extends ConsumerState<SecretsExportScreen> {
   Future<void> _copyJson() async {
     final messenger = ScaffoldMessenger.of(context);
     final json = await _export.buildJson();
+    // Left while the export was being built: copy nothing.
+    if (!mounted) return;
     await Clipboard.setData(ClipboardData(text: json));
     _copied = json;
+    if (!mounted) {
+      // Left while the copy was being made, after dispose() looked: take
+      // it back off at once rather than leave it for the timer.
+      await _forgetCopy();
+      return;
+    }
     _clipboardTimer?.cancel();
     _clipboardTimer = Timer(_clipboardLifetime, () => unawaited(_forgetCopy()));
-    if (!mounted) return;
     messenger.showSnackBar(
       const SnackBar(
         content: Text(
