@@ -231,6 +231,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A device called only "Radtel" or "walkie-talkie" is a radio only if it
   advertises the radio's serial service.** Before, any such device was
   offered as one.
+- **A cooker's start or unit change always asks first.** A send of zeros was
+  taken for a stop and went without the question, so changing an Anova Mini
+  to Celsius skipped its idle check. Only a real stop, such as an Easee
+  charger's 0 A, now goes straight away.
+- **A standard treadmill's speed is set only from its card**, which waits for
+  the treadmill to say how fast it goes. The command list below no longer
+  offers the standard's 25 km/h at one tap.
+- **A group's pride mode no longer tries to draw a panel 65535 pixels wide**
+  when a panel with no stated limit reports that size.
+- **Keep-alive writes stay at least 250 ms apart**, whatever a spec says.
+- **A garbled Tuya reply cannot crash the app on 32-bit phones.**
 - **myGMRS repeaters are back.** The site no longer sends frequencies, so the
   app works them out from the channel name. It also reads every page of a long
   list, and says when some could not be read.
