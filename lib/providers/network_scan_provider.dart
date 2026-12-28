@@ -49,6 +49,8 @@ final networkScanServiceProvider = Provider<NetworkScanService>((ref) {
     popledFieldReader: (datagram) => ref
         .read(specCodecProvider)
         .popledUdpDiscoveryFields(datagram: datagram),
+    binaryFieldReader: (datagram) =>
+        ref.read(specCodecProvider).binaryDiscoveryFields(datagram: datagram),
   );
   // Multicast sockets and the mDNS client outlive a widget if nobody closes
   // them, and a leaked bound socket keeps the radio awake.
