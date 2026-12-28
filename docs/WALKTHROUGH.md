@@ -559,6 +559,8 @@ connects, after any safety advisory is accepted:
 A device whose spec has a `scheduling` block with slots, and a command that
 writes one, also gets `ClassicAlarmsCard`. Rust fills every slot on each change
 (`alarm_writes`), and the app remembers what it sent, as the box cannot say.
+Which repeats it offers (once, chosen weekdays) comes from the spec's
+`repeat_choices` for that model.
 
 ### RadioDeviceScreen — `lib/screens/radio_device_screen.dart`
 

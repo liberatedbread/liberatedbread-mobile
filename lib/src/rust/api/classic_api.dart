@@ -96,9 +96,10 @@ class ClassicActionDto {
 }
 
 /// An alarm for the device to keep. The date is the day a one-off rings, and
-/// for a daily one the day it is sent.
+/// for a repeating one the day it is sent.
 class ClassicAlarmDto {
-  final bool daily;
+  /// The days it rings, 1 for Monday to 7 for Sunday; none for a one-off.
+  final Uint8List weekdays;
   final int year;
   final int month;
   final int day;
@@ -106,7 +107,7 @@ class ClassicAlarmDto {
   final int minute;
 
   const ClassicAlarmDto({
-    required this.daily,
+    required this.weekdays,
     required this.year,
     required this.month,
     required this.day,
@@ -116,7 +117,7 @@ class ClassicAlarmDto {
 
   @override
   int get hashCode =>
-      daily.hashCode ^
+      weekdays.hashCode ^
       year.hashCode ^
       month.hashCode ^
       day.hashCode ^
@@ -128,7 +129,7 @@ class ClassicAlarmDto {
       identical(this, other) ||
       other is ClassicAlarmDto &&
           runtimeType == other.runtimeType &&
-          daily == other.daily &&
+          weekdays == other.weekdays &&
           year == other.year &&
           month == other.month &&
           day == other.day &&
@@ -373,6 +374,11 @@ class ClassicPlanDto {
   /// How many alarms it keeps and rings by itself; 0 for none.
   final int alarmSlots;
 
+  /// Whether an alarm can ring once, and on chosen days of the week. Every
+  /// day always can.
+  final bool alarmOnce;
+  final bool alarmWeekdays;
+
   /// The commands that write one alarm slot. Whoever keeps the list of alarms
   /// sends these, and would not know it if anyone else did.
   final List<String> alarmCommands;
@@ -386,6 +392,8 @@ class ClassicPlanDto {
     required this.commands,
     required this.entities,
     required this.alarmSlots,
+    required this.alarmOnce,
+    required this.alarmWeekdays,
     required this.alarmCommands,
   });
 
@@ -399,6 +407,8 @@ class ClassicPlanDto {
       commands.hashCode ^
       entities.hashCode ^
       alarmSlots.hashCode ^
+      alarmOnce.hashCode ^
+      alarmWeekdays.hashCode ^
       alarmCommands.hashCode;
 
   @override
@@ -414,6 +424,8 @@ class ClassicPlanDto {
           commands == other.commands &&
           entities == other.entities &&
           alarmSlots == other.alarmSlots &&
+          alarmOnce == other.alarmOnce &&
+          alarmWeekdays == other.alarmWeekdays &&
           alarmCommands == other.alarmCommands;
 }
 

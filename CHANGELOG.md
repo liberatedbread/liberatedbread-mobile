@@ -26,10 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
-- **Alarms on the A170 and A1310 pill boxes.** Set daily or one-off times, which
-  the box keeps and rings without the phone. The app sets the box's clock with
-  them. Picking weekdays is left out for now: which day the box counts first is
-  not known. Not yet tried on a real box.
+- **Alarms on the A170 and A1310 pill boxes.** Set times, which the box keeps
+  and rings without the phone. The app sets the box's clock with them. An A170
+  can ring every day, on the weekdays you pick or once; an A1310 only every
+  day. Not yet tried on a real box, so check that the first ones ring on the
+  right day.
 - **Controls that were listed but missing.** The 94Fifty basketball's drills and
   power buttons, the Parrot Zik's concert hall and auto power off choices, and
   the Anova cooker's timer. Not yet tried on real hardware.

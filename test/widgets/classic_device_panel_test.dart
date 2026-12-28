@@ -31,7 +31,11 @@ void main() {
     if (rust) spec = await RealSpecCodec().loadDeviceSpec(yaml);
   });
 
-  Future<void> show(WidgetTester tester, ClassicLinkService links) async {
+  Future<void> show(
+    WidgetTester tester,
+    ClassicLinkService links, {
+    String name = 'A170',
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     tester.view.physicalSize = const Size(800, 4000);
@@ -50,7 +54,7 @@ void main() {
           home: Scaffold(
             body: ClassicDevicePanel(
               address: '00:00:5E:00:53:01',
-              name: 'A170',
+              name: name,
               profile: ClassicStreamProfile(specYaml: yaml, specKey: 'box'),
               save: true,
             ),
@@ -198,6 +202,34 @@ void main() {
 
     await tester.tap(card(find.text('Every day')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Some days').last);
+    await tester.pumpAndSettle();
+    final set = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(FilledButton),
+    );
+    expect(tester.widget<FilledButton>(set).onPressed, isNull);
+    for (final day in ['Sun', 'Mon', 'Fri']) {
+      await tester.tap(find.widgetWithText(FilterChip, day));
+    }
+    await tester.pump();
+    await tester.tap(set);
+    await settle();
+    expect(box.slots[1]!.sublist(0, 2), [1, 0x80 | 0x02 | 0x20]);
+
+    // Picking the days again starts from the ones it has.
+    await tester.tap(card(find.text('Mon, Fri, Sun')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mon, Fri, Sun').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'Sun'));
+    await tester.pump();
+    await tester.tap(set);
+    await settle();
+    expect(box.slots[1]!.sublist(0, 2), [1, 0x02 | 0x20]);
+
+    await tester.tap(card(find.text('Mon, Fri')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Once').last);
     await settle();
     expect(box.slots[1]!.sublist(0, 2), [1, 0]);
@@ -219,6 +251,36 @@ void main() {
     expect(card(find.byType(Switch)), findsNothing);
     expect(box.slots.values, everyElement(cleared));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a model that only rings daily is offered nothing else', (
+    tester,
+  ) async {
+    if (!rust) return markTestSkipped('Rust lib not loaded');
+    final box = FakePillBox();
+    final links = FakeClassicLinks(reply: box.answer);
+    await show(tester, links, name: 'A1310');
+    await tester.tap(find.textContaining('I understand'));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    // Sent after the readings, some of which the fake leaves unanswered.
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(box.slots.keys, [1, 2, 3, 4, 5, 6]);
+    await tester.tap(find.text('Every day'));
+    await tester.pumpAndSettle();
+    expect(find.text('Every day'), findsWidgets);
+    expect(find.text('Some days'), findsNothing);
+    expect(find.text('Once'), findsNothing);
   });
 
   testWidgets('a device that does not answer is tried once, then on request', (

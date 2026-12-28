@@ -357,7 +357,7 @@ fn alarms_fill_every_slot_as_the_vendors_app_does() {
             .collect()
     };
     let evening = Alarm {
-        daily: true,
+        weekdays: [true; 7],
         year: 2026,
         month: 9,
         day: 27,
@@ -365,7 +365,7 @@ fn alarms_fill_every_slot_as_the_vendors_app_does() {
         minute: 0,
     };
     let once = Alarm {
-        daily: false,
+        weekdays: [false; 7],
         month: 10,
         day: 3,
         hour: 12,
@@ -386,6 +386,48 @@ fn alarms_fill_every_slot_as_the_vendors_app_does() {
         ..evening
     };
     assert!(spec.alarm_writes(&[nonsense]).is_err());
+}
+
+#[test]
+fn alarms_ring_on_chosen_days_where_the_model_takes_them() {
+    // Monday first.
+    let alarm = |days: [u8; 7], hour, minute| Alarm {
+        weekdays: days.map(|d| d == 1),
+        year: 2026,
+        month: 9,
+        day: 27,
+        hour,
+        minute,
+    };
+    let first = |wanted| {
+        let spec = pill_box("A170");
+        let (command, values) = &spec.alarm_writes(&[wanted]).unwrap()[0];
+        spec.encode(command, values).unwrap()
+    };
+    // The spec's own vectors, but for the slot number.
+    assert_eq!(
+        first(alarm([1, 0, 1, 0, 1, 0, 0], 8, 30)),
+        hex_bytes("23 53 03 01 01 2A 1A 09 1B 08 1E 00")
+    );
+    assert_eq!(
+        first(alarm([0, 0, 0, 0, 0, 1, 1], 7, 45)),
+        hex_bytes("23 53 03 01 01 C0 1A 09 1B 07 2D 00")
+    );
+    let one_day = |i: usize| first(alarm(std::array::from_fn(|d| u8::from(d == i)), 8, 0))[5];
+    assert_eq!(
+        std::array::from_fn(one_day),
+        [0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
+    );
+
+    // An A1310 rings every day or not at all, and so might an unknown one.
+    for (name, takes) in [("A170", true), ("A1310", false), ("", false)] {
+        let spec = pill_box(name);
+        let alarms = spec.alarms.as_ref().unwrap();
+        assert_eq!((alarms.one_off, alarms.weekdays.is_some()), (takes, takes));
+        let monday = alarm([1, 0, 0, 0, 0, 0, 0], 8, 0);
+        assert_eq!(spec.alarm_writes(&[monday]).is_ok(), takes);
+        assert!(spec.alarm_writes(&[alarm([1; 7], 8, 0)]).is_ok());
+    }
 }
 
 fn hex_bytes(text: &str) -> Vec<u8> {

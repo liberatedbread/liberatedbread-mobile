@@ -10,14 +10,31 @@ void main() {
   test('a one-off rings the next time round, over a year end too', () {
     expect(ClassicAlarm.once(12, 1, noon).date, DateTime(2026, 12, 31, 12, 1));
     expect(ClassicAlarm.once(12, 0, noon).date, DateTime(2027, 1, 1, 12));
-    final past = ClassicAlarm(
-      hour: 8,
-      minute: 0,
-      date: DateTime(2026, 12, 30, 8),
-    );
+    final past = ClassicAlarm.once(8, 0, DateTime(2026, 12, 30, 7));
     expect(past.isPast(noon), isTrue);
     expect(past.switched(true, noon).date, DateTime(2027, 1, 1, 8));
     expect(const ClassicAlarm(hour: 8, minute: 0).isPast(noon), isFalse);
+  });
+
+  test('chosen days are kept, switched off and on too', () {
+    const alarm = ClassicAlarm(hour: 8, minute: 0, weekdays: {1, 7});
+    final back = ClassicAlarm.fromJson(
+      alarm.switched(false, noon).switched(true, noon).toJson(),
+    )!;
+    expect(back.weekdays, {1, 7});
+    expect((back.daily, back.on), (false, true));
+    expect(back.toDto(noon).weekdays, [1, 7]);
+    // Never turned into a daily one by days that cannot be read.
+    for (final days in [
+      <int>[],
+      [0],
+      [8],
+      ['1'],
+      'Mon',
+    ]) {
+      final json = {...alarm.toJson(), 'weekdays': days};
+      expect(ClassicAlarm.fromJson(json), isNull, reason: '$days');
+    }
   });
 
   test(

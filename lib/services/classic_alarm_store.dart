@@ -15,20 +15,32 @@ class ClassicAlarm {
   final int minute;
   final bool on;
 
-  /// The day a one-off rings; null for one that rings every day.
+  /// The day a one-off rings; null for one that repeats.
   final DateTime? date;
+
+  /// The days a repeating one rings, as [DateTime.weekday] counts them.
+  final Set<int> weekdays;
+
+  static const everyDay = {1, 2, 3, 4, 5, 6, 7};
 
   const ClassicAlarm({
     required this.hour,
     required this.minute,
     this.on = true,
-    this.date,
-  });
+    this.weekdays = everyDay,
+  }) : date = null;
+
+  const ClassicAlarm._once({
+    required this.hour,
+    required this.minute,
+    this.on = true,
+    required DateTime this.date,
+  }) : weekdays = const {};
 
   /// One that rings once, the next time it is [hour]:[minute].
   factory ClassicAlarm.once(int hour, int minute, DateTime now) {
     final today = DateTime(now.year, now.month, now.day, hour, minute);
-    return ClassicAlarm(
+    return ClassicAlarm._once(
       hour: hour,
       minute: minute,
       date: today.isAfter(now)
@@ -37,7 +49,7 @@ class ClassicAlarm {
     );
   }
 
-  bool get daily => date == null;
+  bool get daily => weekdays.length == everyDay.length;
 
   /// A one-off whose time has been and gone.
   bool isPast(DateTime now) => date != null && !date!.isAfter(now);
@@ -45,17 +57,19 @@ class ClassicAlarm {
   /// This one switched [on] or off. A one-off switched on rings next time
   /// round, not on a day already gone.
   ClassicAlarm switched(bool on, DateTime now) {
-    final again = on && isPast(now)
-        ? ClassicAlarm.once(hour, minute, now)
-        : this;
-    return ClassicAlarm(hour: hour, minute: minute, on: on, date: again.date);
+    final date = on && isPast(now)
+        ? ClassicAlarm.once(hour, minute, now).date
+        : this.date;
+    return date == null
+        ? ClassicAlarm(hour: hour, minute: minute, on: on, weekdays: weekdays)
+        : ClassicAlarm._once(hour: hour, minute: minute, on: on, date: date);
   }
 
   /// How the device is told of it, on the day [now].
   ClassicAlarmDto toDto(DateTime now) {
     final day = date ?? now;
     return ClassicAlarmDto(
-      daily: daily,
+      weekdays: Uint8List.fromList(weekdays.toList()),
       year: day.year,
       month: day.month,
       day: day.day,
@@ -68,7 +82,10 @@ class ClassicAlarm {
     'hour': hour,
     'minute': minute,
     'on': on,
-    if (date case final date?) 'date': date.toIso8601String(),
+    if (date case final date?)
+      'date': date.toIso8601String()
+    else if (!daily)
+      'weekdays': weekdays.toList(),
   };
 
   static ClassicAlarm? fromJson(Object? json) {
@@ -81,7 +98,25 @@ class ClassicAlarm {
       final day = date is String ? DateTime.tryParse(date) : null;
       // Not turned into a daily one by a date that cannot be read.
       if (date != null && day == null) return null;
-      return ClassicAlarm(hour: hour, minute: minute, on: on, date: day);
+      if (day != null) {
+        return ClassicAlarm._once(
+          hour: hour,
+          minute: minute,
+          on: on,
+          date: day,
+        );
+      }
+      final days = json['weekdays'];
+      if (days == null) return ClassicAlarm(hour: hour, minute: minute, on: on);
+      if (days is! List || days.isEmpty || !days.every(everyDay.contains)) {
+        return null;
+      }
+      return ClassicAlarm(
+        hour: hour,
+        minute: minute,
+        on: on,
+        weekdays: days.cast<int>().toSet(),
+      );
     }
     return null;
   }
