@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Android TV and Google TV remotes.** Pair by typing the code the TV shows,
+  then use its keys, volume and inputs, and see what app is open. Not yet tried
+  on real hardware.
+- **IKEA TRÅDFRI gateways.** Pair with the code on the gateway's label, then
+  control its lights, groups, outlets and blinds without IKEA's app. Blinds ask
+  before they move. Not yet tried on real hardware.
+- **Tuya Wi-Fi gas alarms.** Enter the alarm's local key to see its readings,
+  test it and set its sound. Anything that could silence it asks first. Not yet
+  tried on real hardware.
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its

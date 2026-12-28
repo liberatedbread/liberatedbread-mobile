@@ -16,7 +16,8 @@ const kTuyaTransport = 'tuya_lan';
 /// Why a write asks first, or null for one that does not.
 ///
 /// The only Tuya device here is a gas alarm. Silencing it, or shortening how
-/// long it sounds, takes away the warning people nearby rely on.
+/// long it sounds, takes away the warning people nearby rely on. A write this
+/// does not know asks too.
 String? tuyaWarning(String commandName) => switch (commandName) {
   'muffle_alarm' =>
     'This silences the alarm that is sounding. It does not make the gas go '
@@ -28,7 +29,8 @@ String? tuyaWarning(String commandName) => switch (commandName) {
   'set_alarm_duration' =>
     'This changes how long the alarm sounds when the sensor finds gas. A '
         'short time is easy to miss, and at 0 it may not sound at all.',
-  _ => null,
+  'audible_alarm_on' || 'self_test' || 'set_alarm_melody' => null,
+  _ => 'This changes how the gas alarm works. Send it only if you are sure.',
 };
 
 class TuyaControl extends SocketLanSession {

@@ -4,7 +4,6 @@
 // Pairing with and driving a fake television over real TLS on loopback. Its
 // messages were encoded by `protoc` from the published .proto files and are
 // the ones the Rust tests use.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -76,12 +75,15 @@ class _Tv {
   static Future<_Tv> start(
     Iterable<String> Function(_Tv tv, String message) answer, {
     bool knowsClient = true,
+    String? clientCertificate,
   }) async {
     final context = SecurityContext(withTrustedRoots: false)
       ..useCertificateChainBytes(utf8.encode(_fixture('server.crt')))
       ..usePrivateKeyBytes(utf8.encode(_fixture('server.key')));
     if (knowsClient) {
-      context.setTrustedCertificatesBytes(utf8.encode(_fixture('client.crt')));
+      context.setTrustedCertificatesBytes(
+        utf8.encode(clientCertificate ?? _fixture('client.crt')),
+      );
     }
     return _Tv(
       await SecureServerSocket.bind(
@@ -184,6 +186,21 @@ Future<void> main() async {
           ),
         ),
       );
+    });
+
+    test('the identity the app makes is one a television takes', () async {
+      final made = await androidTvMakeIdentity();
+      final tv = await _Tv.start(
+        _pairingAnswer,
+        clientCertificate: made.certificatePem,
+      );
+      addTearDown(tv.stop);
+      final flow = await AndroidTvPairingClient(
+        port: tv.port,
+        makeIdentity: () async => made,
+      ).begin('127.0.0.1');
+      await flow.close();
+      expect(tv.heard, hasLength(3));
     });
 
     test('nobody at the address is said as that', () async {

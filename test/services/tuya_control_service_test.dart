@@ -205,5 +205,6 @@ Future<void> main() async {
     expect(tuyaWarning('set_alarm_duration'), isNotNull);
     expect(tuyaWarning('audible_alarm_on'), isNull);
     expect(tuyaWarning('self_test'), isNull);
+    expect(tuyaWarning('something_new'), isNotNull);
   });
 }
