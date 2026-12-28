@@ -1100,11 +1100,11 @@ jobs:
       #
       # --target-platform android-x64 because the AVD is x86_64 (see arch:
       # below) and a warm-up is only worth the ABIs the real build will use.
-      # Without it this step built the crate FOUR times — armv7 (~26s), arm64
-      # (~12s), x86_64 (~11s), x86 (~11s) — while the test-phase build that
-      # follows compiles exactly x86_64 and x86, which is what the emulator
-      # loads. The two arm builds were pure waste, plus the arm engine
-      # artifacts and packaging on top.
+      # Without it this step also builds the crate for the two arm ABIs, about
+      # half a minute each, while the test-phase build that follows compiles
+      # only x86_64, which is what the emulator loads — plus the arm engine
+      # artifacts and packaging on top. (32-bit x86 used to be built here too;
+      # rust_builder/cargokit/gradle/plugin.gradle says why it is gone.)
       - name: Warm up Gradle, cargokit and Rust build caches
         timeout-minutes: 25
         run: |
