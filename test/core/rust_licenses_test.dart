@@ -68,8 +68,18 @@ void main() {
     );
     expect(
       entries.length,
-      (asset()['entries'] as List<dynamic>).length,
+      // One more for the borrowed mode names.
+      (asset()['entries'] as List<dynamic>).length + 1,
       reason: 'registered once, not twice',
+    );
+  });
+
+  test('the borrowed mode names carry their notice', () async {
+    final entry = await copiedDataLicenseEntries().single;
+    expect(entry.packages, ['lotus-lamp-python']);
+    expect(
+      entry.paragraphs.map((p) => p.text).join(' '),
+      contains('Lotus Lamp Python Contributors'),
     );
   });
 }

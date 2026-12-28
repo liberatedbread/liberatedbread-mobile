@@ -177,6 +177,7 @@ flutter:
     # Licences of the Rust crates in the native core, for the licence page.
     # Generated -- see assets/licenses/README.md.
     - assets/licenses/rust_crates.json
+    - assets/licenses/lotus_lamp_python.txt
     - vendor/protocol-specs/device-specs/devices/
     - vendor/protocol-specs/device-specs/examples/
     # Registries listed file by file rather than as a directory so SOURCES.md,

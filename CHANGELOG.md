@@ -13,9 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can have emoji in it, and scrolls on panels that play animations. Photos and
   GIFs are fitted to the panel. Also new in the editor: any colour, fill, undo
   and redo, flip, move and invert.
+- **Pictures and animations on newer LEDs2RAVE4 Dream Skins and other iLEDColor
+  panels, and on CoolLEDX signs.** The app could only turn them on and off, or
+  set a sign's brightness and speed. A CoolLEDX sign shows seven colours. Not
+  yet tried on real hardware.
 - **Leave an animation on the panel.** Panels that can hold one now play it by
-  themselves after you disconnect. The app could already make these and had no
-  button for it. Not yet tried on real hardware.
+  themselves after you disconnect, iDotMatrix, iPixel and SpotLED among them.
+  Not yet tried on real hardware.
 - **A clock, countdown, stopwatch or scoreboard on any LED panel**, kept up to
   date for as long as the editor is open.
 - **Scenes, effects, music modes, white light, clocks and timers for Bluetooth
