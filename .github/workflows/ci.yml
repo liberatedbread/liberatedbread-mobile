@@ -1317,13 +1317,9 @@ jobs:
       # --no-pub because the `flutter pub get` step above already ran; without
       # it every invocation re-resolves the whole dependency set.
       #
-      # -d names the simulator the tests will run on, for two reasons. Without
-      # it flutter_tools passes `-destination generic/platform=iOS Simulator`,
-      # which ignores ONLY_ACTIVE_ARCH and builds arm64 AND x86_64: the crate,
-      # every pod and the Dart framework, twice, for a slice nothing here runs.
-      # And the test step passes `-destination id=<simulator>`, so its build
-      # had a different ARCHS from this one and was not incremental against it:
-      # 223-466s of Xcode, where the note above measured 64s.
+      # No -d <simulator>, though it reads like it should save building the
+      # x86_64 slice. Tried in PR #181: this step took 662, 747 and 945s with it
+      # against 500, 552 and 604s without, and the test step got no faster.
       #
       # WHERE THIS STEP'S TIME ACTUALLY GOES — measured, not guessed.
       #
@@ -1358,11 +1354,8 @@ jobs:
       # skip them is unexplored.
       - name: Build iOS (simulator, no codesign) — the test entrypoint
         timeout-minutes: 25
-        env:
-          LB_IOS_UDID: ${{ steps.sim.outputs.udid }}
         run: |
           flutter build ios --debug --no-codesign --simulator --no-pub \
-            -d "$LB_IOS_UDID" \
             --target=integration_test/ci_all_test.dart \
             --dart-define=LIBERATED_BREAD_MOCK=true
 
