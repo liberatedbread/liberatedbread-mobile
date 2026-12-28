@@ -94,10 +94,35 @@ void main() {
 
   group('Radtel sightings', () {
     test('the model names and stock firmware name reach the radio handoff', () {
-      for (final name in ['Radtel', 'RT-950', 'RT-950 Pro', 'walkie-talkie']) {
+      for (final name in ['RT-950', 'RT-950 Pro', 'Radtel RT-950']) {
         expect(
           recogniseRadio(name: name, serviceUuids: const []),
           isNotNull,
+          reason: name,
+        );
+      }
+      for (final name in ['Radtel', 'walkie-talkie', 'Walkie-Talkie ']) {
+        expect(
+          recogniseRadio(name: name, serviceUuids: const ['FFE0']),
+          isNotNull,
+          reason: name,
+        );
+      }
+    });
+
+    test('the maker or stock firmware name alone, without the UART, is not '
+        'a radio', () {
+      // Either was enough, and the session that follows writes the Pro's
+      // unlock to whatever device has its control characteristic.
+      for (final name in ['Radtel', 'walkie-talkie', 'Radtel speaker']) {
+        expect(
+          recogniseRadio(name: name, serviceUuids: const []),
+          isNull,
+          reason: name,
+        );
+        expect(
+          recogniseRadio(name: name, serviceUuids: const ['180f']),
+          isNull,
           reason: name,
         );
       }
@@ -109,8 +134,12 @@ void main() {
       expect(suggestion('Radtel RT-950'), isNull);
       expect(suggestion('RT-950 Pro'), rt950ProProfile);
       expect(suggestion('RT950PRO'), rt950ProProfile);
-      expect(suggestion('walkie-talkie'), isNull);
-      expect(suggestion('Radtel'), isNull);
+      RadioProfile? withUart(String name) => recogniseRadio(
+        name: name,
+        serviceUuids: [baofengUartService],
+      )?.nameSuggests;
+      expect(withUart('walkie-talkie'), isNull);
+      expect(withUart('Radtel'), isNull);
     });
 
     test('a similarly named app or unrelated device is not a radio', () {
