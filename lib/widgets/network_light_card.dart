@@ -916,6 +916,20 @@ class _NetworkLightCardState extends ConsumerState<NetworkLightCard> {
                   unawaited(_applyColor());
                 },
               ),
+              // A light with a palette of its own takes nothing else.
+              if (identical(_swatches, lightSwatches))
+                CustomColorButton(
+                  current: _colorKnown ? _color : null,
+                  enabled: !_sending,
+                  onPick: (picked) {
+                    if (!mounted) return;
+                    setState(() {
+                      _color = picked;
+                      _colorKnown = true;
+                    });
+                    unawaited(_applyColor());
+                  },
+                ),
             ],
             if (hasUnclaimed) ...[
               const SizedBox(height: 10),

@@ -31,3 +31,7 @@ which does not change the licence the app uses it under. Identical texts are
 merged into one entry. Crates published without a licence file get theirs
 from `scripts/rust-licenses/`, keyed to the exact version. Generation fails
 for any crate that ends up with no text.
+
+`lotus_lamp_python.txt` is not generated: it is the MIT notice for the mode
+names in `lib/core/light_mode_names.dart`, copied from
+<https://github.com/wporter82/lotus-lamp-python>.

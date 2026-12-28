@@ -87,6 +87,9 @@ dependencies:
   printing: ^5.15.1
   # Building the PDF those dialogs print (pure Dart, Apache-2.0).
   pdf: ^3.13.1
+  # The microphone, for lights that follow music (BSD-3). On Linux it runs
+  # parecord.
+  record: ^7.2.0
   # The platform's own player for camera streams (lib/services/
   # camera_video_player.dart): HLS through AVPlayer and ExoPlayer, RTSP
   # through ExoPlayer on Android only. First-party, BSD-3-Clause. There is
@@ -174,6 +177,7 @@ flutter:
     # Licences of the Rust crates in the native core, for the licence page.
     # Generated -- see assets/licenses/README.md.
     - assets/licenses/rust_crates.json
+    - assets/licenses/lotus_lamp_python.txt
     - vendor/protocol-specs/device-specs/devices/
     - vendor/protocol-specs/device-specs/examples/
     # Registries listed file by file rather than as a directory so SOURCES.md,

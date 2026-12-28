@@ -13,6 +13,10 @@ import 'package:flutter/services.dart' show rootBundle;
 /// test fails when the lockfile moves without it.
 const rustLicensesAsset = 'assets/licenses/rust_crates.json';
 
+/// The notice for the mode names in light_mode_names.dart, which came from a
+/// Python project no package list knows about.
+const lotusNamesLicenseAsset = 'assets/licenses/lotus_lamp_python.txt';
+
 bool _registered = false;
 
 /// Add [rustLicensesAsset]'s entries to [LicenseRegistry]. Lazy: the asset is
@@ -21,6 +25,14 @@ void registerRustLicenses() {
   if (_registered) return;
   _registered = true;
   LicenseRegistry.addLicense(rustLicenseEntries);
+  LicenseRegistry.addLicense(copiedDataLicenseEntries);
+}
+
+/// Licences of data copied into the app's own source.
+Stream<LicenseEntry> copiedDataLicenseEntries() async* {
+  yield LicenseEntryWithLineBreaks(const [
+    'lotus-lamp-python',
+  ], await rootBundle.loadString(lotusNamesLicenseAsset));
 }
 
 /// One [LicenseEntry] per distinct text, under every crate that ships it.

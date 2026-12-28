@@ -128,9 +128,11 @@
 		<string>_wled._tcp</string>
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Liberated Bread prints the photos you choose on your label printer.</string>
+	<string>Liberated Bread prints the photos you choose on your label printer, and shows them on your LED panel.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Liberated Bread prints the photos you take on your label printer.</string>
+	<string>Liberated Bread prints the photos you take on your label printer, and shows them on your LED panel.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Liberated Bread listens to the music in the room so your lights can follow it. Nothing is recorded or sent anywhere.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Liberated Bread finds IoT devices on your Wi-Fi network, and connects to your Home Assistant server.</string>
 	<!-- Printing: "Open in" / "Copy to Liberated Bread" for photos and PDFs

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/color_names.dart';
 import '../core/error_text.dart';
+import '../core/led_pixels.dart';
 import '../core/log.dart';
 import '../providers/ble_provider.dart';
 import '../providers/command_sequence_provider.dart';
@@ -19,10 +20,13 @@ import '../providers/saved_designs_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/ble_write_plan_runner.dart';
 import '../services/led_image_link.dart';
+import '../services/print/photo_source.dart';
 import '../services/panel_size_query.dart';
 import '../services/saved_designs_store.dart';
 import '../services/spec_codec.dart';
 import '../services/stored_upload_event_reader.dart';
+import 'color_picker_dialog.dart';
+import 'led_content_dialogs.dart';
 import 'led_designs.dart';
 
 // Sized here for years before printing needed it too; re-exported so callers
@@ -313,7 +317,19 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   int _current = 0;
   bool _animationMode = false;
   late int _intervalMs;
-  int _selectedColor = 1; // red: visible on the black default canvas
+  Color _brush = _palette[1]; // red: visible on the black default canvas
+
+  /// Whether a tap fills an area instead of setting one pixel.
+  bool _filling = false;
+
+  /// Earlier and undone states of the canvas, newest last.
+  final List<_CanvasState> _undo = [];
+  final List<_CanvasState> _redo = [];
+  static const _undoLimit = 30;
+
+  LiveFace? _liveFace;
+  Timer? _liveTimer;
+  bool _liveSending = false;
   Timer? _previewTimer;
   bool _streaming = false;
 
@@ -384,6 +400,54 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
 
   ImageUploadDto get _spec => widget.imageUpload;
 
+  /// [frame] in as many colours as this device can be sent. Only the doodle
+  /// format carries a palette; every other panel takes any colour per pixel.
+  Uint8List _sendable(Uint8List frame, {int? protect}) =>
+      _spec.handler == 'daniao_ddp'
+      ? quantizeFrame(frame, protect: protect)
+      : frame;
+
+  _CanvasState get _state => (
+    frames: List.of(_frames),
+    current: _current,
+    width: _width,
+    height: _height,
+  );
+
+  /// Keep the canvas as it is now, to come back to with Undo.
+  void _remember() {
+    _undo.add(_state);
+    if (_undo.length > _undoLimit) _undo.removeAt(0);
+    _redo.clear();
+    // Painting changes a frame in place, and the state just kept holds it.
+    _frames[_current] = Uint8List.fromList(_frames[_current]);
+  }
+
+  void _restore(List<_CanvasState> from, List<_CanvasState> to) {
+    if (from.isEmpty) return;
+    setState(() {
+      to.add(_state);
+      final state = from.removeLast();
+      _frames
+        ..clear()
+        ..addAll(state.frames);
+      _frames[state.current] = Uint8List.fromList(_frames[state.current]);
+      _current = state.current;
+      _width = state.width;
+      _height = state.height;
+      if (_frames.length > 1 && _spec.animation) _animationMode = true;
+      _paintRevision++;
+    });
+  }
+
+  void _transform(Uint8List Function(Uint8List frame, int w, int h) change) {
+    setState(() {
+      _remember();
+      _frames[_current] = _sendable(change(_frames[_current], _width, _height));
+      _paintRevision++;
+    });
+  }
+
   @override
   bool get wantKeepAlive => true;
 
@@ -424,12 +488,14 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     // decode (a 0 is how a truncated field reads) sized the canvas to 0 wide
     // — every stroke off-grid and every send refused by the encoder — or past
     // the declared maximum, which the size box refuses to type; and being a
-    // live answer it was cached, so every later reconnect restored it.
+    // live answer it was cached, so every later reconnect restored it. Where
+    // the spec states no maximum there is still one: anything nearby can
+    // advertise 65535x65535, which is 12 GB of canvas.
     bool fits(int width, int height) =>
         width >= 1 &&
         height >= 1 &&
-        (_spec.maxWidth == null || width <= _spec.maxWidth!) &&
-        (_spec.maxHeight == null || height <= _spec.maxHeight!);
+        width <= (_spec.maxWidth ?? maxInitialFixedCanvas) &&
+        height <= (_spec.maxHeight ?? maxInitialFixedCanvas);
 
     // 1. Advertisement.
     if (widget.manufacturerData.isNotEmpty) {
@@ -609,6 +675,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     // in front of the user under a name they did not pick.
     setState(() {
       _stopPreview();
+      _stopLiveFace();
+      _undo.clear();
+      _redo.clear();
       // The in-app loop cycle encodes `play_effect` against the spec it was
       // started under; left running it would go on addressing the old
       // device's cids and slots through the new spec's YAML.
@@ -629,6 +698,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   @override
   void dispose() {
     _previewTimer?.cancel();
+    _liveTimer?.cancel();
     _deviceCycleTimer?.cancel();
     // The effect-list diagnostic holds a notify subscription open for 2.5 s
     // to collect the device's reply burst. Left alone it outlives the
@@ -719,7 +789,11 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     final x = (local.dx / cellSize).floor();
     final y = (local.dy / cellSize).floor();
     if (x < 0 || y < 0 || x >= _width || y >= _height) return;
-    final color = _palette[_selectedColor];
+    final color = _brush;
+    if (_filling) {
+      _transform((f, w, h) => floodFill(f, w, h, x, y, packRgb(color)));
+      return;
+    }
     final index = (y * _width + x) * 3;
     final frame = _frames[_current];
     setState(() {
@@ -734,7 +808,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
       // Quantize with the brush colour protected: the stroke the user just
       // made wins, and the least-used colour merges into its nearest
       // neighbour — visible immediately, so preview and device stay equal.
-      final quantized = quantizeFrame(frame, protect: (r << 16) | (g << 8) | b);
+      final quantized = _sendable(frame, protect: (r << 16) | (g << 8) | b);
       if (!identical(quantized, frame)) _frames[_current] = quantized;
       _paintRevision++;
     });
@@ -745,12 +819,13 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     final newHeight = height ?? _height;
     if (newWidth == _width && newHeight == _height) return;
     setState(() {
+      _remember();
       for (var i = 0; i < _frames.length; i++) {
         // Growing pads with black, which on a frame already using 16 colours
         // none of them black would be an unsendable 17th — protect the pad
         // colour (off LEDs are the point of padding) and let a least-used
         // colour merge instead.
-        _frames[i] = quantizeFrame(
+        _frames[i] = _sendable(
           resizeFrame(_frames[i], _width, _height, newWidth, newHeight),
           protect: 0x000000,
         );
@@ -767,6 +842,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   void _addFrame({required bool duplicate}) {
     if (_atFrameLimit) return;
     setState(() {
+      _remember();
       _frames.insert(
         _current + 1,
         duplicate
@@ -780,6 +856,7 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   void _deleteFrame() {
     if (_frames.length <= 1) return;
     setState(() {
+      _remember();
       _frames.removeAt(_current);
       if (_current >= _frames.length) _current = _frames.length - 1;
     });
@@ -847,20 +924,268 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     if (maxFrames != null && frames.length > maxFrames) {
       frames = frames.sublist(0, maxFrames < 1 ? 1 : maxFrames);
     }
+    // Designs are built to fit the palette, but quantize defensively: a
+    // future design (or scaling artefact) that slipped past 16 colours
+    // must not produce a canvas that cannot be sent.
+    _loadFrames([for (final f in frames) _sendable(Uint8List.fromList(f))]);
+  }
+
+  /// Put [frames] on the canvas in place of what is there. More than one is an
+  /// animation. The sequence goes back to 0 so the next send opens a session.
+  void _loadFrames(List<Uint8List> frames, {int? intervalMs}) {
     setState(() {
+      _remember();
       _stopPreview();
       _error = null;
-      _animationMode = asAnimation && frames.length > 1;
-      // Designs are built to fit the palette, but quantize defensively: a
-      // future design (or scaling artefact) that slipped past 16 colours
-      // must not produce a canvas that cannot be sent.
+      _animationMode = frames.length > 1;
       _frames
         ..clear()
-        ..addAll(frames.map((f) => quantizeFrame(Uint8List.fromList(f))));
+        ..addAll(frames);
       _current = 0;
       _frameSequence = 0;
+      if (intervalMs != null) {
+        final bounds = frameIntervalBoundsMs(_spec);
+        _intervalMs = intervalMs.clamp(bounds.min, bounds.max);
+      }
       _paintRevision++;
     });
+  }
+
+  /// The most frames to make from a long animation or a long message: what the
+  /// device holds, and no more than a phone should keep in memory.
+  int get _maxNewFrames {
+    if (!_spec.animation) return 1;
+    final bytes = _width * _height * 3;
+    final room = (1 << 23) ~/ bytes;
+    return (_spec.maxFrames ?? 60).clamp(1, room.clamp(1, 120));
+  }
+
+  Uint8List _reduced(Uint8List frame) => _spec.handler == 'daniao_ddp'
+      ? reduceColors(frame, maxFrameColors)
+      : frame;
+
+  Future<void> _makeText() async {
+    final options = await showDialog<LedTextOptions>(
+      context: context,
+      builder: (_) => LedTextDialog(
+        canScroll: _maxNewFrames > 1,
+        color: _brush == Colors.black ? Colors.white : _brush,
+      ),
+    );
+    if (options == null || !mounted) return;
+    await _makeContent('make the text', () async {
+      final (width, height) = (_width, _height);
+      final frames = await textFrames(
+        options.text,
+        width: width,
+        height: height,
+        color: options.color,
+        background: options.background,
+        scroll: options.scroll,
+        maxFrames: _maxNewFrames,
+      );
+      if (!mounted || width != _width || height != _height) return;
+      _loadFrames(frames.map(_reduced).toList());
+    });
+  }
+
+  Future<void> _importPicture() async {
+    final photos = ref.read(photoSourceProvider);
+    final options = await showDialog<LedPictureOptions>(
+      context: context,
+      builder: (_) => LedPictureDialog(canUseCamera: photos.canUseCamera),
+    );
+    if (options == null || !mounted) return;
+    await _makeContent('open the picture', () async {
+      final bytes = switch (options.source) {
+        LedPictureSource.file => await photos.pickFile(),
+        // Not scaled by the picker, which would keep only a GIF's first frame.
+        LedPictureSource.gallery => await photos.pick(
+          camera: false,
+          maxSide: null,
+        ),
+        LedPictureSource.camera => await photos.pick(camera: true),
+      };
+      if (bytes == null || !mounted) return;
+      final (width, height) = (_width, _height);
+      final picture = await importPicture(
+        bytes,
+        width: width,
+        height: height,
+        fit: options.fit,
+        maxFrames: _maxNewFrames,
+      );
+      if (!mounted || width != _width || height != _height) return;
+      _loadFrames(
+        picture.frames.map(_reduced).toList(),
+        intervalMs: picture.delayMs,
+      );
+      if (picture.shortened) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              picture.frames.length == 1
+                  ? 'This device shows still pictures, so only the first frame '
+                        'was kept.'
+                  : 'Kept ${picture.frames.length} frames, spread over the '
+                        'whole animation.',
+            ),
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> _makeContent(String what, Future<void> Function() make) async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await make();
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = friendlyErrorText(
+          e,
+          context: what,
+          fallback: 'Could not $what.',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Send the whole animation once, for the device to play by itself.
+  Future<void> _uploadAnimation() async {
+    final frames = [for (final f in _frames) Uint8List.fromList(f)];
+    final (width, height, specYaml) = (_width, _height, widget.specYaml);
+    setState(() {
+      _saving = true;
+      _error = null;
+      _streaming = false;
+      _streamEpoch++;
+      _stopPreview();
+    });
+    await _sendTail;
+    try {
+      final plan = await ref
+          .read(specCodecProvider)
+          .encodeImageAnimation(
+            specYaml: specYaml,
+            width: width,
+            height: height,
+            frames: frames,
+            delayMs: _intervalMs,
+            maxPayloadPerWrite: await _resolvePayloadPerWrite(),
+          );
+      if (!mounted) return;
+      await runImageWritePlan(
+        ref.read(bleServiceProvider),
+        widget.deviceId,
+        plan,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Sent. The device plays it without this phone.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = friendlyErrorText(
+          e,
+          context: 'send animation to ${widget.deviceId}',
+          fallback: 'Could not send the animation to the device.',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  // ── clock, timer, stopwatch and score ─────────────────────────────────────
+
+  Future<void> _startLiveFace(LiveFaceKind kind) async {
+    var length = Duration.zero;
+    if (kind == LiveFaceKind.timer) {
+      final minutes = await showDialog<int>(
+        context: context,
+        builder: (_) => const LedTimerDialog(),
+      );
+      if (minutes == null || !mounted) return;
+      length = Duration(minutes: minutes);
+    }
+    _liveTimer?.cancel();
+    setState(() {
+      _remember();
+      _stopPreview();
+      _stopDeviceCycle();
+      _animationMode = false;
+      _error = null;
+      _streamEpoch++;
+      _frameSequence = 0;
+      _liveFace = LiveFace(
+        kind,
+        start: clock.now(),
+        length: length,
+        // A panel that keeps every picture in its memory wears a little with
+        // each one, so its timer counts in tens until the end.
+        fine: _spec.handler == 'daniao_ddp',
+      );
+    });
+    _liveTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => unawaited(_tickLiveFace()),
+    );
+    unawaited(_tickLiveFace());
+  }
+
+  void _stopLiveFace() {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+    _liveFace = null;
+  }
+
+  Future<void> _tickLiveFace() async {
+    final face = _liveFace;
+    if (face == null || _liveSending || !mounted) return;
+    final use24 = MediaQuery.alwaysUse24HourFormatOf(context);
+    final text = face.text(clock.now(), use24Hour: use24);
+    if (text == face.shown) return;
+    _liveSending = true;
+    try {
+      final (width, height) = (_width, _height);
+      final frame = (await textFrames(
+        text,
+        width: width,
+        height: height,
+        color: _brush == Colors.black ? Colors.white : _brush,
+        scroll: false,
+        maxFrames: 1,
+      )).single;
+      if (!mounted || _liveFace != face || width != _width) return;
+      setState(() {
+        _frames[_current] = _reduced(frame);
+        _paintRevision++;
+      });
+      await _enqueueSend(_current, await _resolvePayloadPerWrite());
+      face.shown = text;
+    } catch (e) {
+      if (!mounted || _liveFace != face) return;
+      setState(() {
+        _stopLiveFace();
+        _error = friendlyErrorText(
+          e,
+          context: 'show a live face on ${widget.deviceId}',
+          fallback: 'Could not send the image to the device.',
+        );
+      });
+    } finally {
+      _liveSending = false;
+    }
   }
 
   /// Usable bytes per BLE write, resolved once per send/stream — the MTU is
@@ -1064,6 +1389,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
   /// Whether this device can persist the canvas as a standalone microapp — the
   /// spec declares a `stored_upload` feature AND this build can encode its
   /// container. Mirrors [ImageUploadDto.encodable] for the live path.
+  bool get _contentBusy =>
+      _streaming || _sending || _saving || _liveFace != null;
+
   bool get _canStore => widget.storedUpload?.encodable ?? false;
 
   /// Persist content on the device so it plays after disconnect.
@@ -2345,8 +2673,11 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
               height: _height,
               rgb: _frames[_current],
               revision: _paintRevision,
+              onStroke: () {
+                if (!_filling) _remember();
+              },
               onPaint: _paintCell,
-              dragPaints: _dragPaints,
+              dragPaints: _dragPaints && !_filling,
             ),
             const SizedBox(height: 10),
             SegmentedButton<bool>(
@@ -2372,8 +2703,23 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
             ),
             const SizedBox(height: 10),
             _PaletteRow(
-              selected: _selectedColor,
-              onSelected: (i) => setState(() => _selectedColor = i),
+              selected: _palette.indexOf(_brush),
+              custom: _palette.contains(_brush) ? null : _brush,
+              onSelected: (i) => setState(() => _brush = _palette[i]),
+              onCustom: () async {
+                final picked = await pickColor(context, initial: _brush);
+                if (picked != null && mounted) setState(() => _brush = picked);
+              },
+            ),
+            _DrawingTools(
+              filling: _filling,
+              busy: _streaming || _sending || _saving || _liveFace != null,
+              canUndo: _undo.isNotEmpty,
+              canRedo: _redo.isNotEmpty,
+              onFill: (on) => setState(() => _filling = on),
+              onUndo: () => _restore(_undo, _redo),
+              onRedo: () => _restore(_redo, _undo),
+              onTransform: _transform,
             ),
             const SizedBox(height: 8),
             // The ready-made presets, unless the canvas is too large to build
@@ -2422,6 +2768,45 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                       ),
                     ),
             ),
+            if (designsFitCanvas(_width, _height)) ...[
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    key: const Key('led-add-text'),
+                    icon: const Icon(Icons.text_fields, size: 18),
+                    label: const Text('Write text'),
+                    onPressed: _contentBusy ? null : _makeText,
+                  ),
+                  TextButton.icon(
+                    key: const Key('led-add-picture'),
+                    icon: const Icon(Icons.image_outlined, size: 18),
+                    label: Text(_spec.animation ? 'Picture or GIF' : 'Picture'),
+                    onPressed: _contentBusy ? null : _importPicture,
+                  ),
+                  if (!widget.isPrinter)
+                    PopupMenuButton<LiveFaceKind>(
+                      key: const Key('led-live-face'),
+                      enabled: !_contentBusy,
+                      onSelected: _startLiveFace,
+                      itemBuilder: (_) => [
+                        for (final kind in LiveFaceKind.values)
+                          PopupMenuItem(value: kind, child: Text(kind.label)),
+                      ],
+                      child: const Chip(
+                        avatar: Icon(Icons.timer_outlined, size: 18),
+                        label: Text('Clock and score'),
+                      ),
+                    ),
+                ],
+              ),
+              if (_liveFace case final face?)
+                LiveFaceControls(
+                  face: face,
+                  onChanged: () => setState(() {}),
+                  onStop: () => setState(_stopLiveFace),
+                ),
+            ],
             if (_animationMode) ...[
               const SizedBox(height: 12),
               _FrameControls(
@@ -2505,11 +2890,28 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                     // Not gated on _streaming: in animation mode this button IS
                     // the Stop-streaming toggle and must stay live while a stream
                     // runs. _saving disables it (the link is busy with an upload).
-                    onPressed: _sending || _saving ? null : action,
+                    onPressed: _sending || _saving || _liveFace != null
+                        ? null
+                        : action,
                   ),
                 );
               },
             ),
+            // A device that holds whole animations plays this one by itself.
+            if (_animationMode &&
+                _spec.animatedUpload &&
+                widget.link == null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('led-upload-animation'),
+                  icon: const Icon(Icons.save_alt),
+                  label: Text(_saving ? 'Sending...' : 'Keep on the device'),
+                  onPressed: _sending || _saving ? null : _uploadAnimation,
+                ),
+              ),
+            ],
             // Device-side STORAGE: persist the current frame so it plays
             // standalone after disconnect. Separate from the live Send/Stream
             // above — that pushes pixels for as long as the app holds the link;
@@ -2531,7 +2933,9 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
                   // the stream itself (and drains the in-flight frame), so a
                   // mid-preview save is "keep what I'm seeing" — store it,
                   // then play it.
-                  onPressed: _sending || _saving ? null : _saveToDevice,
+                  onPressed: _sending || _saving || _liveFace != null
+                      ? null
+                      : _saveToDevice,
                 ),
               ),
               // Everything this app has stored on THIS device, replayable by
@@ -3126,6 +3530,9 @@ class _PixelGridEditor extends StatelessWidget {
   final int revision;
   final void Function(Offset local, double cellSize) onPaint;
 
+  /// Called once as a tap or a drag begins to paint.
+  final VoidCallback onStroke;
+
   /// Whether a drag paints. False leaves every drag to the scrolling list
   /// the grid sits in, and only a tap sets a pixel.
   final bool dragPaints;
@@ -3137,6 +3544,7 @@ class _PixelGridEditor extends StatelessWidget {
     required this.rgb,
     required this.revision,
     required this.onPaint,
+    required this.onStroke,
     required this.dragPaints,
   });
 
@@ -3145,6 +3553,11 @@ class _PixelGridEditor extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final cellSize = constraints.maxWidth / width;
+        void stroke(Offset at) {
+          onStroke();
+          onPaint(at, cellSize);
+        }
+
         final gridHeight = cellSize * height;
         var lit = 0;
         for (var i = 0; i + 2 < rgb.length; i += 3) {
@@ -3169,7 +3582,7 @@ class _PixelGridEditor extends StatelessWidget {
             // On the finished tap, not the touch going down: inside the
             // device screen's scrolling list a touch that turns into a
             // scroll had already painted the pixel it started on.
-            onTapUp: (d) => onPaint(d.localPosition, cellSize),
+            onTapUp: (d) => stroke(d.localPosition),
             // A drag recogniser per axis rather than one pan: a pan waits
             // twice as far before it claims a touch, so the list around the
             // grid took every vertical stroke and scrolled instead. These
@@ -3177,13 +3590,13 @@ class _PixelGridEditor extends StatelessWidget {
             // it, win. In scroll mode there are none, and the list has the
             // drag to itself.
             onHorizontalDragStart: dragPaints
-                ? (d) => onPaint(d.localPosition, cellSize)
+                ? (d) => stroke(d.localPosition)
                 : null,
             onHorizontalDragUpdate: dragPaints
                 ? (d) => onPaint(d.localPosition, cellSize)
                 : null,
             onVerticalDragStart: dragPaints
-                ? (d) => onPaint(d.localPosition, cellSize)
+                ? (d) => stroke(d.localPosition)
                 : null,
             onVerticalDragUpdate: dragPaints
                 ? (d) => onPaint(d.localPosition, cellSize)
@@ -3270,7 +3683,16 @@ class _PaletteRow extends StatelessWidget {
   final int selected;
   final ValueChanged<int> onSelected;
 
-  const _PaletteRow({required this.selected, required this.onSelected});
+  /// The brush when it is not one of the palette's colours.
+  final Color? custom;
+  final VoidCallback onCustom;
+
+  const _PaletteRow({
+    required this.selected,
+    required this.onSelected,
+    required this.custom,
+    required this.onCustom,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -3312,9 +3734,120 @@ class _PaletteRow extends StatelessWidget {
               ),
             ),
           ),
+        IconButton(
+          key: const Key('led-palette-custom'),
+          tooltip: custom == null
+              ? 'Any colour'
+              : 'Any colour, now ${colorSwatchName(custom!)}',
+          isSelected: custom != null,
+          icon: Icon(Icons.colorize_outlined, color: custom),
+          onPressed: onCustom,
+        ),
       ],
     );
   }
+}
+
+/// The canvas at one moment, for Undo.
+typedef _CanvasState = ({
+  List<Uint8List> frames,
+  int current,
+  int width,
+  int height,
+});
+
+/// Undo, fill, and the changes that apply to the whole picture.
+class _DrawingTools extends StatelessWidget {
+  final bool filling;
+  final bool busy;
+  final bool canUndo;
+  final bool canRedo;
+  final ValueChanged<bool> onFill;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
+  final void Function(Uint8List Function(Uint8List frame, int w, int h))
+  onTransform;
+
+  const _DrawingTools({
+    required this.filling,
+    required this.busy,
+    required this.canUndo,
+    required this.canRedo,
+    required this.onFill,
+    required this.onUndo,
+    required this.onRedo,
+    required this.onTransform,
+  });
+
+  static final _changes =
+      <(String, IconData, Uint8List Function(Uint8List, int, int))>[
+        ('Flip left to right', Icons.flip, flipHorizontal),
+        ('Flip top to bottom', Icons.swap_vert, flipVertical),
+        (
+          'Swap light and dark',
+          Icons.invert_colors,
+          (f, w, h) => invertFrame(f),
+        ),
+        (
+          'Move left',
+          Icons.arrow_back,
+          (f, w, h) => shiftFrame(f, w, h, -1, 0),
+        ),
+        (
+          'Move right',
+          Icons.arrow_forward,
+          (f, w, h) => shiftFrame(f, w, h, 1, 0),
+        ),
+        (
+          'Move up',
+          Icons.arrow_upward,
+          (f, w, h) => shiftFrame(f, w, h, 0, -1),
+        ),
+        (
+          'Move down',
+          Icons.arrow_downward,
+          (f, w, h) => shiftFrame(f, w, h, 0, 1),
+        ),
+        ('Clear', Icons.delete_outline, (f, w, h) => Uint8List(f.length)),
+      ];
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    children: [
+      IconButton(
+        tooltip: 'Undo',
+        icon: const Icon(Icons.undo),
+        onPressed: busy || !canUndo ? null : onUndo,
+      ),
+      IconButton(
+        tooltip: 'Redo',
+        icon: const Icon(Icons.redo),
+        onPressed: busy || !canRedo ? null : onRedo,
+      ),
+      IconButton(
+        tooltip: 'Fill an area',
+        isSelected: filling,
+        icon: Icon(
+          Icons.format_color_fill,
+          color: filling ? Theme.of(context).colorScheme.primary : null,
+        ),
+        onPressed: busy ? null : () => onFill(!filling),
+      ),
+      PopupMenuButton<int>(
+        tooltip: 'Change the whole picture',
+        enabled: !busy,
+        icon: const Icon(Icons.transform),
+        onSelected: (i) => onTransform(_changes[i].$3),
+        itemBuilder: (_) => [
+          for (final (i, (name, icon, _)) in _changes.indexed)
+            PopupMenuItem(
+              value: i,
+              child: ListTile(leading: Icon(icon), title: Text(name)),
+            ),
+        ],
+      ),
+    ],
+  );
 }
 
 /// Frame chips plus add/duplicate/delete and a local preview toggle.

@@ -184,6 +184,10 @@ const SET_COLOR: RoleSpec = RoleSpec {
     takes_value: true,
 };
 
+/// How a light that thinks in hues spells a colour, where most take three
+/// channels. Hue and saturation must both be there; `value` is how bright.
+const HUE_PARAMS: &[&str] = &["hue", "saturation", "value"];
+
 /// A role a spec must OPT INTO by binding it in an entity's `commands:` map —
 /// no name inference. Every role below is this shape: they were added after
 /// the fallback lists' lesson was learned (a guessed command on a garage
@@ -1195,6 +1199,12 @@ fn qualify<'a>(
     // entity, or spec-defaulted; one un-defaulted protocol byte disqualifies
     // the command for automatic sending.
     let mut user_params: Vec<&str> = Vec::new();
+    let takes = |wanted: &str| {
+        template
+            .iter()
+            .any(|e| matches!(e, TemplateElement::Param(name) if name == wanted))
+    };
+    let by_hue = role.role == SET_COLOR.role && takes("hue") && takes("saturation");
     for element in template {
         let TemplateElement::Param(param_name) = element else {
             continue;
@@ -1205,7 +1215,9 @@ fn qualify<'a>(
         if fixed.iter().any(|(name, _)| name == param_name) {
             continue;
         }
-        if role.user_params.contains(&param_name.as_str()) {
+        if role.user_params.contains(&param_name.as_str())
+            || (by_hue && HUE_PARAMS.contains(&param_name.as_str()))
+        {
             user_params.push(param_name);
             continue;
         }
@@ -1224,7 +1236,7 @@ fn qualify<'a>(
     }
 
     for required in role.required_user_params {
-        if !user_params.contains(required) {
+        if !by_hue && !user_params.contains(required) {
             return None;
         }
     }
@@ -3142,6 +3154,49 @@ entities:
             actions[0].user_params,
             vec!["red", "green", "blue", "brightness"]
         );
+    }
+
+    /// A colour said as hue, saturation and value is a colour too; a hue on
+    /// its own is not enough of one to draw a colour picker for.
+    #[test]
+    fn color_command_may_take_hue_and_saturation() {
+        let resolved = |template: &str| {
+            let spec = spec_with(
+                r#"
+  - name: Light
+    platform: light
+    commands:
+      set_color: set_hsv
+"#,
+                &format!(
+                    r#"
+  - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+    name: Light
+    characteristics:
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: Command
+        properties: [write]
+        commands:
+          set_hsv:
+            description: Set the colour
+            template: {template}
+            parameters:
+              hue: {{type: uint8, min: 0, max: 120}}
+              saturation: {{type: uint8, min: 0, max: 100}}
+              value: {{type: uint8, min: 0, max: 100}}
+"#
+                ),
+            );
+            actions_for(&spec)
+                .iter()
+                .flat_map(|a| a.user_params.iter().map(|p| p.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            resolved(r#"[1, "{hue}", "{saturation}", "{value}"]"#),
+            ["hue", "saturation", "value"]
+        );
+        assert!(resolved(r#"[1, "{hue}"]"#).is_empty());
     }
 
     // ── set_value (number / climate setpoints) ─────────────────────────────

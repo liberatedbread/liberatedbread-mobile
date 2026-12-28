@@ -134,9 +134,12 @@ class CargoKitPlugin implements Plugin<Project> {
 
             def platforms = com.flutter.gradle.FlutterPluginUtils.getTargetPlatforms(project).collect()
 
-            // Same thing addFlutterDependencies does in flutter.gradle
-            if (buildType == "debug") {
-                platforms.add("android-x86")
+            // Debug builds carry x86_64 for the emulator whatever was asked for,
+            // as upstream cargokit does. Upstream adds android-x86 too; that is
+            // dropped here because Flutter has no 32-bit x86 engine for Android
+            // any more, so the crate was being compiled for an ABI no APK can
+            // contain.
+            if (buildType == "debug" && !platforms.contains("android-x64")) {
                 platforms.add("android-x64")
             }
 

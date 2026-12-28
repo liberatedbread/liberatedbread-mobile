@@ -278,6 +278,56 @@ void main() {
     });
   });
 
+  group('a plan that names the reply meaning "nothing more to send"', () {
+    Future<void> run(_ScriptedPrinter ble, {required bool carries}) =>
+        runImageWritePlan(
+          subscribeSettle: Duration.zero,
+          ble,
+          'dev',
+          ImageWritePlanDto(
+            serviceUuid: 'srv',
+            writes: [_w(0x21), _w(0x06), _w(0x23)],
+            nextFrameIndex: 0,
+            finishedReply: _b([0x55, 0x55, 0x06, 0x03]),
+            replyWaits: [
+              ReplyWaitDto(
+                afterWrite: 1,
+                characteristicUuid: _char,
+                // Either the same reply with another status, or its own.
+                expectPrefix: _b([0x55, 0x55, 0x06, if (!carries) 0x01]),
+                errorPrefixes: const [],
+                timeoutMs: 500,
+                mustCarryOffset: carries ? 3 : 0,
+                mustCarry: carries ? _b([0x01]) : null,
+              ),
+            ],
+          ),
+        );
+
+    for (final carries in [true, false]) {
+      final how = carries ? 'by status' : 'by prefix';
+      test('stops there, successfully ($how)', () async {
+        final ble = _ScriptedPrinter.create({
+          0x06: [
+            [0x55, 0x55, 0x06, 0x03],
+          ],
+        });
+        await run(ble, carries: carries);
+        expect(ble.written.map((w) => w[2]), [0x21, 0x06]);
+      });
+
+      test('sends the rest on any other answer ($how)', () async {
+        final ble = _ScriptedPrinter.create({
+          0x06: [
+            [0x55, 0x55, 0x06, 0x01],
+          ],
+        });
+        await run(ble, carries: carries);
+        expect(ble.written.map((w) => w[2]), [0x21, 0x06, 0x23]);
+      });
+    }
+  });
+
   group('a reply wait that names what the reply must carry', () {
     // After the second write, as in the MXW01's plan: the first write of a plan
     // is resent on a timeout, which is a different path from this one.

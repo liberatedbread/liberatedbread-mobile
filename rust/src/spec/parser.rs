@@ -68,6 +68,8 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::even_g1::bind_handler(&mut spec);
     crate::protocol::spotled::bind_handler(&mut spec);
     crate::protocol::ipixel::bind_handler(&mut spec);
+    crate::protocol::iledcolor::bind_handler(&mut spec);
+    crate::protocol::coolledx::bind_handler(&mut spec);
     crate::protocol::brother_pt::bind_handler(&mut spec);
     crate::protocol::wyze_mesh::bind_handler(&mut spec);
     crate::protocol::casambi::bind_handler(&mut spec);
