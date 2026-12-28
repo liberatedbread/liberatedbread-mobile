@@ -219,6 +219,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Radios: a channel no longer inherits its slot's scramble or
+  encryption.** A new or moved channel kept the signalling, PTT ID,
+  scramble, AM, encryption and FHSS settings of whatever was in its slot
+  before. Those now stay only with the channel they belong to. On the
+  RT-950 Pro, airband channels are written AM and every other channel FM.
+- **Radios: a write asks before channels that transmit outside the factory
+  bands**, naming each one. No writes nothing.
+- **RT-950 Pro: the write waits 0.6 s after the APRS block**, as CHIRP does,
+  and a channel write leaves that block out when it has not changed.
+- **A device called only "Radtel" or "walkie-talkie" is a radio only if it
+  advertises the radio's serial service.** Before, any such device was
+  offered as one.
 - **myGMRS repeaters are back.** The site no longer sends frequencies, so the
   app works them out from the channel name. It also reads every page of a long
   list, and says when some could not be read.
