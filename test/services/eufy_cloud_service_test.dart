@@ -316,6 +316,35 @@ void main() {
       },
     );
 
+    test(
+      'a bare host with its port is taken as HTTPS, not as a scheme',
+      () async {
+        for (final (domain, base) in [
+          ('make-app.ankermake.com:443', 'https://make-app.ankermake.com:443'),
+          ('make-app.ankermake.com', 'https://make-app.ankermake.com'),
+          ('HTTPS://make-app.ankermake.com', 'https://make-app.ankermake.com'),
+        ]) {
+          final seen = <http.Request>[];
+          await EufyCloudService(
+            client: _eufy(seen: seen, domain: domain),
+            seal: _fakeSeal,
+          ).fetchAccount(
+            email: _account,
+            password: _accountPassword,
+            region: 'US',
+          );
+          final list = seen.firstWhere(
+            (r) => r.url.path.endsWith('/v1/app/query_fdm_list'),
+          );
+          expect(
+            Uri.parse(base).replace(path: list.url.path),
+            list.url,
+            reason: domain,
+          );
+        }
+      },
+    );
+
     test('a printer with no local key is skipped', () async {
       final service = EufyCloudService(
         client: _eufy(
