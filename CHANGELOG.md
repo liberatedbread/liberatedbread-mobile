@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Green Mountain pellet grills over Wi-Fi.** See the grill and probe
+  temperatures, set them, and turn the grill on and off. Turning it on lights a
+  fire, so the app asks every time, never sends it twice, and leaves it out of
+  groups. Turning it off never asks. Not yet tried on real hardware.
+- **BGH Smart air conditioners.** Mode, temperature, fan and off, with the room
+  temperature, over your own network. The app asks before a mode that can heat.
+  Not yet tried on real hardware.
+- **Pick an app or input on an LG webOS TV**, from the TV's own list, and turn
+  a Hisense VIDAA TV off while it is on. Not yet tried on real hardware.
+- **The Wi-Fi scan finds Green Mountain grills, Slingboxes and BGH air
+  conditioners.** Not yet tried on real hardware.
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its

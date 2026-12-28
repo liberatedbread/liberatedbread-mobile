@@ -61,12 +61,6 @@ the exact sites.
 and the scan does not perform, worked out from the specs themselves. These are
 the notes behind the ones that need more than a line of explanation.
 
-- **A reader for `binary:` reply fields** would add three devices. The scan
-  skips a probe when it can read none of the reply's keys. Green Mountain
-  Grills (:8080) is the simplest: the reply is ASCII "GMG" plus the serial.
-  Slingbox (:5004) and BGH (:20910) answer with a struct whose offsets are in
-  prose. BGH also needs :20911 bound, which the Home Assistant integration
-  holds on a host running both.
 - **A bound passive listener** that applies a spec's `response_match` before
   emitting anything would add Bambu Lab (:2021, an SSDP-style NOTIFY read
   through `header:` fields) and WeatherFlow Tempest (:50222, JSON).
