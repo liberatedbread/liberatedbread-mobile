@@ -262,6 +262,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pill box alarms stay as the app shows them.** The raw commands could change
   an alarm without the alarm list knowing, so it still said "Sent". And a change
   made while another was being sent is no longer lost if the link drops.
+- **A pill box's clock is set every time it connects**, as its maker's app
+  does, so a box whose battery ran flat no longer rings at the wrong time until
+  you edit an alarm. A box whose model the app cannot tell has no alarm list:
+  writing six alarms would leave a seven-alarm box ringing an old seventh.
+- **Opening a Bluetooth printer no longer pairs with it.** It is checked by
+  itself only when it is paired already; otherwise Pair & verify waits for you.
+- **Stopping a UV print is one tap**, without a "Stop printing?" question.
+- **Copied tokens and passwords leave the clipboard after a minute**, or when
+  you leave the export screen, unless you have copied something else since.
+- **Sign-in to eufyMake no longer fails on an address with a port number.**
+- **Service reports leave out serial numbers, MAC addresses and UUIDs** found
+  in what a Wi-Fi device answered.
 - **A Bluetooth printer that stops taking data no longer hangs the app** on
   Android, and on Linux a long label gets the whole job's time, not 15 seconds.
 - **Other fixes.** Forgetting a Casambi network asks first. Signing in to a
