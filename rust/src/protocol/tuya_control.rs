@@ -480,10 +480,13 @@ impl TuyaSession {
             return Ok(None);
         };
         let tail = self.check_len() + 4;
-        let end = HEADER_LEN + len as usize;
-        if end > MAX_FRAME || (len as usize) < tail {
-            return Err(broken());
-        }
+        // Checked before it is a `usize`: on a 32-bit phone a length near
+        // `u32::MAX` would wrap the sum to a small end and panic below.
+        let len = usize::try_from(len)
+            .ok()
+            .filter(|len| (tail..=MAX_FRAME - HEADER_LEN).contains(len))
+            .ok_or_else(broken)?;
+        let end = HEADER_LEN + len;
         if self.buffer.len() < end {
             return Ok(None);
         }
@@ -816,6 +819,10 @@ entities:
         let mut huge = hex(ACK_33);
         huge[12] = 0x7F;
         assert!(session("3.3").receive(&huge).is_err());
+        // A length that would wrap a 32-bit sum is refused, not a panic.
+        let mut wrapping = hex(ACK_33);
+        wrapping[12..16].copy_from_slice(&0xFFFF_FFF8u32.to_be_bytes());
+        assert!(session("3.3").receive(&wrapping).is_err());
         let mut short = hex(ACK_33);
         short[15] = 3;
         assert!(session("3.3").receive(&short).is_err());
