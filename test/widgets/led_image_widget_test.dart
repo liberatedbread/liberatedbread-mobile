@@ -2108,6 +2108,39 @@ void main() {
       });
     }
 
+    testWidgets('a size no panel has is refused where the spec has no limit', (
+      tester,
+    ) async {
+      final codec = FakeSpecCodec()
+        ..advertisedResolutionResult = const PanelResolutionDto(
+          width: 65535,
+          height: 65535,
+        );
+      await tester.pumpWidget(
+        _wrap(
+          const LedImageWidget(
+            deviceId: 'AA:BB',
+            imageUpload: ImageUploadDto(
+              encodable: true,
+              resolutionDeviceReported: true,
+              animation: true,
+              animatedUpload: false,
+            ),
+            specYaml: 'yaml',
+            manufacturerData: {
+              0x5401: [1],
+            },
+          ),
+          ble: FakeBleService(),
+          codec: codec,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(codec.advertisedResolutionArg, isNotNull);
+      expect(_prefs.getString('panel_res_AA:BB'), isNull);
+    });
+
     testWidgets('an out-of-bounds cached size is not restored', (tester) async {
       await _prefs.setString('panel_res_AA:BB', '64x64');
       await tester.pumpWidget(

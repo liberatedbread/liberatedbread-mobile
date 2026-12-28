@@ -488,12 +488,14 @@ class _LedImageWidgetState extends ConsumerState<LedImageWidget>
     // decode (a 0 is how a truncated field reads) sized the canvas to 0 wide
     // — every stroke off-grid and every send refused by the encoder — or past
     // the declared maximum, which the size box refuses to type; and being a
-    // live answer it was cached, so every later reconnect restored it.
+    // live answer it was cached, so every later reconnect restored it. Where
+    // the spec states no maximum there is still one: anything nearby can
+    // advertise 65535x65535, which is 12 GB of canvas.
     bool fits(int width, int height) =>
         width >= 1 &&
         height >= 1 &&
-        (_spec.maxWidth == null || width <= _spec.maxWidth!) &&
-        (_spec.maxHeight == null || height <= _spec.maxHeight!);
+        width <= (_spec.maxWidth ?? maxInitialFixedCanvas) &&
+        height <= (_spec.maxHeight ?? maxInitialFixedCanvas);
 
     // 1. Advertisement.
     if (widget.manufacturerData.isNotEmpty) {
