@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/ha_provider.dart';
 import 'package:liberated_bread_mobile/providers/network_control_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/safety_advisory_gate.dart';
 import 'package:liberated_bread_mobile/screens/device_screen.dart';
@@ -37,6 +38,7 @@ import '../fakes/fake_ble_service.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/host_rust_lib.dart';
 
 class _RecordingForwarder extends HaSensorForwarder {
   final Map<String, String> noted = {};
@@ -260,6 +262,9 @@ final _device = IoTDevice(
 /// successful connect, so the store must be wired the same way `main()` does.
 late SharedPreferences _prefs;
 
+const _goveeSpecAsset =
+    'vendor/protocol-specs/device-specs/devices/govee-h5075-thermo.yaml';
+
 String _table(Map<String, String> rows) {
   final keys = rows.keys.toList()..sort();
   return keys.map((k) => '$k\t${rows[k]}\n').join();
@@ -270,7 +275,13 @@ String _table(Map<String, String> rows) {
 /// IEEE reassigns something.
 final _registry = NumberRegistry(
   addressBlocks: [
-    RegistryTable.parse(_table({'B894D9': 'Texas Instruments'}), keyWidth: 6),
+    RegistryTable.parse(
+      _table({
+        'A4C138': 'Telink Semiconductor (Taipei) Co. Ltd.',
+        'B894D9': 'Texas Instruments',
+      }),
+      keyWidth: 6,
+    ),
   ],
   companyIds: RegistryTable.parse(
     _table({'00961': 'Ember Technologies'}),
@@ -287,6 +298,7 @@ Widget _wrap(
   IoTDevice? device,
   double textScale = 1,
   ThemeData? theme,
+  List<Override> overrides = const [],
 }) => ProviderScope(
   overrides: [
     bleServiceProvider.overrideWithValue(fake),
@@ -294,6 +306,7 @@ Widget _wrap(
     // Without this the provider indexes the real vendored registry off
     // rootBundle, so an assertion here would depend on IEEE's data.
     numberRegistryProvider.overrideWith((ref) async => _registry),
+    ...overrides,
   ],
   child: MaterialApp(
     theme: theme,
@@ -2135,6 +2148,81 @@ void main() {
 
       gate.complete();
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('anonymous scan-row titles against the real catalogue matcher', () {
+    late final bool rustReady;
+
+    setUpAll(() async {
+      rustReady = await initHostRustLib();
+    });
+
+    testWidgets('a possible match keeps the registry title', (tester) async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final device = IoTDevice(
+        id: 'A4:C1:38:11:22:04',
+        name: '',
+        rssi: -78,
+        isConnectable: true,
+        discoveredAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        _wrap(
+          FakeBleService(),
+          device: device,
+          overrides: [
+            specCodecProvider.overrideWithValue(RealSpecCodec()),
+            deviceSpecsProvider.overrideWith((ref) async {
+              return {
+                _goveeSpecAsset: await rootBundle.loadString(_goveeSpecAsset),
+              };
+            }),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Device with a Telink radio'), findsOneWidget);
+      expect(find.text('Unknown (${device.id})'), findsNothing);
+    });
+
+    testWidgets('registry identity needs no catalogue guess', (tester) async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final device = IoTDevice(
+        id: 'B8:94:D9:11:22:04',
+        name: '',
+        rssi: -78,
+        isConnectable: true,
+        discoveredAt: DateTime(2026),
+      );
+      await tester.pumpWidget(
+        _wrap(
+          FakeBleService(),
+          device: device,
+          overrides: [
+            specCodecProvider.overrideWithValue(RealSpecCodec()),
+            deviceSpecsProvider.overrideWith((ref) async {
+              return {
+                _goveeSpecAsset: await rootBundle.loadString(_goveeSpecAsset),
+              };
+            }),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Device with a Texas Instruments radio'),
+        findsOneWidget,
+      );
+      expect(find.text('Unknown (${device.id})'), findsNothing);
     });
   });
 }

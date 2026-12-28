@@ -1426,6 +1426,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final match = _state == _ScreenState.ready
         ? ref.watch(matchedDeviceSpecProvider(_matchRequest)).valueOrNull
         : null;
+    // The name its scan row had: an unnamed device goes by its maker there.
+    final title = deviceTitle(
+      widget.device,
+      describeWith(ref.watch(numberRegistryProvider), widget.device),
+    );
     return Scaffold(
       // The device-targeted promo (label-roll supplies for a BLE label printer,
       // a filter kit for a Rabbit Air, …), shown only ONCE a spec has matched —
@@ -1442,7 +1447,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(widget.device.displayName),
+            Text(title),
             // A live status line under the name: connection state was
             // previously only inferable from whichever body state happened to
             // be on screen.
