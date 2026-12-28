@@ -26,6 +26,27 @@ verified items and most of the later asks were delivered upstream, through
   `_hap._tcp`, without a pure Matter node losing its name, and the app-side
   filter can go.
 
+## Found 2026-12-28, building LED panel uploads
+
+The app already follows the public clients on each of these.
+
+- iledcolor-led-panel, `StartStream`: the worked example announces 18508 bytes,
+  the stream body (18484) plus the StartStream and EndStream packets. Both
+  sources the spec cites (`led_bt_jl_ota`, `iledcolor-rs`) announce the body
+  alone. The spec calls its value computed, not captured.
+- iledcolor-led-panel, still pictures: the static example has a 20-byte item
+  header, and is marked confirmed on a panel. Both sources use 22 bytes, as for
+  an animation. Needed: the bytes that were sent.
+- iledcolor-led-panel, `end_stream` is declared under A951. Both sources write
+  it to A952, after the data.
+- coolledx-led-sign gives the chunks of `set_image` and `set_animation` but not
+  the pixel layout inside them, and declares no `image_upload` feature. The
+  layouts are in `rust/src/protocol/coolledx.rs`. It also says the app sends
+  `begin_transfer` first, without saying what the sign answers.
+- pix-backpack needs an `image_upload` feature, whether a stored animation also
+  needs a render-mode change after `clear_screen`, and how to tell which of its
+  two base services a given pack has.
+
 ## Found 2026-12-28, building Bluetooth sessions
 
 - meizu-myvu-glasses cannot be driven as written. `protocol_details.init_burst`
