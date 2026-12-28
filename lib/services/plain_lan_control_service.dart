@@ -7,13 +7,16 @@ import 'dart:typed_data';
 import '../core/error_text.dart';
 import '../core/local_network.dart';
 import 'datagram_bind.dart';
+import 'multicast_lock.dart';
 import 'spec_codec.dart';
 
 /// The transport half of a device that needs no framing: one JSON datagram
 /// and the datagram that answers it (a WiZ bulb), one text line down a TCP
 /// socket (a TiVo), one complete frame of bytes down it (Magic Home), or one
 /// bracketed message addressed to a name the device gives first (a Haiku fan),
-/// or one numbered property in a SLIP frame (an i6 fan).
+/// one numbered property in a SLIP frame (an i6 fan), or one datagram that has
+/// to be checked against the device's state first (a pellet grill, a BGH air
+/// conditioner).
 ///
 /// What goes on the wire, and whether a spec's command may go out unwrapped
 /// at all, is `rust/src/protocol/plain_lan.rs`'s decision; this owns the
@@ -21,6 +24,12 @@ import 'spec_codec.dart';
 class PlainLanControlClient {
   /// `crate::protocol::plain_lan::UDP_JSON`.
   static const udpJsonTransport = 'plain_udp_json';
+
+  /// `crate::protocol::plain_lan::UDP_TEXT`.
+  static const udpTextTransport = 'plain_udp_text';
+
+  /// `crate::protocol::plain_lan::UDP_FRAME`.
+  static const udpFrameTransport = 'plain_udp_frame';
 
   /// `crate::protocol::plain_lan::TCP_TEXT`.
   static const tcpTextTransport = 'plain_tcp_text';
@@ -58,17 +67,32 @@ class PlainLanControlClient {
   static const tcpLinger = Duration(milliseconds: 200);
 
   final SpecCodec _codec;
-  final Future<RawDatagramSocket> Function() _bind;
+  final Future<RawDatagramSocket> Function(int port) _bind;
   final Future<Socket> Function(String host, int port, {Duration? timeout})
   _connect;
 
   PlainLanControlClient(
     this._codec, {
-    Future<RawDatagramSocket> Function()? bind,
+    Future<RawDatagramSocket> Function(int port)? bind,
     Future<Socket> Function(String host, int port, {Duration? timeout})?
     connect,
-  }) : _bind = bind ?? (() => bindDatagramSocket(InternetAddress.anyIPv4, 0)),
+  }) : _bind =
+           bind ??
+           ((port) => bindDatagramSocket(InternetAddress.anyIPv4, port)),
        _connect = connect ?? Socket.connect;
+
+  /// What each device last answered, for the requests that need something of
+  /// it no answer changes: its address.
+  final _remembered = <String, Map<String, String>>{};
+
+  /// The command each device was last given, sent or not.
+  final _latest = <String, Object>{};
+
+  /// When the last command to listen on each local port is over.
+  final _commanding = <int, Future<void>>{};
+
+  /// The number the next exchange is known by, where a device echoes one.
+  int _sequence = 0;
 
   /// Send [request] to [host] and return the reply's flattened fields: the
   /// device's answer for a datagram or a byte-frame state request, empty for
@@ -82,7 +106,15 @@ class PlainLanControlClient {
   ) async {
     switch (request.transport) {
       case udpJsonTransport:
-        return _sendDatagram(host, request);
+        return _exchangeDatagram(
+          host,
+          request.payload,
+          request,
+          (payload) => _codec.plainLanDecodeReply(payload: payload),
+        );
+      case udpTextTransport:
+      case udpFrameTransport:
+        return _checkAndSend(host, request);
       case tcpTextTransport:
         await _overTcp(host, request, _linger);
         return const <String, String>{};
@@ -130,10 +162,129 @@ class PlainLanControlClient {
     }
   }
 
-  Future<Map<String, String>> _sendDatagram(
+  /// Ask what [request] needs to know first, then send it if the answer
+  /// allows it.
+  Future<Map<String, String>> _checkAndSend(
     String host,
     PlainLanRequestDto request,
   ) async {
+    // A device that broadcasts its answer is only heard on Android with this.
+    final lock = request.localPort == 0 ? null : MulticastLock();
+    await lock?.acquire();
+    // A command that waits for an answer first is dropped when another one
+    // comes along: turning a grill off while it is still being asked whether
+    // it may be lit must not be followed by lighting it.
+    final isCommand = request.replyLength == 0;
+    final turn = Object();
+    if (isCommand) _latest[host] = turn;
+    // Of two sockets on one port, the newer is given what is sent back, so a
+    // reading must not open one while a command listens for its answer.
+    final done = Completer<void>();
+    if (isCommand) {
+      _commanding[request.localPort] = done.future;
+    } else if (request.localPort != 0) {
+      await _commanding[request.localPort];
+    }
+    try {
+      final known = await _askFirst(host, request);
+      final refusal = await _codec.plainLanRefusal(
+        payload: request.payload,
+        fields: known,
+      );
+      if (refusal != null) throw PlainLanControlException(refusal);
+      final lead = request.lead;
+      final fields = await _exchangeFrame(
+        host,
+        request,
+        PlainLanFrameDto(payload: request.payload, blanks: request.blanks),
+        known,
+        attempts: request.attempts,
+        // Skipped when nothing says yet who it would be addressed to.
+        lead: lead != null && lead.blanks.every((b) => _canFill(b, known))
+            ? lead
+            : null,
+        overtaken: () => isCommand && !identical(_latest[host], turn),
+      );
+      _remembered[host] = {...known, ...fields};
+      return fields;
+    } on PlainLanSilenceException {
+      // Another device may have the address by now.
+      _remembered.remove(host);
+      rethrow;
+    } finally {
+      done.complete();
+      await lock?.release();
+    }
+  }
+
+  static bool _canFill(PlainLanBlankDto blank, Map<String, String> fields) =>
+      blank.field == _sequenceField || fields.containsKey(blank.field);
+
+  /// `crate::protocol::plain_lan::SEQUENCE`.
+  static const _sequenceField = 'sequence';
+
+  Future<Map<String, String>> _askFirst(
+    String host,
+    PlainLanRequestDto request,
+  ) async {
+    final check = request.check;
+    if (check == null) return const {};
+    final remembered = _remembered[host];
+    if (check.remembered && remembered != null) return remembered;
+    try {
+      return await _exchangeFrame(host, request, check.question, const {});
+    } on PlainLanSilenceException {
+      if (check.optional) return const {};
+      throw PlainLanControlException(
+        'The device at $host did not say what it is doing, so nothing was '
+        'sent. Check it is powered on and on this Wi-Fi network.',
+      );
+    }
+  }
+
+  /// One datagram and its answer, its blanks filled from [known].
+  Future<Map<String, String>> _exchangeFrame(
+    String host,
+    PlainLanRequestDto request,
+    PlainLanFrameDto frame,
+    Map<String, String> known, {
+    int attempts = PlainLanControlClient.attempts,
+    PlainLanFrameDto? lead,
+    bool Function()? overtaken,
+  }) async {
+    Future<Uint8List> settled(PlainLanFrameDto frame) {
+      _sequence = (_sequence + 1) & 0xFF;
+      return _codec.plainLanSettle(
+        frame: frame,
+        fields: {...known, _sequenceField: '$_sequence'},
+      );
+    }
+
+    final before = lead == null ? null : await settled(lead);
+    final payload = await settled(frame);
+    return _exchangeDatagram(
+      host,
+      payload,
+      request,
+      (answer) =>
+          _codec.plainLanDecodeBinaryReply(request: payload, payload: answer),
+      attempts: attempts,
+      before: before,
+      overtaken: overtaken,
+    );
+  }
+
+  /// Send [payload] until [decode] recognises an answer, at most [attempts]
+  /// times, and return what the answer says.
+  Future<Map<String, String>> _exchangeDatagram(
+    String host,
+    Uint8List payload,
+    PlainLanRequestDto request,
+    Future<PlainLanReplyDto> Function(Uint8List answer) decode, {
+    int attempts = PlainLanControlClient.attempts,
+    Uint8List? before,
+    bool Function()? overtaken,
+  }) async {
     final address = InternetAddress.tryParse(host);
     if (address == null) {
       throw PlainLanControlException(
@@ -142,10 +293,14 @@ class PlainLanControlClient {
     }
     final RawDatagramSocket socket;
     try {
-      socket = await _bind();
+      socket = await _bind(request.localPort);
     } on SocketException catch (e) {
       throw PlainLanControlException(
-        'Could not open a socket to talk to the device (${e.message}).',
+        request.localPort == 0
+            ? 'Could not open a socket to talk to the device (${e.message}).'
+            : 'This device answers on port ${request.localPort}, and another '
+                  'program here is using it. Home Assistant does if it '
+                  'controls the same device.',
       );
     }
     final answer = Completer<PlainLanReplyDto>();
@@ -159,7 +314,7 @@ class PlainLanControlClient {
         // Only the device asked. Anything else on the link that happens to
         // hit this port is not its answer.
         if (datagram == null || datagram.address != address) return;
-        final reply = await _codec.plainLanDecodeReply(payload: datagram.data);
+        final reply = await decode(datagram.data);
         if (reply.isReply && !answer.isCompleted) answer.complete(reply);
       },
       onError: (Object e) {
@@ -171,10 +326,17 @@ class PlainLanControlClient {
         }
       },
     );
-    final payload = Uint8List.fromList(request.payload);
     try {
+      if (before != null) socket.send(before, address, request.port);
       PlainLanReplyDto? reply;
       for (var attempt = 0; attempt < attempts && reply == null; attempt++) {
+        // Asked with nothing between it and the send, resends included.
+        if (overtaken?.call() ?? false) {
+          throw const PlainLanControlException(
+            'Something else was sent to the device in the meantime, so this '
+            'was not.',
+          );
+        }
         socket.send(payload, address, request.port);
         try {
           reply = await answer.future.timeout(replyTimeout);
@@ -183,10 +345,15 @@ class PlainLanControlClient {
         }
       }
       if (reply == null) {
-        throw PlainLanControlException(
-          'The device at $host did not answer. Check it is powered on and on '
-          'this Wi-Fi network.',
-        );
+        throw attempts == 1
+            ? PlainLanSilenceException(
+                'The device at $host did not say whether it took that. It '
+                'may have. Look at it before you try again.',
+              )
+            : PlainLanSilenceException(
+                'The device at $host did not answer. Check it is powered on '
+                'and on this Wi-Fi network.',
+              );
       }
       final refusal = reply.errorMessage;
       if (refusal != null) {
@@ -351,6 +518,11 @@ class PlainLanControlException implements UserFacingException {
   const PlainLanControlException(this.message);
   @override
   String toString() => 'PlainLanControlException: $message';
+}
+
+/// Nothing came back, which says nothing about whether the request arrived.
+class PlainLanSilenceException extends PlainLanControlException {
+  const PlainLanSilenceException(super.message);
 }
 
 /// The request may not have left the phone: see [LocalNetworkDenial].

@@ -521,6 +521,14 @@ typedef UdpPopledFieldReader =
 /// The dialect of a popled panel's binary reply, read by the Rust core.
 const _popledDialect = 'popled';
 
+/// Reads a reply that is a struct of bytes into the fields a spec's `binary:`
+/// keys name, or null when it is no kind the Rust core knows.
+typedef UdpBinaryFieldReader =
+    Future<Map<String, String>?> Function(List<int> datagram);
+
+/// The dialect of such a reply, whose offsets a spec gives in prose.
+const _binaryDialect = 'binary';
+
 /// The specs whose `udp_broadcast` probe this file already sends by hand.
 ///
 /// Each of these has a transport above that does more than send bytes and read
@@ -555,9 +563,9 @@ bool _probesWithTheirOwnTransport(String specKey) {
 
 /// The dialects [readUdpIdentityFields] can read, one per case of its switch.
 ///
-/// A probe whose stable keys are all in some other dialect (`binary:`, whose
-/// byte offsets a spec gives in prose) is not sent: no reply to it could be
-/// identified.
+/// A probe whose stable keys are all in some other dialect (`header:`, which
+/// belongs to announcements nothing here listens for) is not sent: no reply to
+/// it could be identified.
 const _readableIdentityDialects = {
   'payload',
   'csv',
@@ -565,6 +573,7 @@ const _readableIdentityDialects = {
   'xml',
   'field',
   _popledDialect,
+  _binaryDialect,
 };
 
 /// Read the identity fields a spec's `udp_broadcast.identity_mapping` names
@@ -587,12 +596,14 @@ const _readableIdentityDialects = {
 ///
 /// `popled:<name>` reads [popledFields] the same way: a LOY SPACE panel's
 /// reply is a checksummed binary frame, read by the Rust core's frame layer.
+/// So does `binary:<name>` read [binaryFields].
 @visibleForTesting
 Map<String, String> readUdpIdentityFields(
   List<int> payload,
   List<UdpIdentityFieldDto> fields, {
   List<String>? delimitedFields,
   Map<String, String>? popledFields,
+  Map<String, String>? binaryFields,
 }) {
   if (fields.isEmpty) return const {};
   String? text;
@@ -686,6 +697,8 @@ Map<String, String> readUdpIdentityFields(
             : null;
       case 'popled':
         value = popledFields?[field.path]?.trim();
+      case _binaryDialect:
+        value = binaryFields?[field.path]?.trim();
       default:
         // An unknown or unexecutable dialect (`tlv:`) reads nothing rather
         // than guessing — a wrong MAC is worse than no MAC, because it is
@@ -1258,6 +1271,9 @@ class RealNetworkScanService implements NetworkScanService {
   /// panel's reply identifies nothing.
   final UdpPopledFieldReader? popledFieldReader;
 
+  /// Reads the replies whose identity is in the `binary` dialect.
+  final UdpBinaryFieldReader? binaryFieldReader;
+
   /// Binds every UDP socket this service opens. Injectable so a test can hand
   /// out a socket that behaves like a REFUSED one — a send that returns 0 and
   /// delivers its SocketException on the stream a microtask later, closing the
@@ -1279,6 +1295,7 @@ class RealNetworkScanService implements NetworkScanService {
     this.nameCache,
     this.delimitedFieldReader,
     this.popledFieldReader,
+    this.binaryFieldReader,
     InterfaceLister? interfaceLister,
     DatagramBinder? binder,
     bool? isApplePlatform,
@@ -2134,7 +2151,7 @@ class RealNetworkScanService implements NetworkScanService {
         // reads as a reply of no shape: one datagram must not end the receive
         // loop and every later reply with it.
         List<String>? delimited;
-        if (_readsDelimitedFields(probes)) {
+        if (_readsDialect(probes, _delimitedDialect)) {
           delimited = await delimitedFieldReader
               ?.call(datagram.data)
               .catchError((Object e) {
@@ -2144,11 +2161,21 @@ class RealNetworkScanService implements NetworkScanService {
         }
 
         Map<String, String>? popled;
-        if (_readsPopledFields(probes)) {
+        if (_readsDialect(probes, _popledDialect)) {
           popled = await popledFieldReader?.call(datagram.data).catchError((
             Object e,
           ) {
             Log.net.debug('popled reply unreadable: $e');
+            return null;
+          });
+        }
+
+        Map<String, String>? binary;
+        if (_readsDialect(probes, _binaryDialect)) {
+          binary = await binaryFieldReader?.call(datagram.data).catchError((
+            Object e,
+          ) {
+            Log.net.debug('binary reply unreadable: $e');
             return null;
           });
         }
@@ -2164,6 +2191,7 @@ class RealNetworkScanService implements NetworkScanService {
             [...probe.stableKeys, ?probe.displayField],
             delimitedFields: delimited,
             popledFields: popled,
+            binaryFields: binary,
           );
           if (read.length > fields.length) {
             fields = read;
@@ -2229,19 +2257,13 @@ class RealNetworkScanService implements NetworkScanService {
     }
   }
 
-  static bool _readsPopledFields(List<UdpProbeDto> probes) => probes.any(
-    (probe) => [
-      ...probe.stableKeys,
-      ?probe.displayField,
-    ].any((field) => field.dialect == _popledDialect),
-  );
-
-  static bool _readsDelimitedFields(List<UdpProbeDto> probes) => probes.any(
-    (probe) => [
-      ...probe.stableKeys,
-      ?probe.displayField,
-    ].any((field) => field.dialect == _delimitedDialect),
-  );
+  static bool _readsDialect(List<UdpProbeDto> probes, String dialect) =>
+      probes.any(
+        (probe) => [
+          ...probe.stableKeys,
+          ?probe.displayField,
+        ].any((field) => field.dialect == dialect),
+      );
 
   /// Broadcast the Ubiquiti discovery probe (UDP 10001) and collect the TLV
   /// replies. Every UniFi device — cameras, APs, switches, gateways — answers

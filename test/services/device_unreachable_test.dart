@@ -108,7 +108,11 @@ Map<String, Future<void> Function()> _pressesWithOwnWords(
     refuse: (address, port) => true,
     refuseErrno: failure.osError!.errorCode,
   );
-  final plain = PlainLanControlClient(codec, connect: connect, bind: bind);
+  final plain = PlainLanControlClient(
+    codec,
+    connect: connect,
+    bind: (_) => bind(),
+  );
   PlainLanRequestDto request(String transport) => PlainLanRequestDto(
     transport: transport,
     port: 38899,

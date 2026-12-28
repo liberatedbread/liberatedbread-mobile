@@ -867,6 +867,34 @@ class RealSpecCodec implements SpecCodec {
   }) => rust.plainLanDecodeBinaryReply(request: request, payload: payload);
 
   @override
+  Future<Uint8List> plainLanSettle({
+    required PlainLanFrameDto frame,
+    required Map<String, String> fields,
+  }) => rust.plainLanSettle(frame: frame, fields: fields);
+
+  @override
+  Future<String?> plainLanRefusal({
+    required List<int> payload,
+    required Map<String, String> fields,
+  }) => rust.plainLanRefusal(payload: payload, fields: fields);
+
+  @override
+  Future<Map<String, String>?> binaryDiscoveryFields({
+    required List<int> datagram,
+  }) => rust.binaryDiscoveryFields(datagram: datagram);
+
+  @override
+  Future<String> renderNetworkWebsocketQuery({
+    required String specYaml,
+    required String uri,
+    required int requestId,
+  }) => rust.renderNetworkWebsocketQuery(
+    specYaml: specYaml,
+    uri: uri,
+    requestId: requestId,
+  );
+
+  @override
   Future<Uint8List?> plainLanAddress({
     required List<int> payload,
     required PlainLanAskDto ask,

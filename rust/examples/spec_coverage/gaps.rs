@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use liberated_bread_core::api::device_api::network_entities_for_device;
 use liberated_bread_core::protocol::{
     keep_alive::keep_alives, popled_udp, readonly::is_read_only, rfcomm::ClassicSpec,
 };
@@ -26,7 +27,8 @@ use liberated_bread_core::spec::types::DeviceSpec;
 /// The reply dialects the scan can lift a stable key from:
 /// `_readableIdentityDialects` in `real_network_scan_service.dart`, which
 /// `tests/vendored_assets.rs` holds this to.
-pub const READABLE_PROBE_DIALECTS: [&str; 6] = ["csv", "field", "json", "payload", "popled", "xml"];
+pub const READABLE_PROBE_DIALECTS: [&str; 7] =
+    ["binary", "csv", "field", "json", "payload", "popled", "xml"];
 
 /// The `(port, response_format)` exchanges a hand-written transport in
 /// `real_network_scan_service.dart` performs. Only this report reads it, so a
@@ -170,7 +172,8 @@ fn undrawn_controls(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
     if is_read_only(spec) {
         return Vec::new();
     }
-    let streamed = classic_controls(spec, raw);
+    let mut streamed = classic_controls(spec, raw);
+    streamed.extend(handler_controls(raw));
     spec.entities
         .iter()
         .filter_map(|entity| {
@@ -210,6 +213,20 @@ fn classic_controls(spec: &DeviceSpec, raw: &serde_yaml::Value) -> BTreeSet<Stri
     let yaml = serde_yaml::to_string(raw).unwrap_or_default();
     ClassicSpec::read(spec, &yaml, "")
         .map(|classic| classic.entities)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entity| !entity.actions.is_empty())
+        .map(|entity| entity.name)
+        .collect()
+}
+
+/// The entities a protocol handler draws controls for from something other
+/// than their bindings: a LIFX light's come from its `features`. Asked of the
+/// surface the app itself shows.
+fn handler_controls(raw: &serde_yaml::Value) -> BTreeSet<String> {
+    let yaml = serde_yaml::to_string(raw).unwrap_or_default();
+    network_entities_for_device(yaml, Vec::new())
+        .map(|surface| surface.entities)
         .unwrap_or_default()
         .into_iter()
         .filter(|entity| !entity.actions.is_empty())

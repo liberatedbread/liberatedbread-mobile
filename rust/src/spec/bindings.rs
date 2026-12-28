@@ -17,14 +17,14 @@
 
 use super::types::{
     name_has_prefix, Characteristic, CharacteristicProperty, Command, DeviceSpec, Entity, Service,
-    SpecCommand, TemplateElement, ValueType,
+    SpecCommand, SpecCommandParameter, TemplateElement, ValueType,
 };
 use crate::codec::types::{
     requires_ordered_writes, unsupported_single_write_transform, unsupported_write_kind,
 };
 use crate::protocol::{
-    http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp, rabbit_air, soap,
-    websocket, yeelight,
+    bgh, http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp, rabbit_air,
+    soap, websocket, yeelight,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -1233,6 +1233,11 @@ pub struct NetworkAction<'a> {
     /// Display unit of the primary value, in the same decoded scale as the
     /// bounds. A colour temperature is not necessarily Kelvin.
     pub unit: Option<String>,
+    /// What to ask a person before every send, and the values that makes it
+    /// necessary for (none listed: all of them). Set where a tap could light
+    /// a fire or start something heating; a caller that cannot ask must not
+    /// send.
+    pub confirm: Option<(&'static str, Vec<String>)>,
 }
 
 /// The setpoint role's aliases, shared by every platform that has one so a
@@ -1345,6 +1350,21 @@ pub fn entity_options(entity: &Entity, actions: &[NetworkAction<'_>]) -> Vec<(St
             let table = parameter.code_table();
             (!table.is_empty()).then_some(table)
         })
+        .unwrap_or_default()
+}
+
+/// The values one action's own parameter lists, as (raw, label) pairs.
+///
+/// Beside [`entity_options`], which answers for the entity's one picker: an
+/// air conditioner has a mode and a fan speed to pick, and they are not the
+/// same list.
+pub fn action_choices(action: &NetworkAction<'_>) -> Vec<(String, String)> {
+    let [name] = action.user_params[..] else {
+        return Vec::new();
+    };
+    let parameter = action.command.parameters.get(name);
+    parameter
+        .map(SpecCommandParameter::code_table)
         .unwrap_or_default()
 }
 
@@ -1674,8 +1694,8 @@ fn qualify_network<'a>(
         _ => transport = plain_lan::kind_of(spec, command)?.transport(),
     }
 
-    // The encoder computes an `auto` parameter on one transport only.
-    if transport != plain_lan::TCP_HEX
+    // The encoder computes an `auto` parameter on two transports only.
+    if !matches!(transport, plain_lan::TCP_HEX | plain_lan::UDP_FRAME)
         && command
             .parameters
             .values()
@@ -1722,17 +1742,26 @@ fn qualify_network<'a>(
         user_params.first()
     };
     let bounds = bounded.and_then(|name| command.parameters.get(*name));
+    // A template states its bounds as raw numbers and its unit beside them.
+    let shown = |p: &SpecCommandParameter, bound: f64| match transport {
+        plain_lan::UDP_FRAME => bgh::shown(p, bound),
+        _ => bound,
+    };
     Some(NetworkAction {
         role,
         command_name,
         command,
         transport,
-        min: bounds.and_then(|p| p.min),
-        max: bounds.and_then(|p| p.max),
+        min: bounds.and_then(|p| Some(shown(p, p.min?))),
+        max: bounds.and_then(|p| Some(shown(p, p.max?))),
         unit: bounds.and_then(|p| p.unit.clone()),
+        confirm: match transport {
+            plain_lan::UDP_TEXT | plain_lan::UDP_FRAME => plain_lan::confirmation(command),
+            _ => None,
+        },
         user_params,
-        // A bracketed message is addressed on its own socket, by its sender.
-        read_back: if transport == plain_lan::TCP_TAGGED {
+        // These are completed on their own socket, by their sender.
+        read_back: if matches!(transport, plain_lan::TCP_TAGGED | plain_lan::UDP_FRAME) {
             Vec::new()
         } else {
             command.read_back_params()
@@ -1797,10 +1826,9 @@ fn on_network_surface(spec: &DeviceSpec, entity: &Entity) -> bool {
     // rather than drawing a card that can never update.
     state_binding(spec, entity).is_some()
         || matches!(entity.platform.as_deref(), Some("button") | Some("text"))
-        || entity
-            .options_source
-            .as_ref()
-            .is_some_and(|source| http::endpoint_request(spec, &source.command).is_some())
+        || entity.options_source.as_ref().is_some_and(|source| {
+            source.socket_uri.is_some() || http::endpoint_request(spec, &source.command).is_some()
+        })
         || is_assumed_state_control(spec, entity)
 }
 
@@ -1933,6 +1961,7 @@ fn state_transport_readable(spec: &DeviceSpec, command: &SpecCommand) -> bool {
             handler == Some(rabbit_air::HANDLER_NAME)
                 // ...or a JSON datagram that needs no envelope at all.
                 || plain_lan::kind_of(spec, command) == Some(plain_lan::PlainKind::UdpJson)
+                || plain_lan::reads_binary_state(spec, command)
         }
         Some(t) if t == philips_air::TRANSPORT => {
             handler == Some(philips_air::HANDLER_NAME)

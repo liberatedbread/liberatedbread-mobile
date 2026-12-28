@@ -629,6 +629,15 @@ pub struct QuerySource {
     pub item: String,
     /// Attribute carrying the entry's raw value.
     pub value: String,
+    /// Set instead of `command` for a list asked for over the device's
+    /// WebSocket: the request to make. `item` is then the array in the
+    /// reply's payload, and `value` a member of each entry. No spec writes
+    /// this; [`crate::protocol::websocket::bind_pickers`] does.
+    #[serde(skip)]
+    pub socket_uri: Option<String>,
+    /// The member of such an entry that a person reads.
+    #[serde(skip)]
+    pub label: Option<String>,
 }
 
 /// One wire frame of a multi-frame [`SpecCommand`] (see [`SpecCommand::frames`]).
@@ -709,13 +718,27 @@ impl SpecCommandParameter {
         if !table.is_empty() {
             return table;
         }
-        let Some(serde_yaml::Value::Sequence(values)) = self.extensions.get("enum") else {
+        // `allowed` is `enum` by another name, with the words beside it.
+        let Some(serde_yaml::Value::Sequence(values)) = self
+            .extensions
+            .get("enum")
+            .or_else(|| self.extensions.get("allowed"))
+        else {
             return Vec::new();
         };
+        let labels = self
+            .extensions
+            .get("labels")
+            .and_then(|l| l.as_sequence())
+            .filter(|labels| labels.len() == values.len());
         values
             .iter()
-            .filter_map(scalar_to_string)
-            .map(|raw| (raw.clone(), raw))
+            .enumerate()
+            .filter_map(|(at, value)| {
+                let raw = scalar_to_string(value)?;
+                let label = labels.and_then(|l| scalar_to_string(&l[at]));
+                Some((raw.clone(), label.unwrap_or(raw)))
+            })
             .collect()
     }
 }
@@ -1128,8 +1151,24 @@ impl Entity {
     /// Only a mapping counts. A bare list of labels says which options exist
     /// but not which value each one is, and a picker that cannot say what to
     /// send is not a control.
+    ///
+    /// A sensor may also write its codes straight into the mapping
+    /// (`2: "startup"` beside `value: "fire_state"`).
     pub fn options(&self) -> Vec<(String, String)> {
-        value_table(self.state_mapping.get("options"))
+        let table = value_table(self.state_mapping.get("options"));
+        if !table.is_empty() || self.platform.as_deref() != Some("sensor") {
+            return table;
+        }
+        let mut codes: Vec<(i64, String)> = self
+            .state_mapping
+            .iter()
+            .filter_map(|(key, label)| Some((key.parse().ok()?, scalar_to_string(label)?)))
+            .collect();
+        codes.sort_by_key(|(code, _)| *code);
+        codes
+            .into_iter()
+            .map(|(code, label)| (code.to_string(), label))
+            .collect()
     }
 
     /// The label this entity shows for a raw reading, when it declares a code

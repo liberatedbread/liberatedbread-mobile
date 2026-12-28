@@ -23,6 +23,7 @@ import 'package:liberated_bread_mobile/services/ecp2_control_service.dart';
 import 'package:liberated_bread_mobile/services/http_control_service.dart';
 import 'package:liberated_bread_mobile/services/limitlessled_control_service.dart';
 import 'package:liberated_bread_mobile/services/philips_air_control_service.dart';
+import 'package:liberated_bread_mobile/services/plain_lan_control_service.dart';
 import 'package:liberated_bread_mobile/services/popled_udp_control_service.dart';
 import 'package:liberated_bread_mobile/services/soap_control_service.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
@@ -137,6 +138,51 @@ NetworkEntityDto _light(String transport, {String stateCommand = ''}) =>
       actions: [_action('turn_on', transport), _action('turn_off', transport)],
     );
 
+/// Records which commands went out, and answers none of them with anything.
+class _FakePlain extends PlainLanControlClient {
+  _FakePlain(super.codec);
+
+  int sent = 0;
+
+  @override
+  Future<Map<String, String>> send(
+    String host,
+    PlainLanRequestDto request,
+  ) async {
+    sent++;
+    return const {};
+  }
+}
+
+NetworkActionDto _plain(
+  String role, {
+  String? confirm,
+  List<String> params = const [],
+  List<String> confirmValues = const [],
+  List<NetworkOptionDto> choices = const [],
+}) => NetworkActionDto(
+  role: role,
+  commandName: role,
+  transport: PlainLanControlClient.udpTextTransport,
+  userParams: params,
+  readBack: const [],
+  credentials: const [],
+  instanceParams: const [],
+  confirm: confirm,
+  confirmValues: confirmValues,
+  choices: choices,
+);
+
+NetworkEntityDto _climate(List<NetworkActionDto> actions) => NetworkEntityDto(
+  name: 'Grill',
+  platform: 'climate',
+  stateCommand: '',
+  transport: PlainLanControlClient.udpTextTransport,
+  options: const [],
+  isInstanced: false,
+  actions: actions,
+);
+
 Future<void> _open(
   WidgetTester tester,
   FakeSpecCodec codec,
@@ -145,6 +191,7 @@ Future<void> _open(
   LimitlessledControlClient? bridge,
   PhilipsAirControlClient? purifier,
   PopledUdpClient? panel,
+  PlainLanControlClient? plain,
   NetworkCapabilitiesDto? capabilities,
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -177,6 +224,8 @@ Future<void> _open(
           limitlessledControlClientProvider.overrideWithValue(bridge),
         if (purifier != null)
           philipsAirControlClientProvider.overrideWithValue(purifier),
+        if (plain != null)
+          plainLanControlClientProvider.overrideWithValue(plain),
         if (panel != null)
           popledUdpClientFactoryProvider.overrideWithValue(() => panel),
       ],
@@ -223,6 +272,147 @@ Finder _power() {
 }
 
 void main() {
+  testWidgets('a toggle over the television\'s own broker is only for on', (
+    tester,
+  ) async {
+    const tv = NetworkEntityDto(
+      name: 'Power',
+      platform: 'switch',
+      stateCommand: '',
+      transport: 'mqtt',
+      options: [],
+      isInstanced: false,
+      actions: [
+        NetworkActionDto(
+          role: 'toggle',
+          commandName: 'press_power',
+          transport: 'mqtt',
+          userParams: [],
+          readBack: [],
+          credentials: [],
+          instanceParams: [],
+        ),
+      ],
+    );
+    await _open(tester, FakeSpecCodec(networkEntities: (_) => [tv]), [tv]);
+    expect(find.widgetWithText(OutlinedButton, 'Toggle'), findsNothing);
+    expect(find.textContaining('once the device says'), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets('a list the television would ask about waits for a tap', (
+    tester,
+  ) async {
+    const app = NetworkEntityDto(
+      name: 'App',
+      platform: 'select',
+      stateCommand: '',
+      transport: 'websocket',
+      options: [],
+      isInstanced: false,
+      actions: [],
+      optionsSource: QuerySourceDto(
+        method: '',
+        path: '',
+        item: 'apps',
+        valueAttribute: 'id',
+        socketUri: 'ssap://apps',
+      ),
+    );
+    final codec = FakeSpecCodec(networkEntities: (_) => [app])
+      ..websocketSurfaceResult = const WebSocketSurfaceDto(
+        port: 3001,
+        scheme: 'wss',
+        path: '/',
+        headers: [],
+        tlsSelfSigned: true,
+        tlsVerification: 'none',
+        pairingMode: 'register_frame',
+        credentialName: 'webos_client_key',
+        channels: [],
+      );
+    await _open(tester, codec, [app]);
+    expect(find.text('Get the list'), findsOneWidget);
+    expect(find.textContaining('whether to allow'), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets('lighting a grill is asked about every time', (tester) async {
+    final grill = _climate([
+      _plain('turn_on', confirm: 'This lights the grill.'),
+      _plain('turn_off'),
+    ]);
+    final codec = FakeSpecCodec(networkEntities: (_) => [grill]);
+    final plain = _FakePlain(codec);
+    await _open(tester, codec, [grill], plain: plain);
+    final on = find.widgetWithText(OutlinedButton, 'Turn on');
+    Finder inDialog(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
+
+    await tester.tap(on);
+    await tester.pumpAndSettle();
+    expect(find.text('This lights the grill.'), findsOneWidget);
+    expect(plain.sent, 0);
+    await tester.tap(inDialog('Cancel'));
+    await tester.pumpAndSettle();
+    expect(plain.sent, 0);
+
+    for (final sent in [1, 2]) {
+      await tester.tap(on);
+      await tester.pumpAndSettle();
+      await tester.tap(inDialog('Turn on'));
+      await tester.pumpAndSettle();
+      expect(plain.sent, sent);
+    }
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Turn off'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(plain.sent, 3);
+
+    await _close(tester);
+  });
+
+  testWidgets('a mode that heats is asked about, and the others are not', (
+    tester,
+  ) async {
+    final unit = _climate([
+      _plain(
+        'set_hvac_mode',
+        params: const ['mode'],
+        confirm: 'This can start heating.',
+        confirmValues: const ['2'],
+        choices: const [
+          NetworkOptionDto(raw: '1', label: 'Cool'),
+          NetworkOptionDto(raw: '2', label: 'Heat'),
+        ],
+      ),
+    ]);
+    final codec = FakeSpecCodec(networkEntities: (_) => [unit]);
+    final plain = _FakePlain(codec);
+    await _open(tester, codec, [unit], plain: plain);
+
+    Future<void> pick(String label) async {
+      await tester.tap(find.byType(DropdownButton<double>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await pick('Cool');
+    expect(plain.sent, 1);
+    await pick('Heat');
+    expect(find.text('This can start heating.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(plain.sent, 1);
+    expect(find.text('Cool'), findsOneWidget, reason: 'the pick went back');
+
+    await _close(tester);
+  });
+
   testWidgets('a send the phone could not make is not shown as sent', (
     tester,
   ) async {

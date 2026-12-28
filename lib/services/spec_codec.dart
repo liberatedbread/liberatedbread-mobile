@@ -90,6 +90,9 @@ export '../src/rust/api/device_api.dart'
         HttpRequestDto,
         KasaRequestDto,
         PlainLanAskDto,
+        PlainLanBlankDto,
+        PlainLanCheckDto,
+        PlainLanFrameDto,
         PlainLanRequestDto,
         PlainLanReplyDto,
         YeelightRequestDto,
@@ -670,6 +673,33 @@ abstract class SpecCodec {
   Future<PlainLanReplyDto> plainLanDecodeBinaryReply({
     required List<int> request,
     required List<int> payload,
+  });
+
+  /// [frame] with its blanks filled from [fields]. Throws for one that has
+  /// nothing to fill it.
+  Future<Uint8List> plainLanSettle({
+    required PlainLanFrameDto frame,
+    required Map<String, String> fields,
+  });
+
+  /// Why a device that said [fields] of itself must not be sent [payload], or
+  /// null when it may be.
+  Future<String?> plainLanRefusal({
+    required List<int> payload,
+    required Map<String, String> fields,
+  });
+
+  /// The identity in a discovery reply that is a struct of bytes (the
+  /// `binary` identity dialect), or null for one that is no known kind.
+  Future<Map<String, String>?> binaryDiscoveryFields({
+    required List<int> datagram,
+  });
+
+  /// The frame that asks a device's main WebSocket for [uri].
+  Future<String> renderNetworkWebsocketQuery({
+    required String specYaml,
+    required String uri,
+    required int requestId,
   });
 
   /// The message to send, once [answer] (everything heard so far) holds what

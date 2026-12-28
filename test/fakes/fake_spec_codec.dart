@@ -888,6 +888,43 @@ class FakeSpecCodec implements SpecCodec {
     );
   }
 
+  /// Fills nothing: the bytes of a fake request are whatever a test says.
+  @override
+  Future<Uint8List> plainLanSettle({
+    required PlainLanFrameDto frame,
+    required Map<String, String> fields,
+  }) async => frame.payload;
+
+  /// What [plainLanRefusal] answers; the default allows everything.
+  String? plainRefusal;
+
+  @override
+  Future<String?> plainLanRefusal({
+    required List<int> payload,
+    required Map<String, String> fields,
+  }) async => plainRefusal;
+
+  /// What [binaryDiscoveryFields] answers; the default names nothing.
+  Map<String, String>? Function(List<int> datagram)? binaryDiscovery;
+
+  @override
+  Future<Map<String, String>?> binaryDiscoveryFields({
+    required List<int> datagram,
+  }) async => binaryDiscovery?.call(datagram);
+
+  /// The webOS request envelope, which is all a fake set needs to see.
+  @override
+  Future<String> renderNetworkWebsocketQuery({
+    required String specYaml,
+    required String uri,
+    required int requestId,
+  }) async => jsonEncode({
+    'id': requestId,
+    'type': 'request',
+    'uri': uri,
+    'payload': <String, Object?>{},
+  });
+
   @override
   Future<Uint8List?> plainLanAddress({
     required List<int> payload,

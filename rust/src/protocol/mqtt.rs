@@ -608,6 +608,27 @@ pub fn render_request(
     render_command(command_name, command, values)
 }
 
+/// Say how a VIDAA set's Power is read.
+///
+/// The spec binds the switch to the retained state message and says in its
+/// notes what is in it: `statetype` is `fake_sleep_0` in standby and anything
+/// else while the set is on (`fake_sleep_1` is a set waking up). Without a
+/// mapping the switch had a place to read and nothing to take from it, so its
+/// only command, a toggle, was withheld.
+pub fn bind_vidaa_power(spec: &mut DeviceSpec) {
+    for entity in &mut spec.entities {
+        if entity.platform.as_deref() == Some("switch")
+            && entity.state_mapping.is_empty()
+            && entity.state_topic.as_deref() == Some("/remoteapp/mobile/broadcast/ui_service/state")
+        {
+            entity.state_mapping.extend([
+                ("value".to_string(), "statetype".into()),
+                ("off_value".to_string(), "fake_sleep_0".into()),
+            ]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
