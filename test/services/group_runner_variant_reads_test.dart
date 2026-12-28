@@ -79,10 +79,18 @@ const _service = BleDiscoveredService(
   ],
 );
 
-Future<FakeBleService> _run(GroupOp op, {String? deviceClass}) async {
+Future<FakeBleService> _run(
+  GroupOp op, {
+  String? deviceClass,
+  List<String>? known,
+}) async {
   final ble = FakeBleService(servicesToReturn: const [_service]);
   final codec = FakeSpecCodec()..bleVariantNames = (_, _) => const ['b'];
-  final runner = GroupRunner(ble: ble, codec: codec);
+  final runner = GroupRunner(
+    ble: ble,
+    codec: codec,
+    knownVariants: (_, _) async => known,
+  );
   final events = await runner.run(op, [
     GroupMember(
       id: 'M',
@@ -104,5 +112,10 @@ void main() {
   test('a battery read reads the matched variant binding', () async {
     final ble = await _run(GroupOp.readBattery, deviceClass: 'battery');
     expect([for (final r in ble.reads) r.charUuid], [_charB]);
+  });
+
+  test('what its owner said it is goes before what it advertises', () async {
+    final ble = await _run(GroupOp.readSensors, known: const ['a']);
+    expect([for (final r in ble.reads) r.charUuid], [_charA]);
   });
 }

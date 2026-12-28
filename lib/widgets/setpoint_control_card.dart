@@ -174,7 +174,54 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
       error is BleCharacteristicSilentException ||
       error is BleLinkDroppedException;
 
-  Future<void> _send(double value) => _write(
+  /// Sends [value] once its question, if it has one, is answered.
+  Future<void> _send(double value) async {
+    final action = _action(_setpointRole);
+    final param = action?.userParams.firstOrNull;
+    if (action != null && param != null && action.askFirst != null) {
+      final sent = await _answered(action, {param: value});
+      if (!mounted) return;
+      if (sent == null) {
+        // Back to where the device is: the slider moved with the finger.
+        setState(() {
+          _touched = false;
+          _pending = _sent;
+        });
+        return;
+      }
+    }
+    await _writeValue(value);
+  }
+
+  /// The values [action] may go with, or null when it must not go.
+  Future<Map<String, double>?> _answered(
+    EntityActionDto action,
+    Map<String, double> chosen,
+  ) async {
+    try {
+      return await askFirst(
+        context,
+        title: widget.entity.name,
+        deviceId: widget.deviceId,
+        specYaml: widget.specYaml,
+        ask: action.askFirst,
+        fixed: action.fixedParams,
+        chosen: chosen,
+      );
+    } catch (e) {
+      if (!mounted) return null;
+      setState(
+        () => _errorText = friendlyErrorText(
+          e,
+          context: 'ask about ${widget.entity.name}',
+          fallback: 'Nothing was sent.',
+        ),
+      );
+      return null;
+    }
+  }
+
+  Future<void> _writeValue(double value) => _write(
     role: _setpointRole,
     attempt: 'set ${widget.entity.name}',
     fallback: 'The device did not accept that value.',
@@ -221,27 +268,12 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
   /// Asks for a setpoint the spec will not have sent on a slip of the thumb,
   /// and sends what was entered.
   Future<void> _askAndSend(EntityActionDto action) async {
-    try {
-      final answered = await askFirst(
-        context,
-        title: widget.entity.name,
-        deviceId: widget.deviceId,
-        specYaml: widget.specYaml,
-        action: action,
-      );
-      final value = answered?[action.userParams.single];
-      if (value == null || !mounted) return;
-      await _send(value);
-    } catch (e) {
-      if (!mounted) return;
-      setState(
-        () => _errorText = friendlyErrorText(
-          e,
-          context: 'ask about ${widget.entity.name}',
-          fallback: 'Nothing was sent.',
-        ),
-      );
-    }
+    final value = (await _answered(
+      action,
+      const {},
+    ))?[action.userParams.single];
+    if (value == null || !mounted) return;
+    await _writeValue(value);
   }
 
   /// Send an action this card draws no control for, exactly as a spec-driven
@@ -258,27 +290,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
         ? const <String, double>{}
         : {action.userParams.single: value};
     if (action.askFirst != null) {
-      final Map<String, double>? answered;
-      try {
-        answered = await askFirst(
-          context,
-          title: widget.entity.name,
-          deviceId: widget.deviceId,
-          specYaml: widget.specYaml,
-          action: action,
-          chosen: params,
-        );
-      } catch (e) {
-        if (!mounted) return;
-        setState(
-          () => _errorText = friendlyErrorText(
-            e,
-            context: 'ask about $commandName',
-            fallback: 'Nothing was sent.',
-          ),
-        );
-        return;
-      }
+      final answered = await _answered(action, params);
       if (answered == null || !mounted) return;
       params = answered;
     }
@@ -520,7 +532,10 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
 
   Widget _control(ColorScheme scheme, TextTheme text) {
     final action = _action(_setpointRole);
-    if (action != null && action.askFirst != null) {
+    // A number that means nothing until the device has said what it is in is
+    // asked for in that dialog. Any other keeps its slider, which asks on
+    // release.
+    if (action != null && action.askFirst?.readServiceUuid != null) {
       // No slider: one that asks on every release is a question a thumb
       // learns to dismiss.
       return Align(

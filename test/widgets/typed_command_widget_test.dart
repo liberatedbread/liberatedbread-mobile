@@ -1304,4 +1304,51 @@ void main() {
       expect(choicesFor(speed), isNull);
     });
   });
+
+  testWidgets('a command that starts something asks before every send', (
+    tester,
+  ) async {
+    const heat = CharacteristicDto(
+      uuid: _char,
+      name: 'Command write',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'heat',
+          description: 'Heat',
+          parameters: [],
+          isFixed: true,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          askFirst: AskFirstDto(
+            message: 'It gets hot.',
+            confirmLabel: 'Heat',
+            params: [],
+          ),
+        ),
+      ],
+      formatFields: [],
+    );
+    final ble = FakeBleService();
+    await tester.pumpWidget(
+      _wrap(ble: ble, codec: FakeSpecCodec(), specChar: heat),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byType(ElevatedButton);
+
+    for (var sent = 1; sent <= 2; sent++) {
+      final press = tester.widget<ElevatedButton>(button).onPressed!;
+      press();
+      press();
+      await tester.pumpAndSettle();
+      expect(find.text('It gets hot.'), findsOneWidget);
+      expect(ble.writes, hasLength(sent - 1));
+      await tester.tap(find.widgetWithText(FilledButton, 'Heat'));
+      await tester.pumpAndSettle();
+      expect(ble.writes, hasLength(sent));
+    }
+  });
 }

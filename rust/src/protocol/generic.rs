@@ -191,6 +191,10 @@ impl DeviceProtocol for GenericProtocol {
             return Ok(decoded);
         }
 
+        if let Some(decoded) = super::ble_session::decode_state(&self.spec, format, bytes) {
+            return Ok(decoded);
+        }
+
         // Another kind of frame on the same characteristic: nothing to say,
         // which callers read as "keep the last state".
         if !super::ble_stream::applies(&self.spec, self.service_scope.as_deref(), char_uuid)

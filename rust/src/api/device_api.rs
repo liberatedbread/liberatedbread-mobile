@@ -717,6 +717,8 @@ pub struct CommandDto {
     /// The text to show at the opt-in point when `advanced` is set. Free text
     /// from the spec, because the right warning is device-specific.
     pub advanced_reason: Option<String>,
+    /// See [`EntityActionDto::ask_first`].
+    pub ask_first: Option<AskFirstDto>,
 }
 
 #[derive(Debug, Clone)]
@@ -1613,7 +1615,7 @@ impl From<&DeviceSpec> for DeviceSpecDto {
                 .flat_map(governed)
                 .chain(lan_protocol_fallbacks(spec, &lan_protocols))
                 .collect(),
-            services: spec.services.iter().map(ServiceDto::from).collect(),
+            services: services_dto(spec),
             local_access_status: local_access_text(spec, "status"),
             local_access_summary: local_access_text(spec, "summary"),
             protocol_handler: spec.protocol_handler.clone(),
@@ -1621,6 +1623,23 @@ impl From<&DeviceSpec> for DeviceSpecDto {
             hidden_entity_names,
         }
     }
+}
+
+/// The spec's services, each command with the question to put before it.
+fn services_dto(spec: &DeviceSpec) -> Vec<ServiceDto> {
+    let mut services: Vec<ServiceDto> = spec.services.iter().map(ServiceDto::from).collect();
+    for (service, dto) in spec.services.iter().zip(&mut services) {
+        for (characteristic, dto) in service.characteristics.iter().zip(&mut dto.characteristics) {
+            for dto in &mut dto.commands {
+                dto.ask_first = characteristic
+                    .commands
+                    .as_ref()
+                    .and_then(|commands| commands.get(&dto.name))
+                    .and_then(|command| ask_first_dto(spec, command));
+            }
+        }
+    }
+    services
 }
 
 /// One string out of the spec's top-level `local_access:` block, trimmed
@@ -1855,13 +1874,10 @@ impl From<(&Characteristic, &str, &Command)> for CommandDto {
                 .locate_kind()
                 .filter(|_| !crate::codec::types::requires_ordered_writes(characteristic, cmd))
                 .map(|kind| kind.as_str().to_string()),
-            // The typed command list has one way to ask, and a command that
-            // must ask first uses it there.
-            advanced: cmd.advanced || cmd.ask_first.is_some(),
-            advanced_reason: cmd
-                .advanced_reason
-                .clone()
-                .or_else(|| cmd.ask_first.as_ref().map(|ask| ask.message.clone())),
+            advanced: cmd.advanced,
+            advanced_reason: cmd.advanced_reason.clone(),
+            // The spec has the reading a question may need: see `services_dto`.
+            ask_first: None,
             // Same as commands: `params` is an IndexMap, so plain iteration
             // yields the spec's declaration order.
             parameters: cmd
@@ -7942,6 +7958,7 @@ fn standard_characteristic(
                 locate: None,
                 advanced: command.caution.is_some(),
                 advanced_reason: command.caution.map(str::to_string),
+                ask_first: None,
             })
             .collect(),
         // Where each field sits depends on the record's own flags, so there is

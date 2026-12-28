@@ -15,7 +15,9 @@ import '../services/mattel_mpid_ble_service.dart';
 import '../services/mock_ble_service.dart';
 import '../services/prefs_settings_store.dart';
 import '../services/real_ble_service.dart';
+import '../services/session_ble_service.dart';
 import '../services/unsupported_ble_service.dart';
+import 'ble_session_provider.dart';
 import 'casambi_provider.dart';
 import 'direct_att_hint_provider.dart';
 import 'network_control_provider.dart' show deviceCredentialStoreProvider;
@@ -85,15 +87,28 @@ final bleServiceProvider = Provider<BleService>((ref) {
     //
     // And two whose commands are a conversation: the Dohm Connect, and the
     // Hunter NODE-BT, which must be shown its owner's PIN first.
-    return CasambiBleService(
-      HunterNodeBleService(
-        DohmBleService(MattelMpidBleService(RealBleService())),
-        pinOf: (deviceId) => ref
-            .read(deviceCredentialStoreProvider)
-            .read(bleCredentialIdentity(deviceId), 'pin'),
+    //
+    // And under the one for devices that open to their owner's own details:
+    // see SessionBleService.
+    var alive = true;
+    ref.onDispose(() => alive = false);
+    return SessionBleService(
+      CasambiBleService(
+        HunterNodeBleService(
+          DohmBleService(MattelMpidBleService(RealBleService())),
+          pinOf: (deviceId) => ref
+              .read(deviceCredentialStoreProvider)
+              .read(bleCredentialIdentity(deviceId), 'pin'),
+        ),
+        networkOf: (deviceId) => casambiNetworkOf(ref, deviceId),
+        targetOf: (deviceId) => ref.read(casambiTargetProvider(deviceId)),
       ),
-      networkOf: (deviceId) => casambiNetworkOf(ref, deviceId),
-      targetOf: (deviceId) => ref.read(casambiTargetProvider(deviceId)),
+      configOf: (deviceId) =>
+          bleSessionConfigOf(ref.read(deviceCredentialStoreProvider), deviceId),
+      onStatus: (deviceId, status) {
+        if (!alive) return;
+        ref.read(bleSessionStatusProvider(deviceId).notifier).state = status;
+      },
     );
   }
   final mock = MockBleService();

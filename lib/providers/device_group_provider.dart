@@ -25,6 +25,7 @@ import '../services/tls_trust.dart';
 import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'panel_resolution_cache_provider.dart';
+import 'ble_session_provider.dart' show bleSessionVariants, mayNeedBleSession;
 import 'network_control_provider.dart';
 import 'saved_device_provider.dart';
 import 'saved_network_device_provider.dart';
@@ -165,8 +166,9 @@ Future<void> forgetDevice({
     savedDesigns: savedDesigns,
     panelResolutions: panelResolutions,
   );
-  // The secrets a BLE record can own. What its commands are filled from, such
-  // as a padlock's password, what a session logs in with, such as a sprinkler's PIN, and a Rabbit Air's key: a Rabbit Air driven over BLE files
+  // The secrets a BLE record can own. What its owner entered: a padlock's
+  // password, a sprinkler's PIN, a mesh key. And a Rabbit Air's key: one
+  // driven over BLE files
   // its AES user key under the BLE identity until a handshake reveals the
   // Thing ID (RabbitAirBleControl.bleScope), and nothing else ever clears
   // that scope. Forgetting the device has to mean forgetting it — see the
@@ -794,5 +796,10 @@ final groupRunnerProvider = Provider<GroupRunner>((ref) {
     },
     rememberedSize: (deviceId) =>
         ref.read(panelResolutionCacheProvider).get(deviceId),
+    // Only for a device that could have them: a keychain that will not answer
+    // must not hold up every other lamp.
+    knownVariants: (deviceId, spec) async => mayNeedBleSession(spec)
+        ? bleSessionVariants(ref.read(deviceCredentialStoreProvider), deviceId)
+        : null,
   );
 });

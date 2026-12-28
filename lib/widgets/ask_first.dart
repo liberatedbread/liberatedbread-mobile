@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/decoded_number.dart';
-import '../core/entity_action_params.dart';
 import '../core/error_text.dart';
 import '../core/unit_display.dart';
 import '../core/value_format.dart';
@@ -28,10 +27,11 @@ class NotSentException implements UserFacingException {
 /// How long the device gets to say what it is doing before the question.
 const _readTimeout = Duration(seconds: 8);
 
-/// Puts [action]'s question ([EntityActionDto.askFirst]) and answers with the
-/// values to send, or null for no. An action without one is answered with
-/// [chosen] at once.
+/// Puts [ask]'s question and answers with the values to send, or null for no.
+/// A command without one is answered with [chosen] at once, and so is one
+/// whose values are all zero: that is a stop, and a stop never waits.
 ///
+/// [fixed] is what the command sends besides, which nobody is asked for.
 /// What the command needs besides [chosen] is asked for in the same dialog.
 /// Where the action names a reading, it is read first and shown, and read
 /// again after the yes: a temperature means nothing without the unit the
@@ -41,16 +41,17 @@ Future<Map<String, double>?> askFirst(
   BuildContext context, {
   required String title,
   required String deviceId,
-  required String specYaml,
-  required EntityActionDto action,
+  required String? specYaml,
+  required AskFirstDto? ask,
+  Map<String, double> fixed = const {},
   Map<String, double> chosen = const {},
 }) async {
-  final ask = action.askFirst;
   if (ask == null) return chosen;
+  if (chosen.isNotEmpty && chosen.values.every((v) => v == 0)) return chosen;
   final container = ProviderScope.containerOf(context, listen: false);
   final before = await _read(container, deviceId, specYaml, ask);
   if (!context.mounted) return null;
-  final given = action.withFixed(chosen);
+  final given = {...fixed, ...chosen};
   final answer = await showDialog<Map<String, double>>(
     context: context,
     builder: (_) => _AskFirstDialog(
@@ -82,11 +83,11 @@ String? _field(List<DecodedValueDto> values, String? name) {
 Future<List<DecodedValueDto>> _read(
   ProviderContainer container,
   String deviceId,
-  String specYaml,
+  String? specYaml,
   AskFirstDto ask,
 ) async {
   final (service, char) = (ask.readServiceUuid, ask.readCharacteristicUuid);
-  if (service == null || char == null) return const [];
+  if (service == null || char == null || specYaml == null) return const [];
   final List<DecodedValueDto> values;
   try {
     final bytes = await container

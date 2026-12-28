@@ -3054,6 +3054,17 @@ pub struct Command {
     pub ask_first: Option<AskFirst>,
 }
 
+impl AskFirst {
+    /// A plain question, for a command that starts something.
+    pub fn starts(message: &str) -> Self {
+        Self {
+            message: message.to_string(),
+            confirm_label: "Start".to_string(),
+            ..Self::default()
+        }
+    }
+}
+
 /// The question a control puts before it sends a [`Command`], and what it
 /// checks on the device first.
 ///

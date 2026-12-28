@@ -1121,6 +1121,34 @@ void main() {
       }
     });
 
+    test('a command with its own question is left out of a group', () {
+      const water = EntityActionDto(
+        role: 'turn_on',
+        serviceUuid: 's',
+        characteristicUuid: 'c',
+        commandName: 'open',
+        userParams: [],
+        fixedParams: {},
+        askFirst: AskFirstDto(
+          message: 'Water flows.',
+          confirmLabel: 'Start',
+          params: [],
+        ),
+      );
+      final lamp = _spec(
+        category: 'light',
+        entities: [
+          _entity(
+            'Fountain',
+            platform: 'switch',
+            actions: [water, _action('turn_off')],
+          ),
+        ],
+      );
+      expect(supportedGroupOps(lamp), {GroupOp.turnOff});
+      expect(switchesToConfirm(GroupOp.turnOn, lamp), isEmpty);
+    });
+
     // A spec pack can be newer than the app.
     test('a kind the app has never heard of is asked about', () {
       for (final category in [null, 'espresso_machine']) {

@@ -19,6 +19,7 @@ import 'ble_write_plan_runner.dart';
 import 'network_command_sender.dart';
 import 'panel_size_query.dart';
 import 'saved_network_device_store.dart';
+import 'session_ble_service.dart';
 import 'soap_control_service.dart';
 import 'spec_codec.dart';
 
@@ -197,6 +198,13 @@ class GroupRunner {
   /// dead link fails one member, not the evening.
   static const ioTimeout = Duration(seconds: 8);
 
+  /// A command to a device that is signed in to first, and that has to say it
+  /// did as asked.
+  static const sessionTimeout = Duration(seconds: 45);
+
+  static Duration _timeoutFor(List<int> packet) =>
+      SessionBleService.isBody(packet) ? sessionTimeout : ioTimeout;
+
   /// A whole picture going over the link, chunk by acknowledged chunk.
   static const prideUploadTimeout = Duration(seconds: 90);
 
@@ -217,6 +225,11 @@ class GroupRunner {
   /// has no query to ask it with. Null in a fixture.
   final ({int width, int height})? Function(String deviceId)? _rememberedSize;
 
+  /// Which of a spec's variants a member is, where its owner has said. Null in
+  /// a fixture.
+  final Future<List<String>?> Function(String deviceId, DeviceSpecDto spec)?
+  _knownVariants;
+
   /// How long [queryPanelSize] listens; a test shortens it.
   final Duration panelQueryListen;
 
@@ -225,6 +238,7 @@ class GroupRunner {
     required this._codec,
     this._resolveSpec,
     this._rememberedSize,
+    this._knownVariants,
     this.connectTimeout = defaultConnectTimeout,
     this.connectRetryPause = const Duration(seconds: 2),
     this.uploadTimeout = prideUploadTimeout,
@@ -388,10 +402,13 @@ class GroupRunner {
   /// identify keeps every control rather than losing all of them.
   Future<List<String>?> _matchedVariants(
     GroupMember member,
+    DeviceSpecDto spec,
     String specYaml,
     List<BleDiscoveredService> services,
   ) async {
     try {
+      final known = await _knownVariants?.call(member.id, spec);
+      if (known != null) return known;
       return await _codec.bleVariantNamesForDevice(
         yaml: specYaml,
         deviceName: member.name,
@@ -431,7 +448,12 @@ class GroupRunner {
     // family spec can declare two same-named entities on two dialects sharing
     // one writable characteristic, and without this a single "turn on" writes
     // BOTH dialects' frames back to back.
-    final matchedVariants = await _matchedVariants(member, specYaml, services);
+    final matchedVariants = await _matchedVariants(
+      member,
+      spec,
+      specYaml,
+      services,
+    );
     final writes = resolveGroupWrites(
       op: op,
       spec: spec,
@@ -515,7 +537,7 @@ class GroupRunner {
             write.charUuid,
             packet,
           )
-          .timeout(ioTimeout);
+          .timeout(_timeoutFor(packet));
     }
   }
 
@@ -540,7 +562,12 @@ class GroupRunner {
     if (picture != null) {
       return _sendPridePicture(member, spec, specYaml, picture, position, stop);
     }
-    final matchedVariants = await _matchedVariants(member, specYaml, services);
+    final matchedVariants = await _matchedVariants(
+      member,
+      spec,
+      specYaml,
+      services,
+    );
     final writes = resolvePrideColorWrites(
       spec: spec,
       services: services,
@@ -699,9 +726,9 @@ class GroupRunner {
     // reading per variant on a shared characteristic otherwise decoded the
     // snapshot in whichever variant's format was declared first, while the
     // device screen read the matched variant's.
-    final matchedVariants = specYaml == null
+    final matchedVariants = specYaml == null || spec == null
         ? null
-        : await _matchedVariants(member, specYaml, services);
+        : await _matchedVariants(member, spec, specYaml, services);
     final List<GroupRead> reads;
     switch (op) {
       case GroupOp.readBattery:

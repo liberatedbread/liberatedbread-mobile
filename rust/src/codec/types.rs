@@ -727,6 +727,10 @@ pub const CASAMBI_SCHEME: &str = "casambi_operation";
 /// A JSON object sent as the Base64 of its text. Stated by
 /// `protocol::anova_mini::bind_handler` at parse time.
 pub const BASE64_TEXT_SCHEME: &str = "base64_text";
+/// A command for a device that answers only inside a session its owner's
+/// credentials open. Stated by `protocol::ble_session::bind_handler` at parse
+/// time; the session checks and seals it.
+pub const BLE_SESSION_SCHEME: &str = "ble_session";
 
 /// Whether `name` is a framing scheme this build wraps packets in, rather than
 /// merely parses. A characteristic whose `framing.scheme` is implemented is
@@ -740,6 +744,7 @@ pub fn implemented_framing_scheme(name: &str) -> bool {
             | SEEBLUE_ENVELOPE_SCHEME
             | MATTEL_MPID_SCHEME
             | CASAMBI_SCHEME
+            | BLE_SESSION_SCHEME
             | COOLLEDX_FRAME_SCHEME
             | BASE64_TEXT_SCHEME
     ) || exchange_framing_scheme(name)

@@ -140,7 +140,7 @@ fn heat_is_asked_about_with_the_unit_and_stopping_is_not() {
     let unit = control(&yaml, "set_temperature_unit").1.ask_first.unwrap();
     assert_eq!(unit.require_value.as_deref(), Some("idle"));
     assert!(control(&yaml, "stop_cooking").1.ask_first.is_none());
-    // The raw command list asks through its own dialog.
+    // The raw command list asks the same question.
     let commands: Vec<_> = load_device_spec(yaml)
         .unwrap()
         .services
@@ -148,9 +148,12 @@ fn heat_is_asked_about_with_the_unit_and_stopping_is_not() {
         .flat_map(|s| s.characteristics)
         .flat_map(|c| c.commands)
         .collect();
-    let advanced = |name: &str| commands.iter().find(|c| c.name == name).unwrap().advanced;
-    assert!(advanced("start_cooking"));
-    assert!(!advanced("stop_cooking"));
+    let asks = |name: &str| {
+        let command = commands.iter().find(|c| c.name == name).unwrap();
+        command.ask_first.is_some()
+    };
+    assert!(asks("start_cooking"));
+    assert!(!asks("stop_cooking"));
 }
 
 #[test]

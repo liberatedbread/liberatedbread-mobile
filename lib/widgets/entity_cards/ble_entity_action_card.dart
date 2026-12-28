@@ -163,7 +163,8 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
         title: widget.entity.name,
         deviceId: widget.deviceId,
         specYaml: widget.specYaml,
-        action: action,
+        ask: action.askFirst,
+        fixed: action.fixedParams,
         chosen: params,
       );
     } catch (e) {

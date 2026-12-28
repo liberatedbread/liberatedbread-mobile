@@ -121,7 +121,8 @@ p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
 # algorithm set (P-384, ML-KEM, ChaCha20, X.509, or aws-lc's C build) for
 # suites the gateway does not speak; the one suite it needs is wired up from
 # `aes`, `ccm` and `sha2` in protocol::dtls_psk instead. `aes-gcm` is there
-# because dimpl refuses a provider with no DTLS 1.3 suite, even for 1.2 only.
+# because dimpl refuses a provider with no DTLS 1.3 suite, even for 1.2 only,
+# and Easee chargers' local session (protocol::ble_session::easee) uses it.
 dimpl = { version = "0.10", default-features = false }
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 ccm = { version = "0.6", default-features = false, features = ["alloc"] }

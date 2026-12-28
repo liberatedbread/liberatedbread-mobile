@@ -323,6 +323,14 @@ self-classification report — a once-a-year email (template at the bottom) to
 > bytes that fill up the last block are Wyze's own (always 0x05). The cipher
 > is what counts, so the answers above stand.
 >
+> **Easee and B-hyve are standard; Cync is left out of the iOS build.** An
+> Easee charger's session (`rust/src/protocol/ble_session/easee.rs`) is
+> EC-JPAKE (RFC 8236) on P-256, SHA-256 and AES-256-GCM. A B-hyve timer's
+> (`bhyve.rs`) is AES-128 in counter mode. GE Cync's mesh (`telink.rs`) runs on
+> AES-128, but its sign-in, key derivation and packet sealing are Telink's own,
+> published by no standards body, so `ble_session/mod.rs` compiles it out for
+> iOS. Do the four steps above before removing that `cfg`.
+>
 > The crypto the app links is listed with its reasons in `rust/Cargo.toml`
 > (and `crypto` in `pubspec.yaml`); review a new entry there against this note.
 

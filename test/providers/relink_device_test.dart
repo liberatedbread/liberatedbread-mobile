@@ -238,6 +238,24 @@ void main() {
     },
   );
 
+  test('its owner\'s details move, and go when it is forgotten', () async {
+    final store = DeviceCredentialStore(secrets);
+    await store.save(bleCredentialIdentity(_old), 'pin', '1234');
+    expect((await relink()).secretMoved, isTrue);
+    expect(await store.credentials(bleCredentialIdentity(_old)), isEmpty);
+    expect(await store.credentials(bleCredentialIdentity(_new)), {
+      'pin': '1234',
+    });
+
+    await forgetDevice(
+      savedDevices: saved,
+      groups: groups,
+      deviceId: _new,
+      credentials: store,
+    );
+    expect(await store.credentials(bleCredentialIdentity(_new)), isEmpty);
+  });
+
   test('a restored phone has no key to carry, and says so', () async {
     final result = await relink();
     expect(result.secretMoved, isFalse);

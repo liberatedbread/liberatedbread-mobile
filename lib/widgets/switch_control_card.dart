@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/error_text.dart';
 import '../services/spec_codec.dart';
 import 'decoded_value_widget.dart';
+import 'ask_first.dart';
 import 'confirm_dialog.dart';
 import 'entity_value.dart';
 import 'unclaimed_actions.dart';
@@ -141,6 +142,12 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     return confirmed && mounted;
   }
 
+  static String _labelOf(String role) => switch (role) {
+    'turn_on' => 'turn on',
+    'turn_off' => 'turn off',
+    _ => UnclaimedActions.labelFor(role),
+  };
+
   /// [_send] for the momentary Press, asked first on a lock.
   Future<void> _sendPress(EntityActionDto press) async {
     if (!await _confirmOnLock(widget.entity.name)) return;
@@ -157,12 +164,22 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     // malformed remote spec from crashing the panel.
     final commandName = action.commandName;
     if (commandName == null) return;
-    setState(() {
-      _sendingRole = action.role;
-      _status = null;
-      _failed = false;
-    });
     try {
+      final toSend = await askFirst(
+        context,
+        title: '${widget.entity.name}: ${_labelOf(action.role)}',
+        deviceId: widget.deviceId,
+        specYaml: widget.specYaml,
+        ask: action.askFirst,
+        fixed: action.fixedParams,
+        chosen: value == null ? const {} : {action.userParams.single: value},
+      );
+      if (toSend == null || !mounted) return;
+      setState(() {
+        _sendingRole = action.role;
+        _status = null;
+        _failed = false;
+      });
       await sendServiceCommand(
         ProviderScope.containerOf(context, listen: false),
         deviceId: widget.deviceId,
@@ -170,9 +187,7 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
         serviceUuid: action.serviceUuid,
         charUuid: action.characteristicUuid,
         commandName: commandName,
-        params: action.withFixed(
-          value == null ? const {} : {action.userParams.single: value},
-        ),
+        params: action.withFixed(toSend),
         stateServiceUuid: widget.stateServiceUuid,
       );
       if (!mounted) return;
