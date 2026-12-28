@@ -273,7 +273,11 @@ String _sanitize(String raw) =>
 
 /// The 4-hex assigned number for Bluetooth-base UUIDs
 /// (`0000xxxx-0000-1000-8000-00805f9b34fb`), else the first 8 hex chars.
+/// One of several of a UUID keeps its number: `2a56_1`.
 String _shortUuid(String uuid) {
+  if (uuid.split('#') case [final uuid, final instance]) {
+    return '${_shortUuid(uuid)}_$instance';
+  }
   final hex = uuid.toLowerCase().replaceAll('-', '');
   if (hex.length == 32 &&
       hex.startsWith('0000') &&

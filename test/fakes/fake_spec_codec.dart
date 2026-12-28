@@ -578,6 +578,53 @@ class FakeSpecCodec implements SpecCodec {
     required int maxPayloadPerWrite,
   }) async => exchangePlan;
 
+  @override
+  Future<String?> standardCommandNeeds({
+    required String serviceUuid,
+    required String charUuid,
+  }) async => null;
+
+  @override
+  Future<ImageWritePlanDto> encodeStandardCommand({
+    required String serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required List<int> state,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<DigitalStateDto>> decodeDigitals(
+    List<int> bytes, {
+    int? count,
+  }) async => const [];
+
+  @override
+  Future<List<int>> encodeDigital({
+    required int count,
+    required int index,
+    required bool on,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<AnalogFormatDto> describeAnalog({
+    List<int>? presentation,
+    List<int>? validRange,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<double?> decodeAnalog(
+    List<int> bytes, {
+    List<int>? presentation,
+  }) async => null;
+
+  @override
+  Future<List<int>> encodeAnalog(
+    double value, {
+    List<int>? presentation,
+    List<int>? validRange,
+  }) => throw UnimplementedError();
+
   /// Returned by [panelResolutionFromReply].
   PanelResolutionDto? panelReplyResolution;
 

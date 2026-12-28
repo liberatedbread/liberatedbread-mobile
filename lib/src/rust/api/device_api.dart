@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `present`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -1142,25 +1142,6 @@ Future<List<Uint8List>> encodeCommandWrites({
   params: params,
 );
 
-/// [`encode_command_writes`] for a command that carries stored credentials
-/// (`source: credential:<name>` on a `bytes` parameter), by credential name.
-/// One that is missing or of the wrong length fails the encode.
-Future<List<Uint8List>> encodeCommandWritesWithCredentials({
-  required String specYaml,
-  String? serviceUuid,
-  required String charUuid,
-  required String commandName,
-  required Map<String, double> params,
-  required Map<String, Uint8List> credentials,
-}) => RustLib.instance.api.crateApiDeviceApiEncodeCommandWritesWithCredentials(
-  specYaml: specYaml,
-  serviceUuid: serviceUuid,
-  charUuid: charUuid,
-  commandName: commandName,
-  params: params,
-  credentials: credentials,
-);
-
 /// Encode one RGB888 frame into the ordered BLE writes that display it,
 /// dispatched on the spec's `protocol_handler`.
 ///
@@ -1586,6 +1567,87 @@ Future<List<DecodedValueDto>> decodeStandardValue({
   bytes: bytes,
 );
 
+/// The characteristic, in the same service, whose value a command to
+/// `char_uuid` is completed with: read it just before and hand it to
+/// [`encode_standard_command`]. `None` for nearly all of them, which
+/// [`encode_command_exchange`] and [`encode_command_writes`] encode.
+Future<String?> standardCommandNeeds({
+  required String serviceUuid,
+  required String charUuid,
+}) => RustLib.instance.api.crateApiDeviceApiStandardCommandNeeds(
+  serviceUuid: serviceUuid,
+  charUuid: charUuid,
+);
+
+/// A command of a standard service that is completed with `state`, the value
+/// just read of what [`standard_command_needs`] named: an audio device's
+/// change counter, or whether a glucose sensor wants a checksum.
+Future<ImageWritePlanDto> encodeStandardCommand({
+  required String serviceUuid,
+  required String charUuid,
+  required String commandName,
+  required Map<String, double> params,
+  required List<int> state,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeStandardCommand(
+  serviceUuid: serviceUuid,
+  charUuid: charUuid,
+  commandName: commandName,
+  params: params,
+  state: state,
+);
+
+/// The signals in a Digital characteristic's value, first to last. `count` is
+/// its Number of Digitals descriptor (0x2909), when that could be read.
+Future<List<DigitalStateDto>> decodeDigitals({
+  required List<int> bytes,
+  int? count,
+}) => RustLib.instance.api.crateApiDeviceApiDecodeDigitals(
+  bytes: bytes,
+  count: count,
+);
+
+/// The write that switches signal `index`, from 0, of a Digital
+/// characteristic of `count`, and leaves its other signals alone.
+Future<Uint8List> encodeDigital({
+  required int count,
+  required int index,
+  required bool on_,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeDigital(
+  count: count,
+  index: index,
+  on_: on_,
+);
+
+/// Read an Analog characteristic's Presentation Format (0x2904) and Valid
+/// Range (0x2906) descriptors, either of which may be missing.
+Future<AnalogFormatDto> describeAnalog({
+  Uint8List? presentation,
+  Uint8List? validRange,
+}) => RustLib.instance.api.crateApiDeviceApiDescribeAnalog(
+  presentation: presentation,
+  validRange: validRange,
+);
+
+/// An Analog characteristic's value in its unit, or `None` for no number.
+Future<double?> decodeAnalog({
+  required List<int> bytes,
+  Uint8List? presentation,
+}) => RustLib.instance.api.crateApiDeviceApiDecodeAnalog(
+  bytes: bytes,
+  presentation: presentation,
+);
+
+/// The write that sets an Analog characteristic to `value`, in its unit.
+Future<Uint8List> encodeAnalog({
+  required double value,
+  Uint8List? presentation,
+  Uint8List? validRange,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeAnalog(
+  value: value,
+  presentation: presentation,
+  validRange: validRange,
+);
+
 /// Every softap setup method the given specs declare, catalogue order. Specs
 /// that fail to parse are skipped — the watcher must not lose Wemo because a
 /// different spec broke.
@@ -1692,6 +1754,39 @@ Future<WemoJoinStatus> wemoNetworkStatus({required String code}) =>
 /// split on `|`, the LAST column is `AUTHMODE/CIPHER`.
 Future<List<WemoAccessPointDto>> parseWemoApList({required String apList}) =>
     RustLib.instance.api.crateApiDeviceApiParseWemoApList(apList: apList);
+
+/// What an Analog characteristic's descriptors say about it.
+class AnalogFormatDto {
+  final String? unit;
+
+  /// Digits after the point worth showing.
+  final int places;
+
+  /// What it can be set to, in `unit`.
+  final double min;
+  final double max;
+
+  const AnalogFormatDto({
+    this.unit,
+    required this.places,
+    required this.min,
+    required this.max,
+  });
+
+  @override
+  int get hashCode =>
+      unit.hashCode ^ places.hashCode ^ min.hashCode ^ max.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AnalogFormatDto &&
+          runtimeType == other.runtimeType &&
+          unit == other.unit &&
+          places == other.places &&
+          min == other.min &&
+          max == other.max;
+}
 
 /// A notification the device expects an answer to, and the answer.
 class BleAutoReplyDto {
@@ -2735,6 +2830,18 @@ class DeviceSpecDto {
           hiddenEntityNames == other.hiddenEntityNames &&
           imageUpload == other.imageUpload &&
           storedUpload == other.storedUpload;
+}
+
+/// One signal of an Automation IO module's Digital characteristic.
+enum DigitalStateDto {
+  off,
+  on_,
+
+  /// Driven neither way.
+  floating,
+
+  /// The module cannot say.
+  unknown,
 }
 
 /// One entry of the device's stored-effect list: a stored item's id, its
@@ -5635,19 +5742,6 @@ class ScanMatch {
   /// path. Always empty for a BLE match.
   final List<String> matchedServiceTypes;
 
-  /// One opaque key per piece of evidence that counted towards
-  /// `confidence`: the matched identifiers minus the ones reported and
-  /// counted for nothing (a `low` MAC block, a SIG-assigned service UUID, a
-  /// platform company id, an un-narrowed shared service type). Two matches
-  /// at one tier compare on THIS, never on the `matched_*` lists: a rival
-  /// whose evidence is a strict subset of the best match's is not a tie
-  /// (Dart's `ScanGuess.outranks`), and a diagnostic-only identifier must
-  /// not be what makes it a subset. Keys are equal exactly when the
-  /// evidence is the same; nothing else about their text is promised.
-  /// Defaulted on the Dart side so the fixtures that build a match by hand
-  /// need not name it.
-  final List<String> promotionEvidence;
-
   const ScanMatch({
     required this.specIndex,
     required this.deviceName,
@@ -5666,7 +5760,6 @@ class ScanMatch {
     this.serviceDataEvidence = ServiceDataEvidence.none,
     this.matchedMacPrefix,
     required this.matchedServiceTypes,
-    this.promotionEvidence = const [],
   });
 
   @override
@@ -5687,8 +5780,7 @@ class ScanMatch {
       matchedManufacturerPrefixes.hashCode ^
       serviceDataEvidence.hashCode ^
       matchedMacPrefix.hashCode ^
-      matchedServiceTypes.hashCode ^
-      promotionEvidence.hashCode;
+      matchedServiceTypes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5711,8 +5803,7 @@ class ScanMatch {
           matchedManufacturerPrefixes == other.matchedManufacturerPrefixes &&
           serviceDataEvidence == other.serviceDataEvidence &&
           matchedMacPrefix == other.matchedMacPrefix &&
-          matchedServiceTypes == other.matchedServiceTypes &&
-          promotionEvidence == other.promotionEvidence;
+          matchedServiceTypes == other.matchedServiceTypes;
 }
 
 /// What a scanner saw about one device, before connecting to it.

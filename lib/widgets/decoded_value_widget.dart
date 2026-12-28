@@ -332,9 +332,9 @@ class _DecodedValueWidgetState extends ConsumerState<DecodedValueWidget> {
 
   /// The notifications before the latest, oldest first, for a standard
   /// characteristic whose reading takes several (see
-  /// [SpecCodec.decodeStandardValue]). At the usual one a second, enough to
-  /// tell a slow cadence from a stop.
-  static const _recentLimit = 4;
+  /// [SpecCodec.decodeStandardValue]). Enough for a list sent an item at a
+  /// time, such as a hearing aid's presets.
+  static const _recentLimit = 32;
   final List<List<int>> _recent = [];
 
   @override

@@ -6,9 +6,13 @@
 //! These profiles have well-known UUIDs and data formats defined by the
 //! Bluetooth specification, so they don't need YAML device specs.
 
+mod audio;
+pub mod automation_io;
 pub mod battery;
+mod cgm;
 pub mod device_info;
 pub mod sig;
+mod simple;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -126,11 +130,16 @@ impl StandardProfile {
         let StandardProfile::Sig(def) = self else {
             return &[];
         };
-        let short = normalize_uuid(char_uuid);
-        def.characteristics
-            .iter()
-            .find(|c| c.uuid == short)
-            .map_or(&[], |c| c.commands)
+        def.characteristic(char_uuid).map_or(&[], |c| c.commands)
+    }
+
+    /// The characteristic to read before a command to `char_uuid`, in full:
+    /// see [`sig::SigServiceProtocol::needs`].
+    pub fn needs(self, char_uuid: &str) -> Option<String> {
+        let StandardProfile::Sig(def) = self else {
+            return None;
+        };
+        sig::SigServiceProtocol(def).needs(char_uuid).map(full_uuid)
     }
 
     /// See [`sig::SigServiceProtocol::exchange`].
@@ -139,10 +148,11 @@ impl StandardProfile {
         char_uuid: &str,
         command: &str,
         params: &HashMap<String, f64>,
+        state: Option<&[u8]>,
     ) -> Result<Option<EncodedFrame>, ProtocolError> {
         match self {
             StandardProfile::Sig(def) => {
-                sig::SigServiceProtocol(def).exchange(char_uuid, command, params)
+                sig::SigServiceProtocol(def).exchange(char_uuid, command, params, state)
             }
             _ => Ok(None),
         }
@@ -151,13 +161,22 @@ impl StandardProfile {
     /// Characteristic metadata for this profile (uuid, name, can_read, can_write, can_notify).
     pub fn characteristics(self) -> Vec<ProfileCharacteristicInfo> {
         match self {
-            StandardProfile::BatteryService => vec![ProfileCharacteristicInfo {
-                uuid: full_uuid("2a19"),
-                name: "Battery Level".to_string(),
-                can_read: true,
-                can_write: false,
-                can_notify: true,
-            }],
+            StandardProfile::BatteryService => vec![
+                ProfileCharacteristicInfo {
+                    uuid: full_uuid("2a19"),
+                    name: "Battery Level".to_string(),
+                    can_read: true,
+                    can_write: false,
+                    can_notify: true,
+                },
+                ProfileCharacteristicInfo {
+                    uuid: full_uuid("2bed"),
+                    name: "Battery Status".to_string(),
+                    can_read: true,
+                    can_write: false,
+                    can_notify: true,
+                },
+            ],
             StandardProfile::DeviceInformation => DEVICE_INFO_CHARS
                 .iter()
                 .map(|def| ProfileCharacteristicInfo {
@@ -374,7 +393,7 @@ mod tests {
 
     #[test]
     fn profile_characteristics_count() {
-        assert_eq!(StandardProfile::BatteryService.characteristics().len(), 1);
+        assert_eq!(StandardProfile::BatteryService.characteristics().len(), 2);
         assert_eq!(
             StandardProfile::DeviceInformation.characteristics().len(),
             7

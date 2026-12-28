@@ -280,6 +280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto dco_decode_acp_status_dto(dynamic raw);
 
   @protected
+  AnalogFormatDto dco_decode_analog_format_dto(dynamic raw);
+
+  @protected
   BandLimitDto dco_decode_band_limit_dto(dynamic raw);
 
   @protected
@@ -626,6 +629,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceSpecDto dco_decode_device_spec_dto(dynamic raw);
 
   @protected
+  DigitalStateDto dco_decode_digital_state_dto(dynamic raw);
+
+  @protected
   EffectEntryDto dco_decode_effect_entry_dto(dynamic raw);
 
   @protected
@@ -899,6 +905,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DeviceSpecDto> dco_decode_list_device_spec_dto(dynamic raw);
+
+  @protected
+  List<DigitalStateDto> dco_decode_list_digital_state_dto(dynamic raw);
 
   @protected
   List<EffectEntryDto> dco_decode_list_effect_entry_dto(dynamic raw);
@@ -2027,6 +2036,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto sse_decode_acp_status_dto(SseDeserializer deserializer);
 
   @protected
+  AnalogFormatDto sse_decode_analog_format_dto(SseDeserializer deserializer);
+
+  @protected
   BandLimitDto sse_decode_band_limit_dto(SseDeserializer deserializer);
 
   @protected
@@ -2483,6 +2495,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DeviceSpecDto sse_decode_device_spec_dto(SseDeserializer deserializer);
 
   @protected
+  DigitalStateDto sse_decode_digital_state_dto(SseDeserializer deserializer);
+
+  @protected
   EffectEntryDto sse_decode_effect_entry_dto(SseDeserializer deserializer);
 
   @protected
@@ -2846,6 +2861,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DeviceSpecDto> sse_decode_list_device_spec_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<DigitalStateDto> sse_decode_list_digital_state_dto(
     SseDeserializer deserializer,
   );
 
@@ -4280,6 +4300,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_acp_status_dto(AcpStatusDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_analog_format_dto(
+    AnalogFormatDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_band_limit_dto(BandLimitDto self, SseSerializer serializer);
 
   @protected
@@ -4895,6 +4921,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_device_spec_dto(DeviceSpecDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_digital_state_dto(
+    DigitalStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_effect_entry_dto(
     EffectEntryDto self,
     SseSerializer serializer,
@@ -5392,6 +5424,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_device_spec_dto(
     List<DeviceSpecDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_digital_state_dto(
+    List<DigitalStateDto> self,
     SseSerializer serializer,
   );
 

@@ -14,7 +14,9 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
+import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/widgets/device_control_panel.dart';
+import 'package:liberated_bread_mobile/widgets/standard_io_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_ble_service.dart';
@@ -46,13 +48,31 @@ class _Machine extends FakeBleService {
   }
 }
 
+/// An I/O module, which says what each signal is in descriptors, keyed
+/// `address/descriptor`.
+class _IoModule extends FakeBleService implements BleDescriptorReader {
+  final Map<String, List<int>> descriptors;
+
+  _IoModule(this.descriptors, {super.readValues});
+
+  @override
+  Future<List<int>?> readDescriptor(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    String descriptorUuid,
+  ) async => descriptors['$charUuid/$descriptorUuid'];
+}
+
 BleDiscoveredCharacteristic _char(
   String short, {
+  int instance = 0,
   bool read = false,
   bool write = false,
   bool notify = false,
 }) => BleDiscoveredCharacteristic(
   uuid: _uuid(short),
+  instance: instance,
   canRead: read,
   canWrite: write,
   canNotify: notify,
@@ -403,6 +423,7 @@ void main() {
       await until(tester, start);
       expect(find.byTooltip('Speed up'), findsNothing);
       await tester.ensureVisible(start);
+      await tester.pump();
       await tester.tap(start);
       await work(
         tester,
@@ -465,6 +486,228 @@ void main() {
         [0xEA, 0x07, 12, 27, 21, 5, 9, 7, 0, 1],
       ]);
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('each output of an I/O module is switched on its own', (
+      tester,
+    ) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      final semantics = tester.ensureSemantics();
+      final [first, second] = [_uuid('2a56'), '${_uuid('2a56')}#1'];
+      final dial = _uuid('2a58');
+      final ble = _IoModule(
+        {
+          '$first/2901': 'Door contact'.codeUnits,
+          '$first/2909': [1],
+          '$second/2901': 'Relays'.codeUnits,
+          '$second/2909': [2],
+          // Tenths of a volt.
+          '$dial/2904': [0x06, 0xFF, 0x28, 0x27, 1, 1, 0],
+          '$dial/2906': [0, 0, 100, 0],
+        },
+        readValues: {
+          first: [0x01],
+          second: [0x04],
+          dial: [33, 0],
+        },
+      );
+      await show(tester, ble, [
+        BleDiscoveredService(
+          uuid: _uuid('1815'),
+          characteristics: [
+            _char('2a56', read: true),
+            _char('2a56', instance: 1, read: true, write: true),
+            _char('2a58', read: true, write: true),
+          ],
+        ),
+      ]);
+      await until(tester, find.text('Now: on'));
+      expect(find.text('Door contact'), findsOneWidget);
+      await until(tester, find.text('2: on'));
+      expect(find.text('1: off'), findsOneWidget);
+      await until(tester, find.text('Now: 3.3 V'));
+
+      // Until what was sent has been read back, nothing else can be.
+      Future<void> idle() => work(
+        tester,
+        () => tester
+            .widgetList<OutlinedButton>(
+              find.descendant(
+                of: find.byType(StandardIoSignals),
+                matching: find.byType(OutlinedButton),
+              ),
+            )
+            .every((button) => button.enabled),
+      );
+
+      // Off goes out at once, to the second one, and leaves the first relay.
+      await tester.tap(find.bySemanticsLabel('Turn off Relays, 2'));
+      await work(tester, () => ble.writes.isNotEmpty);
+      expect(ble.writes.single.charUuid, second);
+      expect(ble.writes.single.value, [0xF3]);
+      await idle();
+
+      // On asks, and Cancel means no.
+      await tester.tap(find.bySemanticsLabel('Turn on Relays, 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(ble.writes, hasLength(1));
+      await tester.tap(find.bySemanticsLabel('Turn on Relays, 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Turn on'));
+      await work(tester, () => ble.writes.length == 2);
+      expect(ble.writes.last.value, [0xFD]);
+      await idle();
+
+      // A dial takes its own unit, within its own range.
+      await tester.enterText(find.byType(TextField), '10.1');
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Set'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a number from 0.0 to 10.0.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '5.5');
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Set'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set Analog output 1 to 5.5 V?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Set'));
+      await work(tester, () => ble.writes.length == 3);
+      expect(ble.writes.last.charUuid, dial);
+      expect(ble.writes.last.value, [55, 0]);
+      await idle();
+      semantics.dispose();
+    });
+
+    testWidgets('an output that does not say what it is cannot be switched', (
+      tester,
+    ) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      await show(tester, FakeBleService(), [
+        BleDiscoveredService(
+          uuid: _uuid('1815'),
+          characteristics: [_char('2a56', write: true)],
+        ),
+      ]);
+      await until(tester, find.textContaining('does not say how many outputs'));
+      expect(find.text('On'), findsNothing);
+    });
+
+    testWidgets('a volume command echoes the counter just read', (
+      tester,
+    ) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      final state = [128, 0, 41];
+      final ble = FakeBleService(readValues: {_uuid('2b7d'): state});
+      await show(tester, ble, [
+        BleDiscoveredService(
+          uuid: _uuid('1844'),
+          characteristics: [
+            _char('2b7d', read: true, notify: true),
+            _char('2b7e', write: true),
+          ],
+        ),
+      ]);
+      await until(tester, find.text('Volume: 50 %'));
+      state[2] = 42;
+      final mute = find.widgetWithText(ElevatedButton, 'Mute');
+      await tester.ensureVisible(mute);
+      await tester.tap(mute);
+      await work(tester, () => ble.writes.isNotEmpty);
+      expect(written(ble), [
+        [6, 42],
+      ]);
+      await settle(tester);
+    });
+
+    testWidgets('a glucose sensor shows its reading, and starting a session '
+        'asks', (tester) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      final answers = StreamController<List<int>>.broadcast();
+      addTearDown(answers.close);
+      final ble = _Machine(
+        0x1C,
+        answers,
+        readValues: {
+          _uuid('2aa8'): [0, 0, 0, 0x59, 0xFF, 0xFF],
+        },
+      );
+      await show(tester, ble, [
+        BleDiscoveredService(
+          uuid: _uuid('181f'),
+          characteristics: [
+            _char('2aa7', notify: true),
+            _char('2aa8', read: true),
+            _char('2aac', write: true, notify: true),
+          ],
+        ),
+      ]);
+      await until(tester, find.text('Advanced commands'));
+      expect(find.textContaining('for information only'), findsOneWidget);
+      answers.add([6, 0, 100, 0, 5, 0]);
+      await until(tester, find.text('Glucose: 100 mg/dL'));
+
+      await tester.ensureVisible(find.text('Advanced commands'));
+      await tester.pump();
+      await tester.tap(find.text('Advanced commands'));
+      await tester.pumpAndSettle();
+      final start = find.widgetWithText(ElevatedButton, 'Start session');
+      await tester.ensureVisible(start);
+      await tester.pump();
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('deletes every reading'), findsOneWidget);
+      expect(ble.writes, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await work(tester, () => ble.writes.isNotEmpty);
+      expect(written(ble), [
+        [0x1A],
+      ]);
+      await work(tester, () => find.text('Sent').evaluate().isNotEmpty);
+      await settle(tester);
+    });
+
+    testWidgets('a keyboard is left to the phone', (tester) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      final ble = FakeBleService(
+        readValues: {
+          _uuid('2a19'): [80],
+        },
+      );
+      await show(tester, ble, [
+        BleDiscoveredService(
+          uuid: _uuid('1812'),
+          characteristics: [
+            _char('2a4d', read: true, write: true, notify: true),
+          ],
+        ),
+        BleDiscoveredService(
+          uuid: _uuid('180f'),
+          characteristics: [_char('2a19', read: true)],
+        ),
+      ]);
+      await until(tester, find.textContaining("your phone's Bluetooth"));
+      await until(tester, find.textContaining('80').first);
+      expect(ble.reads.map((r) => r.charUuid), isNot(contains(_uuid('2a4d'))));
+      expect(ble.subscriptions, isEmpty);
+      await settle(tester);
+    });
+
+    testWidgets('a second service of one kind is not shown as the first', (
+      tester,
+    ) async {
+      if (!rustReady) return markTestSkipped('Rust lib not loaded');
+      final input = BleDiscoveredService(
+        uuid: _uuid('1843'),
+        characteristics: [_char('2b7a', read: true)],
+      );
+      final ble = FakeBleService(
+        readValues: {
+          _uuid('2b7a'): [1],
+        },
+      );
+      await show(tester, ble, [input, input]);
+      await until(tester, find.text('Input active: yes'));
+      expect(find.textContaining('can only reach the first'), findsOneWidget);
+      await settle(tester);
     });
   });
 }

@@ -15,6 +15,11 @@ class BleDiscoveredService {
 /// A discovered BLE GATT characteristic.
 class BleDiscoveredCharacteristic {
   final String uuid;
+
+  /// Which of several characteristics with this [uuid] in one service it is,
+  /// from 0. An I/O module has one for every switch and meter.
+  final int instance;
+
   final bool canRead;
 
   /// True when the characteristic is writable in *either* mode. Kept as the
@@ -34,10 +39,16 @@ class BleDiscoveredCharacteristic {
 
   const BleDiscoveredCharacteristic({
     required this.uuid,
+    this.instance = 0,
     required this.canRead,
     required this.canWrite,
     this.canWriteWithResponse = false,
     this.canWriteWithoutResponse = false,
     required this.canNotify,
   });
+
+  /// What to call it by when reading, writing or subscribing: the [uuid], with
+  /// `#1` and so on after it for the repeats, which the UUID alone would all
+  /// send to the first.
+  String get address => instance == 0 ? uuid : '$uuid#$instance';
 }

@@ -35,6 +35,7 @@ import 'rabbit_air_controls_panel.dart';
 import 'raw_characteristic_widget.dart';
 import 'reading_history_card.dart';
 import 'setpoint_control_card.dart';
+import 'standard_io_card.dart';
 import 'standard_treadmill_card.dart';
 import 'switch_control_card.dart';
 import 'treadmill_control_card.dart';
@@ -775,6 +776,7 @@ class DeviceControlPanel extends ConsumerWidget {
           service: service,
           matched: match,
           standard: standard[normalizeUuid(service.uuid)],
+          repeated: _repeats(services.take(position), service),
           registry: registry,
           handledCharacteristics:
               healthPlan?.handledCharacteristicUuids ?? const {},
@@ -787,6 +789,23 @@ class DeviceControlPanel extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Whether one of [before] has the UUID of [service] and one of its
+/// characteristics. The phone's Bluetooth layer finds both by their UUIDs, so
+/// whatever is asked of [service] would go to that one.
+bool _repeats(
+  Iterable<BleDiscoveredService> before,
+  BleDiscoveredService service,
+) {
+  Set<String> held(BleDiscoveredService service) => {
+    for (final c in service.characteristics) normalizeUuid(c.uuid),
+  };
+  return before.any(
+    (other) =>
+        normalizeUuid(other.uuid) == normalizeUuid(service.uuid) &&
+        held(other).intersection(held(service)).isNotEmpty,
+  );
 }
 
 const _advancedRowKey = ValueKey('advanced-services');
@@ -1420,6 +1439,10 @@ class _ServiceCard extends StatefulWidget {
   /// defines it. Draws whatever [matched] does not describe.
   final ServiceDto? standard;
 
+  /// Whether a service before this one has the same UUID and characteristics
+  /// (see [_repeats]).
+  final bool repeated;
+
   /// The vendored Bluetooth SIG registry, for naming standard services the
   /// matched spec does not describe. `AsyncValue` because it is indexed once
   /// on a background load: until it lands the card shows the bare UUID, which
@@ -1447,6 +1470,7 @@ class _ServiceCard extends StatefulWidget {
     required this.service,
     required this.matched,
     this.standard,
+    this.repeated = false,
     required this.registry,
     required this.handledCharacteristics,
     required this.foldedForReadings,
@@ -1529,91 +1553,151 @@ class _ServiceCardState extends State<_ServiceCard> {
         // children mounted offstage preserves their subscriptions — the same
         // steady state the always-expanded panel had before folding existed.
         maintainState: true,
-        children: service.characteristics.map((char) {
-          var specChar = specService == null
-              ? null
-              : findCharForUuid(specService, char.uuid);
-          if (specChar == null && matched != null) {
-            specChar = findCharacteristicSpec(
-              matched.spec,
-              char.uuid,
-            )?.characteristic;
-          }
-          if (widget.handledCharacteristics.contains(
-            normalizeUuid(char.uuid),
-          )) {
-            return ListTile(
-              dense: true,
-              leading: const Icon(Icons.monitor_heart_outlined),
-              title: Text(specChar?.name ?? 'Health measurement'),
-              subtitle: const Text('Shown in the measurement panel above.'),
-            );
-          }
-          final standard = widget.standard;
-          final standardChar = standard == null
-              ? null
-              : findCharForUuid(standard, char.uuid);
-          // A spec that only names the characteristic says less than the
-          // standard does.
-          if (standardChar != null &&
-              (specChar == null ||
-                  specChar.formatFields.isEmpty && specChar.commands.isEmpty)) {
-            return TypedCharacteristicWidget(
-              deviceId: widget.deviceId,
-              serviceUuid: service.uuid,
-              specYaml: null,
-              specChar: standardChar,
-              discovered: char,
-              excludedCommands: isStandardTreadmill(service)
-                  ? standardTreadmillCommands
-                  : const {},
-            );
-          }
-          if (matched != null && specChar != null) {
-            final setupOwnedCommands = switch (matched.spec.protocolHandler) {
-              'ipl_braun' => const {'measure_skin_tone', 'start_patch_test'},
-              'ipl_foreo' => foreoProModeCommands,
-              _ => const <String>{},
-            };
-            final typed = TypedCharacteristicWidget(
-              deviceId: widget.deviceId,
-              serviceUuid: service.uuid,
-              specYaml: matched.yaml,
-              specChar: specChar,
-              discovered: char,
-              excludedCommands: setupOwnedCommands,
-            );
-            final hasSetupOwnedCommands = specChar.commands.any(
-              (command) => setupOwnedCommands.contains(command.name),
-            );
-            if (!hasSetupOwnedCommands) return typed;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.tune),
-                  title: const Text('IPL setup commands'),
-                  subtitle: Text(
-                    matched.spec.protocolHandler == 'ipl_foreo'
-                        ? 'Use the setup panel above to unlock or disable Pro mode.'
-                        : 'Use the setup panel above to measure skin tone or start a patch test.',
-                  ),
-                ),
-                typed,
-              ],
-            );
-          }
-          return RawCharacteristicWidget(
-            deviceId: widget.deviceId,
-            serviceUuid: service.uuid,
-            characteristic: char,
-          );
-        }).toList(),
+        children: specService == null
+            ? _withoutSpec(service) ?? _characteristics(service, null)
+            : _characteristics(service, specService),
       ),
     );
     return Offstage(offstage: widget.hidden, child: card);
   }
+
+  /// What a service no spec describes shows in place of its characteristics,
+  /// or null to show those.
+  List<Widget>? _withoutSpec(BleDiscoveredService service) {
+    if (widget.repeated) {
+      return const [
+        _ServiceNote(
+          Icons.filter_none,
+          'The device has more than one of this service, and this app can '
+          'only reach the first.',
+        ),
+      ];
+    }
+    return switch (normalizeUuid(service.uuid)) {
+      '1812' => const [
+        _ServiceNote(
+          Icons.keyboard,
+          'This is a keyboard, mouse, remote or game controller. Phones keep '
+          "those to themselves: pair it in your phone's Bluetooth settings "
+          'to use it.',
+        ),
+      ],
+      '1815' => [
+        StandardIoSignals(deviceId: widget.deviceId, service: service),
+      ],
+      '181f' => [
+        const _ServiceNote(
+          Icons.info_outline,
+          'What the sensor reports, for information only. Do not decide on '
+          "treatment by it: use the sensor's own app or a meter.",
+        ),
+        ..._characteristics(service, null),
+      ],
+      _ => null,
+    };
+  }
+
+  List<Widget> _characteristics(
+    BleDiscoveredService service,
+    ServiceDto? specService,
+  ) {
+    final matched = widget.matched;
+    return service.characteristics.map((char) {
+      var specChar = specService == null
+          ? null
+          : findCharForUuid(specService, char.uuid);
+      if (specChar == null && matched != null) {
+        specChar = findCharacteristicSpec(
+          matched.spec,
+          char.uuid,
+        )?.characteristic;
+      }
+      if (widget.handledCharacteristics.contains(normalizeUuid(char.uuid))) {
+        return ListTile(
+          dense: true,
+          leading: const Icon(Icons.monitor_heart_outlined),
+          title: Text(specChar?.name ?? 'Health measurement'),
+          subtitle: const Text('Shown in the measurement panel above.'),
+        );
+      }
+      final standard = widget.standard;
+      final standardChar = standard == null
+          ? null
+          : findCharForUuid(standard, char.uuid);
+      // A spec that only names the characteristic says less than the
+      // standard does.
+      if (standardChar != null &&
+          (specChar == null ||
+              specChar.formatFields.isEmpty && specChar.commands.isEmpty)) {
+        return TypedCharacteristicWidget(
+          deviceId: widget.deviceId,
+          serviceUuid: service.uuid,
+          specYaml: null,
+          specChar: _addressed(standardChar, char),
+          discovered: char,
+          excludedCommands: isStandardTreadmill(service)
+              ? standardTreadmillCommands
+              : const {},
+        );
+      }
+      if (matched != null && specChar != null) {
+        final setupOwnedCommands = switch (matched.spec.protocolHandler) {
+          'ipl_braun' => const {'measure_skin_tone', 'start_patch_test'},
+          'ipl_foreo' => foreoProModeCommands,
+          _ => const <String>{},
+        };
+        final typed = TypedCharacteristicWidget(
+          deviceId: widget.deviceId,
+          serviceUuid: service.uuid,
+          specYaml: matched.yaml,
+          specChar: specChar,
+          discovered: char,
+          excludedCommands: setupOwnedCommands,
+        );
+        final hasSetupOwnedCommands = specChar.commands.any(
+          (command) => setupOwnedCommands.contains(command.name),
+        );
+        if (!hasSetupOwnedCommands) return typed;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.tune),
+              title: const Text('IPL setup commands'),
+              subtitle: Text(
+                matched.spec.protocolHandler == 'ipl_foreo'
+                    ? 'Use the setup panel above to unlock or disable Pro mode.'
+                    : 'Use the setup panel above to measure skin tone or start a patch test.',
+              ),
+            ),
+            typed,
+          ],
+        );
+      }
+      return RawCharacteristicWidget(
+        deviceId: widget.deviceId,
+        serviceUuid: service.uuid,
+        characteristic: char,
+      );
+    }).toList();
+  }
+
+  /// [standard] for the one of several that [char] is.
+  static CharacteristicDto _addressed(
+    CharacteristicDto standard,
+    BleDiscoveredCharacteristic char,
+  ) => char.instance == 0
+      ? standard
+      : CharacteristicDto(
+          uuid: char.address,
+          name: '${standard.name} ${char.instance + 1}',
+          canRead: standard.canRead,
+          canWrite: standard.canWrite,
+          canNotify: standard.canNotify,
+          commands: standard.commands,
+          formatFields: standard.formatFields,
+        );
 
   /// What to call a service the matched spec does not name, or null when
   /// nothing names it.
@@ -1637,6 +1721,18 @@ class _ServiceCardState extends State<_ServiceCard> {
   String? _friendlyServiceName(String uuid) =>
       widget.registry.valueOrNull?.serviceName(uuid) ??
       _compiledInServiceNames[shortUuid(uuid)];
+}
+
+/// A line in a service's card about the service as a whole.
+class _ServiceNote extends StatelessWidget {
+  final IconData icon;
+  final String text;
+
+  const _ServiceNote(this.icon, this.text);
+
+  @override
+  Widget build(BuildContext context) =>
+      ListTile(dense: true, leading: Icon(icon), title: Text(text));
 }
 
 /// The service names the panel guaranteed synchronously before the registry
