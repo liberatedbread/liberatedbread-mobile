@@ -10,6 +10,7 @@ import '../models/ble_discovered_service.dart';
 import '../providers/ble_provider.dart';
 import '../core/error_text.dart';
 import '../core/mono_text.dart';
+import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
 
 /// GATT services whose whole job is replacing the device's firmware, keyed by
@@ -193,34 +194,20 @@ class _RawCharacteristicWidgetState
   /// is not there to be typed into by someone exploring.
   Future<void> _unlockFirmwareWrites() async {
     final scheme = Theme.of(context).colorScheme;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(Icons.warning_amber_rounded, color: scheme.error),
-        title: const Text('Unlock firmware writes?'),
-        content: Text(
+    final ok = await confirmAction(
+      context,
+      title: 'Unlock firmware writes?',
+      message:
           'This is the device\'s firmware update service '
           '(${_firmwareService ?? 'firmware update'}). $_firmwareWarning\n\n'
           'Only unlock it if you are deliberately updating the firmware and '
           'know the exact bytes to send.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Keep locked'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Unlock'),
-          ),
-        ],
-      ),
+      cancelLabel: 'Keep locked',
+      confirmLabel: 'Unlock',
+      warning: scheme.error,
+      dangerous: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => ref.read(rawWriteConfirmationsProvider).add(_unlockKey));
   }
 
@@ -231,43 +218,22 @@ class _RawCharacteristicWidgetState
     final firmware = _firmwareService != null;
     if (!firmware && confirmed.contains(_confirmKey)) return true;
     final scheme = Theme.of(context).colorScheme;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: Icon(
-          Icons.warning_amber_rounded,
-          color: firmware ? scheme.error : scheme.secondary,
-        ),
-        title: Text(firmware ? 'Write to firmware update?' : 'Send raw bytes?'),
-        content: Text(
-          firmware
-              ? 'You are about to send ${bytesToHex(bytes)} to the device\'s '
-                    'firmware update service. $_firmwareWarning'
-              : 'You are about to send ${bytesToHex(bytes)} straight to the '
-                    'device. The app cannot check raw bytes: the wrong ones '
-                    'can change settings or stop the device working until '
-                    'it is reset.\n\nYou will not be asked again for this '
-                    'value until the app restarts.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: firmware
-                ? FilledButton.styleFrom(
-                    backgroundColor: scheme.error,
-                    foregroundColor: scheme.onError,
-                  )
-                : null,
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(firmware ? 'Write anyway' : 'Write'),
-          ),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      title: firmware ? 'Write to firmware update?' : 'Send raw bytes?',
+      message: firmware
+          ? 'You are about to send ${bytesToHex(bytes)} to the device\'s '
+                'firmware update service. $_firmwareWarning'
+          : 'You are about to send ${bytesToHex(bytes)} straight to the '
+                'device. The app cannot check raw bytes: the wrong ones '
+                'can change settings or stop the device working until '
+                'it is reset.\n\nYou will not be asked again for this '
+                'value until the app restarts.',
+      confirmLabel: firmware ? 'Write anyway' : 'Write',
+      warning: firmware ? scheme.error : scheme.secondary,
+      dangerous: firmware,
     );
-    if (ok != true) return false;
+    if (!ok) return false;
     if (!firmware) confirmed.add(_confirmKey);
     return true;
   }

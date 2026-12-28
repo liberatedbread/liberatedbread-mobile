@@ -41,7 +41,9 @@
 //! `reported`, from the vendor's demo app and community captures.
 
 use super::idotmatrix::Crc32;
-use super::image_upload::{brightness_mask, image_feature, is_writable, validate_rgb_canvas};
+use super::image_upload::{
+    brightness_mask, image_feature, is_writable, pack_row, validate_rgb_canvas,
+};
 use super::{EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
 use crate::codec::types::encode_command_with_bytes;
 use crate::error::ProtocolError;
@@ -314,11 +316,8 @@ pub fn encode_bmp(
     let mut pixels = vec![0u8; pixels_len];
     for y in 0..height.min(display_h) {
         let row = (display_h - 1 - y) * row_bytes;
-        for x in 0..width.min(display_w) {
-            if lit[y * width + x] {
-                pixels[row + x / 8] |= 0x80 >> (x % 8);
-            }
-        }
+        let shown = &lit[y * width..][..width.min(display_w)];
+        pack_row(&mut pixels[row..][..row_bytes], shown.iter().copied());
     }
     file.extend_from_slice(&pixels);
     file

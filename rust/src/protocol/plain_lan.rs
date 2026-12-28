@@ -48,6 +48,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::ProtocolError;
+use crate::spec::bindings::declared_transport;
 use crate::spec::types::{scalar_to_string, DeviceSpec, SpecCommand, SpecCommandParameter};
 
 /// The transport a resolved JSON-datagram action carries, so the sender can
@@ -123,16 +124,6 @@ pub struct PlainReply {
     /// The object flattened to dotted paths (`result.state`), which is how
     /// an entity's `state_mapping` names a field. Booleans read as `1`/`0`.
     pub fields: BTreeMap<String, String>,
-}
-
-/// The transport a command rides: its own, else the device's.
-fn declared_transport<'a>(spec: &'a DeviceSpec, command: &'a SpecCommand) -> Option<&'a str> {
-    command.transport.as_deref().or_else(|| {
-        spec.device
-            .extensions
-            .get("transport")
-            .and_then(|t| t.as_str())
-    })
 }
 
 /// Whether the SPEC is one whose commands may go out unwrapped at all.

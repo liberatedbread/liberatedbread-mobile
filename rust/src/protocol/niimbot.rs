@@ -30,7 +30,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::generic::GenericProtocol;
-use super::image_upload::{brightness_mask, validate_rgb_canvas};
+use super::image_upload::{brightness_mask, pack_row, validate_rgb_canvas};
 use super::traits::DeviceProtocol;
 use super::{CompletionPoll, EncodedFrame, EncodedWrite, ReplyWait};
 use crate::error::ProtocolError;
@@ -152,11 +152,10 @@ pub fn row_packets(
     let rows: Vec<Vec<u8>> = (0..height)
         .map(|y| {
             let mut row = vec![0u8; row_bytes];
-            for x in 0..width.min(row_bytes * 8) {
-                if !bright[y * width + x] {
-                    row[x / 8] |= 0x80 >> (x % 8);
-                }
-            }
+            pack_row(
+                &mut row,
+                bright[y * width..][..width].iter().map(|lit| !lit),
+            );
             row
         })
         .collect();

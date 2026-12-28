@@ -888,13 +888,16 @@ same YAML skip the parse and clone the inner `DeviceSpec` from the cached
 
 **`profiles/sig.rs`** — `SigServiceProtocol`:
 - One table (`SERVICES`) of the SIG's measurement and alert services: each
-  characteristic's fields, units and fixed commands. Adding a service is a row
+  characteristic's fields, units and commands. Adding a service is a row
   and, if its record is new, a decoder
 - `decode_after()` takes the notifications before the latest, because a cadence
   is the difference of two running totals and a gym machine may split one set of
   readings over several records
-- Fitness machines are read only: starting a belt from a phone needs the control
-  point's own handshake and safety rules, which are not implemented
+- A control point (`CharDef::answers`) answers every command, so `exchange()`
+  plans it as a conversation, sent by `runCommandExchange`. A gym machine is
+  asked for control first. Stop does not wait for that answer
+- `TreadmillControlCard` draws a standard treadmill too, through
+  `StandardTreadmillCard`, with the speed range the treadmill gives
 
 ### Mock Simulator — `mock/simulator.rs`
 

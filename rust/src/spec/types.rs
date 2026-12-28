@@ -55,6 +55,10 @@ pub struct DeviceSpec {
     /// a consumer now runs it: see [`crate::spec::initialization::handshake`].
     #[serde(default, deserialize_with = "tolerant_initialization")]
     pub initialization: Vec<InitializationStep>,
+    /// Top-level `keep_alive:`, what a client must go on sending while it is
+    /// connected: see [`crate::protocol::keep_alive`].
+    #[serde(default, deserialize_with = "tolerant_keep_alive")]
+    pub keep_alive: Vec<KeepAlive>,
     /// Top-level `commands:` — named invocations for a device with no GATT
     /// characteristic to hang a command on.
     ///
@@ -2749,6 +2753,43 @@ where
         }
     }
     Ok(steps)
+}
+
+/// One entry of a spec's `keep_alive`: a `command` of the characteristic or
+/// bare bytes, sent on a timer or in answer to a notification.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeepAlive {
+    pub characteristic: String,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub value: Option<Vec<u8>>,
+    #[serde(default)]
+    pub every_ms: Option<u32>,
+    #[serde(default)]
+    pub on_notify: Option<KeepAliveQuestion>,
+}
+
+/// The notification a [`KeepAlive`] answers.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KeepAliveQuestion {
+    pub characteristic: String,
+    pub starts_with: Vec<u8>,
+}
+
+/// Read each entry by itself: one that does not parse says nothing about the
+/// others, and must not cost the device its controls.
+fn tolerant_keep_alive<'de, D>(deserializer: D) -> Result<Vec<KeepAlive>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let serde_yaml::Value::Sequence(entries) = serde_yaml::Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| serde_yaml::from_value(entry).ok())
+        .collect())
 }
 
 /// One step of a spec's `initialization` handshake.

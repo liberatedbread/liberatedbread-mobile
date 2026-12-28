@@ -161,7 +161,60 @@ pub struct HandlerDefaults {
 
 /// The BLE 4.0 minimum ATT payload (MTU 23 - 3). Not a device fact — no link
 /// carries less — so it is the one dimension the spec has no say in.
-pub(crate) const MIN_PAYLOAD_PER_WRITE: usize = 20;
+const MIN_PAYLOAD_PER_WRITE: usize = 20;
+
+/// Refuse a write budget no BLE link has.
+pub(crate) fn check_payload(max_payload_per_write: usize) -> Result<(), ProtocolError> {
+    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
+        return Err(ProtocolError::ImageDimensionsInvalid {
+            reason: format!(
+                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
+                 {MIN_PAYLOAD_PER_WRITE}"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Pack a row of pixels into `row` one bit each, the first in the high bit of
+/// the first byte. A pixel past the end of `row` is dropped.
+pub(crate) fn pack_row(row: &mut [u8], pixels: impl IntoIterator<Item = bool>) {
+    row.fill(0);
+    for (x, _) in pixels.into_iter().enumerate().filter(|(_, set)| *set) {
+        if let Some(byte) = row.get_mut(x / 8) {
+            *byte |= 0x80 >> (x % 8);
+        }
+    }
+}
+
+/// The one writable characteristic among the services `is_channel` picks: the
+/// channel a printer's job is written to. `service` names them in the error,
+/// for a spec with none or with several to choose from.
+pub(crate) fn sole_writable<'a>(
+    spec: &'a DeviceSpec,
+    service: &str,
+    is_channel: impl Fn(&str) -> bool,
+) -> Result<&'a Characteristic, ProtocolError> {
+    let candidates: Vec<&Characteristic> = spec
+        .services
+        .iter()
+        .filter(|s| is_channel(&s.uuid))
+        .flat_map(|s| &s.characteristics)
+        .filter(|c| is_writable(c))
+        .collect();
+    match candidates.as_slice() {
+        [tx] => Ok(tx),
+        [] => Err(ProtocolError::ImageUploadUnsupported {
+            reason: format!("spec has no writable characteristic in {service}"),
+        }),
+        many => Err(ProtocolError::ImageUploadUnsupported {
+            reason: format!(
+                "{service} has {} writable characteristics; the write channel is ambiguous",
+                many.len()
+            ),
+        }),
+    }
+}
 
 /// The `framing` block of a characteristic, read on demand: the shared
 /// `Characteristic` type keeps it untyped because most devices have none.
@@ -589,12 +642,7 @@ pub fn encode_frame_with(
         }
     }
 
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(invalid(format!(
-            "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-             {MIN_PAYLOAD_PER_WRITE}"
-        )));
-    }
+    check_payload(max_payload_per_write)?;
 
     // Which framing scheme this device uses is the spec's to say; a handler
     // that had one scheme hardcoded could not be pointed at a sibling.

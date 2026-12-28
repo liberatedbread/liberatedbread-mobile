@@ -1154,9 +1154,13 @@ final matchedDeviceSpecProvider = FutureProvider.autoDispose
     });
 
 /// Find the [ServiceDto] in [spec] for a discovered service UUID, or null.
-ServiceDto? findServiceForUuid(DeviceSpecDto spec, String uuid) {
+ServiceDto? findServiceForUuid(DeviceSpecDto spec, String uuid) =>
+    serviceForUuid(spec.services, uuid);
+
+/// [findServiceForUuid] among [services], wherever they were described.
+ServiceDto? serviceForUuid(List<ServiceDto> services, String uuid) {
   final target = normalizeUuid(uuid);
-  for (final service in spec.services) {
+  for (final service in services) {
     if (normalizeUuid(service.uuid) == target) return service;
   }
   return null;

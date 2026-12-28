@@ -533,7 +533,7 @@ class RealSpecCodec implements SpecCodec {
 
   @override
   Future<ImageWritePlanDto?> encodeCommandExchange({
-    required String specYaml,
+    String? specYaml,
     String? serviceUuid,
     required String charUuid,
     required String commandName,

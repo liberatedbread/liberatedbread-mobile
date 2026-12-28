@@ -66,8 +66,8 @@
 //! of a code change.
 
 use super::image_upload::{
-    brightness_mask, declared_max_chunk_size, is_writable, printhead_row_bytes,
-    validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE,
+    brightness_mask, check_payload, declared_max_chunk_size, pack_row, printhead_row_bytes,
+    sole_writable, validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite};
 use crate::error::ProtocolError;
@@ -129,14 +129,7 @@ pub fn encode_print_job(
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
     let tx = resolve_write_characteristic(spec)?;
     // 96 dots on the D11 head; the spec's `image_upload.max_width` states it.
     let row_bytes = printhead_row_bytes(spec)?;
@@ -181,12 +174,7 @@ pub fn encode_print_job(
     let w = width as usize;
     let mut row = vec![0u8; row_bytes];
     for y in 0..height as usize {
-        row.iter_mut().for_each(|b| *b = 0);
-        for x in 0..w {
-            if !bright[y * w + x] {
-                row[x / 8] |= 0x80 >> (x % 8);
-            }
-        }
+        pack_row(&mut row, bright[y * w..][..w].iter().map(|lit| !lit));
         raster.extend_from_slice(&row);
     }
     emit(&raster);
@@ -224,27 +212,9 @@ const SERVICE: &str = "000018f0-0000-1000-8000-00805f9b34fb";
 /// other three UART services are functionally interchangeable, but are never
 /// candidates, so the choice cannot silently move.
 fn resolve_write_characteristic(spec: &DeviceSpec) -> Result<&Characteristic, ProtocolError> {
-    let candidates: Vec<&Characteristic> = spec
-        .services
-        .iter()
-        .filter(|s| s.uuid.eq_ignore_ascii_case(SERVICE))
-        .flat_map(|s| &s.characteristics)
-        .filter(|c| is_writable(c))
-        .collect();
-    match candidates.as_slice() {
-        [tx] => Ok(tx),
-        [] => Err(ProtocolError::ImageUploadUnsupported {
-            reason: "spec has no writable characteristic in the printer's 0x18F0 service"
-                .to_string(),
-        }),
-        many => Err(ProtocolError::ImageUploadUnsupported {
-            reason: format!(
-                "the printer's 0x18F0 service has {} writable characteristics; the write \
-                 channel is ambiguous",
-                many.len()
-            ),
-        }),
-    }
+    sole_writable(spec, "the printer's 0x18F0 service", |uuid| {
+        uuid.eq_ignore_ascii_case(SERVICE)
+    })
 }
 
 #[cfg(test)]

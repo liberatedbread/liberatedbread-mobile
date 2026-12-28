@@ -713,7 +713,8 @@ pub struct ParameterDto {
     /// is why this field exists. `None` for ordinary caller-owned parameters.
     pub auto: Option<String>,
     /// Where the client fetches this value: `credential:<name>`, a secret
-    /// stored at pairing. Never a control, and never defaulted — a send that
+    /// stored at pairing, or `phone_clock`, the seconds since 1970 as the
+    /// clock on the wall shows them. Never a control, and never defaulted — a send that
     /// reaches the wire without it must fail visibly.
     pub source: Option<String>,
     /// Whether a generic control surface should draw a control for this
@@ -1948,7 +1949,12 @@ pub fn load_device_spec(yaml: String) -> anyhow::Result<DeviceSpecDto> {
 /// one.
 pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> {
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
-    let handshake = crate::spec::initialization::handshake(&spec);
+    let mut handshake = crate::spec::initialization::handshake(&spec);
+    let keep_alives = crate::protocol::keep_alive::keep_alives(&spec);
+    // A question can only be answered by whoever is listening for it.
+    for step in keep_alives.unheard(&handshake.steps) {
+        handshake.steps.push(step);
+    }
     Ok(BleHandshakeDto {
         steps: handshake
             .steps
@@ -1963,7 +1969,8 @@ pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> 
             })
             .collect(),
         described: handshake.described,
-        replies: crate::protocol::precaster_ldm::auto_replies(&spec)
+        replies: keep_alives
+            .replies
             .into_iter()
             .map(|reply| BleAutoReplyDto {
                 service_uuid: reply.service_uuid,
@@ -1973,10 +1980,21 @@ pub fn spec_ble_handshake(spec_yaml: String) -> anyhow::Result<BleHandshakeDto> 
                 write: reply.write,
             })
             .collect(),
+        timers: keep_alives
+            .timers
+            .into_iter()
+            .map(|timer| BleKeepAliveDto {
+                service_uuid: timer.service_uuid,
+                characteristic_uuid: timer.write_uuid,
+                every_ms: timer.every_ms,
+                writes: timer.writes,
+            })
+            .collect(),
     })
 }
 
 /// A spec's connect-time handshake: what to run, and what it could not say.
+#[frb]
 #[derive(Debug, Clone)]
 pub struct BleHandshakeDto {
     /// The executable steps, in the order they must run.
@@ -1988,6 +2006,21 @@ pub struct BleHandshakeDto {
     /// answered from the subscription a step in [`Self::steps`] opened on its
     /// characteristic.
     pub replies: Vec<BleAutoReplyDto>,
+    /// What to go on sending, once the steps are done, for as long as the
+    /// link is up.
+    #[frb(default = "const []")]
+    pub timers: Vec<BleKeepAliveDto>,
+}
+
+/// A write to repeat while connected, so that the device does not hang up.
+#[derive(Debug, Clone)]
+pub struct BleKeepAliveDto {
+    pub service_uuid: String,
+    pub characteristic_uuid: String,
+    pub every_ms: u32,
+    /// One is sent each time, in order and then from the first again: a frame
+    /// that carries a counter is a different frame every time.
+    pub writes: Vec<Vec<u8>>,
 }
 
 /// A notification the device expects an answer to, and the answer.
@@ -6271,7 +6304,7 @@ pub(crate) fn match_scanned_over(
 /// Encode a named command into bytes for a BLE write.
 ///
 /// Provide either `spec_yaml` (custom device) or `service_uuid` (standard
-/// profile — though standard profiles are read-only). When both are supplied,
+/// profile). When both are supplied,
 /// the spec wins — see [`select_protocol`].
 pub fn encode_command(
     spec_yaml: Option<String>,
@@ -6481,14 +6514,26 @@ pub fn panel_resolution_from_reply(
 /// answers in between. `None` for every command that is only a write, which
 /// [`encode_command_writes`] encodes; that one refuses what this returns a
 /// plan for, so a caller asks here first.
+///
+/// With no spec, `service_uuid` names a standard service, as for
+/// [`encode_command_writes`]: its control points answer every command.
 pub fn encode_command_exchange(
-    spec_yaml: String,
+    spec_yaml: Option<String>,
     service_uuid: Option<String>,
     char_uuid: String,
     command_name: String,
     params: HashMap<String, f64>,
     max_payload_per_write: u32,
 ) -> anyhow::Result<Option<ImageWritePlanDto>> {
+    let Some(spec_yaml) = spec_yaml else {
+        let Some((service_uuid, profile)) =
+            service_uuid.and_then(|uuid| profiles::lookup(&uuid).map(|p| (uuid, p)))
+        else {
+            return Ok(None);
+        };
+        let plan = profile.exchange(&char_uuid, &command_name, &params)?;
+        return Ok(plan.map(|plan| image_plan_in(service_uuid, plan, 0)));
+    };
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
     let Some(exchange) = crate::protocol::image_upload_handler_of(&spec).and_then(|h| h.exchange)
     else {
@@ -6541,7 +6586,16 @@ fn image_plan_dto(
             reason: "the encoded plan targets no characteristic any declared service carries"
                 .to_string(),
         })?;
-    Ok(ImageWritePlanDto {
+    Ok(image_plan_in(service_uuid, frame, frame_index))
+}
+
+/// The plan of `frame`, whose every write is in `service_uuid`.
+fn image_plan_in(
+    service_uuid: String,
+    frame: crate::protocol::EncodedFrame,
+    frame_index: u32,
+) -> ImageWritePlanDto {
+    ImageWritePlanDto {
         service_uuid,
         inter_write_delay_ms: frame.inter_write_delay_ms,
         next_frame_index: frame_index.wrapping_add(frame.packets),
@@ -6595,7 +6649,7 @@ fn image_plan_dto(
             notify_characteristic_uuid: s.notify_characteristic_uuid,
             timeout_ms: s.timeout_ms,
         }),
-    })
+    }
 }
 
 /// A decoded Brother QL 32-byte status reply, for the printer card.
@@ -7475,17 +7529,17 @@ fn standard_characteristic(
     c: profiles::ProfileCharacteristicInfo,
 ) -> CharacteristicDto {
     CharacteristicDto {
-        commands: proto
-            .commands_for_characteristic(&c.uuid)
-            .into_iter()
-            .map(|name| CommandDto {
-                description: profile
-                    .command_description(&c.uuid, &name)
-                    .unwrap_or_default()
-                    .to_string(),
-                name,
-                parameters: Vec::new(),
-                is_fixed: true,
+        commands: profile
+            .commands(&c.uuid)
+            .iter()
+            .map(|command| CommandDto {
+                name: command.name.to_string(),
+                description: command.description.to_string(),
+                parameters: command.params.iter().map(standard_parameter).collect(),
+                is_fixed: command
+                    .params
+                    .iter()
+                    .all(|p| p.wire == profiles::sig::Wire::Clock),
                 is_encodable: true,
                 unsupported_encoding: None,
                 locate: None,
@@ -7512,6 +7566,32 @@ fn standard_characteristic(
         can_notify: c.can_notify,
     }
 }
+
+fn standard_parameter(p: &profiles::sig::ParamDef) -> ParameterDto {
+    let clock = p.wire == profiles::sig::Wire::Clock;
+    let choices = !p.labels.is_empty();
+    ParameterDto {
+        name: p.name.to_string(),
+        value_type: p.wire.type_name().to_string(),
+        min: Some(p.min as f64),
+        max: Some(p.max as f64),
+        allowed: choices.then(|| (p.min..=p.max).collect()),
+        labels: choices.then(|| p.labels.iter().map(|l| l.to_string()).collect()),
+        description: None,
+        scale: (p.per_unit != 1).then(|| 1.0 / f64::from(p.per_unit)),
+        value_offset: None,
+        unit: p.unit.map(str::to_string),
+        default: None,
+        auto: None,
+        source: clock.then(|| PHONE_CLOCK.to_string()),
+        user_settable: !clock,
+    }
+}
+
+/// The [`ParameterDto::source`] of a value the client reads off its own
+/// clock: seconds since 1970 as the clock on the wall shows them, with no
+/// time zone taken off.
+const PHONE_CLOCK: &str = "phone_clock";
 
 /// Decode a value of a standard service, whatever any spec says about it.
 ///

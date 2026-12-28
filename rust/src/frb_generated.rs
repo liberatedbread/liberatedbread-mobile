@@ -4788,7 +4788,7 @@ fn wire__crate__api__device_api__encode_command_exchange_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_spec_yaml = <String>::sse_decode(&mut deserializer);
+            let api_spec_yaml = <Option<String>>::sse_decode(&mut deserializer);
             let api_service_uuid = <Option<String>>::sse_decode(&mut deserializer);
             let api_char_uuid = <String>::sse_decode(&mut deserializer);
             let api_command_name = <String>::sse_decode(&mut deserializer);
@@ -14949,10 +14949,13 @@ impl SseDecode for crate::api::device_api::BleHandshakeDto {
         let mut var_described = <Vec<String>>::sse_decode(deserializer);
         let mut var_replies =
             <Vec<crate::api::device_api::BleAutoReplyDto>>::sse_decode(deserializer);
+        let mut var_timers =
+            <Vec<crate::api::device_api::BleKeepAliveDto>>::sse_decode(deserializer);
         return crate::api::device_api::BleHandshakeDto {
             steps: var_steps,
             described: var_described,
             replies: var_replies,
+            timers: var_timers,
         };
     }
 }
@@ -14973,6 +14976,22 @@ impl SseDecode for crate::api::device_api::BleHandshakeStepDto {
             read: var_read,
             subscribe: var_subscribe,
             delay_ms: var_delayMs,
+        };
+    }
+}
+
+impl SseDecode for crate::api::device_api::BleKeepAliveDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_serviceUuid = <String>::sse_decode(deserializer);
+        let mut var_characteristicUuid = <String>::sse_decode(deserializer);
+        let mut var_everyMs = <u32>::sse_decode(deserializer);
+        let mut var_writes = <Vec<Vec<u8>>>::sse_decode(deserializer);
+        return crate::api::device_api::BleKeepAliveDto {
+            service_uuid: var_serviceUuid,
+            characteristic_uuid: var_characteristicUuid,
+            every_ms: var_everyMs,
+            writes: var_writes,
         };
     }
 }
@@ -16878,6 +16897,20 @@ impl SseDecode for Vec<crate::api::device_api::BleHandshakeStepDto> {
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
             ans_.push(<crate::api::device_api::BleHandshakeStepDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::device_api::BleKeepAliveDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::device_api::BleKeepAliveDto>::sse_decode(
                 deserializer,
             ));
         }
@@ -23644,6 +23677,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::device_api::BleHandshakeDto {
             self.steps.into_into_dart().into_dart(),
             self.described.into_into_dart().into_dart(),
             self.replies.into_into_dart().into_dart(),
+            self.timers.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -23681,6 +23715,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::BleHandshakeStepD
     for crate::api::device_api::BleHandshakeStepDto
 {
     fn into_into_dart(self) -> crate::api::device_api::BleHandshakeStepDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::device_api::BleKeepAliveDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.service_uuid.into_into_dart().into_dart(),
+            self.characteristic_uuid.into_into_dart().into_dart(),
+            self.every_ms.into_into_dart().into_dart(),
+            self.writes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::device_api::BleKeepAliveDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::device_api::BleKeepAliveDto>
+    for crate::api::device_api::BleKeepAliveDto
+{
+    fn into_into_dart(self) -> crate::api::device_api::BleKeepAliveDto {
         self
     }
 }
@@ -29374,6 +29431,7 @@ impl SseEncode for crate::api::device_api::BleHandshakeDto {
         <Vec<crate::api::device_api::BleHandshakeStepDto>>::sse_encode(self.steps, serializer);
         <Vec<String>>::sse_encode(self.described, serializer);
         <Vec<crate::api::device_api::BleAutoReplyDto>>::sse_encode(self.replies, serializer);
+        <Vec<crate::api::device_api::BleKeepAliveDto>>::sse_encode(self.timers, serializer);
     }
 }
 
@@ -29386,6 +29444,16 @@ impl SseEncode for crate::api::device_api::BleHandshakeStepDto {
         <bool>::sse_encode(self.read, serializer);
         <bool>::sse_encode(self.subscribe, serializer);
         <u32>::sse_encode(self.delay_ms, serializer);
+    }
+}
+
+impl SseEncode for crate::api::device_api::BleKeepAliveDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.service_uuid, serializer);
+        <String>::sse_encode(self.characteristic_uuid, serializer);
+        <u32>::sse_encode(self.every_ms, serializer);
+        <Vec<Vec<u8>>>::sse_encode(self.writes, serializer);
     }
 }
 
@@ -30659,6 +30727,16 @@ impl SseEncode for Vec<crate::api::device_api::BleHandshakeStepDto> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::device_api::BleHandshakeStepDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::device_api::BleKeepAliveDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::device_api::BleKeepAliveDto>::sse_encode(item, serializer);
         }
     }
 }

@@ -39,8 +39,8 @@
 //! hardware; `testing.status` in the spec says the same of its own bytes.
 
 use super::image_upload::{
-    brightness_mask, declared_max_chunk_size, is_writable, printhead_row_bytes,
-    validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE,
+    brightness_mask, check_payload, declared_max_chunk_size, is_writable, printhead_row_bytes,
+    validate_rgb_canvas,
 };
 use super::{CompletionPoll, EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
 use crate::codec::types::encode_command;
@@ -106,14 +106,7 @@ pub fn encode_print_job(
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
     let unsupported = |reason: &str| ProtocolError::ImageUploadUnsupported {
         reason: reason.to_string(),
     };

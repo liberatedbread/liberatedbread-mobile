@@ -464,6 +464,10 @@ fn timestamp_from_decoded(values: &DecodedValues) -> Option<String> {
     valid_timestamp(year, month, day, hour, minute, second)
 }
 
+pub(crate) fn is_leap(year: i32) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
 pub(crate) fn valid_timestamp(
     year: i32,
     month: u32,
@@ -472,11 +476,10 @@ pub(crate) fn valid_timestamp(
     minute: u32,
     second: u32,
 ) -> Option<String> {
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let days = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
+        2 if is_leap(year) => 29,
         2 => 28,
         _ => return None,
     };

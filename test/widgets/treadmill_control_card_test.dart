@@ -160,7 +160,7 @@ Widget _wrap({
             TreadmillControlCard(
               deviceId: 'd',
               specYaml: 'yaml',
-              spec: spec ?? _treadmillSpec,
+              specServices: (spec ?? _treadmillSpec).services,
               services: services,
               entities: entities ?? (spec ?? _treadmillSpec).entities,
             ),

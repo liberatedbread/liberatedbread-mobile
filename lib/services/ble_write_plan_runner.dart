@@ -89,6 +89,39 @@ Future<void> runImageWritePlan(
   StopSignal? stop,
   Duration? writeTimeout,
 }) async {
+  _running.update(deviceId, (n) => n + 1, ifAbsent: () => 1);
+  try {
+    await _runPlan(
+      ble,
+      deviceId,
+      plan,
+      subscribeSettle: subscribeSettle,
+      pollReplyTimeout: pollReplyTimeout,
+      stop: stop,
+      writeTimeout: writeTimeout,
+    );
+  } finally {
+    final left = _running[deviceId]! - 1;
+    left == 0 ? _running.remove(deviceId) : _running[deviceId] = left;
+  }
+}
+
+/// How many plans are going out to each device.
+final _running = <String, int>{};
+
+/// Whether a plan is on its way to [deviceId], which a write that can wait
+/// should stay out of.
+bool writePlanRunning(String deviceId) => _running.containsKey(deviceId);
+
+Future<void> _runPlan(
+  BleService ble,
+  String deviceId,
+  ImageWritePlanDto plan, {
+  required Duration subscribeSettle,
+  required Duration pollReplyTimeout,
+  required StopSignal? stop,
+  required Duration? writeTimeout,
+}) async {
   final poll = plan.completionPoll;
   final interval = Duration(milliseconds: plan.interWriteDelayMs);
   DateTime? lastWrite;
@@ -263,7 +296,8 @@ int _uint32At(List<int> bytes, int offset) =>
 
 /// Run [commandName] as the conversation it is, for a command that is one
 /// (see [SpecCodec.encodeCommandExchange]). False, with nothing sent, for
-/// every command that is only a write. [writeTimeout] is
+/// every command that is only a write. With no [specYaml], [serviceUuid] is a
+/// service of the Bluetooth standard. [writeTimeout] is
 /// [runImageWritePlan]'s.
 Future<bool> runCommandExchange(
   BleService ble,
@@ -277,7 +311,6 @@ Future<bool> runCommandExchange(
   void Function()? onEncoded,
   Duration? writeTimeout,
 }) async {
-  if (specYaml == null) return false;
   // Sized for the smallest link: a setting is a few dozen bytes, and asking
   // the MTU would put a round trip in front of every ordinary command too.
   final plan = await codec.encodeCommandExchange(

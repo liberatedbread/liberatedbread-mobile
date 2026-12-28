@@ -46,19 +46,7 @@ pub const DEFAULT_FRAME_SIZE: usize = 500;
 /// `smartdawn_capture_a_lot_of_custom_animations.pcapng`: a captured data
 /// packet's header CRC equals `crc8` of its 500-byte payload.
 pub fn crc8(data: &[u8]) -> u8 {
-    let mut crc = 0u8;
-    for &byte in data {
-        let mut a = crc ^ byte;
-        for _ in 0..8 {
-            a = if a & 0x80 != 0 {
-                (a << 1) ^ 0x97
-            } else {
-                a << 1
-            };
-        }
-        crc = a;
-    }
-    crc
+    crate::codec::crc::crc8(0x97, 0, data)
 }
 
 /// Append a protobuf `varint` scalar field (wire type 0).

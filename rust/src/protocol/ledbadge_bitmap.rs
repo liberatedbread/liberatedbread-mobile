@@ -44,8 +44,7 @@
 //! ack timeout) is the transport's job; this encoder only orders the writes.
 
 use super::image_upload::{
-    brightness_mask, declared_max_chunk_size, is_writable, validate_rgb_canvas,
-    MIN_PAYLOAD_PER_WRITE,
+    brightness_mask, check_payload, declared_max_chunk_size, is_writable, validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite};
 use crate::error::ProtocolError;
@@ -102,14 +101,7 @@ pub fn encode_badge_bitmap(
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
 
     let (badge_char, magic) = resolve_badge_channel(spec)?;
     let chunk = declared_max_chunk_size(badge_char).unwrap_or(DEFAULT_CHUNK);

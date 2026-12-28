@@ -68,6 +68,15 @@ Future<void> writeServiceCommand(
   await container
       .read(bleServiceProvider)
       .writeCharacteristic(deviceId, serviceUuid, charUuid, bytes);
+  _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
+}
+
+void _bumpWrites(
+  ProviderContainer container,
+  String deviceId,
+  String serviceUuid,
+  String? stateServiceUuid,
+) {
   final keys = {
     serviceWriteKey(deviceId, serviceUuid),
     if (stateServiceUuid != null) serviceWriteKey(deviceId, stateServiceUuid),
@@ -124,20 +133,45 @@ Future<void> writeServiceCommandPackets(
     }
   } finally {
     if (landed > 0) {
-      final keys = {
-        serviceWriteKey(deviceId, serviceUuid),
-        if (stateServiceUuid != null)
-          serviceWriteKey(deviceId, stateServiceUuid),
-      };
-      for (final key in keys) {
-        container.read(serviceWritesProvider(key).notifier).wrote();
-      }
+      _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
     }
   }
 }
 
-/// Encode one of the spec's commands and send it: what every entity card does
-/// with a press.
+/// A command of several writes that stopped after some of them.
+class _PartialWriteException implements UserFacingException {
+  final int completed;
+  final int total;
+  final Object cause;
+
+  /// [cause] in words fit for the screen, or empty. Through
+  /// [friendlyErrorText] like any other error: this class is user-facing, so
+  /// its message passes straight to the snackbar, and interpolating the raw
+  /// cause put "Bad state: ..." or "PlatformException(...)" there. A BLE
+  /// exception written for the user still says why the rest did not go;
+  /// anything else is logged instead.
+  final String _why;
+
+  _PartialWriteException(this.completed, this.total, this.cause)
+    : _why = friendlyErrorText(
+        cause,
+        context: 'packet $completed of $total',
+        fallback: '',
+      );
+
+  @override
+  String get message =>
+      'Only $completed of $total packets were sent. '
+      'Check the device before retrying.${_why.isEmpty ? '' : ' $_why'}';
+
+  /// The raw cause, for the log line [friendlyErrorText] writes about this.
+  @override
+  String toString() =>
+      'Only $completed of $total packets were sent; cause: $cause';
+}
+
+/// Encode a command and send it: what every card does with a press. With no
+/// spec, [serviceUuid] is one of the Bluetooth standard's own services.
 ///
 /// Through [SpecCodec.encodeCommandWrites], because a command may take more
 /// than one write: a SugarFur coat's 21-byte power frame has to be cut to its
@@ -171,7 +205,10 @@ Future<void> sendServiceCommand(
     params: params,
     onEncoded: onEncoded,
   );
-  if (exchanged) return;
+  if (exchanged) {
+    _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
+    return;
+  }
   final packets = await codec.encodeCommandWrites(
     specYaml: specYaml,
     serviceUuid: serviceUuid,
@@ -179,6 +216,9 @@ Future<void> sendServiceCommand(
     commandName: commandName,
     params: params,
   );
+  if (packets.isEmpty) {
+    throw StateError('The command produced no BLE writes.');
+  }
   onEncoded?.call();
   Log.ble.debug('sending $commandName to $deviceId');
   if (packets.length == 1) {
@@ -191,14 +231,26 @@ Future<void> sendServiceCommand(
       stateServiceUuid: stateServiceUuid,
     );
   }
-  await writeServiceCommandPackets(
-    container,
-    deviceId: deviceId,
-    serviceUuid: serviceUuid,
-    charUuid: charUuid,
-    packets: packets,
-    stateServiceUuid: stateServiceUuid,
-  );
+  // As one run, not a loop of single writes: a fragmented command (an Orba's
+  // BLE-MIDI SysEx) only means something if no other write to the device lands
+  // between its packets.
+  var completed = 0;
+  try {
+    await writeServiceCommandPackets(
+      container,
+      deviceId: deviceId,
+      serviceUuid: serviceUuid,
+      charUuid: charUuid,
+      packets: packets,
+      onPacketWritten: () => completed++,
+      stateServiceUuid: stateServiceUuid,
+    );
+  } catch (e) {
+    if (completed > 0) {
+      throw _PartialWriteException(completed, packets.length, e);
+    }
+    rethrow;
+  }
 }
 
 /// Reads a spec-described characteristic and renders its decoded, named fields

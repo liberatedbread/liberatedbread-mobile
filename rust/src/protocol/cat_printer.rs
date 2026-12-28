@@ -53,7 +53,8 @@
 //! apply_energy's payload once did: 0x00 here, 0x01 in the spec).
 
 use super::image_upload::{
-    brightness_mask, is_writable, printhead_row_bytes, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE,
+    brightness_mask, check_payload, pack_row, printhead_row_bytes, sole_writable,
+    validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite};
 use crate::error::ProtocolError;
@@ -118,14 +119,7 @@ pub fn encode_print_job(
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
     let tx = resolve_tx_characteristic(spec)?;
     // 384 dots on every known model; the spec's `image_upload.max_width`
     // states it.
@@ -156,12 +150,7 @@ pub fn encode_print_job(
     let w = width as usize;
     let mut row = vec![0u8; row_bytes];
     for y in 0..height as usize {
-        row.iter_mut().for_each(|b| *b = 0);
-        for x in 0..w {
-            if !bright[y * w + x] {
-                row[x / 8] |= 0x80 >> (x % 8);
-            }
-        }
+        pack_row(&mut row, bright[y * w..][..w].iter().map(|lit| !lit));
         for b in row.iter_mut() {
             *b = b.reverse_bits();
         }
@@ -200,28 +189,9 @@ fn resolve_tx_characteristic(spec: &DeviceSpec) -> Result<&Characteristic, Proto
         .and_then(|i| i.service_uuids.as_ref())
         .map(|v| v.iter().map(String::as_str).collect())
         .unwrap_or_default();
-    let candidates: Vec<&Characteristic> = spec
-        .services
-        .iter()
-        .filter(|s| identifying.iter().any(|u| u.eq_ignore_ascii_case(&s.uuid)))
-        .flat_map(|s| &s.characteristics)
-        .filter(|c| is_writable(c))
-        .collect();
-    match candidates.as_slice() {
-        [tx] => Ok(tx),
-        [] => Err(ProtocolError::ImageUploadUnsupported {
-            reason: "spec has no writable characteristic in the service it identifies the \
-                     printer by"
-                .to_string(),
-        }),
-        many => Err(ProtocolError::ImageUploadUnsupported {
-            reason: format!(
-                "spec identifies the printer by a service with {} writable characteristics; \
-                 the TX channel is ambiguous",
-                many.len()
-            ),
-        }),
-    }
+    sole_writable(spec, "the service it identifies the printer by", |uuid| {
+        identifying.iter().any(|u| u.eq_ignore_ascii_case(uuid))
+    })
 }
 
 /// One command frame: `51 78 cmd 00 len 00 payload crc8 FF`.
@@ -242,18 +212,7 @@ fn push_frame(stream: &mut Vec<u8>, cmd: u8, payload: &[u8]) {
 
 /// CRC-8/SMBUS: poly 0x07, init 0x00, no reflection, no final xor.
 fn crc8(bytes: &[u8]) -> u8 {
-    let mut crc = 0u8;
-    for &b in bytes {
-        crc ^= b;
-        for _ in 0..8 {
-            crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ 0x07
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
+    crate::codec::crc::crc8(0x07, 0, bytes)
 }
 
 #[cfg(test)]

@@ -119,16 +119,6 @@ driver (`E1Printer`) speaks the same messages over either.
 
 Also open: whether the printer takes a stored DSK while the cloud is away.
 
-## Deliberate refactor deferral
-
-- **W15: the ×5-duplicated handler plumbing.** `resolve_tx_characteristic`
-  is verbatim-identical between the two printers; the
-  `max_payload_per_write` guard and the `row[x/8] |= 0x80 >> (x%8)` raster
-  loop repeat across all five upload handlers. Deferred on purpose: it is a
-  pure refactor across byte-level encoders whose tests are hardware-shaped
-  pins, the highest regression-risk-per-benefit item the review found. Do
-  it as its own change, moving the pinned tests with it, or not at all.
-
 ## Admitted limitations carried in commit messages
 
 Sixteen limitations the original authors stated when landing the work, kept
