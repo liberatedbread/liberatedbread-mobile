@@ -12,8 +12,11 @@ import '../core/log.dart';
 import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ha_provider.dart';
+import '../providers/network_control_provider.dart'
+    show deviceCredentialStoreProvider;
 import '../providers/spec_codec_provider.dart';
 import '../providers/svc_report_provider.dart' show recordUndecodableBle;
+import '../services/ble_credentials.dart';
 import '../services/ble_service.dart';
 import '../services/ble_write_plan_runner.dart';
 import '../services/spec_codec.dart';
@@ -209,13 +212,29 @@ Future<void> sendServiceCommand(
     _bumpWrites(container, deviceId, serviceUuid, stateServiceUuid);
     return;
   }
-  final packets = await codec.encodeCommandWrites(
+  final credentials = await bleCredentialsFor(
+    codec: codec,
+    store: () => container.read(deviceCredentialStoreProvider),
+    deviceId: deviceId,
     specYaml: specYaml,
-    serviceUuid: serviceUuid,
-    charUuid: charUuid,
     commandName: commandName,
-    params: params,
   );
+  final packets = credentials == null
+      ? await codec.encodeCommandWrites(
+          specYaml: specYaml,
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+        )
+      : await codec.encodeCommandWritesWithCredentials(
+          specYaml: specYaml!,
+          serviceUuid: serviceUuid,
+          charUuid: charUuid,
+          commandName: commandName,
+          params: params,
+          credentials: credentials,
+        );
   if (packets.isEmpty) {
     throw StateError('The command produced no BLE writes.');
   }

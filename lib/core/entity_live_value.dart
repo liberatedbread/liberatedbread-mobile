@@ -87,10 +87,14 @@ class EntityLiveValue {
   String? get display {
     final value = primary;
     if (value == null) return null;
-    return labelledTextOf(
+    // The entity's declared precision, or the resolution a familiar ambient
+    // quantity is read at (see [readingTextOf]).
+    return readingTextOf(
       value,
       scaleOverride: entity.valueScale,
       precision: entity.precision,
+      deviceClass: entity.deviceClass,
+      entityUnit: entity.unit,
     );
   }
 

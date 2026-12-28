@@ -145,6 +145,9 @@ skip it.
   `flutter_rust_bridge_codegen generate`: its output varies with the rustc version,
   which leaves diffs that block the next `git pull`. CI fails if the bindings
   are out of sync.
+- **After changing `rust/Cargo.lock`**, run
+  `python3 scripts/regen-rust-licenses.py`: the in-app licence page lists the
+  linked crates from a generated file, and a test fails when it is out of date.
 - **Keep both transports in mind.** BLE lives in `*ble_service.dart` /
   `rust/src/protocol/profiles/`; Wi-Fi lives in `*network_scan_service.dart`,
   `*_control_service.dart` (HTTP/SOAP), and `rust/src/protocol/{http,soap}.rs`.

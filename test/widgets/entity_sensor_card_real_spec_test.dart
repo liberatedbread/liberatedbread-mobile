@@ -135,12 +135,73 @@ void main() {
       ),
     );
 
-    await _pumpUntilFound(tester, widget, find.text('23.50'));
+    // One place, the resolution a room temperature is read at (LOW-10): the
+    // characteristic's hundredths are the wire's, not the sensor's.
+    await _pumpUntilFound(tester, widget, find.text('23.5'));
 
-    expect(find.text('23.50'), findsOneWidget);
+    expect(find.text('23.5'), findsOneWidget);
+    expect(find.text('23.50'), findsNothing);
     expect(find.text('2350'), findsNothing);
     expect(find.text('°C'), findsOneWidget);
   });
+
+  // LOW-10: the demo Airthings read "1013.250 hPa", "23.50 °C" and
+  // "55.00 %", three precisions for one room. Through the real spec and the
+  // real codec, the three SIG characteristics now read the way a weather
+  // station shows them.
+  for (final (name, uuid, bytes, shown, unit) in [
+    (
+      'Pressure',
+      '00002a6d-0000-1000-8000-00805f9b34fb',
+      // 1013250 tenths of a pascal, uint32 LE.
+      const [0x02, 0x76, 0x0F, 0x00],
+      '1013',
+      'hPa',
+    ),
+    (
+      'Humidity',
+      '00002a6f-0000-1000-8000-00805f9b34fb',
+      // 5512 hundredths of a percent, uint16 LE.
+      const [0x88, 0x15],
+      '55',
+      '%',
+    ),
+  ]) {
+    testWidgets('the SIG $name reads at a person\'s resolution', (
+      tester,
+    ) async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final entity = spec.entities.firstWhere(
+        (e) => e.name == name && e.stateCharacteristic == uuid,
+      );
+      final widget = ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(
+            FakeBleService(readValues: {uuid: bytes}),
+          ),
+          specCodecProvider.overrideWithValue(codec),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: EntitySensorCard(
+              deviceId: 'd',
+              serviceUuid: _envSensing,
+              entity: entity,
+              specYaml: yaml,
+            ),
+          ),
+        ),
+      );
+
+      await _pumpUntilFound(tester, widget, find.text(shown));
+
+      expect(find.text(shown), findsOneWidget);
+      expect(find.text(unit), findsOneWidget);
+    });
+  }
 
   testWidgets('every entity the spec declares resolves to a decodable reading', (
     tester,

@@ -333,6 +333,25 @@ class RealSpecCodec implements SpecCodec {
   }
 
   @override
+  Future<List<Uint8List>> encodeCommandWritesWithCredentials({
+    required String specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required Map<String, List<int>> credentials,
+  }) => rust.encodeCommandWritesWithCredentials(
+    specYaml: specYaml,
+    serviceUuid: serviceUuid,
+    charUuid: charUuid,
+    commandName: commandName,
+    params: params,
+    credentials: {
+      for (final e in credentials.entries) e.key: Uint8List.fromList(e.value),
+    },
+  );
+
+  @override
   Future<List<Uint8List>> encodeCommandWrites({
     String? specYaml,
     String? serviceUuid,

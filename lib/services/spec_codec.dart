@@ -286,6 +286,17 @@ abstract class SpecCodec {
     ];
   }
 
+  /// [encodeCommandWrites] for a command filled from stored [credentials],
+  /// by credential name. A missing or wrong-length one fails the encode.
+  Future<List<Uint8List>> encodeCommandWritesWithCredentials({
+    required String specYaml,
+    String? serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required Map<String, List<int>> credentials,
+  });
+
   /// Decode raw bytes from a BLE read/notify into named values.
   Future<List<DecodedValueDto>> decodeValue({
     String? specYaml,

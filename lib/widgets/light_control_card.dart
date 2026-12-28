@@ -543,7 +543,14 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Containers, both this and the switch: bare annotations
+                    // are merged into whatever node encloses the card, and
+                    // inside one (a list item, a scroll view's node) the card
+                    // became a single "Bulb, switch" with every swatch as a
+                    // child. NetworkLightCard and HubChildLightCard do the
+                    // same.
                     Semantics(
+                      container: true,
                       header: true,
                       child: Text(
                         widget.entity.name,
@@ -563,6 +570,7 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
                 // Named: a bare Switch is announced as "On, switch button"
                 // with nothing to say which light it belongs to.
                 Semantics(
+                  container: true,
                   label: widget.entity.name,
                   child: Switch(
                     value: shownOn,

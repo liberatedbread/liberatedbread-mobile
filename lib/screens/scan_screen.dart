@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
 
 import '../core/constants.dart';
 import '../core/device_category.dart';
@@ -17,6 +16,7 @@ import '../core/find_device.dart' show signalLabel;
 import '../core/value_format.dart' show shortAge;
 import '../models/iot_device.dart';
 import '../models/radio_target.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/ble_system_devices_provider.dart';
 import '../providers/device_description_provider.dart';
@@ -117,6 +117,12 @@ const Duration _repaintInterval = Duration(milliseconds: 400);
 /// whatever VoiceOver was in the middle of reading.
 const Duration _announceRepeatGap = Duration(seconds: 30);
 
+/// How long a scan finds nothing before the screen says why that might be.
+/// Thirty seconds is also when an explicit press's burst downshifts to
+/// ambient: without a word the screen sat on "Searching..." indefinitely.
+@visibleForTesting
+const Duration emptyScanHintAfter = Duration(seconds: 30);
+
 /// The radar's size as the screen's hero, before anything has been found.
 const double _radarHeroSize = 208;
 
@@ -200,6 +206,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   // Set when scanning failed because BLE permissions were denied; drives a
   // permission-specific state with an open-settings recovery path.
   bool _permissionDenied = false;
+  bool _permissionPermanentlyDenied = false;
   // Set alongside [_error] when the scan failed because the radio is off (a
   // [BleUnavailableException]). Not a failure of the app's: nothing to retry
   // until the user turns Bluetooth on, and [_adapterSub] restarts the scan
@@ -231,6 +238,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   // Pending off-tab stop (see [_offTabStopDelay]); armed when the shell
   // switches away, disarmed if it switches back inside the grace window.
   Timer? _offTabStop;
+  // When the current run of listening began, and the repaint that brings up
+  // the empty-scan hint once [emptyScanHintAfter] of it has found nothing.
+  // Set in [_setScanning] only, so a burst downshifting to ambient (a restart
+  // of the scan, not a pause in it) does not restart the wait.
+  DateTime? _searchingSince;
+  Timer? _emptyHint;
   // Watches the radio so "Bluetooth is turned off" is a state the screen can
   // leave by itself — see the listener in initState.
   StreamSubscription<bool>? _adapterSub;
@@ -335,6 +348,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       _setScanning(false);
       _hasScanned = true;
       _permissionDenied = true;
+      _permissionPermanentlyDenied = false;
       _error = null;
       _bluetoothOff = false;
       _noRadio = false;
@@ -423,8 +437,27 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       // (see _ageDevices) and would otherwise leave it until the next resume.
       _refreshAges();
     }
+    if (on && !_isScanning) {
+      _searchingSince = clock.now();
+      _emptyHint?.cancel();
+      _emptyHint = Timer(emptyScanHintAfter, () {
+        if (mounted && _isScanning && _listedCount == 0) setState(() {});
+      });
+    } else if (!on) {
+      _searchingSince = null;
+      _emptyHint?.cancel();
+      _emptyHint = null;
+    }
     _isScanning = on;
     _deviceManager.listening(on, clock.now());
+  }
+
+  /// A scan that has listened for [emptyScanHintAfter] and found nothing.
+  bool get _searchingLong {
+    final since = _searchingSince;
+    return _isScanning &&
+        since != null &&
+        clock.now().difference(since) >= emptyScanHintAfter;
   }
 
   /// The platform lets this app use Bluetooth again. The guidance goes, and
@@ -434,7 +467,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
   /// applies.
   void _onPermissionRestored() {
     if (!_permissionDenied) return;
-    setState(() => _permissionDenied = false);
+    setState(() {
+      _permissionDenied = false;
+      _permissionPermanentlyDenied = false;
+    });
     _resumeIfIdle();
   }
 
@@ -575,6 +611,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       _bluetoothOff = false;
       _noRadio = false;
       _permissionDenied = false;
+      _permissionPermanentlyDenied = false;
       // Devices found so far are kept. They age out on their own now (see
       // DeviceManager.forgetAfter), so a restart — a retry, a return from the
       // background, a resume after a connect — no longer has to choose between
@@ -627,6 +664,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
               _hasScanned = true;
               if (e is BlePermissionDeniedException) {
                 _permissionDenied = true;
+                _permissionPermanentlyDenied = e.permanentlyDenied;
                 _error = null;
                 _bluetoothOff = false;
                 _noRadio = false;
@@ -778,6 +816,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     _repaint?.cancel();
     _offTabStop?.cancel();
     _burstDownshift?.cancel();
+    _emptyHint?.cancel();
     unawaited(_adapterSub?.cancel());
     unawaited(_unauthorizedSub?.cancel());
     // Fire-and-forget: unawaited() does not swallow errors, so attach a
@@ -860,6 +899,18 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           _error != null ||
           (_hasScanned && _listedCount == 0));
 
+  void _openPermissionSettings() {
+    unawaited(ref.read(appSettingsOpenerProvider)());
+  }
+
+  void _retryPermission() {
+    if (_permissionPermanentlyDenied) {
+      _openPermissionSettings();
+      return;
+    }
+    unawaited(_startScan(ScanIntensity.active));
+  }
+
   /// Headline under the radar. Doubles as the scan status readout, so the
   /// screen never needs a separate progress caption.
   String get _headline {
@@ -876,7 +927,17 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     return 'Scan for BLE Devices';
   }
 
+  static const _androidLocationRationale =
+      'Android requires Location for Bluetooth scan results unless the app '
+      'declares neverForLocation, which would hide beacon-based devices such '
+      'as Nuki locks.';
+
   String get _subhead {
+    if (_permissionPermanentlyDenied) {
+      return 'Android will not ask for this permission again. Tap Retry or '
+          'Open settings, then enable Bluetooth (nearby devices) and '
+          'Location.';
+    }
     if (_permissionDenied) {
       // Worded for the phone in hand: an iPhone owner told about Android's
       // nearby-devices permission is left looking for a switch that is not
@@ -886,8 +947,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           'Allow Bluetooth access in Settings so the app can scan for '
               'devices.',
         TargetPlatform.android =>
-          'Grant Bluetooth (nearby devices) access — location, on older '
-              'Android versions — so the app can scan for devices.',
+          'Grant Bluetooth (nearby devices) and Location access so the app '
+              'can scan for devices.',
         _ => 'Grant Bluetooth access so the app can scan for devices.',
       };
     }
@@ -905,6 +966,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       return _isScanning
           ? 'Tap a device to connect. Still scanning for more.'
           : 'Tap a device to connect. Scanning stopped.';
+    }
+    if (_searchingLong) {
+      return 'Still searching. The device may be asleep, out of range, or '
+          'need to be put in pairing mode.';
     }
     if (_isScanning) return 'Make sure your device is powered on and nearby.';
     if (_hasScanned) {
@@ -1092,6 +1157,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
 
   Widget _buildBody() {
     final registry = ref.watch(numberRegistryProvider);
+    final specCompanies = ref.watch(specCompanyNamesProvider);
     final found = _deviceManager.devices;
     // One instant for the whole pass, so every row is classified against the
     // same clock and the ordering below agrees with the badges above it.
@@ -1224,11 +1290,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           const SizedBox(height: 24),
           Center(
             child: ActionPillButton(
-              // Fire-and-forget like the other teardown calls in this file: a
-              // failure to open the settings app must not become an unhandled
-              // async error.
-              onPressed: () =>
-                  unawaited(openAppSettings().catchError((Object _) => false)),
+              onPressed: _openPermissionSettings,
               icon: Icons.settings,
               label: 'Open settings',
             ),
@@ -1236,13 +1298,27 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           const SizedBox(height: 4),
           Center(
             child: TextButton(
-              onPressed: _isScanning
-                  ? null
-                  : () => _startScan(ScanIntensity.active),
+              onPressed: _isScanning ? null : _retryPermission,
               style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               child: const Text('Retry'),
             ),
           ),
+          if (defaultTargetPlatform == TargetPlatform.android) ...[
+            const SizedBox(height: 16),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Text(
+                  _androidLocationRationale,
+                  textAlign: TextAlign.center,
+                  style: text.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
         // Not while the radio is off: a scan can only fail again until the
         // user turns it on, and [_adapterSub] restarts the scan when they do
@@ -1288,7 +1364,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
           for (final device in connectedElsewhere) ...[
             _connectedElsewhereCard(
               device,
-              describeWith(registry, device),
+              describeWith(registry, device, specCompanies: specCompanies),
               identityOf(device),
             ),
             const SizedBox(height: 10),
@@ -1314,7 +1390,11 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             for (final entry in ranked.likelySupported) ...[
               _deviceCard(
                 entry,
-                describeWith(registry, entry.device),
+                describeWith(
+                  registry,
+                  entry.device,
+                  specCompanies: specCompanies,
+                ),
                 now,
                 hedgedByHeader: allHedged,
               ),
@@ -1333,7 +1413,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
             ),
             const SizedBox(height: 12),
             for (final entry in ranked.other) ...[
-              _deviceCard(entry, describeWith(registry, entry.device), now),
+              _deviceCard(
+                entry,
+                describeWith(
+                  registry,
+                  entry.device,
+                  specCompanies: specCompanies,
+                ),
+                now,
+              ),
               const SizedBox(height: 10),
             ],
           ],

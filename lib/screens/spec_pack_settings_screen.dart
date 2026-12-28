@@ -1,5 +1,7 @@
 // Copyright 2026 Pigs Can Fly Labs LLC
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -264,21 +266,8 @@ class _SpecPackSettingsScreenState
       } finally {
         _invalidatePacks(container);
       }
-      final shadowed = await _shadowedBy(container, result);
       if (!mounted) return;
-      switch (result) {
-        case InstallOk(:final pack, :final partialFailures):
-          setState(
-            () => _success = _okOutcome(
-              'Installed',
-              pack,
-              partialFailures,
-              shadowed,
-            ),
-          );
-        case InstallFailed(:final error):
-          setState(() => _errorMessage = _friendlyError(error));
-      }
+      _showResult(container, result, 'Installed');
     } catch (e) {
       if (mounted) {
         setState(
@@ -371,21 +360,8 @@ class _SpecPackSettingsScreenState
       } finally {
         _invalidatePacks(container);
       }
-      final shadowed = await _shadowedBy(container, result);
       if (!mounted) return;
-      switch (result) {
-        case InstallOk(:final pack, :final partialFailures):
-          setState(
-            () => _success = _okOutcome(
-              'Updated',
-              pack,
-              partialFailures,
-              shadowed,
-            ),
-          );
-        case InstallFailed(:final error):
-          setState(() => _errorMessage = _friendlyError(error));
-      }
+      _showResult(container, result, 'Updated');
     } catch (e) {
       if (mounted) {
         setState(
@@ -482,6 +458,40 @@ class _SpecPackSettingsScreenState
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Shows an install's or update's outcome the moment it is known, then
+  /// adds which built-in definitions it replaced once THAT is known.
+  ///
+  /// The replaced list needs the whole catalogue re-read and re-parsed with
+  /// the new pack in it, and the screen used to wait for that before
+  /// clearing "Installing...": the label sat there for over half a minute
+  /// after the log said the install was done. The install is done when
+  /// [SpecPackService] says so; the detail can follow.
+  void _showResult(
+    ProviderContainer container,
+    InstallResult result,
+    String verb,
+  ) {
+    switch (result) {
+      case InstallOk(:final pack, :final partialFailures):
+        final outcome = _okOutcome(verb, pack, partialFailures, const []);
+        setState(() => _success = outcome);
+        unawaited(
+          _shadowedBy(container, result).then((shadowed) {
+            // Not if the user has moved on: another action replaced or
+            // cleared this outcome, or left the screen.
+            if (!mounted || shadowed.isEmpty) return;
+            if (!identical(_success, outcome)) return;
+            setState(
+              () =>
+                  _success = _okOutcome(verb, pack, partialFailures, shadowed),
+            );
+          }),
+        );
+      case InstallFailed(:final error):
+        setState(() => _errorMessage = _friendlyError(error));
     }
   }
 

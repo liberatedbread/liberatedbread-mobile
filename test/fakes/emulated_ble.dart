@@ -332,6 +332,10 @@ class EmulatedPeripheral {
   /// long wait, an empty answer, then the link going down.
   int emptyDiscoveries = 0;
 
+  /// Answer discovery with no services, and no error, until bonded: the
+  /// BIO-key TouchLock's way of refusing a central it does not know.
+  bool hidesServicesUntilBonded = false;
+
   /// Fail `discoverServices` outright.
   EmulatedGattError? discoverError;
 
@@ -1365,8 +1369,11 @@ final class EmulatedBleAdapter extends FlutterBluePlusPlatform {
     }
 
     final failure = peripheral.discoverError;
-    final empty = peripheral.emptyDiscoveries > 0;
-    if (empty) peripheral.emptyDiscoveries -= 1;
+    final empty =
+        peripheral.emptyDiscoveries > 0 ||
+        (peripheral.hidesServicesUntilBonded &&
+            peripheral.bondState != EmulatedBondState.bonded);
+    if (peripheral.emptyDiscoveries > 0) peripheral.emptyDiscoveries -= 1;
 
     final blockFor = peripheral.discoveryBlocksFor;
     if (blockFor != null) {

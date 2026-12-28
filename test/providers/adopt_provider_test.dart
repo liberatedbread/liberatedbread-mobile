@@ -7,9 +7,12 @@
 // families the app can drive (Wemo over SOAP, LIFX over UDP), and an SSID in
 // the air is matched to the right one.
 
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/providers/adopt_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
@@ -33,8 +36,73 @@ class _FakeScanner extends WifiNetworkScanner {
   }
 }
 
+CatalogueSpec _entry(int index, String key, String name) => CatalogueSpec(
+  index: index,
+  key: key,
+  yaml: 'device_name: $name',
+  identity: SpecIdentityDto(
+    deviceName: name,
+    manufacturer: 'Acme',
+    localNamePrefixes: const [],
+    localNames: const [],
+    serviceUuids: const [],
+    companyIds: Uint16List(0),
+    macPrefixes: const [],
+    mdnsServiceTypes: const [],
+    ssdpSearchTargets: const [],
+    lanProtocols: const [],
+    nameMatchers: const [],
+    txtMatchGroups: const [],
+    platformFallbackTypes: const [],
+  ),
+  protocolHandler: null,
+  gattServiceUuids: const [],
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('specsByDeviceName', () {
+    late List<LogRecord> records;
+    setUp(() {
+      resetAdoptCollisionLog();
+      records = Log.captureRecords();
+      addTearDown(Log.reset);
+    });
+
+    List<LogRecord> spec(LogLevel level) => [
+      for (final r in records)
+        if (r.category == 'spec' && r.level == level) r,
+    ];
+
+    test('a pack overriding the bundle is one quiet summary, logged once', () {
+      // Regression: installing the default pack logged one warning per
+      // device (368 of them) every time the adopt screen opened.
+      final parsed = [
+        for (var i = 0; i < 40; i++) _entry(i, 'vendor/d$i.yaml', 'Device $i'),
+        for (var i = 0; i < 40; i++)
+          _entry(40 + i, 'pack:default/d$i.yaml', 'Device $i'),
+      ];
+      final byName = specsByDeviceName(parsed);
+      specsByDeviceName(parsed);
+
+      // The pack's copy wins.
+      expect(byName['Device 3']!.key, 'pack:default/d3.yaml');
+      expect(spec(LogLevel.warning), isEmpty);
+      expect(spec(LogLevel.debug), hasLength(1));
+      expect(spec(LogLevel.debug).single.message, contains('40 installed'));
+      expect(spec(LogLevel.debug).single.message, contains('35 more'));
+    });
+
+    test('unrelated specs sharing a name are still a warning', () {
+      specsByDeviceName([
+        _entry(0, 'vendor/a.yaml', 'Hub'),
+        _entry(1, 'vendor/b.yaml', 'Hub'),
+      ]);
+      expect(spec(LogLevel.warning), hasLength(1));
+      expect(spec(LogLevel.warning).single.message, contains('Hub'));
+    });
+  });
 
   late final bool rustReady;
   late final List<({DeviceSpecDto spec, String yaml})> parsed;

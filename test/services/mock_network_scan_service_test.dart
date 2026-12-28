@@ -41,6 +41,8 @@ void main() {
       final lifx = devices.firstWhere((d) => d.host == '192.0.2.44');
       expect(lifx.ssdpTargets, ['lifx:udp']);
       expect(lifx.txt['mac'], isNotNull);
+      // A UDP probe, as the real scanner reports it (R-030), not "SSDP".
+      expect(lifx.sources, {NetworkDiscoverySource.lanProbe});
 
       // The Kasa plug: found by answering the tplink-smarthome probe (no mDNS,
       // no SSDP), so it carries the protocol token — the matcher's strong

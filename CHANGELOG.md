@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Faster spec-pack downloads.** When a pack publishes a one-file copy of its
+  specs less than a week old, the app downloads that instead of fetching
+  hundreds of files one by one. The size limit for a pack is now 64 MB, up from
+  16 MB, which the default pack was close to reaching.
+
 - **Bluetooth Classic devices, straight from the catalogue.** Some gadgets are
   found over Bluetooth Low Energy but only talk over an older serial link. On
   Android and Linux the app now opens that link: the A170 pill box shows its
@@ -113,6 +118,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ones the app received: it cannot fetch what the meter saved to its own
   clipboard.
 
+- **BIO-key TouchLock padlocks.** The app pairs with one that hides its
+  controls until then, keeps the password you type in, and can press Unlock,
+  asking first every time. The spec has never seen a lock open this way, and it
+  has not been tried on a real one.
+- **Radios can be found in the pairing guide.** A search there for a radio now
+  points at the Radio tab.
+- **The licences of the Rust parts are listed** with the others under About,
+  and About says which version you have.
+
 ### Changed
 
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
@@ -128,8 +142,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has settings, files and secrets of its own, apart from the ordinary app's on
   the same phone, and sends nothing to the network.
 
+- **Linux starts without asking for your keyring password.** If the keyring is
+  locked or missing, the app runs anyway and says that passwords last only until
+  you close it. Opening the app twice brings the first window forward.
+- **A long, empty Bluetooth scan says what to try** after 30 seconds.
+- **Weather readings are rounded** to what the sensor can measure.
+
 ### Fixed
 
+- **myGMRS repeaters are back.** The site no longer sends frequencies, so the
+  app works them out from the channel name. It also reads every page of a long
+  list, and says when some could not be read.
+- **Android: refusing Bluetooth for good is no longer a dead end.** The app says
+  Android will not ask again and opens its settings.
+- **The USB tab lists only USB cables**, not a computer's built-in ports.
+- **Better names in the scan lists.** A device's own maker is named, not Apple,
+  when it only borrows iBeacon. Weak guesses no longer outrank good ones. Matter,
+  HomeKit and Home Assistant devices on Wi-Fi say what they are.
+- **A mistyped Home Assistant address says what is wrong with it.**
+- **Screen readers name more buttons and colours.**
+- **Spec packs open faster**, and say when they replace a built-in spec.
 - **Ember mugs are not asked to pair just by being opened.** The app read the
   mug's protected key by itself, which could drop the connection. It now reads
   it only when you ask.

@@ -199,6 +199,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, double> dco_decode_Map_String_f_64_None(dynamic raw);
 
   @protected
+  Map<String, Uint8List> dco_decode_Map_String_list_prim_u_8_strict_None(
+    dynamic raw,
+  );
+
+  @protected
   Map<int, String> dco_decode_Map_u_32_String_None(dynamic raw);
 
   @protected
@@ -1085,6 +1090,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(String, double)> dco_decode_list_record_string_f_64(dynamic raw);
 
   @protected
+  List<(String, Uint8List)> dco_decode_list_record_string_list_prim_u_8_strict(
+    dynamic raw,
+  );
+
+  @protected
   List<(String, Map<String, String>)>
   dco_decode_list_record_string_map_string_string_none(dynamic raw);
 
@@ -1575,6 +1585,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, double) dco_decode_record_string_f_64(dynamic raw);
 
   @protected
+  (String, Uint8List) dco_decode_record_string_list_prim_u_8_strict(
+    dynamic raw,
+  );
+
+  @protected
   (String, Map<String, String>) dco_decode_record_string_map_string_string_none(
     dynamic raw,
   );
@@ -1913,6 +1928,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, double> sse_decode_Map_String_f_64_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Map<String, Uint8List> sse_decode_Map_String_list_prim_u_8_strict_None(
     SseDeserializer deserializer,
   );
 
@@ -3085,6 +3105,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<(String, Uint8List)> sse_decode_list_record_string_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<(String, Map<String, String>)>
   sse_decode_list_record_string_map_string_string_none(
     SseDeserializer deserializer,
@@ -3719,6 +3744,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, double) sse_decode_record_string_f_64(SseDeserializer deserializer);
 
   @protected
+  (String, Uint8List) sse_decode_record_string_list_prim_u_8_strict(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   (String, Map<String, String>) sse_decode_record_string_map_string_string_none(
     SseDeserializer deserializer,
   );
@@ -4133,6 +4163,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_f_64_None(
     Map<String, double> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_Map_String_list_prim_u_8_strict_None(
+    Map<String, Uint8List> self,
     SseSerializer serializer,
   );
 
@@ -5680,6 +5716,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_record_string_list_prim_u_8_strict(
+    List<(String, Uint8List)> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_record_string_map_string_string_none(
     List<(String, Map<String, String>)> self,
     SseSerializer serializer,
@@ -6486,6 +6528,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_string_f_64(
     (String, double) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_record_string_list_prim_u_8_strict(
+    (String, Uint8List) self,
     SseSerializer serializer,
   );
 

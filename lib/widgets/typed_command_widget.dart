@@ -340,6 +340,10 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     }
   }
 
+  bool get _usesStoredKey => widget.command.parameters.any(
+    (p) => p.source?.startsWith('credential:') ?? false,
+  );
+
   Future<void> _sendOnce() async {
     // Only a field whose value would be sent can block the send. A defaulted
     // one left blank and then folded away is filled in by the encoder, as the
@@ -360,10 +364,23 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     // own reason — "calibration changes how command values map to belt speed"
     // says something a generic warning cannot. The command stays available
     // afterwards: the flag is a signpost, not a gate.
-    if (widget.command.advanced && !_advancedConfirmed) {
+    if (widget.command.advanced && (!_advancedConfirmed || _usesStoredKey)) {
       final confirmed = await confirmAdvancedCommand(context, widget.command);
       if (!confirmed || !mounted) return;
       setState(() => _advancedConfirmed = true);
+    } else if (_usesStoredKey) {
+      // Every time: a command carrying a saved password is one that opens a
+      // lock or changes who can.
+      final label = humanizeName(widget.command.name);
+      final confirmed = await confirmAction(
+        context,
+        title: 'Send "$label"?',
+        message:
+            'It uses a key saved for this device. On a lock, it may open it '
+            'or change who can.',
+        confirmLabel: label,
+      );
+      if (!confirmed || !mounted) return;
     }
     setState(() {
       _sending = true;

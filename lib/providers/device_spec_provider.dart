@@ -57,25 +57,54 @@ String specAssetPath(String indexPath) => '$specsRoot/$indexPath';
 /// always begins `vendor/`) and any remote packs the user has installed (keyed
 /// `pack:<slug>/<file>`). The two key spaces cannot collide, and a failure
 /// loading remote packs never removes a bundled spec.
+///
+/// A bundled spec whose YAML an installed pack carries BYTE FOR BYTE is left
+/// out — see [withoutBundledDuplicates].
 final deviceSpecsProvider = FutureProvider<Map<String, String>>((ref) async {
   // Both sources watched before the first await: a watch after one throws
   // once the scope has been disposed meanwhile.
   final bundledFuture = ref.watch(bundledDeviceSpecsProvider.future);
   final cachedFuture = ref.watch(cachedSpecPacksProvider.future);
-  final specs = {...await bundledFuture};
-  final bundledCount = specs.length;
+  final bundled = await bundledFuture;
 
   // Remote (cached) packs. Namespaced keys guarantee no collision with the
   // bundled asset paths above. This provider already swallows its own errors.
   final cached = await cachedFuture;
-  specs.addAll(cached);
+  final specs = withoutBundledDuplicates(bundled: bundled, packs: cached);
+  final duplicates = bundled.length + cached.length - specs.length;
 
   Log.spec.info(
     '${specs.length} spec(s) available '
-    '($bundledCount bundled, ${cached.length} from packs)',
+    '(${bundled.length - duplicates} bundled, ${cached.length} from packs'
+    '${duplicates > 0 ? '; $duplicates bundled identical to a pack copy, '
+              'loaded once' : ''})',
   );
   return specs;
 });
+
+/// [bundled] then [packs], minus every bundled spec some pack carries
+/// verbatim.
+///
+/// The default pack IS the upstream catalogue the app bundles, so installing
+/// it loaded every device twice: 369 specs became 737, the startup parse
+/// went from ~2 s to ~6 s, and every device name collided with itself. An
+/// identical pack copy already wins every identity collision with the
+/// bundled one (packs load after the bundle; see `specEntriesByKey`), so
+/// dropping the BUNDLED copy changes nothing about which spec is in force —
+/// and unlike dropping the pack's copy it leaves pack-against-pack order
+/// exactly as it was. A pack copy that differs is a deliberate override and
+/// both still load, as before.
+Map<String, String> withoutBundledDuplicates({
+  required Map<String, String> bundled,
+  required Map<String, String> packs,
+}) {
+  final packYamls = packs.values.toSet();
+  return {
+    for (final MapEntry(:key, :value) in bundled.entries)
+      if (!packYamls.contains(value)) key: value,
+    ...packs,
+  };
+}
 
 /// The bundled half of [deviceSpecsProvider] alone, keyed by asset path.
 ///

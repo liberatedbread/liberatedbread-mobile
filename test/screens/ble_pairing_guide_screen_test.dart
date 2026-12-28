@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/models/radio_profile.dart';
 import 'package:liberated_bread_mobile/providers/ble_pairing_guide_provider.dart';
 import 'package:liberated_bread_mobile/screens/ble_pairing_guide_screen.dart';
 import 'package:liberated_bread_mobile/screens/setup_instructions_screen.dart';
@@ -93,6 +94,39 @@ void main() {
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pump();
     expect(find.text('Ember Mug'), findsOneWidget);
+  });
+
+  testWidgets('a radio search points at the Radio tab, not "unknown"', (
+    tester,
+  ) async {
+    await _pump(tester, () async => _entries);
+
+    await tester.enterText(find.byType(TextField), 'baofeng');
+    await tester.pump();
+    expect(find.text('Handheld radios'), findsOneWidget);
+    expect(find.textContaining('Baofeng UV-5R Mini'), findsOneWidget);
+    expect(find.text('Open Radio'), findsOneWidget);
+    expect(find.textContaining('may not know'), findsNothing);
+
+    // An unknown device's note still says where radios live.
+    await tester.enterText(find.byType(TextField), 'toaster');
+    await tester.pump();
+    expect(find.text('Handheld radios'), findsNothing);
+    expect(find.textContaining('set up from the Radio tab'), findsOneWidget);
+  });
+
+  test('radio search: maker, model, and the word for the thing', () {
+    List<String> ids(String q) => [
+      for (final r in radiosMatchingSearch(q)) r.id,
+    ];
+    expect(ids('baofeng'), contains(uv5rMiniProfile.id));
+    expect(ids('baofeng'), isNot(contains(rt950ProProfile.id)));
+    expect(ids('a'), isEmpty);
+    expect(ids('UV-5R mini'), contains(uv5rMiniProfile.id));
+    expect(ids('UV-5R mini'), isNot(contains(uv82hpProfile.id)));
+    expect(ids('walkie-talkie'), isNotEmpty);
+    expect(ids('govee'), isEmpty);
+    expect(ids('  '), isEmpty);
   });
 
   testWidgets('a row opens that device’s instructions, steps first', (

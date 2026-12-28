@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/device_category.dart';
 import '../core/hex.dart';
 import '../core/hue_bridge_id.dart';
+import '../core/log.dart';
 import '../services/saved_designs_store.dart';
 import '../services/panel_resolution_cache.dart';
 import '../services/device_group_store.dart';
@@ -15,6 +16,7 @@ import '../services/hub_credential_store.dart';
 import '../services/reading_history_store.dart';
 import '../services/saved_device_store.dart';
 import '../services/saved_network_device_store.dart';
+import '../services/ble_credentials.dart';
 import '../services/device_credential_store.dart';
 import '../services/direct_att/direct_att_router.dart';
 import '../services/rabbit_air_key_store.dart';
@@ -149,6 +151,7 @@ Future<void> forgetDevice({
   required DeviceGroupsNotifier groups,
   required String deviceId,
   RabbitAirKeyStore? rabbitAir,
+  DeviceCredentialStore? credentials,
   DirectAttRouter? directAtt,
   SpecChoicesNotifier? specChoices,
   SavedDesignsStore? savedDesigns,
@@ -162,12 +165,14 @@ Future<void> forgetDevice({
     savedDesigns: savedDesigns,
     panelResolutions: panelResolutions,
   );
-  // The one secret a BLE record can own: a Rabbit Air driven over BLE files
+  // The secrets a BLE record can own. What its commands are filled from, such
+  // as a padlock's password, and a Rabbit Air's key: a Rabbit Air driven over BLE files
   // its AES user key under the BLE identity until a handshake reveals the
   // Thing ID (RabbitAirBleControl.bleScope), and nothing else ever clears
   // that scope. Forgetting the device has to mean forgetting it — see the
   // network sibling below for the longer argument.
   await rabbitAir?.forget('ble-$deviceId');
+  await credentials?.forget(bleCredentialIdentity(deviceId));
   // And the Linux direct-ATT routing (null off Linux). A hand-over remembers
   // a device for good, and the heuristic behind it cannot tell a one-off slow
   // drop from the silent-probe stall: without this a misrouted device stayed
@@ -211,6 +216,7 @@ Future<({bool secretMoved})> relinkDevice({
   String? newName,
   DateTime? now,
   RabbitAirKeyStore? rabbitAir,
+  DeviceCredentialStore? credentials,
   DirectAttRouter? directAtt,
   SpecChoicesNotifier? specChoices,
   Map<String, String> specChoiceMap = const {},
@@ -285,6 +291,25 @@ Future<({bool secretMoved})> relinkDevice({
       }
     }
   }
+  // Read before anything is written, and never deleted unread: a locked
+  // keystore must not cost a padlock its password.
+  final oldScope = bleCredentialIdentity(oldId);
+  final newScope = bleCredentialIdentity(newId);
+  Map<String, String>? carried;
+  if (credentials != null) {
+    var theirs = const <String, String>{};
+    try {
+      theirs = await credentials.credentials(newScope);
+      carried = await credentials.credentials(oldScope);
+    } on Object catch (e) {
+      Log.ble.warning('could not read stored credentials', error: e);
+    }
+    for (final MapEntry(key: name, :value) in (carried ?? const {}).entries) {
+      if (theirs.containsKey(name)) continue;
+      await credentials.save(newScope, name, value);
+      secretMoved = true;
+    }
+  }
 
   // The row: the old record's identity under the new id. A row the new id
   // already has (the user connected afresh) keeps its own match, which was
@@ -311,6 +336,7 @@ Future<({bool secretMoved})> relinkDevice({
   await healthHistory?.clear(oldId);
   await readingHistory?.clear(oldId);
   await rabbitAir?.forget('ble-$oldId');
+  if (carried?.isNotEmpty ?? false) await credentials?.forget(oldScope);
   await directAtt?.forget(oldId);
   return (secretMoved: secretMoved);
 }

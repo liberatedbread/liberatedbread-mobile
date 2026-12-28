@@ -507,6 +507,56 @@ void main() {
     );
   });
 
+  testWidgets('the install is reported done before the replaced list is '
+      'known', (tester) async {
+    // Regression: the screen awaited the replaced-built-ins list -- a full
+    // catalogue re-read and re-parse -- before clearing "Installing...", so
+    // the label outlived the install by over half a minute.
+    final shadowed = Completer<List<String>>();
+    final service = FakeSpecPackService(
+      nextResult: InstallOk(_pack(name: 'Fixes')),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prefsSettingsStoreProvider.overrideWith(
+            (ref) async => InMemorySettingsStore(),
+          ),
+          specPackServiceProvider.overrideWithValue(service),
+          packShadowedBuiltInsProvider.overrideWith(
+            (ref, name) => shadowed.future,
+          ),
+        ],
+        child: const MaterialApp(home: SpecPackSettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField),
+      'https://specs.example.com/pack.json',
+    );
+    await tester.tap(find.text('Install / Refresh'));
+    await tester.pump();
+    await tester.pump();
+
+    // Done, with the list still being worked out.
+    expect(find.text('Installing...'), findsNothing);
+    expect(find.text('Install / Refresh'), findsOneWidget);
+    expect(find.textContaining('Installed'), findsWidgets);
+    expect(find.textContaining('replaces the built-in'), findsNothing);
+
+    // ...and the detail joins the outcome when it arrives.
+    shadowed.complete(['Enphase Envoy']);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(
+        'replaces the built-in definition for: Enphase Envoy',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a pack replacing many built-ins counts them, not lists them', (
     tester,
   ) async {

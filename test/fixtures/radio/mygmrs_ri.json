@@ -1,6 +1,6 @@
 {
   "success": true,
-  "info": { "total": 4 },
+  "info": { "total": 5 },
   "items": [
     {
       "ID": 1001,
@@ -8,7 +8,6 @@
       "Location": "Testville",
       "State": "RI",
       "Modified": "2026-04-14T19:46:00.000Z",
-      "Frequency": "462.625",
       "Type": "Open System",
       "Owner": "kt1est",
       "ORI": "No",
@@ -22,34 +21,71 @@
     },
     {
       "ID": 1002,
-      "Name": "Far Ridge 6500",
+      "Name": "Far Ridge Ch 17",
       "Location": "Faraway",
       "State": "RI",
-      "Frequency": "462.650",
+      "Modified": "2026-05-02T11:03:00.000Z",
       "Type": "Closed System",
       "Owner": "kt2est",
+      "ORI": "No",
+      "Travel": "No",
       "Status": "Offline",
       "Latitude": 42.9,
       "Longitude": -71.9,
-      "HAAT": 25
+      "Radius": 20,
+      "HAAT": 25,
+      "AllowRequests": false
     },
     {
       "ID": 1003,
-      "Name": "No Position",
+      "Name": "No Position 700",
       "Location": "Nowhere",
       "State": "RI",
-      "Frequency": "462.700",
+      "Modified": "2026-06-30T08:00:00.000Z",
+      "Type": "Open System",
+      "Owner": "kt3est",
+      "ORI": "No",
+      "Travel": "No",
+      "Status": "Online",
       "Latitude": null,
-      "Longitude": null
+      "Longitude": null,
+      "Radius": 5,
+      "HAAT": null,
+      "AllowRequests": true
     },
     {
       "ID": 1004,
-      "Name": "No Frequency",
+      "Name": "WTST123 Lakeside",
       "Location": "Somewhere",
       "State": "RI",
-      "Frequency": "",
+      "Modified": "2026-07-19T16:20:00.000Z",
+      "Type": "Permission Required",
+      "Owner": "kt4est",
+      "ORI": "No",
+      "Travel": "No",
+      "Status": "Online",
       "Latitude": 41.5,
-      "Longitude": -71.3
+      "Longitude": -71.3,
+      "Radius": 10,
+      "HAAT": null,
+      "AllowRequests": true
+    },
+    {
+      "ID": 1005,
+      "Name": "Bayview_462.575",
+      "Location": "Bayview",
+      "State": "RI",
+      "Modified": "2026-09-09T09:09:00.000Z",
+      "Type": "Open System",
+      "Owner": "kt5est",
+      "ORI": "Yes",
+      "Travel": "No",
+      "Status": "Online",
+      "Latitude": 41.45,
+      "Longitude": -71.4,
+      "Radius": 15,
+      "HAAT": 40,
+      "AllowRequests": true
     }
   ]
 }

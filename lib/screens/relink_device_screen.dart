@@ -14,7 +14,7 @@ import '../providers/device_spec_match_provider.dart' show specKeyOf;
 import '../providers/health_history_provider.dart';
 import '../providers/reading_history_provider.dart';
 import '../providers/network_control_provider.dart'
-    show rabbitAirKeyStoreProvider;
+    show deviceCredentialStoreProvider, rabbitAirKeyStoreProvider;
 import '../providers/panel_resolution_cache_provider.dart';
 import '../providers/saved_designs_provider.dart';
 import '../providers/saved_device_provider.dart';
@@ -252,6 +252,7 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
     final health = ref.read(healthHistoryStoreProvider);
     final readings = ref.read(readingHistoryStoreProvider);
     final rabbitAir = ref.read(rabbitAirKeyStoreProvider);
+    final credentials = ref.read(deviceCredentialStoreProvider);
     final directAtt = ref.read(directAttRouterProvider);
     setState(() => _linking = true);
     // Not awaited: a platform stream's cancel can wait on the generator
@@ -273,6 +274,7 @@ class _RelinkDeviceScreenState extends ConsumerState<RelinkDeviceScreen> {
         healthHistory: health,
         readingHistory: readings,
         rabbitAir: rabbitAir,
+        credentials: credentials,
         directAtt: directAtt,
       );
     } on Object catch (e) {

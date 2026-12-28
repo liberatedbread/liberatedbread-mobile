@@ -10,11 +10,14 @@ import 'package:liberated_bread_mobile/providers/device_spec_match_provider.dart
 import 'package:liberated_bread_mobile/providers/device_spec_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_codec_provider.dart';
+import 'package:liberated_bread_mobile/providers/spec_pack_provider.dart';
+import 'package:liberated_bread_mobile/services/real_spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/services/spec_pack_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../fakes/fake_spec_codec.dart';
+import '../helpers/host_rust_lib.dart';
 
 const _svcUuid = '0000fff0-0000-1000-8000-00805f9b34fb';
 const _charUuid = '0000fff1-0000-1000-8000-00805f9b34fb';
@@ -1020,15 +1023,20 @@ void main() {
       txtMatchGroups: _spec.txtMatchGroups,
       platformFallbackTypes: _spec.platformFallbackTypes,
     );
-    CatalogueSpec entry(int index, String key, String name, String mfr) =>
-        CatalogueSpec(
-          index: index,
-          key: key,
-          yaml: key,
-          identity: identity(name, mfr),
-          protocolHandler: null,
-          gattServiceUuids: const [],
-        );
+    CatalogueSpec entry(
+      int index,
+      String key,
+      String name,
+      String mfr, {
+      String? yaml,
+    }) => CatalogueSpec(
+      index: index,
+      key: key,
+      yaml: yaml ?? key,
+      identity: identity(name, mfr),
+      protocolHandler: null,
+      gattServiceUuids: const [],
+    );
 
     // The pack-wins shadowing used to be invisible: the install screen said
     // only "Installed X (N specs)" while a built-in definition, TLS policy
@@ -1129,6 +1137,121 @@ void main() {
         entry(1, SpecPackService.specKey('B', 'x.yaml'), 'X', 'Acme'),
       ];
       expect(builtInSpecsShadowedByPack(specs, 'B'), isEmpty);
+    });
+
+    // D5: a bundled spec a pack carries byte for byte is loaded once, as
+    // the pack's copy, so it is not among the surviving non-pack entries.
+    // Built-ins read off those alone lost it from the report.
+    test('a verbatim pack copy of a built-in is reported', () {
+      final specs = [
+        entry(
+          0,
+          SpecPackService.specKey('A', 'x.yaml'),
+          'X',
+          'Acme',
+          yaml: 'bundled X',
+        ),
+      ];
+      expect(builtInSpecsShadowedByPack(specs, 'A'), isEmpty);
+      expect(
+        builtInSpecsShadowedByPack(specs, 'A', bundledYamls: {'bundled X'}),
+        ['X (Acme)'],
+      );
+    });
+
+    test('a changed copy after a verbatim one is reported too', () {
+      // Pack A is the bundle's copy of X, then pack B overrides X. Both
+      // replace the built-in. Before, B's real override vanished from the
+      // report because the only entry naming X's identity was A's.
+      final specs = [
+        entry(
+          0,
+          SpecPackService.specKey('A', 'x.yaml'),
+          'X',
+          'Acme',
+          yaml: 'bundled X',
+        ),
+        entry(
+          1,
+          SpecPackService.specKey('B', 'x.yaml'),
+          'X',
+          'Acme',
+          yaml: 'changed X',
+        ),
+      ];
+      const bundled = {'bundled X'};
+      expect(builtInSpecsShadowedByPack(specs, 'A', bundledYamls: bundled), [
+        'X (Acme)',
+      ]);
+      expect(builtInSpecsShadowedByPack(specs, 'B', bundledYamls: bundled), [
+        'X (Acme)',
+      ]);
+    });
+  });
+
+  group('packShadowedBuiltInsProvider on the production codec', () {
+    late final bool rustReady;
+    setUpAll(() async => rustReady = await initHostRustLib());
+
+    String spec(String name, {String category = 'light'}) =>
+        '''
+device:
+  name: "$name"
+  manufacturer: "Acme"
+  manufacturer_status: "active"
+  protocol: "ble"
+  category: "$category"
+  identification:
+    local_name_prefix: "ACME_"
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+''';
+
+    Future<List<String>> shadowedBy(
+      String pack,
+      Map<String, String> packs,
+    ) async {
+      final c = ProviderContainer(
+        overrides: [
+          specCodecProvider.overrideWithValue(RealSpecCodec()),
+          bundledDeviceSpecsProvider.overrideWith(
+            (ref) => {'vendor/x.yaml': spec('Widget')},
+          ),
+          cachedSpecPacksProvider.overrideWith((ref) => packs),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c.read(packShadowedBuiltInsProvider(pack).future);
+    }
+
+    test('a verbatim pack copy is reported, and loaded once', () async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final packs = {SpecPackService.specKey('A', 'x.yaml'): spec('Widget')};
+      expect(await shadowedBy('A', packs), ['Widget (Acme)']);
+    });
+
+    test('pack A verbatim then pack B changed: both are reported', () async {
+      if (!rustReady) {
+        markTestSkipped('Rust lib not loaded');
+        return;
+      }
+      final packs = {
+        SpecPackService.specKey('A', 'x.yaml'): spec('Widget'),
+        SpecPackService.specKey('B', 'x.yaml'): spec(
+          'Widget',
+          category: 'sensor',
+        ),
+      };
+      expect(await shadowedBy('A', packs), ['Widget (Acme)']);
+      expect(await shadowedBy('B', packs), ['Widget (Acme)']);
     });
   });
 }

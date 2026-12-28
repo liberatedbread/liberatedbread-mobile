@@ -10,6 +10,7 @@
 //! bundled spec cannot be parsed.
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -1784,42 +1785,60 @@ fn popled_panels_upload_and_take_commands() {
     }
 }
 
-/// The entity card and the command browser must agree about the BIO-key
-/// lock's `open_lock`: its template carries `bytes` credential parameters the
-/// f64 FFI cannot express, so the encoder refuses every press. The entity
-/// binder used its own copy of the encodability rule without the parameter
-/// check, and resolved an Unlock button that could never send while the
-/// `CommandDto` for the same command said unencodable.
+/// The BIO-key lock's Unlock is drawn, and sends only once its password is
+/// stored: missing or cut short, the encoder refuses rather than guesses.
 #[test]
-fn the_biokey_unlock_button_resolves_nothing_it_cannot_send() {
-    use liberated_bread_core::api::device_api::load_device_spec;
+fn the_biokey_unlock_sends_only_with_its_stored_password() {
+    use liberated_bread_core::api::device_api::{
+        credentials_for_device, encode_command_exchange, encode_command_writes_with_credentials,
+        load_device_spec,
+    };
 
-    let path = spec_path("biokey-touchlock-fingerprint-lock.yaml");
-    let yaml = fs::read_to_string(&path).expect("readable");
-    let dto = load_device_spec(yaml).expect("biokey should load");
-    // A stateless button with no action is not drawn: it is counted hidden.
-    if let Some(unlock) = dto.entities.iter().find(|e| e.name == "Unlock") {
-        panic!(
-            "Unlock was drawn with {:?}, but open_lock cannot encode",
-            unlock.actions.iter().map(|a| &a.role).collect::<Vec<_>>()
-        );
-    }
-    assert!(
-        dto.hidden_entity_names.iter().any(|n| n == "Unlock"),
-        "Unlock is declared, so it is counted hidden: {:?}",
-        dto.hidden_entity_names
-    );
-    let open_lock: Vec<_> = dto
-        .services
+    let yaml =
+        fs::read_to_string(spec_path("biokey-touchlock-fingerprint-lock.yaml")).expect("readable");
+    let dto = load_device_spec(yaml.clone()).expect("biokey should load");
+    let action = dto
+        .entities
         .iter()
-        .flat_map(|s| &s.characteristics)
-        .flat_map(|c| &c.commands)
-        .filter(|c| c.name == "open_lock")
-        .collect();
-    assert!(!open_lock.is_empty(), "open_lock is declared");
-    for command in open_lock {
-        assert!(!command.is_encodable, "the browser agrees: {command:?}");
-    }
+        .find(|e| e.name == "Unlock")
+        .and_then(|e| e.actions.first())
+        .expect("Unlock is drawn");
+    let command = action.command_name.clone().expect("a named command");
+    let key = credentials_for_device(yaml.clone())
+        .expect("reads")
+        .into_iter()
+        .find(|c| c.needed_by.contains(&command))
+        .expect("the panel knows what to ask for");
+    assert!(key.must_be_asked_for);
+
+    let send = |held: Option<Vec<u8>>| {
+        encode_command_writes_with_credentials(
+            yaml.clone(),
+            Some(action.service_uuid.clone()),
+            action.characteristic_uuid.clone(),
+            command.clone(),
+            HashMap::new(),
+            held.map(|v| (key.name.clone(), v)).into_iter().collect(),
+        )
+    };
+    assert!(send(None).is_err());
+    assert!(send(Some(vec![0x11; 7])).is_err());
+    // (0x5A - 16 * 0x11) & 0xFF = 0x4A closes the frame.
+    let mut frame = vec![0x00, 0x00];
+    frame.extend([0x11; 16]);
+    frame.extend([0x00, 0x4A]);
+    assert_eq!(send(Some(vec![0x11; 8])).unwrap(), [frame]);
+    // Asked before every send, and must not fail for want of the password.
+    assert!(encode_command_exchange(
+        Some(yaml.clone()),
+        Some(action.service_uuid.clone()),
+        action.characteristic_uuid.clone(),
+        command.clone(),
+        HashMap::new(),
+        20,
+    )
+    .expect("not an exchange")
+    .is_none());
 }
 
 /// The real vendored SmartDawn spec must encode a doodle image frame end to

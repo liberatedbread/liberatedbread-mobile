@@ -125,7 +125,7 @@ class ScanGuess {
     final best = matches.first;
     final tied = matches
         .skip(1)
-        .where((m) => m.confidence == best.confidence)
+        .where((m) => m.confidence == best.confidence && !outranks(best, m))
         .toList();
     final category = DeviceCategory.parse(best.category);
     return ScanGuess(
@@ -158,6 +158,41 @@ class ScanGuess {
           tied.every((m) => m.bluezRawAtt ?? false),
       specIndex: best.specIndex,
     );
+  }
+
+  /// Whether [a] is strictly better evidenced than [b]: every signal [b]
+  /// matched on, [a] matched on too, and [a] matched at least one more.
+  /// "Signal" means [ScanMatch.promotionEvidence], the evidence the Rust
+  /// matcher let count towards the confidence tier, and never the
+  /// `matched_*` diagnostic lists.
+  ///
+  /// Confidence is a tier, not a score, so two Strong matches tie even when
+  /// one is plainly the better: a Govee H5075 matches its own spec on its
+  /// name, its 0xEC88 company id AND its 0xEC88 service UUID, and the RGBIC
+  /// light spec on the name and the id alone (that spec's bare "GVH" prefix
+  /// is loose on purpose). Counted as a tie, the thermometer's row could not
+  /// say "Govee H5075". A rival whose evidence is a strict subset is not an
+  /// equally good answer, so it does not count against [namesAProduct].
+  ///
+  /// Conservative by construction: evidence that differs in kind (two
+  /// specs matching different service UUIDs, different manufacturer-data
+  /// prefixes) is not a subset either way, and the tie stands. So does a
+  /// tie on identical evidence — the same advert without its service UUID
+  /// is, honestly, either device.
+  ///
+  /// Only promotion-eligible evidence counts, for the same reason the matcher
+  /// keeps it out of the tier. A low-confidence OUI (the H5075's A4:C1:38 is
+  /// a shared Telink block), a SIG service UUID (Battery Service) and a
+  /// platform company id are reported and count for nothing there. If they
+  /// counted here, they would undo that: the same advert without its 0xEC88
+  /// UUID would name the thermometer on the strength of the Telink block,
+  /// and of two specs tied on a name, the one that also declares Battery
+  /// Service would win.
+  @visibleForTesting
+  static bool outranks(ScanMatch a, ScanMatch b) {
+    final ofA = a.promotionEvidence.toSet();
+    final ofB = b.promotionEvidence.toSet();
+    return ofA.length > ofB.length && ofA.containsAll(ofB);
   }
 
   /// [matches] with the pack-wins shadowing rule applied, best-first order
@@ -234,6 +269,7 @@ class ScanGuess {
         matchedManufacturerPrefixes: evidence.matchedManufacturerPrefixes,
         matchedMacPrefix: evidence.matchedMacPrefix,
         matchedServiceTypes: evidence.matchedServiceTypes,
+        promotionEvidence: evidence.promotionEvidence,
       );
 
   static ScanMatch _withIdentity(
@@ -257,6 +293,7 @@ class ScanGuess {
     matchedManufacturerPrefixes: evidence.matchedManufacturerPrefixes,
     matchedMacPrefix: evidence.matchedMacPrefix,
     matchedServiceTypes: evidence.matchedServiceTypes,
+    promotionEvidence: evidence.promotionEvidence,
   );
 
   /// Whether this guess is specific enough to put a product name in front of a

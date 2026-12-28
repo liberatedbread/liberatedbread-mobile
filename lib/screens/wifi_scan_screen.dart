@@ -481,9 +481,10 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
     return DeviceListTile(
       title: device.displayName,
       subtitle: _transportLabel(device),
-      detail: device.port == null
-          ? device.host
-          : '${device.host}:${device.port}',
+      detail: switch (_shownPort(device)) {
+        null => device.host,
+        final port => '${device.host}:$port',
+      },
       icon:
           DevicePictogram.iconFor(device.pictogram) ??
           entry.guess?.iconOr(Icons.router_outlined) ??
@@ -694,10 +695,20 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
     return labels.join(' + ');
   }
 
+  /// [device]'s port, unless it is one nothing listens on. DNS-SD uses a
+  /// port of 0 for "no service here" (`_device-info._tcp` does), and a row
+  /// read "192.168.1.20:0".
+  static int? _shownPort(NetworkDevice device) => switch (device.port) {
+    final p? when p > 0 => p,
+    _ => null,
+  };
+
   /// What the device said about itself, for one no spec matched.
   static String? _describe(NetworkDevice device, String? vendor) {
     final parts = <String>[
       ?vendor,
+      // No spec for it, but the app knows it: the LocalThings card names it.
+      if (isHomeAssistantServer(device)) 'Home Assistant',
       // The service type is the most human-legible thing an unmatched device
       // offers: "_ipp._tcp" is a printer, and saying so beats saying nothing.
       ...device.serviceTypes.take(2).map(_prettyServiceType),
@@ -785,7 +796,8 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
                 ),
                 const SizedBox(height: 16),
                 _detailRow('Address', device.host),
-                if (device.port != null) _detailRow('Port', '${device.port}'),
+                if (_shownPort(device) case final port?)
+                  _detailRow('Port', '$port'),
                 if (device.hostname != null)
                   _detailRow('Hostname', device.hostname!),
                 // The MAC the block below was looked up from. Shown next to
@@ -970,7 +982,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
   static String _detailsText(NetworkDevice device, String? vendor) {
     final b = StringBuffer()..writeln(device.displayName);
     b.writeln('Address: ${device.host}');
-    if (device.port != null) b.writeln('Port: ${device.port}');
+    if (_shownPort(device) case final port?) b.writeln('Port: $port');
     if (device.hostname != null) b.writeln('Hostname: ${device.hostname}');
     if (device.advertisedMac != null) b.writeln('MAC: ${device.advertisedMac}');
     if (vendor != null) b.writeln('Address block: $vendor');

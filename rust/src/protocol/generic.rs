@@ -52,6 +52,7 @@ impl GenericProtocol {
         char_uuid: &str,
         command_name: &str,
         params: &HashMap<String, f64>,
+        credentials: &HashMap<String, Vec<u8>>,
     ) -> Result<(&Characteristic, &Command, Vec<u8>), ProtocolError> {
         // First, before a lookup can answer anything else: every send on the
         // spec-driven path comes through here, and a read-only handler's spec
@@ -83,8 +84,40 @@ impl GenericProtocol {
         Ok((
             characteristic,
             command,
-            types::encode_command(command, params)?,
+            types::encode_command_with_bytes(command, params, credentials)?,
         ))
+    }
+
+    /// [`DeviceProtocol::encode_command_writes`] for a command that carries
+    /// stored `credentials`, by credential name.
+    pub fn encode_command_writes_with_credentials(
+        &self,
+        char_uuid: &str,
+        command_name: &str,
+        params: &HashMap<String, f64>,
+        credentials: &HashMap<String, Vec<u8>>,
+    ) -> Result<Vec<Vec<u8>>, ProtocolError> {
+        let (characteristic, command, bytes) =
+            self.command_bytes(char_uuid, command_name, params, credentials)?;
+        let serial = named_serial(params);
+        let scheme = types::framing_scheme_name(characteristic);
+        if scheme
+            .as_deref()
+            .is_some_and(types::exchange_framing_scheme)
+        {
+            return Err(ProtocolError::UnsupportedCommandEncoding(
+                "a command the device must answer part way through".to_string(),
+            ));
+        }
+        if scheme.as_deref() == Some(super::orba_midi::SCHEME) {
+            return super::orba_midi::encode_command(characteristic, &bytes, serial.unwrap_or(0));
+        }
+        let framed =
+            super::image_upload::frame_sent_command(characteristic, command, bytes, serial)?;
+        Ok(match types::plain_chunk_limit(characteristic) {
+            Some(limit) => framed.chunks(limit).map(<[u8]>::to_vec).collect(),
+            None => vec![framed],
+        })
     }
 }
 
@@ -101,7 +134,7 @@ impl DeviceProtocol for GenericProtocol {
         params: &HashMap<String, f64>,
     ) -> Result<Vec<u8>, ProtocolError> {
         let (characteristic, command, bytes) =
-            self.command_bytes(char_uuid, command_name, params)?;
+            self.command_bytes(char_uuid, command_name, params, &HashMap::new())?;
         // The same predicate the entity/locator gates ask, so nothing they
         // offer can reach this refusal.
         if types::requires_ordered_writes(characteristic, command) {
@@ -123,27 +156,12 @@ impl DeviceProtocol for GenericProtocol {
         command_name: &str,
         params: &HashMap<String, f64>,
     ) -> Result<Vec<Vec<u8>>, ProtocolError> {
-        let (characteristic, command, bytes) =
-            self.command_bytes(char_uuid, command_name, params)?;
-        let serial = named_serial(params);
-        let scheme = types::framing_scheme_name(characteristic);
-        if scheme
-            .as_deref()
-            .is_some_and(types::exchange_framing_scheme)
-        {
-            return Err(ProtocolError::UnsupportedCommandEncoding(
-                "a command the device must answer part way through".to_string(),
-            ));
-        }
-        if scheme.as_deref() == Some(super::orba_midi::SCHEME) {
-            return super::orba_midi::encode_command(characteristic, &bytes, serial.unwrap_or(0));
-        }
-        let framed =
-            super::image_upload::frame_sent_command(characteristic, command, bytes, serial)?;
-        Ok(match types::plain_chunk_limit(characteristic) {
-            Some(limit) => framed.chunks(limit).map(<[u8]>::to_vec).collect(),
-            None => vec![framed],
-        })
+        self.encode_command_writes_with_credentials(
+            char_uuid,
+            command_name,
+            params,
+            &HashMap::new(),
+        )
     }
 
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {

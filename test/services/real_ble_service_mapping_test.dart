@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:liberated_bread_mobile/models/iot_device.dart';
 import 'package:liberated_bread_mobile/providers/scan_match_provider.dart'
     show ScanIdentity;
@@ -11,6 +13,129 @@ import 'package:liberated_bread_mobile/services/ble_service.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Android BLE permission decisions', () {
+    test('location denial blocks BLE scanning', () {
+      expect(
+        androidBlePermissionsGranted(
+          scanGranted: true,
+          connectGranted: true,
+          locationGranted: false,
+        ),
+        isFalse,
+      );
+      expect(
+        androidBlePermissionsGranted(
+          scanGranted: true,
+          connectGranted: true,
+          locationGranted: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('nearby-devices denial still blocks scanning', () {
+      for (final denied in [
+        (scan: false, connect: true),
+        (scan: true, connect: false),
+      ]) {
+        expect(
+          androidBlePermissionsGranted(
+            scanGranted: denied.scan,
+            connectGranted: denied.connect,
+            locationGranted: true,
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('requestPermissions and isAuthorized apply the same policy', () async {
+      const channel = MethodChannel('flutter.baseflow.com/permissions/methods');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var statuses = <Permission, PermissionStatus>{};
+      var requested = <Permission>[];
+      final checked = <Permission>[];
+
+      int wireValue(PermissionStatus status) => switch (status) {
+        PermissionStatus.granted => 1,
+        PermissionStatus.denied => 0,
+        PermissionStatus.permanentlyDenied => 4,
+        _ => 2,
+      };
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'requestPermissions':
+            requested = [
+              for (final value in List<int>.from(call.arguments as List))
+                Permission.byValue(value),
+            ];
+            return {
+              for (final permission in requested)
+                permission.value: wireValue(statuses[permission]!),
+            };
+          case 'checkPermissionStatus':
+            final permission = Permission.byValue(call.arguments as int);
+            checked.add(permission);
+            return wireValue(statuses[permission]!);
+          default:
+            throw UnimplementedError(call.method);
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final allGranted = {
+        Permission.bluetoothScan: PermissionStatus.granted,
+        Permission.bluetoothConnect: PermissionStatus.granted,
+        Permission.locationWhenInUse: PermissionStatus.granted,
+      };
+      for (final denied in <Permission?>[
+        null,
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+        Permission.locationWhenInUse,
+      ]) {
+        statuses = {...allGranted, ?denied: PermissionStatus.denied};
+        requested = [];
+        checked.clear();
+        final service = RealBleService()..isAndroid = true;
+
+        final requestedResult = await service.requestPermissions();
+        final authorizedResult = await service.isAuthorized();
+
+        expect(
+          requestedResult,
+          authorizedResult,
+          reason: '$denied must produce the same answer on both paths',
+        );
+        expect(authorizedResult, denied == null);
+        expect(requested, containsAll(allGranted.keys));
+        expect(requested, hasLength(allGranted.length));
+        expect(checked, requested);
+      }
+    });
+
+    test('permanent denial is distinct from an ordinary refusal', () {
+      expect(
+        androidBlePermissionPermanentlyDenied(const [
+          PermissionStatus.granted,
+          PermissionStatus.denied,
+        ]),
+        isFalse,
+      );
+      expect(
+        androidBlePermissionPermanentlyDenied(const [
+          PermissionStatus.granted,
+          PermissionStatus.permanentlyDenied,
+        ]),
+        isTrue,
+      );
+    });
+  });
+
   group('mapConnectionState', () {
     test('connected maps through', () {
       expect(

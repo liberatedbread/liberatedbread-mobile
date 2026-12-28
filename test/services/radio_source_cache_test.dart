@@ -53,6 +53,22 @@ void main() {
     expect(listing.category, SuggestionCategory.repeater);
   });
 
+  test('round-trips the shortfall a short fetch reported', () async {
+    await cache.write('mygmrs', 'CT', [_listing], shortfall: 'Using 1 of 3');
+    expect((await cache.read('mygmrs', 'CT'))!.shortfall, 'Using 1 of 3');
+  });
+
+  test('a whole fetch, and a copy from before shortfalls, have none', () async {
+    await cache.write('mygmrs', 'CT', [_listing]);
+    expect((await cache.read('mygmrs', 'CT'))!.shortfall, isNull);
+    // What an earlier build wrote: no 'shortfall' key at all.
+    final legacy = File('${temp.path}/radio_cache/mygmrs_MA.json');
+    await legacy.writeAsString(
+      '{"fetchedAt":"${DateTime.now().toIso8601String()}","listings":[]}',
+    );
+    expect((await cache.read('mygmrs', 'MA'))!.shortfall, isNull);
+  });
+
   test('keeps sources and states apart', () async {
     await cache.write('repeaterbook', 'CT', [_listing]);
     expect(await cache.read('mygmrs', 'CT'), isNull);

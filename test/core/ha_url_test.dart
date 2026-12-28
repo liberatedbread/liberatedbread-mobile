@@ -91,4 +91,50 @@ void main() {
       expect(isPrivateIpv4('192.168.1.256'), isFalse);
     });
   });
+
+  group('haUrlProblem', () {
+    test('a usable address has no problem', () {
+      for (final ok in [
+        'http://homeassistant.local:8123',
+        'homeassistant.local:8123',
+        'https://ha.example.com/',
+        'http://192.168.1.10:8123',
+        'http://[fd00::1]:8123',
+        'http://ha.example.com.:8123',
+        'ha',
+      ]) {
+        expect(haUrlProblem(ok), isNull, reason: ok);
+      }
+    });
+
+    // Each malformed shape gets the sentence that says how to fix it. The
+    // first six used to throw FormatException inside the API client, which
+    // the screen showed as "Something went wrong".
+    const cases = <String, String>{
+      'http://ha.local:8123:8123': 'port must be a number',
+      'http://ha.local:abc': 'port must be a number',
+      'homeassistant.local:8123:': 'port must be a number',
+      'http://[::1': 'not a valid address',
+      'https:ha.local': 'Start the address with http://',
+      'http://ha.local:8123|': 'port must be a number',
+      'http://ha local:8123': 'cannot contain spaces',
+      'ftp://ha.local': 'Use an http:// or https://',
+      'http:/ha.local': 'Start the address with http://',
+      'http//ha.local': 'Start the address with http://',
+      'http://ha.local:99999': 'between 1 and 65535',
+      'http://ha.local:0': 'between 1 and 65535',
+      'http://user@ha.local:8123': 'only the server address',
+      'http://ha.local:8123/?x=1': 'only the server address',
+      'http://ha.local:8123/#x': 'only the server address',
+      'http://ha..local:8123': 'server name is not valid',
+      'http://-ha.local': 'server name is not valid',
+      'http://ha%zz': 'server name is not valid',
+    };
+    cases.forEach((input, problem) {
+      test(input, () {
+        expect(haUrlProblem(input), contains(problem));
+        expect(classifyHaUrl(input), HaUrlKind.invalid);
+      });
+    });
+  });
 }

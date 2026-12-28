@@ -81,6 +81,25 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
     child: Text(label, style: Theme.of(context).textTheme.labelLarge),
   );
 
+  /// [field] under its [label] at an accessibility text size, as one
+  /// semantics node. With the label moved out of the decoration (see
+  /// [_buildSetupForm]) the field itself had no label at all: a screen reader
+  /// announced the token field as just "edit box", and the URL field by its
+  /// example address. Merged, the field is announced by its label.
+  static Widget _labelled(
+    BuildContext context, {
+    required bool largeText,
+    required String label,
+    required Widget field,
+  }) => largeText
+      ? MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [_stackedLabel(context, label), field],
+          ),
+        )
+      : field;
+
   Widget _buildSetupForm() {
     final urlKind = classifyHaUrl(_urlController.text);
     final scheme = Theme.of(context).colorScheme;
@@ -93,46 +112,54 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
           'devices (battery, power state, and more) to Home Assistant.',
         ),
         const SizedBox(height: 16),
-        if (largeText) _stackedLabel(context, 'Home Assistant URL'),
-        TextField(
-          controller: _urlController,
-          enabled: !_busy,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          // Also drops a stale "Enter ..." prompt once the user types.
-          onChanged: (_) => setState(() => _errorMessage = null),
-          decoration: InputDecoration(
-            // An outlined field's own label is one line and cuts off: at an
-            // accessibility text size it read "Home Assistant …". There it
-            // goes above the field instead, where it can wrap.
-            labelText: largeText ? null : 'Home Assistant URL',
-            hintText: 'http://homeassistant.local:8123',
-            // The label floats from the start so the example address shows
-            // in the empty field: a hint under a resting label is invisible
-            // until the field has focus, which is after the person has
-            // already wondered what shape of address is wanted.
-            floatingLabelBehavior: FloatingLabelBehavior.always,
-            border: const OutlineInputBorder(),
+        _labelled(
+          context,
+          largeText: largeText,
+          label: 'Home Assistant URL',
+          field: TextField(
+            controller: _urlController,
+            enabled: !_busy,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            // Also drops a stale "Enter ..." prompt once the user types.
+            onChanged: (_) => setState(() => _errorMessage = null),
+            decoration: InputDecoration(
+              // An outlined field's own label is one line and cuts off: at an
+              // accessibility text size it read "Home Assistant …". There it
+              // goes above the field instead, where it can wrap.
+              labelText: largeText ? null : 'Home Assistant URL',
+              hintText: 'http://homeassistant.local:8123',
+              // The label floats from the start so the example address shows
+              // in the empty field: a hint under a resting label is invisible
+              // until the field has focus, which is after the person has
+              // already wondered what shape of address is wanted.
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
         const SizedBox(height: 12),
-        if (largeText) _stackedLabel(context, 'Long-lived access token'),
-        TextField(
-          controller: _tokenController,
-          enabled: !_busy,
-          obscureText: true,
-          autocorrect: false,
-          onChanged: (_) {
-            if (_errorMessage != null) setState(() => _errorMessage = null);
-          },
-          decoration: InputDecoration(
-            labelText: largeText ? null : 'Long-lived access token',
-            helperText:
-                'In Home Assistant: Profile › Security › '
-                'Long-lived access tokens',
-            // Where to find the token is the whole instruction: never cut.
-            helperMaxLines: largeText ? 8 : 2,
-            border: const OutlineInputBorder(),
+        _labelled(
+          context,
+          largeText: largeText,
+          label: 'Long-lived access token',
+          field: TextField(
+            controller: _tokenController,
+            enabled: !_busy,
+            obscureText: true,
+            autocorrect: false,
+            onChanged: (_) {
+              if (_errorMessage != null) setState(() => _errorMessage = null);
+            },
+            decoration: InputDecoration(
+              labelText: largeText ? null : 'Long-lived access token',
+              helperText:
+                  'In Home Assistant: Profile › Security › '
+                  'Long-lived access tokens',
+              // Where to find the token is the whole instruction: never cut.
+              helperMaxLines: largeText ? 8 : 2,
+              border: const OutlineInputBorder(),
+            ),
           ),
         ),
         TailscaleSuggestionCard(kind: urlKind, onLearnMore: _openTailscale),
@@ -295,6 +322,11 @@ class _HaSettingsScreenState extends ConsumerState<HaSettingsScreen> {
             ? 'Enter the Home Assistant URL.'
             : 'Enter an access token.',
       );
+      return;
+    }
+    final problem = haUrlProblem(url);
+    if (problem != null) {
+      setState(() => _errorMessage = problem);
       return;
     }
     setState(() {

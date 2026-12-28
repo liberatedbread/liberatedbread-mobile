@@ -23,11 +23,22 @@ enum BleConnectionState { disconnected, connecting, connected, disconnecting }
 class BlePermissionDeniedException implements UserFacingException {
   @override
   final String message;
+
+  /// Whether Android has stopped offering the runtime permission prompt.
+  /// The only recovery then is this app's page in system Settings.
+  final bool permanentlyDenied;
+
   const BlePermissionDeniedException([
     this.message =
         'Bluetooth permission denied. Grant Bluetooth (and, on Android, '
         'nearby-devices/location) access to scan for devices.',
-  ]);
+  ]) : permanentlyDenied = false;
+
+  const BlePermissionDeniedException.permanent([
+    this.message =
+        'Bluetooth permission denied. Grant Bluetooth (and, on Android, '
+        'nearby-devices/location) access to scan for devices.',
+  ]) : permanentlyDenied = true;
 
   /// The wording for an iPhone, iPad or Mac, where the default text's
   /// "on Android, nearby-devices/location" names permissions that do not
@@ -36,12 +47,17 @@ class BlePermissionDeniedException implements UserFacingException {
   const BlePermissionDeniedException.apple()
     : message =
           'Bluetooth permission is turned off for Liberated Bread. Turn on '
-          'Bluetooth for it in Settings, then scan again.';
+          'Bluetooth for it in Settings, then scan again.',
+      permanentlyDenied = false;
 
   /// The wording for the platform the denial happened on.
-  factory BlePermissionDeniedException.forPlatform({required bool isApple}) =>
-      isApple
+  factory BlePermissionDeniedException.forPlatform({
+    required bool isApple,
+    bool permanentlyDenied = false,
+  }) => isApple
       ? const BlePermissionDeniedException.apple()
+      : permanentlyDenied
+      ? const BlePermissionDeniedException.permanent()
       : const BlePermissionDeniedException();
 
   @override

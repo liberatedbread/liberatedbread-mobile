@@ -1188,6 +1188,19 @@ pub struct ScanMatch {
     /// mDNS service types and SSDP search targets that matched, on the Wi-Fi
     /// path. Always empty for a BLE match.
     pub matched_service_types: Vec<String>,
+    /// One opaque key per piece of evidence that counted towards
+    /// `confidence`: the matched identifiers minus the ones reported and
+    /// counted for nothing (a `low` MAC block, a SIG-assigned service UUID, a
+    /// platform company id, an un-narrowed shared service type). Two matches
+    /// at one tier compare on THIS, never on the `matched_*` lists: a rival
+    /// whose evidence is a strict subset of the best match's is not a tie
+    /// (Dart's `ScanGuess.outranks`), and a diagnostic-only identifier must
+    /// not be what makes it a subset. Keys are equal exactly when the
+    /// evidence is the same; nothing else about their text is promised.
+    /// Defaulted on the Dart side so the fixtures that build a match by hand
+    /// need not name it.
+    #[frb(default = "const []")]
+    pub promotion_evidence: Vec<String>,
 }
 
 // ── Conversions from internal types ─────────────────────────────────────────
@@ -5163,6 +5176,53 @@ impl MatchAxes {
         }
     }
 
+    /// The individual pieces of evidence [`agreeing`](Self::agreeing) counts,
+    /// one key each, for [`ScanMatch::promotion_evidence`].
+    ///
+    /// Exactly the classes `agreeing` admits, item by item rather than axis
+    /// by axis -- keep the two in step. Everything `agreeing` leaves out is
+    /// left out here for the same reason: a low-confidence OUI, a SIG service
+    /// UUID, a platform company id and a shared service type are reported in
+    /// the `matched_*` lists and never count, so a caller comparing two
+    /// matches' evidence must not count them either. Before this existed the
+    /// app compared the diagnostic lists, and a Govee H5075's shared Telink
+    /// block (A4:C1:38, declared `low`) made its spec "better evidenced" than
+    /// the RGBIC light's, which it honestly ties with.
+    fn promotion_evidence(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+        if self.by_name_prefix {
+            keys.push("name".to_string());
+        }
+        keys.extend(
+            self.service_uuids
+                .iter()
+                .map(|u| format!("service:{}", normalize_uuid(u))),
+        );
+        keys.extend(self.manufacturer_prefixes.iter().map(|p| {
+            let hex: String = p.prefix.iter().map(|b| format!("{b:02x}")).collect();
+            format!("data:{:04x}:{hex}", p.company_id)
+        }));
+        keys.extend(
+            self.service_types
+                .iter()
+                .map(|t| format!("type:{}", t.to_ascii_lowercase())),
+        );
+        if self.narrowed_shared {
+            keys.push("narrowed-shared-type".to_string());
+        }
+        keys.extend(
+            self.company_ids
+                .iter()
+                .map(|id| format!("company:{id:04x}")),
+        );
+        if self.mac_prefix_confidence() >= MacPrefixConfidence::Medium {
+            if let Some(mac) = &self.mac_prefix {
+                keys.push(format!("mac:{}", mac.prefix.to_ascii_lowercase()));
+            }
+        }
+        keys
+    }
+
     fn confidence(&self) -> MatchConfidence {
         // Both lists here are only the vendor-specific half. A match on
         // `_hue._tcp` is proof-shaped, a match on `upnp:rootdevice` is not, and
@@ -6176,6 +6236,7 @@ fn rank_matches(
             let matched_service_types = axes.all_service_types();
             let matched_service_uuids = axes.all_service_uuids();
             let matched_company_ids = axes.all_company_ids();
+            let promotion_evidence = axes.promotion_evidence();
             (!axes.is_empty()).then(|| ScanMatch {
                 spec_index: index as u32,
                 device_name: identity.device_name.clone(),
@@ -6194,6 +6255,7 @@ fn rank_matches(
                 service_data_evidence: axes.service_data,
                 matched_mac_prefix: axes.mac_prefix,
                 matched_service_types,
+                promotion_evidence,
             })
         })
         .collect();
@@ -6363,6 +6425,27 @@ pub fn encode_command_writes(
     }
     let proto = select_protocol(None, service_uuid.as_deref())?;
     Ok(proto.encode_command_writes(&char_uuid, &command_name, &params)?)
+}
+
+/// [`encode_command_writes`] for a command that carries stored credentials
+/// (`source: credential:<name>` on a `bytes` parameter), by credential name.
+/// One that is missing or of the wrong length fails the encode.
+pub fn encode_command_writes_with_credentials(
+    spec_yaml: String,
+    service_uuid: Option<String>,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    credentials: HashMap<String, Vec<u8>>,
+) -> anyhow::Result<Vec<Vec<u8>>> {
+    let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
+    let proto = crate::protocol::generic::GenericProtocol::scoped(spec, service_uuid);
+    Ok(proto.encode_command_writes_with_credentials(
+        &char_uuid,
+        &command_name,
+        &params,
+        &credentials,
+    )?)
 }
 
 pub(crate) fn encode_command_writes_with_spec(
@@ -9948,6 +10031,55 @@ device:
             matches[0].matched_mac_prefix.is_some(),
             "the prefix still matched and is still reported — it just does not vote"
         );
+    }
+
+    #[test]
+    fn promotion_evidence_leaves_out_what_does_not_vote() {
+        // ScanGuess.outranks compares two same-tier matches on this list. A
+        // low OUI, a SIG service UUID and a platform company id are all
+        // reported in `matched_*` and count for nothing in `agreeing`, so
+        // none may appear here either, or a Battery Service or a shared
+        // Telink block makes one of two honestly tied specs "better
+        // evidenced" than the other.
+        let mut identity = scan_identity();
+        identity.service_uuids = vec![
+            "0000fff0-0000-1000-8000-00805f9b34fb".into(),
+            "0000180f-0000-1000-8000-00805f9b34fb".into(),
+        ];
+        identity.company_ids = vec![0x03C1, 0x004C];
+        let device = ScannedDeviceDto {
+            name: "TEST_Kitchen".into(),
+            service_uuids: vec![
+                "0000FFF0-0000-1000-8000-00805F9B34FB".into(),
+                "0000180F-0000-1000-8000-00805F9B34FB".into(),
+            ],
+            company_ids: vec![0x03C1, 0x004C],
+            mac_address: Some("C4-7C-8D-11-22-33".into()),
+            ..anonymous_device()
+        };
+        let m = &match_scanned_device(vec![identity], device)[0];
+        assert_eq!(m.matched_service_uuids.len(), 2, "both still reported");
+        assert_eq!(m.matched_company_ids.len(), 2, "both still reported");
+        assert!(m.matched_mac_prefix.is_some(), "still reported");
+        assert_eq!(
+            m.promotion_evidence,
+            vec!["name", "service:fff0", "company:03c1"],
+            "battery service, Apple's id and the low block do not vote"
+        );
+    }
+
+    #[test]
+    fn promotion_evidence_keeps_a_medium_oui() {
+        let device = ScannedDeviceDto {
+            name: "TEST_Kitchen".into(),
+            mac_address: Some("C4-7C-8D-11-22-33".into()),
+            ..anonymous_device()
+        };
+        let m = &match_scanned_device(
+            vec![scan_identity_with_oui(MacPrefixConfidence::Medium)],
+            device,
+        )[0];
+        assert_eq!(m.promotion_evidence, vec!["name", "mac:c4:7c:8d"]);
     }
 
     #[test]
