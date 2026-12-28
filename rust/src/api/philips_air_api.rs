@@ -59,7 +59,7 @@ pub fn philips_air_status_deregister(message_id: u16, token: Vec<u8>) -> anyhow:
 /// Read a datagram against the token of the request in flight.
 #[flutter_rust_bridge::frb(sync)]
 pub fn philips_air_read_reply(datagram: Vec<u8>, token: Vec<u8>) -> PhilipsAirReplyDto {
-    let reply = philips_air::read_reply(&datagram, &token);
+    let reply = crate::protocol::coap::read_reply(&datagram, &token);
     PhilipsAirReplyDto {
         answers_request: reply.answers_request,
         owe: reply.owe,

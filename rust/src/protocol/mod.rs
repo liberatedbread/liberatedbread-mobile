@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub mod acinfinity;
+pub mod android_tv;
 pub mod apple_acp;
 pub mod bisecur;
 pub(crate) mod ble_stream;
@@ -18,6 +19,7 @@ pub mod daniao_store;
 pub mod daniao_upload;
 pub mod dispatch;
 pub mod dither;
+pub mod dtls_psk;
 pub mod enphase;
 pub mod eufy_frame;
 pub mod even_g1;
@@ -68,8 +70,10 @@ pub mod soap;
 pub mod spotled;
 pub mod static_ecb;
 pub mod stored_upload;
+pub mod tradfri;
 pub mod traits;
 pub mod tuya;
+pub mod tuya_control;
 pub mod websocket;
 pub mod wemo_setup;
 pub mod wyze_mesh;

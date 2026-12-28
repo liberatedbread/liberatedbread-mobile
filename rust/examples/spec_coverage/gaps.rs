@@ -32,12 +32,14 @@ pub const READABLE_PROBE_DIALECTS: [&str; 6] = ["csv", "field", "json", "payload
 /// `real_network_scan_service.dart` performs. Only this report reads it, so a
 /// missing entry is a wrong line in the report and nothing else.
 const HAND_WRITTEN_EXCHANGES: &[(u16, &str)] = &[
-    (1982, "http"),     // Yeelight
-    (4001, "json"),     // Govee
-    (5678, "json"),     // iRobot
-    (5678, "tlv"),      // MikroTik
-    (6666, "json"),     // Tuya, in the clear
-    (6667, "json_aes"), // Tuya, encrypted
+    (1982, "http"), // Yeelight
+    (4001, "json"), // Govee
+    (5678, "json"), // iRobot
+    (5678, "tlv"),  // MikroTik
+    // Tuya: either port's listener reads either form.
+    (6666, "json"),
+    (6666, "json_aes"),
+    (6667, "json_aes"),
     (9999, "json_xor"), // TP-Link Kasa
     (10001, "tlv"),     // Ubiquiti
 ];
