@@ -87,6 +87,9 @@ dependencies:
   printing: ^5.15.1
   # Building the PDF those dialogs print (pure Dart, Apache-2.0).
   pdf: ^3.13.1
+  # The microphone, for lights that follow music (BSD-3). On Linux it runs
+  # parecord.
+  record: ^7.2.0
   # The platform's own player for camera streams (lib/services/
   # camera_video_player.dart): HLS through AVPlayer and ExoPlayer, RTSP
   # through ExoPlayer on Android only. First-party, BSD-3-Clause. There is

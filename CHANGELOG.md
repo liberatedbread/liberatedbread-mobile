@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **LED panels: write text, add a picture or a GIF.** Text can be any colour,
+  can have emoji in it, and scrolls on panels that play animations. Photos and
+  GIFs are fitted to the panel. Also new in the editor: any colour, fill, undo
+  and redo, flip, move and invert.
+- **Leave an animation on the panel.** Panels that can hold one now play it by
+  themselves after you disconnect. The app could already make these and had no
+  button for it. Not yet tried on real hardware.
+- **A clock, countdown, stopwatch or scoreboard on any LED panel**, kept up to
+  date for as long as the editor is open.
+- **Scenes, effects, music modes, white light, clocks and timers for Bluetooth
+  LED lights**, by name where the maker's app names them: Govee scenes and
+  music modes, all 213 effects of the Lotus Lantern family, and more. They were
+  rows of numbers in the command list before. Not yet tried on real hardware.
+- **Lights that follow music, using this phone's microphone.** Works with
+  Bluetooth lights that take a colour, and iPixel panels. The sound is not
+  recorded or sent anywhere, and it stops when you leave the app. The light
+  swells rather than flashes.
+- **Any colour for a light**, by slider or colour code, beside the swatches.
+- **Hello Fairy lights and SugarFur Light DJ controllers can be given a
+  colour.** They had no colour control at all. Not yet tried on real hardware.
+
 - **Faster spec-pack downloads.** When a pack publishes a one-file copy of its
   specs less than a week old, the app downloads that instead of fetching
   hundreds of files one by one. The size limit for a pack is now 64 MB, up from

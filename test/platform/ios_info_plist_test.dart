@@ -38,6 +38,15 @@ void main() {
     expect((value as String? ?? '').trim(), isNotEmpty, reason: reason);
   }
 
+  test('the microphone string is there and says what it is for', () {
+    // Without it iOS ends the app the moment a light is told to follow music.
+    expect(
+      (plistValue(plist, ['NSMicrophoneUsageDescription']) as String?)
+          ?.toLowerCase(),
+      allOf(contains('music'), contains('light')),
+    );
+  });
+
   group('iOS Info.plist grants location', () {
     // The radio subsystem asks for a position to find nearby repeaters, and
     // geolocator's iOS side goes straight to .denied without this string --

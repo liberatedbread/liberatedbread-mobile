@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/light_modes.dart';
 import '../core/device_category.dart';
 import '../core/hex.dart';
 import '../models/ble_discovered_service.dart';
@@ -34,6 +35,7 @@ import 'ipl_setup_panel.dart';
 import 'led_image_widget.dart';
 import 'local_access_notice.dart';
 import 'light_control_card.dart';
+import 'light_modes_card.dart';
 import 'rabbit_air_controls_panel.dart';
 import 'raw_characteristic_widget.dart';
 import 'reading_history_card.dart';
@@ -44,6 +46,7 @@ import 'switch_control_card.dart';
 import 'treadmill_control_card.dart';
 import 'typed_characteristic_widget.dart';
 import '../core/mono_text.dart';
+import 'phone_music_card.dart';
 import 'print/print_label_entry.dart';
 
 /// Whether a device's "Advanced" section — its raw Bluetooth services — is
@@ -732,6 +735,31 @@ class DeviceControlPanel extends ConsumerWidget {
           spec: match.spec,
           category: category,
         ),
+      // Only where light is what the thing is for: a mug has a coloured light
+      // too, and a thermostat has a clock.
+      if (match != null &&
+          (category == DeviceCategory.light ||
+              category == DeviceCategory.display)) ...[
+        if (lightModesOf(match.spec, match.spec.entities.where(forThisDevice))
+            case final modes when modes.isNotEmpty)
+          LightModesCard(
+            key: const ValueKey('light-modes-card'),
+            deviceId: deviceId,
+            specYaml: match.yaml,
+            modes: modes,
+          ),
+        if (phoneMusicTarget(
+              match.spec,
+              match.spec.entities.where(forThisDevice),
+            )
+            case final target?)
+          PhoneMusicCard(
+            key: const ValueKey('phone-music-card'),
+            deviceId: deviceId,
+            specYaml: match.yaml,
+            target: target,
+          ),
+      ],
       if (readings.isNotEmpty)
         _ReadingsSection(
           key: const ValueKey('readings-section'),
