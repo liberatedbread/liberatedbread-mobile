@@ -218,7 +218,7 @@ impl LoadedSpec {
         entity_index: Option<u32>,
         value: f64,
     ) -> anyhow::Result<EntityWriteDto> {
-        encode_entity_value_with_spec(&self.spec, entity_name, entity_index, value)
+        encode_entity_value_with_spec(&self.spec, entity_name, entity_index, value, None)
     }
 
     /// Render the HTTP request that reads a state command's values — the

@@ -8,11 +8,13 @@
 import 'api/casambi_api.dart';
 import 'api/classic_api.dart';
 import 'api/device_api.dart';
+import 'api/dohm_api.dart';
 import 'api/enphase_api.dart';
 import 'api/eufy_api.dart';
 import 'api/ferrite_api.dart';
 import 'api/health_api.dart';
 import 'api/ht_w01_api.dart';
+import 'api/hunter_api.dart';
 import 'api/ipl_api.dart';
 import 'api/mock_api.dart';
 import 'api/mpid_api.dart';
@@ -275,6 +277,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto dco_decode_acp_status_dto(dynamic raw);
 
   @protected
+  AskFirstDto dco_decode_ask_first_dto(dynamic raw);
+
+  @protected
   BandLimitDto dco_decode_band_limit_dto(dynamic raw);
 
   @protected
@@ -331,6 +336,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto dco_decode_box_autoadd_acp_status_dto(dynamic raw);
 
   @protected
+  AskFirstDto dco_decode_box_autoadd_ask_first_dto(dynamic raw);
+
+  @protected
   BandLimitsDto dco_decode_box_autoadd_band_limits_dto(dynamic raw);
 
   @protected
@@ -378,6 +386,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HtW01ReplyDto dco_decode_box_autoadd_ht_w_01_reply_dto(dynamic raw);
+
+  @protected
+  HunterRequestKind dco_decode_box_autoadd_hunter_request_kind(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_i_16(dynamic raw);
@@ -721,6 +732,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HttpRequestDto dco_decode_http_request_dto(dynamic raw);
+
+  @protected
+  HunterRequestKind dco_decode_hunter_request_kind(dynamic raw);
 
   @protected
   int dco_decode_i_16(dynamic raw);
@@ -1276,6 +1290,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto? dco_decode_opt_box_autoadd_acp_status_dto(dynamic raw);
 
   @protected
+  AskFirstDto? dco_decode_opt_box_autoadd_ask_first_dto(dynamic raw);
+
+  @protected
   BloodPressureReadingDto?
   dco_decode_opt_box_autoadd_blood_pressure_reading_dto(dynamic raw);
 
@@ -1312,6 +1329,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HealthClockDto? dco_decode_opt_box_autoadd_health_clock_dto(dynamic raw);
+
+  @protected
+  HunterRequestKind? dco_decode_opt_box_autoadd_hunter_request_kind(
+    dynamic raw,
+  );
 
   @protected
   int? dco_decode_opt_box_autoadd_i_16(dynamic raw);
@@ -2007,6 +2029,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AcpStatusDto sse_decode_acp_status_dto(SseDeserializer deserializer);
 
   @protected
+  AskFirstDto sse_decode_ask_first_dto(SseDeserializer deserializer);
+
+  @protected
   BandLimitDto sse_decode_band_limit_dto(SseDeserializer deserializer);
 
   @protected
@@ -2071,6 +2096,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AcpStatusDto sse_decode_box_autoadd_acp_status_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AskFirstDto sse_decode_box_autoadd_ask_first_dto(
     SseDeserializer deserializer,
   );
 
@@ -2140,6 +2170,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HtW01ReplyDto sse_decode_box_autoadd_ht_w_01_reply_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HunterRequestKind sse_decode_box_autoadd_hunter_request_kind(
     SseDeserializer deserializer,
   );
 
@@ -2583,6 +2618,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HttpRequestDto sse_decode_http_request_dto(SseDeserializer deserializer);
+
+  @protected
+  HunterRequestKind sse_decode_hunter_request_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_i_16(SseDeserializer deserializer);
@@ -3348,6 +3388,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AskFirstDto? sse_decode_opt_box_autoadd_ask_first_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BloodPressureReadingDto?
   sse_decode_opt_box_autoadd_blood_pressure_reading_dto(
     SseDeserializer deserializer,
@@ -3396,6 +3441,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   HealthClockDto? sse_decode_opt_box_autoadd_health_clock_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HunterRequestKind? sse_decode_opt_box_autoadd_hunter_request_kind(
     SseDeserializer deserializer,
   );
 
@@ -4244,6 +4294,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_acp_status_dto(AcpStatusDto self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ask_first_dto(AskFirstDto self, SseSerializer serializer);
+
+  @protected
   void sse_encode_band_limit_dto(BandLimitDto self, SseSerializer serializer);
 
   @protected
@@ -4343,6 +4396,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ask_first_dto(
+    AskFirstDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_band_limits_dto(
     BandLimitsDto self,
     SseSerializer serializer,
@@ -4423,6 +4482,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_ht_w_01_reply_dto(
     HtW01ReplyDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_hunter_request_kind(
+    HunterRequestKind self,
     SseSerializer serializer,
   );
 
@@ -5041,6 +5106,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_http_request_dto(
     HttpRequestDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_hunter_request_kind(
+    HunterRequestKind self,
     SseSerializer serializer,
   );
 
@@ -6023,6 +6094,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_ask_first_dto(
+    AskFirstDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_blood_pressure_reading_dto(
     BloodPressureReadingDto? self,
     SseSerializer serializer,
@@ -6079,6 +6156,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_health_clock_dto(
     HealthClockDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_hunter_request_kind(
+    HunterRequestKind? self,
     SseSerializer serializer,
   );
 

@@ -70,6 +70,9 @@ pub struct ResolvedAction<'a> {
     /// the mapping form `{command, values}` of an entity's `commands:`.
     /// Empty for a plain binding.
     pub fixed_values: Vec<(String, f64)>,
+    /// Whether the value goes out inside the characteristic's CURRENT frame,
+    /// so it has to be read first; see [`qualify_read_back`].
+    pub needs_current: bool,
 }
 
 /// How a role finds and qualifies its command — the one role vocabulary,
@@ -472,6 +475,10 @@ fn resolve_bound_value<'a>(
                     && fixed.is_empty()
                     && writes_whole_field(characteristic, command))
                 .then(|| direct_write(service, characteristic))?
+            })
+            .or_else(|| {
+                (role == SET_VALUE_ROLE && fixed.is_empty())
+                    .then(|| qualify_read_back(entity, service, characteristic, name, command))?
             });
         Some(action)
     })
@@ -529,6 +536,79 @@ fn qualify_defaulted<'a>(
         min: declared.min,
         max: declared.max,
         fixed_values: fixed.to_vec(),
+        needs_current: false,
+    })
+}
+
+/// A command that rewrites a characteristic whole to change one field of it:
+/// a Sleepbud's `set_volume`, whose frame also carries the sound now playing.
+///
+/// Every parameter it leaves open has to be a field the characteristic's own
+/// `format` reads back at the same place, and one of them the entity's value.
+/// Then the frame to write is the frame that is there with that field changed
+///, and nothing else in it needs asking for.
+fn qualify_read_back<'a>(
+    entity: &'a Entity,
+    service: &'a Service,
+    characteristic: &'a Characteristic,
+    name: &'a str,
+    command: &'a Command,
+) -> Option<ResolvedAction<'a>> {
+    if command.advanced
+        || unsupported_write_kind(characteristic, command).is_some()
+        || requires_ordered_writes(characteristic, command)
+        || characteristic.framing.is_some()
+        || characteristic.encryption.is_some()
+        || characteristic.format_match.is_some()
+        || !is_writable(characteristic)
+        || !characteristic
+            .properties
+            .contains(&CharacteristicProperty::Read)
+    {
+        return None;
+    }
+    // The value has to be read from where it is written.
+    let state = entity.state_characteristic.as_deref()?;
+    if !characteristic.uuid.eq_ignore_ascii_case(state) {
+        return None;
+    }
+    let wanted = entity.value_field()?;
+    let format = characteristic.format.as_ref()?;
+    let params = &command.parameters.as_ref()?.params;
+    let mut offset = 0;
+    let mut value: Option<(&str, &crate::spec::types::Parameter)> = None;
+    for element in command.template.as_ref()? {
+        let TemplateElement::Param(param) = element else {
+            offset += 1;
+            continue;
+        };
+        let declared = params.get(param.as_str())?;
+        let width = declared.value_type.fixed_byte_size()?;
+        if declared.is_user_settable() {
+            let field = format.iter().find(|f| f.name == *param)?;
+            if field.offset != offset
+                || field.field_type != declared.value_type
+                || field.mask.is_some()
+            {
+                return None;
+            }
+            if param == wanted {
+                value = Some((param, declared));
+            }
+        }
+        offset += width;
+    }
+    let (value_param, declared) = value?;
+    Some(ResolvedAction {
+        role: SET_VALUE_ROLE,
+        service,
+        characteristic,
+        command_name: Some(name),
+        user_params: vec![value_param],
+        min: declared.min,
+        max: declared.max,
+        fixed_values: Vec::new(),
+        needs_current: true,
     })
 }
 
@@ -696,6 +776,7 @@ fn qualify_valued<'a>(
         min: declared.and_then(|p| p.min),
         max: declared.and_then(|p| p.max),
         fixed_values: fixed.to_vec(),
+        needs_current: false,
     })
 }
 
@@ -761,6 +842,7 @@ fn direct_write<'a>(
         min,
         max,
         fixed_values: Vec::new(),
+        needs_current: false,
     })
 }
 
@@ -1099,6 +1181,7 @@ fn qualify<'a>(
             min: None,
             max: None,
             fixed_values: Vec::new(),
+            needs_current: false,
         });
     }
 
@@ -1133,7 +1216,9 @@ fn qualify<'a>(
             .as_ref()
             .and_then(|set| set.params.get(param_name.as_str()))
             .is_some_and(|p| !p.is_user_settable());
-        if !supplied {
+        // What a button that asks first leaves open is part of its question.
+        let asked = role.role == PRESS.role && command.ask_first.is_some();
+        if !supplied && !asked {
             return None;
         }
     }
@@ -1179,6 +1264,7 @@ fn qualify<'a>(
         min,
         max,
         fixed_values: fixed.to_vec(),
+        needs_current: false,
     })
 }
 

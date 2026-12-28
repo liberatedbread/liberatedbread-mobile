@@ -671,7 +671,7 @@ fn written_bytes(command: &Command) -> Option<Vec<u8>> {
 
 /// How many bytes `command` encodes to, when that does not depend on the
 /// values sent with it.
-fn encoded_len(command: &Command) -> Option<usize> {
+pub(crate) fn encoded_len(command: &Command) -> Option<usize> {
     let len = match &command.template {
         Some(template) => template.iter().try_fold(0, |len, element| {
             Some(
@@ -724,6 +724,10 @@ pub const SPOTLED_RECORD_SCHEME: &str = "spotled_record";
 /// layer seals it per connection.
 pub const CASAMBI_SCHEME: &str = "casambi_operation";
 
+/// A JSON object sent as the Base64 of its text. Stated by
+/// `protocol::anova_mini::bind_handler` at parse time.
+pub const BASE64_TEXT_SCHEME: &str = "base64_text";
+
 /// Whether `name` is a framing scheme this build wraps packets in, rather than
 /// merely parses. A characteristic whose `framing.scheme` is implemented is
 /// sendable through the generic encoder; an unknown one is not.
@@ -737,6 +741,7 @@ pub fn implemented_framing_scheme(name: &str) -> bool {
             | MATTEL_MPID_SCHEME
             | CASAMBI_SCHEME
             | COOLLEDX_FRAME_SCHEME
+            | BASE64_TEXT_SCHEME
     ) || exchange_framing_scheme(name)
 }
 
@@ -862,6 +867,12 @@ fn text_for(name: &str, value: f64, def: &Parameter) -> Result<String, ProtocolE
         value,
         reason: reason.into(),
     };
+    if let Some(decimals @ 1..) = def.decimals {
+        if !value.is_finite() {
+            return Err(invalid("must be a number"));
+        }
+        return Ok(format!("{value:.0$}", usize::from(decimals)));
+    }
     if value.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&value) {
         return Err(invalid("must be a whole number, 0 or more"));
     }
@@ -2072,6 +2083,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let bytes = encode_command(&cmd, &HashMap::new()).unwrap();
         assert_eq!(bytes, vec![0x01, 0x01]);
@@ -2104,6 +2116,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         cmd.parameters = Some(pset([
             ("zone", param(ValueType::Uint8, None, None)),
@@ -2146,6 +2159,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(8),
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("sdk".to_string(), 34.0)]);
         assert_eq!(
@@ -2199,6 +2213,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(8),
             protocol_id: None,
+            ask_first: None,
         };
         let bytes = encode_command(&cmd, &HashMap::new()).unwrap();
         assert_eq!(bytes.len(), 8);
@@ -2225,6 +2240,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(3),
             protocol_id: None,
+            ask_first: None,
         };
         assert!(matches!(
             encode_command(&cmd, &HashMap::new()),
@@ -2253,6 +2269,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("brightness".into(), 75.0)]);
         let bytes = encode_command(&cmd, &params).unwrap();
@@ -2280,6 +2297,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("brightness".into(), 150.0)]);
         assert!(encode_command(&cmd, &params).is_err());
@@ -2304,6 +2322,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2349,6 +2368,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         // 200 -> two-byte varint [0xC8, 0x01], total length 6 (BE in len).
         let bytes = encode_command(&cmd, &HashMap::from([("brightness".into(), 200.0)])).unwrap();
@@ -2386,6 +2406,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         assert!(matches!(
             encode_command(&cmd, &HashMap::new()),
@@ -2422,6 +2443,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2479,6 +2501,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("b".into(), 0x53 as f64), ("c".into(), 0x0A as f64)]);
         assert_eq!(
@@ -2559,6 +2582,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("b".into(), 0x53 as f64)]);
         assert_eq!(
@@ -2596,6 +2620,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: Some(6),
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("b".into(), 0x05 as f64)]);
         assert_eq!(
@@ -2641,6 +2666,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2743,6 +2769,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2831,6 +2858,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -2894,6 +2922,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let out = encode_command(&cmd, &HashMap::from([("arg".into(), 0x10 as f64)])).unwrap();
         let sum = (0xAAu32 + 0x55 + 0x10) as u8;
@@ -3023,6 +3052,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let lo = HashMap::from([("n".into(), -128.0)]);
         assert_eq!(encode_command(&cmd, &lo).unwrap(), vec![0x80]);
@@ -3046,6 +3076,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("n".into(), -2.0)]);
         assert_eq!(
@@ -3075,6 +3106,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         let params = HashMap::from([("n".into(), 4_000_000_000.0)]);
         assert_eq!(
@@ -3149,6 +3181,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         };
         // Even pathological parameter values should be ignored.
         let params = HashMap::from([("nonsense".into(), f64::NAN)]);
@@ -3174,6 +3207,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 
@@ -3328,6 +3362,7 @@ mod tests {
             advanced_reason: None,
             fixed_length: None,
             protocol_id: None,
+            ask_first: None,
         }
     }
 

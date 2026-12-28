@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `present`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `patch_current`, `present`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -110,6 +110,23 @@ Future<EntityWriteDto> encodeEntityValue({
   entityName: entityName,
   entityIndex: entityIndex,
   value: value,
+);
+
+/// [`encode_entity_value`] for an action that names an
+/// [`EntityActionDto::current_from`]: `current` is what that characteristic
+/// just read.
+Future<EntityWriteDto> encodeEntityValueInto({
+  required String specYaml,
+  required String entityName,
+  int? entityIndex,
+  required double value,
+  required List<int> current,
+}) => RustLib.instance.api.crateApiDeviceApiEncodeEntityValueInto(
+  specYaml: specYaml,
+  entityName: entityName,
+  entityIndex: entityIndex,
+  value: value,
+  current: current,
 );
 
 /// The controls a spec declares for one discovered network device.
@@ -1674,6 +1691,71 @@ Future<WemoJoinStatus> wemoNetworkStatus({required String code}) =>
 Future<List<WemoAccessPointDto>> parseWemoApList({required String apList}) =>
     RustLib.instance.api.crateApiDeviceApiParseWemoApList(apList: apList);
 
+/// The question to put before a command that starts heat, water or motion,
+/// and what to check on the device first. See
+/// [`crate::spec::types::AskFirst`].
+class AskFirstDto {
+  final String message;
+  final String confirmLabel;
+
+  /// What the user supplies or may change: every parameter the command
+  /// leaves open, and every defaulted one.
+  final List<ParameterDto> params;
+
+  /// Read this and show it with the question; if it cannot be read, do not
+  /// send. Both or neither are set.
+  final String? readServiceUuid;
+  final String? readCharacteristicUuid;
+
+  /// The decoded field naming the unit the numbers are in.
+  final String? unitField;
+
+  /// The decoded field that must read [`Self::require_value`], and what to
+  /// say when it does not. All three or none are set.
+  final String? requireField;
+  final String? requireValue;
+  final String? refusal;
+
+  const AskFirstDto({
+    required this.message,
+    required this.confirmLabel,
+    required this.params,
+    this.readServiceUuid,
+    this.readCharacteristicUuid,
+    this.unitField,
+    this.requireField,
+    this.requireValue,
+    this.refusal,
+  });
+
+  @override
+  int get hashCode =>
+      message.hashCode ^
+      confirmLabel.hashCode ^
+      params.hashCode ^
+      readServiceUuid.hashCode ^
+      readCharacteristicUuid.hashCode ^
+      unitField.hashCode ^
+      requireField.hashCode ^
+      requireValue.hashCode ^
+      refusal.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AskFirstDto &&
+          runtimeType == other.runtimeType &&
+          message == other.message &&
+          confirmLabel == other.confirmLabel &&
+          params == other.params &&
+          readServiceUuid == other.readServiceUuid &&
+          readCharacteristicUuid == other.readCharacteristicUuid &&
+          unitField == other.unitField &&
+          requireField == other.requireField &&
+          requireValue == other.requireValue &&
+          refusal == other.refusal;
+}
+
 /// A notification the device expects an answer to, and the answer.
 class BleAutoReplyDto {
   final String serviceUuid;
@@ -2785,6 +2867,14 @@ class EntityActionDto {
   /// encoder refuses it. Empty for a plain binding.
   final Map<String, double> fixedParams;
 
+  /// The characteristic to read just before a `set_value`, and hand to
+  /// [`encode_entity_value`] as `current`: the value goes out inside the
+  /// frame that is there. `None` when it stands alone.
+  final String? currentFrom;
+
+  /// What to ask before sending this. `None` sends on the tap.
+  final AskFirstDto? askFirst;
+
   const EntityActionDto({
     required this.role,
     required this.serviceUuid,
@@ -2794,6 +2884,8 @@ class EntityActionDto {
     this.min,
     this.max,
     required this.fixedParams,
+    this.currentFrom,
+    this.askFirst,
   });
 
   @override
@@ -2805,7 +2897,9 @@ class EntityActionDto {
       userParams.hashCode ^
       min.hashCode ^
       max.hashCode ^
-      fixedParams.hashCode;
+      fixedParams.hashCode ^
+      currentFrom.hashCode ^
+      askFirst.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2819,7 +2913,9 @@ class EntityActionDto {
           userParams == other.userParams &&
           min == other.min &&
           max == other.max &&
-          fixedParams == other.fixedParams;
+          fixedParams == other.fixedParams &&
+          currentFrom == other.currentFrom &&
+          askFirst == other.askFirst;
 }
 
 /// A spec-declared sensor or control surface: what to call it, which
