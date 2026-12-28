@@ -11,8 +11,11 @@ pub mod device_info;
 pub mod sig;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use super::traits::DeviceProtocol;
+use super::EncodedFrame;
+use crate::error::ProtocolError;
 
 /// The standard Bluetooth base UUID suffix.
 /// 16-bit UUIDs are expanded to 128-bit as: 0000XXXX-0000-1000-8000-00805f9b34fb
@@ -118,18 +121,31 @@ impl StandardProfile {
         }
     }
 
-    /// What a command of this profile does, in a sentence.
-    pub fn command_description(self, char_uuid: &str, command: &str) -> Option<&'static str> {
+    /// The commands a characteristic of this profile takes.
+    pub fn commands(self, char_uuid: &str) -> &'static [sig::CommandDef] {
         let StandardProfile::Sig(def) = self else {
-            return None;
+            return &[];
         };
         let short = normalize_uuid(char_uuid);
         def.characteristics
             .iter()
-            .filter(|c| c.uuid == short)
-            .flat_map(|c| c.commands)
-            .find(|c| c.name == command)
-            .map(|c| c.description)
+            .find(|c| c.uuid == short)
+            .map_or(&[], |c| c.commands)
+    }
+
+    /// See [`sig::SigServiceProtocol::exchange`].
+    pub fn exchange(
+        self,
+        char_uuid: &str,
+        command: &str,
+        params: &HashMap<String, f64>,
+    ) -> Result<Option<EncodedFrame>, ProtocolError> {
+        match self {
+            StandardProfile::Sig(def) => {
+                sig::SigServiceProtocol(def).exchange(char_uuid, command, params)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Characteristic metadata for this profile (uuid, name, can_read, can_write, can_notify).

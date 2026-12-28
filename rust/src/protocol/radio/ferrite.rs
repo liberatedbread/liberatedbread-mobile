@@ -69,18 +69,7 @@ fn invalid<T>(reason: impl Into<String>) -> Result<T, ProtocolError> {
 }
 
 pub fn crc16(bytes: &[u8]) -> u16 {
-    let mut crc = 0xFFFFu16;
-    for &byte in bytes {
-        crc ^= u16::from(byte) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 {
-                (crc << 1) ^ 0x1021
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
+    crate::codec::crc::crc16_ccitt(0xFFFF, bytes)
 }
 
 fn cobs_encode(bytes: &[u8]) -> Vec<u8> {

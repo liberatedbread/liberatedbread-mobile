@@ -311,6 +311,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BleHandshakeStepDto dco_decode_ble_handshake_step_dto(dynamic raw);
 
   @protected
+  BleKeepAliveDto dco_decode_ble_keep_alive_dto(dynamic raw);
+
+  @protected
   BleProvisioningProfileDto dco_decode_ble_provisioning_profile_dto(
     dynamic raw,
   );
@@ -823,6 +826,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BleHandshakeStepDto> dco_decode_list_ble_handshake_step_dto(dynamic raw);
+
+  @protected
+  List<BleKeepAliveDto> dco_decode_list_ble_keep_alive_dto(dynamic raw);
 
   @protected
   List<BleProvisioningProfileDto> dco_decode_list_ble_provisioning_profile_dto(
@@ -2043,6 +2049,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleKeepAliveDto sse_decode_ble_keep_alive_dto(SseDeserializer deserializer);
+
+  @protected
   BleProvisioningProfileDto sse_decode_ble_provisioning_profile_dto(
     SseDeserializer deserializer,
   );
@@ -2709,6 +2718,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BleHandshakeStepDto> sse_decode_list_ble_handshake_step_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleKeepAliveDto> sse_decode_list_ble_keep_alive_dto(
     SseDeserializer deserializer,
   );
 
@@ -4296,6 +4310,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ble_keep_alive_dto(
+    BleKeepAliveDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ble_provisioning_profile_dto(
     BleProvisioningProfileDto self,
     SseSerializer serializer,
@@ -5204,6 +5224,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_ble_handshake_step_dto(
     List<BleHandshakeStepDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_keep_alive_dto(
+    List<BleKeepAliveDto> self,
     SseSerializer serializer,
   );
 

@@ -21,7 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thermometers, scales, blood pressure cuffs, pulse oximeters, glucose meters,
   bike and running sensors, power meters, gym machines and weather sensors that
   follow the Bluetooth standard now show their readings instead of raw bytes.
-  Key finders can be made to alert. Gym machines are read, not controlled. Not
+  Key finders can be made to alert. Not yet tried on real hardware.
+- **Controls for standard gym machines, bike sensors and clocks.** Any treadmill,
+  bike or rower that follows the Bluetooth standard can be started, paused,
+  stopped and given a speed, incline, resistance or power. A treadmill gets big
+  buttons, asks before the belt starts, and offers no speed slider until it has
+  said how fast it goes. Power meters can be zeroed, bike and running sensors
+  reset, and standard clocks set to the phone's time. Not yet tried on real
+  hardware.
+- **Devices that hang up on a quiet phone stay connected.** While a device's
+  screen is open the app now sends the small message its maker's app does, for
+  Govee lights, Acaia scales, Even G1 glasses, Marstek batteries and others. Not
   yet tried on real hardware.
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.

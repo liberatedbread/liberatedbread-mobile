@@ -150,17 +150,7 @@ pub fn fragment_packet(request: super::image_upload::FragmentRequest<'_>) -> Vec
 
 /// CRC-8, polynomial 0x07, initial value 0xFF, no reflection, no final XOR.
 pub fn crc8(data: &[u8]) -> u8 {
-    data.iter().fold(0xFF, |mut crc, byte| {
-        crc ^= byte;
-        for _ in 0..8 {
-            crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ 0x07
-            } else {
-                crc << 1
-            };
-        }
-        crc
-    })
+    crate::codec::crc::crc8(0x07, 0xFF, data)
 }
 
 /// AES-128-CTR over `data` in place, the whole 16-byte block counting as one

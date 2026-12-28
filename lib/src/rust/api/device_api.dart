@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `present`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `answered_protocol_tokens`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `present`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `service_data_evidence`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -1111,7 +1111,7 @@ Future<List<ScanMatch>> matchScannedDevice({
 /// Encode a named command into bytes for a BLE write.
 ///
 /// Provide either `spec_yaml` (custom device) or `service_uuid` (standard
-/// profile — though standard profiles are read-only). When both are supplied,
+/// profile). When both are supplied,
 /// the spec wins — see [`select_protocol`].
 Future<Uint8List> encodeCommand({
   String? specYaml,
@@ -1218,8 +1218,11 @@ Future<PanelResolutionDto?> panelResolutionFromReply({
 /// answers in between. `None` for every command that is only a write, which
 /// [`encode_command_writes`] encodes; that one refuses what this returns a
 /// plan for, so a caller asks here first.
+///
+/// With no spec, `service_uuid` names a standard service, as for
+/// [`encode_command_writes`]: its control points answer every command.
 Future<ImageWritePlanDto?> encodeCommandExchange({
-  required String specYaml,
+  String? specYaml,
   String? serviceUuid,
   required String charUuid,
   required String commandName,
@@ -1725,14 +1728,20 @@ class BleHandshakeDto {
   /// characteristic.
   final List<BleAutoReplyDto> replies;
 
+  /// What to go on sending, once the steps are done, for as long as the
+  /// link is up.
+  final List<BleKeepAliveDto> timers;
+
   const BleHandshakeDto({
     required this.steps,
     required this.described,
     required this.replies,
+    this.timers = const [],
   });
 
   @override
-  int get hashCode => steps.hashCode ^ described.hashCode ^ replies.hashCode;
+  int get hashCode =>
+      steps.hashCode ^ described.hashCode ^ replies.hashCode ^ timers.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1741,7 +1750,8 @@ class BleHandshakeDto {
           runtimeType == other.runtimeType &&
           steps == other.steps &&
           described == other.described &&
-          replies == other.replies;
+          replies == other.replies &&
+          timers == other.timers;
 }
 
 /// One step of a connect-time handshake, addressed and ready to run.
@@ -1796,6 +1806,41 @@ class BleHandshakeStepDto {
           read == other.read &&
           subscribe == other.subscribe &&
           delayMs == other.delayMs;
+}
+
+/// A write to repeat while connected, so that the device does not hang up.
+class BleKeepAliveDto {
+  final String serviceUuid;
+  final String characteristicUuid;
+  final int everyMs;
+
+  /// One is sent each time, in order and then from the first again: a frame
+  /// that carries a counter is a different frame every time.
+  final List<Uint8List> writes;
+
+  const BleKeepAliveDto({
+    required this.serviceUuid,
+    required this.characteristicUuid,
+    required this.everyMs,
+    required this.writes,
+  });
+
+  @override
+  int get hashCode =>
+      serviceUuid.hashCode ^
+      characteristicUuid.hashCode ^
+      everyMs.hashCode ^
+      writes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BleKeepAliveDto &&
+          runtimeType == other.runtimeType &&
+          serviceUuid == other.serviceUuid &&
+          characteristicUuid == other.characteristicUuid &&
+          everyMs == other.everyMs &&
+          writes == other.writes;
 }
 
 /// One spec's `ble_provisioning` setup method — the answer to "which devices
@@ -4960,7 +5005,8 @@ class ParameterDto {
   final String? auto;
 
   /// Where the client fetches this value: `credential:<name>`, a secret
-  /// stored at pairing. Never a control, and never defaulted — a send that
+  /// stored at pairing, or `phone_clock`, the seconds since 1970 as the
+  /// clock on the wall shows them. Never a control, and never defaulted — a send that
   /// reaches the wire without it must fail visibly.
   final String? source;
 

@@ -34,6 +34,7 @@ import 'rabbit_air_controls_panel.dart';
 import 'raw_characteristic_widget.dart';
 import 'reading_history_card.dart';
 import 'setpoint_control_card.dart';
+import 'standard_treadmill_card.dart';
 import 'switch_control_card.dart';
 import 'treadmill_control_card.dart';
 import 'typed_characteristic_widget.dart';
@@ -330,13 +331,29 @@ class DeviceControlPanel extends ConsumerWidget {
         healthPlan != null ||
         (readings.isNotEmpty && category == DeviceCategory.sensor);
 
+    // One nobody wrote a spec for gets the same card from the Bluetooth
+    // standard. Not before the match is in: a walking pad speaks the standard
+    // too, and its own spec knows better.
+    final standardTreadmill =
+        outcome == null || category == DeviceCategory.treadmill
+        ? null
+        : services
+              .where(
+                (s) =>
+                    isStandardTreadmill(s) &&
+                    standard.containsKey(normalizeUuid(s.uuid)) &&
+                    (match == null ||
+                        findServiceForUuid(match.spec, s.uuid) == null),
+              )
+              .firstOrNull;
+
     // A treadmill's Start/Stop/Target Speed are the card's big buttons and
     // slider above everything; listing them again as generic cards under it
     // drew every verb twice.
     final drawnByTreadmillCard =
         match != null && category == DeviceCategory.treadmill
         ? treadmillCardEntityNames(
-            match.spec,
+            match.spec.services,
             services,
             match.spec.entities.where(forThisDevice).toList(),
           )
@@ -620,12 +637,19 @@ class DeviceControlPanel extends ConsumerWidget {
       // but start/stop on a moving belt should not require finding the right
       // characteristic first. The card decides for itself whether the matched
       // spec resolves any verbs and renders nothing when it does not.
+      if (standardTreadmill != null)
+        StandardTreadmillCard(
+          key: const ValueKey('standard-treadmill-card'),
+          deviceId: deviceId,
+          service: standardTreadmill,
+          standard: standard[normalizeUuid(standardTreadmill.uuid)]!,
+        ),
       if (match != null && category == DeviceCategory.treadmill)
         TreadmillControlCard(
           key: const ValueKey('treadmill-control-card'),
           deviceId: deviceId,
           specYaml: match.yaml,
-          spec: match.spec,
+          specServices: match.spec.services,
           services: services,
           // Narrowed by the same rule the cards below use. A walking-pad spec
           // declares a Start, a Stop and a Target Speed per protocol
@@ -1532,6 +1556,9 @@ class _ServiceCardState extends State<_ServiceCard> {
               specYaml: null,
               specChar: standardChar,
               discovered: char,
+              excludedCommands: isStandardTreadmill(service)
+                  ? standardTreadmillCommands
+                  : const {},
             );
           }
           if (matched != null && specChar != null) {

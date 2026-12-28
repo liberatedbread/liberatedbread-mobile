@@ -25,7 +25,7 @@
 //! The spec states the transfer as prose and declares no `image_upload`
 //! feature, so [`bind_handler`] adds both when the spec is parsed.
 
-use super::image_upload::{image_feature, is_writable, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE};
+use super::image_upload::{check_payload, image_feature, is_writable, validate_rgb_canvas};
 use super::{idotmatrix::Crc32, popled};
 use super::{EncodedFrame, EncodedWrite, PanelQuery, ReplyWait};
 use crate::codec::types::encode_command;
@@ -198,14 +198,7 @@ fn upload_plan(
     file: &[u8],
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
     let (command, notify) = resolve_channels(spec)?;
     let mut plan = EncodedFrame {
         inter_write_delay_ms: INTER_WRITE_DELAY_MS,

@@ -140,6 +140,7 @@ export '../src/rust/api/device_api.dart'
         BleAutoReplyDto,
         BleHandshakeDto,
         BleHandshakeStepDto,
+        BleKeepAliveDto,
         StateTopicFallbackDto,
         WindowedStreamDto;
 
@@ -365,7 +366,7 @@ abstract class SpecCodec {
   /// null for one [encodeCommandWrites] encodes. That one refuses what this
   /// returns a plan for, so ask here first.
   Future<ImageWritePlanDto?> encodeCommandExchange({
-    required String specYaml,
+    String? specYaml,
     String? serviceUuid,
     required String charUuid,
     required String commandName,

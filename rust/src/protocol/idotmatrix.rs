@@ -48,7 +48,7 @@
 //! frame, exactly like the live paths of the other displays.
 
 use super::image_upload::{
-    declared_max_chunk_size, image_feature, is_writable, validate_rgb_canvas, MIN_PAYLOAD_PER_WRITE,
+    check_payload, declared_max_chunk_size, image_feature, is_writable, validate_rgb_canvas,
 };
 use super::{EncodedFrame, EncodedWrite};
 use crate::codec::types::encode_command;
@@ -105,14 +105,7 @@ pub fn encode_framed_upload(
     max_payload_per_write: usize,
 ) -> Result<EncodedFrame, ProtocolError> {
     validate_rgb_canvas(spec, rgb, width, height)?;
-    if max_payload_per_write < MIN_PAYLOAD_PER_WRITE {
-        return Err(ProtocolError::ImageDimensionsInvalid {
-            reason: format!(
-                "max_payload_per_write {max_payload_per_write} is below the BLE minimum of \
-                 {MIN_PAYLOAD_PER_WRITE}"
-            ),
-        });
-    }
+    check_payload(max_payload_per_write)?;
 
     let upload_char = resolve_upload_characteristic(spec)?;
     let mut writes = Vec::new();

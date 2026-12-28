@@ -20,8 +20,9 @@
 
 use crate::codec::types::{DecodedValue, DecodedValues};
 use crate::error::ProtocolError;
-use crate::protocol::health::{decode_sfloat, valid_timestamp, MMHG_PER_KPA};
+use crate::protocol::health::{decode_sfloat, is_leap, valid_timestamp, MMHG_PER_KPA};
 use crate::protocol::traits::{DeviceProtocol, FieldMeta};
+use crate::protocol::{EncodedFrame, EncodedWrite, ReplyField, ReplyWait};
 use std::collections::HashMap;
 
 /// One characteristic of a standard service.
@@ -35,14 +36,83 @@ pub struct CharDef {
     /// Every field [`decode`] may report for it, with its unit.
     pub fields: &'static [(&'static str, Option<&'static str>)],
     pub commands: &'static [CommandDef],
+    /// Set for a control point: a characteristic that answers every write.
+    pub answers: Option<Answers>,
 }
 
-/// A fixed write a standard characteristic accepts.
+/// How a control point answers: `[code, the op it was sent, result]`, where a
+/// result of 1 means done.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Answers {
+    pub code: u8,
+    /// How long the device may take to act before it answers.
+    pub timeout_ms: u32,
+    /// The op that must be sent before a command is listened to.
+    pub ask_first: Option<u8>,
+}
+
+/// A write a standard characteristic accepts: fixed bytes, then each
+/// parameter.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CommandDef {
     pub name: &'static str,
     pub description: &'static str,
     pub bytes: &'static [u8],
+    pub params: &'static [ParamDef],
+    /// Sent without waiting to be let in, because waiting is the greater risk.
+    pub urgent: bool,
+}
+
+/// One value of a [`CommandDef`]. The range is in raw counts, as a spec's is.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ParamDef {
+    pub name: &'static str,
+    pub wire: Wire,
+    pub min: i64,
+    pub max: i64,
+    /// Raw counts to one unit.
+    pub per_unit: u32,
+    pub unit: Option<&'static str>,
+    /// What each value from [`Self::min`] up is called, for a choice.
+    pub labels: &'static [&'static str],
+}
+
+/// How a [`ParamDef`] is written, little-endian.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    U8,
+    U16,
+    I16,
+    /// The phone's own date and time as the Current Time record. The caller
+    /// gives the seconds since 1970 on the clock on the wall, time zone and
+    /// all; the user is never asked.
+    Clock,
+}
+
+impl Wire {
+    pub fn type_name(self) -> &'static str {
+        match self {
+            Wire::U8 => "uint8",
+            Wire::U16 => "uint16",
+            Wire::I16 => "int16",
+            Wire::Clock => "uint32",
+        }
+    }
+}
+
+const fn command(
+    name: &'static str,
+    description: &'static str,
+    bytes: &'static [u8],
+    params: &'static [ParamDef],
+) -> CommandDef {
+    CommandDef {
+        name,
+        description,
+        bytes,
+        params,
+        urgent: false,
+    }
 }
 
 /// A standard service: its short UUID, name and characteristics.
@@ -65,6 +135,7 @@ const fn read(
         can_notify: false,
         fields,
         commands: &[],
+        answers: None,
     }
 }
 
@@ -80,6 +151,7 @@ const fn notify(
         can_notify: true,
         fields,
         commands: &[],
+        answers: None,
     }
 }
 
@@ -91,43 +163,252 @@ const fn write(uuid: &'static str, name: &'static str, commands: &'static [Comma
         can_notify: false,
         fields: &[],
         commands,
+        answers: None,
+    }
+}
+
+/// A control point. Its answer is a field so that it is subscribed to: a
+/// device refuses a command nobody is listening for the answer to.
+const fn control(
+    uuid: &'static str,
+    name: &'static str,
+    fields: &'static [(&'static str, Option<&'static str>)],
+    commands: &'static [CommandDef],
+    answers: Answers,
+) -> CharDef {
+    CharDef {
+        uuid,
+        name,
+        can_read: false,
+        can_notify: true,
+        fields,
+        commands,
+        answers: Some(answers),
     }
 }
 
 const ALERT_COMMANDS: &[CommandDef] = &[
-    CommandDef {
-        name: "high_alert",
-        description: "Sound or flash the strongest alert the device has.",
-        bytes: &[2],
-    },
-    CommandDef {
-        name: "mild_alert",
-        description: "Sound or flash a gentler alert.",
-        bytes: &[1],
-    },
-    CommandDef {
-        name: "stop_alert",
-        description: "Stop alerting.",
-        bytes: &[0],
-    },
+    command(
+        "high_alert",
+        "Sound or flash the strongest alert the device has.",
+        &[2],
+        &[],
+    ),
+    command("mild_alert", "Sound or flash a gentler alert.", &[1], &[]),
+    command("stop_alert", "Stop alerting.", &[0], &[]),
 ];
 
 const LINK_LOSS_COMMANDS: &[CommandDef] = &[
+    command(
+        "high_alert_when_link_is_lost",
+        "Alert loudly when the connection drops.",
+        &[2],
+        &[],
+    ),
+    command(
+        "mild_alert_when_link_is_lost",
+        "Alert gently when the connection drops.",
+        &[1],
+        &[],
+    ),
+    command(
+        "stay_quiet_when_link_is_lost",
+        "Do nothing when the connection drops.",
+        &[0],
+        &[],
+    ),
+];
+
+/// Where a bike or running sensor can say it is mounted, by its number.
+const SENSOR_LOCATIONS: &[&str] = &[
+    "other",
+    "top of shoe",
+    "in shoe",
+    "hip",
+    "front wheel",
+    "left crank",
+    "right crank",
+    "left pedal",
+    "right pedal",
+    "front hub",
+    "rear dropout",
+    "chainstay",
+    "rear wheel",
+    "rear hub",
+    "chest",
+    "spider",
+    "chain ring",
+];
+
+const SENSOR_LOCATION: &[ParamDef] = &[ParamDef {
+    name: "worn_on",
+    wire: Wire::U8,
+    min: 0,
+    max: 16,
+    per_unit: 1,
+    unit: None,
+    labels: SENSOR_LOCATIONS,
+}];
+
+const SET_SENSOR_LOCATION: &str =
+    "Tell the sensor where it is mounted. It refuses places it was not made for.";
+
+const RUNNING_CONTROLS: &[CommandDef] = &[
+    command(
+        "reset_distance",
+        "Start counting distance from zero.",
+        &[0x01, 0, 0, 0, 0],
+        &[],
+    ),
+    command(
+        "calibrate_sensor",
+        "Start the sensor's own calibration. Its manual says how to hold or move it meanwhile.",
+        &[0x02],
+        &[],
+    ),
+    command(
+        "set_sensor_location",
+        SET_SENSOR_LOCATION,
+        &[0x03],
+        SENSOR_LOCATION,
+    ),
+];
+
+const CYCLING_CONTROLS: &[CommandDef] = &[
+    command(
+        "reset_wheel_revolutions",
+        "Start counting wheel turns from zero.",
+        &[0x01, 0, 0, 0, 0],
+        &[],
+    ),
+    command(
+        "set_sensor_location",
+        SET_SENSOR_LOCATION,
+        &[0x03],
+        SENSOR_LOCATION,
+    ),
+];
+
+const POWER_CONTROLS: &[CommandDef] = &[
+    command(
+        "zero_offset",
+        "Calibrate the power meter. Get off the bike and hold the cranks still, \
+         straight up and down.",
+        &[0x0C],
+        &[],
+    ),
+    command(
+        "set_crank_length",
+        "Set the crank length the power is worked out from.",
+        &[0x04],
+        &[ParamDef {
+            name: "crank_length",
+            wire: Wire::U16,
+            min: 200,
+            max: 400,
+            per_unit: 2,
+            unit: Some("mm"),
+            labels: &[],
+        }],
+    ),
+    command(
+        "set_sensor_location",
+        SET_SENSOR_LOCATION,
+        &[0x02],
+        SENSOR_LOCATION,
+    ),
+];
+
+const SPEED_CADENCE_ANSWERS: Answers = Answers {
+    code: 0x10,
+    timeout_ms: 30_000,
+    ask_first: None,
+};
+
+/// The names here are the ones the app's treadmill card looks for.
+const GYM_CONTROLS: &[CommandDef] = &[
+    command(
+        "start_or_resume",
+        "Start the machine, or carry on after a pause. A treadmill's belt starts \
+         moving, perhaps at its last speed.",
+        &[0x07],
+        &[],
+    ),
+    command(
+        "pause",
+        "Pause the workout. A treadmill's belt slows to a stop.",
+        &[0x08, 0x02],
+        &[],
+    ),
     CommandDef {
-        name: "high_alert_when_link_is_lost",
-        description: "Alert loudly when the connection drops.",
-        bytes: &[2],
+        name: "stop",
+        description: "Stop the machine.",
+        bytes: &[0x08, 0x01],
+        params: &[],
+        urgent: true,
     },
-    CommandDef {
-        name: "mild_alert_when_link_is_lost",
-        description: "Alert gently when the connection drops.",
-        bytes: &[1],
-    },
-    CommandDef {
-        name: "stay_quiet_when_link_is_lost",
-        description: "Do nothing when the connection drops.",
-        bytes: &[0],
-    },
+    command(
+        "set_target_speed",
+        "Set the speed. A moving belt changes speed at once.",
+        &[0x02],
+        &[ParamDef {
+            name: "target_speed",
+            wire: Wire::U16,
+            min: 0,
+            max: 2500,
+            per_unit: 100,
+            unit: Some("km/h"),
+            labels: &[],
+        }],
+    ),
+    command(
+        "set_target_incline",
+        "Set how steep the deck is.",
+        &[0x03],
+        &[ParamDef {
+            name: "target_incline",
+            wire: Wire::I16,
+            min: -100,
+            max: 400,
+            per_unit: 10,
+            unit: Some("%"),
+            labels: &[],
+        }],
+    ),
+    command(
+        "set_target_resistance",
+        "Set how hard it is to turn, on the machine's own scale.",
+        &[0x04],
+        &[ParamDef {
+            name: "target_resistance",
+            wire: Wire::U8,
+            min: 0,
+            max: 255,
+            per_unit: 10,
+            unit: None,
+            labels: &[],
+        }],
+    ),
+    command(
+        "set_target_power",
+        "Have the machine hold you at this power, whatever your pace.",
+        &[0x05],
+        &[ParamDef {
+            name: "target_power",
+            wire: Wire::I16,
+            min: 0,
+            max: 1500,
+            per_unit: 1,
+            unit: Some("W"),
+            labels: &[],
+        }],
+    ),
+    command(
+        "reset_machine",
+        "Put the machine's targets back to how it starts up.",
+        &[0x01],
+        &[],
+    ),
 ];
 
 const TEMPERATURE_FIELDS: &[(&str, Option<&str>)] = &[
@@ -198,6 +479,7 @@ pub const SERVICES: &[ServiceDef] = &[
             can_notify: false,
             fields: &[("alert_level", None)],
             commands: LINK_LOSS_COMMANDS,
+            answers: None,
         }],
     },
     ServiceDef {
@@ -218,7 +500,21 @@ pub const SERVICES: &[ServiceDef] = &[
             can_read: true,
             can_notify: true,
             fields: &[("device_time", None)],
-            commands: &[],
+            commands: &[command(
+                "set_to_phone_time",
+                "Set the device's clock to this phone's date and time.",
+                &[],
+                &[ParamDef {
+                    name: "phone_time",
+                    wire: Wire::Clock,
+                    min: 0,
+                    max: u32::MAX as i64,
+                    per_unit: 1,
+                    unit: None,
+                    labels: &[],
+                }],
+            )],
+            answers: None,
         }],
     },
     ServiceDef {
@@ -244,17 +540,20 @@ pub const SERVICES: &[ServiceDef] = &[
                 can_read: false,
                 can_notify: true,
                 fields: &[("meter_answer", None)],
+                answers: None,
                 commands: &[
-                    CommandDef {
-                        name: "send_latest_record",
-                        description: "Ask the meter for its newest stored reading.",
-                        bytes: &[0x01, 0x06],
-                    },
-                    CommandDef {
-                        name: "send_all_records",
-                        description: "Ask the meter for every stored reading.",
-                        bytes: &[0x01, 0x01],
-                    },
+                    command(
+                        "send_latest_record",
+                        "Ask the meter for its newest stored reading.",
+                        &[0x01, 0x06],
+                        &[],
+                    ),
+                    command(
+                        "send_all_records",
+                        "Ask the meter for every stored reading.",
+                        &[0x01, 0x01],
+                        &[],
+                    ),
                 ],
             },
         ],
@@ -286,11 +585,12 @@ pub const SERVICES: &[ServiceDef] = &[
             write(
                 "2a39",
                 "Heart Rate Control",
-                &[CommandDef {
-                    name: "reset_energy_expended",
-                    description: "Start counting energy expended from zero.",
-                    bytes: &[0x01],
-                }],
+                &[command(
+                    "reset_energy_expended",
+                    "Start counting energy expended from zero.",
+                    &[0x01],
+                    &[],
+                )],
             ),
         ],
     },
@@ -309,47 +609,81 @@ pub const SERVICES: &[ServiceDef] = &[
     ServiceDef {
         uuid: "1814",
         name: "Running Speed and Cadence",
-        characteristics: &[notify(
-            "2a53",
-            "Running Measurement",
-            &[
-                ("speed", Some("km/h")),
-                ("cadence", Some("steps/min")),
-                ("stride_length", Some("m")),
-                ("distance", Some("m")),
-                ("gait", None),
-            ],
-        )],
+        characteristics: &[
+            notify(
+                "2a53",
+                "Running Measurement",
+                &[
+                    ("speed", Some("km/h")),
+                    ("cadence", Some("steps/min")),
+                    ("stride_length", Some("m")),
+                    ("distance", Some("m")),
+                    ("gait", None),
+                ],
+            ),
+            read("2a5d", "Sensor Location", &[("worn_on", None)]),
+            control(
+                "2a55",
+                "Sensor Controls",
+                &[("sensor_answer", None)],
+                RUNNING_CONTROLS,
+                SPEED_CADENCE_ANSWERS,
+            ),
+        ],
     },
     ServiceDef {
         uuid: "1816",
         name: "Cycling Speed and Cadence",
-        characteristics: &[notify(
-            "2a5b",
-            "Cycling Measurement",
-            &[
-                ("cadence", Some("rpm")),
-                ("wheel_speed", Some("rpm")),
-                ("wheel_revolutions", None),
-                ("crank_revolutions", None),
-            ],
-        )],
+        characteristics: &[
+            notify(
+                "2a5b",
+                "Cycling Measurement",
+                &[
+                    ("cadence", Some("rpm")),
+                    ("wheel_speed", Some("rpm")),
+                    ("wheel_revolutions", None),
+                    ("crank_revolutions", None),
+                ],
+            ),
+            read("2a5d", "Sensor Location", &[("worn_on", None)]),
+            control(
+                "2a55",
+                "Sensor Controls",
+                &[("sensor_answer", None)],
+                CYCLING_CONTROLS,
+                SPEED_CADENCE_ANSWERS,
+            ),
+        ],
     },
     ServiceDef {
         uuid: "1818",
         name: "Cycling Power",
-        characteristics: &[notify(
-            "2a63",
-            "Cycling Power Measurement",
-            &[
-                ("power", Some("W")),
-                ("cadence", Some("rpm")),
-                ("wheel_speed", Some("rpm")),
-                ("pedal_power_balance", Some("%")),
-                ("accumulated_torque", Some("N·m")),
-                ("accumulated_energy", Some("kJ")),
-            ],
-        )],
+        characteristics: &[
+            notify(
+                "2a63",
+                "Cycling Power Measurement",
+                &[
+                    ("power", Some("W")),
+                    ("cadence", Some("rpm")),
+                    ("wheel_speed", Some("rpm")),
+                    ("pedal_power_balance", Some("%")),
+                    ("accumulated_torque", Some("N·m")),
+                    ("accumulated_energy", Some("kJ")),
+                ],
+            ),
+            read("2a5d", "Sensor Location", &[("worn_on", None)]),
+            control(
+                "2a66",
+                "Power Meter Controls",
+                &[("sensor_answer", None), ("zero_offset", None)],
+                POWER_CONTROLS,
+                Answers {
+                    code: 0x20,
+                    timeout_ms: 30_000,
+                    ask_first: None,
+                },
+            ),
+        ],
     },
     ServiceDef {
         uuid: "181a",
@@ -450,6 +784,18 @@ pub const SERVICES: &[ServiceDef] = &[
         uuid: "1826",
         name: "Fitness Machine",
         characteristics: &[
+            control(
+                "2ad9",
+                "Machine Controls",
+                &[("machine_answer", None)],
+                GYM_CONTROLS,
+                Answers {
+                    code: 0x80,
+                    timeout_ms: 5_000,
+                    ask_first: Some(0x00),
+                },
+            ),
+            notify("2ada", "Machine Status", &[("machine_status", None)]),
             notify("2acd", "Treadmill", FITNESS_FIELDS),
             notify("2ace", "Cross Trainer", FITNESS_FIELDS),
             notify("2ad1", "Rower", FITNESS_FIELDS),
@@ -461,7 +807,45 @@ pub const SERVICES: &[ServiceDef] = &[
                 can_notify: true,
                 fields: &[("training_status", None)],
                 commands: &[],
+                answers: None,
             },
+            read("2acc", "Machine Features", &[("can_be_set", None)]),
+            read(
+                "2ad4",
+                "Speed Range",
+                &[
+                    ("lowest_speed", Some("km/h")),
+                    ("highest_speed", Some("km/h")),
+                    ("speed_step", Some("km/h")),
+                ],
+            ),
+            read(
+                "2ad5",
+                "Incline Range",
+                &[
+                    ("lowest_incline", Some("%")),
+                    ("highest_incline", Some("%")),
+                    ("incline_step", Some("%")),
+                ],
+            ),
+            read(
+                "2ad6",
+                "Resistance Range",
+                &[
+                    ("lowest_resistance", None),
+                    ("highest_resistance", None),
+                    ("resistance_step", None),
+                ],
+            ),
+            read(
+                "2ad8",
+                "Power Range",
+                &[
+                    ("lowest_power", Some("W")),
+                    ("highest_power", Some("W")),
+                    ("power_step", Some("W")),
+                ],
+            ),
         ],
     },
 ];
@@ -478,6 +862,7 @@ const fn environment(
         can_notify: true,
         fields,
         commands: &[],
+        answers: None,
     }
 }
 
@@ -496,26 +881,149 @@ impl SigServiceProtocol {
     }
 }
 
-impl DeviceProtocol for SigServiceProtocol {
-    fn encode_command(
+impl SigServiceProtocol {
+    fn find(
         &self,
         char_uuid: &str,
         command_name: &str,
-        _params: &HashMap<String, f64>,
-    ) -> Result<Vec<u8>, ProtocolError> {
+    ) -> Decoded<(&'static CharDef, &'static CommandDef)> {
         let def =
             self.char_def(char_uuid)
                 .ok_or_else(|| ProtocolError::CharacteristicNotFound {
                     uuid: char_uuid.to_string(),
                 })?;
-        def.commands
+        let command = def
+            .commands
             .iter()
             .find(|c| c.name == command_name)
-            .map(|c| c.bytes.to_vec())
             .ok_or_else(|| ProtocolError::CommandNotFound {
                 uuid: char_uuid.to_string(),
                 command: command_name.to_string(),
-            })
+            })?;
+        Ok((def, command))
+    }
+
+    /// The conversation a command to a control point is, or `None` for one
+    /// that is only a write.
+    pub fn exchange(
+        &self,
+        char_uuid: &str,
+        command_name: &str,
+        params: &HashMap<String, f64>,
+    ) -> Result<Option<EncodedFrame>, ProtocolError> {
+        let (def, command) = self.find(char_uuid, command_name)?;
+        let Some(answers) = &def.answers else {
+            return Ok(None);
+        };
+        let wait = |after_write, op, must_carry| ReplyWait {
+            after_write,
+            characteristic_uuid: char_uuid.to_string(),
+            expect_prefix: vec![answers.code, op],
+            must_carry,
+            error_prefixes: Vec::new(),
+            timeout_ms: answers.timeout_ms,
+        };
+        let mut plan = EncodedFrame::default();
+        let mut write = |bytes| {
+            plan.writes.push(EncodedWrite {
+                characteristic_uuid: char_uuid.to_string(),
+                bytes,
+            });
+            plan.writes.len() - 1
+        };
+        let mut waits = Vec::new();
+        if let Some(op) = answers.ask_first {
+            let asked = write(vec![op]);
+            // Any answer will do: some machines refuse the request and then
+            // obey, and one that will not obey says so to the command itself.
+            if !command.urgent {
+                waits.push(wait(asked, op, None));
+            }
+        }
+        let bytes = encode(command, params)?;
+        let op = bytes[0];
+        let sent = write(bytes);
+        let done = ReplyField {
+            offset: 2,
+            bytes: vec![1],
+        };
+        waits.push(wait(sent, op, Some(done)));
+        plan.packets = plan.writes.len() as u32;
+        plan.reply_waits = waits;
+        Ok(Some(plan))
+    }
+}
+
+/// A command's fixed bytes, then its parameters.
+fn encode(command: &CommandDef, params: &HashMap<String, f64>) -> Result<Vec<u8>, ProtocolError> {
+    let mut bytes = command.bytes.to_vec();
+    for param in command.params {
+        let value = *params
+            .get(param.name)
+            .ok_or_else(|| ProtocolError::ParameterMissing(param.name.to_string()))?;
+        let raw = value.round();
+        // NaN is in no range, so this refuses it too.
+        if !(param.min as f64..=param.max as f64).contains(&raw) {
+            return Err(ProtocolError::ParameterInvalid {
+                name: param.name.to_string(),
+                value,
+                reason: format!("must be between {} and {}", param.min, param.max),
+            });
+        }
+        let raw = raw as i64;
+        match param.wire {
+            Wire::U8 => bytes.push(raw as u8),
+            Wire::U16 => bytes.extend((raw as u16).to_le_bytes()),
+            Wire::I16 => bytes.extend((raw as i16).to_le_bytes()),
+            Wire::Clock => bytes.extend(current_time(raw)),
+        }
+    }
+    Ok(bytes)
+}
+
+/// The Current Time record for `seconds` since 1970, set by hand.
+fn current_time(seconds: i64) -> [u8; 10] {
+    let (days, second) = (seconds / 86_400, seconds % 86_400);
+    let (mut year, mut day) = (1970u16, days);
+    let leap = |year: u16| is_leap(i32::from(year));
+    while day >= 365 + i64::from(leap(year)) {
+        day -= 365 + i64::from(leap(year));
+        year += 1;
+    }
+    let february = 28 + i64::from(leap(year));
+    let mut month = 1;
+    for length in [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+        if day < length {
+            break;
+        }
+        day -= length;
+        month += 1;
+    }
+    let [low, high] = year.to_le_bytes();
+    [
+        low,
+        high,
+        month,
+        day as u8 + 1,
+        (second / 3600) as u8,
+        (second / 60 % 60) as u8,
+        (second % 60) as u8,
+        // Monday is 1, and 1970 began on a Thursday.
+        ((days + 3) % 7) as u8 + 1,
+        0,
+        // Adjusted by hand.
+        1,
+    ]
+}
+
+impl DeviceProtocol for SigServiceProtocol {
+    fn encode_command(
+        &self,
+        char_uuid: &str,
+        command_name: &str,
+        params: &HashMap<String, f64>,
+    ) -> Result<Vec<u8>, ProtocolError> {
+        encode(self.find(char_uuid, command_name)?.1, params)
     }
 
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {
@@ -722,6 +1230,19 @@ fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedVal
         }
         "2a35" => blood_pressure(r, f, false)?,
         "2a36" => blood_pressure(r, f, true)?,
+        "2a5d" => f.text("worn_on", label(r.uint(1)?, SENSOR_LOCATIONS)),
+        "2a55" => {
+            control_answer(def, "sensor_answer", r, f)?;
+        }
+        "2a66" => {
+            // Calibrating answers with the offset it found.
+            if control_answer(def, "sensor_answer", r, f)? == Some((0x0C, 1)) {
+                f.number("zero_offset", f64::from(r.int(2)?), 0);
+            }
+        }
+        "2ad9" => {
+            control_answer(def, "machine_answer", r, f)?;
+        }
         "2a53" => running(r, f)?,
         "2a5b" => cycling(recent, bytes, f)?,
         "2a63" => cycling_power(recent, bytes, f)?,
@@ -792,9 +1313,107 @@ fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedVal
             ];
             f.text("training_status", label(r.uint(1)?, STATES));
         }
+        "2ada" => machine_status(r, f)?,
+        "2acc" => {
+            r.take(4)?;
+            let settable = r.uint(4)?;
+            const TARGETS: &[(u32, &str)] = &[
+                (0, "speed"),
+                (1, "incline"),
+                (2, "resistance"),
+                (3, "power"),
+                (4, "heart rate"),
+                (16, "cadence"),
+            ];
+            let names: Vec<_> = TARGETS
+                .iter()
+                .filter(|(bit, _)| settable & (1 << bit) != 0)
+                .map(|(_, name)| *name)
+                .collect();
+            let said = if names.is_empty() {
+                "nothing".to_string()
+            } else {
+                names.join(", ")
+            };
+            f.text("can_be_set", said);
+        }
+        "2ad4" => {
+            for name in ["lowest_speed", "highest_speed", "speed_step"] {
+                f.number(name, f64::from(r.uint(2)?) / 100.0, 2);
+            }
+        }
+        "2ad5" | "2ad6" | "2ad8" => {
+            let (names, per_unit) = match def.uuid {
+                "2ad5" => (["lowest_incline", "highest_incline", "incline_step"], 10.0),
+                "2ad6" => (
+                    ["lowest_resistance", "highest_resistance", "resistance_step"],
+                    10.0,
+                ),
+                _ => (["lowest_power", "highest_power", "power_step"], 1.0),
+            };
+            let places = u32::from(per_unit > 1.0);
+            f.number(names[0], f64::from(r.int(2)?) / per_unit, places);
+            f.number(names[1], f64::from(r.int(2)?) / per_unit, places);
+            f.number(names[2], f64::from(r.uint(2)?) / per_unit, places);
+        }
         _ => environmental(def, r, f)?,
     }
     Ok(std::mem::take(&mut f.0))
+}
+
+/// What a control point said to the last command, as (op, result). `None`,
+/// and no field, for a frame that is not an answer.
+fn control_answer(
+    def: &CharDef,
+    field: &str,
+    r: &mut Record,
+    f: &mut Fields,
+) -> Decoded<Option<(u32, u32)>> {
+    const RESULTS: &[&str] = &[
+        "unknown",
+        "done",
+        "not supported",
+        "value out of range",
+        "failed",
+        "not allowed right now",
+    ];
+    let code = r.uint(1)?;
+    if def.answers.as_ref().map(|a| u32::from(a.code)) != Some(code) {
+        return Ok(None);
+    }
+    let (op, result) = (r.uint(1)?, r.uint(1)?);
+    // Being let in is not what was asked for.
+    if def
+        .answers
+        .as_ref()
+        .and_then(|a| a.ask_first)
+        .map(u32::from)
+        != Some(op)
+    {
+        f.text(field, label(result, RESULTS));
+    }
+    Ok(Some((op, result)))
+}
+
+fn machine_status(r: &mut Record, f: &mut Fields) -> Decoded<()> {
+    let said = match r.uint(1)? {
+        0x01 => "reset",
+        0x02 => match r.uint(1)? {
+            2 => "paused on the machine",
+            _ => "stopped on the machine",
+        },
+        0x03 => "stopped by the safety key",
+        0x04 => "started",
+        0x05 => "speed changed",
+        0x06 => "incline changed",
+        0x07 => "resistance changed",
+        0x08 => "power target changed",
+        0xFF => "no longer taking commands from this phone",
+        // Changes nothing here can make, and codes to come.
+        _ => return Ok(()),
+    };
+    f.text("machine_status", said);
+    Ok(())
 }
 
 fn label(value: u32, names: &[&str]) -> String {
@@ -1779,5 +2398,193 @@ mod tests {
         // Write-only here, readable under Link Loss.
         assert!(proto.decode_value("2a06", &[1]).is_err());
         assert_eq!(decoded("1803", "2a06", &[], &[1]), ["alert_level=mild"]);
+    }
+
+    fn plan(
+        service_uuid: &str,
+        char_uuid: &str,
+        name: &str,
+        value: Option<(&str, f64)>,
+    ) -> EncodedFrame {
+        let params = value.map(|(k, v)| (k.to_string(), v)).into_iter().collect();
+        SigServiceProtocol(service(service_uuid).unwrap())
+            .exchange(char_uuid, name, &params)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn bytes_of(plan: &EncodedFrame) -> Vec<&[u8]> {
+        plan.writes.iter().map(|w| w.bytes.as_slice()).collect()
+    }
+
+    #[test]
+    fn a_gym_machine_is_asked_for_control_before_every_command() {
+        for (name, value, bytes) in [
+            ("start_or_resume", None, &[0x07][..]),
+            ("pause", None, &[0x08, 0x02]),
+            (
+                "set_target_speed",
+                Some(("target_speed", 850.0)),
+                &[0x02, 0x52, 0x03],
+            ),
+            (
+                "set_target_incline",
+                Some(("target_incline", -15.0)),
+                &[0x03, 0xF1, 0xFF],
+            ),
+            (
+                "set_target_resistance",
+                Some(("target_resistance", 25.0)),
+                &[0x04, 25],
+            ),
+            (
+                "set_target_power",
+                Some(("target_power", 260.0)),
+                &[0x05, 0x04, 0x01],
+            ),
+        ] {
+            let plan = plan("1826", "2ad9", name, value);
+            assert_eq!(bytes_of(&plan), [&[0x00][..], bytes], "{name}");
+            let waits: Vec<_> = plan
+                .reply_waits
+                .iter()
+                .map(|w| {
+                    (
+                        w.after_write,
+                        w.expect_prefix.clone(),
+                        w.must_carry.is_some(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                waits,
+                [
+                    (0, vec![0x80, 0x00], false),
+                    (1, vec![0x80, bytes[0]], true)
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn stopping_waits_for_nothing() {
+        let plan = plan("1826", "2ad9", "stop", None);
+        assert_eq!(bytes_of(&plan), [&[0x00][..], &[0x08, 0x01]]);
+        assert_eq!(plan.reply_waits.len(), 1);
+        assert_eq!(plan.reply_waits[0].after_write, 1);
+    }
+
+    #[test]
+    fn a_value_out_of_range_or_missing_is_refused() {
+        let gym = SigServiceProtocol(service("1826").unwrap());
+        for value in [2501.0, -1.0, f64::NAN, f64::INFINITY] {
+            let params = HashMap::from([("target_speed".to_string(), value)]);
+            assert!(gym.exchange("2ad9", "set_target_speed", &params).is_err());
+        }
+        assert!(gym
+            .exchange("2ad9", "set_target_speed", &HashMap::new())
+            .is_err());
+    }
+
+    #[test]
+    fn bike_and_running_sensors_are_calibrated() {
+        let zero = plan("1818", "2a66", "zero_offset", None);
+        assert_eq!(bytes_of(&zero), [&[0x0C]]);
+        assert_eq!(zero.reply_waits[0].expect_prefix, [0x20, 0x0C]);
+        let crank = plan(
+            "1818",
+            "2a66",
+            "set_crank_length",
+            Some(("crank_length", 345.0)),
+        );
+        assert_eq!(bytes_of(&crank), [&[0x04, 0x59, 0x01]]);
+        let reset = plan("1816", "2a55", "reset_wheel_revolutions", None);
+        assert_eq!(bytes_of(&reset), [&[1, 0, 0, 0, 0]]);
+        assert_eq!(
+            decoded("1818", "2a66", &[], &[0x20, 0x0C, 0x01, 0xFE, 0xFF]),
+            ["sensor_answer=done", "zero_offset=-2"]
+        );
+        assert_eq!(
+            decoded("1814", "2a55", &[], &[0x10, 0x03, 0x03]),
+            ["sensor_answer=value out of range"]
+        );
+        assert_eq!(decoded("1816", "2a5d", &[], &[4]), ["worn_on=front wheel"]);
+    }
+
+    #[test]
+    fn a_choice_names_every_value_it_offers() {
+        for param in SERVICES
+            .iter()
+            .flat_map(|s| s.characteristics)
+            .flat_map(|c| c.commands)
+            .flat_map(|c| c.params)
+            .filter(|p| !p.labels.is_empty())
+        {
+            assert_eq!(param.labels.len() as i64, param.max - param.min + 1);
+        }
+    }
+
+    #[test]
+    fn a_gym_machine_says_what_it_takes_and_what_it_did() {
+        assert_eq!(
+            decoded("1826", "2acc", &[], &[0xFF, 0, 0, 0, 0x03, 0, 0, 0]),
+            ["can_be_set=speed, incline"]
+        );
+        assert_eq!(
+            decoded("1826", "2ad4", &[], &[0x64, 0, 0xD0, 0x07, 0x0A, 0]),
+            [
+                "lowest_speed=1.00",
+                "highest_speed=20.00",
+                "speed_step=0.10"
+            ]
+        );
+        assert_eq!(
+            decoded("1826", "2ad5", &[], &[0xE2, 0xFF, 0x96, 0, 5, 0]),
+            [
+                "lowest_incline=-3.0",
+                "highest_incline=15.0",
+                "incline_step=0.5"
+            ]
+        );
+        assert_eq!(
+            decoded("1826", "2ada", &[], &[0x02, 0x02]),
+            ["machine_status=paused on the machine"]
+        );
+        assert_eq!(
+            decoded("1826", "2ad9", &[], &[0x80, 0x02, 0x05]),
+            ["machine_answer=not allowed right now"]
+        );
+        // Answers to being asked for control are not the user's business.
+        assert!(decoded("1826", "2ad9", &[], &[0x80, 0x00, 0x01]).is_empty());
+    }
+
+    #[test]
+    fn a_clock_is_set_to_the_time_on_the_wall() {
+        let clock = SigServiceProtocol(service("1805").unwrap());
+        let set = |seconds: f64| {
+            let params = HashMap::from([("phone_time".to_string(), seconds)]);
+            clock
+                .encode_command("2a2b", "set_to_phone_time", &params)
+                .unwrap()
+        };
+        // Sunday 27 December 2026, 21:05:09.
+        assert_eq!(
+            set(1_798_405_509.0),
+            [0xEA, 0x07, 12, 27, 21, 5, 9, 7, 0, 1]
+        );
+        // Leap day, a Thursday.
+        assert_eq!(set(1_709_164_800.0), [0xE8, 0x07, 2, 29, 0, 0, 0, 4, 0, 1]);
+        assert_eq!(
+            decoded("1805", "2a2b", &[], &set(1_798_405_509.0)),
+            ["device_time=2026-12-27T21:05:09"]
+        );
+        assert!(clock
+            .exchange(
+                "2a2b",
+                "set_to_phone_time",
+                &HashMap::from([("phone_time".into(), 0.0)])
+            )
+            .unwrap()
+            .is_none());
     }
 }

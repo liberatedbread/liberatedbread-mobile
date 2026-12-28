@@ -15,7 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use liberated_bread_core::protocol::{popled_udp, readonly::is_read_only, rfcomm::ClassicSpec};
+use liberated_bread_core::protocol::{
+    keep_alive::keep_alives, popled_udp, readonly::is_read_only, rfcomm::ClassicSpec,
+};
 use liberated_bread_core::spec::bindings::{
     known_role_aliases, resolve_entity_actions, resolve_network_actions, state_binding,
 };
@@ -46,6 +48,7 @@ pub const CONTROLS: &str = "Controls the generic cards do not draw";
 pub const ROLES: &str = "Controls bound to a role the app does not know";
 pub const OFF_DEVICE: &str = "HTTP commands that point off the device";
 pub const CLASSIC: &str = "Bluetooth Classic streams the app does not drive";
+pub const KEEP_ALIVE: &str = "Keep-alives the app does not send";
 pub const PLACEHOLDERS: &str = "Path placeholders with more than one meaning";
 
 /// One thing a spec declares and the app leaves alone.
@@ -69,8 +72,25 @@ pub fn coverage_gaps(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<Gap> {
     add(ROLES, unknown_roles(spec));
     add(OFF_DEVICE, off_device_commands(spec));
     add(CLASSIC, undriven_stream(spec, raw));
+    add(KEEP_ALIVE, unsent_keep_alives(spec, raw));
     add(PLACEHOLDERS, ambiguous_placeholders(spec, raw));
     gaps
+}
+
+/// Counted against the untyped document, so an entry the parser could not
+/// read is missed too.
+fn unsent_keep_alives(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {
+    let declared = raw
+        .get("keep_alive")
+        .and_then(|k| k.as_sequence())
+        .map_or(0, Vec::len);
+    let found = keep_alives(&std::sync::Arc::new(spec.clone()));
+    let sent = found.timers.len() + found.replies.len();
+    if sent < declared {
+        vec![format!("{} of {declared} cannot be sent", declared - sent)]
+    } else {
+        Vec::new()
+    }
 }
 
 fn undriven_stream(spec: &DeviceSpec, raw: &serde_yaml::Value) -> Vec<String> {

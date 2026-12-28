@@ -557,4 +557,81 @@ void main() {
     expect(ble.writes, isEmpty);
     expect(find.text('Connected'), findsOneWidget);
   });
+
+  testWidgets('what keeps the device connected is sent until the link goes', (
+    tester,
+  ) async {
+    final connection = StreamController<BleConnectionState>();
+    addTearDown(connection.close);
+    final ble = FakeBleService(
+      connectionStateStream: connection.stream,
+      servicesToReturn: const [
+        BleDiscoveredService(
+          uuid: '0000ff20-0000-1000-8000-00805f9b34fb',
+          characteristics: [
+            BleDiscoveredCharacteristic(
+              uuid: '0000ff21-0000-1000-8000-00805f9b34fb',
+              canRead: false,
+              canWrite: true,
+              canNotify: false,
+            ),
+          ],
+        ),
+      ],
+    );
+    // No handshake at all: a keep-alive does not need one.
+    final codec = FakeSpecCodec(
+      spec: _spec,
+      handshake: BleHandshakeDto(
+        steps: const [],
+        described: const [],
+        replies: const [],
+        timers: [
+          BleKeepAliveDto(
+            serviceUuid: '0000ff20-0000-1000-8000-00805f9b34fb',
+            characteristicUuid: '0000ff21-0000-1000-8000-00805f9b34fb',
+            everyMs: 3000,
+            writes: [
+              Uint8List.fromList([9]),
+            ],
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bleServiceProvider.overrideWithValue(ble),
+          specCodecProvider.overrideWithValue(codec),
+          sharedPreferencesProvider.overrideWithValue(_prefs),
+          matchedDeviceSpecProvider.overrideWith(
+            (ref, request) async =>
+                SpecMatchOutcome.auto(MatchedSpec(spec: _spec, yaml: 'yaml')),
+          ),
+        ],
+        child: MaterialApp(
+          home: DeviceScreen(
+            device: IoTDevice(
+              id: '01',
+              name: 'Scale',
+              rssi: -40,
+              isConnectable: true,
+              discoveredAt: DateTime(2026),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = ble.writes.length;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+    final sent = ble.writes.length;
+    expect(sent - before, 2);
+
+    connection.add(BleConnectionState.disconnected);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 30));
+    expect(ble.writes.length, sent);
+  });
 }

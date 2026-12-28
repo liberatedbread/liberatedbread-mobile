@@ -1258,42 +1258,16 @@ fn compute_checksum(
 }
 
 /// CRC-16/MODBUS: reflected polynomial 0xA001, init 0xFFFF, no final xor.
-///
-/// Bitwise rather than table-driven on purpose — these frames are a handful of
-/// bytes sent on a user action, so a 512-byte table would cost more to carry
-/// and to review than the eight shifts it saves.
 fn crc16_modbus(data: &[u8]) -> u16 {
-    let mut crc: u16 = 0xFFFF;
-    for byte in data {
-        crc ^= u16::from(*byte);
-        for _ in 0..8 {
-            let lsb = crc & 1 != 0;
-            crc >>= 1;
-            if lsb {
-                crc ^= 0xA001;
-            }
-        }
-    }
-    crc
+    super::crc::crc16_reflected(0xFFFF, data)
 }
 
 /// CRC-8/SMBUS: polynomial 0x07, init 0x00, no reflection, no final xor.
 ///
-/// Bitwise for the same reason [`crc16_modbus`] is. The cat-printer clients
-/// all ship this as a 256-entry table; the table is this loop, precomputed.
+/// The cat-printer clients all ship this as a 256-entry table; the table is
+/// this loop, precomputed.
 fn crc8_smbus(data: &[u8]) -> u8 {
-    let mut crc: u8 = 0;
-    for byte in data {
-        crc ^= byte;
-        for _ in 0..8 {
-            crc = if crc & 0x80 != 0 {
-                (crc << 1) ^ 0x07
-            } else {
-                crc << 1
-            };
-        }
-    }
-    crc
+    super::crc::crc8(0x07, 0, data)
 }
 
 /// Validate that `val` is within `[def.min, def.max]` if either bound is set.

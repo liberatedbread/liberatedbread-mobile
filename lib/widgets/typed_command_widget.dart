@@ -2,52 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import '../core/unit_display.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/value_format.dart';
-import '../providers/ble_provider.dart';
-import '../providers/spec_codec_provider.dart';
-import '../services/ble_write_plan_runner.dart';
 import '../services/spec_codec.dart';
 import '../core/error_text.dart';
 import '../core/decimal_input.dart';
+import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
 
-class _PartialWriteException implements UserFacingException {
-  final int completed;
-  final int total;
-  final Object cause;
+/// The [ParameterDto.source] of a value read off the phone's own clock.
+@visibleForTesting
+const phoneClockSource = 'phone_clock';
 
-  /// [cause] in words fit for the screen, or empty. Through
-  /// [friendlyErrorText] like any other error: this class is user-facing, so
-  /// its message passes straight to the snackbar, and interpolating the raw
-  /// cause put "Bad state: ..." or "PlatformException(...)" there. A BLE
-  /// exception written for the user still says why the rest did not go;
-  /// anything else is logged instead.
-  final String _why;
-
-  _PartialWriteException(this.completed, this.total, this.cause)
-    : _why = friendlyErrorText(
-        cause,
-        context: 'packet $completed of $total',
-        fallback: '',
-      );
-
-  @override
-  String get message =>
-      'Only $completed of $total packets were sent. '
-      'Check the device before retrying.${_why.isEmpty ? '' : ' $_why'}';
-
-  /// The raw cause, for the log line [friendlyErrorText] writes about this.
-  @override
-  String toString() =>
-      'Only $completed of $total packets were sent; cause: $cause';
-}
+/// The seconds since 1970 as the clock on the wall shows [now], with no time
+/// zone taken off: what a device that knows no time zones is set to.
+@visibleForTesting
+int wallClockSeconds(DateTime now) =>
+    DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute,
+      now.second,
+    ).millisecondsSinceEpoch ~/
+    1000;
 
 typedef CommandSender =
     Future<String?> Function(String command, Map<String, double> params);
@@ -355,55 +340,6 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     }
   }
 
-  /// Write the command to its characteristic, however many writes that takes.
-  Future<void> _writeGatt(Map<String, double> params) async {
-    final codec = ref.read(specCodecProvider);
-    final container = ProviderScope.containerOf(context, listen: false);
-    final exchanged = await runCommandExchange(
-      ref.read(bleServiceProvider),
-      codec,
-      deviceId: widget.deviceId,
-      specYaml: widget.specYaml,
-      serviceUuid: widget.serviceUuid,
-      charUuid: widget.charUuid,
-      commandName: widget.command.name,
-      params: params,
-    );
-    final writes = exchanged
-        ? const <Uint8List>[]
-        : await codec.encodeCommandWrites(
-            specYaml: widget.specYaml,
-            serviceUuid: widget.serviceUuid,
-            charUuid: widget.charUuid,
-            commandName: widget.command.name,
-            params: params,
-          );
-    if (writes.isEmpty && !exchanged) {
-      throw StateError('The command produced no BLE writes.');
-    }
-    var completed = 0;
-    try {
-      // As one run, not a loop of single writes: a fragmented command
-      // (an Orba's BLE-MIDI SysEx) only means something if no other write
-      // to the device lands between its packets.
-      if (!exchanged) {
-        await writeServiceCommandPackets(
-          container,
-          deviceId: widget.deviceId,
-          serviceUuid: widget.serviceUuid,
-          charUuid: widget.charUuid,
-          packets: [for (final bytes in writes) bytes.toList()],
-          onPacketWritten: () => completed++,
-        );
-      }
-    } catch (e) {
-      if (completed > 0) {
-        throw _PartialWriteException(completed, writes.length, e);
-      }
-      rethrow;
-    }
-  }
-
   Future<void> _sendOnce() async {
     // Only a field whose value would be sent can block the send. A defaulted
     // one left blank and then folded away is filled in by the encoder, as the
@@ -425,7 +361,7 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     // says something a generic warning cannot. The command stays available
     // afterwards: the flag is a signpost, not a gate.
     if (widget.command.advanced && !_advancedConfirmed) {
-      final confirmed = await _confirmAdvanced();
+      final confirmed = await confirmAdvancedCommand(context, widget.command);
       if (!confirmed || !mounted) return;
       setState(() => _advancedConfirmed = true);
     }
@@ -444,13 +380,24 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
             e.key: types[e.key] == 'float32'
                 ? e.value
                 : e.value.roundToDouble(),
+        for (final p in widget.command.parameters)
+          if (p.source == phoneClockSource)
+            p.name: wallClockSeconds(clock.now()).toDouble(),
       };
       final sender = widget.sender;
       final String? answer;
       if (sender != null) {
         answer = await sender(widget.command.name, params);
       } else {
-        await _writeGatt(params);
+        await sendServiceCommand(
+          ProviderScope.containerOf(context, listen: false),
+          deviceId: widget.deviceId,
+          specYaml: widget.specYaml,
+          serviceUuid: widget.serviceUuid,
+          charUuid: widget.charUuid,
+          commandName: widget.command.name,
+          params: params,
+        );
         answer = null;
       }
       if (mounted) {
@@ -514,40 +461,6 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
     ScaffoldMessenger.maybeOf(
       context,
     )?.showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  /// The first-send gate for an advanced command: the spec's `advancedReason`
-  /// when it gave one, a generic warning otherwise. True means send.
-  Future<bool> _confirmAdvanced() async {
-    final command = widget.command;
-    final reason = command.advancedReason;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: Icon(
-          Icons.warning_amber_rounded,
-          color: Theme.of(context).colorScheme.error,
-        ),
-        title: Text(humanizeName(command.name)),
-        content: Text(
-          reason != null && reason.trim().isNotEmpty
-              ? reason
-              : 'This command can change how the device behaves in ways that '
-                    'outlast this app. Send it only if you know what it does.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Send'),
-          ),
-        ],
-      ),
-    );
-    return result ?? false;
   }
 
   @override
