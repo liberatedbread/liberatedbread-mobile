@@ -1009,7 +1009,14 @@ void main() {
       // as read; the dialog said every channel was replaced.
       await seedPlan();
       await _pump(tester, initialProfile: uv5gMiniProfile);
-      await pickAndConfirm(tester);
+      await tester.tap(find.text('Write a channel plan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Local repeaters'));
+      await tester.pumpAndSettle();
+      // 2 m channels on a GMRS radio: asked about first.
+      await tester.tap(find.text('Write anyway'));
+      await tester.pumpAndSettle();
+      expect(find.text('Write to Base radio?'), findsOneWidget);
 
       expect(
         find.textContaining(
@@ -1158,6 +1165,84 @@ void main() {
       );
       expect(harness.programmer.readCalls, 0);
       expect(harness.backups.saved, isEmpty);
+    });
+
+    group('a channel transmitting outside the factory range', () {
+      // Only the memory ranges were checked, so a plan transmitting on
+      // 156.8 MHz (receive coverage, not the 2 m allocation) was written
+      // with the usual confirmation and nothing to say what it held.
+      Future<_Harness> pumpOffBand(WidgetTester tester) async {
+        final now = DateTime(2026, 9, 1);
+        SharedPreferences.setMockInitialValues({
+          'radio_channel_plans_v1': jsonEncode([
+            ChannelPlan(
+              id: 'offband',
+              name: 'Offband',
+              radioProfileId: uv5rMiniProfile.id,
+              channels: const [
+                RadioChannel(
+                  name: 'OK',
+                  rxFreqHz: 146520000,
+                  txFreqHz: 146520000,
+                ),
+                RadioChannel(
+                  name: 'MARINE',
+                  rxFreqHz: 156800000,
+                  txFreqHz: 156800000,
+                ),
+                RadioChannel(
+                  name: 'NOAA',
+                  rxFreqHz: 162550000,
+                  txFreqHz: 162550000,
+                  rxOnly: true,
+                ),
+              ],
+              createdAt: now,
+              modifiedAt: now,
+            ).toJson(),
+          ]),
+        });
+        _prefs = await SharedPreferences.getInstance();
+        final harness = await _pump(tester, planId: 'offband');
+        await tester.tap(find.widgetWithText(FilledButton, 'Write'));
+        await tester.pumpAndSettle();
+        return harness;
+      }
+
+      testWidgets('is named, and No writes nothing', (tester) async {
+        final harness = await pumpOffBand(tester);
+
+        expect(find.text('Transmit outside the factory range?'), findsOne);
+        expect(
+          find.textContaining('2. MARINE: transmits on 156.800 MHz'),
+          findsOneWidget,
+        );
+        // Receive-only and in-range channels are not named.
+        expect(find.textContaining('NOAA:'), findsNothing);
+        expect(find.textContaining('OK:'), findsNothing);
+        expect(find.text('Write to Base radio?'), findsNothing);
+
+        await tester.tap(find.text('No'));
+        await tester.pumpAndSettle();
+        expect(find.text('Write to Base radio?'), findsNothing);
+        expect(harness.programmer.readCalls, 0);
+        expect(harness.programmer.written, isEmpty);
+      });
+
+      testWidgets('is written once the owner says so', (tester) async {
+        final harness = await pumpOffBand(tester);
+        await tester.tap(find.text('Write anyway'));
+        await tester.pumpAndSettle();
+        expect(find.text('Write to Base radio?'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.widgetWithText(FilledButton, 'Write'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(harness.programmer.written.single, hasLength(3));
+      });
     });
 
     testWidgets('a frequency finer than 10 Hz is refused before a read', (
