@@ -62,9 +62,34 @@ fi
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
-# The whole suite, filtered by tag, rather than a hardcoded file list: a new
-# netdisco-tagged suite is then picked up without editing this script.
+# Only the files that use the tag, found by looking for it, so a new
+# netdisco-tagged suite is still picked up without editing this script.
+# `--tags` alone selects the right tests but has to compile and load every file
+# under test/ to read their tags: about 9 of this job's 13 minutes went on
+# files with nothing in them to run. --tags stays, because
+# multicast_lock_test.dart tags single tests and the rest of it belongs to the
+# unit run.
 #
+# The search is for the tag as a quoted string outside a comment, which every
+# way of applying it needs somewhere. Found outside a *_test.dart file it means
+# a tag applied through a shared constant, whose users this cannot see, so that
+# is refused rather than silently not run.
+suites=()
+while IFS= read -r file; do
+  if [[ "$file" != *_test.dart ]]; then
+    echo "::error file=${file}::The netdisco tag is spelled here, not in the test file that uses it, so this script cannot find that test. Write the tag literally in the test file." >&2
+    exit 1
+  fi
+  suites+=("$file")
+done < <(grep -rlE --include='*.dart' "^([^/]|/[^/])*['\"]netdisco['\"]" test | sort)
+
+if [ "${#suites[@]}" -eq 0 ]; then
+  echo "::error::No file under test/ uses the netdisco tag. It was renamed, or the tests moved." >&2
+  exit 1
+fi
+printf 'netdisco suites:\n'
+printf '  %s\n' "${suites[@]}"
+
 # Serialized (--concurrency=1) because each suite spawns its own responder on
 # the REAL 5353/1900, and SO_REUSEPORT means concurrent suites all hear each
 # other: every responder answers every query, and a scan resolves a union of
@@ -73,7 +98,7 @@ trap 'rm -f "$log"' EXIT
 # HTTP and does not. Serial is also what the tag means — these tests spend
 # real seconds on a real wire, one wire at a time.
 flutter test --tags=netdisco --timeout "$TEST_TIMEOUT" --concurrency=1 \
-  --coverage --coverage-path "$COVERAGE_PATH" 2>&1 | tee "$log"
+  --coverage --coverage-path "$COVERAGE_PATH" "${suites[@]}" 2>&1 | tee "$log"
 status="${PIPESTATUS[0]}"
 
 # A tag typo, a renamed file, or an annotation that stopped parsing all produce
