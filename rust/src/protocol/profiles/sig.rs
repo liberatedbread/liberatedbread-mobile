@@ -18,6 +18,8 @@
 //! records; the caller hands the earlier ones over rather than this module
 //! keeping state per connection.
 
+use super::{audio, cgm, simple};
+use crate::codec::crc::crc16_ccitt_reflected;
 use crate::codec::types::{DecodedValue, DecodedValues};
 use crate::error::ProtocolError;
 use crate::protocol::health::{decode_sfloat, is_leap, valid_timestamp, MMHG_PER_KPA};
@@ -38,29 +40,59 @@ pub struct CharDef {
     pub commands: &'static [CommandDef],
     /// Set for a control point: a characteristic that answers every write.
     pub answers: Option<Answers>,
+    /// What has to be read off the device before a command can be written.
+    pub needs: Option<Needs>,
 }
 
-/// How a control point answers: `[code, the op it was sent, result]`, where a
-/// result of 1 means done.
+/// How a control point answers: `[code, the op it was sent, result]`, or just
+/// `[op, result]` for one with no code, where a result of 1 means done.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Answers {
-    pub code: u8,
+    pub code: Option<u8>,
     /// How long the device may take to act before it answers.
     pub timeout_ms: u32,
     /// The op that must be sent before a command is listened to.
     pub ask_first: Option<u8>,
 }
 
+/// What a command is completed with, from another characteristic of the same
+/// service read just before it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Needs {
+    /// A counter the device moves on with every change, so that a command
+    /// meant for how things were is refused. It goes right after the op.
+    Counter { from: &'static str, at: usize },
+    /// Whether `bit` of byte `at` is set: then each command ends in a CRC.
+    Crc {
+        from: &'static str,
+        at: usize,
+        bit: u8,
+    },
+}
+
+impl Needs {
+    pub fn from(&self) -> &'static str {
+        match self {
+            Needs::Counter { from, .. } | Needs::Crc { from, .. } => from,
+        }
+    }
+}
+
 /// A write a standard characteristic accepts: fixed bytes, then each
-/// parameter.
+/// parameter, then the closing bytes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CommandDef {
     pub name: &'static str,
     pub description: &'static str,
     pub bytes: &'static [u8],
     pub params: &'static [ParamDef],
+    pub tail: &'static [u8],
     /// Sent without waiting to be let in, because waiting is the greater risk.
     pub urgent: bool,
+    /// The op that carries what was asked for, where that is not a result.
+    pub reply: Option<u8>,
+    /// What to know before sending it, for one that cannot be taken back.
+    pub caution: Option<&'static str>,
 }
 
 /// One value of a [`CommandDef`]. The range is in raw counts, as a spec's is.
@@ -82,25 +114,39 @@ pub struct ParamDef {
 pub enum Wire {
     U8,
     U16,
+    I8,
     I16,
+    /// 0 to 100 on the screen, 0 to 255 to the device.
+    Percent,
+    /// One of the six sensor types of the Binary Sensor service, in order.
+    BinarySensor,
     /// The phone's own date and time as the Current Time record. The caller
     /// gives the seconds since 1970 on the clock on the wall, time zone and
     /// all; the user is never asked.
     Clock,
+    /// The same clock as a glucose monitor's session start: the date and time,
+    /// and that neither time zone nor summer time is known.
+    SessionClock,
 }
 
 impl Wire {
     pub fn type_name(self) -> &'static str {
         match self {
-            Wire::U8 => "uint8",
+            Wire::U8 | Wire::Percent | Wire::BinarySensor => "uint8",
             Wire::U16 => "uint16",
+            Wire::I8 => "int8",
             Wire::I16 => "int16",
-            Wire::Clock => "uint32",
+            Wire::Clock | Wire::SessionClock => "uint32",
         }
+    }
+
+    /// Whether the phone's clock fills it in, rather than the user.
+    pub fn is_clock(self) -> bool {
+        matches!(self, Wire::Clock | Wire::SessionClock)
     }
 }
 
-const fn command(
+pub(super) const fn command(
     name: &'static str,
     description: &'static str,
     bytes: &'static [u8],
@@ -111,7 +157,10 @@ const fn command(
         description,
         bytes,
         params,
+        tail: &[],
         urgent: false,
+        reply: None,
+        caution: None,
     }
 }
 
@@ -123,7 +172,17 @@ pub struct ServiceDef {
     pub characteristics: &'static [CharDef],
 }
 
-const fn read(
+impl ServiceDef {
+    /// The definition of a characteristic, whichever of several it is: a
+    /// client tells those apart with a `#1` after the UUID.
+    pub fn characteristic(&self, char_uuid: &str) -> Option<&'static CharDef> {
+        let uuid = char_uuid.split('#').next().unwrap_or(char_uuid);
+        let short = super::normalize_uuid(uuid);
+        self.characteristics.iter().find(|c| c.uuid == short)
+    }
+}
+
+pub(super) const fn read(
     uuid: &'static str,
     name: &'static str,
     fields: &'static [(&'static str, Option<&'static str>)],
@@ -136,10 +195,11 @@ const fn read(
         fields,
         commands: &[],
         answers: None,
+        needs: None,
     }
 }
 
-const fn notify(
+pub(super) const fn notify(
     uuid: &'static str,
     name: &'static str,
     fields: &'static [(&'static str, Option<&'static str>)],
@@ -152,10 +212,15 @@ const fn notify(
         fields,
         commands: &[],
         answers: None,
+        needs: None,
     }
 }
 
-const fn write(uuid: &'static str, name: &'static str, commands: &'static [CommandDef]) -> CharDef {
+pub(super) const fn write(
+    uuid: &'static str,
+    name: &'static str,
+    commands: &'static [CommandDef],
+) -> CharDef {
     CharDef {
         uuid,
         name,
@@ -164,12 +229,13 @@ const fn write(uuid: &'static str, name: &'static str, commands: &'static [Comma
         fields: &[],
         commands,
         answers: None,
+        needs: None,
     }
 }
 
 /// A control point. Its answer is a field so that it is subscribed to: a
 /// device refuses a command nobody is listening for the answer to.
-const fn control(
+pub(super) const fn control(
     uuid: &'static str,
     name: &'static str,
     fields: &'static [(&'static str, Option<&'static str>)],
@@ -184,6 +250,7 @@ const fn control(
         fields,
         commands,
         answers: Some(answers),
+        needs: None,
     }
 }
 
@@ -320,7 +387,7 @@ const POWER_CONTROLS: &[CommandDef] = &[
 ];
 
 const SPEED_CADENCE_ANSWERS: Answers = Answers {
-    code: 0x10,
+    code: Some(0x10),
     timeout_ms: 30_000,
     ask_first: None,
 };
@@ -345,7 +412,10 @@ const GYM_CONTROLS: &[CommandDef] = &[
         description: "Stop the machine.",
         bytes: &[0x08, 0x01],
         params: &[],
+        tail: &[],
         urgent: true,
+        reply: None,
+        caution: None,
     },
     command(
         "set_target_speed",
@@ -461,6 +531,47 @@ const FITNESS_FIELDS: &[(&str, Option<&str>)] = &[
     ("remaining_time", Some("s")),
 ];
 
+const MICROGRAMS: Option<&str> = Some("µg/m³");
+
+/// The control point that has a sensor send the readings it kept. Its answer
+/// is a field so that it is subscribed to: a meter refuses a request nobody
+/// is listening for the answer to. Deleting them is not offered.
+pub(super) const RECORDS: CharDef = CharDef {
+    uuid: "2a52",
+    name: "Stored Records",
+    can_read: false,
+    can_notify: true,
+    fields: &[("meter_answer", None), ("stored_records", None)],
+    answers: None,
+    needs: None,
+    commands: &[
+        command(
+            "send_latest_record",
+            "Ask for the newest stored reading.",
+            &[0x01, 0x06],
+            &[],
+        ),
+        command(
+            "send_all_records",
+            "Ask for every stored reading.",
+            &[0x01, 0x01],
+            &[],
+        ),
+        command(
+            "count_records",
+            "Ask how many readings are stored.",
+            &[0x04, 0x01],
+            &[],
+        ),
+        command(
+            "stop_sending_records",
+            "Stop sending stored readings.",
+            &[0x03, 0x00],
+            &[],
+        ),
+    ],
+};
+
 /// Every service this module answers for. Battery and Device Information have
 /// modules of their own.
 pub const SERVICES: &[ServiceDef] = &[
@@ -480,6 +591,7 @@ pub const SERVICES: &[ServiceDef] = &[
             fields: &[("alert_level", None)],
             commands: LINK_LOSS_COMMANDS,
             answers: None,
+            needs: None,
         }],
     },
     ServiceDef {
@@ -515,6 +627,7 @@ pub const SERVICES: &[ServiceDef] = &[
                 }],
             )],
             answers: None,
+            needs: None,
         }],
     },
     ServiceDef {
@@ -532,30 +645,7 @@ pub const SERVICES: &[ServiceDef] = &[
                     ("record_number", None),
                 ],
             ),
-            // Its answer is a field so that it is subscribed to: a meter
-            // refuses a request nobody is listening for the answer to.
-            CharDef {
-                uuid: "2a52",
-                name: "Stored Glucose Records",
-                can_read: false,
-                can_notify: true,
-                fields: &[("meter_answer", None)],
-                answers: None,
-                commands: &[
-                    command(
-                        "send_latest_record",
-                        "Ask the meter for its newest stored reading.",
-                        &[0x01, 0x06],
-                        &[],
-                    ),
-                    command(
-                        "send_all_records",
-                        "Ask the meter for every stored reading.",
-                        &[0x01, 0x01],
-                        &[],
-                    ),
-                ],
-            },
+            RECORDS,
         ],
     },
     ServiceDef {
@@ -678,7 +768,7 @@ pub const SERVICES: &[ServiceDef] = &[
                 &[("sensor_answer", None), ("zero_offset", None)],
                 POWER_CONTROLS,
                 Answers {
-                    code: 0x20,
+                    code: Some(0x20),
                     timeout_ms: 30_000,
                     ask_first: None,
                 },
@@ -716,6 +806,34 @@ pub const SERVICES: &[ServiceDef] = &[
             ),
             environment("2afb", "Illuminance", &[("illuminance", Some("lx"))]),
             environment("2b8c", "CO₂ Concentration", &[("co2", Some("ppm"))]),
+            environment(
+                "2a75",
+                "Pollen Concentration",
+                &[("pollen", Some("grains/m³"))],
+            ),
+            environment("2be4", "Noise", &[("noise", Some("dB"))]),
+            environment("2bcf", "Ammonia", &[("ammonia", MICROGRAMS)]),
+            environment(
+                "2bd0",
+                "Carbon Monoxide",
+                &[("carbon_monoxide", MICROGRAMS)],
+            ),
+            environment("2bd1", "Methane", &[("methane", Some("ppb"))]),
+            environment(
+                "2bd2",
+                "Nitrogen Dioxide",
+                &[("nitrogen_dioxide", MICROGRAMS)],
+            ),
+            environment(
+                "2bd3",
+                "Volatile Organic Compounds",
+                &[("volatile_organic_compounds", MICROGRAMS)],
+            ),
+            environment("2bd4", "Ozone", &[("ozone", MICROGRAMS)]),
+            environment("2bd5", "Particulate Matter PM1", &[("pm1", MICROGRAMS)]),
+            environment("2bd6", "Particulate Matter PM2.5", &[("pm2_5", MICROGRAMS)]),
+            environment("2bd7", "Particulate Matter PM10", &[("pm10", MICROGRAMS)]),
+            environment("2bd8", "Sulfur Dioxide", &[("sulfur_dioxide", MICROGRAMS)]),
         ],
     },
     ServiceDef {
@@ -778,8 +896,23 @@ pub const SERVICES: &[ServiceDef] = &[
                     ("pulse_amplitude_index", Some("%")),
                 ],
             ),
+            RECORDS,
         ],
     },
+    audio::INPUT_CONTROL,
+    audio::VOLUME_CONTROL,
+    audio::VOLUME_OFFSET,
+    audio::COORDINATED_SET,
+    audio::MEDIA_CONTROL,
+    audio::GENERIC_MEDIA_CONTROL,
+    audio::MICROPHONE_CONTROL,
+    audio::HEARING_ACCESS,
+    cgm::CONTINUOUS_GLUCOSE,
+    simple::HUMAN_INTERFACE,
+    simple::AUTOMATION_IO,
+    simple::LOCATION,
+    simple::BINARY_SENSOR,
+    simple::ELAPSED_TIME,
     ServiceDef {
         uuid: "1826",
         name: "Fitness Machine",
@@ -790,7 +923,7 @@ pub const SERVICES: &[ServiceDef] = &[
                 &[("machine_answer", None)],
                 GYM_CONTROLS,
                 Answers {
-                    code: 0x80,
+                    code: Some(0x80),
                     timeout_ms: 5_000,
                     ask_first: Some(0x00),
                 },
@@ -808,6 +941,7 @@ pub const SERVICES: &[ServiceDef] = &[
                 fields: &[("training_status", None)],
                 commands: &[],
                 answers: None,
+                needs: None,
             },
             read("2acc", "Machine Features", &[("can_be_set", None)]),
             read(
@@ -863,6 +997,7 @@ const fn environment(
         fields,
         commands: &[],
         answers: None,
+        needs: None,
     }
 }
 
@@ -876,8 +1011,7 @@ pub struct SigServiceProtocol(pub &'static ServiceDef);
 
 impl SigServiceProtocol {
     fn char_def(&self, char_uuid: &str) -> Option<&'static CharDef> {
-        let short = super::normalize_uuid(char_uuid);
-        self.0.characteristics.iter().find(|c| c.uuid == short)
+        self.0.characteristic(char_uuid)
     }
 }
 
@@ -903,26 +1037,26 @@ impl SigServiceProtocol {
         Ok((def, command))
     }
 
+    /// The characteristic to read before a command to `char_uuid`, whose value
+    /// [`Self::exchange`] then wants.
+    pub fn needs(&self, char_uuid: &str) -> Option<&'static str> {
+        self.char_def(char_uuid)?.needs.as_ref().map(Needs::from)
+    }
+
     /// The conversation a command to a control point is, or `None` for one
-    /// that is only a write.
+    /// that is only a write. `state` is the value of the characteristic
+    /// [`Self::needs`] names.
     pub fn exchange(
         &self,
         char_uuid: &str,
         command_name: &str,
         params: &HashMap<String, f64>,
+        state: Option<&[u8]>,
     ) -> Result<Option<EncodedFrame>, ProtocolError> {
         let (def, command) = self.find(char_uuid, command_name)?;
-        let Some(answers) = &def.answers else {
+        if def.answers.is_none() && def.needs.is_none() {
             return Ok(None);
-        };
-        let wait = |after_write, op, must_carry| ReplyWait {
-            after_write,
-            characteristic_uuid: char_uuid.to_string(),
-            expect_prefix: vec![answers.code, op],
-            must_carry,
-            error_prefixes: Vec::new(),
-            timeout_ms: answers.timeout_ms,
-        };
+        }
         let mut plan = EncodedFrame::default();
         let mut write = |bytes| {
             plan.writes.push(EncodedWrite {
@@ -932,31 +1066,67 @@ impl SigServiceProtocol {
             plan.writes.len() - 1
         };
         let mut waits = Vec::new();
-        if let Some(op) = answers.ask_first {
-            let asked = write(vec![op]);
-            // Any answer will do: some machines refuse the request and then
-            // obey, and one that will not obey says so to the command itself.
-            if !command.urgent {
-                waits.push(wait(asked, op, None));
-            }
-        }
-        let bytes = encode(command, params)?;
+        let bytes = encode(def, command, params, state)?;
         let op = bytes[0];
-        let sent = write(bytes);
-        let done = ReplyField {
-            offset: 2,
-            bytes: vec![1],
-        };
-        waits.push(wait(sent, op, Some(done)));
+        if let Some(answers) = &def.answers {
+            let answer = |op| answers.code.into_iter().chain([op]).collect::<Vec<u8>>();
+            let wait = |after_write, expect_prefix, must_carry, error_prefixes| ReplyWait {
+                after_write,
+                characteristic_uuid: char_uuid.to_string(),
+                expect_prefix,
+                must_carry,
+                error_prefixes,
+                timeout_ms: answers.timeout_ms,
+            };
+            if let Some(ask) = answers.ask_first {
+                let asked = write(vec![ask]);
+                // Any answer will do: some machines refuse the request and
+                // then obey, and one that will not obey says so to the
+                // command itself.
+                if !command.urgent {
+                    waits.push(wait(asked, answer(ask), None, Vec::new()));
+                }
+            }
+            let sent = write(bytes);
+            waits.push(match command.reply {
+                Some(reply) => wait(sent, vec![reply], None, vec![answer(op)]),
+                None => {
+                    let expect = answer(op);
+                    let done = ReplyField {
+                        offset: expect.len(),
+                        bytes: vec![1],
+                    };
+                    wait(sent, expect, Some(done), Vec::new())
+                }
+            });
+        } else {
+            write(bytes);
+        }
         plan.packets = plan.writes.len() as u32;
         plan.reply_waits = waits;
         Ok(Some(plan))
     }
 }
 
-/// A command's fixed bytes, then its parameters.
-fn encode(command: &CommandDef, params: &HashMap<String, f64>) -> Result<Vec<u8>, ProtocolError> {
+/// A command's fixed bytes, then its parameters, completed with what `state`
+/// says where [`CharDef::needs`] asks for it.
+fn encode(
+    def: &CharDef,
+    command: &CommandDef,
+    params: &HashMap<String, f64>,
+    state: Option<&[u8]>,
+) -> Result<Vec<u8>, ProtocolError> {
+    let needed = |at: usize| {
+        let state = state.ok_or_else(|| ProtocolError::ParameterMissing("device state".into()))?;
+        state.get(at).copied().ok_or(ProtocolError::BufferTooShort {
+            needed: at + 1,
+            got: state.len(),
+        })
+    };
     let mut bytes = command.bytes.to_vec();
+    if let Some(Needs::Counter { at, .. }) = def.needs {
+        bytes.push(needed(at)?);
+    }
     for param in command.params {
         let value = *params
             .get(param.name)
@@ -974,15 +1144,29 @@ fn encode(command: &CommandDef, params: &HashMap<String, f64>) -> Result<Vec<u8>
         match param.wire {
             Wire::U8 => bytes.push(raw as u8),
             Wire::U16 => bytes.extend((raw as u16).to_le_bytes()),
+            Wire::I8 => bytes.push(raw as i8 as u8),
             Wire::I16 => bytes.extend((raw as i16).to_le_bytes()),
+            Wire::Percent => bytes.push((raw as f64 * 255.0 / 100.0).round() as u8),
+            // The second three are for a sensor with several parts.
+            Wire::BinarySensor => bytes.push(raw as u8 % 3 + if raw > 2 { 0x80 } else { 0 }),
             Wire::Clock => bytes.extend(current_time(raw)),
+            Wire::SessionClock => {
+                bytes.extend(&current_time(raw)[..7]);
+                bytes.extend([0x80, 0xFF]);
+            }
+        }
+    }
+    bytes.extend(command.tail);
+    if let Some(Needs::Crc { at, bit, .. }) = def.needs {
+        if needed(at)? & (1 << bit) != 0 {
+            bytes.extend(crc16_ccitt_reflected(0xFFFF, &bytes).to_le_bytes());
         }
     }
     Ok(bytes)
 }
 
-/// The Current Time record for `seconds` since 1970, set by hand.
-fn current_time(seconds: i64) -> [u8; 10] {
+/// The year, month, day, hour, minute and second `seconds` after 1970 began.
+pub(super) fn civil(seconds: i64) -> (u16, u8, u8, u8, u8, u8) {
     let (days, second) = (seconds / 86_400, seconds % 86_400);
     let (mut year, mut day) = (1970u16, days);
     let leap = |year: u16| is_leap(i32::from(year));
@@ -999,21 +1183,24 @@ fn current_time(seconds: i64) -> [u8; 10] {
         day -= length;
         month += 1;
     }
-    let [low, high] = year.to_le_bytes();
-    [
-        low,
-        high,
+    (
+        year,
         month,
         day as u8 + 1,
         (second / 3600) as u8,
         (second / 60 % 60) as u8,
         (second % 60) as u8,
-        // Monday is 1, and 1970 began on a Thursday.
-        ((days + 3) % 7) as u8 + 1,
-        0,
-        // Adjusted by hand.
-        1,
-    ]
+    )
+}
+
+/// The Current Time record for `seconds` since 1970, set by hand.
+fn current_time(seconds: i64) -> [u8; 10] {
+    let (year, month, day, hour, minute, second) = civil(seconds);
+    let [low, high] = year.to_le_bytes();
+    // Monday is 1, and 1970 began on a Thursday.
+    let weekday = ((seconds / 86_400 + 3) % 7) as u8 + 1;
+    // The last byte: adjusted by hand.
+    [low, high, month, day, hour, minute, second, weekday, 0, 1]
 }
 
 impl DeviceProtocol for SigServiceProtocol {
@@ -1023,7 +1210,8 @@ impl DeviceProtocol for SigServiceProtocol {
         command_name: &str,
         params: &HashMap<String, f64>,
     ) -> Result<Vec<u8>, ProtocolError> {
-        encode(self.find(char_uuid, command_name)?.1, params)
+        let (def, command) = self.find(char_uuid, command_name)?;
+        encode(def, command, params, None)
     }
 
     fn decode_value(&self, char_uuid: &str, bytes: &[u8]) -> Result<DecodedValues, ProtocolError> {
@@ -1077,19 +1265,19 @@ impl DeviceProtocol for SigServiceProtocol {
 }
 
 /// Little-endian reader over one record.
-struct Record<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(super) struct Record<'a> {
+    pub bytes: &'a [u8],
+    pub at: usize,
 }
 
-type Decoded<T> = Result<T, ProtocolError>;
+pub(super) type Decoded<T> = Result<T, ProtocolError>;
 
 impl<'a> Record<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
+    pub fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, at: 0 }
     }
 
-    fn take(&mut self, len: usize) -> Decoded<&'a [u8]> {
+    pub fn take(&mut self, len: usize) -> Decoded<&'a [u8]> {
         let field = self.bytes.get(self.at..self.at + len).ok_or({
             ProtocolError::BufferTooShort {
                 needed: self.at + len,
@@ -1101,7 +1289,7 @@ impl<'a> Record<'a> {
     }
 
     /// An unsigned integer of `len` bytes, at most 4.
-    fn uint(&mut self, len: usize) -> Decoded<u32> {
+    pub fn uint(&mut self, len: usize) -> Decoded<u32> {
         Ok(self
             .take(len)?
             .iter()
@@ -1110,18 +1298,25 @@ impl<'a> Record<'a> {
     }
 
     /// A two's-complement integer of `len` bytes, at most 4.
-    fn int(&mut self, len: usize) -> Decoded<i32> {
+    pub fn int(&mut self, len: usize) -> Decoded<i32> {
         let shift = 32 - 8 * len as u32;
         Ok(((self.uint(len)? << shift) as i32) >> shift)
     }
 
-    fn sfloat(&mut self) -> Decoded<Option<f64>> {
+    /// The bytes not read yet.
+    pub fn rest(&mut self) -> &'a [u8] {
+        let rest = &self.bytes[self.at..];
+        self.at = self.bytes.len();
+        rest
+    }
+
+    pub fn sfloat(&mut self) -> Decoded<Option<f64>> {
         Ok(decode_sfloat(self.uint(2)? as u16))
     }
 
     /// IEEE 11073 32-bit FLOAT: 24-bit mantissa, 8-bit decimal exponent, with
     /// five mantissas set aside for "no value".
-    fn float(&mut self) -> Decoded<Option<f64>> {
+    pub fn float(&mut self) -> Decoded<Option<f64>> {
         let mantissa = self.int(3)?;
         let exponent = self.int(1)?;
         if matches!(mantissa, 0x7F_FFFE | 0x7F_FFFF | -0x80_0000..=-0x7F_FFFE) {
@@ -1132,7 +1327,7 @@ impl<'a> Record<'a> {
     }
 
     /// The SIG's seven-byte date and time. `None` when any part is unset.
-    fn timestamp(&mut self) -> Decoded<Option<String>> {
+    pub fn timestamp(&mut self) -> Decoded<Option<String>> {
         let year = self.uint(2)? as i32;
         let mut part = || self.uint(1);
         let (month, day, hour, minute, second) = (part()?, part()?, part()?, part()?, part()?);
@@ -1142,47 +1337,60 @@ impl<'a> Record<'a> {
 
 /// The fields read so far, in the order they are shown.
 #[derive(Default)]
-struct Fields(DecodedValues);
+pub(super) struct Fields(pub DecodedValues);
 
 impl Fields {
-    fn number(&mut self, name: &str, value: f64, places: u32) {
+    pub fn number(&mut self, name: &str, value: f64, places: u32) {
         self.0
             .insert(name.to_string(), DecodedValue::Decimal { value, places });
     }
 
-    fn some(&mut self, name: &str, value: Option<f64>, places: u32) {
+    pub fn some(&mut self, name: &str, value: Option<f64>, places: u32) {
         if let Some(value) = value {
             self.number(name, value, places);
         }
     }
 
-    fn count(&mut self, name: &str, value: u32) {
+    pub fn count(&mut self, name: &str, value: u32) {
         self.0
             .insert(name.to_string(), DecodedValue::Uint(u64::from(value)));
     }
 
-    fn text(&mut self, name: &str, value: impl Into<String>) {
+    pub fn text(&mut self, name: &str, value: impl Into<String>) {
         self.0
             .insert(name.to_string(), DecodedValue::Status(value.into()));
     }
 
-    fn when(&mut self, name: &str, value: Option<String>) {
+    /// The text a characteristic holds, if any.
+    pub fn string(&mut self, name: &str, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes);
+        let text = text.trim_end_matches('\0');
+        if !text.is_empty() {
+            self.text(name, text);
+        }
+    }
+
+    pub fn when(&mut self, name: &str, value: Option<String>) {
         if let Some(value) = value {
             self.text(name, value);
         }
     }
 
-    fn yes_no(&mut self, name: &str, value: bool) {
+    pub fn yes_no(&mut self, name: &str, value: bool) {
         self.text(name, if value { "yes" } else { "no" });
     }
 
     /// A user slot; 0xFF is "unknown user".
-    fn user(&mut self, id: u32) {
+    pub fn user(&mut self, id: u32) {
         if id != 0xFF {
             self.count("user", id);
         }
     }
 }
+
+/// How many earlier records a rate is worked out over. At the usual one a
+/// second, enough to tell a slow cadence from a stop.
+const RATE_WINDOW: usize = 4;
 
 const KG_PER_LB: f64 = 0.453_592_37;
 const M_PER_INCH: f64 = 0.0254;
@@ -1192,6 +1400,10 @@ const M_PER_INCH: f64 = 0.0254;
 fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedValues> {
     let r = &mut Record::new(bytes);
     let f = &mut Fields::default();
+    // The caller hands over enough for a list sent an item at a time. A rate
+    // or a reading in parts is only about the last few.
+    let all = recent;
+    let recent = &recent[recent.len().saturating_sub(RATE_WINDOW)..];
     match def.uuid {
         "2a06" => {
             let level = r.uint(1)?;
@@ -1201,22 +1413,35 @@ fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedVal
         "2a2b" => f.when("device_time", r.timestamp()?),
         "2a18" => glucose(r, f)?,
         "2a52" => {
-            // Response Code; anything else is no answer to what is sent here.
-            if r.uint(1)? == 0x06 {
-                r.take(2)?;
-                const ANSWERS: &[&str] = &[
-                    "unknown",
-                    "records sent",
-                    "request not supported",
-                    "invalid request",
-                    "request not supported",
-                    "invalid request",
-                    "no records found",
-                    "could not stop",
-                    "not completed",
-                    "request not supported",
-                ];
-                f.text("meter_answer", label(r.uint(1)?, ANSWERS));
+            const ANSWERS: &[&str] = &[
+                "unknown",
+                "records sent",
+                "request not supported",
+                "invalid request",
+                "request not supported",
+                "invalid request",
+                "no records found",
+                "could not stop",
+                "not completed",
+                "request not supported",
+                "busy",
+            ];
+            match r.uint(1)? {
+                0x05 => {
+                    r.take(1)?;
+                    f.count("stored_records", r.uint(2)?);
+                }
+                0x06 => {
+                    r.take(1)?;
+                    let (asked, code) = (r.uint(1)?, r.uint(1)?);
+                    let said = if (asked, code) == (3, 1) {
+                        "stopped".to_string()
+                    } else {
+                        label(code, ANSWERS)
+                    };
+                    f.text("meter_answer", said);
+                }
+                _ => {}
             }
         }
         "2a1c" | "2a1e" => temperature(r, f)?,
@@ -1356,7 +1581,29 @@ fn decode(def: &CharDef, recent: &[Vec<u8>], bytes: &[u8]) -> Decoded<DecodedVal
             f.number(names[1], f64::from(r.int(2)?) / per_unit, places);
             f.number(names[2], f64::from(r.uint(2)?) / per_unit, places);
         }
-        _ => environmental(def, r, f)?,
+        "2a75" | "2a6e" | "2a6f" | "2a6d" | "2a6c" | "2a76" | "2a77" | "2a7b" | "2a7a" | "2a79"
+        | "2a70" | "2a71" | "2a72" | "2a73" | "2afb" | "2b8c" => environmental(def, r, f)?,
+        "2be4" => {
+            let level = r.uint(1)?;
+            if level != 0xFF {
+                f.count("noise", level);
+            }
+        }
+        "2bcf" | "2bd0" | "2bd2" | "2bd3" | "2bd4" | "2bd5" | "2bd6" | "2bd7" | "2bd8" => {
+            // Sent in kg/m³; people read µg/m³.
+            f.some(def.fields[0].0, r.sfloat()?.map(|v| v * 1e9), 1);
+        }
+        "2bd1" => f.some("methane", r.sfloat()?, 0),
+        _ => {
+            let known = audio::decode(def, all, r, f)?
+                || cgm::decode(def, r, f)?
+                || simple::decode(def, all, r, f)?;
+            if !known {
+                return Err(ProtocolError::CharacteristicNotFound {
+                    uuid: def.uuid.to_string(),
+                });
+            }
+        }
     }
     Ok(std::mem::take(&mut f.0))
 }
@@ -1378,7 +1625,7 @@ fn control_answer(
         "not allowed right now",
     ];
     let code = r.uint(1)?;
-    if def.answers.as_ref().map(|a| u32::from(a.code)) != Some(code) {
+    if def.answers.as_ref().and_then(|a| a.code).map(u32::from) != Some(code) {
         return Ok(None);
     }
     let (op, result) = (r.uint(1)?, r.uint(1)?);
@@ -1416,7 +1663,7 @@ fn machine_status(r: &mut Record, f: &mut Fields) -> Decoded<()> {
     Ok(())
 }
 
-fn label(value: u32, names: &[&str]) -> String {
+pub(super) fn label(value: u32, names: &[&str]) -> String {
     names
         .get(value as usize)
         .map_or_else(|| format!("unknown ({value})"), |name| name.to_string())
@@ -1810,6 +2057,7 @@ fn environmental(def: &CharDef, r: &mut Record, f: &mut Fields) -> Decoded<()> {
         "2a7b" | "2a7a" | "2a79" => (1, true, 1.0, 0),
         "2afb" => (3, false, 0.01, 2),
         "2b8c" => (2, false, 1.0, 0),
+        "2a75" => (3, false, 1.0, 0),
         _ => {
             return Err(ProtocolError::CharacteristicNotFound {
                 uuid: def.uuid.to_string(),
@@ -2339,7 +2587,9 @@ mod tests {
                 if def.fields.is_empty() {
                     continue;
                 }
-                assert!(decode(def, &[], &[]).is_err(), "{}", def.uuid);
+                // A name may be empty: a track with no title, say.
+                let text = ["2b7c", "2b83", "2b93", "2b97"].contains(&def.uuid);
+                assert_eq!(decode(def, &[], &[]).is_err(), !text, "{}", def.uuid);
                 // Every flag set, at every length.
                 for len in 0..40 {
                     for fill in [0xFF, 0x00, 0x55, 0xAA] {
@@ -2408,7 +2658,7 @@ mod tests {
     ) -> EncodedFrame {
         let params = value.map(|(k, v)| (k.to_string(), v)).into_iter().collect();
         SigServiceProtocol(service(service_uuid).unwrap())
-            .exchange(char_uuid, name, &params)
+            .exchange(char_uuid, name, &params, None)
             .unwrap()
             .unwrap()
     }
@@ -2479,10 +2729,12 @@ mod tests {
         let gym = SigServiceProtocol(service("1826").unwrap());
         for value in [2501.0, -1.0, f64::NAN, f64::INFINITY] {
             let params = HashMap::from([("target_speed".to_string(), value)]);
-            assert!(gym.exchange("2ad9", "set_target_speed", &params).is_err());
+            assert!(gym
+                .exchange("2ad9", "set_target_speed", &params, None)
+                .is_err());
         }
         assert!(gym
-            .exchange("2ad9", "set_target_speed", &HashMap::new())
+            .exchange("2ad9", "set_target_speed", &HashMap::new(), None)
             .is_err());
     }
 
@@ -2582,9 +2834,327 @@ mod tests {
             .exchange(
                 "2a2b",
                 "set_to_phone_time",
-                &HashMap::from([("phone_time".into(), 0.0)])
+                &HashMap::from([("phone_time".into(), 0.0)]),
+                None
             )
             .unwrap()
             .is_none());
+    }
+
+    fn sent(
+        service_uuid: &str,
+        char_uuid: &str,
+        name: &str,
+        params: &[(&str, f64)],
+        state: Option<&[u8]>,
+    ) -> Result<EncodedFrame, ProtocolError> {
+        let params = params.iter().map(|(n, v)| (n.to_string(), *v)).collect();
+        SigServiceProtocol(service(service_uuid).unwrap())
+            .exchange(char_uuid, name, &params, state)
+            .map(Option::unwrap)
+    }
+
+    #[test]
+    fn what_a_command_needs_is_a_readable_part_of_the_same_service() {
+        for service in SERVICES {
+            for def in service.characteristics {
+                let Some(needs) = &def.needs else { continue };
+                let from = service.characteristic(needs.from());
+                assert!(from.is_some_and(|c| c.can_read), "{}", def.uuid);
+            }
+        }
+    }
+
+    #[test]
+    fn an_audio_command_carries_the_counter_after_its_op() {
+        let state = Some(&[200, 0, 7][..]);
+        let volume = |name, params: &[(&str, f64)]| {
+            sent("1844", "2b7e", name, params, state).unwrap().writes[0]
+                .bytes
+                .clone()
+        };
+        assert_eq!(volume("set_volume", &[("volume", 100.0)]), [4, 7, 255]);
+        assert_eq!(volume("set_volume", &[("volume", 50.0)]), [4, 7, 128]);
+        assert_eq!(volume("mute", &[]), [6, 7]);
+        let refused = |params: &[(&str, f64)], state| {
+            sent("1844", "2b7e", "set_volume", params, state).is_err()
+        };
+        assert!(refused(&[("volume", 101.0)], state));
+        assert!(refused(&[("volume", 10.0)], None));
+        assert!(refused(&[("volume", 10.0)], Some(&[200, 0])));
+        let offset = [("volume_offset", -2.0)];
+        let plan = sent(
+            "1845",
+            "2b82",
+            "set_volume_offset",
+            &offset,
+            Some(&[0, 0, 9]),
+        );
+        assert_eq!(plan.unwrap().writes[0].bytes, [1, 9, 0xFE, 0xFF]);
+        let gain = [("gain", -3.0)];
+        let plan = sent("1843", "2b7b", "set_gain", &gain, Some(&[0, 0, 2, 5]));
+        assert_eq!(plan.unwrap().writes[0].bytes, [1, 5, 0xFD]);
+    }
+
+    #[test]
+    fn audio_state_is_read() {
+        assert_eq!(
+            decoded("1844", "2b7d", &[], &[255, 1, 3]),
+            ["volume=100", "muted=yes"]
+        );
+        assert_eq!(
+            decoded("1845", "2b81", &[], &[3, 0, 0, 0]),
+            ["plays=front left, front right"]
+        );
+        assert_eq!(decoded("1845", "2b81", &[], &[0; 4]), ["plays=mono"]);
+        assert_eq!(
+            decoded("1843", "2b77", &[], &[0xFB, 2, 1, 0]),
+            [
+                "gain=-5",
+                "muted=cannot be muted",
+                "gain_mode=always automatic"
+            ]
+        );
+        assert_eq!(
+            decoded("1849", "2b98", &[], &18_100_i32.to_le_bytes()),
+            ["duration=181"]
+        );
+        // Not known.
+        assert!(decoded("1849", "2b98", &[], &[0xFF; 4]).is_empty());
+        assert_eq!(decoded("1849", "2b9a", &[], &[64]), ["playback_speed=2.00"]);
+        assert_eq!(
+            decoded("1849", "2ba4", &[], &[0x01, 3]),
+            ["player_answer=no player is active"]
+        );
+    }
+
+    #[test]
+    fn a_player_answers_with_the_op_and_a_result() {
+        let plan = sent("1849", "2ba4", "next_track", &[], None).unwrap();
+        assert_eq!(plan.writes[0].bytes, [0x31]);
+        let wait = &plan.reply_waits[0];
+        assert_eq!(wait.expect_prefix, [0x31]);
+        let done = wait.must_carry.as_ref().unwrap();
+        assert_eq!((done.offset, done.bytes.as_slice()), (1, &[1][..]));
+    }
+
+    #[test]
+    fn hearing_presets_add_up_to_a_list() {
+        let quiet = b"\x02\x00\x01\x02Quiet";
+        let noise = b"\x02\x01\x03\x00Noise";
+        let other = b"\x02\x01\x09\x02Old list";
+        assert_eq!(
+            decoded("1854", "2bdb", &[other, quiet], noise),
+            ["presets=1 Quiet, 3 Noise (not available now)"]
+        );
+        // A change of availability is no item of the list.
+        assert!(decoded("1854", "2bdb", &[quiet], &[3, 2, 1, 1]).is_empty());
+    }
+
+    #[test]
+    fn a_glucose_sensor_reading() {
+        // 100 mg/dL, five minutes in, rising 1.5 mg/dL/min, quality 95%.
+        let record = [10, 0x03, 100, 0, 5, 0, 0x0F, 0xF0, 95, 0];
+        let read = [
+            "glucose=100",
+            "trend=1.5",
+            "quality=95",
+            "time_since_session_start=5",
+        ];
+        assert_eq!(decoded("181f", "2aa7", &[], &record), read);
+        // The last of several is the newest.
+        let several = [&[6, 0, 90, 0, 4, 0], &record[..]].concat();
+        assert_eq!(decoded("181f", "2aa7", &[], &several), read);
+        // Status octets low to high: battery low, then calibration required.
+        assert_eq!(
+            decoded("181f", "2aa7", &[], &[8, 0xC0, 100, 0, 5, 0, 0x02, 0x08]),
+            [
+                "glucose=100",
+                "time_since_session_start=5",
+                "sensor_status=sensor battery low, calibration required"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_glucose_reading_that_is_none_is_never_a_number() {
+        // NaN, "not at this resolution", both infinities and the reserved one.
+        for special in [0x07FF_u16, 0x0800, 0x07FE, 0x0802, 0x0801] {
+            let [low, high] = special.to_le_bytes();
+            assert_eq!(
+                decoded("181f", "2aa7", &[], &[6, 0, low, high, 5, 0]),
+                [
+                    "reading=the sensor sent no valid number",
+                    "time_since_session_start=5"
+                ]
+            );
+        }
+        for short in [
+            &[6, 0, 100, 0, 5][..],
+            &[5, 0, 100, 0, 5],
+            &[6, 0x80, 1, 0, 5, 0],
+        ] {
+            assert!(try_decode("181f", "2aa7", &[], short).is_err());
+        }
+    }
+
+    /// CGMS 1.0.2 section 3.11: this value's checksum is 0x2F01.
+    #[test]
+    fn a_glucose_checksum_is_checked_and_added() {
+        let crc = |bytes: &[u8]| {
+            let sum = crc16_ccitt_reflected(0xFFFF, bytes).to_le_bytes();
+            [bytes, &sum[..]].concat()
+        };
+        assert_eq!(crc(&[0x3E, 1, 2, 3, 4, 5, 6, 7, 8, 9])[10..], [0x01, 0x2F]);
+        let mut record = crc(&[8, 0, 100, 0, 5, 0]);
+        assert_eq!(
+            decoded("181f", "2aa7", &[], &record),
+            ["glucose=100", "time_since_session_start=5"]
+        );
+        record[2] ^= 1;
+        assert!(try_decode("181f", "2aa7", &[], &record).is_err());
+
+        let start = |features: &[u8]| {
+            sent("181f", "2aac", "start_session", &[], Some(features))
+                .unwrap()
+                .writes[0]
+                .bytes
+                .clone()
+        };
+        assert_eq!(start(&[0, 0, 0, 0x59, 0xFF, 0xFF]), [0x1A]);
+        assert_eq!(start(&[0, 0x10, 0, 0x59, 0, 0]), crc(&[0x1A]));
+    }
+
+    #[test]
+    fn a_glucose_sensor_is_asked_and_answers() {
+        let features = Some(&[0, 0, 0, 0x59, 0xFF, 0xFF][..]);
+        let plan = sent("181f", "2aac", "read_low_alert_level", &[], features).unwrap();
+        assert_eq!(plan.writes[0].bytes, [0x0B]);
+        assert_eq!(plan.reply_waits[0].expect_prefix, [0x0C]);
+        assert_eq!(plan.reply_waits[0].error_prefixes, [[0x1C, 0x0B]]);
+        assert_eq!(
+            decoded("181f", "2aac", &[], &[0x0C, 70, 0]),
+            ["low_alert_level=70"]
+        );
+        assert_eq!(
+            decoded("181f", "2aac", &[], &[3, 5]),
+            ["sending_interval=5"]
+        );
+        assert_eq!(
+            decoded("181f", "2aac", &[], &[3, 5, 0]),
+            ["sending_interval=5"]
+        );
+        assert_eq!(
+            decoded("181f", "2aac", &[], &[0x1C, 0x1A, 4]),
+            ["sensor_answer=not completed"]
+        );
+        // 2026-12-27 12:34:56, time zone and summer time not known.
+        let time = [("phone_time", 1_798_374_896.0)];
+        let plan = sent("181f", "2aaa", "set_to_phone_time", &time, features).unwrap();
+        assert_eq!(
+            plan.writes[0].bytes,
+            [0xEA, 0x07, 12, 27, 12, 34, 56, 0x80, 0xFF]
+        );
+        // What cannot be undone says so first.
+        let control = service("181f").unwrap().characteristic("2aac").unwrap();
+        for command in control.commands {
+            let starts = command.name == "start_session";
+            assert_eq!(command.caution.is_some(), starts, "{}", command.name);
+        }
+    }
+
+    #[test]
+    fn stored_records_are_counted_and_stopped() {
+        assert_eq!(
+            decoded("1808", "2a52", &[], &[5, 0, 0x2C, 1]),
+            ["stored_records=300"]
+        );
+        assert_eq!(
+            decoded("1808", "2a52", &[], &[6, 0, 3, 1]),
+            ["meter_answer=stopped"]
+        );
+        assert_eq!(
+            decoded("1808", "2a52", &[], &[6, 0, 1, 6]),
+            ["meter_answer=no records found"]
+        );
+    }
+
+    #[test]
+    fn a_binary_sensor_says_what_it_sees() {
+        let frame = |params: &[(&str, f64)], name| {
+            let params = params.iter().map(|(n, v)| (n.to_string(), *v)).collect();
+            SigServiceProtocol(service("183b").unwrap())
+                .encode_command("2b2b", name, &params)
+                .unwrap()
+        };
+        assert_eq!(
+            frame(&[("sensor", 1.0)], "read_sensor"),
+            [1, 0, 0, 0, 1, 2, 1, 0, 0, 1]
+        );
+        assert_eq!(
+            frame(&[("sensor", 5.0)], "start_reports"),
+            [1, 0, 2, 0, 2, 2, 1, 0, 0, 0x82, 3, 1, 0, 0, 1]
+        );
+        // An event: a door, open, for the third time.
+        let event = [0x81, 0, 4, 0, 2, 2, 1, 0, 0, 0, 0x0A, 2, 0, 0, 3, 8];
+        let said = ["sensor=door or window", "state=open", "times_triggered=3"];
+        assert_eq!(decoded("183b", "2b2c", &[], &event), said);
+        // The same in two pieces, and with the first one lost.
+        let first = [&[0x80], &event[1..9]].concat();
+        let last = [&[0x83], &event[9..]].concat();
+        assert!(decoded("183b", "2b2c", &[], &first).is_empty());
+        assert_eq!(decoded("183b", "2b2c", &[&first], &last), said);
+        assert!(decoded("183b", "2b2c", &[], &last).is_empty());
+    }
+
+    #[test]
+    fn a_position_and_a_clock_are_read() {
+        // Position found, speed 10 m/s, 47.6 N 122.3 W.
+        let mut bytes = vec![0x85, 0x00, 0xE8, 0x03];
+        bytes.extend(476_000_000_i32.to_le_bytes());
+        bytes.extend((-1_223_000_000_i32).to_le_bytes());
+        assert_eq!(
+            decoded("1819", "2a67", &[], &bytes),
+            [
+                "position_status=found",
+                "speed=36.0",
+                "latitude=47.60000",
+                "longitude=-122.30000"
+            ]
+        );
+        // A day and an hour into 2000, UTC with the zone an hour ahead.
+        let clock = [0x12, 0x90, 0x5F, 1, 0, 0, 0, 0, 4, 1, 0];
+        assert_eq!(
+            decoded("183f", "2bf2", &[], &clock),
+            [
+                "device_time=2000-01-02T02:00:00",
+                "clock_shows=local time",
+                "clock_needs_setting=yes"
+            ]
+        );
+        // ETS 1.0 appendix A.2, its clock status and capabilities clear.
+        let example = [0x3A, 0xB7, 0x16, 0xB1, 0xDC, 0xA0, 0, 2, 0, 0, 0];
+        assert_eq!(
+            decoded("183f", "2bf2", &[], &example)[0],
+            "device_time=2021-11-22T11:56:00"
+        );
+    }
+
+    #[test]
+    fn air_quality_is_in_micrograms() {
+        // 120e-8 kg/m³.
+        assert_eq!(
+            decoded("181a", "2bd6", &[], &[0x78, 0x80]),
+            ["pm2_5=1200.0"]
+        );
+        assert!(decoded("181a", "2bd6", &[], &[0xFF, 0x07]).is_empty());
+        assert_eq!(decoded("181a", "2be4", &[], &[55]), ["noise=55"]);
+        assert!(decoded("181a", "2be4", &[], &[0xFF]).is_empty());
+    }
+
+    #[test]
+    fn one_of_several_characteristics_is_the_same_kind() {
+        let input = service("1843").unwrap();
+        assert_eq!(input.characteristic("2b77#2").unwrap().uuid, "2b77");
     }
 }

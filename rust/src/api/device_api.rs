@@ -6531,7 +6531,7 @@ pub fn encode_command_exchange(
         else {
             return Ok(None);
         };
-        let plan = profile.exchange(&char_uuid, &command_name, &params)?;
+        let plan = profile.exchange(&char_uuid, &command_name, &params, None)?;
         return Ok(plan.map(|plan| image_plan_in(service_uuid, plan, 0)));
     };
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
@@ -7536,15 +7536,12 @@ fn standard_characteristic(
                 name: command.name.to_string(),
                 description: command.description.to_string(),
                 parameters: command.params.iter().map(standard_parameter).collect(),
-                is_fixed: command
-                    .params
-                    .iter()
-                    .all(|p| p.wire == profiles::sig::Wire::Clock),
+                is_fixed: command.params.iter().all(|p| p.wire.is_clock()),
                 is_encodable: true,
                 unsupported_encoding: None,
                 locate: None,
-                advanced: false,
-                advanced_reason: None,
+                advanced: command.caution.is_some(),
+                advanced_reason: command.caution.map(str::to_string),
             })
             .collect(),
         // Where each field sits depends on the record's own flags, so there is
@@ -7568,7 +7565,7 @@ fn standard_characteristic(
 }
 
 fn standard_parameter(p: &profiles::sig::ParamDef) -> ParameterDto {
-    let clock = p.wire == profiles::sig::Wire::Clock;
+    let clock = p.wire.is_clock();
     let choices = !p.labels.is_empty();
     ParameterDto {
         name: p.name.to_string(),
@@ -7608,6 +7605,112 @@ pub fn decode_standard_value(
     let proto = select_protocol(None, Some(&service_uuid))?;
     let decoded = proto.decode_after(&char_uuid, &recent, &bytes)?;
     Ok(present(proto.as_ref(), &char_uuid, &decoded))
+}
+
+/// The characteristic, in the same service, whose value a command to
+/// `char_uuid` is completed with: read it just before and hand it to
+/// [`encode_standard_command`]. `None` for nearly all of them, which
+/// [`encode_command_exchange`] and [`encode_command_writes`] encode.
+pub fn standard_command_needs(service_uuid: String, char_uuid: String) -> Option<String> {
+    profiles::lookup(&service_uuid)?.needs(&char_uuid)
+}
+
+/// A command of a standard service that is completed with `state`, the value
+/// just read of what [`standard_command_needs`] named: an audio device's
+/// change counter, or whether a glucose sensor wants a checksum.
+pub fn encode_standard_command(
+    service_uuid: String,
+    char_uuid: String,
+    command_name: String,
+    params: HashMap<String, f64>,
+    state: Vec<u8>,
+) -> anyhow::Result<ImageWritePlanDto> {
+    let plan = profiles::lookup(&service_uuid)
+        .ok_or(crate::error::ProtocolError::NoProtocolForRequest)?
+        .exchange(&char_uuid, &command_name, &params, Some(&state))?
+        .ok_or_else(|| crate::error::ProtocolError::NoCommands {
+            uuid: char_uuid.clone(),
+        })?;
+    Ok(image_plan_in(service_uuid, plan, 0))
+}
+
+/// One signal of an Automation IO module's Digital characteristic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigitalStateDto {
+    Off,
+    On,
+    /// Driven neither way.
+    Floating,
+    /// The module cannot say.
+    Unknown,
+}
+
+/// The signals in a Digital characteristic's value, first to last. `count` is
+/// its Number of Digitals descriptor (0x2909), when that could be read.
+pub fn decode_digitals(bytes: Vec<u8>, count: Option<u8>) -> Vec<DigitalStateDto> {
+    use profiles::automation_io::{decode_digitals, DigitalState};
+    decode_digitals(&bytes, count)
+        .into_iter()
+        .map(|state| match state {
+            DigitalState::Off => DigitalStateDto::Off,
+            DigitalState::On => DigitalStateDto::On,
+            DigitalState::Floating => DigitalStateDto::Floating,
+            DigitalState::Unknown => DigitalStateDto::Unknown,
+        })
+        .collect()
+}
+
+/// The write that switches signal `index`, from 0, of a Digital
+/// characteristic of `count`, and leaves its other signals alone.
+pub fn encode_digital(count: u8, index: u8, on: bool) -> anyhow::Result<Vec<u8>> {
+    Ok(profiles::automation_io::encode_digital(count, index, on)?)
+}
+
+/// What an Analog characteristic's descriptors say about it.
+#[derive(Debug, Clone)]
+pub struct AnalogFormatDto {
+    pub unit: Option<String>,
+    /// Digits after the point worth showing.
+    pub places: u32,
+    /// What it can be set to, in `unit`.
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Read an Analog characteristic's Presentation Format (0x2904) and Valid
+/// Range (0x2906) descriptors, either of which may be missing.
+pub fn describe_analog(
+    presentation: Option<Vec<u8>>,
+    valid_range: Option<Vec<u8>>,
+) -> AnalogFormatDto {
+    let format = analog_format(&presentation, &valid_range);
+    AnalogFormatDto {
+        places: format.places(),
+        unit: format.unit,
+        min: format.min,
+        max: format.max,
+    }
+}
+
+/// An Analog characteristic's value in its unit, or `None` for no number.
+pub fn decode_analog(bytes: Vec<u8>, presentation: Option<Vec<u8>>) -> Option<f64> {
+    analog_format(&presentation, &None).decode(&bytes)
+}
+
+/// The write that sets an Analog characteristic to `value`, in its unit.
+pub fn encode_analog(
+    value: f64,
+    presentation: Option<Vec<u8>>,
+    valid_range: Option<Vec<u8>>,
+) -> anyhow::Result<Vec<u8>> {
+    Ok(analog_format(&presentation, &valid_range).encode(value)?)
+}
+
+fn analog_format(
+    presentation: &Option<Vec<u8>>,
+    valid_range: &Option<Vec<u8>>,
+) -> profiles::automation_io::AnalogFormat {
+    profiles::automation_io::AnalogFormat::new(presentation.as_deref(), valid_range.as_deref())
 }
 
 // ── Device adoption (WiFi SoftAP setup) ──────────────────────────────────────
@@ -11332,7 +11435,7 @@ device:
             .iter()
             .find(|p| p.name == "Battery Service")
             .unwrap();
-        assert_eq!(battery.characteristics.len(), 1);
+        assert_eq!(battery.characteristics.len(), 2);
         assert_eq!(battery.characteristics[0].name, "Battery Level");
         assert!(battery.characteristics[0].can_read);
         assert!(battery.characteristics[0].can_notify);
