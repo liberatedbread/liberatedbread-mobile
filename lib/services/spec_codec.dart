@@ -48,6 +48,8 @@ export '../src/rust/api/device_api.dart'
         PanelResolutionDto,
         ImageWriteDto,
         ImageWritePlanDto,
+        AnalogFormatDto,
+        DigitalStateDto,
         ReplyWaitDto,
         CompletionPollDto,
         StoredUploadDto,
@@ -372,6 +374,53 @@ abstract class SpecCodec {
     required String commandName,
     required Map<String, double> params,
     required int maxPayloadPerWrite,
+  });
+
+  /// The characteristic to read just before a command to [charUuid] of a
+  /// standard service, whose value [encodeStandardCommand] then wants. Null
+  /// for nearly every one, which [encodeCommandExchange] and
+  /// [encodeCommandWrites] encode.
+  Future<String?> standardCommandNeeds({
+    required String serviceUuid,
+    required String charUuid,
+  });
+
+  /// The plan for a command of a standard service that is completed with
+  /// [state], the value of what [standardCommandNeeds] named.
+  Future<ImageWritePlanDto> encodeStandardCommand({
+    required String serviceUuid,
+    required String charUuid,
+    required String commandName,
+    required Map<String, double> params,
+    required List<int> state,
+  });
+
+  /// The signals in an I/O module's Digital value. [count] is its Number of
+  /// Digitals descriptor, where it has one.
+  Future<List<DigitalStateDto>> decodeDigitals(List<int> bytes, {int? count});
+
+  /// The write that switches signal [index] of [count] and leaves the rest.
+  Future<List<int>> encodeDigital({
+    required int count,
+    required int index,
+    required bool on,
+  });
+
+  /// What an Analog characteristic's Presentation Format and Valid Range
+  /// descriptors say about it.
+  Future<AnalogFormatDto> describeAnalog({
+    List<int>? presentation,
+    List<int>? validRange,
+  });
+
+  /// An Analog value in its unit, or null for no number.
+  Future<double?> decodeAnalog(List<int> bytes, {List<int>? presentation});
+
+  /// The write that sets an Analog characteristic to [value], in its unit.
+  Future<List<int>> encodeAnalog(
+    double value, {
+    List<int>? presentation,
+    List<int>? validRange,
   });
 
   /// The size stated in the notifications that followed [panelProbe], or null.

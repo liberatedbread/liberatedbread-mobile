@@ -526,6 +526,19 @@ abstract interface class BleConnectCanceller implements BleService {
   Future<void> cancelConnect(String deviceId);
 }
 
+/// An optional [BleService] capability: read what a characteristic says about
+/// itself, such as its unit or the name its maker gave it.
+abstract interface class BleDescriptorReader implements BleService {
+  /// The value of the descriptor [descriptorUuid], or null for a
+  /// characteristic that has none.
+  Future<List<int>?> readDescriptor(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    String descriptorUuid,
+  );
+}
+
 /// An optional [BleService] capability: write one command's packets as a
 /// unit.
 ///

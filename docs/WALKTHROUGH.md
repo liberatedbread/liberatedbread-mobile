@@ -875,6 +875,7 @@ same YAML skip the parse and clone the inner `DeviceSpec` from the cached
 
 **`profiles/battery.rs`** — `BatteryServiceProtocol`:
 - Battery Level (0x2A19): single uint8, 0-100%
+- Battery Level Status (0x2BED): charging, power source, faults
 - `decode_value` → `{"battery_percent": Uint(N)}`
 - Read-only (encode returns `ProfileReadOnly` error)
 
@@ -896,6 +897,27 @@ same YAML skip the parse and clone the inner `DeviceSpec` from the cached
 - A control point (`CharDef::answers`) answers every command, so `exchange()`
   plans it as a conversation, sent by `runCommandExchange`. A gym machine is
   asked for control first. Stop does not wait for that answer
+- Some commands are completed with what the device says right now
+  (`CharDef::needs`): an LE Audio control point wants the change counter of its
+  state echoed, a glucose sensor may want a CRC. `runCommandExchange` asks
+  `standard_command_needs()`, reads that characteristic and hands its value to
+  `encode_standard_command()`
+- `CommandDef::caution` files a command under "Advanced commands", where it asks
+  with that text first
+- The tables for LE Audio are in `audio.rs`, continuous glucose in `cgm.rs`, and
+  a few small services in `simple.rs`
+- HID (0x1812) is only named: phones keep it to themselves, so the panel says to
+  pair the device in the phone's settings
+
+**`profiles/automation_io.rs`** — Automation IO (0x1815), drawn by
+`StandardIoSignals`:
+- Every signal has one of two UUIDs. `BleDiscoveredCharacteristic.address` tells
+  them apart: the UUID, then `#1`, `#2` for the repeats within a service. Any
+  service may repeat a characteristic, and the raw and standard cards use it too
+- What a signal is comes from its descriptors, read through the optional
+  `BleDescriptorReader`: name, how many digitals it packs, format and unit
+- Two *services* of one UUID cannot be told apart by the Bluetooth plugin. The
+  panel says so on the second rather than drawing the first twice
 - `TreadmillControlCard` draws a standard treadmill too, through
   `StandardTreadmillCard`, with the speed range the treadmill gives
 
@@ -941,6 +963,8 @@ Public API functions:
 | `decode_value(spec_yaml, service_uuid, char, bytes)` | Decode bytes → values via `dispatch::select_protocol` |
 | `identify_standard_profiles(uuids)` | The standard services among these, shaped like a spec's |
 | `decode_standard_value(service, char, recent, bytes)` | Decode a standard service's value with no spec |
+| `standard_command_needs(service, char)` | What to read before a command to it, if anything |
+| `encode_standard_command(service, char, cmd, params, state)` | Encode such a command with the value read |
 
 Both `encode_command` and `decode_value` take optional `spec_yaml` and
 optional `service_uuid`; spec wins over standard profile when both are

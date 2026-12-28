@@ -65,6 +65,13 @@ void main() {
       );
     });
 
+    test('keeps several characteristics of one UUID apart', () {
+      const uuid = '00002a6e-0000-1000-8000-00805f9b34fb';
+      expect(haUniqueId('d', uuid, 't'), 'ogiot_d_2a6e_t');
+      expect(haUniqueId('d', '$uuid#1', 't'), 'ogiot_d_2a6e_1_t');
+      expect(haUniqueId('d', '$uuid#2', 't'), 'ogiot_d_2a6e_2_t');
+    });
+
     test('same field name on two characteristics stays unique', () {
       final a = haUniqueId('d', _statusChar.uuid, 'level');
       final b = haUniqueId('d', _customChar.uuid, 'level');

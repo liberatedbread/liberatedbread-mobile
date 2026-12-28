@@ -29,6 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   said how fast it goes. Power meters can be zeroed, bike and running sensors
   reset, and standard clocks set to the phone's time. Not yet tried on real
   hardware.
+- **More standard Bluetooth devices.** Speakers, headsets and hearing aids that
+  follow the Bluetooth LE Audio standard: volume, mute, inputs, hearing presets,
+  and play, pause and skip. I/O modules: every switch and meter on its own, with
+  its own name and unit; turning something on asks first. Glucose sensors: the
+  reading, trend and sensor status, for information only, not for deciding on
+  treatment. Also door and motion sensors, position and speed sensors, air
+  quality, noise and pollen readings, device clocks, and whether a battery is
+  charging. A Bluetooth keyboard or mouse now says to pair it in the phone's
+  settings instead of showing raw bytes. Not yet tried on real hardware.
+- **Stored readings can be counted and stopped** on standard glucose meters and
+  pulse oximeters. Not yet tried on real hardware.
 - **Devices that hang up on a quiet phone stay connected.** While a device's
   screen is open the app now sends the small message its maker's app does, for
   Govee lights, Acaia scales, Even G1 glasses, Marstek batteries and others. Not

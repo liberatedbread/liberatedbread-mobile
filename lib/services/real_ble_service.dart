@@ -566,6 +566,7 @@ class RealBleService
         BleConnectCanceller,
         BlePacketWriter,
         BleTimedReader,
+        BleDescriptorReader,
         BleSystemDevices {
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   final Map<String, List<BluetoothService>> _servicesCache = {};
@@ -1536,19 +1537,24 @@ class RealBleService
         .map(
           (s) => BleDiscoveredService(
             uuid: s.uuid.str128,
-            characteristics: s.characteristics
-                .map(
-                  (c) => BleDiscoveredCharacteristic(
-                    uuid: c.uuid.str128,
-                    canRead: c.properties.read,
-                    canWrite:
-                        c.properties.write || c.properties.writeWithoutResponse,
-                    canWriteWithResponse: c.properties.write,
-                    canWriteWithoutResponse: c.properties.writeWithoutResponse,
-                    canNotify: c.properties.notify || c.properties.indicate,
-                  ),
-                )
-                .toList(),
+            characteristics: s.characteristics.indexed.map((
+              (int, BluetoothCharacteristic) found,
+            ) {
+              final (i, c) = found;
+              return BleDiscoveredCharacteristic(
+                uuid: c.uuid.str128,
+                instance: s.characteristics
+                    .take(i)
+                    .where((other) => other.uuid == c.uuid)
+                    .length,
+                canRead: c.properties.read,
+                canWrite:
+                    c.properties.write || c.properties.writeWithoutResponse,
+                canWriteWithResponse: c.properties.write,
+                canWriteWithoutResponse: c.properties.writeWithoutResponse,
+                canNotify: c.properties.notify || c.properties.indicate,
+              );
+            }).toList(),
           ),
         )
         .toList();
@@ -1699,7 +1705,8 @@ class RealBleService
 
   int _generationOf(String deviceId) => _connectionGeneration[deviceId] ?? 0;
 
-  /// Find a specific BLE characteristic by service and characteristic UUID.
+  /// Find a specific BLE characteristic by its service's UUID and its own
+  /// [BleDiscoveredCharacteristic.address].
   Future<BluetoothCharacteristic> _findCharacteristic(
     String deviceId,
     String serviceUuid,
@@ -1707,14 +1714,16 @@ class RealBleService
   ) async {
     final services = await _loadServices(deviceId);
     final s = normalizeUuid(serviceUuid);
-    final c = normalizeUuid(charUuid);
+    final address = charUuid.split('#');
+    final c = normalizeUuid(address.first);
+    var before = address.length > 1 ? int.parse(address[1]) : 0;
     // Same 128-bit vocabulary as discoverServices: callers hand back a UUID
     // that came from there, so both sides of this comparison have to be
     // written the same way.
     for (final service in services) {
       if (normalizeUuid(service.uuid.str128) == s) {
         for (final char in service.characteristics) {
-          if (normalizeUuid(char.uuid.str128) == c) {
+          if (normalizeUuid(char.uuid.str128) == c && before-- == 0) {
             return char;
           }
         }
@@ -1937,6 +1946,23 @@ class RealBleService
     onFound(char);
     final seconds = (timeout.inMilliseconds / 1000).ceil();
     return char.read(timeout: seconds < 1 ? 1 : seconds);
+  });
+
+  @override
+  Future<List<int>?> readDescriptor(
+    String deviceId,
+    String serviceUuid,
+    String charUuid,
+    String descriptorUuid,
+  ) => _pairingAware(deviceId, () async {
+    final char = await _findCharacteristic(deviceId, serviceUuid, charUuid);
+    final wanted = normalizeUuid(descriptorUuid);
+    for (final descriptor in char.descriptors) {
+      if (normalizeUuid(descriptor.uuid.str128) == wanted) {
+        return descriptor.read(timeout: readTimeout.inSeconds);
+      }
+    }
+    return null;
   });
 
   @override

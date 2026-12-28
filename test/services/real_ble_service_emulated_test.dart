@@ -1352,6 +1352,27 @@ void main() {
           0,
           1,
         ]);
+
+        // Each is read by its own address; the bare UUID is the first.
+        const first = EmulatedUuids.controlCommand;
+        expect(chars.map((c) => c.address), [first, '$first#1']);
+        Future<List<int>> read(String address) => service.readCharacteristic(
+          _bulbId,
+          EmulatedUuids.controlService,
+          address,
+        );
+        expect(await read(chars[0].address), [1]);
+        expect(await read(chars[1].address), [2]);
+        await expectLater(read('$first#2'), throwsStateError);
+        expect(
+          await service.readDescriptor(
+            _bulbId,
+            EmulatedUuids.controlService,
+            chars[1].address,
+            '2904',
+          ),
+          isNull,
+        );
       },
     );
 

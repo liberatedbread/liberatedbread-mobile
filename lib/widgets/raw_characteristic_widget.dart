@@ -143,7 +143,7 @@ class _RawCharacteristicWidgetState
       final value = await bleService.readCharacteristic(
         widget.deviceId,
         widget.serviceUuid,
-        widget.characteristic.uuid,
+        widget.characteristic.address,
       );
       // Applied in arrival order, with no arrival-sequence guard like
       // DecodedValueWidget's: there is no async decode here to reorder
@@ -160,7 +160,7 @@ class _RawCharacteristicWidgetState
         setState(() {
           _readError = friendlyErrorText(
             e,
-            context: 'read ${widget.characteristic.uuid}',
+            context: 'read ${widget.characteristic.address}',
             fallback: 'Could not read this characteristic.',
           );
           _loading = false;
@@ -172,7 +172,7 @@ class _RawCharacteristicWidgetState
   /// This characteristic's entry in [rawWriteConfirmationsProvider].
   String get _confirmKey =>
       '${widget.deviceId}|${normalizeUuid(widget.serviceUuid)}|'
-      '${normalizeUuid(widget.characteristic.uuid)}';
+      '${normalizeUuid(widget.characteristic.address)}';
 
   String get _unlockKey => 'firmware|$_confirmKey';
 
@@ -298,7 +298,7 @@ class _RawCharacteristicWidgetState
         container,
         deviceId: widget.deviceId,
         serviceUuid: widget.serviceUuid,
-        charUuid: widget.characteristic.uuid,
+        charUuid: widget.characteristic.address,
         bytes: bytes,
       );
       if (mounted) {
@@ -314,7 +314,7 @@ class _RawCharacteristicWidgetState
           _writing = false;
           _writeError = friendlyErrorText(
             e,
-            context: 'write ${widget.characteristic.uuid}',
+            context: 'write ${widget.characteristic.address}',
             fallback: 'The write was rejected by the device.',
           );
         });
@@ -347,7 +347,7 @@ class _RawCharacteristicWidgetState
         .subscribeCharacteristic(
           widget.deviceId,
           widget.serviceUuid,
-          widget.characteristic.uuid,
+          widget.characteristic.address,
         )
         .listen(
           (value) {
@@ -366,7 +366,7 @@ class _RawCharacteristicWidgetState
               setState(
                 () => _notifyError = friendlyErrorText(
                   e,
-                  context: 'notify ${widget.characteristic.uuid}',
+                  context: 'notify ${widget.characteristic.address}',
                   fallback: 'Live updates stopped.',
                 ),
               );
