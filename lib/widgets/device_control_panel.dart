@@ -9,6 +9,7 @@ import '../core/device_category.dart';
 import '../core/hex.dart';
 import '../models/ble_discovered_service.dart';
 import '../models/health_measurement_plan.dart';
+import '../providers/ble_session_provider.dart';
 import '../providers/casambi_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_spec_match_provider.dart';
@@ -22,6 +23,7 @@ import '../services/number_registry.dart';
 import '../services/reading_recorder.dart' show recordedEntity;
 import '../services/spec_codec.dart';
 import 'binary_sensor_card.dart';
+import 'ble_session_panel.dart';
 import 'casambi_network_panel.dart';
 import 'entity_sensor_card.dart';
 import 'entity_cards/ble_entity_action_card.dart';
@@ -157,7 +159,26 @@ class DeviceControlPanel extends ConsumerWidget {
     // Null while it resolves and for a device matching no variant, and BOTH
     // mean "do not narrow": showing everything is what shipped before this,
     // and narrowing a device we cannot identify would blank it.
-    final matchedVariants = match == null
+    //
+    // A device that only listens to its owner says what it is by what they
+    // gave, and shows nothing it would not answer until they have.
+    final sessionSetup = match == null || !mayNeedBleSession(match.spec)
+        ? null
+        : ref.watch(
+            bleSessionSetupProvider((deviceId: deviceId, specYaml: match.yaml)),
+          );
+    final session = sessionSetup?.valueOrNull;
+    final sessionClosed =
+        sessionSetup != null &&
+        !sessionSetup.hasError &&
+        (!sessionSetup.hasValue ||
+            (session != null &&
+                (session.setup.missing.isNotEmpty ||
+                    session.setup.problem != null)));
+    final sessionVariant = session?.setup.variant;
+    final matchedVariants = sessionVariant != null
+        ? {sessionVariant}
+        : match == null
         ? null
         : ref
               .watch(
@@ -236,7 +257,10 @@ class DeviceControlPanel extends ConsumerWidget {
     final seen = <String>{};
     final readings = <({EntityDto entity, String serviceUuid})>[];
     final controls = <({EntityDto entity, String? stateServiceUuid})>[];
-    for (final entity in match?.spec.entities ?? const <EntityDto>[]) {
+    for (final entity
+        in sessionClosed
+            ? const <EntityDto>[]
+            : match?.spec.entities ?? const <EntityDto>[]) {
       // An entity scoped to a model this device is NOT does not exist here —
       // it is not hidden, and it is not counted below. bindings.rs states that
       // rule where variant scoping is decided; this is the BLE end of it.
@@ -311,15 +335,19 @@ class DeviceControlPanel extends ConsumerWidget {
           .where(handledByHealthPanel)
           .map((entity) => entity.name),
     };
+    // Nothing is said of what waits for the owner's details: the panel that
+    // asks for them does.
     final hiddenNames = <String>{
-      ...?match?.spec.hiddenEntityNames,
-      ...?match?.spec.entities
-          // Another model's entity is not "not available on this device yet",
-          // it is not this device's at all. Counting it would put a permanent
-          // "2 controls are not available" on every family device.
-          .where(forThisDevice)
-          .map((e) => e.name)
-          .where((name) => !shownNames.contains(name)),
+      if (!sessionClosed) ...{
+        ...?match?.spec.hiddenEntityNames,
+        ...?match?.spec.entities
+            // Another model's entity is not "not available on this device yet",
+            // it is not this device's at all. Counting it would put a permanent
+            // "2 controls are not available" on every family device.
+            .where(forThisDevice)
+            .map((e) => e.name)
+            .where((name) => !shownNames.contains(name)),
+      },
     }.toList();
 
     // A sensor device's product is its readings; the GATT tree below them is
@@ -662,6 +690,13 @@ class DeviceControlPanel extends ConsumerWidget {
           key: const ValueKey('casambi-network-panel'),
           deviceId: deviceId,
           manufacturerData: manufacturerData,
+        ),
+      if (session != null)
+        BleSessionPanel(
+          key: const ValueKey('ble-session-panel'),
+          deviceId: deviceId,
+          specYaml: match!.yaml,
+          setup: session,
         ),
       if (listedControls.isNotEmpty)
         _ControlsSection(

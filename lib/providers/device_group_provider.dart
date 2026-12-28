@@ -23,6 +23,8 @@ import '../services/tls_trust.dart';
 import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'panel_resolution_cache_provider.dart';
+import 'ble_session_provider.dart'
+    show bleCredentialIdentity, bleSessionVariants;
 import 'network_control_provider.dart';
 import 'saved_device_provider.dart';
 import 'saved_network_device_provider.dart';
@@ -149,6 +151,7 @@ Future<void> forgetDevice({
   required DeviceGroupsNotifier groups,
   required String deviceId,
   RabbitAirKeyStore? rabbitAir,
+  DeviceCredentialStore? credentials,
   DirectAttRouter? directAtt,
   SpecChoicesNotifier? specChoices,
   SavedDesignsStore? savedDesigns,
@@ -162,7 +165,9 @@ Future<void> forgetDevice({
     savedDesigns: savedDesigns,
     panelResolutions: panelResolutions,
   );
-  // The one secret a BLE record can own: a Rabbit Air driven over BLE files
+  // What its owner gave so that it would listen: a PIN, a mesh key.
+  await credentials?.forget(bleCredentialIdentity(deviceId));
+  // The other secret a BLE record can own: a Rabbit Air driven over BLE files
   // its AES user key under the BLE identity until a handshake reveals the
   // Thing ID (RabbitAirBleControl.bleScope), and nothing else ever clears
   // that scope. Forgetting the device has to mean forgetting it — see the
@@ -191,6 +196,7 @@ Future<void> forgetDevice({
 /// - the spec the user picked for it;
 /// - LED designs saved against it, and its remembered panel size;
 /// - health measurements and other readings recorded from it;
+/// - the details its owner gave so that it would listen, on the same terms;
 /// - a Rabbit Air's BLE-scoped key, when this phone's keychain has one and
 ///   holds none under [newId] yet.
 ///
@@ -211,6 +217,7 @@ Future<({bool secretMoved})> relinkDevice({
   String? newName,
   DateTime? now,
   RabbitAirKeyStore? rabbitAir,
+  DeviceCredentialStore? credentials,
   DirectAttRouter? directAtt,
   SpecChoicesNotifier? specChoices,
   Map<String, String> specChoiceMap = const {},
@@ -286,6 +293,22 @@ Future<({bool secretMoved})> relinkDevice({
     }
   }
 
+  if (credentials != null) {
+    final from = bleCredentialIdentity(oldId);
+    final to = bleCredentialIdentity(newId);
+    try {
+      final held = await credentials.credentials(from);
+      if (held.isNotEmpty && (await credentials.credentials(to)).isEmpty) {
+        for (final MapEntry(:key, :value) in held.entries) {
+          await credentials.save(to, key, value);
+        }
+        secretMoved = true;
+      }
+    } on Object {
+      // Unreadable, as above: the device asks for them again.
+    }
+  }
+
   // The row: the old record's identity under the new id. A row the new id
   // already has (the user connected afresh) keeps its own match, which was
   // made against the device as it is now.
@@ -311,6 +334,7 @@ Future<({bool secretMoved})> relinkDevice({
   await healthHistory?.clear(oldId);
   await readingHistory?.clear(oldId);
   await rabbitAir?.forget('ble-$oldId');
+  await credentials?.forget(bleCredentialIdentity(oldId));
   await directAtt?.forget(oldId);
   return (secretMoved: secretMoved);
 }
@@ -767,5 +791,7 @@ final groupRunnerProvider = Provider<GroupRunner>((ref) {
     },
     rememberedSize: (deviceId) =>
         ref.read(panelResolutionCacheProvider).get(deviceId),
+    knownVariants: (deviceId) =>
+        bleSessionVariants(ref.read(deviceCredentialStoreProvider), deviceId),
   );
 });

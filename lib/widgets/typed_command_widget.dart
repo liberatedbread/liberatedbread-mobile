@@ -365,6 +365,15 @@ class _CommandControlState extends ConsumerState<_CommandControl> {
       if (!confirmed || !mounted) return;
       setState(() => _advancedConfirmed = true);
     }
+    if (!await confirmStart(
+          context,
+          askFirst: widget.command.askFirst,
+          label: humanizeName(widget.command.name),
+          params: _values.values,
+        ) ||
+        !mounted) {
+      return;
+    }
     setState(() {
       _sending = true;
       _status = null;

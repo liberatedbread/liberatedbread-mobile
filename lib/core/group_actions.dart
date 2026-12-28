@@ -449,14 +449,17 @@ bool groupOpAsksFirst(GroupOp op, DeviceCategory? kind) =>
 /// it, and no spec says which. Switched one at a time, somebody has chosen that
 /// one; in bulk it is one of twenty. Lights are never asked about, nor is
 /// anything on a device that is only light, picture or sound.
-List<String> switchesToConfirm(GroupOp op, DeviceSpecDto spec) =>
-    groupOpAsksFirst(op, DeviceCategory.parse(spec.category))
-    ? _namesToConfirm([
-        for (final (:entity, :action) in _controlActions(spec))
-          if (action.role == op.roleName)
-            (entity.platform, entity.deviceClass, entity.name),
-      ])
-    : const [];
+///
+/// A command that comes with its own question ([EntityActionDto.askFirst]) is
+/// asked about on any device.
+List<String> switchesToConfirm(GroupOp op, DeviceSpecDto spec) {
+  final asks = groupOpAsksFirst(op, DeviceCategory.parse(spec.category));
+  return _namesToConfirm([
+    for (final (:entity, :action) in _controlActions(spec))
+      if (action.role == op.roleName && (asks || action.askFirst != null))
+        (entity.platform, entity.deviceClass, entity.name),
+  ]);
+}
 
 /// The names of the switches among [controls], each once. An outlet is named
 /// by what it feeds: "Outlet 3" says nothing about the kettle plugged into it.

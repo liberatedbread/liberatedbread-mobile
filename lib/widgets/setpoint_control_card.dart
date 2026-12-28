@@ -10,6 +10,7 @@ import '../providers/spec_codec_provider.dart';
 import '../core/entity_icon.dart';
 import '../services/ble_service.dart';
 import '../services/spec_codec.dart';
+import 'confirm_dialog.dart';
 import 'decoded_value_widget.dart';
 import 'entity_value.dart';
 import 'unclaimed_actions.dart';
@@ -170,7 +171,34 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
       error is BleCharacteristicSilentException ||
       error is BleLinkDroppedException;
 
-  Future<void> _send(double value) => _write(
+  Future<void> _send(double value) async {
+    if (!await _confirmed(_action(_setpointRole), [value])) {
+      // Back to where the device is: the slider moved with the finger.
+      if (mounted) {
+        setState(() {
+          _touched = false;
+          _pending = _sent;
+        });
+      }
+      return;
+    }
+    await _writeValue(value);
+  }
+
+  /// Whether [action] may go: it starts nothing, or the user said yes.
+  Future<bool> _confirmed(
+    EntityActionDto? action,
+    Iterable<double> params,
+  ) async =>
+      await confirmStart(
+        context,
+        askFirst: action?.askFirst,
+        label: widget.entity.name,
+        params: params,
+      ) &&
+      mounted;
+
+  Future<void> _writeValue(double value) => _write(
     role: _setpointRole,
     attempt: 'set ${widget.entity.name}',
     fallback: 'The device did not accept that value.',
@@ -211,6 +239,7 @@ class _SetpointControlCardState extends ConsumerState<SetpointControlCard> {
     // to supply. Guarding rather than asserting keeps a malformed remote spec
     // from crashing the panel.
     if (action == null || commandName == null) return;
+    if (!await _confirmed(action, [?value])) return;
     await _write(
       role: role,
       attempt: 'send $commandName',

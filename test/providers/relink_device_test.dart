@@ -6,9 +6,11 @@
 // new one, and nothing may be left behind to resurrect later.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/models/ble_advertisement.dart';
+import 'package:liberated_bread_mobile/providers/ble_session_provider.dart';
 import 'package:liberated_bread_mobile/providers/device_group_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/providers/spec_choice_provider.dart';
+import 'package:liberated_bread_mobile/services/device_credential_store.dart';
 import 'package:liberated_bread_mobile/services/device_group_store.dart';
 import 'package:liberated_bread_mobile/services/health_history_store.dart';
 import 'package:liberated_bread_mobile/services/reading_history_store.dart';
@@ -97,6 +99,7 @@ void main() {
     healthHistory: health,
     readingHistory: ReadingHistoryStore(prefs),
     rabbitAir: rabbitAir,
+    credentials: DeviceCredentialStore(secrets),
   );
 
   test('the row moves with its name, category and matched spec', () async {
@@ -232,6 +235,24 @@ void main() {
       expect(await rabbitAir.userKey('ble-$_old'), isNull);
     },
   );
+
+  test('its owner\'s details move, and go when it is forgotten', () async {
+    final store = DeviceCredentialStore(secrets);
+    await store.save(bleCredentialIdentity(_old), 'pin', '1234');
+    expect((await relink()).secretMoved, isTrue);
+    expect(await store.credentials(bleCredentialIdentity(_old)), isEmpty);
+    expect(await store.credentials(bleCredentialIdentity(_new)), {
+      'pin': '1234',
+    });
+
+    await forgetDevice(
+      savedDevices: saved,
+      groups: groups,
+      deviceId: _new,
+      credentials: store,
+    );
+    expect(await store.credentials(bleCredentialIdentity(_new)), isEmpty);
+  });
 
   test('a restored phone has no key to carry, and says so', () async {
     final result = await relink();

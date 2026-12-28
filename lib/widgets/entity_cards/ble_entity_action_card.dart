@@ -153,6 +153,15 @@ class _BleEntityActionCardState extends ConsumerState<BleEntityActionCard> {
   }) async {
     final commandName = action.commandName;
     if (commandName == null) return;
+    if (!await confirmStart(
+          context,
+          askFirst: action.askFirst,
+          label: widget.entity.name,
+          params: params.values,
+        ) ||
+        !mounted) {
+      return;
+    }
     // [assume] is applied HERE, not on success, and rolled back to this
     // snapshot if the write is refused. This setState is what rebuilds the
     // card for the "sending" state, and it lands long before the write

@@ -55,6 +55,27 @@ Future<bool> confirmAction(
   return confirmed ?? false;
 }
 
+/// Ask before a command that starts something, in the words that came with it
+/// ([askFirst], null for one that starts nothing). [label] names what is sent.
+///
+/// [params] are the values going with it. All of them zero is a stop, and a
+/// stop never waits for an answer.
+Future<bool> confirmStart(
+  BuildContext context, {
+  required String? askFirst,
+  required String label,
+  Iterable<double> params = const [],
+}) async {
+  if (askFirst == null) return true;
+  if (params.isNotEmpty && params.every((v) => v == 0)) return true;
+  return confirmAction(
+    context,
+    title: '$label?',
+    message: askFirst,
+    confirmLabel: 'Start',
+  );
+}
+
 /// Show the spec's own warning about an `advanced` [command] before it is
 /// sent, or a general one where the spec gives no reason.
 Future<bool> confirmAdvancedCommand(

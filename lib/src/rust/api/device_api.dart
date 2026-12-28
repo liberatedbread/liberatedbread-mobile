@@ -3256,7 +3256,7 @@ class HttpRequestDto {
     required this.body,
     this.scheme,
     this.headers = const [],
-    this.pathFallback = null,
+    this.pathFallback,
   });
 
   @override

@@ -19,6 +19,7 @@ import 'ble_write_plan_runner.dart';
 import 'network_command_sender.dart';
 import 'panel_size_query.dart';
 import 'saved_network_device_store.dart';
+import 'session_ble_service.dart';
 import 'soap_control_service.dart';
 import 'spec_codec.dart';
 
@@ -197,6 +198,13 @@ class GroupRunner {
   /// dead link fails one member, not the evening.
   static const ioTimeout = Duration(seconds: 8);
 
+  /// A command to a device that is signed in to first, and that has to say it
+  /// did as asked.
+  static const sessionTimeout = Duration(seconds: 45);
+
+  static Duration _timeoutFor(List<int> packet) =>
+      SessionBleService.isBody(packet) ? sessionTimeout : ioTimeout;
+
   /// A whole picture going over the link, chunk by acknowledged chunk.
   static const prideUploadTimeout = Duration(seconds: 90);
 
@@ -217,6 +225,10 @@ class GroupRunner {
   /// has no query to ask it with. Null in a fixture.
   final ({int width, int height})? Function(String deviceId)? _rememberedSize;
 
+  /// Which of a spec's variants a member is, where its owner has said. Null in
+  /// a fixture.
+  final Future<List<String>?> Function(String deviceId)? _knownVariants;
+
   /// How long [queryPanelSize] listens; a test shortens it.
   final Duration panelQueryListen;
 
@@ -225,6 +237,7 @@ class GroupRunner {
     required this._codec,
     this._resolveSpec,
     this._rememberedSize,
+    this._knownVariants,
     this.connectTimeout = defaultConnectTimeout,
     this.connectRetryPause = const Duration(seconds: 2),
     this.uploadTimeout = prideUploadTimeout,
@@ -392,6 +405,8 @@ class GroupRunner {
     List<BleDiscoveredService> services,
   ) async {
     try {
+      final known = await _knownVariants?.call(member.id);
+      if (known != null) return known;
       return await _codec.bleVariantNamesForDevice(
         yaml: specYaml,
         deviceName: member.name,
@@ -515,7 +530,7 @@ class GroupRunner {
             write.charUuid,
             packet,
           )
-          .timeout(ioTimeout);
+          .timeout(_timeoutFor(packet));
     }
   }
 

@@ -16,6 +16,7 @@ import '../providers/ble_provider.dart';
 import '../providers/device_description_provider.dart';
 import '../providers/device_group_provider.dart';
 import '../providers/device_spec_match_provider.dart' show parseSpecKey;
+import '../providers/ble_session_provider.dart' show bleCredentialIdentity;
 import '../providers/hub_control_provider.dart' show hubCredentialStoreProvider;
 import '../providers/network_control_provider.dart';
 import '../providers/roomba_provider.dart';
@@ -140,6 +141,7 @@ class SavedDevicesScreen extends ConsumerWidget {
     final savedDevices = ref.read(savedDevicesProvider.notifier);
     final groups = ref.read(deviceGroupsProvider.notifier);
     final rabbitAir = ref.read(rabbitAirKeyStoreProvider);
+    final credentials = ref.read(deviceCredentialStoreProvider);
     // What Undo puts back, noted before any of it goes. The container rather
     // than the ref: Undo is pressed seconds later, possibly from another
     // tab's worth of rebuilds away, and it has to see the groups as they are
@@ -157,13 +159,19 @@ class SavedDevicesScreen extends ConsumerWidget {
     final designs = savedDesigns.load(saved.id);
     final panel = panelResolutions.get(saved.id);
     // The one thing a forget takes that Undo will not put back is a secret:
-    // a Rabbit Air driven over BLE keeps its key under this id. Re-filing a
+    // a Rabbit Air driven over BLE keeps its key under this id, and a device
+    // that only listens to its owner keeps their details. Re-filing a
     // key the user has just been told is gone is not this button's call, and
     // a row that came back without it would look restored and not work — so
     // such a device gets no Undo, only the dialog it has already answered.
     String? secret;
     try {
-      secret = await rabbitAir.userKey('ble-${saved.id}');
+      final held = await credentials.credentials(
+        bleCredentialIdentity(saved.id),
+      );
+      secret =
+          await rabbitAir.userKey('ble-${saved.id}') ??
+          (held.isEmpty ? null : '');
     } on Object {
       // Unreadable is treated as present: no Undo is the safe side.
       secret = '';
@@ -193,6 +201,7 @@ class SavedDevicesScreen extends ConsumerWidget {
       deviceId: saved.id,
       // A Rabbit Air set up over BLE files its key under the BLE scope.
       rabbitAir: rabbitAir,
+      credentials: credentials,
       // A device the Linux router handed over stays direct until forgotten.
       directAtt: ref.read(directAttRouterProvider),
       // The per-device preferences keyed by this id. A re-saved device gets

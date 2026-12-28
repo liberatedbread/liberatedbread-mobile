@@ -141,6 +141,12 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     return confirmed && mounted;
   }
 
+  static String _labelOf(String role) => switch (role) {
+    'turn_on' => 'turn on',
+    'turn_off' => 'turn off',
+    _ => UnclaimedActions.labelFor(role),
+  };
+
   /// [_send] for the momentary Press, asked first on a lock.
   Future<void> _sendPress(EntityActionDto press) async {
     if (!await _confirmOnLock(widget.entity.name)) return;
@@ -157,6 +163,15 @@ class _SwitchControlCardState extends ConsumerState<SwitchControlCard> {
     // malformed remote spec from crashing the panel.
     final commandName = action.commandName;
     if (commandName == null) return;
+    if (!await confirmStart(
+          context,
+          askFirst: action.askFirst,
+          label: '${widget.entity.name}: ${_labelOf(action.role)}',
+          params: value == null ? const [] : [value],
+        ) ||
+        !mounted) {
+      return;
+    }
     setState(() {
       _sendingRole = action.role;
       _status = null;

@@ -374,7 +374,7 @@ fn wire__crate__api__ble_session_api__BleSession_open_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_handler = <u8>::sse_decode(&mut deserializer);
+            let api_protocol = <u8>::sse_decode(&mut deserializer);
             let api_held =
                 <std::collections::HashMap<String, String>>::sse_decode(&mut deserializer);
             let api_device_id = <String>::sse_decode(&mut deserializer);
@@ -383,7 +383,7 @@ fn wire__crate__api__ble_session_api__BleSession_open_impl(
             transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                 (move || {
                     let output_ok = crate::api::ble_session_api::BleSession::open(
-                        api_handler,
+                        api_protocol,
                         api_held,
                         api_device_id,
                         api_utc_offset_minutes,

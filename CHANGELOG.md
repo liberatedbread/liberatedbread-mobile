@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bluetooth Classic devices connect when you tap them.** Pill boxes, label
   printers and paired serial modules no longer open to a second Connect button.
   A device with a safety warning still waits for you to accept it.
+- **Easee chargers, Orbit B-hyve hose timers and GE Cync lights over
+  Bluetooth**, with your own details and no cloud: a charger's PIN and serial
+  number, or the key from your Orbit or Cync account. Turn charging on and off,
+  set its current and light; open and shut each valve; switch, dim and colour a
+  light. Letting current or water flow asks first, and stopping never does. Cync
+  is not on iPhone and iPad yet. Not yet tried on real hardware.
 - **Alarms on the A170 and A1310 pill boxes.** Set times, which the box keeps
   and rings without the phone. The app sets the box's clock with them. An A170
   can ring every day, on the weekdays you pick or once; an A1310 only every

@@ -140,7 +140,7 @@ abstract class RustLibApi extends BaseApi {
   });
 
   BleSession crateApiBleSessionApiBleSessionOpen({
-    required int handler,
+    required int protocol,
     required Map<String, String> held,
     required String deviceId,
     required int utcOffsetMinutes,
@@ -2196,7 +2196,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   BleSession crateApiBleSessionApiBleSessionOpen({
-    required int handler,
+    required int protocol,
     required Map<String, String> held,
     required String deviceId,
     required int utcOffsetMinutes,
@@ -2205,7 +2205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_u_8(handler, serializer);
+          sse_encode_u_8(protocol, serializer);
           sse_encode_Map_String_String_None(held, serializer);
           sse_encode_String(deviceId, serializer);
           sse_encode_i_16(utcOffsetMinutes, serializer);
@@ -2217,7 +2217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiBleSessionApiBleSessionOpenConstMeta,
-        argValues: [handler, held, deviceId, utcOffsetMinutes],
+        argValues: [protocol, held, deviceId, utcOffsetMinutes],
         apiImpl: this,
       ),
     );
@@ -2226,7 +2226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiBleSessionApiBleSessionOpenConstMeta =>
       const TaskConstMeta(
         debugName: 'BleSession_open',
-        argNames: ['handler', 'held', 'deviceId', 'utcOffsetMinutes'],
+        argNames: ['protocol', 'held', 'deviceId', 'utcOffsetMinutes'],
       );
 
   @override

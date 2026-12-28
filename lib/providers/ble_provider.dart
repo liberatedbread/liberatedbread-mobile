@@ -12,9 +12,12 @@ import '../services/mattel_mpid_ble_service.dart';
 import '../services/mock_ble_service.dart';
 import '../services/prefs_settings_store.dart';
 import '../services/real_ble_service.dart';
+import '../services/session_ble_service.dart';
 import '../services/unsupported_ble_service.dart';
+import 'ble_session_provider.dart';
 import 'casambi_provider.dart';
 import 'direct_att_hint_provider.dart';
+import 'network_control_provider.dart' show deviceCredentialStoreProvider;
 
 /// Whether the app is running in mock mode (no real BLE hardware).
 const isMockMode = bool.fromEnvironment('LIBERATED_BREAD_MOCK');
@@ -78,10 +81,23 @@ final bleServiceProvider = Provider<BleService>((ref) {
     //
     // And under the Casambi one, which is the same idea for a lighting
     // network: see CasambiBleService.
-    return CasambiBleService(
-      MattelMpidBleService(RealBleService()),
-      networkOf: (deviceId) => casambiNetworkOf(ref, deviceId),
-      targetOf: (deviceId) => ref.read(casambiTargetProvider(deviceId)),
+    //
+    // And under the one for devices that open to their owner's own details:
+    // see SessionBleService.
+    var alive = true;
+    ref.onDispose(() => alive = false);
+    return SessionBleService(
+      CasambiBleService(
+        MattelMpidBleService(RealBleService()),
+        networkOf: (deviceId) => casambiNetworkOf(ref, deviceId),
+        targetOf: (deviceId) => ref.read(casambiTargetProvider(deviceId)),
+      ),
+      configOf: (deviceId) =>
+          bleSessionConfigOf(ref.read(deviceCredentialStoreProvider), deviceId),
+      onStatus: (deviceId, status) {
+        if (!alive) return;
+        ref.read(bleSessionStatusProvider(deviceId).notifier).state = status;
+      },
     );
   }
   final mock = MockBleService();

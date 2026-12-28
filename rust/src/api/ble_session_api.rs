@@ -145,12 +145,12 @@ pub struct BleSession {
 impl BleSession {
     #[frb(sync)]
     pub fn open(
-        handler: u8,
+        protocol: u8,
         held: HashMap<String, String>,
         device_id: String,
         utc_offset_minutes: i16,
     ) -> anyhow::Result<BleSession> {
-        let handler = Handler::from_id(handler)
+        let handler = Handler::from_id(protocol)
             .ok_or_else(|| anyhow::anyhow!("This device cannot be driven from this phone."))?;
         Session::new(handler, &held, &device_id, utc_offset_minutes)
             .map(|session| BleSession {

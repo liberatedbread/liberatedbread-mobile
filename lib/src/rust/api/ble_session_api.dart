@@ -50,12 +50,12 @@ abstract class BleSession implements RustOpaqueInterface {
   void onTimeout({required int id});
 
   static BleSession open({
-    required int handler,
+    required int protocol,
     required Map<String, String> held,
     required String deviceId,
     required int utcOffsetMinutes,
   }) => RustLib.instance.api.crateApiBleSessionApiBleSessionOpen(
-    handler: handler,
+    protocol: protocol,
     held: held,
     deviceId: deviceId,
     utcOffsetMinutes: utcOffsetMinutes,

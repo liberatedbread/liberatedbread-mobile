@@ -737,4 +737,60 @@ void main() {
     );
     handle.dispose();
   });
+
+  testWidgets('a value that starts something asks, and zero never does', (
+    tester,
+  ) async {
+    const current = EntityDto(
+      options: [],
+      name: 'Charging current',
+      platform: 'number',
+      unit: 'A',
+      canNotify: false,
+      hasFormat: false,
+      onWhenNonzero: false,
+      actions: [
+        EntityActionDto(
+          fixedParams: {},
+          role: 'set_value',
+          serviceUuid: 's',
+          characteristicUuid: _stateChar,
+          commandName: 'set_current',
+          userParams: ['amps'],
+          askFirst: 'The car can start to charge.',
+        ),
+      ],
+      setpointMin: 0,
+      setpointMax: 32,
+      setpointStep: 1,
+      variants: [],
+    );
+    final ble = FakeBleService();
+    await tester.pumpWidget(
+      _wrap(current, codec: FakeSpecCodec(), ble: ble, stateServiceUuid: null),
+    );
+    await tester.pumpAndSettle();
+    final slider = find.byType(Slider);
+    Future<void> slideTo(double value) async {
+      tester.widget<Slider>(slider).onChanged!(value);
+      await tester.pump();
+      tester.widget<Slider>(slider).onChangeEnd!(value);
+      await tester.pumpAndSettle();
+    }
+
+    await slideTo(16);
+    expect(find.text('The car can start to charge.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(ble.writes, isEmpty);
+
+    await slideTo(16);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(ble.writes, hasLength(1));
+
+    await slideTo(0);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(ble.writes, hasLength(2));
+  });
 }
