@@ -28,6 +28,11 @@ pub struct AutoReply {
     pub write: Vec<u8>,
 }
 
+/// The shortest gap kept between keep-alive writes, whatever a spec says: a
+/// spec's 1 ms would flood the link and starve every other write. The
+/// catalogue's quickest is 500 ms.
+pub const FASTEST_MS: u32 = 250;
+
 /// A write to repeat for as long as the link is up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timer {
@@ -104,7 +109,7 @@ pub fn keep_alives(spec: &std::sync::Arc<DeviceSpec>) -> KeepAlives {
             (None, Some(every_ms)) if every_ms > 0 => out.timers.push(Timer {
                 service_uuid,
                 write_uuid,
-                every_ms,
+                every_ms: every_ms.max(FASTEST_MS),
                 writes,
             }),
             _ => {}
@@ -231,6 +236,12 @@ services:
             .collect();
         assert_eq!(timers, [(3000, vec![vec![1, 2]]), (5000, vec![vec![0, 0]])]);
         assert_eq!(found.timers[0].service_uuid, SERVICE);
+    }
+
+    #[test]
+    fn a_timer_is_never_quicker_than_the_floor() {
+        let found = keep_alives(&spec(&entry("command: alive, every_ms: 1")));
+        assert_eq!(found.timers[0].every_ms, FASTEST_MS);
     }
 
     #[test]
