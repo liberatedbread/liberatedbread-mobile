@@ -8,14 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/error_text.dart';
 import '../core/log.dart';
 import '../models/iot_device.dart';
+import '../providers/classic_link_provider.dart';
 import '../providers/classic_printer_provider.dart';
 import '../providers/saved_device_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/classic_spp_service.dart';
 import '../services/external_accessory_spp_service.dart';
 
-/// A Classic printer: pairs with it and asks for its status as it opens, and
-/// again on request.
+/// A Classic printer: asks for its status as it opens when the system already
+/// has it paired, and pairs with it and asks only on request.
 class ClassicPrinterSetupPanel extends ConsumerStatefulWidget {
   final IoTDevice device;
   final String specYaml;
@@ -46,9 +47,32 @@ class _ClassicPrinterSetupPanelState
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_pairAndVerify());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Pairing leaves a bond in the system, and may bring up its dialog:
+      // opening the screen is no request for that, the button is.
+      if (mounted && await _alreadyPaired() && mounted) {
+        unawaited(_pairAndVerify());
+      }
     });
+  }
+
+  /// Whether the system already has this printer paired (on iOS, connected),
+  /// so that checking it pairs nothing. Not knowing is no.
+  Future<bool> _alreadyPaired() async {
+    final service = ref.read(classicSppServiceProvider);
+    final id = widget.device.id;
+    try {
+      if (service is ExternalAccessorySppService) {
+        final connected = await service.accessories();
+        return connected.any((a) => a.deviceId == id);
+      }
+      final wanted = id.toUpperCase();
+      final paired = await ref.read(classicLinkServiceProvider).pairedDevices();
+      return paired.any((d) => d.address.toUpperCase() == wanted);
+    } on Object catch (e) {
+      Log.ble.debug('could not tell whether $id is paired', error: e);
+      return false;
+    }
   }
 
   /// Ask for and read the status in the printer's own language: a QL's
