@@ -3119,7 +3119,7 @@ fn the_vendored_rabbit_air_spec_drives_its_own_ble_adopt_card() {
 #[test]
 fn the_vendored_hisense_spec_resolves_a_remote_over_mqtt() {
     use liberated_bread_core::api::device_api::{
-        network_entities_for_device, render_network_mqtt_command,
+        network_entities_for_device, read_network_entity, render_network_mqtt_command,
     };
 
     let yaml = fs::read_to_string(spec_path("hisense-vidaa.yaml")).expect("spec reads");
@@ -3133,18 +3133,24 @@ fn the_vendored_hisense_spec_resolves_a_remote_over_mqtt() {
             "{expected:?} should be on the surface, got {names:?}"
         );
     }
-    // The remote's keys are what this set can actually be driven by. Its
-    // `Power` SWITCH is a different entity and is deliberately not drawn: its
-    // one binding is `toggle`, whose contract requires reading the state
-    // first, and its `state_topic` carries no `state_mapping` saying which
-    // field of that topic is the power state (the spec puts it in prose). A
-    // switch that can neither be read nor operated is the dead control the
-    // surface rule exists to keep off screen — the momentary key beside it
-    // works, which is the honest surface for this set.
-    assert!(
-        !names.contains("Power"),
-        "the toggle-only, mapping-less Power switch is not drivable, got {names:?}"
-    );
+    // The Power switch has only a toggle, whose contract is to read the state
+    // first, and what to read is in the spec's prose
+    // (`mqtt::bind_vidaa_power`).
+    let power = surface.entities.iter().find(|e| e.name == "Power");
+    let power = power.expect("the Power switch is drawn");
+    assert_eq!(power.actions.len(), 1);
+    assert_eq!(power.actions[0].role, "toggle");
+    let reads = |statetype: &str| {
+        let returned =
+            std::collections::HashMap::from([("statetype".to_string(), statetype.to_string())]);
+        read_network_entity(yaml.clone(), "Power".to_string(), returned)
+            .expect("reads")
+            .and_then(|reading| reading.is_on)
+    };
+    assert_eq!(reads("fake_sleep_0"), Some(false));
+    // Waking up is not asleep.
+    assert_eq!(reads("fake_sleep_1"), Some(true));
+    assert_eq!(reads("remote_launcher"), Some(true));
 
     let values = std::collections::HashMap::from([(
         "client_id".to_string(),
@@ -4397,7 +4403,7 @@ fn generic_upnp_targets_name_a_spec_only_with_the_makers_address_block() {
 #[test]
 fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
     use liberated_bread_core::api::device_api::network_entities_for_device;
-    use liberated_bread_core::protocol::plain_lan;
+    use liberated_bread_core::protocol::{bgh, plain_lan};
     use std::collections::{BTreeMap, BTreeSet};
 
     let mut admitted: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
@@ -4420,7 +4426,13 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
             // owns may be missing here; an unsupported encoding may not.
             let mut values = BTreeMap::new();
             for (param, declared) in &command.parameters {
-                let sample = declared.min.map(|m| m as i64).unwrap_or(1).to_string();
+                // In the units a person sets, where a frame scales them.
+                let shown = |m| match kind {
+                    plain_lan::PlainKind::UdpFrame => bgh::shown(declared, m),
+                    _ => m,
+                };
+                let sample = declared.min.map(|m| shown(m) as i64);
+                let sample = sample.unwrap_or(1).to_string();
                 let sample = match declared.code_table().into_iter().next() {
                     Some((listed, _)) => listed,
                     // Words the spec does not list: only its own default goes.
@@ -4451,12 +4463,20 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
         admitted,
         vec![
             (
+                "bgh-smart-control.yaml".to_string(),
+                vec![plain_lan::UDP_FRAME]
+            ),
+            (
                 "big-ass-fans-i6.yaml".to_string(),
                 vec![plain_lan::TCP_SLIP]
             ),
             (
                 "big-ass-fans-senseme.yaml".to_string(),
                 vec![plain_lan::TCP_TAGGED]
+            ),
+            (
+                "green-mountain-grills.yaml".to_string(),
+                vec![plain_lan::UDP_TEXT]
             ),
             ("led-shop-sp108e.yaml".to_string(), vec![plain_lan::TCP_HEX]),
             (
@@ -4480,8 +4500,10 @@ fn the_plain_lan_sender_admits_only_unframed_unkeyed_specs() {
     assert_eq!(
         surfaced.into_iter().collect::<Vec<_>>(),
         vec![
+            "bgh-smart-control.yaml",
             "big-ass-fans-i6.yaml",
             "big-ass-fans-senseme.yaml",
+            "green-mountain-grills.yaml",
             "led-shop-sp108e.yaml",
             "magic-home-zengge-wifi.yaml",
             "sengled-wifi-bulb.yaml",

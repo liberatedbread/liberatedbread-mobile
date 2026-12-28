@@ -440,6 +440,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlainLanAskDto dco_decode_box_autoadd_plain_lan_ask_dto(dynamic raw);
 
   @protected
+  PlainLanCheckDto dco_decode_box_autoadd_plain_lan_check_dto(dynamic raw);
+
+  @protected
+  PlainLanFrameDto dco_decode_box_autoadd_plain_lan_frame_dto(dynamic raw);
+
+  @protected
   PrintChoiceDto dco_decode_box_autoadd_print_choice_dto(dynamic raw);
 
   @protected
@@ -1038,6 +1044,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ParameterDto> dco_decode_list_parameter_dto(dynamic raw);
 
   @protected
+  List<PlainLanBlankDto> dco_decode_list_plain_lan_blank_dto(dynamic raw);
+
+  @protected
   List<PopledUdpReplyDto> dco_decode_list_popled_udp_reply_dto(dynamic raw);
 
   @protected
@@ -1379,6 +1388,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlainLanAskDto? dco_decode_opt_box_autoadd_plain_lan_ask_dto(dynamic raw);
 
   @protected
+  PlainLanCheckDto? dco_decode_opt_box_autoadd_plain_lan_check_dto(dynamic raw);
+
+  @protected
+  PlainLanFrameDto? dco_decode_opt_box_autoadd_plain_lan_frame_dto(dynamic raw);
+
+  @protected
   PrintChoiceDto? dco_decode_opt_box_autoadd_print_choice_dto(dynamic raw);
 
   @protected
@@ -1502,6 +1517,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlainLanAskDto dco_decode_plain_lan_ask_dto(dynamic raw);
+
+  @protected
+  PlainLanBlankDto dco_decode_plain_lan_blank_dto(dynamic raw);
+
+  @protected
+  PlainLanCheckDto dco_decode_plain_lan_check_dto(dynamic raw);
+
+  @protected
+  PlainLanFrameDto dco_decode_plain_lan_frame_dto(dynamic raw);
 
   @protected
   PlainLanReplyDto dco_decode_plain_lan_reply_dto(dynamic raw);
@@ -2228,6 +2252,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlainLanAskDto sse_decode_box_autoadd_plain_lan_ask_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanCheckDto sse_decode_box_autoadd_plain_lan_check_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanFrameDto sse_decode_box_autoadd_plain_lan_frame_dto(
     SseDeserializer deserializer,
   );
 
@@ -3022,6 +3056,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PlainLanBlankDto> sse_decode_list_plain_lan_blank_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PopledUdpReplyDto> sse_decode_list_popled_udp_reply_dto(
     SseDeserializer deserializer,
   );
@@ -3485,6 +3524,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlainLanCheckDto? sse_decode_opt_box_autoadd_plain_lan_check_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlainLanFrameDto? sse_decode_opt_box_autoadd_plain_lan_frame_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PrintChoiceDto? sse_decode_opt_box_autoadd_print_choice_dto(
     SseDeserializer deserializer,
   );
@@ -3630,6 +3679,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlainLanAskDto sse_decode_plain_lan_ask_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanBlankDto sse_decode_plain_lan_blank_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanCheckDto sse_decode_plain_lan_check_dto(SseDeserializer deserializer);
+
+  @protected
+  PlainLanFrameDto sse_decode_plain_lan_frame_dto(SseDeserializer deserializer);
 
   @protected
   PlainLanReplyDto sse_decode_plain_lan_reply_dto(SseDeserializer deserializer);
@@ -4531,6 +4589,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_plain_lan_ask_dto(
     PlainLanAskDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plain_lan_check_dto(
+    PlainLanCheckDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plain_lan_frame_dto(
+    PlainLanFrameDto self,
     SseSerializer serializer,
   );
 
@@ -5594,6 +5664,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_plain_lan_blank_dto(
+    List<PlainLanBlankDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_popled_udp_reply_dto(
     List<PopledUdpReplyDto> self,
     SseSerializer serializer,
@@ -6185,6 +6261,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_plain_lan_check_dto(
+    PlainLanCheckDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_plain_lan_frame_dto(
+    PlainLanFrameDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_print_choice_dto(
     PrintChoiceDto? self,
     SseSerializer serializer,
@@ -6364,6 +6452,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_plain_lan_ask_dto(
     PlainLanAskDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_blank_dto(
+    PlainLanBlankDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_check_dto(
+    PlainLanCheckDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plain_lan_frame_dto(
+    PlainLanFrameDto self,
     SseSerializer serializer,
   );
 

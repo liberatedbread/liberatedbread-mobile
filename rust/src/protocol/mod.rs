@@ -3,6 +3,8 @@
 
 pub mod acinfinity;
 pub mod apple_acp;
+pub mod bgh;
+pub mod binary_discovery;
 pub mod bisecur;
 pub(crate) mod ble_stream;
 pub mod brother_pt;
@@ -23,6 +25,7 @@ pub mod eufy_frame;
 pub mod even_g1;
 pub mod fichero_d11;
 pub mod generic;
+pub mod gmg;
 pub mod health;
 pub mod ht_w01;
 pub mod http;
