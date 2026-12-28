@@ -6303,3 +6303,77 @@ fn vendored_pairing_facts_carry_pins_and_procedures() {
     assert!(!mode.procedures.is_empty());
     assert!(mode.procedures.iter().all(|p| p.verified.is_some()));
 }
+
+/// The devices that only answer inside a session their owner's credentials
+/// open: every control their specs declare reaches a card, what starts
+/// something asks, what stops it does not, and each body is one the session
+/// takes.
+#[test]
+fn the_vendored_session_devices_are_driven() {
+    use liberated_bread_core::api::ble_session_api::{ble_session_is_body, ble_session_setup};
+    use liberated_bread_core::api::device_api::{encode_command, load_device_spec};
+    use std::collections::HashMap;
+
+    for file in [
+        "easee-charge-max.yaml",
+        "orbit-bhyve-ble.yaml",
+        "ge-cync-ble-mesh.yaml",
+    ] {
+        let yaml = fs::read_to_string(spec_path(file)).expect("spec reads");
+        let spec = load_device_spec(yaml.clone()).expect("loads");
+        assert_eq!(spec.integration.as_deref(), Some("supported"), "{file}");
+        assert!(spec.hidden_entity_names.is_empty(), "{file}: {spec:?}");
+
+        let mut asks = 0;
+        for entity in &spec.entities {
+            assert!(
+                entity.has_format || entity.platform.as_deref() == Some("button"),
+                "{file}: {} shows no state",
+                entity.name
+            );
+            for action in &entity.actions {
+                match action.role.as_str() {
+                    "turn_off" => assert_eq!(action.ask_first, None, "{file} {}", entity.name),
+                    "turn_on" if entity.platform.as_deref() != Some("light") => {
+                        // Cync's is a plug or a light switch, and asks no more
+                        // than any other does.
+                        assert_eq!(
+                            action.ask_first.is_some(),
+                            file != "ge-cync-ble-mesh.yaml",
+                            "{file} {}",
+                            entity.name
+                        );
+                        asks += usize::from(action.ask_first.is_some());
+                    }
+                    _ => {}
+                }
+                let values: HashMap<String, f64> = action
+                    .user_params
+                    .iter()
+                    .map(|p| (p.clone(), action.max.unwrap_or(1.0)))
+                    .chain(action.fixed_params.clone())
+                    .collect();
+                let body = encode_command(
+                    Some(yaml.clone()),
+                    Some(action.service_uuid.clone()),
+                    action.characteristic_uuid.clone(),
+                    action.command_name.clone().expect("a command"),
+                    values,
+                )
+                .unwrap_or_else(|e| panic!("{file} {} {}: {e}", entity.name, action.role));
+                assert!(ble_session_is_body(body));
+            }
+        }
+        assert_eq!(asks > 0, file != "ge-cync-ble-mesh.yaml");
+
+        let setup = ble_session_setup(yaml, HashMap::new(), String::new())
+            .expect("parses")
+            .expect("needs a session");
+        assert!(!setup.missing.is_empty() && setup.problem.is_none());
+        assert!(setup.missing.iter().all(|c| !c.description.is_empty()));
+    }
+    let mug = fs::read_to_string(spec_path("ember-mug.yaml")).expect("spec reads");
+    assert!(ble_session_setup(mug, HashMap::new(), String::new())
+        .expect("parses")
+        .is_none());
+}

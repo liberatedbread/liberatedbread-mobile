@@ -127,6 +127,11 @@ const SCHEMES: &[RegisteredScheme] = &[
         fragment: super::casambi::fragment_packet,
     },
     RegisteredScheme {
+        name: crate::codec::types::BLE_SESSION_SCHEME,
+        header_len: 0,
+        fragment: super::ble_session::fragment_packet,
+    },
+    RegisteredScheme {
         name: super::coolledx::SCHEME,
         header_len: 0,
         fragment: super::coolledx::fragment_packet,

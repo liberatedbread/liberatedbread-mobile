@@ -8,6 +8,7 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/ble_session_api.dart';
 import 'api/casambi_api.dart';
 import 'api/classic_api.dart';
 import 'api/device_api.dart';
@@ -56,6 +57,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   });
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BleSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_CatalogueHandlePtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle;
 
@@ -85,6 +90,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  BleSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    dynamic raw,
+  );
 
   @protected
   CatalogueHandle
@@ -153,6 +164,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    dynamic raw,
+  );
+
+  @protected
   CatalogueHandle
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     dynamic raw,
@@ -200,6 +217,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<int, String> dco_decode_Map_u_32_String_None(dynamic raw);
+
+  @protected
+  BleSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    dynamic raw,
+  );
 
   @protected
   CatalogueHandle
@@ -321,6 +344,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleSessionChannelDto dco_decode_ble_session_channel_dto(dynamic raw);
+
+  @protected
+  BleSessionCredentialDto dco_decode_ble_session_credential_dto(dynamic raw);
+
+  @protected
+  BleSessionOutcomeDto dco_decode_ble_session_outcome_dto(dynamic raw);
+
+  @protected
+  BleSessionSetupDto dco_decode_ble_session_setup_dto(dynamic raw);
+
+  @protected
+  BleSessionStateDto dco_decode_ble_session_state_dto(dynamic raw);
+
+  @protected
+  BleSessionStepDto dco_decode_ble_session_step_dto(dynamic raw);
+
+  @protected
+  BleSessionStepKind dco_decode_ble_session_step_kind(dynamic raw);
+
+  @protected
   BloodPressureReadingDto dco_decode_blood_pressure_reading_dto(dynamic raw);
 
   @protected
@@ -334,6 +378,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BandLimitsDto dco_decode_box_autoadd_band_limits_dto(dynamic raw);
+
+  @protected
+  BleSessionSetupDto dco_decode_box_autoadd_ble_session_setup_dto(dynamic raw);
 
   @protected
   BloodPressureReadingDto dco_decode_box_autoadd_blood_pressure_reading_dto(
@@ -838,6 +885,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BleSessionChannelDto> dco_decode_list_ble_session_channel_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<BleSessionCredentialDto> dco_decode_list_ble_session_credential_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<BleSessionOutcomeDto> dco_decode_list_ble_session_outcome_dto(
+    dynamic raw,
+  );
+
+  @protected
+  List<BleSessionStateDto> dco_decode_list_ble_session_state_dto(dynamic raw);
+
+  @protected
   List<CameraStreamDto> dco_decode_list_camera_stream_dto(dynamic raw);
 
   @protected
@@ -1276,6 +1341,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AcpStatusDto? dco_decode_opt_box_autoadd_acp_status_dto(dynamic raw);
+
+  @protected
+  BleSessionSetupDto? dco_decode_opt_box_autoadd_ble_session_setup_dto(
+    dynamic raw,
+  );
 
   @protected
   BloodPressureReadingDto?
@@ -1799,6 +1869,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  BleSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CatalogueHandle
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     SseDeserializer deserializer,
@@ -1865,6 +1941,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CatalogueHandle
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     SseDeserializer deserializer,
@@ -1918,6 +2000,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<int, String> sse_decode_Map_u_32_String_None(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
     SseDeserializer deserializer,
   );
 
@@ -2059,6 +2147,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BleSessionChannelDto sse_decode_ble_session_channel_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionCredentialDto sse_decode_ble_session_credential_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionOutcomeDto sse_decode_ble_session_outcome_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionSetupDto sse_decode_ble_session_setup_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionStateDto sse_decode_ble_session_state_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionStepDto sse_decode_ble_session_step_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionStepKind sse_decode_ble_session_step_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BloodPressureReadingDto sse_decode_blood_pressure_reading_dto(
     SseDeserializer deserializer,
   );
@@ -2078,6 +2201,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BandLimitsDto sse_decode_box_autoadd_band_limits_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionSetupDto sse_decode_box_autoadd_ble_session_setup_dto(
     SseDeserializer deserializer,
   );
 
@@ -2734,6 +2862,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BleSessionChannelDto> sse_decode_list_ble_session_channel_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleSessionCredentialDto> sse_decode_list_ble_session_credential_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleSessionOutcomeDto> sse_decode_list_ble_session_outcome_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<BleSessionStateDto> sse_decode_list_ble_session_state_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<CameraStreamDto> sse_decode_list_camera_stream_dto(
     SseDeserializer deserializer,
   );
@@ -3346,6 +3494,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AcpStatusDto? sse_decode_opt_box_autoadd_acp_status_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BleSessionSetupDto? sse_decode_opt_box_autoadd_ble_session_setup_dto(
     SseDeserializer deserializer,
   );
 
@@ -4001,6 +4154,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    BleSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
     SseSerializer serializer,
@@ -4078,6 +4238,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    BleSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     CatalogueHandle self,
     SseSerializer serializer,
@@ -4139,6 +4306,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_u_32_String_None(
     Map<int, String> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    BleSession self,
     SseSerializer serializer,
   );
 
@@ -4324,6 +4498,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ble_session_channel_dto(
+    BleSessionChannelDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_credential_dto(
+    BleSessionCredentialDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_outcome_dto(
+    BleSessionOutcomeDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_setup_dto(
+    BleSessionSetupDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_state_dto(
+    BleSessionStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_step_dto(
+    BleSessionStepDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ble_session_step_kind(
+    BleSessionStepKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_blood_pressure_reading_dto(
     BloodPressureReadingDto self,
     SseSerializer serializer,
@@ -4347,6 +4563,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_band_limits_dto(
     BandLimitsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ble_session_setup_dto(
+    BleSessionSetupDto self,
     SseSerializer serializer,
   );
 
@@ -5242,6 +5464,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ble_session_channel_dto(
+    List<BleSessionChannelDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_session_credential_dto(
+    List<BleSessionCredentialDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_session_outcome_dto(
+    List<BleSessionOutcomeDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ble_session_state_dto(
+    List<BleSessionStateDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_camera_stream_dto(
     List<CameraStreamDto> self,
     SseSerializer serializer,
@@ -6021,6 +6267,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_acp_status_dto(
     AcpStatusDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ble_session_setup_dto(
+    BleSessionSetupDto? self,
     SseSerializer serializer,
   );
 
@@ -6859,6 +7111,22 @@ class RustLibWire implements BaseWire {
   RustLibWire.fromExternalLibrary(ExternalLibrary lib);
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     int ptr,
   ) => wasmModule
@@ -6977,6 +7245,16 @@ external RustLibWasmModule get wasmModule;
 @JS()
 @anonymous
 extension type RustLibWasmModule._(JSObject _) implements JSObject {
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBleSession(
+    int ptr,
+  );
+
   external void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCatalogueHandle(
     int ptr,

@@ -3008,6 +3008,13 @@ pub struct Command {
     /// rather than failing the whole spec.
     #[serde(default)]
     pub protocol_id: Option<serde_yaml::Value>,
+    /// What to ask before this is sent, when sending it starts water, current
+    /// or motion. Stated by a protocol module that knows, never by a spec.
+    ///
+    /// Unlike [`Self::advanced`] it leaves the command on its card: the card
+    /// asks. Sending a value of zero is stopping, and is never asked about.
+    #[serde(skip)]
+    pub ask_first: Option<String>,
 }
 
 /// What a locator command does to make the device noticeable.

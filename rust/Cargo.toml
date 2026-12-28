@@ -114,6 +114,10 @@ num-bigint = "0.5"
 # (RFC 4493) and CTR are a few lines there over `aes`, tested against the
 # specs' vectors.
 p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+# Easee chargers' local session (protocol::ble_session::easee): AES-256-GCM
+# with a 4-byte nonce. The reviewed RustCrypto implementation, over the `aes`
+# above; its key comes from EC-JPAKE on `p256`. Apache-2.0 OR MIT.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 gif = { version = "0.14", default-features = false, features = ["color_quant", "std"] }
 # UV print exports (uv_art): PNGs written a row at a time, because a whole bed
 # at 720 dpi does not fit in a phone's memory, and stamped with their physical

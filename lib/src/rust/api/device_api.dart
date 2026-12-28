@@ -2191,6 +2191,9 @@ class CommandDto {
   /// from the spec, because the right warning is device-specific.
   final String? advancedReason;
 
+  /// See [`EntityActionDto::ask_first`].
+  final String? askFirst;
+
   const CommandDto({
     required this.name,
     required this.description,
@@ -2201,6 +2204,7 @@ class CommandDto {
     this.locate,
     required this.advanced,
     this.advancedReason,
+    this.askFirst,
   });
 
   @override
@@ -2213,7 +2217,8 @@ class CommandDto {
       unsupportedEncoding.hashCode ^
       locate.hashCode ^
       advanced.hashCode ^
-      advancedReason.hashCode;
+      advancedReason.hashCode ^
+      askFirst.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2228,7 +2233,8 @@ class CommandDto {
           unsupportedEncoding == other.unsupportedEncoding &&
           locate == other.locate &&
           advanced == other.advanced &&
-          advancedReason == other.advancedReason;
+          advancedReason == other.advancedReason &&
+          askFirst == other.askFirst;
 }
 
 /// Before write `before_write`, send `request` every `interval_ms` until a
@@ -2785,6 +2791,10 @@ class EntityActionDto {
   /// encoder refuses it. Empty for a plain binding.
   final Map<String, double> fixedParams;
 
+  /// What to ask before this is sent: it starts water, current or motion.
+  /// A value of zero is a stop, and is sent without asking.
+  final String? askFirst;
+
   const EntityActionDto({
     required this.role,
     required this.serviceUuid,
@@ -2794,6 +2804,7 @@ class EntityActionDto {
     this.min,
     this.max,
     required this.fixedParams,
+    this.askFirst,
   });
 
   @override
@@ -2805,7 +2816,8 @@ class EntityActionDto {
       userParams.hashCode ^
       min.hashCode ^
       max.hashCode ^
-      fixedParams.hashCode;
+      fixedParams.hashCode ^
+      askFirst.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2819,7 +2831,8 @@ class EntityActionDto {
           userParams == other.userParams &&
           min == other.min &&
           max == other.max &&
-          fixedParams == other.fixedParams;
+          fixedParams == other.fixedParams &&
+          askFirst == other.askFirst;
 }
 
 /// A spec-declared sensor or control surface: what to call it, which
@@ -3243,7 +3256,7 @@ class HttpRequestDto {
     required this.body,
     this.scheme,
     this.headers = const [],
-    this.pathFallback,
+    this.pathFallback = null,
   });
 
   @override

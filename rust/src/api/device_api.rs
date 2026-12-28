@@ -607,6 +607,9 @@ pub struct EntityActionDto {
     /// it sends; without them the command is missing a parameter and the
     /// encoder refuses it. Empty for a plain binding.
     pub fixed_params: HashMap<String, f64>,
+    /// What to ask before this is sent: it starts water, current or motion.
+    /// A value of zero is a stop, and is sent without asking.
+    pub ask_first: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -656,6 +659,8 @@ pub struct CommandDto {
     /// The text to show at the opt-in point when `advanced` is set. Free text
     /// from the spec, because the right warning is device-specific.
     pub advanced_reason: Option<String>,
+    /// See [`EntityActionDto::ask_first`].
+    pub ask_first: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1608,6 +1613,15 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         min: action.min.map(|v| v as f64),
         max: action.max.map(|v| v as f64),
         fixed_params: action.fixed_values.iter().cloned().collect(),
+        ask_first: action.command_name.and_then(|name| {
+            action
+                .characteristic
+                .commands
+                .as_ref()?
+                .get(name)?
+                .ask_first
+                .clone()
+        }),
     };
     let actions: Vec<EntityActionDto> = resolved.iter().map(action_dto).collect();
     // Only worth asking when the answer can be decoded: without a `format:`
@@ -1776,6 +1790,7 @@ impl From<(&Characteristic, &str, &Command)> for CommandDto {
                 .map(|kind| kind.as_str().to_string()),
             advanced: cmd.advanced,
             advanced_reason: cmd.advanced_reason.clone(),
+            ask_first: cmd.ask_first.clone(),
             // Same as commands: `params` is an IndexMap, so plain iteration
             // yields the spec's declaration order.
             parameters: cmd
@@ -7545,6 +7560,7 @@ fn standard_characteristic(
                 locate: None,
                 advanced: false,
                 advanced_reason: None,
+                ask_first: None,
             })
             .collect(),
         // Where each field sits depends on the record's own flags, so there is

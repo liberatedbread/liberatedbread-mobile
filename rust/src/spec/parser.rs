@@ -67,6 +67,7 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::brother_pt::bind_handler(&mut spec);
     crate::protocol::wyze_mesh::bind_handler(&mut spec);
     crate::protocol::casambi::bind_handler(&mut spec);
+    crate::protocol::ble_session::bind_handler(&mut spec);
     validate_spec(&spec)?;
     Ok(spec)
 }

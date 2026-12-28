@@ -4,6 +4,7 @@
 pub mod acinfinity;
 pub mod apple_acp;
 pub mod bisecur;
+pub mod ble_session;
 pub(crate) mod ble_stream;
 pub mod brother_pt;
 pub mod brother_ql;
