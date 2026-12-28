@@ -28,6 +28,9 @@ pub const BLE_UNLOCK: &[u8] = &[
     0x3F, 0x3F, 0x3F, 0x3F, 0x02, 0x2E, 0x17, 0x1D, 0x5E, 0x57, 0x25, 0x2F, 0x57, 0x13, 0x62, 0x56,
     0x04, 0x4B, 0x23, 0x42,
 ];
+/// Where the radio receives AM only: the airband. Its channels are written
+/// AM and every other channel FM (memory map, "Band rules").
+pub const AM_ONLY_HZ: std::ops::RangeInclusive<u32> = 118_000_000..=137_000_000;
 pub const CMD_APRS_READ: u8 = 0x54;
 pub const CMD_APRS_WRITE: u8 = 0x58;
 
