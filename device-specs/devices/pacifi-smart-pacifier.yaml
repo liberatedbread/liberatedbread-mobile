@@ -1,0 +1,277 @@
+# Blue Maestro Pacif-i smart pacifier — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Pacif-i for Android 2.01.014 (47), static analysis: the 5a version's
+#     broadcast, modes and commands.
+#   - Pacif-i for Android 1.14 (15), static analysis: the a0 version's
+#     broadcast and connected actions.
+#   - Pacif-i instruction booklet (2017): switching on and off, warnings.
+
+device:
+  name: "Pacif-i Smart Pacifier"
+  manufacturer: "Blue Maestro Ltd"
+  manufacturer_status: "unsupported"
+  aliases: ["Pacif-i", "Blue Maestro Pacif-i"]
+  testing:
+    status: untested
+    notes: "Read from the vendor's two apps. Not tried on a Pacif-i by this project."
+  protocol: "ble"
+  type: "temperature-sensor"
+  category: "sensor"
+  notes: >
+    A baby's pacifier with a temperature sensor and a coin cell. It
+    broadcasts its temperature, so reading it needs no account or pairing.
+    Blue Maestro still trades but both of its apps for this are gone from
+    the stores. History, medication and the calibration offset lived in the
+    app, not in the pacifier.
+
+    THERE ARE TWO VERSIONS with different broadcasts, told apart by the byte
+    after the company ID. One (a0) sends only its temperature. The other
+    (5a) also sends its battery, mode and highest reading, and
+    measures only after a start command. Nothing found says which came first, or ties either to
+    a year or a model number.
+
+    The a0 version also has a buzzer and a linking step. Both need a code
+    it gives out only in link mode; they are in protocol_details and are not
+    offered as commands.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No published protocol was found."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Not a medical device. Do not use it to judge a fever or decide on medicine."
+    detail: >
+      The booklet says the same: use a clinical thermometer before treating
+      a child, and seek advice for one who seems ill even if the reading is
+      normal. Readings can be 0.5 °C below an ear thermometer and shift with
+      sucking, food and drink. The product is years old and holds a coin
+      cell, which is dangerous if swallowed. Before every use, pull it in all
+      directions and look for cracks; throw it away at the first sign of
+      damage. Never boil or microwave it.
+    acknowledge_required: true
+
+  identification:
+    notes: >
+      Blue Maestro's sensors share the company ID, so the ID alone does not
+      identify a Pacif-i. The byte after it does: a0 or 5a. The matchers are
+      in discovery.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 307
+            match: "prefix"
+            pattern: "a0"
+            description: "Blue Maestro (0x0133; 33 01 on air), then a0 for the version that sends only its temperature."
+        notes: "Listen only."
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 307
+            match: "prefix"
+            pattern: "5a"
+            description: "Blue Maestro, then 5a for the version that also sends its battery and mode."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Listening needs no setup. The 5a version has to be told to start measuring."
+    methods:
+      - type: "ble_direct"
+        name: "Listen"
+        verified: false
+        basis: "The booklet and static analysis of the vendor's two apps."
+        description: "Scan, match the company ID and model byte, decode the broadcast."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Press the coloured front of the pacifier to switch it on. Hold it for three seconds to switch it off."
+            actor: "user"
+          - action: "On the 5a version, connect, subscribe to 6e400003, wait 2 seconds and write start_continuous or start_timed. Then disconnect; readings arrive by broadcast."
+            actor: "client"
+            expect: "A reply starting with the letter o."
+          - action: "Scan and decode the broadcast for the model byte you see."
+            actor: "client"
+            expect: "The temperature of the pacifier."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found in the booklet or the apps."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: ["A 16-bit link code, broadcast by the a0 version in link mode"]
+      notes: "Anyone nearby can read the temperature, and nothing was found that stops them starting or stopping the 5a version. That version also broadcasts a passcode; do not show or log it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The booklet says it never bonds with a phone. Only the a0 version's buzzer needs its link mode, and how to start that was not found."
+
+  variants:
+    - {model: "Version a0", notes: "Byte a0 after the company ID; service 20655000."}
+    - {model: "Version 5a", notes: "Byte 5a after the company ID; Nordic UART service."}
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Commands (5a version, Nordic UART)"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Command"
+        properties: ["write"]
+        notes: "One letter. The app subscribes to replies and waits 2 seconds before writing."
+        commands:
+          start_continuous:
+            description: "Measure until told to stop (\"c\")."
+            value: [0x63]
+            verification: "reported"
+          start_timed:
+            description: "Take one timed reading and keep the highest value (\"t\")."
+            value: [0x74]
+            verification: "reported"
+          stop:
+            description: "Stop measuring (\"s\")."
+            value: [0x73]
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Reply"
+        properties: ["notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "result"
+            type: "uint8"
+            values:
+              0x65: "error"
+              0x6F: "ok"
+  - uuid: "20655000-02f3-4f75-848f-323ac2a6af8a"
+    name: "Control (a0 version)"
+    notes: "Not needed for the temperature."
+    characteristics:
+      - uuid: "20655001-02f3-4f75-848f-323ac2a6af8a"
+        name: "Control"
+        properties: ["write"]
+        notes: "Needs the link code; see protocol_details.version_a0_connected."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery (standard, a0 version)"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+
+payload_formats:
+  VersionA0Broadcast:
+    description: "a0 version. Manufacturer data after the company ID: 4 bytes."
+    fields:
+      - {index: 0, length: 1, name: "model", description: "Always a0."}
+      - {index: 1, length: 1, name: "kind", description: "0 is a temperature. Anything else is a link code; ce is link mode."}
+      - {index: 2, length: 2, name: "temperature", unit: "C", scale: 0.1, description: "Unsigned, little-endian, when kind is 0."}
+    parse_rules:
+      - "If kind is not 0, bytes 2-3 are a code and not a temperature. Do not show or log them."
+      - "Some systems hand over the company ID with the data. If the first two bytes are 33 01, skip them."
+    example: "a0 00 70 01"
+  Version5aBroadcast:
+    description: "5a version. Manufacturer data after the company ID: 15 bytes. Two-byte values are high byte first, the opposite of the a0 version."
+    fields:
+      - {index: 0, length: 1, name: "model", description: "Always 5a."}
+      - {index: 1, length: 1, name: "battery", unit: "%", description: "The app stores it as the battery level; percent is assumed."}
+      - {index: 2, length: 1, name: "mode", description: "0 idle, 1 timed, 2 continuous."}
+      - {index: 3, length: 2, name: "temperature", unit: "C", scale: 0.1, description: "Signed."}
+      - {index: 5, length: 2, name: "highest_temperature", unit: "C", scale: 0.1, description: "Signed. Highest in this session."}
+      - {index: 7, length: 2, name: "last_highest_temperature", unit: "C", scale: 0.1, description: "Signed. Highest in the session before."}
+      - {index: 9, length: 2, name: "measurement_time", unit: "s", description: "The app sets its on-screen clock from this."}
+      - {index: 11, length: 2, name: "sleep_interval", description: "Unit not established."}
+      - {index: 13, length: 2, name: "passcode", description: "Do not show or log."}
+    parse_rules:
+      - "In mode 0 the pacifier is not measuring: show the last highest temperature, not the current one."
+    example: "5a 5f 02 01 6d 01 70 00 00 00 3c 00 00 00 00"
+
+protocol_details:
+  version_a0_connected:
+    verification: "reported"
+    write: "code high byte, code low byte, action, 00, to 20655001"
+    code: "Bytes 2-3 of the link-mode broadcast, little-endian there and high byte first here."
+    actions:
+      "00": "Activate"
+      "ff": "Confirm the link"
+      "01": "Sound the buzzer"
+
+entities:
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+
+  - platform: "button"
+    name: "Start (Continuous)"
+    icon: "mdi:play"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "start_continuous"
+  - platform: "button"
+    name: "Start (Timed)"
+    icon: "mdi:timer-play"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "start_timed"
+  - platform: "button"
+    name: "Stop"
+    icon: "mdi:stop"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "stop"
+
+remaining_unknowns:
+  - "Which version came first, and which FCC ID belongs to which."
+  - "How to put the a0 version in link mode."
+  - "How long a timed reading takes."
+  - "What the 5a version's passcode is for; its app does not use it to send commands."
+  - "How often it broadcasts."
+  - "How long a code stays valid."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Pacif-i for Android, com.pacifi.app 1.14 (15)"
+      sha256: "e453b933f1f6c19dbdfc22e99dbfacaa45d8eddc7f742727cfa3e35d199f327d"
+      description: "Hash of the XAPK. a0 version: broadcast, link code and actions."
+    - type: "static_analysis"
+      artifact: "Pacif-i for Android, com.bluemaestro.pacifi 2.01.014 (47)"
+      sha256: "485508cb20664745d8229aee5f5afa5ff0ec838a75187748f88e8392d496c212"
+      description: "Hash of the XAPK. 5a version: broadcast, modes and commands."
+
+helpful_urls:
+  - title: "Pacif-i instruction booklet"
+    url: "https://manualzz.com/doc/68930523/bluemaestro-pacif-i-instruction-booklet"
+    kind: "manual"
+    description: "Switching on and off, cleaning, accuracy and safety warnings."

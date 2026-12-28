@@ -23,6 +23,7 @@ addresses.
 4. Fetch `http://<ip>:<port>/setup.xml`.
 5. Parse `deviceType`, `UDN`, `serialNumber`, `macAddress`, `friendlyName`, and `serviceList`.
 6. Match the variant by `deviceType` first, then UDN prefix/model metadata.
+   Ignore case in both: devices and app data disagree on it.
 7. Send SOAP requests to the `controlURL` from `serviceList`.
 
 Stable device ordering should use `UDN`, then `serialNumber`, then
@@ -45,21 +46,22 @@ rather than a spec.
 
 | Device | deviceType URN | pywemo | Home Assistant | APK widget |
 |---|---|---:|---:|---:|
-| Mini Plug F7C063 | `urn:Belkin:device:controllee:1` / `socket:1` | Yes | Yes | Yes |
+| Switch F7C027 (plug-in) | `urn:Belkin:device:controllee:1` | Yes | Yes | Yes |
+| Mini Plug F7C063 / WSP070 | `urn:Belkin:device:controllee:1` / `socket:1` | Yes | Yes | Yes |
 | WiFi Plug WSP080 | `urn:Belkin:device:socket:1` | Yes | Yes | Yes |
-| Insight F7C029 | `urn:Belkin:device:insight:1` | Yes | Yes | Yes |
-| Light Switch Gen1/2/3-way | `urn:Belkin:device:Lightswitch:1` | Yes | Yes | Yes |
+| Insight F7C029 / F7C061 | `urn:Belkin:device:insight:1` | Yes | Yes | Yes |
+| Light Switch F7C030 / F7C062 / WLS040 / WLS0403 (3-way) | `urn:Belkin:device:lightswitch:1` | Yes | Yes | Yes |
 | Dimmer v1 | `urn:Belkin:device:dimmer:1` | Yes | Yes | Yes |
 | Dimmer v2 | `urn:Belkin:device:dimmer:1` | Yes | Yes | Yes |
 | Maker | `urn:Belkin:device:Maker:1` | Yes | Yes | Yes |
 | Outdoor Plug | `urn:Belkin:device:outdoor:1` | Yes | Yes | Yes |
-| Bridge / Link | `urn:Belkin:device:bridge:1` | Yes | Yes | Yes |
-| Motion | `urn:Belkin:device:motion:1` / `sensor:1` | Yes | Yes | Yes |
-| Coffee Maker | `urn:Belkin:device:coffeemaker:1` | Yes | Partial switch class | Yes |
+| Bridge / Link F7C031 | `urn:Belkin:device:bridge:1` | Yes | Yes | Yes |
+| Motion F7C028 | `urn:Belkin:device:motion:1` / `sensor:1` | Yes | Yes | Yes |
+| Coffee Maker F7C050 | `urn:Belkin:device:coffeemaker:1` | Yes | Partial switch class | Yes |
 | Crock-Pot | `urn:Belkin:device:crockpot:1` | Yes | Community / legacy | Yes |
-| Air Purifier | `urn:Belkin:device:purifier:1` / `airpurifier:1` | Public RE / openHAB | Community / legacy | Yes |
-| Heater | `urn:Belkin:device:heater:1` | Public RE / openHAB | Community / legacy | Yes |
-| Humidifier | `urn:Belkin:device:humidifier:1` / `humidity:1` | Yes | Yes, fan platform | Yes |
+| Air Purifier F7C049 | `urn:Belkin:device:purifier:1` / `airpurifier:1` | Public RE / openHAB | Community / legacy | Yes |
+| Heater F7C047 / F7C048 | `urn:Belkin:device:heater:1` | Public RE / openHAB | Community / legacy | Yes |
+| Humidifier F7C046 | `urn:Belkin:device:Humidifier:1` / `humidity:1` | Yes | Yes, fan platform | Yes |
 | Humidifier B | `urn:Belkin:device:humidifierb:1` | APK/public RE | Community / legacy | Yes |
 
 Notes:
@@ -67,6 +69,9 @@ Notes:
 - APK mocks sometimes reuse generic `socket:1` or `Humidifier:1` fixture data.
   The spec records those ambiguities and prefers pywemo/public library behaviour
   for live hardware.
+- F7C033 is a Zigbee bulb reached through the Link. It does not answer SSDP.
+- Belkin's Thread products (WLS0503, WSC010, WSP100, WDC010) do not use this
+  protocol. They keep working through HomeKit.
 - Dimmer v1 and v2 share `urn:Belkin:device:dimmer:1`; use UDN prefix and model
   metadata to distinguish them.
 - Motion appears as `motion:1` in the APK and is often described as `sensor:1`
@@ -94,9 +99,8 @@ Common services:
 | smartsetup | `urn:Belkin:service:smartsetup:1` | `/upnp/control/smartsetup1` | `PairAndRegister`, `GetRegistrationData`, `GetRegistrationStatus` (cloud-registration handshake, mapped from the Crock-Pot's own SCPD) |
 | remoteaccess | `urn:Belkin:service:remoteaccess:1` | `/upnp/control/remoteaccess1` | `RemoteAccess` (enabled the now-defunct cloud remote access) |
 
-The WiFiSetup control URL spelling varies across firmware generations
-(`/upnp/control/WiFiSetup1` and `/upnp/control/wifi1` have both been reported),
-so resolve it from the `serviceList` in `setup.xml` rather than hardcoding it.
+Every capture we hold uses `/upnp/control/WiFiSetup1`, but resolve it from the
+`serviceList` in `setup.xml` rather than hardcoding it.
 That service is only exposed while the device is in setup mode — see
 [Wemo Setup](wemo-setup.md).
 

@@ -92,7 +92,12 @@ library uses. python-ember-mug's `make_writable()` writes `os.urandom(14).hex()`
 and then keeps. A value the client invents cannot be right if the device expects a derived one, so
 that helper cannot claim a mug no matter how its encoding is fixed.
 
-The derivation itself has not been recovered, and two searches against the known pair from this unit
+**Since solved, 2026-12-27.** The derivation was published in python-ember-mug issue 88: a SHA-256
+over the mixed bytes of the BLE address, without the DSK. It reproduces the value in this unit's
+capture exactly. The formula is in the spec under `protocol_details.claim`. What follows is what was
+known in August.
+
+The derivation itself had not been recovered, and two searches against the known pair from this unit
 came back empty: 3,283 candidate transforms of the DSK, MAC, serial and mug id, and then every
 20-byte window of the app snapshot tried as an XOR constant through SHA-1 and SHA-256 with the
 usual truncations and reversals, about 45 million candidates. Neither produced the UDSK. So the
@@ -326,7 +331,7 @@ Thirty three rows are untested and testable, and these are the ones with substan
 **The entire setup, claiming and reset path**, for the reason at the top. This is the largest single
 block and it is a property of the unit that arrived rather than of the work.
 
-**What seeds the buffer in `generateUdsk`.** The shape of the claim flow is recovered and written up
+**What seeds the buffer in `generateUdsk`.** (Solved 2026-12-27: the BLE address. See above.) The shape of the claim flow is recovered and written up
 above. This one value inside it is not, and it is recorded as unknown rather than reconstructed,
 because guessing at a static trace is how a plausible wrong answer gets into a spec and stays there.
 Settling it means calling the function on a live target with the app under instrumentation, which was

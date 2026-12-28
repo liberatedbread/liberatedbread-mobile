@@ -1,19 +1,25 @@
-# iRobot Roomba V4 (105 / 205 / Combo 405)
+# iRobot Roomba V4 family
 
-> **Status**: Cloud protocol documented from static app analysis and public implementations; not replayed by this project
-> **Protocol**: Gigya + `/v2/login` + MQTT over TLS/WebSocket with custom authorizer
+> **Status**: Cloud and model-specific local protocols documented from static analysis and public implementations; not replayed by this project
+> **Protocol**: Gigya + `/v2/login` + cloud custom authorizer; W155040 also has local MQTT
 > **Manufacturer**: iRobot (Picea Robotics since 2026-01)
 > **Manufacturer Status**: Active
 
 ## Overview
 
-The 2025 Roomba line uses the **V4 cloud protocol**. These models refuse local
-BLID/password MQTT connections on TCP 8883, so the legacy
+Reports for Roomba **104 Combo, 105, 205 and Combo 405** found no local
+BLID/password MQTT listener on TCP 8883, so the legacy
 [iRobot Roomba local-MQTT spec](irobot-roomba.md) does not apply to them. That
-holds even for one that answers its UDP discovery, as
-[a 104 Combo does](https://community.home-assistant.io/t/1017110). Instead, V4
-uses account login, deployment-specific AWS IoT, short-lived custom-authorizer
-credentials and a separate command topic.
+holds even for one that answers UDP discovery, as
+[a 104 Combo does](https://community.home-assistant.io/t/1017110). Their V4
+cloud path uses account login, deployment-specific AWS IoT, short-lived
+custom-authorizer credentials and a separate command topic.
+
+The result does not generalize to every 2025 robot. Public hardware-tested
+research on **Roomba Max 705 Vac (W155040)** reports both this cloud path and a
+local BLID/password MQTT broker on TCP 8883. Its preserved 8.6.2 / host 3.8.126
+firmware independently contains a local command path. Model and firmware must
+therefore be identified before choosing a transport.
 
 Public implementations report working login, custom-authorizer MQTT, mission
 commands and shadow reads. Static analysis of iRobot Home 7.18.0 establishes
@@ -98,18 +104,22 @@ SigV4 and the IoT custom authorizer—are distinct.
 
 ## Custom-authorizer MQTT
 
-Connect to the deployment's `mqttAts`:
+Connect to the deployment's `mqttAts`. The app-compatible route is MQTT 3.1.1
+over WebSocket/TLS:
 
 | Property | Value |
 |---|---|
-| Transport | MQTT 3.1.1 over TLS/WebSocket |
+| Transport | MQTT 3.1.1 over WebSocket/TLS |
 | Port | 443 |
-| ALPN | `x-amzn-mqtt-ca` |
 | WebSocket path | `/mqtt` |
 | Keepalive | 20 seconds |
 | Client ID | `clientid` claim inside `iot_token` |
 
-Send **exactly these three headers**:
+A separate public implementation reports direct MQTT/TLS on port 443 with ALPN
+`x-amzn-mqtt-ca`. Use that ALPN rule for the direct route, not as a reason to
+combine direct MQTT with WebSocket framing.
+
+For WebSocket, send **exactly these three headers**:
 
 ```text
 x-irobot-auth: <iot_token>
@@ -140,7 +150,9 @@ Payloads have the same shape as the legacy command envelope:
 {"command":"start","time":1700000000,"initiator":"localApp"}
 ```
 
-`time` is the sender's current Unix seconds.
+`time` is the sender's current Unix seconds. `initiator` is a label, not a
+transport selector: public third-party cloud clients use `localApp`, while the
+vendor app and room/region examples also document `rmtApp`.
 
 | Command | Effect |
 |---|---|
@@ -167,42 +179,73 @@ Merge partial shadow documents. Identified V4 sub-shadows are `ro-currentstate`,
 `rw-schedule` and `rw-constatus`. Map/room-cleaning payload schemas and
 schedules remain open.
 
+## W155040 local MQTT and BLE setup
+
+This section is limited to **Roomba Max 705 Vac (W155040)** and the public
+8.6.2 / host 3.8.126 evidence. Do not apply it to 104/105/205/Combo 405.
+
+- UDP 5678 discovery returns identity. TCP 8883 then provides standard MQTT
+  3.1.1 over TLS with the BLID as client ID/username and the per-robot password.
+- Local commands use topic `cmd` and
+  `{"command":"start","time":1700000000,"initiator":"localApp"}`. Public tests
+  cover start/clean/pause/resume/dock/stop/find/reset. Commands are
+  fire-and-forget.
+- A local identity read publishes `{"get":"discovery"}` to `wifictl` and
+  returns identity/capabilities on `wifistat`. Battery and rich mission state
+  still come from cloud shadows.
+- The public client logs in once to retrieve the local password. It reports a
+  TLS `CertificateVerify` key/certificate mismatch and uses a helper that skips
+  that check. A stock-TLS recipe and safe trust policy remain open.
+- BLE service `c74edd21-763c-4e54-85a8-43bb75035d75` carries provisioning and
+  Wi-Fi re-provisioning fields with a physical-button gate. Public firmware
+  analysis finds no dedicated provisioned-robot BLE motion channel; local
+  motion uses MQTT.
+
 ## Firmware update
 
-`StartOnDemandOta` is identified by public implementations. The related
-`irobot-explore` research documents signed `aPKG` packages with a Starfield
-Class 2 CA in the metapackage. Public W155040 production 8.6.2 artifacts are
-now preserved: the 154,677,454-byte package has SHA-256
-`432492ac01ca5182e1f39c9433890013387510d8bbbca3bd5c7b3fa51060511d`,
+`StartOnDemandOta` is identified by public implementations. Public W155040
+production 8.6.2 artifacts are preserved: the 154,677,454-byte package has
+SHA-256 `432492ac01ca5182e1f39c9433890013387510d8bbbca3bd5c7b3fa51060511d`,
 and the 1,956-byte metapackage has SHA-256
 `d80b19eb551ca2f72af3e401dfd8291ae846fa6749c2b15db445722a9e893bcd`.
-Both have `aPKG` magic. This establishes public bytes and hashes, not
-cryptographic signature validity, model compatibility or a third-party update,
-rollback or power-loss recovery procedure. The command is advanced because a
-vendor update can change protocol behavior and take the robot offline.
+
+Offline analysis verifies both outer signatures with the production RSA-2048
+public key embedded in the OTA component. The signed bytes are `aPKG header ||
+payload`; RSA type-1 padding wraps a raw SHA-256 digest without DER
+`DigestInfo`. The metapackage's Starfield certificate is self-signed and is not
+the package-signing key. Gzip CRC, nested structure and all three nested block
+MD5 checks also pass. These results validate the retained bytes, not an
+independently anchored vendor chain, other-model compatibility or a
+third-party update, rollback or power-loss recovery procedure. The command is
+advanced because a vendor update can change protocol behavior and take the
+robot offline.
 
 ## Reset, rebinding and open questions
 
-No V4-specific factory-reset procedure or credential-rotation rule was found.
-Do not apply the legacy multi-button reset or local-password rotation claim to
-V4 without new evidence. Reauthenticate after reset or account/network changes.
-Deleting local session state and closing the MQTT client withdraws a client;
-account unbind is separate.
+The W155040 owner guide, page 18, documents this model-specific factory reset:
+hold **HOME** for five seconds, then within five seconds hold **HOME + POWER**
+for five seconds. It does not state the effect on registration, local passwords
+or authorizer sessions. Procedures for 104/105/205/Combo 405 remain unknown;
+do not apply the W155040 or legacy sequences across models. Reauthenticate and
+obtain fresh credentials after a reset or account/network change. Deleting
+local session state and closing the MQTT client withdraws a client; account
+unbind is separate.
 
 Remaining work:
 
 - Server-side IoT signature algorithm, padding, canonical input and rotation.
 - A fresh test-account capture of Gigya signing, SigV4 and the custom
   authorizer upgrade with secrets redacted.
-- Exact V4 model/firmware coverage and response-shape transitions.
+- Exact V4 model/firmware/local-transport coverage and response-shape transitions.
 - Map/room-cleaning payloads, schedules and advanced settings.
-- Signed `aPKG` verification and recovery behavior.
+- A stock-TLS W155040 client, nested block-trailer verification, an independently anchored OTA production-key chain and recovery behavior.
 
 ## References
 
 - [roomba-v4 public protocol and controller](https://github.com/lvigilantecorreo-commits/roomba-v4)
 - [roombapy-prime](https://github.com/johnnyh1975/roombapy-prime/tree/c867d89f92e812d5e3644d33c7cdd32276987848)
 - [irobot-explore](https://github.com/samm-git/irobot-explore)
+- [iRobot Roomba Max 705 Vac + AutoEmpty Dock Owner's Guide](https://images.thdstatic.com/catalog/pdfImages/eb/eb4b174d-3108-460c-ac68-a0c53dccf852.pdf)
 - [dorita980, for pre-V4 local MQTT](https://github.com/koalazak/dorita980)
 
 The full machine-readable spec is

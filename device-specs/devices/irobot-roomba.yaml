@@ -612,12 +612,17 @@ device:
       the credential is the whole of the difficulty; once stored, local
       control needs no account and no further pairing.
   variants:
-    - model: "690, 890, 960, 980, e5, e6, i3–i8, j7, j9, s9, Braava jet m6"
-      name: "Local-MQTT generation"
+    - model: "690, 890, 960, 980, e5, e6, i3–i8, j7, j9, s9"
+      name: "Local-MQTT vacuum generation"
       characteristics:
-        - "Local MQTT broker on TCP 8883; everything in this spec applies."
+        - "Local MQTT broker on TCP 8883; the discovery, credential, command-envelope and state transport in this spec apply."
         - "Firmware 2.x (900-series lineage) and 3.x (i/j/s lineage) both answer the same command vocabulary."
         - "Newer firmware in this generation stops reporting the robot's x/y `pose`; read mission state instead of position."
+    - model: "Braava jet m6"
+      name: "Local-MQTT mopping generation"
+      characteristics:
+        - "Shares discovery, BLID/password authentication and MQTT framing with the vacuum generation."
+        - "Vacuum-only commands, bin sensors and cleaning settings are not implied; mopping-specific behavior is outside this spec."
     - model: "105, 205, Combo 405 (2025 line, 'V4 protocol')"
       name: "Cloud-only generation"
       characteristics:
@@ -911,8 +916,9 @@ mqtt_topics:
 commands:
   clean:
     description: >
-      Start or resume a full cleaning mission. `start` is accepted as a synonym
-      on every firmware this spec covers.
+      Start or resume a full cleaning mission on supported Roomba vacuums.
+      `start` is a reported synonym in the reference clients. This does not
+      establish that every Braava m6 firmware accepts every vacuum verb.
     transport: "mqtt"
     path: "cmd"
     arguments:

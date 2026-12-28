@@ -38,11 +38,13 @@ device:
   category: "switch"
   transport: "soap"  # SOAP actions over HTTP, discovered by SSDP
   notes: >
-    ALL Wemo devices are discovered via SSDP (Simple Service Discovery
-    Protocol). NO static IP configuration is needed. Send an M-SEARCH to
-    239.255.255.250:1900 with ST matching a device or service search target,
-    then fetch and parse setup.xml at the LOCATION URL to get the control URL,
-    UDN, friendly name, serial/MAC metadata, service list, and deviceType.
+    The Wi-Fi/UPnP variants listed in this file are discovered via SSDP
+    (Simple Service Discovery Protocol). NO static IP configuration is needed.
+    Send an M-SEARCH to 239.255.255.250:1900 with ST matching a device or
+    service search target, then fetch and parse setup.xml at the LOCATION URL
+    to get the control URL, UDN, friendly name, serial/MAC metadata, service
+    list, and deviceType. Belkin's Thread/HomeKit-only products are outside
+    this SSDP/SOAP protocol and are not variants in this file.
 
     Discovery order: 1. SSDP M-SEARCH; 2. parse LOCATION /setup.xml;
     3. match deviceType and UDN prefix to a variant; 4. call SOAP actions at
@@ -59,13 +61,15 @@ device:
     mappings MEDIUM; verified against public libraries but not validated via
     live capture for every appliance class.
 
-    Post-shutdown status: Belkin ended Wemo support on 2026-01-31 (app, remote
-    access, voice integrations and firmware updates all dead). Only the
-    Thread-based WLS0503, WSC010 and WSP100 plus the WDC010 doorbell remain
-    supported; any HomeKit-configured Wemo (WLS0403, WDS060, WSP080 among
-    them) keeps working through HomeKit. Local SSDP/SOAP discovery,
-    provisioning and control are unaffected, and pywemo remains actively
-    maintained.
+    Post-shutdown status: Belkin ended Wemo cloud/app support on 2026-01-31;
+    remote access, voice integrations and firmware updates are dead. Belkin
+    lists WLS0503, WSC010, WSP100 and WDC010 as Thread-based products that
+    continue through HomeKit. Already-configured HomeKit devices (including
+    WLS0403, WLS040, WDS060, F7C059, F7C063, WSP080 and WSP090) also continue
+    through HomeKit. For the Wi-Fi/UPnP variants here, ordinary local
+    SSDP/SOAP control and the documented WiFiSetup-only provisioning flow do
+    not call the Belkin cloud. PairAndRegister, remote access and other cloud
+    registration features are not local-control substitutes.
   identification:
     # The flat key is the one a scanner reads. The full M-SEARCH recipe lives
     # in `discovery.methods` (and, as a reader's catalogue, under
@@ -91,6 +95,7 @@ device:
       - "urn:Belkin:device:purifier:1"
       - "urn:Belkin:device:heater:1"
       - "urn:Belkin:device:humidifier:1"
+      - "urn:Belkin:device:Humidifier:1"
       - "urn:Belkin:device:humidifierb:1"
     ssid_prefix: "Wemo."
     default_port: 49153
@@ -124,6 +129,7 @@ device:
             - "urn:Belkin:device:purifier:1"
             - "urn:Belkin:device:heater:1"
             - "urn:Belkin:device:humidifier:1"
+            - "urn:Belkin:device:Humidifier:1"
             - "urn:Belkin:device:humidifierb:1"
           response_mapping:
             location:
@@ -172,6 +178,15 @@ device:
                     serviceType, controlURL, eventSubURL and SCPDURL from each.
                     Never hardcode a controlURL — the spelling varies across
                     firmware generations.
+                  - >
+                    Match deviceType against the variant's device_type and
+                    alternate_device_types case-insensitively, then use its
+                    udn_prefixes case-insensitively as the model-family
+                    discriminator. Keep the original UDN unchanged for stable
+                    identity. Real captures and app fixtures disagree about
+                    Crockpot/CrockPot, CoffeeMaker/coffeemaker and
+                    Humidifier/humidifier casing, and pywemo dispatches on the
+                    UDN rather than on deviceType.
                 example: |
                   <?xml version="1.0"?>
                   <root xmlns="urn:schemas-upnp-org:device-1-0">
@@ -284,12 +299,13 @@ device:
     required: true
     confidence: "high"
     notes: >
-      Wemo devices ship unprovisioned and cannot be discovered by SSDP until
-      they hold WiFi credentials. Provisioning is entirely local: the device
-      hosts an open setup AP and accepts the home network credentials over the
-      same SOAP 1.1 stack used for normal control. The Belkin cloud is not
-      required at any point, which is why Wemo hardware remains recoverable
-      after the January 2026 cloud shutdown.
+      The Wi-Fi/UPnP variants in this file ship unprovisioned and cannot be
+      discovered by SSDP until they hold WiFi credentials. Their documented
+      WiFiSetup provisioning flow is entirely local: the device hosts an open
+      setup AP and accepts the home network credentials over the same SOAP 1.1
+      stack used for normal control. This flow does not require the Belkin
+      cloud. Thread/HomeKit-only products use a different commissioning path,
+      and smartsetup PairAndRegister additionally attempted cloud registration.
 
       CONFIDENCE: HIGH. Service names, action names, argument names, the
       ApList layout, the network status codes and all three passphrase
@@ -299,8 +315,8 @@ device:
       yet replayed against hardware by this project.
 
       Always read the WiFiSetup controlURL from setup.xml rather than assuming
-      a path: both /upnp/control/WiFiSetup1 and /upnp/control/wifi1 have been
-      reported across firmware generations.
+      a path. Every retained capture uses /upnp/control/WiFiSetup1; the older
+      /upnp/control/wifi1 spelling has no support in the local evidence.
     methods:
       - type: "softap_soap"
         verified: false
@@ -633,8 +649,14 @@ device:
                   description: "Cipher from the ApList entry, e.g. AES."
                 - name: "channel"
                   type: "integer"
-                  required: true
-                  description: "Channel from the ApList entry."
+                  required: false
+                  description: >
+                    Channel from the ApList entry. Send it when the device's
+                    WiFiSetup SCPD advertises a channel input. The retained
+                    WSP090 RTOS SCPD omits this argument; strict SCPD clients
+                    omit it there. pywemo sends it on every model as a
+                    compatibility behavior, but that extra-argument behavior
+                    has not been replayed by this project.
             response_fields:
               - name: "PairingStatus"
                 type: "string"
@@ -667,7 +689,7 @@ device:
               characters, 3 = handshaking (usually becomes 1 within a few
               seconds, so do not treat it as a failure).
             timeout_seconds: 30
-          - action: "Close setup mode so the device leaves its AP and joins the home network."
+          - action: "Close setup mode when that action is advertised, then leave the setup AP."
             actor: "client"
             request:
               protocol: "soap"
@@ -678,10 +700,14 @@ device:
                 type: "string"
                 description: "'success' on a clean close."
             expect: >
-              Returns status = success. Follow with
-              basicevent#SetSetupDoneStatus where present; it is absent on some
-              firmware and its absence is not an error. Setup AP disappears and
-              the client can rejoin its normal network.
+              NetworkStatus=1 is the join result. CloseSetup returns
+              status=success when supported, but the retained WSP090 RTOS
+              WiFiSetup SCPD has no CloseSetup action. A missing action or SOAP
+              fault after NetworkStatus=1 is non-fatal: continue to
+              rediscovery. Call basicevent#SetSetupDoneStatus only after a
+              clean CloseSetup success and only where that action is
+              advertised; its absence is also non-fatal. Rejoin the normal
+              network whether or not CloseSetup exists.
           - action: "Rediscover the device on the home LAN by SSDP and confirm control."
             actor: "client"
             request:
@@ -698,7 +724,7 @@ device:
         reset, so a device keeps its stable discovery keys across reprovisioning.
       procedures:
         - name: "Restore button held while power is applied (plug-style devices)"
-          applies_to: ["F7C063", "WSP080", "F7C029", "WSP090"]
+          applies_to: ["F7C027", "F7C063", "WSP080", "F7C029", "WSP090"]
           verified: false
           basis: "Belkin's published Wemo user guides for the plug-style models. Not replayed against hardware here."
           hold_seconds: 5
@@ -719,7 +745,7 @@ device:
               timeout_seconds: 90
               expect: "An open Wemo.* network appears in the client's WiFi scan."
         - name: "Restore button held on a mains-powered in-wall device"
-          applies_to: ["F7C030/F7C027/F7C076", "F7C059", "WDS060"]
+          applies_to: ["F7C030/F7C062/WLS040/WLS0403", "F7C059", "WDS060"]
           verified: false
           basis: "Belkin's published Wemo user guides for the in-wall switch and dimmer models. Not replayed against hardware here."
           hold_seconds: 10
@@ -820,8 +846,37 @@ device:
       bridge service's OpenNetwork action.
 
   variants:
+    - model: "F7C027"
+      name: "Wemo Switch"
+      identification:
+        device_type: "urn:Belkin:device:controllee:1"
+        udn_prefixes: ["uuid:Socket"]
+        friendly_name_pattern: "WeMo"
+        apk_widgets: ["wemo_socket", "bundlemanager"]
+      characteristics:
+        - "Original plug-in Home Control Outlet, not an in-wall Light Switch."
+        - "The retained real-hardware Switch capture confirms controllee:1, uuid:Socket and basicevent GetBinaryState/SetBinaryState."
+      services:
+        basicevent:
+          control_url: "/upnp/control/basicevent1"
+          event_sub_url: "/upnp/event/basicevent1"
+          service_type: "urn:Belkin:service:basicevent:1"
+          actions: ["GetBinaryState", "SetBinaryState", "GetFriendlyName", "ChangeFriendlyName", "ReSetup"]
+        metainfo:
+          control_url: "/upnp/control/metainfo1"
+          actions: ["GetMetaInfo"]
+        deviceinfo:
+          control_url: "/upnp/control/deviceinfo1"
+          actions: ["GetDeviceInformation"]
+
     - model: "F7C063"
       name: "Wemo Mini Smart Plug"
+      alternate_models: ["WSP070"]
+      alternate_models_notes: >
+        WSP070 is Belkin's other Mini Smart Plug SKU. No retained capture
+        covers it; open-wemo lists it as tested with the same UPnP/SOAP
+        switch family. Unlike F7C063, Belkin does not list WSP070 as
+        HomeKit-compatible.
       identification:
         device_type: "urn:Belkin:device:controllee:1"
         alternate_device_types: ["urn:Belkin:device:socket:1"]
@@ -860,6 +915,7 @@ device:
       name: "Wemo WiFi Smart Plug"
       identification:
         device_type: "urn:Belkin:device:socket:1"
+        alternate_device_types: ["urn:Belkin:device:controllee:1"]
         udn_prefixes: ["uuid:Socket"]
         friendly_name_pattern: "Wemo Smart Plug"
         apk_widgets: ["wemo_smart_plug", "wemo_socket"]
@@ -885,6 +941,10 @@ device:
 
     - model: "F7C029"
       name: "Wemo Insight Smart Plug"
+      alternate_models: ["F7C061"]
+      alternate_models_notes: >
+        F7C061 is Belkin's Insight v2. The retained capture is F7C029-family;
+        open-wemo lists both SKUs as tested with the same local protocol.
       identification:
         device_type: "urn:Belkin:device:insight:1"
         udn_prefixes: ["uuid:Insight"]
@@ -906,8 +966,8 @@ device:
           response_fields:
             InsightParams: "state|lastchange|onfor|ontoday|ontotal|timeperiod|wifipower|currentpower_mw|todaymw|totalmw|powerthreshold"
 
-    - model: "F7C030/F7C027/F7C076"
-      name: "Wemo Light Switch Gen1/Gen2/3-Way"
+    - model: "F7C030/F7C062/WLS040/WLS0403"
+      name: "Wemo Light Switch Gen1/Gen2/Smart/3-Way"
       identification:
         device_type: "urn:Belkin:device:lightswitch:1"
         udn_prefixes: ["uuid:Lightswitch-1_0", "uuid:Lightswitch-2_0", "uuid:Lightswitch-3_0", "uuid:Lightswitch"]
@@ -962,7 +1022,9 @@ device:
         apk_widgets: ["wemo_maker"]
       characteristics:
         - "Relay plus sensor input."
-        - "Attribute list exposes Switch, Sensor, SwitchMode, and SensorPresent."
+        - "Attribute list exposes Switch, Sensor, SwitchMode, and SensorPresent as 0/1 values."
+        - "SwitchMode 0=toggle, 1=momentary. Momentary relay state must be re-read after a write."
+        - "The maker terminal limits are model/load safety facts, not protocol defaults: the retained vendor guide says relay connected equipment must not exceed 24 VAC or 12 VDC and the sensor output is 5 VDC at 100 mA maximum."
       services:
         basicevent:
           control_url: "/upnp/control/basicevent1"
@@ -989,7 +1051,7 @@ device:
           event_sub_url: "/upnp/event/basicevent1"
           actions: ["GetBinaryState", "SetBinaryState"]
 
-    - model: "F7C031"
+    - model: "F7C028"
       name: "Wemo Motion Sensor"
       identification:
         device_type: "urn:Belkin:device:motion:1"
@@ -1005,8 +1067,14 @@ device:
           event_sub_url: "/upnp/event/basicevent1"
           actions: ["GetBinaryState"]
 
-    - model: "F7C033"
+    - model: "F7C031"
       name: "Wemo Bridge / Link"
+      alternate_models: ["F5Z0489"]
+      alternate_models_notes: >
+        F5Z0489 is the lighting starter set containing the F7C031 Link and
+        F7C033 bulbs. F7C033 is a Zigbee bulb reached through the Link, not
+        the bridge's own model number and not an independently SSDP-discovered
+        UPnP device.
       identification:
         device_type: "urn:Belkin:device:bridge:1"
         udn_prefixes: ["uuid:Bridge"]
@@ -1026,13 +1094,17 @@ device:
 
     - model: "BVMC-PSTX91WE"
       name: "Mr. Coffee Smart Wemo Coffeemaker"
+      alternate_models: ["F7C050"]
       identification:
         device_type: "urn:Belkin:device:coffeemaker:1"
+        alternate_device_types: ["urn:Belkin:device:CoffeeMaker:1"]
         udn_prefixes: ["uuid:CoffeeMaker"]
         friendly_name_pattern: "Coffee"
         apk_widgets: ["wemo_coffeemaker"]
       characteristics:
-        - "Attribute-based appliance. Mode 4 starts brewing; remote off is not supported by pywemo."
+        - "Attribute-based appliance. SetAttributes Mode=4 requests brewing; remote off is not supported by pywemo."
+        - "Mode values are declared in payload_formats.CoffeeMakerMode; Mode=4 is also the brewing state."
+        - "basicevent#GetBinaryState always returns 0 on this appliance; read deviceevent attributes instead."
       services:
         deviceevent:
           control_url: "/upnp/control/deviceevent1"
@@ -1049,6 +1121,7 @@ device:
         holding the same device.
       identification:
         device_type: "urn:Belkin:device:crockpot:1"
+        alternate_device_types: ["urn:Belkin:device:Crockpot:1"]
         udn_prefixes: ["uuid:Crockpot"]
         udn_prefix_notes: >
           Spelled exactly as the device sends it: capital C, lowercase p.
@@ -1086,22 +1159,27 @@ device:
             crockpotevent one.
           event_properties: ["BinaryState", "mode", "time", "cookedTime"]
         crockpotevent:
-          control_url: "/upnp/control/crockpotevent1"
-          event_sub_url: "/upnp/event/crockpotevent1"
+          control_url: "/upnp/control/crockpot1"
+          event_sub_url: "/upnp/event/crockpot1"
+          scpd_url: "/jardenservice.xml"
+          service_type: "urn:Belkin:service:crockpotevent:1"
           actions: ["GetCrockpotState", "SetCrockpotState", "GetJardenStatus", "SetJardenStatus"]
-          verification: "hypothesis"
+          verification: "confirmed"
           notes: >
-            Catalogued from the Jarden appliance family's shape, not from a
-            Crock-Pot's own setup.xml, and no implementation drives it. Take
-            the service list from the device rather than from this entry, and
-            send the two state actions to basicevent above.
+            The retained Crock-Pot setup.xml and shared Jarden SCPD confirm
+            this service and these paths. No captured call or maintained
+            implementation uses this alternate endpoint for ordinary state;
+            send GetCrockpotState and SetCrockpotState to basicevent above.
+            The same description also advertises jardenevent:1 at
+            /upnp/control/jardenevent1 with the same SCPD.
 
-    - model: "Holmes-Air-Purifier"
+    - model: "F7C049"
       name: "Holmes Smart Air Purifier"
+      alternate_models: ["Holmes-Air-Purifier"]
       identification:
         device_type: "urn:Belkin:device:purifier:1"
-        alternate_device_types: ["urn:Belkin:device:airpurifier:1"]
-        udn_prefixes: ["uuid:AirPurifier"]
+        alternate_device_types: ["urn:Belkin:device:airpurifier:1", "urn:Belkin:device:AirPurifier:1"]
+        udn_prefixes: ["uuid:AirPurifier", "uuid:purifier"]
         friendly_name_pattern: "Air Purifier"
         apk_widgets: ["wemo_airpurifier"]
       characteristics:
@@ -1116,11 +1194,13 @@ device:
           control_url: "/upnp/control/basicevent1"
           actions: ["GetBinaryState", "SetBinaryState", "GetJardenStatus", "SetJardenStatus"]
 
-    - model: "Holmes-Heater"
-      name: "Holmes Smart Heater"
+    - model: "F7C047/F7C048"
+      name: "Holmes Smart Heater A/B"
+      alternate_models: ["Holmes-Heater"]
       identification:
         device_type: "urn:Belkin:device:heater:1"
-        udn_prefixes: ["uuid:Heater"]
+        alternate_device_types: ["urn:Belkin:device:Heater:1", "urn:Belkin:device:HeaterA:1", "urn:Belkin:device:HeaterB:1"]
+        udn_prefixes: ["uuid:HeaterA", "uuid:HeaterB", "uuid:Heater", "uuid:heater"]
         friendly_name_pattern: "Heater"
         apk_widgets: ["wemo_heatera"]
       characteristics:
@@ -1134,17 +1214,20 @@ device:
           control_url: "/upnp/control/basicevent1"
           actions: ["GetBinaryState", "SetBinaryState", "GetJardenStatus", "SetJardenStatus"]
 
-    - model: "Holmes-Humidifier"
+    - model: "F7C046"
       name: "Holmes Smart Humidifier"
+      alternate_models: ["Holmes-Humidifier"]
       identification:
-        device_type: "urn:Belkin:device:humidifier:1"
-        alternate_device_types: ["urn:Belkin:device:humidity:1", "urn:Belkin:device:Humidifier:1"]
+        device_type: "urn:Belkin:device:Humidifier:1"
+        alternate_device_types: ["urn:Belkin:device:humidifier:1", "urn:Belkin:device:humidity:1"]
         udn_prefixes: ["uuid:Humidifier"]
         friendly_name_pattern: "Humidifier"
         apk_widgets: ["wemo_humidifier", "wemo_humidifierb"]
       characteristics:
         - "pywemo supports humidifier attributes for fan mode, desired humidity, current humidity, water level, and filter life."
-        - "APK includes both humidifier:1 and humidifierb:1 widgets plus generic Humidifier:1 mocks."
+        - "The retained hardware capture and native app constants use Humidifier:1; widget mocks also carry lowercase variants."
+        - "App/capture fan values are 0=off, 1=minimum, 2=low, 3=medium, 4=high, 5=maximum; DesiredHumidity is 0=45%, 1=50%, 2=55%, 3=60%, 4=always-on."
+        - "Current pywemo's FanMode.LOW alias is 3 while its legacy Low value and the app/capture agree on 2; use the app/capture table, not that alias."
       services:
         deviceevent:
           control_url: "/upnp/control/deviceevent1"
@@ -1158,7 +1241,7 @@ device:
       name: "Holmes Smart Humidifier Variant B"
       identification:
         device_type: "urn:Belkin:device:humidifierb:1"
-        alternate_device_types: ["urn:Belkin:device:humidity:1"]
+        alternate_device_types: ["urn:Belkin:device:HumidifierB:1", "urn:Belkin:device:humidity:1"]
         udn_prefixes: ["uuid:Humidifier"]
         friendly_name_pattern: "Humidifier"
         apk_widgets: ["wemo_humidifierb"]
@@ -1233,6 +1316,16 @@ protocol_details:
           - "CoffeeMaker"
           - "CrockPot"
           - "Humidifier"
+          - "Heater"
+      openhab:
+        url: "https://www.openhab.org/addons/bindings/wemo/"
+        additional_appliance_support:
+          - "Holmes Smart Air Purifier"
+          - "Holmes Smart Humidifier"
+          - "Holmes Smart Heater"
+          - "Mr. Coffee Smart Coffee Maker"
+          - "Crock-Pot Smart Slow Cooker"
+          - "Wemo Link with Zigbee LED bulbs"
       home_assistant:
         url: "https://www.home-assistant.io/integrations/wemo/"
         supported_platforms:
@@ -1269,9 +1362,15 @@ protocol_details:
           - "wemo_humidifierb"
 
 helpful_urls:
+  - title: "Belkin Wemo support shutdown and model list"
+    url: "https://www.belkin.com/support-article/?articleNum=335419"
+    description: "Official January 2026 shutdown scope, affected SKU catalog, already-configured HomeKit list and surviving Thread models."
+  - title: "openHAB Belkin Wemo binding"
+    url: "https://www.openhab.org/addons/bindings/wemo/"
+    description: "Maintained open-source implementation and channel documentation for switches, Link/bulbs, appliances and Holmes heater/purifier/humidifier models."
   - title: "open-wemo"
     url: "https://github.com/blackbxdev/open-wemo"
-    description: "Post-shutdown open-source app/bridge (created ~2026-03) keeping the F7C063, WSP070 and WSP080 usable after the Belkin app shutdown."
+    description: "Post-shutdown desktop bridge with a tested plug, light-switch, dimmer and Insight list; its README explicitly excludes Link and appliance models, so use pywemo/openHAB for those."
   - title: "Wemo Insight teardown and OpenWrt port"
     url: "https://svenschwermer.de/wemo"
     description: "Full F7C029 Insight hardware/firmware teardown (RT5350F SoC, u-boot env independently confirming the 10.22.22.1 setup network, cloud endpoints) with a mainline OpenWrt port and package feed."
@@ -1280,7 +1379,8 @@ helpful_urls:
     url: "https://www.manualslib.com/manual/1937978/Belkin-Wemo-F7c027.html"
     kind: "manual"
     description: >
-      Vendor manual for one of the in-wall models. Belkin's own Wemo support has shut down; this is a surviving copy.
+      User guide for the F7C027 plug-in Switch/Home Control Outlet, not an
+      in-wall Light Switch. Belkin's own Wemo support has shut down; this is a surviving copy.
 soap_common:
   transport: "HTTP POST"
   content_type: "text/xml; charset=\"utf-8\""
@@ -1381,12 +1481,12 @@ soap_common:
     wifi_setup:
       service_type: "urn:Belkin:service:WiFiSetup:1"
       control_url: "/upnp/control/WiFiSetup1"
-      control_url_alternates: ["/upnp/control/wifi1"]
       actions: ["GetApList", "ConnectHomeNetwork", "GetNetworkStatus", "CloseSetup"]
       availability: >
-        Present on the setup AP. Always resolve the controlURL from the
-        serviceList in setup.xml; the path spelling differs across firmware
-        generations.
+        Present on the setup AP. Always resolve the controlURL and action
+        arguments from setup.xml and the WiFiSetup SCPD. CloseSetup and the
+        ConnectHomeNetwork channel input are absent on the retained WSP090
+        RTOS description. Every retained control URL uses the spelling above.
     rules:
       service_type: "urn:Belkin:service:rules:1"
       control_url: "/upnp/control/rules1"
@@ -1431,26 +1531,43 @@ soap_common:
             account half needs the defunct Belkin cloud, so post-shutdown
             provisioning uses WiFiSetup#ConnectHomeNetwork instead.
         GetRegistrationData:
-          args_in: ["SmartDeviceData"]
-          args_out: ["RegistrationData"]
           description: >
-            Reads the device's cloud registration blob (returns
-            pluginprivateKey, smartprivateKey, homeId and a statusCode).
+            Reads cloud registration material. This can return private keys,
+            tokens and device identifiers, so a local-control client should
+            not call it merely to inventory a device. Argument direction is
+            firmware-specific; follow the SCPD rather than the older universal
+            signature previously listed here.
+          variants:
+            - applies_to: ["Crock-Pot Smart Slow Cooker", "Wemo Maker", "Holmes Smart Humidifier"]
+              args_in: ["SmartDeviceData"]
+              args_out: ["RegistrationData"]
+              evidence: "Retained real-hardware smartsetup SCPDs."
+            - applies_to: ["Wemo Insight Smart Plug", "Wemo Dimmer v1", "Wemo Light Switch Gen1/Gen2/Smart/3-Way"]
+              args_in: []
+              args_out: ["SmartDeviceData", "RegistrationData"]
+              evidence: "Retained SCPDs mark both values as outputs, unusual but authoritative for these captures."
+            - applies_to: ["Wemo Outdoor Plug"]
+              args_in: []
+              args_out: ["Authorization", "X-Wemo-ALT-Token", "deviceId", "uniqueId", "friendlyName", "groupId", "smartDeviceUniqueId", "reRegister", "provisionedBy", "timeStamp"]
+              evidence: "Retained WSP090 RTOS smartsetup SCPD."
         GetRegistrationStatus:
           args_out: ["RegistrationStatus", "StatusCode"]
+          additional_args_out_by_variant:
+            Wemo Outdoor Plug: ["groupId", "deviceId", "deviceToken", "timeStamp"]
           description: >
             Poll after PairAndRegister. The app retries while
             RegistrationStatus is 'F' and StatusCode is 'RETRY', every 10 s
             for up to 60 s, before giving up on registration (the LAN join
-            itself has already succeeded or failed by then).
+            itself has already succeeded or failed by then). Status output can
+            include identifiers/tokens on RTOS firmware; sanitize captures.
       availability: >
         Seen in real-hardware captures (pywemo VCR cassettes) alongside
-        WiFiSetup:1 on the light switch, Maker, outdoor plug and humidifier.
-        Action list and arguments above come from the Crock-Pot's own
-        /smartsetup.xml SCPD (research store: wemo-devices/captures/
-        crockpot_setup_capture.yaml) and the Wemo app v1.30.2, whose setup
-        flow drives exactly these three actions. Resolve the controlURL from
-        setup.xml like any other service.
+        WiFiSetup:1 on the light switch, Insight, Dimmer, Crock-Pot, Maker,
+        outdoor plug and humidifier. PairAndRegister's arguments come from
+        those SCPDs and the Wemo app v1.30.2. Registration read arguments
+        differ by firmware as enumerated above. Resolve the controlURL and
+        each action signature from the device's own descriptions like any
+        other service.
     remoteaccess:
       service_type: "urn:Belkin:service:remoteaccess:1"
       control_url: "/upnp/control/remoteaccess1"
@@ -1480,9 +1597,16 @@ soap_common:
       parses; none of it has been replayed against hardware here.
     subscribable_services: ["basicevent", "insight", "bridge"]
     subscribable_services_notes: >
-      Subscribe to the services a device actually publishes — take the
-      eventSubURL from its own serviceList and skip the rest. On the plug and
-      the Crock-Pot that is basicevent alone.
+      This list is pywemo's automatic registry set, not a statement that other
+      advertised services cannot emit UPnP events. Take each eventSubURL from
+      the device's own serviceList and skip services it does not publish. On
+      the plug and Crock-Pot the useful service is basicevent. Maker and
+      Holmes attribute devices advertise deviceevent and their parsers accept
+      attributeList events, but current pywemo does not automatically
+      subscribe to deviceevent; an explicit experimental subscription needs
+      hardware verification, with GetAttributes polling as the fallback.
+      Dimmer v2/RTOS also needs polling for brightness changes even when a
+      subscription exists.
     subscribe:
       method: "SUBSCRIBE"
       url: "http://<ip>:<port><eventSubURL from setup.xml>"
@@ -1504,16 +1628,28 @@ soap_common:
       timeout_notes: >
         TIMEOUT is a request, not a promise — renew on the value the device
         returns in its own TIMEOUT header, not on the one you asked for.
+        pywemo caps a longer granted value at its 300-second default.
+      initial_notify: >
+        UPnP requires an initial NOTIFY after a subscription is accepted.
+        Treat the subscription as active only after that event arrives;
+        otherwise poll. The callback HTTP listener must answer each NOTIFY
+        with status 200. pywemo tries callback TCP port 8989, then up to 128
+        consecutive ports when no port was requested.
     renew:
       method: "SUBSCRIBE"
       headers:
         SID: "<the SID from the original subscribe>"
         TIMEOUT: "Second-300"
       notes: >
-        A renewal carries SID and no CALLBACK/NT. A device that has forgotten
-        the subscription answers with an error; the recovery is to UNSUBSCRIBE
-        for safety and then subscribe afresh, which is also what a port change
-        after a power cycle looks like from here.
+        A renewal carries SID and no CALLBACK/NT. pywemo schedules renewal at
+        75 percent of the granted lifetime. A device that has forgotten the
+        subscription normally answers 412 Precondition Failed; recovery is to
+        UNSUBSCRIBE for safety, subscribe afresh, and poll until a fresh
+        initial event arrives because state may have changed during a reboot.
+        On other request failures pywemo retries after 60 seconds, attempts
+        device rediscovery after the second consecutive failure, and keeps
+        retrying. A port change after a power cycle looks like the same lost
+        subscription from here.
     unsubscribe:
       method: "UNSUBSCRIBE"
       headers:
@@ -1560,6 +1696,14 @@ soap_common:
           notes: >
             Insight only. An Insight stops sending these when it is switched
             off, so a gap in the stream is not a lost subscription.
+        attributeList:
+          service: "deviceevent"
+          format: "payload_formats.AttributeList"
+          notes: >
+            Maker and attribute-based appliances can carry state in this
+            property. Their deviceevent eventSubURL is real, but pywemo's
+            automatic registry does not currently subscribe to it; verify an
+            explicit subscription on the selected model before relying on it.
       verification: "reported"
 
 payload_formats:
@@ -1619,6 +1763,39 @@ payload_formats:
         Off is a real mode, not the absence of one. A client deriving on/off
         from this field asks `mode != 0`, which is what pywemo does.
     example: "51"
+  CoffeeMakerMode:
+    description: >
+      Operating mode of the Mr. Coffee Smart Wemo Coffeemaker, read from the
+      Mode attribute returned by deviceevent#GetAttributes. Mode=4 is both the
+      brewing state and the value pywemo writes to request brewing. The
+      appliance cannot be turned off remotely through this interface.
+    values:
+      "0": "refill water and place carafe"
+      "1": "place empty carafe"
+      "2": "refill water (carafe present)"
+      "3": "ready"
+      "4": "brewing"
+      "5": "brewed"
+      "6": "cleaning cycle brewing"
+      "7": "cleaning cycle soaking"
+      "8": "brew failed because carafe was removed"
+    parse_rules:
+      - "Preserve an unrecognized value as unknown rather than treating it as ready or off."
+      - "The app omits the distinct state-2 label and labels states 6/7 more generically; the names here follow pywemo's GetAttributeList-derived enum."
+      - "Do not use basicevent#GetBinaryState for this appliance; pywemo reports that it always returns 0."
+    example: "3"
+  AttributeList:
+    description: >
+      Appliance attributes returned by deviceevent#GetAttributes (and
+      GetAttributeList where advertised), or pushed as the attributeList event
+      property. The outer SOAP text is XML-escaped; after one XML unescape it
+      is a sequence of <attribute><name>NAME</name><value>VALUE</value>
+      </attribute> elements without a single required root element.
+    parse_rules:
+      - "Take the attributeList text from the SOAP response, XML-unescape it once, then wrap it in a synthetic <attributes> root to parse it."
+      - "Read each direct attribute child's name/value pair as strings; apply the variant's enum or numeric conversion only after lookup by name."
+      - "Ignore unknown attributes without rejecting known ones. SetAttributes uses the same escaped representation in its attributeList argument."
+    example: "&lt;attribute&gt;&lt;name&gt;Switch&lt;/name&gt;&lt;value&gt;0&lt;/value&gt;&lt;/attribute&gt;"
   InsightParams:
     description: >
       Energy and timing counters from insight#GetInsightParams, as a single
@@ -1927,11 +2104,50 @@ commands:
       channel:
         type: "integer"
         required: true
-        description: "Channel from the ApList entry."
+        description: >
+          Channel from the ApList entry. This command is the variant for a
+          WiFiSetup SCPD that advertises the channel input; use
+          setup_connect_home_network_no_channel when it does not.
     returns:
       - name: "PairingStatus"
         description: >
           Acknowledgement that the request was accepted, not the join result.
+    verification: "reported"
+
+  setup_connect_home_network_no_channel:
+    description: >
+      WSP090 RTOS form of ConnectHomeNetwork for a WiFiSetup SCPD that does
+      not advertise a channel input. Use the same setup conversation, timing,
+      encryption and status polling as setup_connect_home_network. Select from
+      the device's SCPD, not from the model string alone.
+    transport: "soap"
+    service: "urn:Belkin:service:WiFiSetup:1"
+    action: "ConnectHomeNetwork"
+    arguments:
+      ssid: "{ssid}"
+      auth: "{auth}"
+      password: "{password}"
+      encrypt: "{encrypt}"
+    parameters:
+      ssid:
+        type: "string"
+        required: true
+        description: "Target network SSID, exactly as GetApList reported it."
+      auth:
+        type: "string"
+        required: true
+        description: "Auth mode from the chosen ApList entry, verbatim."
+      password:
+        type: "string"
+        required: true
+        description: "The encrypted passphrase blob; empty for an open network."
+      encrypt:
+        type: "string"
+        required: true
+        description: "Cipher from the ApList entry; NONE for open."
+    returns:
+      - name: "PairingStatus"
+        description: "Acknowledgement only; poll GetNetworkStatus for the join result."
     verification: "reported"
 
   setup_resetup:
@@ -2010,7 +2226,12 @@ http_endpoints:
           enum: [0, 1]
         - name: "brightness"
           type: "integer"
-          description: "Optional dimmer brightness, 1-100."
+          required: false
+          min: 1
+          max: 100
+          description: >
+            Optional dimmer brightness, 1-100. Brightness 0 is ignored by the
+            device; turn the light off with BinaryState=0 instead.
 
   - method: "POST"
     path: "/upnp/control/basicevent1"
@@ -2029,6 +2250,13 @@ http_endpoints:
             the top-level payload_formats.BinaryState. NOT a state reading on
             the Crock-Pot, which answers 0 here whatever it is doing — use
             GetCrockpotState there.
+        - name: "brightness"
+          type: "integer"
+          required: false
+          description: >
+            Dimmer brightness when reported separately by firmware. The
+            supported setting range is 1-100; 0 or an absent value can occur
+            while off or before the first reading.
       example: |
         <?xml version="1.0" encoding="utf-8"?>
         <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
@@ -2068,6 +2296,14 @@ http_endpoints:
           type: "integer"
           unit: "min"
           description: "Minutes cooked so far in the current run."
+        - name: "timeStamp"
+          type: "string"
+          required: false
+          description: >
+            Fourth value present in the retained real-hardware response (a
+            Unix-seconds-shaped value). Its exact semantics are not
+            established; preserve it raw and do not use it as remaining time.
+            Older examples and some firmware may omit it.
       example: |
         <?xml version="1.0" encoding="utf-8"?>
         <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
@@ -2076,6 +2312,7 @@ http_endpoints:
         <mode>51</mode>
         <time>240</time>
         <cookedTime>15</cookedTime>
+        <timeStamp>1700000000</timeStamp>
         </u:GetCrockpotStateResponse>
         </s:Body>
         </s:Envelope>
@@ -2123,8 +2360,8 @@ http_endpoints:
 
   # The argument-less setup reads. Only listed on the setup AP's serviceList
   # (except SetSetupDoneStatus, which rides basicevent): resolve the real
-  # controlURL from setup.xml as always — the WiFiSetup path below is the
-  # conventional spelling and /upnp/control/wifi1 is also in the wild.
+  # controlURL from setup.xml as always. Every retained capture uses
+  # /upnp/control/WiFiSetup1; no local evidence supports the older wifi1 guess.
   - method: "POST"
     path: "/upnp/control/WiFiSetup1"
     name: "GetApList"
@@ -2173,8 +2410,10 @@ http_endpoints:
           description: "Cipher from the ApList entry, e.g. AES."
         - name: "channel"
           type: "integer"
-          required: true
-          description: "Channel from the ApList entry."
+          required: false
+          description: >
+            Channel from the ApList entry. Conditional on the WiFiSetup SCPD;
+            the retained WSP090 RTOS SCPD omits this input.
     response_body:
       content_type: "text/xml"
       fields:
@@ -2205,9 +2444,11 @@ http_endpoints:
     name: "CloseSetup"
     service: "urn:Belkin:service:WiFiSetup:1"
     description: >
-      Close setup mode so the device leaves its AP and joins the home
-      network. Required SOAPACTION header:
-      "urn:Belkin:service:WiFiSetup:1#CloseSetup". Takes no arguments.
+      Close setup mode after NetworkStatus=1 when the action is advertised.
+      Required SOAPACTION header:
+      "urn:Belkin:service:WiFiSetup:1#CloseSetup". Takes no arguments. The
+      retained WSP090 RTOS SCPD omits this action; absence or a SOAP fault
+      after a successful join is non-fatal, so rediscover the device anyway.
     response_body:
       content_type: "text/xml"
       fields:
@@ -2220,8 +2461,8 @@ http_endpoints:
     name: "SetSetupDoneStatus"
     service: "urn:Belkin:service:basicevent:1"
     description: >
-      Mark provisioning finished, after a successful CloseSetup. Required
-      SOAPACTION header:
+      Mark provisioning finished only after a successful CloseSetup, where
+      both actions exist. Required SOAPACTION header:
       "urn:Belkin:service:basicevent:1#SetSetupDoneStatus". Takes no
       arguments. Absent on some firmware — treat a fault or a missing action
       as non-fatal.
@@ -2294,12 +2535,52 @@ http_endpoints:
 
   - method: "POST"
     path: "/upnp/control/deviceevent1"
-    name: "GetAttributes / SetAttributes"
+    name: "GetAttributes"
     service: "urn:Belkin:service:deviceevent:1"
     description: >
-      Attribute-based appliance surface used by Maker, Coffee Maker, Heater,
-      Air Purifier, and Humidifier classes. Required SOAPACTION header uses
-      urn:Belkin:service:deviceevent:1 with GetAttributes or SetAttributes.
+      Read the attribute-based appliance surface used by Maker, Coffee Maker,
+      Heater, Air Purifier, and Humidifier classes. Required SOAPACTION
+      header: "urn:Belkin:service:deviceevent:1#GetAttributes". Takes no
+      arguments and is the maintained implementations' normal state read.
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "attributeList"
+          type: "string"
+          description: "XML-escaped name/value attributes; see payload_formats.AttributeList."
+
+  - method: "POST"
+    path: "/upnp/control/deviceevent1"
+    name: "GetAttributeList"
+    service: "urn:Belkin:service:deviceevent:1"
+    description: >
+      Alternate attribute read advertised by the retained Maker and
+      Humidifier SCPDs. Required SOAPACTION header:
+      "urn:Belkin:service:deviceevent:1#GetAttributeList". Use only when the
+      device's SCPD advertises it; GetAttributes is the pywemo read path.
+    response_body:
+      content_type: "text/xml"
+      fields:
+        - name: "attributeList"
+          type: "string"
+          description: "XML-escaped name/value attributes; see payload_formats.AttributeList."
+
+  - method: "POST"
+    path: "/upnp/control/deviceevent1"
+    name: "SetAttributes"
+    service: "urn:Belkin:service:deviceevent:1"
+    description: >
+      Write one or more appliance attributes. Required SOAPACTION header:
+      "urn:Belkin:service:deviceevent:1#SetAttributes". This is a control
+      write, not a discovery probe: confirm the exact model and load safety,
+      then read GetAttributes afterwards rather than assuming the write took.
+    request_body:
+      content_type: "text/xml"
+      fields:
+        - name: "attributeList"
+          type: "string"
+          required: true
+          description: "XML-escaped attribute elements in payload_formats.AttributeList form."
 
   - method: "POST"
     path: "/upnp/control/bridge1"
@@ -2332,6 +2613,7 @@ entities:
     name: "Plug"
     device_class: "outlet"
     variants:
+      - "Wemo Switch"
       - "Wemo Mini Smart Plug"
       - "Wemo WiFi Smart Plug"
       - "Wemo Insight Smart Plug"
@@ -2442,11 +2724,12 @@ scheduling:
   confidence: "medium"
   runs_without_a_client: true
   applies_to:
+    - "Wemo Switch"
     - "Wemo Mini Smart Plug"
     - "Wemo WiFi Smart Plug"
     - "Wemo Insight Smart Plug"
     - "Wemo Outdoor Plug"
-    - "Wemo Light Switch Gen1/Gen2/3-Way"
+    - "Wemo Light Switch Gen1/Gen2/Smart/3-Way"
     - "Wemo Dimmer v1"
     - "Wemo Dimmer v2"
     - "Wemo Maker"

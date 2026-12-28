@@ -130,8 +130,15 @@ and write-only selects. Read current values with the `get_*` commands.
 `/api/software/download_size/set?arg=<bytes>`. The image then goes in
 990-byte packets with an OR/XOR check, and the headset answers each one with
 a binary status. The spec gives the packet layout. The upload is `advanced`:
-nobody has documented what happens if it is interrupted, and Parrot's image
-files are no longer hosted.
+nobody has documented what happens if it is interrupted.
+
+Parrot's support page has broken firmware links, but the last files are still
+on its server (checked 2026-12-27):
+
+- [Zik 2, version 2.05](https://www.parrot.com/assets/s3fs-public/2021-09/zik_release_2.05.plf)
+- [Zik 3, version 3.07](https://www.parrot.com/assets/s3fs-public/2021-09/zik_3_release_3.07.plf)
+
+Keep a copy if you own one of these. The spec has their sizes and hashes.
 
 ## References
 

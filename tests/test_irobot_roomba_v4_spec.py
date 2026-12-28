@@ -29,8 +29,11 @@ def test_gigya_authenticated_request_signature_vector():
 def test_exact_custom_authorizer_headers_and_transport():
     websocket = DETAILS["iot_custom_authorizer"]["websocket"]
     assert websocket["port"] == 443
-    assert websocket["alpn"] == "x-amzn-mqtt-ca"
+    assert "alpn" not in websocket
     assert websocket["path"] == "/mqtt"
+    direct_tls = DETAILS["iot_custom_authorizer"]["direct_tls"]
+    assert direct_tls["port"] == 443
+    assert direct_tls["alpn"] == "x-amzn-mqtt-ca"
     assert websocket["keepalive_seconds"] == 20
     assert set(websocket["headers"]) == {
         "x-irobot-auth",
@@ -131,6 +134,8 @@ def test_firmware_entry_and_legacy_boundary():
     assert dfu["mechanisms"] == ["vendor_cloud"]
     assert dfu["enter"]["command"] == "start_on_demand_ota"
     assert SPEC["commands"][dfu["enter"]["command"]]["advanced"] is True
-    assert SPEC["local_access"]["status"] == "none_known"
+    assert SPEC["local_access"]["status"] == "native"
+    assert SPEC["local_access"]["internet_block_safe"] is False
+    assert "w155040_local_mqtt" in DETAILS
     assert SPEC["device"]["testing"]["detail"] == "capture-verified"
     assert DETAILS["aws_sigv4"]["not_mqtt"].startswith("Cognito SigV4 is for HTTPS")

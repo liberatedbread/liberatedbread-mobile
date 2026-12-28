@@ -1,5 +1,8 @@
 # Pantelligent Smart Frying Pan — Research Notes
 
+> **Superseded.** `device-specs/devices/pantelligent.yaml` is the current spec. The vendor's app was found on
+> 2026-12-25; the gaps listed below are answered there.
+
 ## What it is
 Pantelligent (2015 Kickstarter, shipped 2016, ~$199): 12-inch non-stick frying
 pan with a temperature sensor + Bluetooth LE in the handle. The app guides

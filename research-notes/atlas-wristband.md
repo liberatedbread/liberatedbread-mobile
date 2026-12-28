@@ -1,5 +1,8 @@
 # Atlas Wearables Wristband — Research Notes
 
+> **Superseded.** `device-specs/devices/atlas-wristband.yaml` is the current spec. It has the
+> message framing and the commands for vibration, battery, version, clock and restart.
+
 ## What it is
 Wrist-worn strength-training tracker (Atlas Wearables, Austin TX; Kickstarter 2014,
 Wristband 2 in 2016): 3-axis IMU + optical HR, on-device touchscreen, automatic

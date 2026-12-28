@@ -1579,6 +1579,29 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Atlas Wearables Wristband",
+    "path": "device-specs/devices/atlas-wristband.yaml",
+    "protocol": "ble",
+    "category": "wearable",
+    "manufacturer": "Atlas Wearables, Inc.",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "Atlas Wristband",
+      "Atlas Wristband 2"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Firefly Ice API",
+        "url": "https://github.com/denisbohm/firefly-ice-api",
+        "kind": "implementation",
+        "description": "Firefly Design's public client for the layer Atlas built on."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "AURALiC Lightning DS Network Streamers",
     "path": "device-specs/devices/auralic-lightning-streamer.yaml",
     "protocol": "wifi",
@@ -5739,6 +5762,26 @@
         "description": "Connect, claim-write and read/write flow."
       },
       {
+        "title": "python-ember-mug issue 88: the UDSK formula",
+        "url": "https://github.com/sopelj/python-ember-mug/issues/88",
+        "description": "Where the formula was published. Pull request 89 implements it and has the Mug 3 result."
+      },
+      {
+        "title": "python-ember-mug issue 105: pairing on macOS",
+        "url": "https://github.com/sopelj/python-ember-mug/issues/105",
+        "description": "Tests on a Mug 2 showing that reconnecting outside pairing mode needs a stored bond."
+      },
+      {
+        "title": "The statistics stream, decoded",
+        "url": "https://github.com/gwhillhouse/ember-mug-app/blob/main/docs/statistics-stream.md",
+        "description": "The full account of the fc540013 log, with what was confirmed and what is a guess."
+      },
+      {
+        "title": "python-ember-mug issue 97: the statistics log",
+        "url": "https://github.com/sopelj/python-ember-mug/issues/97",
+        "description": "Layout of the records on fc540013."
+      },
+      {
         "title": "python-ember-mug: data.py",
         "url": "https://github.com/sopelj/python-ember-mug/blob/main/ember_mug/data.py",
         "description": "Field decoding for each characteristic."
@@ -7562,7 +7605,8 @@
     "category": "wearable",
     "manufacturer": "GYDE (Gerbing Heated Clothing)",
     "manufacturer_status": "unsupported",
-    "testing_status": "untested",
+    "testing_status": "verified",
+    "testing_detail": "minimally-verified",
     "helpful_urls": [
       {
         "title": "Gyde: Thermogauge Bluetooth controller operation (PDF)",
@@ -7584,6 +7628,11 @@
         "title": "Home Assistant community: driving the Snooz over BLE",
         "url": "https://community.home-assistant.io/t/controlling-snooz-white-noise-machine-with-esp32-and-esphome-ble-client/451542",
         "description": "Community thread on controlling the same module from ESPHome; practical detail on the shared protocol."
+      },
+      {
+        "title": "Silicon Labs AN984: over-the-air firmware upgrade (PDF)",
+        "url": "https://www.silabs.com/documents/public/application-notes/AN984-Implementing-Over-the-Air-Firmware-Upgrade.pdf",
+        "description": "Defines the update service this controller exposes."
       },
       {
         "title": "Gerbing ThermoGauge 12V controller",
@@ -8289,6 +8338,33 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Hioki Instruments with Wireless Adapter Z3210",
+    "path": "device-specs/devices/hioki-z3210-instruments.yaml",
+    "protocol": "ble",
+    "category": "tool",
+    "manufacturer": "Hioki",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Hioki Z3210",
+      "Hioki BT3554-50",
+      "Hioki BT3554-51",
+      "Hioki BT3554-52",
+      "Hioki CM3286-50",
+      "GENNECT Cross"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Hioki Wireless Adapter Z3210",
+        "url": "https://www.hioki.com/global/products/specialized-solutions/connecting-instruments/id_6780",
+        "kind": "vendor_support",
+        "description": "Which instruments take the adapter."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Hisense VIDAA TV (remoteapp MQTT)",
     "path": "device-specs/devices/hisense-vidaa.yaml",
     "protocol": "wifi",
@@ -8703,6 +8779,42 @@
         "url": "https://www.manualslib.com/manual/1361361/Philips-Hue-Bridge-2-0.html",
         "kind": "manual",
         "description": "Vendor manual for the v2 bridge, including the link button this spec's pairing block depends on.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Huepar S60-BT Laser Distance Meter (S60R-BT, S60G-BT)",
+    "path": "device-specs/devices/huepar-s60-bt.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Huepar (Zhuhai Levelsure Technology Co., Ltd.)",
+    "manufacturer_status": "active",
+    "category_hierarchy": [
+      "measurement",
+      "distance"
+    ],
+    "aliases": [
+      "Huepar S60R-BT",
+      "Huepar S60G-BT",
+      "Huepar S60-BT",
+      "Huepar SB-60BT",
+      "LDM-S"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Huepar app",
+        "url": "https://huepar.com/pages/huepar-app",
+        "kind": "vendor_support",
+        "description": "Android and iOS downloads."
+      },
+      {
+        "title": "ImageMeter: supported Bluetooth devices",
+        "url": "https://www.imagemeter.com/manual/bluetooth/devices/",
+        "kind": "other",
+        "description": "Lists the S60(G)-BT as Bluetooth LE with remote trigger."
       }
     ],
     "schema_version": "2020-12"
@@ -9870,7 +9982,7 @@
     "schema_version": "2020-12"
   },
   {
-    "name": "iRobot Roomba V4 (105/205/Combo 405 cloud protocol)",
+    "name": "iRobot Roomba V4 family (cloud and model-specific local protocols)",
     "path": "device-specs/devices/irobot-roomba-v4.yaml",
     "protocol": "wifi",
     "category": "robot",
@@ -9881,6 +9993,8 @@
       "Roomba 105",
       "Roomba 205",
       "Roomba Combo 405",
+      "Roomba Max 705 Vac",
+      "W155040",
       "V4 protocol",
       "Roomba Combo Essential"
     ],
@@ -9905,7 +10019,13 @@
         "title": "irobot-explore",
         "url": "https://github.com/samm-git/irobot-explore",
         "kind": "protocol_writeup",
-        "description": "Token claims, 256-byte backend signature, MQTT topics, maps and signed aPKG research."
+        "description": "W155040 cloud and hardware-tested local MQTT, BLE setup, token claims, 256-byte backend signature, MQTT topics, maps and signed aPKG research."
+      },
+      {
+        "title": "iRobot Roomba Max 705 Vac + AutoEmpty Dock Owner's Guide",
+        "url": "https://images.thdstatic.com/catalog/pdfImages/eb/eb4b174d-3108-460c-ac68-a0c53dccf852.pdf",
+        "kind": "manual",
+        "description": "Vendor owner guide for Roomba Max 705 Vac / W155040; page 18 is the basis for the model-specific HOME then HOME+POWER factory-reset sequence."
       },
       {
         "title": "dorita980 — legacy local-MQTT reference",
@@ -12411,6 +12531,42 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Nautilus / Schwinn Cardio Console (170, 270, B616, E, M and T series)",
+    "path": "device-specs/devices/nautilus-schwinn-consoles.yaml",
+    "protocol": "ble",
+    "category": "fitness",
+    "manufacturer": "Nautilus, Inc. (now BowFlex / Johnson Health Tech)",
+    "manufacturer_status": "unsupported",
+    "aliases": [
+      "Schwinn 170",
+      "Schwinn 270",
+      "Nautilus B616",
+      "Nautilus B628",
+      "Nautilus U616",
+      "Nautilus E-series elliptical",
+      "Nautilus M7",
+      "Nautilus T-series treadmill",
+      "Schwinn 570T"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "qdomyos-zwift",
+        "url": "https://github.com/cagnulein/qdomyos-zwift",
+        "kind": "implementation",
+        "description": "The client these facts come from (GPL-3.0)."
+      },
+      {
+        "title": "Schwinn 170 owner's manual (PDF)",
+        "url": "https://download.bowflex.com/supportdocs/AM_OM/Schwinn/SCH.170.MY16.AM.OM.WARR.EN.pdf",
+        "kind": "manual",
+        "description": "Page 20 covers Bluetooth; page 36 covers a console that will not sync."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Neato Botvac Connected, D3 / D3 Pro, D4, D5, D6, D7",
     "path": "device-specs/devices/neato-botvac-d-series.yaml",
     "protocol": "uart",
@@ -13435,6 +13591,38 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "OWON Bluetooth Multimeter (B35, B41, CM2100B, OW18E)",
+    "path": "device-specs/devices/owon-bluetooth-multimeter.yaml",
+    "protocol": "ble",
+    "category": "tool",
+    "manufacturer": "OWON",
+    "manufacturer_status": "active",
+    "aliases": [
+      "OWON B35T+",
+      "OWON B41T+",
+      "OWON CM2100B",
+      "OWON OW18E",
+      "BDM"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "owonb35",
+        "url": "https://github.com/DeanCording/owonb35",
+        "kind": "implementation",
+        "description": "Linux client with button control and stored recordings (MIT)."
+      },
+      {
+        "title": "Owon-Multimeters",
+        "url": "https://github.com/sercona/Owon-Multimeters",
+        "kind": "implementation",
+        "description": "Linux and ESP32 clients for four models (BSD-3-Clause)."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Ozobot Evo (current native RPC, read-only memory/watchers)",
     "path": "device-specs/devices/ozobot-evo.yaml",
     "protocol": "ble",
@@ -13462,6 +13650,29 @@
         "url": "https://github.com/raphaelbink/raspberry-pi-ozobot-evo/tree/5de09556efa06565c7941bcec285840e76a391a1",
         "kind": "implementation",
         "description": "Independent legacy endpoint and changing-address evidence only; no commands are inherited from it."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Pacif-i Smart Pacifier",
+    "path": "device-specs/devices/pacifi-smart-pacifier.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Blue Maestro Ltd",
+    "manufacturer_status": "unsupported",
+    "aliases": [
+      "Pacif-i",
+      "Blue Maestro Pacif-i"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Pacif-i instruction booklet",
+        "url": "https://manualzz.com/doc/68930523/bluemaestro-pacif-i-instruction-booklet",
+        "kind": "manual",
+        "description": "Switching on and off, cleaning, accuracy and safety warnings."
       }
     ],
     "schema_version": "2020-12"
@@ -13519,6 +13730,29 @@
         "url": "https://www.manualslib.com/manual/857700/Panasonic-Viera.html",
         "kind": "manual",
         "description": "Operating instructions for the wider Viera range.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Pantelligent Smart Frying Pan",
+    "path": "device-specs/devices/pantelligent.yaml",
+    "protocol": "ble",
+    "category": "appliance",
+    "manufacturer": "Pantelligent (CircuitLab, Inc.)",
+    "manufacturer_status": "shutdown",
+    "aliases": [
+      "Pantelligent P1",
+      "Pantelligent Intelligent Pan"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Pantelligent user manual",
+        "url": "https://archive.org/details/manualzilla-id-5642898",
+        "kind": "manual",
+        "description": "Connecting, batteries, cleaning and warnings."
       }
     ],
     "schema_version": "2020-12"
@@ -13600,7 +13834,7 @@
         "title": "Parrot Zik support documentation",
         "url": "https://www.parrot.com/en/support/documentation/zik",
         "kind": "vendor_support",
-        "description": "Parrot's still-live page for the Zik line. Its user-guide and firmware links for Zik 1, 2 and 3 no longer resolve."
+        "description": "Parrot's still-live page for the Zik line. Its user-guide and firmware links no longer resolve, but the Zik 2 and Zik 3 firmware files are still on Parrot's server; see features."
       },
       {
         "title": "lainwir3d/Zik_Manager",
@@ -14520,7 +14754,7 @@
     ],
     "openness": "undocumented",
     "testing_status": "verified",
-    "testing_detail": "minimally-verified",
+    "testing_detail": "mostly-verified",
     "helpful_urls": [
       {
         "title": "A170 Smart Pill Organizer bilingual instruction manual (PDF)",
@@ -14884,6 +15118,50 @@
         "url": "https://home-cdn.reolink.us/wp-content/assets/multiple-languages/manual/Reolink_PoE_NVR_User_Manual.pdf",
         "kind": "manual",
         "description": "Vendor manual for the RLN8-410 and RLN16-410 recorders this spec's family includes.\n"
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Revogi Delite Bluetooth Light",
+    "path": "device-specs/devices/revogi-delite.yaml",
+    "protocol": "ble",
+    "category": "light",
+    "manufacturer": "Revogi Innovation Co., Ltd.",
+    "manufacturer_status": "unsupported",
+    "category_hierarchy": [
+      "light",
+      "led"
+    ],
+    "aliases": [
+      "Revogi LTB012",
+      "Revogi LTB211",
+      "Revogi LTB210",
+      "Revogi LTB010",
+      "Revogi LTB006",
+      "Delite Bluetooth Smart Bulb",
+      "Satechi LED bulb (Delite app)"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "LTB012 quick guide (PDF)",
+        "url": "https://www.revogi.com/support/wp-content/uploads/2016/06/LTB012-Bluetooth-Smart-Bulb.pdf",
+        "kind": "manual",
+        "description": "The colour bulb and the Delite app."
+      },
+      {
+        "title": "LTB211 manual (PDF; German, French, Italian)",
+        "url": "https://www.revogi.com/support/wp-content/uploads/2016/01/LTB211-Smart-Bluetooth-Light-Bulb-de-fr-it.pdf",
+        "kind": "manual",
+        "description": "Every app setting, including the factory reset."
+      },
+      {
+        "title": "node-smart-bulb",
+        "url": "https://github.com/kprinssu/node-smart-bulb",
+        "kind": "implementation",
+        "description": "Archived MIT client with working packets."
       }
     ],
     "schema_version": "2020-12"
@@ -15419,6 +15697,35 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Senic Nuimo Controller",
+    "path": "device-specs/devices/senic-nuimo.yaml",
+    "protocol": "ble",
+    "category": "other",
+    "manufacturer": "Senic GmbH",
+    "manufacturer_status": "unsupported",
+    "aliases": [
+      "Nuimo",
+      "Nuimo Controller"
+    ],
+    "openness": "documented_api",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "nuimo-linux-python",
+        "url": "https://github.com/getsenic/nuimo-linux-python",
+        "kind": "implementation",
+        "description": "Senic's Python SDK, MIT."
+      },
+      {
+        "title": "nuimo-android",
+        "url": "https://github.com/getsenic/nuimo-android",
+        "kind": "implementation",
+        "description": "Senic's Android SDK, MIT."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Sensel Morph (USB)",
     "path": "device-specs/devices/sensel-morph.yaml",
     "protocol": "uart",
@@ -15761,6 +16068,30 @@
         "url": "https://silkn.com/",
         "kind": "vendor_support",
         "description": "Vendor's site (Home Skinovations) — entry point for the Infinity and Silk'n 7 product pages and their official user guides. The analysed app also bundles ~40 device user-manual PDFs in its assets, so the manuals exist in a redistributable-adjacent form even if the site restructures."
+      }
+    ],
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "Skywatch BL Pocket Weather Station",
+    "path": "device-specs/devices/skywatch-bl.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "JDC Electronic SA",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Skywatch BL300",
+      "Skywatch BL400",
+      "Skywatch BL500"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "helpful_urls": [
+      {
+        "title": "Skywatch BL product page",
+        "url": "https://www.jdc.ch/en/weather-station-for-smartphone/",
+        "kind": "vendor_support",
+        "description": "Models, specifications and downloads."
       }
     ],
     "schema_version": "2020-12"
@@ -17013,6 +17344,26 @@
     "schema_version": "2020-12"
   },
   {
+    "name": "Tramex Feedback Data Loggers and Moisture Meters",
+    "path": "device-specs/devices/tramex-moisture-meters.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "Tramex",
+    "manufacturer_status": "active",
+    "aliases": [
+      "Tramex DL-RHTA",
+      "Tramex DL-RHTX",
+      "Tramex MEX5",
+      "Tramex CMEX5",
+      "Tramex ME5",
+      "Tramex CME5",
+      "Tramex SMM5"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
+    "schema_version": "2020-12"
+  },
+  {
     "name": "Triumph Tiger 900",
     "path": "device-specs/devices/triumph-tiger-900.yaml",
     "protocol": "obd2",
@@ -17379,6 +17730,12 @@
     "testing_status": "untested",
     "helpful_urls": [
       {
+        "title": "xled-docs: Bluetooth API",
+        "url": "https://xled-docs.readthedocs.io/en/latest/bt_api.html",
+        "kind": "protocol_writeup",
+        "description": "Bluetooth Wi-Fi setup on Generation II."
+      },
+      {
         "title": "scrool/xled",
         "url": "https://github.com/scrool/xled",
         "description": "MIT reference client for the Twinkly private API."
@@ -17438,6 +17795,25 @@
     "category": "reference",
     "manufacturer": "ISO",
     "manufacturer_status": "active",
+    "schema_version": "2020-12"
+  },
+  {
+    "name": "UNI-T Bluetooth Environmental Meters (UT333BT, UT353BT, UT363BT, UT383BT)",
+    "path": "device-specs/devices/uni-t-environmental-meters.yaml",
+    "protocol": "ble",
+    "category": "sensor",
+    "manufacturer": "UNI-T",
+    "manufacturer_status": "active",
+    "aliases": [
+      "UT333BT",
+      "UT353BT",
+      "UT363BT",
+      "UT383BT",
+      "UT325F",
+      "UT372D"
+    ],
+    "openness": "undocumented",
+    "testing_status": "untested",
     "schema_version": "2020-12"
   },
   {
@@ -18086,9 +18462,19 @@
     "testing_detail": "capture-verified",
     "helpful_urls": [
       {
+        "title": "Belkin Wemo support shutdown and model list",
+        "url": "https://www.belkin.com/support-article/?articleNum=335419",
+        "description": "Official January 2026 shutdown scope, affected SKU catalog, already-configured HomeKit list and surviving Thread models."
+      },
+      {
+        "title": "openHAB Belkin Wemo binding",
+        "url": "https://www.openhab.org/addons/bindings/wemo/",
+        "description": "Maintained open-source implementation and channel documentation for switches, Link/bulbs, appliances and Holmes heater/purifier/humidifier models."
+      },
+      {
         "title": "open-wemo",
         "url": "https://github.com/blackbxdev/open-wemo",
-        "description": "Post-shutdown open-source app/bridge (created ~2026-03) keeping the F7C063, WSP070 and WSP080 usable after the Belkin app shutdown."
+        "description": "Post-shutdown desktop bridge with a tested plug, light-switch, dimmer and Insight list; its README explicitly excludes Link and appliance models, so use pywemo/openHAB for those."
       },
       {
         "title": "Wemo Insight teardown and OpenWrt port",
@@ -18099,7 +18485,7 @@
         "title": "Belkin Wemo F7C027 user manual",
         "url": "https://www.manualslib.com/manual/1937978/Belkin-Wemo-F7c027.html",
         "kind": "manual",
-        "description": "Vendor manual for one of the in-wall models. Belkin's own Wemo support has shut down; this is a surviving copy.\n"
+        "description": "User guide for the F7C027 plug-in Switch/Home Control Outlet, not an in-wall Light Switch. Belkin's own Wemo support has shut down; this is a surviving copy.\n"
       }
     ],
     "schema_version": "2020-12"

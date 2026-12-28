@@ -140,6 +140,13 @@ as `round(7.228958 × 1.090112^resistance × 1.015343^cadence)`. QZ uses a
 resistance-by-cadence table, and estimates speed as `0.37497622 × cadence` km/h.
 These are estimates, not readings.
 
+### Firmware update
+
+The vendor app has an updater for machines with a FreqChip radio, on service
+`02f00000-0000-0000-0000-00000000fe00`. The spec lists its messages so that a
+client can recognise the service and leave it alone. Echelon's newer firmware
+takes a machine out of this spec's scope, and no way back is known.
+
 ## Safety
 
 Treadmill speed, incline and start commands move the belt and deck under the

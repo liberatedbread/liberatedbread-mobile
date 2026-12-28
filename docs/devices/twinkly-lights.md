@@ -35,6 +35,16 @@ HTTP REST on port 80 with a short-lived token (`/xled/v1/login` + `/verify`, `X-
   remains unresolved. Both schedules are MAC-derived obfuscation, not secret
   key management or a replacement for login.
 
+## Wi-Fi Setup over Bluetooth
+
+Generation II lights can also be given the home Wi-Fi over Bluetooth instead of through
+their own access point. They use Espressif's BluFi protocol on Twinkly's own service,
+`68cac066-1f6e-0f96-1146-da9d00fa7b1b`. Send the mode (`08`), network name (`09`),
+password (`0d`) and connect (`0c`).
+
+Twinkly's app always encrypts the exchange. The xled project reports that the lights
+also accept unencrypted frames, but those would show the password to anyone listening.
+
 See `device-specs/devices/twinkly-lights.yaml` for the full machine-readable spec,
 including independent synthetic vectors for both RC4 uses and realtime framing.
 
@@ -42,3 +52,4 @@ including independent synthetic vectors for both RC4 uses and realtime framing.
 
 - <https://github.com/scrool/xled>
 - <https://xled-docs.readthedocs.io/>
+- <https://xled-docs.readthedocs.io/en/latest/bt_api.html>

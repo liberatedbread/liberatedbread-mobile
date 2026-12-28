@@ -523,7 +523,7 @@ def _ask(specs, devices, answers, setup=None) -> tuple[rs.Setup, list[str]]:
     ("lg-webos", "ua"),
     ("roku-ecp", "a"),
     ("bose-soundtouch", "n"),  # a speaker that streams is useless when cut off
-    ("irobot-roomba-v4", "n"),  # no known local control
+    ("irobot-roomba-v4", "n"),  # local control is model-specific, so do not block blindly
     (None, "n"),
 ])  # fmt: skip
 def test_the_suggestion_never_breaks_what_a_device_is_for(specs, stem, letters):
@@ -753,3 +753,9 @@ def test_the_saved_choices_are_not_committed():
     """They hold the owner's MAC addresses."""
     ignored = (rs.REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert f"{rs.OUT.name}/" in ignored
+
+
+def test_a_mixed_family_is_told_apart_before_blocking(specs):
+    """Only some V4 Roombas have local control, so the warning has to say so."""
+    out = rs.warnings("irobot-roomba-v4", specs["irobot-roomba-v4"])
+    assert any("Identify the exact model" in line for line in out)

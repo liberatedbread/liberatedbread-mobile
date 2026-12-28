@@ -1,0 +1,256 @@
+# Atlas Wearables Wristband — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Atlas for Android 2.3.16 (203162), static analysis: scanning, message
+#     framing, vibration, preferences, restart, records.
+#   - Firefly Ice API (Apache-2.0 per its README): the generic requests the
+#     wristband shares with other Firefly Design products.
+
+device:
+  name: "Atlas Wearables Wristband"
+  manufacturer: "Atlas Wearables, Inc."
+  manufacturer_status: "shutdown"
+  aliases: ["Atlas Wristband", "Atlas Wristband 2"]
+  testing:
+    status: untested
+    notes: "Read from the vendor's app and a public library. Not tried on a wristband by this project."
+  protocol: "ble"
+  type: "fitness-tracker"
+  category: "wearable"
+  notes: >
+    A wrist-worn strength-training tracker that recognises exercises and
+    counts repetitions by itself. The company, its servers and its apps are
+    gone. This spec covers finding the wristband, making it vibrate, its
+    battery and firmware version, its clock, and restarting it.
+
+    Workout records and exercise files are transferred with a longer
+    many-part exchange. Its outline is in protocol_details; it is not
+    offered as commands.
+
+    Which generation of wristband uses this protocol is not known: the app
+    does not tell them apart while scanning.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Atlas published nothing, but the layer underneath is Firefly Design's public Firefly Ice protocol."
+
+  identification:
+    service_uuids:
+      - "577fb8b4-553e-4807-9779-8647481d49b3"
+    notes: "The app accepts any device that advertises this service. The name is two words, the second being the wristband's own identifier; the first word is not known."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["577fb8b4-553e-4807-9779-8647481d49b3"]
+        notes: "Do not log the advertised name: it contains the wristband's identifier."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app asks for an account, but the wristband does not take part in it."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, subscribe to 577f0002, send a request."
+        ble:
+          pairing_required: false
+          service_uuid: "577fb8b4-553e-4807-9779-8647481d49b3"
+          write_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+        steps:
+          - action: "Scan for the service, connect, and subscribe to 577f0002."
+            actor: "client"
+          - action: "Send vibrate."
+            actor: "client"
+            expect: "The wristband buzzes. The vendor's app does this on every connection."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found in the app. restart only restarts it."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No login to the wristband was found, so assume anyone nearby can connect."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The app never asks to pair."
+
+services:
+  - uuid: "577fb8b4-553e-4807-9779-8647481d49b3"
+    name: "Atlas"
+    characteristics:
+      - uuid: "577f0002-553e-4807-9779-8647481d49b3"
+        name: "Requests and replies"
+        properties: ["write", "notify"]
+        notes: >
+          A message is split into packets of up to 20 bytes. Byte 0 is the
+          packet number, starting at 0 for every message. The first packet
+          then carries the message length (2 bytes, low byte first) and up to
+          17 bytes of the message; later packets carry up to 19 each. Every
+          command here fits in one packet, so each starts with 00 and its
+          length.
+
+          The fields below decode the first packet of a battery reply, which
+          is 23 bytes long (17 00). Replies of other lengths are not decoded.
+        commands:
+          vibrate:
+            description: "Make the wristband vibrate. Useful for finding it."
+            template: [0x00, 0x06, 0x00, 0x83, "{strength}", "{duration}"]
+            parameters:
+              strength: {type: "uint8", min: 0, max: 255, default: 255, description: "The app only ever sends 255."}
+              duration: {type: "uint32", endianness: "little", unit: "ms", min: 1, max: 5000, default: 300, description: "The app sends 300. The unit is inferred from that; the upper limit here is a cautious one, not the wristband's."}
+            verification: "reported"
+          find:
+            description: "Vibrate at full strength for 300 ms, as the vendor's app does when it connects."
+            value: [0x00, 0x06, 0x00, 0x83, 0xff, 0x2c, 0x01, 0x00, 0x00]
+            verification: "reported"
+          get_power:
+            description: "Ask for the battery level, voltage, charging state and temperature."
+            value: [0x00, 0x05, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00]
+            verification: "reported"
+          get_version:
+            description: "Ask for the firmware version. The reply is described in protocol_details.replies."
+            value: [0x00, 0x05, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00]
+            verification: "reported"
+          get_preferences:
+            description: "Ask for the wristband's settings. The reply is described in protocol_details.preferences."
+            value: [0x00, 0x05, 0x00, 0x8e, 0x02, 0x00, 0x00, 0x00]
+            verification: "reported"
+          set_time:
+            description: "Set the clock."
+            template: [0x00, 0x0d, 0x00, 0x03, 0x08, 0x00, 0x00, 0x00, "{unix_time}", "{microseconds}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "little", unit: "s", description: "Seconds since 1970, UTC. The local offset is a separate setting."}
+              microseconds: {type: "uint32", endianness: "little", min: 0, max: 999999, default: 0}
+            verification: "reported"
+          restart:
+            description: "Restart the wristband. It disconnects."
+            value: [0x00, 0x02, 0x00, 0x05, 0x01]
+            verification: "reported"
+        format_match:
+          offset: 1
+          value: 0x17
+          notes: "Low byte of the message length: 23 for a battery reply. The second packet is 7 bytes, too short for these fields."
+        format:
+          - {offset: 0, length: 1, name: "packet_number", type: "uint8", role: "framing"}
+          - {offset: 1, length: 2, name: "message_length", type: "uint16", endianness: "little", role: "framing"}
+          - {offset: 3, length: 1, name: "message_type", type: "uint8", role: "framing"}
+          - {offset: 4, length: 4, name: "contents", type: "uint32", endianness: "little", role: "framing"}
+          - {offset: 8, length: 4, name: "battery", type: "float32", endianness: "little", scale: 100, unit: "%", device_class: "battery", notes: "Sent as a fraction of 1."}
+          - {offset: 12, length: 4, name: "battery_voltage", type: "float32", endianness: "little", unit: "V", device_class: "voltage"}
+          - {offset: 16, length: 1, name: "usb_power", type: "uint8", values: {0: "no", 1: "yes"}}
+          - {offset: 17, length: 1, name: "charging", type: "uint8", values: {0: "no", 1: "yes"}}
+      - uuid: "577f0003-553e-4807-9779-8647481d49b3"
+        name: "Bulk writes"
+        properties: ["write_without_response"]
+        notes: "Same framing, for large transfers. Not needed for anything offered here."
+
+protocol_details:
+  framing:
+    verification: "reported"
+    rules:
+      - "A packet numbered 0 starts a new message. Any other number must be the next one expected; if not, drop the message."
+      - "Ignore bytes past the message length."
+  replies:
+    verification: "reported"
+    notes: "Offsets are in the reassembled message. Both start with 02 and the four-byte number that was asked for."
+    power:
+      length: 23
+      layout: "5: battery (float, 0 to 1). 9: volts (float). 13: USB power. 14: charging. 15: charge current in amps (float). 19: temperature in C (float)."
+    version:
+      length: 35
+      layout: "5: major. 7: minor. 9: patch (2 bytes each). 11: capability bits (4 bytes). 15: 20-byte source revision."
+  preferences:
+    verification: "reported"
+    get: "8e 02 00 00 00"
+    set: "8e 01 00 00 00, then the fields below. 26 bytes, so it needs two packets and is not offered as a command. Read them first and write back the ones you are not changing."
+    fields: "UTC offset in seconds (4 bytes); weight unit (1); freestyle recording on (1); resting recovery heart rate (4); extra heart-rate data on (1); power saving on (1); display timeout (4); power-off timeout (4); clock style, 0 for 24-hour and 1 for 12-hour (1)."
+  workout_records:
+    verification: "reported"
+    outline: "Records and exercise files are read, erased and written by address and checked by hash, with message types 8a to 8f. Heart-rate records hold a start time (4), an interval (2) and samples of quality (1), heart rate (2), VO2 (2) and calories (2), each followed by a list of extra properties."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+    state_mapping:
+      value: "battery"
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+    state_mapping:
+      value: "battery_voltage"
+  - platform: "sensor"
+    name: "Charging"
+    state_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+    state_mapping:
+      value: "charging"
+  - platform: "button"
+    name: "Find Wristband"
+    icon: "mdi:vibrate"
+    command_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+    commands:
+      press: "find"
+  - platform: "button"
+    name: "Refresh Battery"
+    icon: "mdi:battery-sync"
+    command_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+    commands:
+      press: "get_power"
+  - platform: "button"
+    name: "Restart"
+    icon: "mdi:restart"
+    command_characteristic: "577f0002-553e-4807-9779-8647481d49b3"
+    commands:
+      press: "restart"
+
+remaining_unknowns:
+  - "Which wristband generations and firmware versions use this protocol."
+  - "The first word of the advertised name."
+  - "Whether pairing is needed."
+  - "The unit of the vibration time. Milliseconds is inferred from the app's 300."
+  - "The units of the display and power-off timeouts."
+  - "The role of a second identifier in the app, a327cf3c-f033-4a54-8b7f-03c56ba3203f."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Atlas for Android, com.atlaswearables.ionic 2.3.16 (203162)"
+      sha256: "5ea64eab40ef8d2e2d99392cb3b2e70500d60a1fc1adaf7ebd51f0d2b9c56419"
+      description: "Scanning, framing, message types and layouts, and the vibration sent on connecting."
+    - type: "public_implementation"
+      artifact: "github.com/denisbohm/firefly-ice-api @ 08b5cb7"
+      url: "https://github.com/denisbohm/firefly-ice-api"
+      description: "Generic requests, and the battery and version layouts."
+
+helpful_urls:
+  - title: "Firefly Ice API"
+    url: "https://github.com/denisbohm/firefly-ice-api"
+    kind: "implementation"
+    description: "Firefly Design's public client for the layer Atlas built on."

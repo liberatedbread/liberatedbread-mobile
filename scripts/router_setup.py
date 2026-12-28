@@ -834,8 +834,10 @@ def suggest(dev: lan.Device, specs: dict[str, dict], updates: dict[str, int]) ->
     category = spec["device"].get("category")
     if category == "tv":
         return "ua" if dev.spec in updates else "a"
-    native = (spec.get("local_access") or {}).get("status") == "native"
-    if native and category not in STREAMERS | {"network"}:
+    access = spec.get("local_access") or {}
+    native = access.get("status") == "native"
+    block_safe = access.get("internet_block_safe", True)
+    if native and block_safe and category not in STREAMERS | {"network"}:
         return "i"
     return "u" if dev.spec in updates else "n"
 
@@ -843,10 +845,13 @@ def suggest(dev: lan.Device, specs: dict[str, dict], updates: dict[str, int]) ->
 def warnings(stem: str, spec: dict) -> list[str]:
     """What to know before cutting this device off."""
     out = []
-    status = (spec.get("local_access") or {}).get("status")
+    access = spec.get("local_access") or {}
+    status = access.get("status")
     if spec["device"].get("category") in STREAMERS:
         out.append("Streaming apps on it need the internet, so 'i' stops those too.")
-    if (spec.get("cloud") or {}).get("required") or status == "none_known":
+    if access.get("internet_block_safe") is False:
+        out.append("Local control is model-specific. Identify the exact model before blocking it; some variants need the vendor's cloud.")
+    elif (spec.get("cloud") or {}).get("required") or status == "none_known":
         out.append("Its spec knows no way to control it without the vendor's cloud. Blocked, it may do nothing.")
     elif any(m.get("cloud") for m in (spec["device"].get("setup") or {}).get("methods") or []):
         out.append(

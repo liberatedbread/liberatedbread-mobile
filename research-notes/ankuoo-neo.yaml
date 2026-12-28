@@ -40,8 +40,8 @@ protocol:
     power_off: "key block + type 0x2717 + MAC + off payload"
 
 status:
-  apk_acquired: false   # NEO app abandoned; RE notes from live captures suffice
-  apk_decompiled: false
+  apk_acquired: true    # com.ankuoo.eno 1.2.2 (14)
+  apk_decompiled: true   # header and checksum only; command bodies not recovered
   protocol_recovered: true   # Diagonactic/Ankuoo RE notes (packets + fields)
   rating: confirmed          # for on/off; schedule/metering = hypothesis
   cloud_dead: true           # brand dormant; cloud = Broadlink hosts (alive but optional)

@@ -1,0 +1,372 @@
+# Skywatch BL pocket weather stations — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Skywatch BL for Android 1.6.10 (70), static analysis: services, value
+#     scales, the device control messages, connecting and pairing.
+#   - Skywatch BL quick start guide: switching on, pairing.
+#   - The maker's product page: which model measures what.
+
+device:
+  name: "Skywatch BL Pocket Weather Station"
+  manufacturer: "JDC Electronic SA"
+  manufacturer_status: "active"
+  aliases: ["Skywatch BL300", "Skywatch BL400", "Skywatch BL500"]
+  testing:
+    status: untested
+    notes: "Read from the vendor's app. Not tried on a Skywatch by this project."
+  protocol: "ble"
+  type: "weather-station"
+  category: "sensor"
+  notes: >
+    A pocket wind meter for a phone. It uses the standard Bluetooth
+    Environmental Sensing and Battery services, so most of it needs nothing
+    vendor-specific. The BL300 measures wind, temperature and humidity; the
+    BL400 adds pressure and the BL500 adds UV. A client must accept that a
+    characteristic is missing.
+
+    Wind direction on these models comes from the phone's compass: the user
+    faces the wind. The app also reads a wind direction from the device, for
+    models with their own compass.
+
+    Altitude, heat index and the app's own wind chill are worked out on the
+    phone and are not part of the protocol.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The measurements follow the Bluetooth SIG's published formats. The control messages are the vendor's own."
+
+  identification:
+    notes: >
+      The app scans for the standard Environmental Sensing service (181a),
+      which many unrelated sensors use, so it is not a matcher here. The
+      owner can rename the device and its factory name was not found. The
+      name matcher in discovery is a guess taken from the model number text,
+      which begins with Skywatch BL; a wrong guess only means the device is
+      not recognised in a scan. After connecting, the vendor service 3510f09a identifies it.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Skywatch"
+        notes: "The name is a guess (see identification). The vendor's app scans for service 181a instead. Confirm after connecting: the vendor service 3510f09a must be present."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair once. No account is needed to read the sensor."
+    methods:
+      - type: "ble_direct"
+        name: "Pair and connect"
+        verified: false
+        basis: "The quick start guide and static analysis of the vendor's app."
+        description: "Switch on, connect, accept the pairing, subscribe to the measurements."
+        ble:
+          pairing_required: true
+          pin_source: "None found. The guide only says to accept the pairing."
+          service_uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Press the button in the middle of the tube to switch it on."
+            actor: "user"
+          - action: "Connect, then pair before looking for services."
+            actor: "client"
+          - action: "Accept the pairing request on the phone."
+            actor: "user"
+          - action: "Subscribe to each measurement that is present, and read it once."
+            actor: "client"
+            expect: "Room temperature and humidity, and 0 m/s when the propeller is still."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found in the guide or the app."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. If pairing fails, remove the old pairing from the phone and pair again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: false
+      notes: "Being switched on is enough."
+    notes: "The app always pairs before it looks for services. Whether the sensor would answer without it is not known."
+
+  variants:
+    - {model: "BL300", notes: "Yellow. Wind, temperature, humidity."}
+    - {model: "BL400", notes: "Green. Adds pressure."}
+    - {model: "BL500", notes: "Blue. Adds UV index."}
+
+services:
+  - uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+    name: "Environmental Sensing (standard)"
+    characteristics:
+      - uuid: "00002a70-0000-1000-8000-00805f9b34fb"
+        name: "Wind speed"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "wind_speed", type: "uint16", endianness: "little", scale: 0.01, unit: "m/s"}
+      - uuid: "00002a71-0000-1000-8000-00805f9b34fb"
+        name: "Wind direction"
+        properties: ["read", "notify"]
+        notes: "Only on models with their own compass."
+        format:
+          - {offset: 0, length: 2, name: "wind_direction", type: "uint16", endianness: "little", scale: 0.01, unit: "°"}
+      - uuid: "00002a6e-0000-1000-8000-00805f9b34fb"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C"}
+      - uuid: "00002a6f-0000-1000-8000-00805f9b34fb"
+        name: "Humidity"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "humidity", type: "uint16", endianness: "little", scale: 0.01, unit: "%"}
+      - uuid: "00002a6d-0000-1000-8000-00805f9b34fb"
+        name: "Pressure"
+        properties: ["read", "notify"]
+        notes: "Sent in tenths of a pascal. BL400 and BL500."
+        format:
+          - {offset: 0, length: 4, name: "pressure", type: "uint32", endianness: "little", scale: 0.001, unit: "hPa"}
+      - uuid: "00002a7b-0000-1000-8000-00805f9b34fb"
+        name: "Dew point"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "dew_point", type: "int8", unit: "C"}
+      - uuid: "00002a79-0000-1000-8000-00805f9b34fb"
+        name: "Wind chill"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "wind_chill", type: "int8", unit: "C"}
+      - uuid: "00002a76-0000-1000-8000-00805f9b34fb"
+        name: "UV index"
+        properties: ["read", "notify"]
+        notes: "BL500. Whole steps; a factory test mode sends sixteenths instead."
+        format:
+          - {offset: 0, length: 1, name: "uv_index", type: "uint8"}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery (standard)"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read", "write"]
+        commands:
+          set_name:
+            description: "Rename the weather station."
+            template: ["{name}"]
+            parameters:
+              name: {type: "string", min_length: 1, max_length: 20, description: "The new name. The longest the sensor accepts is not known; 20 bytes always fit in one write."}
+            verification: "reported"
+        format:
+          - {offset: 0, length: 20, name: "device_name", type: "string", role: "identity"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information (standard)"
+    characteristics:
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model number"
+        properties: ["read"]
+        notes: "Text of the form Skywatch BL followed by a number."
+        format:
+          - {offset: 0, length: 20, name: "model_number", type: "string", role: "identity"}
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 20, name: "firmware_version", type: "string"}
+  - uuid: "3510f09a-d4c4-4812-b2fa-d0150cd06c8b"
+    name: "Device control (vendor)"
+    characteristics:
+      - uuid: "495d0f12-5678-4fd8-a4af-ea77d7b06705"
+        name: "Device control"
+        properties: ["write", "notify"]
+        notes: >
+          A request is one opcode byte, a four-byte access code that is zero
+          for the owner's settings, then any value low byte first. A reply
+          repeats the opcode at byte 5 and gives the result at byte 6; the
+          value, if there is one, follows. The meaning of bytes 0-4 of a
+          reply was not found. A set reply may be shorter than a get reply.
+        commands:
+          set_temperature_offset:
+            description: "Set the owner's correction that the sensor adds to its temperature. 0 removes it."
+            template: [0x06, 0, 0, 0, 0, "{offset}"]
+            parameters:
+              offset: {type: "int16", endianness: "little", scale: 0.01, unit: "C", min: -20, max: 20}
+            verification: "reported"
+          get_temperature_offset:
+            description: "Ask for the owner's temperature correction."
+            value: [0x26, 0, 0, 0, 0]
+            verification: "reported"
+          set_humidity_offset:
+            description: "Set the owner's correction that the sensor adds to its humidity. 0 removes it."
+            template: [0x07, 0, 0, 0, 0, "{offset}"]
+            parameters:
+              offset: {type: "int16", endianness: "little", scale: 0.01, unit: "%", min: -20, max: 20}
+            verification: "reported"
+          get_humidity_offset:
+            description: "Ask for the owner's humidity correction."
+            value: [0x27, 0, 0, 0, 0]
+            verification: "reported"
+          set_pressure_offset:
+            description: "Set the owner's correction that the sensor adds to its pressure. 0 removes it."
+            template: [0x08, 0, 0, 0, 0, "{offset}"]
+            parameters:
+              offset: {type: "int16", endianness: "little", scale: 0.001, unit: "hPa", min: -30, max: 30}
+            verification: "reported"
+          get_pressure_offset:
+            description: "Ask for the owner's pressure correction."
+            value: [0x28, 0, 0, 0, 0]
+            verification: "reported"
+          set_uv_index_offset:
+            description: "Set the owner's correction that the sensor adds to its UV index. 0 removes it."
+            template: [0x09, 0, 0, 0, 0, "{offset}"]
+            parameters:
+              offset: {type: "int16", endianness: "little", min: -4, max: 4}
+            verification: "reported"
+          get_uv_index_offset:
+            description: "Ask for the owner's UV index correction."
+            value: [0x29, 0, 0, 0, 0]
+            verification: "reported"
+          compass_calibration_start:
+            description: "Start calibrating the built-in compass. Turn the device through every direction, then stop."
+            value: [0x41, 0x2b, 0xaa, 0xbc, 0x55, 0x06, 0x01]
+            notes: "Only for models with their own compass. Bytes 1-4 are the access code the vendor's app sends for this action."
+            verification: "reported"
+          compass_calibration_stop:
+            description: "Finish calibrating the built-in compass."
+            value: [0x41, 0x2b, 0xaa, 0xbc, 0x55, 0x06, 0x00]
+            verification: "reported"
+        format:
+          - {offset: 0, length: 5, name: "header", type: "bytes", role: "framing"}
+          - {offset: 5, length: 1, name: "reply_to", type: "uint8", role: "framing", values: {6: "Set temperature offset", 7: "Set humidity offset", 8: "Set pressure offset", 9: "Set UV index offset", 38: "Get temperature offset", 39: "Get humidity offset", 40: "Get pressure offset", 41: "Get UV index offset", 65: "Compass calibration"}}
+          - {offset: 6, length: 1, name: "result", type: "uint8", values: {1: "Success", 2: "Not supported", 3: "Access code rejected", 4: "Invalid value", 5: "Failed", 6: "Wrong length"}}
+
+protocol_details:
+  device_control:
+    verification: "reported"
+    offset_replies: "A successful get reply carries a signed value from byte 7, low byte first: hundredths of a degree C, hundredths of a percent, tenths of a pascal, or whole UV index steps."
+    examples:
+      "06 00 00 00 00 9c ff": "Set the temperature offset to -1.00 C"
+      "26 00 00 00 00": "Ask for the temperature offset"
+    not_offered: "The same characteristic changes the factory calibration, switches a factory test mode on and starts the firmware loader. Those use a separate factory or service access code and are left out."
+  serial_number_note: >
+    The app's own identifier for the serial number characteristic has an extra
+    digit (2a259 in place of 2a25), so the app never reads it. A client can try
+    the standard 2a25.
+
+entities:
+  - platform: "sensor"
+    name: "Wind Speed"
+    device_class: "wind_speed"
+    unit: "m/s"
+    state_characteristic: "00002a70-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "wind_speed"
+  - platform: "sensor"
+    name: "Wind Direction"
+    unit: "°"
+    state_characteristic: "00002a71-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "wind_direction"
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00002a6e-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "temperature"
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "00002a6f-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "humidity"
+  - platform: "sensor"
+    name: "Pressure"
+    device_class: "pressure"
+    unit: "hPa"
+    state_characteristic: "00002a6d-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pressure"
+  - platform: "sensor"
+    name: "Dew Point"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00002a7b-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "dew_point"
+  - platform: "sensor"
+    name: "Wind Chill"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00002a79-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "wind_chill"
+  - platform: "sensor"
+    name: "UV Index"
+    state_characteristic: "00002a76-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "uv_index"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+  - platform: "button"
+    name: "Start Compass Calibration"
+    icon: "mdi:compass"
+    command_characteristic: "495d0f12-5678-4fd8-a4af-ea77d7b06705"
+    commands:
+      press: "compass_calibration_start"
+  - platform: "button"
+    name: "Stop Compass Calibration"
+    icon: "mdi:compass-off"
+    command_characteristic: "495d0f12-5678-4fd8-a4af-ea77d7b06705"
+    commands:
+      press: "compass_calibration_stop"
+
+remaining_unknowns:
+  - "The name it advertises from the factory."
+  - "Which models have their own compass."
+  - "Whether it answers without pairing."
+  - "Bytes 0-4 of a device control reply."
+  - "How often it sends each measurement."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Skywatch BL for Android 1.6.10 (70), from the maker's website"
+      sha256: "592873126b24bf2fd6c9797c0a54eba208d5ad0945b209822723319334794257"
+      description: "Hash of the APK. Services, scales, control messages, offset limits and connection order."
+
+helpful_urls:
+  - title: "Skywatch BL product page"
+    url: "https://www.jdc.ch/en/weather-station-for-smartphone/"
+    kind: "vendor_support"
+    description: "Models, specifications and downloads."

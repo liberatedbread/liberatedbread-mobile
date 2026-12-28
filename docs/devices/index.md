@@ -29,7 +29,7 @@ spec's `device.setup` block; the patterns are explained in
 
 | Device | Protocol | Status | Setup | Manufacturer |
 |--------|----------|--------|-------|-------------|
-| [Ember Mug](ember-mug.md) | BLE | Complete | None needed | Ember Technologies |
+| [Ember Mug](ember-mug.md) | BLE | Complete | Pairing, and a claim if new or reset | Ember Technologies |
 | [Bluetooth LED Name Badge](bluetooth-led-name-badge.md) | BLE | Complete | None needed | Generic (multiple vendors) |
 | [iDotMatrix](idotmatrix.md) | BLE | Complete | None needed | iDotMatrix / LedHun |
 | [LEDs2RAVE4 / Lunchbox Dream LED](leds2rave4-lunchbox-led.md) | BLE | Minimally verified (SPOTLED) | None needed | LEDs2RAVE4 / Lunchbox Packs (SP107E / SP110E / SPOTLED) |
@@ -105,7 +105,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Neurio W1-HEM / Generac PWRview Home Energy Monitor](neurio-w1-hem.md) | WiFi (HTTP) | Spec Available (untested) | Already-networked: none; new setup over the sensor's own network (low) | Neurio / Generac |
 | [Dyson Air Purifier](dyson-air-purifier.md) | WiFi | Complete | SoftAP, sticker creds (medium) | Dyson |
 | [iRobot Roomba (Wi-Fi models)](irobot-roomba.md) | WiFi (MQTT over TLS 8883) | Complete | Button-press or account credential extraction (medium) | iRobot / Picea Robotics |
-| [iRobot Roomba V4 (105/205/Combo 405)](irobot-roomba-v4.md) | Cloud MQTT/WebSocket custom authorizer | Identify-only (capture-verified) | Gigya + /v2/login + short-lived IoT credentials (medium) | iRobot / Picea Robotics |
+| [iRobot Roomba V4 (105/205/Combo 405/Max 705 Vac)](irobot-roomba-v4.md) | Cloud MQTT custom authorizer; local MQTT on the Max 705 Vac | Identify-only (capture-verified) | Gigya + /v2/login + short-lived IoT credentials (medium) | iRobot / Picea Robotics |
 | [Neato Botvac Connected / D3–D7](neato-botvac-d-series.md) | UART (serial console 115200) + HTTPS 4443 (info only) | Spec Available (untested, needs bridge) | ESP32 bridge on debug header or USB (medium) | Neato Robotics / Vorwerk |
 | [LIFX Z](lifx-z.md) | WiFi | Complete | SoftAP, uncaptured (low) | LIFX |
 | [Lutron Caseta Smart Bridge 2](lutron-caseta-smart-bridge.md) | WiFi | In Progress | Wired + cert pairing (medium) | Lutron |
@@ -271,6 +271,18 @@ spec's `device.setup` block; the patterns are explained in
 | [WaterRower ComModule / SmartRow](waterrower-smartrow.md) | BLE FTMS + SmartRow ASCII | Spec Available | None needed (local telemetry) | WaterRower |
 | [WaterRower S4 / S5 Monitor (USB)](waterrower-s4-s5.md) | USB serial (19200, ASCII) | Identify-only (untested) | Cable only (high) | WaterRower (active) |
 | [Keiser M Series (M3i, M3iX, M5i)](keiser-m-series.md) | BLE (broadcast only) | Spec Available (untested) | None needed (medium) | Keiser (active) |
+| [Huepar S60-BT Laser Distance Meters](huepar-s60-bt.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Huepar |
+| [UNI-T Bluetooth Environmental Meters](uni-t-environmental-meters.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | UNI-T |
+| [Tramex Data Loggers and Moisture Meters](tramex-moisture-meters.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Tramex |
+| [Hioki Instruments with the Z3210 Adapter](hioki-z3210-instruments.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Hioki |
+| [OWON Bluetooth Multimeters](owon-bluetooth-multimeter.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | OWON |
+| [Skywatch BL Pocket Weather Stations](skywatch-bl.md) | BLE | Spec Available (untested) | Pair on first use; `ble_direct` (medium) | JDC Electronic SA |
+| [Atlas Wearables Wristband](atlas-wristband.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Atlas Wearables (Shut down) |
+| [Pantelligent Smart Frying Pan](pantelligent.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Pantelligent (Shut down) |
+| [Revogi Delite Bluetooth Lights](revogi-delite.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Revogi (Unsupported) |
+| [Senic Nuimo Controller](senic-nuimo.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Senic (Unsupported) |
+| [Nautilus and Schwinn Bluetooth Consoles](nautilus-schwinn-consoles.md) | BLE | Spec Available (untested) | None required; `ble_direct` (medium) | Nautilus / Schwinn (Unsupported) |
+| [Pacif-i Smart Pacifier](pacifi-smart-pacifier.md) | BLE (broadcast only) | Spec Available (untested) | None required; `ble_direct` (medium) | Blue Maestro (Unsupported) |
 | [PetSafe SMART DOG Trainer](petsafe-smart-dog-trainer.md) | BLE | Spec Available (untested) | ble_direct + owner PIN (medium) | PetSafe (active) |
 | [Peloton Bike (PL-01) sensor cable](peloton-bike-pl01.md) | Wired serial (19200, RS-232 levels) | Identify-only (untested; level converter required) | Cable tap (medium) | Peloton (active) |
 | [Radtel RT-950 Pro](radtel-rt-950-pro.md) | Serial (programming cable) | Identify-only (untested, read-only) | Cable only (medium) | Radtel |
@@ -358,7 +370,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Cricut legacy USB cutters](cricut-legacy-usb.md) | USB serial (query-only) | Spec Available (untested) | Manual model/port selection (medium) | Cricut / Provo Craft |
 | [Oclean BLE Smart Toothbrushes](oclean-toothbrushes.md) | BLE | Identify-only (untested) | Dedicated DIS-first model-routed handler required | Oclean |
 | [Lenz Heated Wear Battery Packs](lenz-heat-battery.md) | BLE GATT (ASCII records) | Spec Available (untested) | None needed; 10 s button hold for pairing mode (medium) | Lenz Products |
-| [Gerbing / Gyde Thermogauge](gerbing-thermogauge.md) | BLE | Spec Available (untested) | None needed | Gerbing / Gyde (line discontinued) |
+| [Gerbing / Gyde Thermogauge](gerbing-thermogauge.md) | BLE | Spec Available (minimally verified) | None needed | Gerbing / Gyde (line discontinued) |
 | [HOTWIRED / ADDHEAT / Venture Heat Heated Gear](hotwired-heated-gear.md) | BLE | Spec Available (untested) | None needed | MEC Addheat / Comoto / Venture Heat |
 | [Laifen Wave and Wave Pro](laifen-wave.md) | BLE GATT (version-scoped AA and 0x5A) | Identify-only (untested) | Exact-dialect, length/XOR-validating handler required; pairing unknown | Laifen |
 | [BlueMaestro Tempo Disc Environmental Sensors](bluemaestro-tempo-disc.md) | BLE (passive) | Identify-only (untested) | Dedicated measurement handler required | Blue Maestro |

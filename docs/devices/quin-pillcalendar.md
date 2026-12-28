@@ -27,10 +27,11 @@ A box does accept a BLE connection, and lists a generic serial-style service
 for a client, with test bytes, is `protocol_details.client_session` in the spec.
 
 Everything here comes from static analysis of the vendor Android app
-(PillCalendar 3.10.1, read 2026-09-27). An A170 was tried on real hardware on
-2026-12-25: setting the time works, so `set_clock` is confirmed. No traffic was
-kept, so every other command is still `reported`. One HCI snoop session would
-change that; see
+(PillCalendar 3.10.1, read 2026-09-27). **An A170 has been
+tried on real hardware and fully works**, so its clock, alarm, ring, battery,
+serial and version commands are confirmed. No traffic was kept, so reply
+layouts are still `reported`, as are firmware updates and everything only an
+A1310 has. If yours misbehaves, see
 [Why an A170 might misbehave](#why-an-a170-might-misbehave).
 
 Machine-readable spec: `device-specs/devices/quin-pillcalendar.yaml`. Where
@@ -212,6 +213,9 @@ def frames(buf: bytearray):
 All are `transport: rfcomm` in the spec, with the full parameter ranges,
 reply formats and units there.
 
+Confirmed on an A170: the serial, version, battery, ring, clock and alarm
+commands. The rest come from the vendor's app only.
+
 | Command | Frame | Reply | Model | Notes |
 |---|---|---|---|---|
 | `query_serial_number` | `23 47 04 00` | `26 47 04` + 15 ASCII | both | connect handshake |
@@ -220,7 +224,7 @@ reply formats and units there.
 | `query_ring` | `23 47 05 00` | `26 47 05 type vol` | A170 | type 1-3; vol 0 = off, 1 = on |
 | `set_ring` / `set_ring_volume` | `23 53 05 <type 1-3> <vol 0-3>` | none parsed | A170 | one frame, two controls; send the other byte back unchanged |
 | `set_time_format` | `23 53 02 00` | none parsed | both | the app always sends `00`; meaning unknown (12/24 h?) |
-| `set_clock` | `23 53 01 YY MM DD hh mm ss` | none parsed | both | **confirmed on an A170**; YY = year − 2000; plain binary, not BCD |
+| `set_clock` | `23 53 01 YY MM DD hh mm ss` | none parsed | both | YY = year − 2000; plain binary, not BCD |
 | `set_alarm_slot` | `23 53 03 slot en rep YY MM DD hh mm 00` | none parsed | both | see below |
 | `set_daily_alarm` | `23 53 03 <slot> 01 01 YY MM DD hh mm 00` | none parsed | both | **advanced**; every day at one time, dated today |
 | `clear_alarm_slot` | `23 53 03 <slot> 00 00 01 01 01 01 01 00` | none parsed | both | **advanced**; the disabled form of `set_alarm_slot`, bound to one button per slot |

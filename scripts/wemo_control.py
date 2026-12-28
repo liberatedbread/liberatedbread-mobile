@@ -55,7 +55,7 @@ SERVICE_BASICEVENT = "urn:Belkin:service:basicevent:1"
 SERVICE_INSIGHT = "urn:Belkin:service:insight:1"
 SERVICE_METAINFO = "urn:Belkin:service:metainfo:1"
 SERVICE_TIMESYNC = "urn:Belkin:service:timesync:1"
-SERVICE_DEVICEINF = "urn:Belkin:service:deviceinf:1"
+SERVICE_DEVICEINF = "urn:Belkin:service:deviceinfo:1"
 SERVICE_WIFI = "urn:Belkin:service:WiFiSetup:1"
 
 # Default control URLs.
@@ -438,7 +438,7 @@ Examples:
     elif args.command in ("timesync",):
         control_path = "/upnp/control/timesync1"
     elif args.command in ("info",):
-        control_path = "/upnp/control/deviceinf1"
+        control_path = "/upnp/control/deviceinfo1"
     else:
         control_path = CONTROL_BASICEVENT
 

@@ -65,8 +65,8 @@
   - **insight** (`/upnp/control/insight1`, Insight only): `GetInsightParams` → pipe-delimited telemetry (field layout in the spec's top-level `payload_formats.InsightParams`); `SetPowerThreshold`, `GetPowerThreshold`
   - **metainfo** (`/upnp/control/metainfo1`): `GetMetaInfo` — device metadata
   - **timesync** (`/upnp/control/timesync1`): `TimeSync` — set device clock
-  - **deviceinf** (`/upnp/control/deviceinf1`): `GetDeviceInformation` — model/serial/MAC
-  - **WiFi setup** (`/upnp/control/wifi1`): `GetApList`, `ConnectHomeNetwork` — provisioning
+  - **deviceinfo** (`/upnp/control/deviceinfo1`): `GetDeviceInformation` — model/serial/MAC
+  - **WiFi setup** (`/upnp/control/WiFiSetup1`): `GetApList`, `ConnectHomeNetwork` — provisioning
 - **Payload encoding**: XML/SOAP over HTTP (VERIFIED from pywemo)
 - **Async events**: UPnP eventing — SUBSCRIBE to each service's `eventSubURL` (e.g. `/upnp/event/basicevent1`)
 - **Timing constraints**: SSDP multicast MX 1 second response window; connection timeout ~30s per port probe
