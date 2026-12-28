@@ -33,6 +33,7 @@ import 'package:flutter/material.dart';
 
 import '../models/ble_discovered_service.dart';
 import '../services/spec_codec.dart';
+import 'action_confirmation.dart';
 import 'decoded_number.dart';
 import 'device_category.dart';
 import 'entity_action_params.dart';
@@ -820,6 +821,9 @@ const Set<String> _childListingTransports = {'http', 'tcp-json'};
 
 bool _groupSendable(NetworkEntityDto entity, NetworkActionDto action) =>
     kGroupSendableTransports.contains(action.transport) &&
+    // Nobody is asked anything while a group runs, so an action that has to
+    // ask is not one of its actions. A grill's Turn off still is.
+    !mayNeedConfirmation(action) &&
     // Actions parameterized by pairing credentials need context a bulk send
     // does not carry — the same visible-failure rule the renderer applies,
     // applied before the send exists.

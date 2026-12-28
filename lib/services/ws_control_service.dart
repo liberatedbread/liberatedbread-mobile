@@ -634,6 +634,61 @@ class WsSession {
     socket.add(frame.text);
   }
 
+  /// Ask the main socket for [uri] and return the reply's `payload`.
+  ///
+  /// Replies carry the id of what they answer, so this can go out beside a
+  /// button press or another question.
+  Future<Object?> request(String uri) async {
+    if (_socket == null) {
+      throw const WsConnectionException('Not connected to the device.');
+    }
+    final id = _nextRequestId;
+    final frame = await _codec.renderNetworkWebsocketQuery(
+      specYaml: _specYaml,
+      uri: uri,
+      requestId: id,
+    );
+    final socket = _socket;
+    if (socket == null) {
+      throw const WsConnectionException('The device closed the connection.');
+    }
+    final reply = Completer<Object?>();
+    final watching = _frames.stream.listen(
+      (text) {
+        if (reply.isCompleted) return;
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(text);
+        } on FormatException {
+          return;
+        }
+        if (decoded is! Map || '${decoded['id']}' != '$id') return;
+        final payload = decoded['payload'];
+        final failed =
+            decoded['type'] == 'error' ||
+            (payload is Map && payload['returnValue'] == false);
+        if (failed) {
+          reply.completeError(
+            const WsConnectionException('The device would not say.'),
+          );
+        } else {
+          reply.complete(payload);
+        }
+      },
+      onError: (Object e) {
+        if (!reply.isCompleted) reply.completeError(e);
+      },
+    );
+    try {
+      socket.add(frame);
+      return await reply.future.timeout(connectTimeout);
+    } on TimeoutException {
+      throw const WsConnectionException('The device did not answer.');
+    } finally {
+      await watching.cancel();
+    }
+  }
+
   /// The socket a channel's frames go to.
   ///
   /// Every channel rides the main socket except one the device hands out at

@@ -46,6 +46,20 @@ PlainLanRequestDto _datagram(int port, String json) => PlainLanRequestDto(
   port: port,
 );
 
+/// The parameters of [command] a person fills in.
+Future<List<String>> _userValues(String device, String command) async {
+  final surface = await RealSpecCodec().networkEntitiesForDevice(
+    specYaml: File(
+      'vendor/protocol-specs/device-specs/devices/$device.yaml',
+    ).readAsStringSync(),
+    ssdpTargets: const [],
+  );
+  return surface.entities
+      .expand((entity) => entity.actions)
+      .firstWhere((action) => action.commandName == command)
+      .userParams;
+}
+
 void main() {
   final client = PlainLanControlClient(FakeSpecCodec());
   const setPilot = '{"method":"setPilot","params":{"state":true}}';
@@ -446,6 +460,205 @@ void main() {
       final sent = request(it.server.port, reply: 0);
       expect(await client.send('127.0.0.1', sent), isEmpty);
       expect(it.heard, question);
+    });
+  });
+
+  group('a device asked before it is told', () {
+    setUpAll(initHostRustLib);
+
+    String spec(String name) => File(
+      'vendor/protocol-specs/device-specs/devices/$name.yaml',
+    ).readAsStringSync();
+
+    /// The spec's own command, sent to [port] on this machine instead, and
+    /// answered on any port rather than the device's.
+    Future<PlainLanRequestDto> command(
+      String device,
+      String name,
+      int port, [
+      Map<String, String> values = const {},
+    ]) async {
+      final it = await RealSpecCodec().renderNetworkPlainCommand(
+        specYaml: spec(device),
+        commandName: name,
+        values: values,
+      );
+      return PlainLanRequestDto(
+        transport: it.transport,
+        payload: it.payload,
+        port: port,
+        replyLength: it.replyLength,
+        blanks: it.blanks,
+        attempts: it.attempts,
+        check: it.check,
+        lead: it.lead,
+        localPort: 0,
+      );
+    }
+
+    /// Something that answers what it hears with [answer], or not at all.
+    Future<({int port, List<Uint8List> heard})> device(
+      FutureOr<List<int>?> Function(Uint8List heard) answer,
+    ) async {
+      final socket = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(socket.close);
+      final heard = <Uint8List>[];
+      socket.listen((event) async {
+        if (event != RawSocketEvent.read) return;
+        final datagram = socket.receive();
+        if (datagram == null) return;
+        heard.add(datagram.data);
+        final reply = await answer(datagram.data);
+        if (reply != null) {
+          socket.send(reply, datagram.address, datagram.port);
+        }
+      });
+      return (port: socket.port, heard: heard);
+    }
+
+    /// A grill's status, by the spec's layout: byte 30 is whether it is lit.
+    List<int> grill(int power) => Uint8List(36)
+      ..setAll(0, ascii.encode('UR'))
+      ..[2] = 70
+      ..[30] = power;
+
+    PlainLanControlClient newClient() => PlainLanControlClient(RealSpecCodec());
+    const gmg = 'green-mountain-grills';
+
+    Matcher refused(String words) => throwsA(
+      isA<PlainLanControlException>().having(
+        (e) => e.message,
+        'message',
+        contains(words),
+      ),
+    );
+
+    test('a cold grill is lit once, after being asked', () async {
+      final it = await device(
+        (heard) =>
+            ascii.decode(heard) == 'UR001!' ? grill(0) : ascii.encode('OK'),
+      );
+      await newClient().send(
+        '127.0.0.1',
+        await command(gmg, 'power_on', it.port),
+      );
+      expect(it.heard.map(ascii.decode), ['UR001!', 'UK001!']);
+    });
+
+    test('a grill that does not say it was lit is not lit twice', () async {
+      final it = await device(
+        (heard) => ascii.decode(heard) == 'UR001!' ? grill(0) : null,
+      );
+      await expectLater(
+        newClient().send('127.0.0.1', await command(gmg, 'power_on', it.port)),
+        refused('It may have'),
+      );
+      expect(it.heard.map(ascii.decode), ['UR001!', 'UK001!']);
+    });
+
+    test('a grill that is lit, cooling down or silent is not lit', () async {
+      for (final power in [1, 2, null]) {
+        final it = await device((_) => power == null ? null : grill(power));
+        await expectLater(
+          newClient().send(
+            '127.0.0.1',
+            await command(gmg, 'power_on', it.port),
+          ),
+          throwsA(isA<PlainLanControlException>()),
+        );
+        expect(it.heard.map(ascii.decode).toSet(), {'UR001!'});
+      }
+    });
+
+    test('turning off asks nothing and is said again if unheard', () async {
+      var nth = 0;
+      final it = await device((_) => ++nth < 2 ? null : ascii.encode('OK'));
+      await newClient().send(
+        '127.0.0.1',
+        await command(gmg, 'power_off', it.port),
+      );
+      expect(it.heard.map(ascii.decode), ['UK004!', 'UK004!']);
+    });
+
+    test('turning off drops a lighting still being asked about', () async {
+      final asked = Completer<void>();
+      final offSent = Completer<void>();
+      final it = await device((heard) async {
+        switch (ascii.decode(heard)) {
+          case 'UR001!':
+            asked.complete();
+            await offSent.future;
+            return grill(0);
+          case 'UK004!':
+            offSent.complete();
+        }
+        return ascii.encode('OK');
+      });
+      final client = newClient();
+      final lighting = expectLater(
+        client.send('127.0.0.1', await command(gmg, 'power_on', it.port)),
+        refused('meantime'),
+      );
+      await asked.future;
+      await client.send('127.0.0.1', await command(gmg, 'power_off', it.port));
+      await lighting;
+      expect(it.heard.map(ascii.decode), ['UR001!', 'UK004!']);
+    });
+
+    /// An air conditioner cooling to 24 degrees, fan on low, its status laid
+    /// out as the spec gives it.
+    List<int> unit(Uint8List heard) {
+      final frame = Uint8List(heard[16] == 0xE4 ? 29 : 17)
+        ..setAll(1, const [0xAC, 0xCF, 0x23, 1, 2, 3])
+        ..[13] = heard[13];
+      switch (heard[16]) {
+        case 0xE4:
+          frame
+            ..[16] = 0xFD
+            ..[17] = 6
+            ..[18] = 1
+            ..[19] = 1;
+          ByteData.sublistView(frame)
+            ..setInt16(21, 2650, Endian.little)
+            ..setInt16(23, 2400, Endian.little);
+        case 0x61:
+          frame[16] = 0x80;
+        default:
+          frame[16] = 0xFF;
+      }
+      return frame;
+    }
+
+    const bgh = 'bgh-smart-control';
+
+    test('an air conditioner keeps what a command does not change', () async {
+      final it = await device(unit);
+      final request = await command(bgh, 'set_temperature', it.port, {
+        for (final name in (await _userValues(bgh, 'set_temperature')))
+          name: '22',
+      });
+      await newClient().send('127.0.0.1', request);
+
+      final sent = it.heard.last;
+      expect(sent[16], 0x61);
+      expect(sent.sublist(7, 13), const [0xAC, 0xCF, 0x23, 1, 2, 3]);
+      expect(sent.sublist(17, 19), const [1, 1], reason: 'mode and fan kept');
+      expect(sent.join(','), contains('152,8'), reason: '2200, low byte first');
+    });
+
+    test('an air conditioner nobody can hear is sent nothing', () async {
+      final it = await device((_) => null);
+      final request = await command(bgh, 'set_fan_mode', it.port, {
+        for (final name in (await _userValues(bgh, 'set_fan_mode'))) name: '2',
+      });
+      await expectLater(
+        newClient().send('127.0.0.1', request),
+        refused('nothing was sent'),
+      );
+      expect(it.heard.where((frame) => frame[16] == 0x61), isEmpty);
     });
   });
 }

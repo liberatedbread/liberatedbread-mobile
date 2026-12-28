@@ -750,8 +750,10 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
               onSend: _sendRole,
               onSendValue: (role, value) async {
                 final action = _action(role);
-                if (action == null) return;
-                await _send(action, extra: {action.userParams.single: value});
+                if (action != null) {
+                  await _send(action, extra: {action.userParams.single: value});
+                }
+                return null;
               },
               sendingRole: _sendingRole,
               enabled: !_sending,

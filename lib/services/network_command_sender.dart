@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import 'dart:async';
 
+import '../core/action_confirmation.dart';
 import '../core/group_actions.dart'
     show
         kLimitlessledTransport,
@@ -303,6 +304,8 @@ class NetworkCommandSender {
   /// sends exactly as the spec's `body` wrote them.
   static bool isPlainLanTransport(String? transport) =>
       transport == PlainLanControlClient.udpJsonTransport ||
+      transport == PlainLanControlClient.udpTextTransport ||
+      transport == PlainLanControlClient.udpFrameTransport ||
       transport == PlainLanControlClient.tcpTextTransport ||
       transport == PlainLanControlClient.tcpHexTransport ||
       transport == PlainLanControlClient.tcpTaggedTransport ||
@@ -489,6 +492,25 @@ class NetworkCommandSender {
       action.transport == websocketTransport ||
       action.transport == rabbitAirTransport;
 
+  /// Ask the device's WebSocket for [uri] and return the reply's payload.
+  /// Opens the session if there is none, which on a set that has not met this
+  /// app raises its prompt: see [canAskWebsocket].
+  Future<Object?> askWebsocket(String uri) async =>
+      (await _openWs()).request(uri);
+
+  /// Whether [askWebsocket] can be used without anything appearing on the
+  /// device: a session is open, or a past pairing left the key to one.
+  Future<bool> canAskWebsocket() async {
+    if (_ws?.isConnected ?? false) return true;
+    final surface = await _codec.websocketSurface(specYaml);
+    if (surface == null) return false;
+    if (surface.pairingMode == null) return true;
+    if (wsCredential != null) return true;
+    final name = surface.credentialName;
+    if (name == null) return false;
+    return (await _storedCredentials())[name]?.isNotEmpty ?? false;
+  }
+
   /// Send one resolved action with [values] as its user-owned parameters,
   /// routed by the action's own declared transport.
   ///
@@ -501,7 +523,16 @@ class NetworkCommandSender {
     Map<String, String> rawValues, {
     SoapDeviceDescription? description,
     String? rabbitAirKey,
+
+    /// That a person has just said yes to [confirmationFor] this send.
+    bool confirmed = false,
   }) async {
+    // Every send there is comes through here, so this is where one nobody
+    // was asked about stops: a caller added later that forgets to ask gets an
+    // error, not a lit grill.
+    if (!confirmed && confirmationFor(action, rawValues) != null) {
+      throw const UnconfirmedActionException();
+    }
     // Merged once, here, so every transport's renderer sees the same values.
     // The caller's own first: a spec that names a parameter the caller also
     // set means the caller (a read-back value the send just fetched is more
@@ -527,6 +558,8 @@ class NetworkCommandSender {
       case yeelightTransport:
         await _sendYeelight(action, values);
       case PlainLanControlClient.udpJsonTransport:
+      case PlainLanControlClient.udpTextTransport:
+      case PlainLanControlClient.udpFrameTransport:
       case PlainLanControlClient.tcpTextTransport:
       case PlainLanControlClient.tcpHexTransport:
       case PlainLanControlClient.tcpTaggedTransport:
