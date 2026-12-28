@@ -38,6 +38,7 @@ import 'package:liberated_bread_mobile/providers/ble_provider.dart';
 import 'package:liberated_bread_mobile/providers/saved_device_provider.dart';
 import 'package:liberated_bread_mobile/screens/scan_screen.dart';
 import 'package:liberated_bread_mobile/services/real_ble_service.dart';
+import 'package:liberated_bread_mobile/services/session_ble_service.dart';
 import 'package:liberated_bread_mobile/services/casambi_ble_service.dart';
 import 'package:liberated_bread_mobile/services/mattel_mpid_ble_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -193,13 +194,17 @@ void main() {
       // straight through.
       expect(
         container.read(bleServiceProvider),
-        isA<CasambiBleService>().having(
+        isA<SessionBleService>().having(
           (b) => b.inner,
           'inner',
-          isA<MattelMpidBleService>().having(
+          isA<CasambiBleService>().having(
             (b) => b.inner,
             'inner',
-            isA<RealBleService>(),
+            isA<MattelMpidBleService>().having(
+              (b) => b.inner,
+              'inner',
+              isA<RealBleService>(),
+            ),
           ),
         ),
       );

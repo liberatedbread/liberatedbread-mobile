@@ -24,7 +24,7 @@ import 'ble_provider.dart';
 import 'device_spec_match_provider.dart';
 import 'panel_resolution_cache_provider.dart';
 import 'ble_session_provider.dart'
-    show bleCredentialIdentity, bleSessionVariants;
+    show bleCredentialIdentity, bleSessionVariants, mayNeedBleSession;
 import 'network_control_provider.dart';
 import 'saved_device_provider.dart';
 import 'saved_network_device_provider.dart';
@@ -791,7 +791,10 @@ final groupRunnerProvider = Provider<GroupRunner>((ref) {
     },
     rememberedSize: (deviceId) =>
         ref.read(panelResolutionCacheProvider).get(deviceId),
-    knownVariants: (deviceId) =>
-        bleSessionVariants(ref.read(deviceCredentialStoreProvider), deviceId),
+    // Only for a device that could have them: a keychain that will not answer
+    // must not hold up every other lamp.
+    knownVariants: (deviceId, spec) async => mayNeedBleSession(spec)
+        ? bleSessionVariants(ref.read(deviceCredentialStoreProvider), deviceId)
+        : null,
   );
 });

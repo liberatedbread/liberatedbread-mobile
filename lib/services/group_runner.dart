@@ -227,7 +227,8 @@ class GroupRunner {
 
   /// Which of a spec's variants a member is, where its owner has said. Null in
   /// a fixture.
-  final Future<List<String>?> Function(String deviceId)? _knownVariants;
+  final Future<List<String>?> Function(String deviceId, DeviceSpecDto spec)?
+  _knownVariants;
 
   /// How long [queryPanelSize] listens; a test shortens it.
   final Duration panelQueryListen;
@@ -401,11 +402,12 @@ class GroupRunner {
   /// identify keeps every control rather than losing all of them.
   Future<List<String>?> _matchedVariants(
     GroupMember member,
+    DeviceSpecDto spec,
     String specYaml,
     List<BleDiscoveredService> services,
   ) async {
     try {
-      final known = await _knownVariants?.call(member.id);
+      final known = await _knownVariants?.call(member.id, spec);
       if (known != null) return known;
       return await _codec.bleVariantNamesForDevice(
         yaml: specYaml,
@@ -446,7 +448,12 @@ class GroupRunner {
     // family spec can declare two same-named entities on two dialects sharing
     // one writable characteristic, and without this a single "turn on" writes
     // BOTH dialects' frames back to back.
-    final matchedVariants = await _matchedVariants(member, specYaml, services);
+    final matchedVariants = await _matchedVariants(
+      member,
+      spec,
+      specYaml,
+      services,
+    );
     final writes = resolveGroupWrites(
       op: op,
       spec: spec,
@@ -555,7 +562,12 @@ class GroupRunner {
     if (picture != null) {
       return _sendPridePicture(member, spec, specYaml, picture, position, stop);
     }
-    final matchedVariants = await _matchedVariants(member, specYaml, services);
+    final matchedVariants = await _matchedVariants(
+      member,
+      spec,
+      specYaml,
+      services,
+    );
     final writes = resolvePrideColorWrites(
       spec: spec,
       services: services,
@@ -714,9 +726,9 @@ class GroupRunner {
     // reading per variant on a shared characteristic otherwise decoded the
     // snapshot in whichever variant's format was declared first, while the
     // device screen read the matched variant's.
-    final matchedVariants = specYaml == null
+    final matchedVariants = specYaml == null || spec == null
         ? null
-        : await _matchedVariants(member, specYaml, services);
+        : await _matchedVariants(member, spec, specYaml, services);
     final List<GroupRead> reads;
     switch (op) {
       case GroupOp.readBattery:
