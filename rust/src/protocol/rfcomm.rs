@@ -666,8 +666,14 @@ fn entity(raw: &Value, commands: &[StreamCommand], known: &[Known]) -> Option<St
         platform: text(raw, "platform").unwrap_or("sensor").to_string(),
         device_class: text(raw, "device_class").map(str::to_string),
         unit: text(raw, "unit").map(str::to_string),
+        // Asked on every refresh, unasked: one the spec wants confirmed
+        // first is not asked at all.
         state_command: text(raw, "state_command")
-            .filter(|name| commands.iter().any(|c| c.name == *name))
+            .filter(|name| {
+                commands
+                    .iter()
+                    .any(|c| c.name == *name && !c.command.advanced)
+            })
             .map(str::to_string),
         frame: frame.map(str::to_string),
         field: field.map(str::to_string),
@@ -813,12 +819,15 @@ impl ClassicSpec {
         let mut handshake = Vec::new();
         // The other protocol's handshake is not this link's.
         for step in raw.initialization.iter().filter(|_| primary) {
+            // Sent on connecting, unasked: a step the spec wants confirmed
+            // first cannot be.
             let ready = text(step, "command").and_then(sendable).filter(|c| {
-                c.command
-                    .parameters
-                    .iter()
-                    .flat_map(|p| p.params.values())
-                    .all(|p| !p.is_user_settable())
+                !c.command.advanced
+                    && c.command
+                        .parameters
+                        .iter()
+                        .flat_map(|p| p.params.values())
+                        .all(|p| !p.is_user_settable())
             });
             let Some(command) = ready else {
                 return Err("its handshake has a step this build cannot carry out".into());

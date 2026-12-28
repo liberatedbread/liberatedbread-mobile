@@ -271,6 +271,23 @@ fn what_the_engine_would_get_wrong_is_refused() {
     assert!(refused(PLAIN, &format!("protocol_handler: own\n{commands}")).contains("handler"));
 }
 
+#[test]
+fn what_the_spec_wants_confirmed_is_never_sent_unasked() {
+    // A handshake goes out on connecting, with nobody asked.
+    let wiping = COMMANDS.replace("{ command: serial,", "{ command: wipe,");
+    assert!(read(&device(PLAIN, &wiping), "BOX1")
+        .unwrap_err()
+        .contains("handshake"));
+    // A refresh asks every entity's state command, with nobody asked.
+    let asking = COMMANDS.replace("    state_command: ring\n", "    state_command: wipe\n");
+    let spec = read(&device(PLAIN, &asking), "BOX1").unwrap();
+    let tone = spec.entities.iter().find(|e| e.name == "Tone").unwrap();
+    assert_eq!(tone.state_command, None);
+    assert_eq!(tone.field.as_deref(), Some("tone"));
+    let plain = read(&device(PLAIN, COMMANDS), "BOX1").unwrap();
+    assert_eq!(plain.entities[0].state_command.as_deref(), Some("ring"));
+}
+
 fn vendored(name: &str) -> String {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
