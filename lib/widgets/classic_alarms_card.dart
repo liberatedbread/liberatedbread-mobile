@@ -12,6 +12,18 @@ import '../services/classic_alarm_store.dart';
 import '../services/classic_device_client.dart';
 import 'confirm_dialog.dart';
 
+enum _Repeat { daily, weekdays, once }
+
+const _dayNames = {
+  DateTime.monday: 'Mon',
+  DateTime.tuesday: 'Tue',
+  DateTime.wednesday: 'Wed',
+  DateTime.thursday: 'Thu',
+  DateTime.friday: 'Fri',
+  DateTime.saturday: 'Sat',
+  DateTime.sunday: 'Sun',
+};
+
 /// The alarms a device keeps and rings by itself, with no phone near.
 ///
 /// Every change goes to the device at once, as the whole list: a slot left
@@ -122,12 +134,39 @@ class _ClassicAlarmsCardState extends ConsumerState<ClassicAlarmsCard> {
   Future<void> _retime(ClassicAlarm old) async {
     final time = await _pickTime(TimeOfDay(hour: old.hour, minute: old.minute));
     if (time == null) return;
-    await _replace(old, _make(time.hour, time.minute, daily: old.daily));
+    await _replace(
+      old,
+      old.date == null
+          ? ClassicAlarm(
+              hour: time.hour,
+              minute: time.minute,
+              weekdays: old.weekdays,
+            )
+          : ClassicAlarm.once(time.hour, time.minute, DateTime.now()),
+    );
   }
 
-  ClassicAlarm _make(int hour, int minute, {required bool daily}) => daily
-      ? ClassicAlarm(hour: hour, minute: minute)
-      : ClassicAlarm.once(hour, minute, DateTime.now());
+  Future<void> _repeat(ClassicAlarm old, _Repeat repeat) async {
+    final ClassicAlarm alarm;
+    switch (repeat) {
+      case _Repeat.once:
+        alarm = ClassicAlarm.once(old.hour, old.minute, DateTime.now());
+      case _Repeat.daily:
+        alarm = ClassicAlarm(hour: old.hour, minute: old.minute);
+      case _Repeat.weekdays:
+        final days = await showDialog<Set<int>>(
+          context: context,
+          builder: (_) => _DaysDialog(old.daily ? const {} : old.weekdays),
+        );
+        if (days == null || !mounted) return;
+        alarm = ClassicAlarm(
+          hour: old.hour,
+          minute: old.minute,
+          weekdays: days,
+        );
+    }
+    await _replace(old, alarm);
+  }
 
   Future<TimeOfDay?> _pickTime(TimeOfDay initial) async {
     final time = await showTimePicker(context: context, initialTime: initial);
@@ -138,6 +177,12 @@ class _ClassicAlarmsCardState extends ConsumerState<ClassicAlarmsCard> {
     final time = TimeOfDay(hour: alarm.hour, minute: alarm.minute);
     final date = alarm.date;
     final past = alarm.isPast(DateTime.now());
+    final plan = widget.client.plan;
+    final repeat = date != null
+        ? _Repeat.once
+        : alarm.daily
+        ? _Repeat.daily
+        : _Repeat.weekdays;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: TextButton(
@@ -152,26 +197,41 @@ class _ClassicAlarmsCardState extends ConsumerState<ClassicAlarmsCard> {
         padding: const EdgeInsets.only(left: 12),
         child: Align(
           alignment: Alignment.centerLeft,
-          child: DropdownButton<bool>(
-            value: alarm.daily,
+          child: DropdownButton<_Repeat>(
+            value: repeat,
             isDense: true,
             underline: const SizedBox.shrink(),
             items: [
-              const DropdownMenuItem(value: true, child: Text('Every day')),
-              DropdownMenuItem(
-                value: false,
-                child: Text(
-                  date == null
-                      ? 'Once'
-                      : past
-                      ? 'Once, already past'
-                      : 'Once, ${MaterialLocalizations.of(context).formatShortMonthDay(date)}',
-                ),
+              const DropdownMenuItem(
+                value: _Repeat.daily,
+                child: Text('Every day'),
               ),
+              if (plan.alarmWeekdays || repeat == _Repeat.weekdays)
+                DropdownMenuItem(
+                  value: _Repeat.weekdays,
+                  child: Text(
+                    repeat == _Repeat.weekdays
+                        ? [
+                            for (final MapEntry(:key, :value)
+                                in _dayNames.entries)
+                              if (alarm.weekdays.contains(key)) value,
+                          ].join(', ')
+                        : 'Some days',
+                  ),
+                ),
+              if (plan.alarmOnce || repeat == _Repeat.once)
+                DropdownMenuItem(
+                  value: _Repeat.once,
+                  child: Text(
+                    date == null
+                        ? 'Once'
+                        : past
+                        ? 'Once, already past'
+                        : 'Once, ${MaterialLocalizations.of(context).formatShortMonthDay(date)}',
+                  ),
+                ),
             ],
-            onChanged: (daily) => unawaited(
-              _replace(alarm, _make(alarm.hour, alarm.minute, daily: daily!)),
-            ),
+            onChanged: (repeat) => unawaited(_repeat(alarm, repeat!)),
           ),
         ),
       ),
@@ -257,4 +317,57 @@ class _ClassicAlarmsCardState extends ConsumerState<ClassicAlarmsCard> {
       ),
     );
   }
+}
+
+class _DaysDialog extends StatefulWidget {
+  final Set<int> days;
+
+  const _DaysDialog(this.days);
+
+  @override
+  State<_DaysDialog> createState() => _DaysDialogState();
+}
+
+class _DaysDialogState extends State<_DaysDialog> {
+  late final Set<int> _days = {...widget.days};
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ring on'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final MapEntry(:key, :value) in _dayNames.entries)
+                FilterChip(
+                  label: Text(value),
+                  selected: _days.contains(key),
+                  onSelected: (on) =>
+                      setState(() => on ? _days.add(key) : _days.remove(key)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'The device cannot confirm the days, so check that it rings on '
+            'the right ones.',
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _days.isEmpty ? null : () => Navigator.pop(context, _days),
+        child: const Text('Set'),
+      ),
+    ],
+  );
 }

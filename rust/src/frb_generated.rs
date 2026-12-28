@@ -15298,14 +15298,14 @@ impl SseDecode for crate::api::classic_api::ClassicActionDto {
 impl SseDecode for crate::api::classic_api::ClassicAlarmDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_daily = <bool>::sse_decode(deserializer);
+        let mut var_weekdays = <Vec<u8>>::sse_decode(deserializer);
         let mut var_year = <u16>::sse_decode(deserializer);
         let mut var_month = <u8>::sse_decode(deserializer);
         let mut var_day = <u8>::sse_decode(deserializer);
         let mut var_hour = <u8>::sse_decode(deserializer);
         let mut var_minute = <u8>::sse_decode(deserializer);
         return crate::api::classic_api::ClassicAlarmDto {
-            daily: var_daily,
+            weekdays: var_weekdays,
             year: var_year,
             month: var_month,
             day: var_day,
@@ -15448,6 +15448,8 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
         let mut var_entities =
             <Vec<crate::api::classic_api::ClassicEntityDto>>::sse_decode(deserializer);
         let mut var_alarmSlots = <u8>::sse_decode(deserializer);
+        let mut var_alarmOnce = <bool>::sse_decode(deserializer);
+        let mut var_alarmWeekdays = <bool>::sse_decode(deserializer);
         let mut var_alarmCommands = <Vec<String>>::sse_decode(deserializer);
         return crate::api::classic_api::ClassicPlanDto {
             endpoints: var_endpoints,
@@ -15458,6 +15460,8 @@ impl SseDecode for crate::api::classic_api::ClassicPlanDto {
             commands: var_commands,
             entities: var_entities,
             alarm_slots: var_alarmSlots,
+            alarm_once: var_alarmOnce,
+            alarm_weekdays: var_alarmWeekdays,
             alarm_commands: var_alarmCommands,
         };
     }
@@ -24092,7 +24096,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::classic_api::ClassicActionDto
 impl flutter_rust_bridge::IntoDart for crate::api::classic_api::ClassicAlarmDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.daily.into_into_dart().into_dart(),
+            self.weekdays.into_into_dart().into_dart(),
             self.year.into_into_dart().into_dart(),
             self.month.into_into_dart().into_dart(),
             self.day.into_into_dart().into_dart(),
@@ -24287,6 +24291,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::classic_api::ClassicPlanDto {
             self.commands.into_into_dart().into_dart(),
             self.entities.into_into_dart().into_dart(),
             self.alarm_slots.into_into_dart().into_dart(),
+            self.alarm_once.into_into_dart().into_dart(),
+            self.alarm_weekdays.into_into_dart().into_dart(),
             self.alarm_commands.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -29594,7 +29600,7 @@ impl SseEncode for crate::api::classic_api::ClassicActionDto {
 impl SseEncode for crate::api::classic_api::ClassicAlarmDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.daily, serializer);
+        <Vec<u8>>::sse_encode(self.weekdays, serializer);
         <u16>::sse_encode(self.year, serializer);
         <u8>::sse_encode(self.month, serializer);
         <u8>::sse_encode(self.day, serializer);
@@ -29685,6 +29691,8 @@ impl SseEncode for crate::api::classic_api::ClassicPlanDto {
         <Vec<crate::api::classic_api::ClassicCommandDto>>::sse_encode(self.commands, serializer);
         <Vec<crate::api::classic_api::ClassicEntityDto>>::sse_encode(self.entities, serializer);
         <u8>::sse_encode(self.alarm_slots, serializer);
+        <bool>::sse_encode(self.alarm_once, serializer);
+        <bool>::sse_encode(self.alarm_weekdays, serializer);
         <Vec<String>>::sse_encode(self.alarm_commands, serializer);
     }
 }
