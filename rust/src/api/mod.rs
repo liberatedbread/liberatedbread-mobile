@@ -12,6 +12,7 @@ pub mod health_api;
 pub mod ht_w01_api;
 pub mod hunter_api;
 pub mod ipl_api;
+pub mod lan_crypto_api;
 pub mod mock_api;
 pub mod mpid_api;
 pub mod philips_air_api;

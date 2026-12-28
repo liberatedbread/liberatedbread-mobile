@@ -22,7 +22,7 @@ to act; this file is what it refers to. The first upload attempt (0.0.3,
 
 - **Export-compliance key** — `ios/Runner/Info.plist` declares
   `ITSAppUsesNonExemptEncryption = false`: the app uses only standard
-  algorithms (AES, SHA, SRP, ECDH) and needs no export documentation while it
+  algorithms (AES, SHA, SRP, ECDH, RSA) and needs no export documentation while it
   is not distributed in France (see Step 6). `true` with no
   `ITSEncryptionExportComplianceCode` is rejected at upload with
   `409 Invalid Export Compliance Code` (0.0.3, 2026-12-20).

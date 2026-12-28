@@ -3949,6 +3949,9 @@ fn every_resolved_action_reports_the_transport_its_spec_declares() {
                 | Some("limitlessled_legacy_8899")
                 | Some("philips_air_coap")
                 | Some("popled_json")
+                | Some("androidtv_remote_v2")
+                | Some("tradfri_coap")
+                | Some("tuya_lan")
         ) {
             continue;
         }
@@ -4104,16 +4107,18 @@ fn tcp_json_resolves_only_for_the_handler_that_owns_the_framing() {
         }
     }
 
-    // Two of the four the gate was written for (upstream #127 named
-    // yeelight-wifi.yaml's `yeelight_lan` handler, and the iKettle's bodies
-    // are whole frames of hex, which `plain_lan` sends as they stand), named
-    // so a regression reads as "the Yeelight is mis-sending again" rather
-    // than as an abstract invariant.
-    // Zero sendable actions each: every command they declare is tcp-json, and
-    // none of them says how it is framed. An entity that still names a
+    // One of the four the gate was written for (upstream #127 named
+    // yeelight-wifi.yaml's `yeelight_lan` handler, `tuya_control` now frames
+    // the gas sensor's, and the iKettle's bodies are whole frames of hex,
+    // which `plain_lan` sends as they stand), named so a regression reads as
+    // "the Roborock is mis-sending again" rather than as an abstract
+    // invariant.
+    // Zero sendable actions: every command it declares is tcp-json, and
+    // nothing here can frame it. An entity that still names a
     // `state_command` survives as a reading, which is the existing rule for a
     // stateful entity that resolves no action and is not this test's business.
-    for file in ["tuya-wifi-gas-sensor.yaml", "roborock-local.yaml"] {
+    {
+        let file = "roborock-local.yaml";
         let text = fs::read_to_string(spec_path(file)).expect("spec reads");
         let surface = network_entities_for_device(text, vec![]).expect("resolves");
         let actions: Vec<&str> = surface
@@ -4675,8 +4680,9 @@ fn a_roku_tv_is_named_by_ecp_not_tied_with_every_dial_tv() {
 /// `tcp-json` and `udp` name a SHAPE — JSON down a socket, a datagram — that
 /// several vendors frame differently, so the handler is what says whether this
 /// app can speak it. Actions already had that gate; readings did not, so a
-/// Tuya gas sensor (0x55aa + AES) opened on seven cards whose readings could
-/// never arrive, three of them controls with no action at all. The handlers
+/// Tuya gas sensor (0x55aa + AES), before the app spoke it, opened on seven
+/// cards whose readings could never arrive, three of them controls with no
+/// action at all. The handlers
 /// the app does speak on those transports keep every reading.
 #[test]
 fn a_reading_the_app_cannot_take_is_not_a_card() {
@@ -4687,9 +4693,10 @@ fn a_reading_the_app_cannot_take_is_not_a_card() {
         network_entities_for_device(yaml, Vec::new()).expect("surface resolves")
     };
 
-    // yeelight-wifi.yaml was here until upstream #127 named its handler.
+    // yeelight-wifi.yaml was here until upstream #127 named its handler, and
+    // tuya-wifi-gas-sensor.yaml until `tuya_control` spoke its.
     {
-        let file = "tuya-wifi-gas-sensor.yaml";
+        let file = "roborock-local.yaml";
         let resolved = surface(file);
         assert!(
             resolved.entities.is_empty(),

@@ -23,8 +23,8 @@ use crate::codec::types::{
     requires_ordered_writes, unsupported_single_write_transform, unsupported_write_kind,
 };
 use crate::protocol::{
-    bgh, http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp, rabbit_air,
-    soap, websocket, yeelight,
+    android_tv, bgh, http, kasa, limitlessled, mqtt, philips_air, plain_lan, popled, popled_udp,
+    rabbit_air, soap, tradfri, tuya_control, websocket, yeelight,
 };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -1712,6 +1712,14 @@ fn qualify_network<'a>(
             command.body.as_ref()?;
             transport = yeelight::HANDLER_NAME;
         }
+        // Tuya's encrypted data-point writes, under the rule the arm above
+        // states.
+        t if t == kasa::TRANSPORT && protocol_handler == Some(tuya_control::HANDLER_NAME) => {
+            if !tuya_control::is_control_command(command) {
+                return None;
+            }
+            transport = tuya_control::HANDLER_NAME;
+        }
         websocket::TRANSPORT => {
             // The action IS the instruction — a wire method, an SSAP URI, a
             // button name — so a command without one has nothing to send.
@@ -1769,6 +1777,21 @@ fn qualify_network<'a>(
         // further to require of them here.
         t if t == popled_udp::TRANSPORT && protocol_handler == Some(popled::HANDLER_NAME) => {
             transport = popled::HANDLER_NAME;
+        }
+        // A TRÅDFRI gateway's writes to one of its devices or groups, inside
+        // its DTLS session.
+        t if t == philips_air::TRANSPORT && protocol_handler == Some(tradfri::HANDLER_NAME) => {
+            if !tradfri::is_control_command(command) {
+                return None;
+            }
+            transport = tradfri::HANDLER_NAME;
+        }
+        // An Android TV's keys inside its paired TLS session. The spec's
+        // commands name no bytes, so the handler's key table says which of
+        // them can be sent.
+        _ if protocol_handler == Some(android_tv::HANDLER_NAME) => {
+            android_tv::key_code(command_name)?;
+            transport = android_tv::HANDLER_NAME;
         }
         // No handler, and none needed: the body IS the datagram (a WiZ
         // bulb's JSON) or the line (a TiVo's `IRCODE UP\r`). This is not the
@@ -2041,6 +2064,11 @@ fn state_transport_readable(spec: &DeviceSpec, command: &SpecCommand) -> bool {
         Some(t) if t == kasa::TRANSPORT => {
             handler == Some(kasa::HANDLER_NAME)
                 || handler == Some(yeelight::HANDLER_NAME)
+                || (handler == Some(tuya_control::HANDLER_NAME)
+                    && spec
+                        .commands
+                        .get(tuya_control::STATE_COMMAND)
+                        .is_some_and(|query| std::ptr::eq(query, command)))
                 || plain_lan::reads_binary_state(spec, command)
         }
         Some(t) if t == rabbit_air::TRANSPORT => {
@@ -2050,8 +2078,9 @@ fn state_transport_readable(spec: &DeviceSpec, command: &SpecCommand) -> bool {
                 || plain_lan::reads_binary_state(spec, command)
         }
         Some(t) if t == philips_air::TRANSPORT => {
-            handler == Some(philips_air::HANDLER_NAME)
-                && command.path.as_deref() == Some(philips_air::STATUS_PATH)
+            handler == Some(tradfri::HANDLER_NAME)
+                || (handler == Some(philips_air::HANDLER_NAME)
+                    && command.path.as_deref() == Some(philips_air::STATUS_PATH))
         }
         _ => true,
     }

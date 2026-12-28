@@ -77,9 +77,6 @@ the notes behind the ones that need more than a line of explanation.
 - **Aqara hub (:10008)** wants a multicast send to 230.0.0.1 carrying this
   phone's address and a listen port, plus a bound socket for the reply. Its
   mDNS method already works.
-- **Tuya gas sensor (:6666)** is declared AES where the generic Tuya spec, and
-  every published client, says that port is plaintext. One spec is wrong; until
-  upstream settles it, a sensor beaconing AES there is dropped.
 - **Furbo (:32761) and eufyMake E1 (:32108)** use ThroughTek's LAN search, whose
   probe and reply bytes neither spec recovered. Both ports are the stack's
   usual one rather than an observation, and a reply carries only a P2P id, so

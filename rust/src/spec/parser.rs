@@ -74,6 +74,9 @@ pub fn parse_device_spec(yaml: &str) -> Result<DeviceSpec, SpecError> {
     crate::protocol::anova_mini::bind_handler(&mut spec);
     crate::protocol::hunter_node::bind_handler(&mut spec);
     crate::protocol::dohm::bind_commands(&mut spec);
+    crate::protocol::android_tv::bind_handler(&mut spec);
+    crate::protocol::tradfri::bind_handler(&mut spec);
+    crate::protocol::tuya_control::bind_state(&mut spec);
     validate_spec(&spec)?;
     Ok(spec)
 }

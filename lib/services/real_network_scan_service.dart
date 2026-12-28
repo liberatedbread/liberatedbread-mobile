@@ -2470,8 +2470,8 @@ class RealNetworkScanService implements NetworkScanService {
   /// listens for the scan window. The 6667 cipher runs in [codec] (Rust), which
   /// also reads the gwId identity out; the device is emitted at its own
   /// advertised IP and tagged with [_tuyaLanProtocol] so the Tuya spec claims
-  /// it. Control needs the per-device local key this project does not hold, so
-  /// this identifies only.
+  /// it. The id and version it carries are what a control session needs beside
+  /// the local key its owner supplies.
   Future<TransportOutcome> _runTuya(
     _ScanSession session,
     void Function(NetworkDevice) emit,

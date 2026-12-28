@@ -28,12 +28,15 @@ pub const MAX_TOKEN_LEN: usize = 8;
 /// Separates the options from the payload.
 pub const PAYLOAD_MARKER: u8 = 0xFF;
 
-/// Option numbers this build reads or writes (RFC 7252 section 5.10, RFC 7641).
+/// Option numbers this build reads or writes (RFC 7252 section 5.10, RFC 7641,
+/// RFC 7959).
 pub mod option {
     pub const OBSERVE: u16 = 6;
     pub const URI_PATH: u16 = 11;
     pub const CONTENT_FORMAT: u16 = 12;
     pub const MAX_AGE: u16 = 14;
+    /// RFC 7959: which piece of a long reply this is.
+    pub const BLOCK2: u16 = 23;
 }
 
 /// Method and response codes as `class << 5 | detail`.
@@ -41,6 +44,9 @@ pub mod code {
     pub const EMPTY: u8 = 0x00;
     pub const GET: u8 = 0x01;
     pub const POST: u8 = 0x02;
+    pub const PUT: u8 = 0x03;
+    /// 2.01 Created.
+    pub const CREATED: u8 = 0x41;
     /// 2.05 Content.
     pub const CONTENT: u8 = 0x45;
     /// 2.04 Changed.
@@ -276,6 +282,57 @@ pub fn empty_ack(message_id: u16) -> Vec<u8> {
     ];
     out.extend_from_slice(&message_id.to_be_bytes());
     out
+}
+
+/// What one datagram means for the request in flight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoapReply {
+    /// True when this is the reply to the token asked about.
+    pub answers_request: bool,
+    /// Bytes the client owes the sender: an empty ACK for a confirmable
+    /// reply, a Reset for a confirmable message on a token it never asked.
+    pub owe: Option<Vec<u8>>,
+    pub code: u8,
+    pub payload: Vec<u8>,
+    pub max_age: Option<u32>,
+}
+
+/// Read a datagram against `token`. Never an error: garbage, another
+/// token's message, or an empty ACK promising a separate reply are all "not
+/// the answer", and the caller's timeout reports a device that never gives
+/// one.
+pub fn read_reply(datagram: &[u8], token: &[u8]) -> CoapReply {
+    let not_ours = |owe| CoapReply {
+        answers_request: false,
+        owe,
+        code: 0,
+        payload: Vec::new(),
+        max_age: None,
+    };
+    let Ok(message) = decode(datagram) else {
+        return not_ours(None);
+    };
+    let confirmable = message.message_type == MessageType::Confirmable;
+    if message.code == code::EMPTY || code::class(message.code) == 0 {
+        // An empty ACK (separate response to follow), a ping, or a request:
+        // none of them is the answer.
+        return not_ours(None);
+    }
+    if message.token != token {
+        let reset = confirmable.then(|| {
+            let mut out = empty_ack(message.message_id);
+            out[0] = (VERSION << 6) | (3 << 4);
+            out
+        });
+        return not_ours(reset);
+    }
+    CoapReply {
+        answers_request: true,
+        owe: confirmable.then(|| empty_ack(message.message_id)),
+        code: message.code,
+        max_age: message.uint_option(option::MAX_AGE),
+        payload: message.payload,
+    }
 }
 
 #[cfg(test)]
