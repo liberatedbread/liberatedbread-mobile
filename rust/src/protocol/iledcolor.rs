@@ -27,18 +27,11 @@
 //! A still is item type 1 with one frame and no rates; an animation is type 2.
 //!
 //! WHERE THE SPEC DISAGREES WITH ITS SOURCES. It cites the vendor's published
-//! plugin (`led_bt_jl_ota` on pub.dev) and `iledcolor-rs`, and says they agree
-//! byte for byte. On these points they do agree with each other, and not with
-//! the spec's worked examples, so this module follows them (the layouts were
-//! read there; no code was taken):
-//!
-//! - The length StartStream announces is the body alone. The spec's example
-//!   adds the StartStream and EndStream packets, and calls its lengths computed
-//!   rather than captured.
-//! - A still's item header is the animation's 22 bytes. The spec's still
-//!   example, from a run on a real panel, lists ten u16 fields: 20 bytes,
-//!   which read this way would put the brightness byte at zero.
-//! - EndStream goes out on the data characteristic.
+//! plugin (`led_bt_jl_ota` on pub.dev) and `iledcolor-rs`. In both, a still's
+//! item header is the animation's 22 bytes, and this module follows them (the
+//! layouts were read there; no code was taken). The spec's still example, from
+//! a run on a real panel, lists ten u16 fields: 20 bytes, which read this way
+//! would put the brightness byte at zero.
 //!
 //! The rate is in whole frames per second, so a frame lasts a second at most.
 //! Playback speed has not been measured on hardware.
@@ -90,6 +83,8 @@ struct Channels<'a> {
     command: &'a Characteristic,
     data: &'a Characteristic,
     notify: &'a Characteristic,
+    /// The packet that ends an upload.
+    end: Vec<u8>,
 }
 
 /// Adopt a spec that declares this service: an RGB888 `image_upload` beside
@@ -119,7 +114,6 @@ fn resolve_channels(spec: &DeviceSpec) -> Result<Channels<'_>, ProtocolError> {
                 is_writable(c)
                     && fixed_frame(c, CMD_CONNECT, HANDLE_CONNECT).is_some()
                     && fixed_frame(c, CMD_TEST_PASSWORD, HANDLE_TEST_PASSWORD).is_some()
-                    && fixed_frame(c, CMD_END, HANDLE_END).is_some()
             })?;
             let data = s
                 .characteristics
@@ -129,10 +123,15 @@ fn resolve_channels(spec: &DeviceSpec) -> Result<Channels<'_>, ProtocolError> {
                 .characteristics
                 .iter()
                 .find(|c| c.properties.contains(&CharacteristicProperty::Notify))?;
+            // It goes out on the data one, wherever the spec declares it.
+            let end = [data, command]
+                .iter()
+                .find_map(|c| fixed_frame(c, CMD_END, HANDLE_END))?;
             Some(Channels {
                 command,
                 data,
                 notify,
+                end,
             })
         })
         .ok_or_else(|| ProtocolError::ImageUploadUnsupported {
@@ -291,8 +290,13 @@ fn transfer(
         let bytes = packet(HANDLE_CONTINUE, &payload);
         send(channels.data, bytes, HANDLE_CONTINUE, Some(8), vec![]);
     }
-    let end = fixed(CMD_END, HANDLE_END)?;
-    send(channels.data, end, HANDLE_END, Some(4), vec![]);
+    send(
+        channels.data,
+        channels.end.clone(),
+        HANDLE_END,
+        Some(4),
+        vec![],
+    );
     Ok(plan)
 }
 
@@ -560,6 +564,52 @@ services:
         wide[5..7].copy_from_slice(&300u16.to_be_bytes());
         assert_eq!(advertised_size(&[(0x5401, wide)]), Some((300, 64)));
         assert_eq!(advertised_size(&[(0x5401, vec![0; 18])]), None);
+    }
+
+    /// The spec's three-frame example, whole: made with the vendor's plugin.
+    #[test]
+    fn an_animation_is_the_vendors_byte_for_byte() {
+        use sha2::{Digest, Sha256};
+        let frames: Vec<Vec<u8>> = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+            .iter()
+            .map(|rgb: &[u8; 3]| rgb.repeat(32 * 64))
+            .collect();
+        let frames: Vec<&[u8]> = frames.iter().map(Vec::as_slice).collect();
+        let plan = encode_animation(&spec(), &frames, 32, 64, 1000, 514).unwrap();
+        assert_eq!(
+            plan.writes[2].bytes,
+            hex("54 06 00 0d 35 e2 5a f4 00 00 48 34 00 00 00 03 48")
+        );
+        assert!(plan.writes[3]
+            .bytes
+            .starts_with(&hex("54 00 01 f4 00 00 00 00 01 ec")));
+        let sent = sent_body(&plan);
+        assert_eq!(sent.len(), 18484);
+        assert_eq!(
+            Sha256::digest(&sent).to_vec(),
+            hex("7f34a7c2bc563a955c4e2b394f802ce851f0eb02ab9f2bf77110d982fd0fe9e4")
+        );
+        assert_eq!(plan.writes.len(), 3 + 38 + 1);
+    }
+
+    #[test]
+    fn the_end_packet_is_found_on_either_characteristic() {
+        let end =
+            "          end_stream: { description: \"\", value: [0x54, 0x01, 0, 3, 1, 0, 0x59] }\n";
+        assert!(SPEC.contains(end));
+        let moved = SPEC.replace(end, "").replace(
+            "        name: \"Data\"\n        properties: [\"write_without_response\"]\n",
+            &format!("        name: \"Data\"\n        properties: [\"write_without_response\"]\n        commands:\n{end}"),
+        );
+        let writes = |yaml: &str| -> Vec<(String, Vec<u8>)> {
+            let spec = parse_device_spec(yaml).unwrap();
+            let plan = encode_image(&spec, &[9; 12], 2, 2, 0, 512).unwrap();
+            let writes = plan.writes.into_iter();
+            writes.map(|w| (w.characteristic_uuid, w.bytes)).collect()
+        };
+        assert_eq!(writes(&moved), writes(SPEC));
+        let none = parse_device_spec(&SPEC.replace(end, "")).unwrap();
+        assert_eq!(none.protocol_handler, None);
     }
 
     #[test]

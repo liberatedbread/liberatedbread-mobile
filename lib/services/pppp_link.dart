@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../core/error_text.dart';
 import '../core/log.dart';
 import '../src/rust/api/pppp_api.dart';
@@ -77,23 +79,49 @@ class PpppLink {
     String deviceId, {
     required String? lastAddress,
     required DatagramBinder bind,
-    required String broadcast,
+    required String? broadcast,
     required int? port,
     bool onlyFind = false,
   }) async {
     // First, since it fails when that is no device id.
     final session = PpppSession(deviceId: deviceId);
     return PpppLink._(
-      await bind(InternetAddress.anyIPv4, 0),
+      await _bind(bind, port == null ? ppppPort() : 0),
       session,
       [
-        InternetAddress(broadcast),
+        if (broadcast != null)
+          InternetAddress(broadcast)
+        else
+          ...searchAddresses(lanBroadcastAddresses()),
         ?InternetAddress.tryParse(lastAddress ?? ''),
       ],
       port ?? ppppPort(),
       onlyFind,
     );
   }
+
+  /// A socket on [port], which is where the clients known to find an E1 search
+  /// from, or else on any that is free: whether an E1 answers those has not
+  /// been checked.
+  ///
+  /// Not shared, so that nothing else on this machine gets the answers meant
+  /// for this, nor this theirs.
+  static Future<RawDatagramSocket> _bind(DatagramBinder bind, int port) async {
+    try {
+      return await bind(InternetAddress.anyIPv4, port, reuseAddress: false);
+    } on SocketException catch (e) {
+      if (port == 0) rethrow;
+      Log.net.debug('pppp: :$port is taken, searching from elsewhere: $e');
+      return bind(InternetAddress.anyIPv4, 0);
+    }
+  }
+
+  /// Everywhere to search: the address that means the whole network, which only
+  /// goes out on one of them, and each network's [own].
+  @visibleForTesting
+  static List<InternetAddress> searchAddresses(Iterable<String> own) => [
+    for (final address in {'255.255.255.255', ...own}) InternetAddress(address),
+  ];
 
   /// Where the device called [deviceId] is on this network, or null when it
   /// does not answer. No server is asked. [lastAddress] is tried too, for
@@ -105,7 +133,7 @@ class PpppLink {
     String? lastAddress,
     Duration within = const Duration(seconds: 4),
     DatagramBinder bind = bindDatagramSocket,
-    String broadcast = '255.255.255.255',
+    String? broadcast,
     int? port,
   }) async {
     final link = await _start(
@@ -132,7 +160,7 @@ class PpppLink {
     String? lastAddress,
     Duration within = const Duration(seconds: 4),
     DatagramBinder bind = bindDatagramSocket,
-    String broadcast = '255.255.255.255',
+    String? broadcast,
     int? port,
   }) async {
     final link = await _start(

@@ -268,18 +268,23 @@ void main() {
       );
     });
 
-    test('says which client it is, on every request', () async {
-      final seen = <http.Request>[];
-      await EufyCloudService(
-        client: _eufy(seen: seen),
-        seal: _fakeSeal,
-      ).fetchAccount(email: _account, password: _accountPassword);
-      expect(seen, hasLength(3));
-      for (final request in seen) {
-        expect(request.headers['App_name'], 'anker_make');
-        expect(request.headers['Model_type'], 'PC');
-      }
-    });
+    test(
+      'says which client it is when signing in, and then the token does',
+      () async {
+        final seen = <http.Request>[];
+        await EufyCloudService(
+          client: _eufy(seen: seen),
+          seal: _fakeSeal,
+        ).fetchAccount(email: _account, password: _accountPassword);
+        expect(seen, hasLength(3));
+        expect(seen.first.headers['App_name'], 'anker_make');
+        expect(seen.first.headers['Model_type'], 'PC');
+        for (final request in seen.skip(1)) {
+          expect(request.headers, contains('X-Auth-Token'));
+          expect(request.headers, isNot(contains('App_name')));
+        }
+      },
+    );
 
     test('a refused client is not blamed on the password', () async {
       final service = EufyCloudService(
@@ -391,32 +396,110 @@ void main() {
       });
     });
 
-    test('explains a two-factor account instead of hanging', () async {
-      final service = EufyCloudService(
-        client: _eufy(
-          loginOverride: {
-            'code': 0,
-            'data': {
-              'fa_info': {'step': 2},
-            },
-          },
-        ),
-        seal: _fakeSeal,
+    group('the emailed code', () {
+      const asked = {
+        'code': 0,
+        'data': {
+          'auth_token': 'temporary',
+          'user_id': '42',
+          'fa_info': {'step': 26052, 'info': ''},
+        },
+      };
+
+      Future<EufyAccount> signIn(
+        MockClient client, {
+        String? code,
+        String? token,
+      }) => EufyCloudService(client: client, seal: _fakeSeal).fetchAccount(
+        email: _account,
+        password: _accountPassword,
+        region: 'de',
+        emailedCode: code,
+        codeToken: token,
       );
-      await expectLater(
-        service.fetchAccount(
-          email: _account,
-          password: _accountPassword,
-          region: 'US',
-        ),
-        throwsA(
-          isA<EufyCloudException>().having(
-            (e) => e.message,
-            'message',
-            contains('two-factor'),
+
+      test('is asked for, and the temporary token used for no more', () async {
+        for (final reply in [
+          asked,
+          {...asked, 'code': 26052},
+        ]) {
+          final seen = <http.Request>[];
+          await expectLater(
+            signIn(_eufy(seen: seen, loginOverride: reply)),
+            throwsA(
+              isA<EufyCodeNeeded>()
+                  .having((e) => e.token, 'token', 'temporary')
+                  .having((e) => e.message, 'message', contains('emailed')),
+            ),
+          );
+          expect(seen, hasLength(1), reason: 'no printers are listed with it');
+          expect(seen.single.headers, isNot(contains('X-Auth-Token')));
+        }
+      });
+
+      test('goes back with the token it was asked with', () async {
+        final seen = <http.Request>[];
+        final account = await signIn(
+          _eufy(seen: seen),
+          code: '123456',
+          token: 'temporary',
+        );
+        expect(account.devices, hasLength(1));
+        final login = seen.first;
+        expect(jsonDecode(login.body)['verify_code'], '123456');
+        expect(login.headers['X-Auth-Token'], 'temporary');
+        expect(login.headers['Country'], 'DE');
+        for (final later in seen.skip(1)) {
+          expect(later.headers['X-Auth-Token'], 'auth-tok-123');
+          // md5 of the user id, 42.
+          expect(later.headers['Gtoken'], 'a1d0c6e83f027327d8461063f4ac58a6');
+        }
+      });
+
+      test('can be wrong, or too old', () async {
+        for (final (code, token, says) in [
+          (26050, 'temporary', 'not the code'),
+          (26123, 'temporary', 'not the code'),
+          (26051, null, 'expired'),
+        ]) {
+          await expectLater(
+            signIn(
+              _eufy(loginOverride: {'code': code, 'msg': 'no'}),
+              code: '123456',
+              token: 'temporary',
+            ),
+            throwsA(
+              isA<EufyCodeNeeded>()
+                  .having((e) => e.token, '$code token', token)
+                  .having((e) => e.message, '$code', contains(says)),
+            ),
+          );
+        }
+      });
+
+      test('is in no log, nor is its token', () async {
+        final lines = <String>[];
+        final (sink, level) = (Log.sink, Log.minLevel);
+        addTearDown(() {
+          Log.sink = sink;
+          Log.minLevel = level;
+        });
+        Log.sink = (line) => lines.add(line.toString());
+        Log.minLevel = LogLevel.debug;
+        await expectLater(
+          signIn(
+            _eufy(
+              loginOverride: {'code': 26050, 'msg': '123456 for temporary'},
+            ),
+            code: '123456',
+            token: 'temporary',
           ),
-        ),
-      );
+          throwsA(isA<EufyCodeNeeded>()),
+        );
+        expect(lines.join(), contains('26050'));
+        expect(lines.join(), isNot(contains('123456')));
+        expect(lines.join(), isNot(contains('temporary')));
+      });
     });
 
     test(

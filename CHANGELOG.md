@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Devices from 95 more specs are recognised.** What the app can do with each
+  one is what its spec describes; most have not been tried on real hardware.
 - **LED panels: write text, add a picture or a GIF.** Text can be any colour,
   can have emoji in it, and scrolls on panels that play animations. Photos and
   GIFs are fitted to the panel. Also new in the editor: any colour, fill, undo
@@ -222,9 +224,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Signing in to eufyMake works again up to the password check.** eufyMake now
   turns away any app that does not say which one it is, with "code 10000:
   Failed to request", whatever the email and password. The app now says, and no
-  longer blames the password when that happens. Each step of the sign-in is in
-  the log too, without the email, password or keys. Not yet tried with a real
-  account.
+  longer blames the password when that happens. When eufyMake emails you a code,
+  there is a field for it. A failed sign-in no longer empties the form. Each
+  step is in the log too, without the email, password, code or keys. Not yet
+  tried with a real account.
+- **A eufyMake E1 on your own network is searched for the way its own software
+  does it**: from the same port, and on every network the device is on. A scan
+  can now list one by its ID, without signing in. Not yet tried from the app
+  with a real printer.
 - **myGMRS repeaters are back.** The site no longer sends frequencies, so the
   app works them out from the channel name. It also reads every page of a long
   list, and says when some could not be read.
