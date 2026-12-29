@@ -26,13 +26,31 @@ class PpppException implements UserFacingException {
   String toString() => message;
 }
 
+/// What a device's driver needs of an open session: eight ordered streams of
+/// bytes each way.
+abstract interface class PpppChannels {
+  /// What the device says. Ends when either side closes the session.
+  Stream<PpppData> get data;
+
+  /// Where the device answered from.
+  InternetAddress get address;
+
+  /// False once either side has closed it.
+  bool get isOpen;
+
+  /// Send [bytes] on [channel], after whatever was sent on it before.
+  void send(int channel, List<int> bytes);
+
+  void close();
+}
+
 /// An open PPPP session with a device on this network: the peer-to-peer
 /// transport of the eufyMake E1 and of many IP cameras.
 ///
 /// Rust says what to send and what it means (`rust/src/protocol/pppp.rs`,
 /// which also says how much of this has been proven). This has the socket and
 /// the clock.
-class PpppLink {
+class PpppLink implements PpppChannels {
   /// How often to say again what may have been lost, and that this end is
   /// still here.
   static const _tick = Duration(milliseconds: 500);
@@ -172,6 +190,7 @@ class PpppLink {
     );
     try {
       await link._opened.future.timeout(within);
+      Log.net.debug('pppp: session open with ${link.address.address}');
       return link;
     } on TimeoutException {
       final address = link._device?.$1;
@@ -185,12 +204,16 @@ class PpppLink {
     }
   }
 
+  @override
   InternetAddress get address => _device!.$1;
 
-  /// What the device says. Ends when either side closes the session.
+  @override
   Stream<PpppData> get data => _data.stream;
 
-  /// Send [bytes] on [channel], after whatever was sent on it before.
+  @override
+  bool get isOpen => !_data.isClosed;
+
+  @override
   void send(int channel, List<int> bytes) =>
       _send(_session.send(channel: channel, bytes: bytes));
 
@@ -225,10 +248,14 @@ class PpppLink {
       _send(received.reply);
       received.data.forEach(_data.add);
       if (state == PpppState.open && !_opened.isCompleted) _opened.complete();
-      if (state == PpppState.closed) return close();
+      if (state == PpppState.closed) {
+        Log.net.debug('pppp: the device closed the session');
+        return close();
+      }
     }
   }
 
+  @override
   void close() {
     if (_data.isClosed) return;
     _ticker.cancel();

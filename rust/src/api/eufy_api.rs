@@ -105,6 +105,84 @@ pub fn open_eufy_frame(secret_key: String, frame: Vec<u8>) -> anyhow::Result<Str
     Ok(crate::protocol::eufy_frame::open(&secret_key, &frame)?)
 }
 
+/// `json` as an E1 takes it over a P2P session on its own network: bytes for
+/// the command channel, numbered `sign`, at `at` seconds since 1970.
+#[flutter_rust_bridge::frb(sync)]
+pub fn seal_eufy_local_frame(
+    secret_key: String,
+    json: String,
+    sign: u8,
+    at: u32,
+) -> anyhow::Result<Vec<u8>> {
+    Ok(crate::protocol::eufy_frame::seal_local(
+        &secret_key,
+        &json,
+        sign,
+        at,
+    )?)
+}
+
+/// One thing an E1 said on a channel of a P2P session.
+pub struct EufyLocalUnit {
+    /// The JSON in it, when it is a sealed frame that this printer's key opens.
+    pub json: Option<String>,
+    /// The number of the frame of ours that it is the printer's answer to.
+    pub answers: Option<u8>,
+    /// Why it was not read, for a log: never what was in it.
+    pub unread: Option<String>,
+}
+
+/// Reads what an E1 says on one channel of a P2P session.
+#[flutter_rust_bridge::frb(opaque)]
+pub struct EufyLocalReader {
+    secret_key: String,
+    reader: crate::protocol::eufy_frame::LocalReader,
+}
+
+impl EufyLocalReader {
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn new(secret_key: String) -> Self {
+        Self {
+            secret_key,
+            reader: Default::default(),
+        }
+    }
+
+    /// Take in the channel's next bytes. Fails when they are not what an E1
+    /// sends, and the session is then of no more use.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn push(&mut self, bytes: Vec<u8>) -> anyhow::Result<Vec<EufyLocalUnit>> {
+        use crate::protocol::eufy_frame::{open, LOCAL_FRAME};
+        Ok(self
+            .reader
+            .push(&bytes)?
+            .into_iter()
+            .map(|unit| {
+                let mut out = EufyLocalUnit {
+                    json: None,
+                    answers: None,
+                    unread: None,
+                };
+                if unit.is_answer {
+                    out.answers = Some(unit.sign);
+                } else if unit.command != LOCAL_FRAME {
+                    out.unread = Some(format!(
+                        "command {:#06x}, {} bytes",
+                        unit.command,
+                        unit.body.len()
+                    ));
+                } else {
+                    match open(&self.secret_key, &unit.body) {
+                        Ok(json) => out.json = Some(json),
+                        Err(e) => out.unread = Some(e.to_string()),
+                    }
+                }
+                out
+            })
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

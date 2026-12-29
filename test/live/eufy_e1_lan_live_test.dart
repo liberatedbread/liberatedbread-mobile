@@ -19,13 +19,19 @@
 //     flutter test --tags=live_wifi test/live/eufy_e1_lan_live_test.dart
 //
 // LB_LIVE_E1_HOST=<ip> tries that address as well as the broadcast one.
+//
+// With LB_LIVE_E1_KEY=<its MQTT key> as well, the second test asks it how it is
+// over that session, as the app does, and prints what it is doing. That is a
+// question only: the printer does nothing for it.
 @Tags(['live_wifi'])
 library;
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/services/pppp_link.dart';
+import 'package:liberated_bread_mobile/services/uv/e1_link.dart';
 
 import '../helpers/host_rust_lib.dart';
 
@@ -70,5 +76,49 @@ void main() {
       );
     },
     timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'a real E1 says how it is on this network, with no cloud asked',
+    () async {
+      final env = Platform.environment;
+      final id = env['LB_LIVE_E1_P2P_ID'];
+      final key = env['LB_LIVE_E1_KEY'];
+      if (env['LB_LIVE_E1'] != '1' || id == null || key == null) {
+        markTestSkipped(
+          'live hardware run not requested (set LB_LIVE_E1=1, '
+          'LB_LIVE_E1_P2P_ID=<id> and LB_LIVE_E1_KEY=<key>)',
+        );
+        return;
+      }
+      expect(await initHostRustLib(), isTrue, reason: 'needs the Rust library');
+
+      final heard = <E1Message>[];
+      final link = await E1LocalLink.open(
+        heard.add,
+        printer: EufyDevice(
+          stationSn: 'live',
+          secretKey: key,
+          p2pDid: id,
+          address: env['LB_LIVE_E1_HOST'],
+        ),
+      );
+      addTearDown(link.close);
+
+      // Twice, the second time past the age the printer ends a session at:
+      // the link has to have opened another by then.
+      for (final wait in [3, 17]) {
+        heard.clear();
+        await link.send({'commandType': e1StatusQuery, 'value': 0});
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final kinds = {for (final said in heard) said['commandType']};
+        expect(kinds, contains(1000), reason: 'it says what it is doing');
+        final state = heard.lastWhere((m) => m['commandType'] == 1000);
+        // ignore: avoid_print
+        print('It answered with ${kinds.length} kinds of message: $state');
+        await Future<void>.delayed(Duration(seconds: wait));
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 }

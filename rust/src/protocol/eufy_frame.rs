@@ -8,8 +8,8 @@
 //! `secret_key`, and one byte that is the XOR of all before it. What is
 //! inside is JSON, and is Dart's to read (`lib/services/uv/e1_printer.dart`).
 //!
-//! The fixed IV below belongs to this framing alone. The printer's P2P
-//! sessions negotiate a key of their own.
+//! A P2P session on the printer's own network carries the same frames under the
+//! same key and IV, in a wrapper of its own: [`seal_local`], [`LocalReader`].
 
 use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 
@@ -33,19 +33,131 @@ const PRINTER_HEADER: usize = 24;
 /// are the parts of a longer one, which no public client puts together.
 const WHOLE: u8 = 0xC0;
 
-/// `json` as the app sends it, to the printer whose `secret_key` this is.
+/// Which way a frame from the app goes: the header says, and the printer
+/// expects the one of the way it came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// Through the maker's MQTT broker. The desktop app leaves the time zero.
+    Cloud,
+    /// Over a P2P session on the printer's own network, at this time in
+    /// seconds since 1970.
+    Local { at: u32 },
+}
+
+/// `json` as the app sends it through the cloud, to the printer whose
+/// `secret_key` this is.
 pub fn seal(secret_key: &str, json: &str) -> Result<Vec<u8>, ProtocolError> {
+    seal_as(secret_key, json, &fresh_uuid()?, Route::Cloud)
+}
+
+/// `json` as the app sends it over a P2P session, ready for the command
+/// channel: the same frame under the same key, in a header of that way's own,
+/// inside an [`XZYH`](wrap_local) wrapper numbered `sign`.
+///
+/// Confirmed on one E1 (V8260): it answers a status query sent like this, and
+/// what it says back opens with [`open`].
+pub fn seal_local(
+    secret_key: &str,
+    json: &str,
+    sign: u8,
+    at: u32,
+) -> Result<Vec<u8>, ProtocolError> {
+    let frame = seal_as(secret_key, json, &fresh_uuid()?, Route::Local { at })?;
+    Ok(wrap_local(LOCAL_FRAME, sign, &frame))
+}
+
+/// The `XZYH` command that carries a sealed frame.
+pub const LOCAL_FRAME: u16 = 0x3A99;
+const LOCAL_MAGIC: &[u8; 4] = b"XZYH";
+const LOCAL_HEADER: usize = 16;
+/// More than any message, and a reason to stop reading a stream that is not
+/// one of these.
+const LOCAL_MOST: usize = 4 << 20;
+
+/// `body` in the wrapper everything on a P2P session travels in.
+fn wrap_local(command: u16, sign: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(LOCAL_HEADER + body.len());
+    out.extend(LOCAL_MAGIC);
+    out.extend(command.to_le_bytes());
+    out.extend((body.len() as u32).to_le_bytes());
+    // 3 and 0 are the same in all that was recorded. Then a channel that is
+    // always zero, the number, "this is an answer", and a device type.
+    out.extend([3, 0, 0, sign, 0, 0]);
+    out.extend(body);
+    out
+}
+
+/// One wrapper off a P2P session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalUnit {
+    pub command: u16,
+    /// The number the sender gave it. An answer has that of what it answers.
+    pub sign: u8,
+    /// Whether it is the printer's answer to a wrapper of ours.
+    pub is_answer: bool,
+    pub body: Vec<u8>,
+}
+
+/// Puts the wrappers of one channel of a P2P session back together: they come
+/// in pieces, and several to a piece.
+#[derive(Debug, Default)]
+pub struct LocalReader {
+    pending: Vec<u8>,
+}
+
+impl LocalReader {
+    /// Take in the next bytes of the channel, and give every wrapper they
+    /// complete. Fails when the stream is not made of wrappers, after which
+    /// nothing more can be read from it.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<LocalUnit>, ProtocolError> {
+        let bad = |why: &str| ProtocolError::MalformedReply(format!("eufyMake P2P: {why}"));
+        self.pending.extend(bytes);
+        let mut out = Vec::new();
+        loop {
+            let Some((header, rest)) = self.pending.split_first_chunk::<LOCAL_HEADER>() else {
+                if !LOCAL_MAGIC.starts_with(&self.pending[..self.pending.len().min(4)]) {
+                    return Err(bad("it does not start with XZYH"));
+                }
+                return Ok(out);
+            };
+            if &header[..4] != LOCAL_MAGIC {
+                return Err(bad("it does not start with XZYH"));
+            }
+            let length = u32::from_le_bytes([header[6], header[7], header[8], header[9]]) as usize;
+            if length > LOCAL_MOST {
+                return Err(bad("a message longer than any it sends"));
+            }
+            let Some(body) = rest.get(..length) else {
+                return Ok(out);
+            };
+            out.push(LocalUnit {
+                command: u16::from_le_bytes([header[4], header[5]]),
+                sign: header[13],
+                is_answer: header[14] == 1,
+                body: body.to_vec(),
+            });
+            self.pending.drain(..LOCAL_HEADER + length);
+        }
+    }
+}
+
+fn fresh_uuid() -> Result<String, ProtocolError> {
     let mut id = [0u8; 16];
     getrandom::fill(&mut id)
         .map_err(|e| ProtocolError::MalformedReply(format!("no OS randomness: {e}")))?;
     // The version and variant bits of a random (v4) UUID.
     id[6] = (id[6] & 0x0F) | 0x40;
     id[8] = (id[8] & 0x3F) | 0x80;
-    seal_as(secret_key, json, &uuid_text(&id))
+    Ok(uuid_text(&id))
 }
 
 /// `client` is the 36 characters of a UUID.
-fn seal_as(secret_key: &str, json: &str, client: &str) -> Result<Vec<u8>, ProtocolError> {
+fn seal_as(
+    secret_key: &str,
+    json: &str,
+    client: &str,
+    route: Route,
+) -> Result<Vec<u8>, ProtocolError> {
     let ciphertext = Encryptor::new(&key_bytes(secret_key)?.into(), IV.into())
         .encrypt_padded_vec::<Pkcs7>(json.as_bytes());
 
@@ -62,8 +174,16 @@ fn seal_as(secret_key: &str, json: &str, client: &str) -> Result<Vec<u8>, Protoc
             out.extend((short as u32 + 2).to_le_bytes());
         }
     }
-    out.extend([5, 1, FROM_APP, 5, b'F', WHOLE, 0, 0]);
-    out.extend([0; 4]); // The time, which the desktop app leaves at zero.
+    match route {
+        Route::Cloud => {
+            out.extend([5, 1, FROM_APP, 5, b'F', WHOLE, 0, 0]);
+            out.extend([0; 4]);
+        }
+        Route::Local { at } => {
+            out.extend([1, 1, FROM_APP, 4, b'F', WHOLE, 1, 0]);
+            out.extend(at.to_le_bytes());
+        }
+    }
     out.extend(client.as_bytes());
     out.extend([0; 12]); // The end of that string, and 11 spare.
     out.extend(ciphertext);
@@ -137,7 +257,7 @@ mod tests {
 
     /// What a printer would send: its header is shorter, and has no client id.
     fn from_printer(json: &str) -> Vec<u8> {
-        let app = seal_as(KEY, json, CLIENT).unwrap();
+        let app = seal_as(KEY, json, CLIENT, Route::Cloud).unwrap();
         let ciphertext = &app[APP_HEADER..app.len() - 1];
         let total = (PRINTER_HEADER + ciphertext.len() + 1) as u16;
         let mut out = b"MA".to_vec();
@@ -155,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_query_is_sealed_as_the_spec_lays_it_out() {
-        let frame = seal_as(KEY, QUERY, CLIENT).unwrap();
+        let frame = seal_as(KEY, QUERY, CLIENT, Route::Cloud).unwrap();
         assert_eq!(&frame[..12], b"MA\x61\x00\x05\x01\x02\x05F\xC0\x00\x00");
         assert_eq!(&frame[12..16], &[0; 4]);
         assert_eq!(&frame[16..52], CLIENT.as_bytes());
@@ -219,6 +339,52 @@ mod tests {
             }
             assert!(open(KEY, &cut).is_err(), "{length} bytes");
         }
+    }
+
+    #[test]
+    fn a_query_for_a_p2p_session_is_wrapped_as_the_printer_takes_it() {
+        let sent = seal_local(KEY, QUERY, 7, 0x6B33_3EB1).unwrap();
+        assert_eq!(&sent[..4], b"XZYH");
+        assert_eq!(&sent[4..6], &[0x99, 0x3A]);
+        assert_eq!(&sent[6..10], &97u32.to_le_bytes());
+        assert_eq!(&sent[10..16], &[3, 0, 0, 7, 0, 0]);
+        let frame = &sent[16..];
+        assert_eq!(&frame[..12], b"MA\x61\x00\x01\x01\x02\x04F\xC0\x01\x00");
+        assert_eq!(&frame[12..16], &[0xB1, 0x3E, 0x33, 0x6B]);
+        assert_eq!(&frame[64..96], parse_hex_bytes(SEALED_QUERY).unwrap());
+        assert_eq!(open(KEY, frame).unwrap(), QUERY);
+    }
+
+    #[test]
+    fn wrappers_are_read_whole_however_they_arrive() {
+        let said = wrap_local(LOCAL_FRAME, 9, &from_printer(QUERY));
+        let mut answer = wrap_local(LOCAL_FRAME, 7, &[0; 36]);
+        answer[14] = 1;
+        let stream = [said.clone(), answer, said].concat();
+
+        // Byte by byte, and all at once.
+        for step in [1, 5, stream.len()] {
+            let mut reader = LocalReader::default();
+            let units: Vec<LocalUnit> = stream
+                .chunks(step)
+                .flat_map(|piece| reader.push(piece).unwrap())
+                .collect();
+            assert_eq!(units.len(), 3, "in pieces of {step}");
+            assert_eq!(open(KEY, &units[0].body).unwrap(), QUERY);
+            assert!(!units[0].is_answer);
+            assert_eq!((units[1].sign, units[1].is_answer), (7, true));
+            assert_eq!(units[1].body, [0; 36]);
+            assert_eq!(units[2], units[0]);
+        }
+    }
+
+    #[test]
+    fn a_stream_that_is_not_wrappers_is_refused() {
+        for bytes in [&b"XZYQ"[..], b"MA", b"XZYH\x99\x3A\xFF\xFF\xFF\xFF000000"] {
+            assert!(LocalReader::default().push(bytes).is_err(), "{bytes:?}");
+        }
+        // The start of one is not yet wrong.
+        assert_eq!(LocalReader::default().push(b"XZ").unwrap(), []);
     }
 
     #[test]

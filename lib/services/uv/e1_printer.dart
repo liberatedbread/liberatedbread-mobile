@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import '../../core/error_text.dart';
+import '../../core/log.dart';
 import '../../models/uv_printer.dart';
 import 'e1_link.dart';
 import 'uv_printer_controller.dart';
@@ -18,6 +19,9 @@ import 'uv_printer_controller.dart';
 /// It does not print yet. A job goes over P2P only, in a file framing the spec
 /// has no bytes for, so the studio saves files for it instead. Nor are there
 /// arrows to move it by: what a step of its jog command measures is not known.
+///
+/// It is reached on its own network when it is there, and through its maker's
+/// cloud when it is not ([openE1Link]); [UvPrinterStatus.route] says which.
 ///
 /// The tasks were seen working over P2P. That the cloud passes them on too is
 /// likely and not proven, so one counts as taken only when the printer says so.
@@ -41,8 +45,8 @@ class E1Printer extends UvPrinterController {
 
   Future<E1Link>? _link;
 
-  /// The search that began along with opening a link, until that is open.
-  Future<bool>? _search;
+  /// The way the open link goes, for as long as one is open.
+  UvRoute? _route;
   Timer? _asking;
 
   /// The latest of each kind of message, by its `commandType`, for as long as
@@ -172,10 +176,11 @@ class E1Printer extends UvPrinterController {
         {'commandType': e1StatusQuery, 'value': 0},
         (_) => true,
         orElse:
-            'The printer did not answer. Check that it is on and connected '
-            'to the internet.',
+            'The printer did not answer. Check that it is on, and on your '
+            'network or connected to the internet.',
       );
     } on Object catch (e) {
+      Log.hub.info('e1: no answer to how it is: $e');
       final watched = _asking != null;
       if (watched && _said.isEmpty) unawaited(_reportLost(e));
       rethrow;
@@ -203,6 +208,9 @@ class E1Printer extends UvPrinterController {
       ),
     };
     final before = _doing(_said[1000]);
+    Log.hub.info(
+      'e1: asking for ${command.runtimeType} (${message['commandType']})',
+    );
     return _ask(
       message,
       // It echoes a command it takes. Doing something else than before is as
@@ -229,10 +237,17 @@ class E1Printer extends UvPrinterController {
       if (!answered.isCompleted && answers(said)) answered.complete();
     });
     try {
-      await (await _linked()).send(message);
+      final link = await _linked();
+      await link.send(message);
       await answered.future.timeout(
         patience,
-        onTimeout: () => throw UvPrinterException(orElse),
+        onTimeout: () {
+          Log.hub.info(
+            'e1: ${message['commandType']} went unanswered for '
+            '${patience.inSeconds}s (${link.route.name})',
+          );
+          throw UvPrinterException(orElse);
+        },
       );
     } finally {
       unawaited(listening.cancel());
@@ -251,16 +266,14 @@ class E1Printer extends UvPrinterController {
       }
       _letGo(last);
     }
-    if (_link == null) {
-      // Not after the cloud has failed, which can take it a while. And on a
-      // day it does not, this keeps where the printer is up to date.
-      _search = _isNearby();
-      _link = _connect(_hear);
-    }
+    _link ??= _connect(_hear);
     final next = _link!;
     try {
       final link = await next;
-      _search = null;
+      if (next == _link && _route != link.route) {
+        _route = link.route;
+        if (_said.isNotEmpty) report(_status());
+      }
       return link;
     } on Object {
       _letGo(next);
@@ -272,6 +285,7 @@ class E1Printer extends UvPrinterController {
   void _letGo(Future<E1Link>? link) {
     if (link == null || link != _link) return;
     _link = null;
+    _route = null;
     link.then((link) => link.close()).ignore();
   }
 
@@ -279,6 +293,8 @@ class E1Printer extends UvPrinterController {
     if (_heard.isClosed) return;
     final kind = message['commandType'] as int;
     if (kind == 1000 && _doing(message) != _doing(_said[1000])) {
+      final (state, step) = _doing(message);
+      Log.hub.info('e1: now in state $state/$step');
       // How far along the last thing was says nothing about this one.
       _forget(_progress.values);
     }
@@ -305,21 +321,26 @@ class E1Printer extends UvPrinterController {
     _forget(_said.keys);
     UvPrinterStatus lost([List<UvFault> faults = const []]) => UvPrinterStatus(
       phase: UvPhase.offline,
+      route: _route,
       activity: why is UserFacingException ? why.message : null,
       faults: faults,
     );
     if (status.phase != UvPhase.offline) report(lost());
-    final nearby = await (_search ?? _isNearby());
+    final nearby = await _isNearby();
+    Log.hub.info(
+      'e1: lost (${why ?? 'it went quiet'}); '
+      '${nearby ? 'it still answers a search' : 'no answer to a search'} '
+      'on this network',
+    );
     // Heard from after all, or nobody is looking any more.
     if (_said.isNotEmpty || _asking == null) return;
     report(
       lost([
         if (nearby)
           const UvFault(
-            "It is on this network, but eufyMake's cloud does not reach it",
-            detail:
-                'This app can find it without that cloud, but not control it '
-                'yet.',
+            'It is on this network, but does not answer there or through '
+            "eufyMake's cloud",
+            detail: 'Turning it off and on again may bring it back.',
           ),
       ]),
     );
@@ -344,8 +365,13 @@ class E1Printer extends UvPrinterController {
 
   // ── What it says ──────────────────────────────────────────────────────────
 
-  static (int, int) _doing(E1Message? state) =>
-      (_int(state?['state']) ?? -1, _int(state?['step']) ?? -1);
+  /// Its `state` and `step`. Asked how it is, it puts them under `status`;
+  /// saying so unasked, it has been recorded without.
+  static (int, int) _doing(E1Message? state) {
+    final inner = _object(state?['status']);
+    final from = inner.isEmpty ? state : inner;
+    return (_int(from?['state']) ?? -1, _int(from?['step']) ?? -1);
+  }
 
   /// What each pair of `state` and `step` is. A pair that is not here is not
   /// guessed at.
@@ -392,12 +418,16 @@ class E1Printer extends UvPrinterController {
     (5, 7): 1148,
     (5, 9): 1155,
     (5, 10): 1155,
+    (5, 23): 1201,
+    (5, 24): 1207,
   };
 
   UvPrinterStatus _status() {
     final doing = _doing(_said[1000]);
     final (phase, activity) =
         _states[doing] ??
+        // Every step of this state is some kind of care for the head.
+        (doing.$1 == 5 ? (UvPhase.working, 'Maintenance') : null) ??
         (
           UvPhase.unknown,
           _said.containsKey(1000)
@@ -447,6 +477,7 @@ class E1Printer extends UvPrinterController {
           ),
       ],
       bedId: const {1: 'standard', 2: 'mini'}[_int(_said[1118]?['plateType'])],
+      route: _route,
     );
   }
 

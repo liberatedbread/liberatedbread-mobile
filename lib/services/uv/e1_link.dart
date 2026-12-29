@@ -10,6 +10,7 @@ import 'dart:math';
 
 import '../../core/ha_url.dart' show isPrivateIpv4;
 import '../../core/log.dart';
+import '../../models/uv_printer.dart' show UvRoute;
 import '../../src/rust/api/eufy_api.dart';
 import '../eufy_cloud_service.dart';
 import '../eufy_credential_store.dart';
@@ -28,16 +29,14 @@ const e1StatusQuery = 1027;
 /// An open line to one E1.
 ///
 /// The printer speaks the same JSON whichever way it is reached, so this is
-/// all the driver knows of a transport. There is one so far, [E1CloudLink].
-///
-/// The one to put ahead of it is P2P, which does not need the maker's cloud:
-/// the P2P id, login key (DSK) and last address of a printer are in
-/// [EufyCredentialStore] from the sign-in on. [PpppLink] finds the printer and
-/// opens a session with it. What this app cannot do yet is the handshake that
-/// comes next: the spec (`eufymake-e1.yaml`, `local_control_observed`) has its
-/// outline, a P-256 exchange and then AES-CBC under an `XZYH` header, and not
-/// its bytes. `docs/BACKLOG.md` says what is missing and how to get it.
+/// all the driver knows of a transport. There are two. [E1LocalLink] stays on
+/// the printer's own network and is tried first; [E1CloudLink] goes by its
+/// maker's broker, for when the printer is somewhere else. [openE1Link] is
+/// what picks.
 abstract class E1Link {
+  /// Which way this goes, to tell whoever is using it.
+  UvRoute get route;
+
   /// False once it is lost, for whatever reason.
   bool get isOpen;
   Future<void> send(E1Message message);
@@ -77,6 +76,226 @@ Future<bool> isE1Nearby(
   } on Object catch (e) {
     Log.net.debug('e1: could not be looked for: $e');
     return false;
+  }
+}
+
+/// Opens a P2P session with the device called [deviceId]: [PpppLink.open].
+typedef PpppOpen =
+    Future<PpppChannels> Function(String deviceId, {String? lastAddress});
+
+/// The messages in what an E1 sent: one, or several in a list.
+List<E1Message> _messagesIn(String json) {
+  final said = jsonDecode(json);
+  return [
+    for (final each in said is List ? said : [said])
+      if (each is E1Message && each['commandType'] is int) each,
+  ];
+}
+
+/// The local way if there is one, and the maker's cloud if not.
+///
+/// Going by the cloud is never silent: why the local way failed is logged, and
+/// the link says which it is ([E1Link.route]) for the screen to show. When
+/// both fail, it is the cloud's reason that is given, with the local one in
+/// the log.
+Future<E1Link> openE1Link({
+  required Future<E1Link> Function()? local,
+  required Future<E1Link> Function() cloud,
+}) async {
+  if (local == null) {
+    Log.hub.info(
+      'e1: no local way to this printer was stored, going by the cloud',
+    );
+  } else {
+    try {
+      final link = await local();
+      Log.hub.info('e1: reached on this network');
+      return link;
+    } on Object catch (e) {
+      Log.hub.info('e1: not reached on this network ($e), going by the cloud');
+    }
+  }
+  try {
+    final link = await cloud();
+    Log.hub.info("e1: reached through eufyMake's cloud");
+    return link;
+  } on Object catch (e) {
+    Log.hub.warning("e1: not reached through eufyMake's cloud either: $e");
+    rethrow;
+  }
+}
+
+/// An E1 on its own network, with no server in between: the frames of
+/// [E1CloudLink] under the same key, over a P2P session.
+///
+/// Tried on one E1 (V8260): it answers the status query and says how it is
+/// unasked. The printer ends a session fifteen seconds after it opens, which
+/// the handshake its maker's software sends probably prevents; what that takes
+/// is not known, so a new session is opened as often as one is needed.
+class E1LocalLink implements E1Link {
+  /// Where commands go, and where the printer speaks.
+  static const _commands = 0;
+  static const _said = 2;
+
+  /// How old a session may be and still be sent on: young enough that the
+  /// answer comes back before the printer ends it.
+  static const _young = Duration(seconds: 8);
+
+  final void Function(E1Message) _hear;
+  final Future<PpppChannels> Function() _openSession;
+  final String _key;
+  final DateTime Function() _now;
+
+  PpppChannels? _session;
+  StreamSubscription<PpppData>? _listening;
+  DateTime _since = DateTime.fromMillisecondsSinceEpoch(0);
+  int _sign = 0;
+  bool _closed = false;
+
+  E1LocalLink._(this._hear, this._openSession, this._key, this._now);
+
+  static Future<E1LocalLink> open(
+    void Function(E1Message) hear, {
+    required EufyDevice printer,
+    PpppOpen open = PpppLink.open,
+    DateTime Function() now = DateTime.now,
+    // Told where it answered from, when that is not where it was last.
+    void Function(String address)? foundAt,
+  }) async {
+    final key = printer.secretKey;
+    final id = printer.p2pDid;
+    if (key == null || id == null) {
+      throw const UvPrinterException(
+        'eufyMake did not send what it takes to reach this printer on your '
+        'own network. Sign in to eufyMake again to get it.',
+      );
+    }
+    final last = printer.address;
+    final link = E1LocalLink._(
+      hear,
+      () => open(
+        id,
+        // What the cloud calls its address could be one outside this network.
+        lastAddress: last != null && isPrivateIpv4(last) ? last : null,
+      ),
+      key,
+      now,
+    );
+    final at = (await link._renew()).address.address;
+    if (at != last) foundAt?.call(at);
+    return link;
+  }
+
+  /// Let go of the session there is, and open another.
+  Future<PpppChannels> _renew() async {
+    _drop();
+    PpppChannels session;
+    try {
+      try {
+        session = await _openSession();
+      } on PpppException catch (e) {
+        // It has been seen to turn down one opened the moment another ended.
+        if (e.address == null) rethrow;
+        Log.hub.debug('e1: found but no local session ($e), trying once more');
+        session = await _openSession();
+      }
+    } on Object {
+      // Not on this network any more: whoever has the link goes another way.
+      _closed = true;
+      rethrow;
+    }
+    if (_closed) {
+      session.close();
+      throw const UvPrinterException('The printer was let go of.');
+    }
+    final reader = EufyLocalReader(secretKey: _key);
+    final answers = EufyLocalReader(secretKey: _key);
+    _session = session;
+    _since = _now();
+    _listening = session.data.listen(
+      (data) => _read(session, data, data.channel == _said ? reader : answers),
+      onDone: () {
+        if (_session != session) return;
+        Log.hub.debug(
+          'e1: local session ended after '
+          '${_now().difference(_since).inSeconds}s',
+        );
+      },
+    );
+    return session;
+  }
+
+  void _read(PpppChannels session, PpppData data, EufyLocalReader reader) {
+    if (data.channel != _said && data.channel != _commands) return;
+    final List<EufyLocalUnit> units;
+    try {
+      units = reader.push(bytes: data.bytes);
+    } on Object catch (e) {
+      // Nothing after this on the channel can be read.
+      Log.hub.warning('e1: local session is not speaking as an E1 does: $e');
+      if (_session == session) _drop();
+      return;
+    }
+    for (final unit in units) {
+      if (unit.answers case final sign?) {
+        Log.hub.debug('e1: local frame $sign was taken');
+      } else if (unit.json case final json?) {
+        try {
+          final messages = _messagesIn(json);
+          Log.hub.debug(
+            'e1: heard locally '
+            '${messages.map((m) => m['commandType']).join(', ')}',
+          );
+          messages.forEach(_hear);
+        } on FormatException {
+          // Which would quote what it could not read.
+          Log.hub.debug('e1: a local message that is not JSON');
+        }
+      } else {
+        Log.hub.debug('e1: a local message not read: ${unit.unread}');
+      }
+    }
+  }
+
+  void _drop() {
+    unawaited(_listening?.cancel());
+    _listening = null;
+    _session?.close();
+    _session = null;
+  }
+
+  @override
+  UvRoute get route => UvRoute.local;
+
+  @override
+  bool get isOpen => !_closed;
+
+  @override
+  Future<void> send(E1Message message) async {
+    if (_closed) throw const UvPrinterException('The printer was let go of.');
+    var session = _session;
+    if (session == null ||
+        !session.isOpen ||
+        _now().difference(_since) > _young) {
+      session = await _renew();
+    }
+    final sign = _sign = (_sign + 1) & 0xFF;
+    Log.hub.debug('e1: sending ${message['commandType']} locally as $sign');
+    session.send(
+      _commands,
+      sealEufyLocalFrame(
+        secretKey: _key,
+        json: jsonEncode(message),
+        sign: sign,
+        at: _now().millisecondsSinceEpoch ~/ 1000,
+      ),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    _drop();
   }
 }
 
@@ -173,13 +392,14 @@ class E1CloudLink implements E1Link {
   /// is not for this printer's key, or not to be read.
   List<E1Message> _open(MqttMessage message) {
     try {
-      final said = jsonDecode(
+      final messages = _messagesIn(
         openEufyFrame(secretKey: _key, frame: message.bytes),
       );
-      return [
-        for (final each in said is List ? said : [said])
-          if (each is E1Message && each['commandType'] is int) each,
-      ];
+      Log.hub.debug(
+        'e1: heard through the cloud '
+        '${messages.map((m) => m['commandType']).join(', ')}',
+      );
+      return messages;
     } on FormatException {
       // Which would quote what it could not read.
       Log.hub.debug('e1: a message that is not JSON');
@@ -190,14 +410,20 @@ class E1CloudLink implements E1Link {
   }
 
   @override
+  UvRoute get route => UvRoute.cloud;
+
+  @override
   bool get isOpen => _session.isConnected;
 
   @override
-  Future<void> send(E1Message message) => _session.publishBytes(
-    '/device/maker/$_stationSn/'
-    '${message['commandType'] == e1StatusQuery ? 'query' : 'command'}',
-    sealEufyFrame(secretKey: _key, json: jsonEncode(message)),
-  );
+  Future<void> send(E1Message message) {
+    Log.hub.debug('e1: sending ${message['commandType']} through the cloud');
+    return _session.publishBytes(
+      '/device/maker/$_stationSn/'
+      '${message['commandType'] == e1StatusQuery ? 'query' : 'command'}',
+      sealEufyFrame(secretKey: _key, json: jsonEncode(message)),
+    );
+  }
 
   @override
   Future<void> close() => _session.dispose();
