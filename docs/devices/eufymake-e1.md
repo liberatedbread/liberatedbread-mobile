@@ -20,13 +20,13 @@ implementations fill in cloud signing and telemetry.
 | Cloud HTTPS API | Account login, ECDH key exchange, printer enumeration, DSK provisioning, projects and wear-part data |
 | Cloud MQTT | Verified-TLS telemetry and off-LAN commands on port 8789 |
 | Local ThroughTek P2P | LAN-shortcut command, status and file channels when the client has the P2P ID/key |
-| LAN-direct TLS WebSocket | File, thumbnail and preview transfer |
+| LAN-direct TLS WebSocket | File, thumbnail and preview transfer (reported; an idle E1 has no listener for it) |
 
 - **Enumeration / identity**: cloud. `POST /v1/app/query_fdm_list` after login is
   the only established way to learn a printer's name and its keys.
 - **Finding the printer**: broadcast `F1 30 00 00` to UDP **32108**. The printer
   answers with its P2P ID, and the reply comes from its LAN address. No account
-  is needed. Confirmed on one E1; see [Finding it on the LAN](#finding-it-on-the-lan).
+  is needed. Confirmed on E1 hardware; see [Finding it on the LAN](#finding-it-on-the-lan).
   Cloud enumeration still supplies the printer name and keys.
 - **Reachability**: the ThroughTek **PPPP** (`cs2p2p`) stack supports direct LAN
   and relay sessions. The captured sessions do not establish which route they
@@ -44,20 +44,29 @@ directly from the printer is established.
 
 ## Finding it on the LAN
 
-1. Bind UDP port 32108, with broadcast allowed.
+1. Open a UDP socket with broadcast allowed. Any source port works; the reply
+   comes back to it.
 2. Send the four bytes `F1 30 00 00` to port 32108 at `255.255.255.255` and at
    each interface's own broadcast address. Repeat every second for five seconds.
-3. Keep replies that start with `F1 41 00 14`. The next 20 bytes are the P2P ID:
+   A probe sent straight to a known printer address is answered too.
+3. Keep replies that start with `F1 41 00 14`, one per probe. They come from a
+   port of the printer's own, not 32108, so do not filter on the source port.
+   The next 20 bytes are the P2P ID:
 
 | Reply bytes | Meaning |
 |---|---|
-| 4–11 | Prefix, ASCII, padded with NUL (`USPRAKM` on the one E1 seen) |
+| 4–11 | Prefix, ASCII, padded with NUL (`USPRAKM` on the E1s seen) |
 | 12–15 | Number, big-endian |
 | 16–23 | Suffix, ASCII, padded with NUL |
 
 For example, `f141001455535052414b4d000001e2404142434445000000` is
 `USPRAKM-123456-ABCDE` (invented number and suffix). Match that ID to `p2p_did`
 in the account's printer list to get the name and keys.
+
+Checked again on 2026-12-28 with an independent script on the same segment as
+an E1. The same check found that an idle E1 listens on one TCP port only, 53,
+where a dnsmasq 2.85 resolver answers any LAN client. It announced nothing
+over mDNS.
 
 Other PPPP devices, such as cameras, answer the same probe. Keep only IDs that
 match `^[A-Z]{2}PRAKM-`. The maker's plastic printers pass too: the ID does not
