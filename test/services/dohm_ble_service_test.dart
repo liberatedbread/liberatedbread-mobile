@@ -55,6 +55,9 @@ void main() {
     );
   });
 
+  /// For a test about anything but silence: a slow machine must not make one.
+  void bePatient() => ble = DohmBleService(radio);
+
   EntityActionDto action(String command) => spec.entities
       .expand((e) => [...e.actions, ?e.poll])
       .firstWhere((a) => a.commandName == command);
@@ -153,6 +156,7 @@ void main() {
 
   test('off goes ahead of what waits, and drops what was waiting', () async {
     if (!rustReady) return;
+    bePatient();
     replies[r'M,00532A,1$'] = r'OK$';
     replies[r'M,00532A,0$'] = r'OK$';
     await send('power_on');
@@ -173,6 +177,7 @@ void main() {
     'a dropped link fails what waits, and the next one asks again',
     () async {
       if (!rustReady) return;
+      bePatient();
       replies.remove(r'm,00532A$');
       final reading = send('get_power');
       final dropped = expectLater(
