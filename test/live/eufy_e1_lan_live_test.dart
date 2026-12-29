@@ -3,10 +3,9 @@
 //
 // Does a real eufyMake E1 answer on its own network, with no cloud asked?
 //
-// The spec leaves this open (`eufymake-e1.yaml`: the LAN search port and the
-// probe and reply bytes), and P2P is the way to the printer on a day the cloud
-// is not. This searches for one by its P2P id, opens a session, and prints how
-// far it got. It sends no command, so the printer does nothing.
+// P2P is the way to the printer that needs no cloud. This searches for one by
+// its P2P id, opens a session, and prints how far it got. It sends no command,
+// so the printer does nothing.
 //
 // The id is on the app's eufyMake sign-in screen after signing in, and under
 // "Export your tokens and passwords". It is worth running a second time with

@@ -200,6 +200,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A eufyMake E1 on your own network is controlled there, not through
+  eufyMake's cloud.** Its status, its cleanings and care go straight to the
+  printer when your phone is on the same network, and the printer page says
+  "On this network". Away from home the app falls back to eufyMake's cloud and
+  says "Through its maker's cloud" instead. You can also home its head. Tried
+  on one E1. Printing from the app, scanning the bed and its light are still
+  not possible.
+- **A eufyMake printer found by the Wi-Fi scan opens when tapped**: its own
+  page if you have signed in to eufyMake, and the sign-in if you have not.
 - **iPhones and iPads now need iOS 15 or later**, up from iOS 13. From April
   2027 Apple refuses App Store uploads that target anything older. Every
   device that runs iOS 13 or 14 can update to 15, so no hardware is dropped.

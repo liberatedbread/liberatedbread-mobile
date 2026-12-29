@@ -120,9 +120,10 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
                     'Sign in with the account you use in the eufyMake or '
                     'AnkerMake app. This reads each printer\'s keys and saves '
                     'them on this device. A eufyMake E1 is then in the UV '
-                    'print studio, and while it is on screen the app talks to '
-                    'it through eufyMake\'s cloud. Your account password is '
-                    'used to sign in and is never saved.',
+                    'print studio. On your own network the app talks to it '
+                    'directly, and anywhere else through eufyMake\'s cloud. '
+                    'Your account password is used to sign in and is never '
+                    'saved.',
                 emailLabel: 'eufyMake account email',
                 emailEmptyError: 'Enter your eufyMake account email',
                 passwordLabel: 'eufyMake account password',
@@ -164,10 +165,10 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       ),
       const SizedBox(height: 8),
       const Text(
-        'An E1 is controlled through eufyMake\'s cloud for now, with these '
-        'keys and not your password. They include the ones for reaching it '
-        'over your own network, so that this app can use them once it knows '
-        'how. You can export them from Settings to move to another client.',
+        'An E1 is controlled with these keys and not your password: directly '
+        'when it is on the same network as this device, and through '
+        'eufyMake\'s cloud when it is not. You can export them from Settings '
+        'to move to another client.',
       ),
       const SizedBox(height: 16),
       for (final printer in printers)

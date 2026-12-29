@@ -249,6 +249,7 @@ void main() {
       }
       expect(bench.links.single.sent.map((m) => m['commandType']).toSet(), {
         1027,
+        1143,
         1102,
         1201,
         1116,
@@ -413,19 +414,23 @@ void main() {
     });
   });
 
-  test('its light is switched whatever else it is doing', () {
+  test('it is homed, and an answer with only a value is one', () {
     onBench((bench) {
-      expect(bench.status.lightOn, isNull, reason: 'it has not said');
-      bench
-        ..say({'commandType': 1133, 'light': 0})
-        ..say(_state(5, 24));
-      expect(bench.status.lightOn, isFalse);
-      expect(bench.status.busy, isTrue);
+      bench.links.single.mute = true;
+      Timer(
+        const Duration(seconds: 1),
+        () => bench.say({'commandType': 1143, 'value': 1}),
+      );
+      expect(bench.run(UvRunTask(bench.task('home'))), isNull);
+      expect(bench.links.single.sent.last, {'commandType': 1143, 'value': 0});
+    });
+  });
 
-      expect(bench.run(const UvLight(on: true)), isNull);
-      expect(bench.links.single.sent.last, {'commandType': 1133, 'light': 1});
-      bench.say({'commandType': 1133, 'light': 1});
-      expect(bench.status.lightOn, isTrue);
+  test('its light is not offered: what switches it is not known', () {
+    onBench((bench) {
+      bench.say({'commandType': 1133, 'light': 0});
+      expect(bench.status.lightOn, isNull);
+      expect(bench.run(const UvLight(on: true)), contains('no light'));
     });
   });
 

@@ -16,9 +16,10 @@ import 'uv_printer_controller.dart';
 /// Its status is a stream of messages by number, each about one thing, so the
 /// latest of each is kept and [UvPrinterStatus] is worked out from those.
 ///
-/// It does not print yet. A job goes over P2P only, in a file framing the spec
-/// has no bytes for, so the studio saves files for it instead. Nor are there
-/// arrows to move it by: what a step of its jog command measures is not known.
+/// It does not print yet. A job goes over P2P only, as a file sealed in a way
+/// that is not known, so the studio saves files for it instead. Nor are there
+/// arrows to move it by: it takes the jog command, but what a step of it
+/// measures is not known. Homing it was tried on one, and works.
 ///
 /// It is reached on its own network when it is there, and through its maker's
 /// cloud when it is not ([openE1Link]); [UvPrinterStatus.route] says which.
@@ -90,9 +91,6 @@ class E1Printer extends UvPrinterController {
       'eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)|'
       'Anker (eufyMake / AnkerMake)';
 
-  /// The message that has whether its light is on, and that switches it.
-  static const _light = 1133;
-
   @override
   bool get canPrint => false;
 
@@ -102,6 +100,15 @@ class E1Printer extends UvPrinterController {
   /// What it can be told to do, and the message that does. `area` is filled in
   /// with the channels it is for.
   static const List<(UvPrinterTask, E1Message)> _tasks = [
+    (
+      UvPrinterTask(
+        id: 'home',
+        title: 'Home the head',
+        detail: 'Sends the head and the bed back to where they start from.',
+        group: UvTaskGroup.prepare,
+      ),
+      {'commandType': 1143, 'value': 0},
+    ),
     (
       UvPrinterTask(
         id: 'regular-clean',
@@ -202,7 +209,7 @@ class E1Printer extends UvPrinterController {
       },
       // Only offered while the test pattern prints.
       UvStop() => {'commandType': 1064, 'mode': 4, 'value': 1},
-      UvLight(:final on) => {'commandType': _light, 'light': on ? 1 : 0},
+      UvLight() ||
       UvPrint() ||
       UvCalibrate() ||
       UvMove() ||
@@ -221,7 +228,10 @@ class E1Printer extends UvPrinterController {
       // good an answer.
       (said) => switch (said['commandType']) {
         1000 => _doing(said) != before,
-        final kind => kind == message['commandType'] && said['reply'] != null,
+        // To some it adds a `reply`, and to others only a `value`.
+        final kind =>
+          kind == message['commandType'] &&
+              (said['reply'] != null || said['value'] != null),
       },
       orElse:
           'The printer did not say whether it took that. See what it is doing '
@@ -302,7 +312,11 @@ class E1Printer extends UvPrinterController {
       // How far along the last thing was says nothing about this one.
       _forget(_progress.values);
     }
-    _said[kind] = message;
+    // The long cleans also say what they will use under the number they say
+    // how far along they are, and the one is not to wipe out the other.
+    _said[kind] = _progress.containsValue(kind)
+        ? {...?_said[kind], ...message}
+        : message;
     _until[kind]?.cancel();
     _until[kind] = Timer(_fresh, () {
       _forget([kind]);
@@ -482,10 +496,8 @@ class E1Printer extends UvPrinterController {
       ],
       bedId: const {1: 'standard', 2: 'mini'}[_int(_said[1118]?['plateType'])],
       route: _route,
-      lightOn: switch (_int(_said[_light]?['light'])) {
-        null => null,
-        final light => light != 0,
-      },
+      // It says whether its light is on (1133), but what switches it is not
+      // known: the same message back does nothing. So no switch is offered.
     );
   }
 
