@@ -55,7 +55,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/etekcity-smart-scale.md
+- device-specs/devices/etekcity-smart-scale.yaml
 
 ## References (URLs only)
 - https://dev.to/hertzg/hacking-ble-kitchen-scale-55io

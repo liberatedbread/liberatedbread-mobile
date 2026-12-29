@@ -242,8 +242,9 @@ restart. Neither operation is bound to a default entity.
 
 ## Restart, reset, and firmware
 
-`post.elgato.restart` and `post.elgato.factory-reset` are advanced attended
-commands. Reset's effect on Wi-Fi, installed certificates, and
+`post.elgato.factory-reset` is an advanced attended command.
+`post.elgato.restart` is an ordinary one, but it drops every connection:
+send it once with the light attended and wait for rediscovery. Reset's effect on Wi-Fi, installed certificates, and
 `client_verify_enable` is unknown; do not promise that vendor trust returns.
 
 Firmware upload is documentary rather than a claimed end-to-end uploader:

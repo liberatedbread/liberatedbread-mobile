@@ -64,7 +64,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/switchbot-ble.md
+- device-specs/devices/switchbot-ble.yaml
 
 ## References (URLs only)
 - https://github.com/OpenWonderLabs/SwitchBotAPI-BLE

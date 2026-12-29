@@ -48,7 +48,9 @@ device:
       No command here has been tested on hardware. Check every alarm on the
       dispenser after writing it (its screen shows how many are set and the
       next one), and keep an independent reminder until its owner has checked
-      the schedule.
+      the schedule. The volume is one setting for every alarm: setting it to
+      silent (set_ring_volume 1) silences every reminder at once, so confirm with
+      the owner before choosing it.
     acknowledge_required: true
 
   identification:

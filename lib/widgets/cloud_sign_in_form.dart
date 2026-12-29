@@ -5,8 +5,14 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 
 /// What the owner typed, for one cloud sign-in: an account email, its
-/// password, and a region/country code that steers which regional API is used.
-typedef CloudSignIn = ({String email, String password, String region});
+/// password, a region/country code that steers which regional API is used, and
+/// the code the vendor emailed, when it was asked for and given.
+typedef CloudSignIn = ({
+  String email,
+  String password,
+  String region,
+  String? emailedCode,
+});
 
 /// Email, password, (collapsed) region, sign in — the shared control behind
 /// every vendor cloud sign-in the app offers.
@@ -43,6 +49,10 @@ class CloudSignInForm extends StatefulWidget {
   final String regionFieldLabel;
   final String regionHelper;
 
+  /// Whether the vendor has emailed the owner a code and waits for it: shows a
+  /// field for it. Left empty, the sign-in starts over, which sends a new one.
+  final bool asksForCode;
+
   /// The submit button's label.
   final String submitLabel;
 
@@ -60,6 +70,7 @@ class CloudSignInForm extends StatefulWidget {
     required this.regionFieldLabel,
     required this.regionHelper,
     required this.submitLabel,
+    this.asksForCode = false,
   });
 
   @override
@@ -75,6 +86,8 @@ class _CloudSignInFormState extends State<CloudSignInForm> {
   /// not, not as a question everyone has to answer.
   final _region = TextEditingController();
 
+  final _code = TextEditingController();
+
   String? _emailError;
   String? _passwordError;
 
@@ -85,8 +98,15 @@ class _CloudSignInFormState extends State<CloudSignInForm> {
   }
 
   @override
+  void didUpdateWidget(CloudSignInForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.asksForCode) _code.clear();
+  }
+
+  @override
   void dispose() {
     _email.dispose();
+    _code.dispose();
     // The account password never leaves this widget except to be sent;
     // clearing it on the way out means it is not sitting in a controller.
     _password
@@ -112,10 +132,12 @@ class _CloudSignInFormState extends State<CloudSignInForm> {
     });
     if (email.isEmpty || password.isEmpty) return;
     final region = _region.text.trim().toUpperCase();
+    final code = widget.asksForCode ? _code.text.trim() : '';
     final accepted = await widget.onSubmit((
       email: email,
       password: password,
       region: region.isEmpty ? _localeCountry() : region,
+      emailedCode: code.isEmpty ? null : code,
     ));
     if (accepted && mounted) _password.clear();
   }
@@ -158,6 +180,24 @@ class _CloudSignInFormState extends State<CloudSignInForm> {
             errorText: _passwordError,
           ),
         ),
+        if (widget.asksForCode) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _code,
+            enabled: !widget.busy,
+            autofocus: true,
+            autocorrect: false,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(
+              labelText: 'Code from the email',
+              border: OutlineInputBorder(),
+              helperText: 'Leave empty to be sent a new one.',
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         ExpansionTile(
           title: Text(widget.regionTitle),

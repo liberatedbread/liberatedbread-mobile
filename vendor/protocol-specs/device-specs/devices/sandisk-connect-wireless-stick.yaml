@@ -1,0 +1,173 @@
+# SanDisk Connect Wireless Stick — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: igsterious/unstuck (MIT) at fe20806, 2026-10-08: its README, its
+# read-only probe script and the page that replaces the withdrawn app.
+# Nothing here was run by this project, so every fact is `reported`.
+
+device:
+  name: "SanDisk Connect Wireless Stick"
+  manufacturer: "SanDisk (Western Digital)"
+  manufacturer_status: "abandoned"
+  type: "wireless-storage"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "network"
+  notes: >
+    A USB stick with a battery and Wi-Fi of its own, so that phones can read and
+    write it without a cable. SanDisk withdrew the app in 2021.
+
+    The app was only ever a file browser. The stick runs an ordinary WebDAV
+    server on port 80, so any WebDAV client works, and so does a web page kept on
+    the stick itself. The files are also there when it is plugged into USB.
+
+  identification:
+    default_port: 80
+    notes: "Its Wi-Fi name starts with SanDisk. On that network the stick is always 172.25.63.1."
+
+  discovery:
+    none: >
+      No announcement is recorded. On the stick's own Wi-Fi the address is fixed.
+      On a home network, look for it in the router's device list and send
+      OPTIONS /files/, which a WebDAV server answers with a DAV header.
+    identity:
+      stable_keys: ["host"]
+      display: "host"
+    static_ip_required: true
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Works straight away on its own network. Joining a home network is optional."
+    methods:
+      - type: "softap_http"
+        name: "Use the stick's own Wi-Fi"
+        role: "primary"
+        verified: false
+        description: "Join the stick's network and open its file share."
+        softap:
+          ssid_prefix: "SanDisk"
+          ssid_examples: ["SanDisk Connect XXXXXX"]
+          gateway_ip: "172.25.63.1"
+          port: 80
+        steps:
+          - action: "Turn the stick on and join the Wi-Fi network whose name starts with SanDisk."
+            actor: "user"
+            notes: "Android may keep using mobile data, because this network has no internet. Turn mobile data off."
+          - action: "Send PROPFIND http://172.25.63.1/files/ with the header Depth: 1."
+            actor: "client"
+            expect: "207 and an XML listing."
+      - type: "device_ui"
+        name: "Join a home network"
+        role: "alternative"
+        verified: false
+        description: "The stick has a settings page of its own at /myconnect/, where it can be given a home network and a password."
+        steps:
+          - action: "On the stick's own Wi-Fi, open http://172.25.63.1/myconnect/."
+            actor: "user"
+          - action: "Afterwards, sign in at the stick's new address as owner with the stick's password."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The stick's own network keeps working, so the settings page is always reachable."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Name and password of the home network, if one was set"
+        - "The stick's own password, if one was set"
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    pin:
+      source: "user_chosen"
+      notes: "Only on a home network: HTTP Digest or Basic sign-in as owner, with the password set for the stick."
+    notes: "On the stick's own Wi-Fi the file share asks for nothing."
+
+http_endpoints:
+  - method: "GET"
+    path: "/files/{path}"
+    name: "Download a file"
+    description: "Percent-encode the path. Byte ranges are worth trying: the probe asks for one byte first."
+  - method: "PUT"
+    path: "/files/{path}"
+    name: "Upload a file"
+    description: "The body is the file itself, with no wrapping. An existing file is replaced. Not listed under commands, because a command cannot carry a file."
+  - method: "DELETE"
+    path: "/files/{path}"
+    name: "Delete a file or a folder with everything in it"
+    description: "Permanent."
+    advanced: true
+    advanced_reason: "Deletes files for good."
+  - method: "GET"
+    path: "/myconnect/"
+    name: "The stick's settings page"
+    description: "For people, not for programs."
+
+commands:
+  delete:
+    description: "Delete a file, or a folder and everything in it."
+    advanced: true
+    advanced_reason: "Deletes files for good."
+    transport: "http"
+    method: "DELETE"
+    path: "/files/{path}"
+    parameters:
+      path:
+        type: "string"
+        description: "Path below /files/, percent-encoded. A folder ends with a slash."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Plain WebDAV on the stick. No account and no internet."
+
+protocol_details:
+  webdav:
+    root: "/files/, the layout of the AirStash firmware these sticks use. PROPFIND on / is redirected to the settings page and is not a listing."
+    list: >
+      PROPFIND with Depth 1 on a folder, Depth 0 on one item. Ask for
+      resourcetype, getcontentlength, getlastmodified, getcontenttype,
+      quota-available-bytes and quota-used-bytes. If the stick refuses the
+      request body (400, 415, 422, 500 or 501), send it again without one.
+    rename: "MOVE with a full Destination address and Overwrite: F."
+    new_folder: "MKCOL. Some firmware is said to refuse it (405 or 501). Make the folder over USB instead."
+  replacement_page:
+    file: "unstuck.html at the top of the stick"
+    address: "http://172.25.63.1/files/unstuck.html"
+    reason: >
+      A page that comes from the stick itself may use its WebDAV server, so no
+      app is needed. Type http:// in full: the stick has no HTTPS.
+  ports_probed: [21, 22, 23, 80, 139, 443, 445, 5000, 8000, 8080, 8200, 9000]
+
+evidence:
+  code_review: "Read from unstuck's probe script and page. The project does not say which model or firmware it was tried on."
+
+remaining_unknowns:
+  - "Model numbers and firmware versions this was seen on. Running the project's read-only probe.py answers it."
+  - "Whether the older Connect Wireless Flash Drive and Wireless Media Drive use the same paths."
+  - "Whether the stick announces itself on a home network."
+  - "How to reset a forgotten stick password."
+
+helpful_urls:
+  - title: "unstuck"
+    url: "https://github.com/igsterious/unstuck"
+    kind: "implementation"
+    description: "One web page that replaces the app, and a script that asks a stick what it supports."

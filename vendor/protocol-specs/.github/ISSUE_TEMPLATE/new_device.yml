@@ -16,9 +16,13 @@ body:
       label: Primary Protocol
       options:
         - BLE (Bluetooth Low Energy)
+        - Bluetooth Classic
         - WiFi
+        - Wired LAN
         - Zigbee
         - Z-Wave
+        - OBD-II / CAN
+        - UART
         - Other / Unknown
     validations:
       required: true

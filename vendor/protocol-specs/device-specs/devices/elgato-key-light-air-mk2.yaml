@@ -823,7 +823,7 @@ local_access:
     - "mDNS discovery using mf=Elgato, dt=214 and tls presence"
     - "Recovered BLE Wi-Fi credential and ordered owner-PKI installation with independent vectors"
     - "TLS 1.2 WSS identity and CCT read/full-state-write commands"
-    - "Documentary advanced verification, restart/reset and firmware surfaces"
+    - "Documentary advanced verification, reset and firmware surfaces, and an ordinary restart"
   not_covered:
     - "Live confirmation of custom-chain acceptance or a particular certificate profile"
     - "Generic consumer execution before a dedicated BLE + mTLS WebSocket handler exists"

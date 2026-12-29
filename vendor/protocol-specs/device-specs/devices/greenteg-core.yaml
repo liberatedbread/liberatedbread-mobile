@@ -1,0 +1,220 @@
+# greenTEG CORE body temperature sensor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - CoreBodyTemp/CoreBodyTemp at 6e058de6205ce2fcd8f7a42274ceeb945ab744fa:
+#     the vendor's Bluetooth specification 2.2 and implementation notes 3.3.
+
+device:
+  name: "greenTEG CORE Body Temperature Sensor"
+  manufacturer: "greenTEG AG"
+  manufacturer_status: "active"
+  aliases: ["CORE", "CORE 2", "CORE Body Temp"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's Bluetooth documents. Not tried on a CORE by this project."
+  protocol: "ble"
+  type: "body-temperature-sensor"
+  category: "health"
+  safety_advisory:
+    severity: "warning"
+    summary: "Core temperature here is an estimate for training. It is not a medical reading or a heat-illness alarm."
+    detail: "It is worked out from skin temperature, heat flow and heart rate. Do not use it to decide that someone is safe to go on. Stop and get help for signs of heat illness whatever it says."
+  notes: >
+    A sensor worn on the chest that estimates core body temperature. It sends
+    a reading about once a second over Bluetooth, and also over ANT+. Live
+    readings only: the vendor documents no way to fetch history.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://github.com/CoreBodyTemp/CoreBodyTemp"
+        title: "CoreBodyTemp"
+        covers: "Services, readings and the control point."
+    notes: "The vendor publishes the Bluetooth service."
+
+  identification:
+    service_uuids: ["00002100-5b1e-4347-b07c-97b514dae121", "00004200-f366-40b2-ac37-70cce0aa83b1"]
+    manufacturer_data:
+      company_id: 3062
+      company_id_hex: "0x0BF6"
+      description: "Holds the core temperature; see payload_formats.CoreBroadcast."
+    notes: "The vendor says to match either service and not the name. The second one is from older firmware. The services are in the scan response, so scan actively."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00002100-5b1e-4347-b07c-97b514dae121", "00004200-f366-40b2-ac37-70cce0aa83b1"]
+        notes: "Scan actively. The temperature is in the broadcast, so listening is enough for that."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The vendor's app is only needed for updates and its own features."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The vendor's Bluetooth documents."
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Wear the sensor so that it wakes up."
+            actor: "user"
+          - action: "Connect and subscribe to 2101."
+            actor: "client"
+            expect: "A reading about once a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not covered in the vendor's Bluetooth documents."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The service needs no pairing, so anyone nearby can read it while it is free."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The vendor lists no security on this service."
+
+services:
+  - uuid: "00002100-5b1e-4347-b07c-97b514dae121"
+    name: "CoreTemp"
+    characteristics:
+      - uuid: "00002101-5b1e-4347-b07c-97b514dae121"
+        name: "Core Body Temperature"
+        properties: ["read", "notify"]
+        notes: "Low byte first. Every field is always present; the flags say which to trust."
+        format:
+          - {offset: 0, length: 1, name: "flags", type: "uint8", role: "framing", notes: "Bit 0 skin temperature valid, 1 reserved value valid, 2 quality valid, 3 temperatures are in °F, 4 heart rate valid, 5 heat strain valid."}
+          - {offset: 1, length: 2, name: "core_temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C", no_reading: {values: {0x7FFF: "not available"}}, notes: "°F if bit 3 of the flags is set."}
+          - {offset: 3, length: 2, name: "skin_temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C", notes: "°F if bit 3 of the flags is set. Ignore unless bit 0 is set."}
+          - {offset: 5, length: 2, name: "core_reserved", type: "int16", endianness: "little", role: "framing", notes: "Reserved by the vendor."}
+          - {offset: 7, length: 1, name: "quality", type: "uint8", mask: 0x07, values: {0: "Invalid", 1: "Poor", 2: "Fair", 3: "Good", 4: "Excellent", 7: "Not available"}}
+          - {offset: 7, length: 1, name: "heart_rate_state", type: "uint8", mask: 0x30, values: {0: "Not supported", 1: "No signal", 2: "Receiving", 3: "Not available"}, notes: "Whether the sensor is getting a heart rate from a strap."}
+          - {offset: 8, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", no_reading: {values: {0: "no heart rate"}}, notes: "Ignore unless bit 4 of the flags is set."}
+          - {offset: 9, length: 1, name: "heat_strain_index", type: "uint8", scale: 0.1, no_reading: {values: {0xFF: "invalid"}}, notes: "Ignore unless bit 5 of the flags is set. 0 is a real value."}
+      - uuid: "00002102-5b1e-4347-b07c-97b514dae121"
+        name: "Control Point"
+        properties: ["write", "indicate"]
+        notes: "Turn on indications before writing. Each reply is 80, the opcode it answers, then 1 done, 2 not supported, 3 bad value or 4 failed. See protocol_details.control_point."
+        commands:
+          send_heart_rate:
+            description: "Give the sensor a heart rate you measured yourself. Send real values as they change; the same number for more than 15 seconds lowers the quality."
+            template: [0x13, "{bpm}"]
+            parameters:
+              bpm: {type: "uint8", min: 30, max: 240, unit: "bpm", description: "Heart rate."}
+            verification: "reported"
+          stop_heart_rate:
+            description: "Stop using a heart rate sent this way."
+            value: [0x13]
+            verification: "reported"
+  - uuid: "00001809-0000-1000-8000-00805f9b34fb"
+    name: "Health Thermometer"
+    notes: "Standard, about every 10 seconds. 2a1c is the temperature, as an 11073 32-bit float where 0x007FFFFF is no reading. 2a1d is the type, which is 2 for body."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+
+payload_formats:
+  CoreBroadcast:
+    description: "Manufacturer data including the two company bytes. Low byte first."
+    fields:
+      - {index: 0, length: 2, name: "company", role: "framing", description: "f6 0b."}
+      - {index: 2, length: 1, name: "version", role: "framing", description: "0."}
+      - {index: 3, length: 1, name: "status", role: "framing", description: "The low 4 bits are normally 4, measuring."}
+      - {index: 4, length: 2, name: "core_temperature", unit: "C", scale: 0.001, description: "Unsigned."}
+    example: "f6 0b 00 04 b3 91"
+  CoreReading:
+    description: "The vendor's example values for 2101."
+    fields:
+      - {index: 0, length: 10, name: "reading", description: "See 2101."}
+    example: "37 19 0f 5c 0d 2f 00 11 00 27"
+    parse_rules:
+      - "The vendor's document has a stray a4 in this string, and says 35.22 °C for the skin. The bytes 5c 0d are 34.20 °C."
+
+protocol_details:
+  control_point:
+    heart_rate_straps: "The sensor can listen to a strap itself. 02 and 03 add and remove an ANT+ strap; 06 and 07 add and remove a Bluetooth one by its 6-byte address. 01 and 11 clear the lists, 04 and 08 count them, 0A and 0D scan. See the vendor's document for the rest of each message."
+  ant_plus:
+    device_type: 127
+
+entities:
+  - platform: "sensor"
+    name: "Core Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "core_temperature"
+  - platform: "sensor"
+    name: "Skin Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "skin_temperature"
+  - platform: "sensor"
+    name: "Heart Rate"
+    unit: "bpm"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "heart_rate"
+  - platform: "sensor"
+    name: "Heat Strain Index"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "heat_strain_index"
+  - platform: "sensor"
+    name: "Reading Quality"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "quality"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+
+remaining_unknowns:
+  - "What the older service 00004200-f366-40b2-ac37-70cce0aa83b1 still does on current firmware."
+  - "How many phones or watches can connect at once."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "CoreBodyTemp/CoreBodyTemp at 6e058de6205ce2fcd8f7a42274ceeb945ab744fa"
+      url: "https://github.com/CoreBodyTemp/CoreBodyTemp"
+      description: "Bluetooth specification 2.2 and implementation notes 3.3."
+
+helpful_urls:
+  - title: "CoreBodyTemp/CoreBodyTemp"
+    url: "https://github.com/CoreBodyTemp/CoreBodyTemp"
+    kind: "protocol_writeup"
+    description: "The vendor's Bluetooth and ANT+ documents."

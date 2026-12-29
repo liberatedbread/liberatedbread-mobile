@@ -19,16 +19,10 @@ import pytest
 
 import _lan_inventory as lan
 from _lan_discovery import ServiceRecord
-from generate_blocklists import load_specs
 
 ROBOT, LAPTOP, TV = "80:a5:89:00:00:01", "80:a5:89:00:00:03", "02:00:00:00:00:02"
 LOOPBACK = lan.Network("127.0.0.1", ipaddress.ip_network("127.0.0.0/8"))
 HOME = lan.Network("192.168.1.20", ipaddress.ip_network("192.168.1.0/24"), "192.168.1.1")
-
-
-@pytest.fixture(scope="module")
-def specs() -> dict[str, dict]:
-    return load_specs()
 
 
 def _spec(**identification) -> dict:

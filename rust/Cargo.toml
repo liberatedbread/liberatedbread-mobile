@@ -58,21 +58,10 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 # in declared order — a BTreeMap-backed Map would alphabetize the keys and diff
 # against nothing.
 serde_json = { version = "1", features = ["preserve_order"] }
-# default-features off, MINUS the two unicode features the schema's own
-# pattern vocabulary needs: `\d`/`\w`/`\s`/`\b` compile only with
-# `unicode-perl`, and `(?i)` only with `unicode-case` — upstream validates
-# patterns with Python `re`, which accepts all of those, so a catalogue
-# author writing `^S\d` must not ship a matcher that silently matches
-# nothing. What stays off is the rest of the tables (`\p{...}` property
-# classes, ~1 MB of binary no spec writes). A pattern that needs those still
-# fails closed — regex_for caches the compile failure and the matcher
-# matches nothing, the same as any other uncompilable pattern.
-regex = { version = "1", default-features = false, features = [
-    "std",
-    "perf",
-    "unicode-perl",
-    "unicode-case",
-] }
+# What specs match names with (`spec::matcher_regex`). Upstream checks patterns
+# with Python `re`, so this has to take what that takes: `(?!...)`, which the
+# plain regex crate cannot, and `\d`/`\w`/`(?i)`, which need its unicode tables.
+fancy-regex = "0.22"
 thiserror = "2"
 anyhow = "1"
 # EXPORT COMPLIANCE: everything below is a standard, published algorithm, which
@@ -136,6 +125,7 @@ gif = { version = "0.14", default-features = false, features = ["color_quant", "
 # at 720 dpi does not fit in a phone's memory, and stamped with their physical
 # size, which dart:ui's encoder cannot do. MIT OR Apache-2.0.
 png = "0.18"
+if-addrs = "0.16"
 
 # Desktop serial ports, for programming a radio over a USB cable on Linux,
 # macOS and Windows — the one transport in the Rust core (AGENTS.md says why). MPL-2.0:

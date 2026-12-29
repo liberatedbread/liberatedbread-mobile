@@ -54,7 +54,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/<target_id>.md
+- device-specs/devices/<target_id>.yaml
 - include message formats, UUIDs, examples, and tests.
 
 ## References (URLs only)

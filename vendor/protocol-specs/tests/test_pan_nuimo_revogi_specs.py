@@ -26,12 +26,16 @@ def scan_method(spec: dict) -> dict:
     return spec["device"]["discovery"]["methods"][0]["ble"]
 
 
-@pytest.mark.parametrize(("raw", "celsius"), [("0000", 0), ("2003", 25), ("401f", 250)])
+@pytest.mark.parametrize(
+    ("raw", "celsius"), [("0000", 0), ("2003", 25), ("401f", 250), ("70fe", -12.5)]
+)
 def test_pantelligent_temperature(raw, celsius):
+    # Signed: the fault values are the two ends of the int16 range.
     field = characteristic(load("pantelligent"), "66f90002")["format"][0]
-    assert (field["type"], field["endianness"]) == ("uint16", "little")
-    assert set(field["no_reading"]["values"]) == {0x7FFF, 0x8000}
-    assert struct.unpack("<H", bytes.fromhex(raw))[0] * field["scale"] == celsius
+    assert (field["type"], field["endianness"]) == ("int16", "little")
+    assert set(field["no_reading"]["values"]) == {32767, -32768}
+    assert struct.unpack("<h", bytes.fromhex("0080"))[0] in field["no_reading"]["values"]
+    assert struct.unpack("<h", bytes.fromhex(raw))[0] * field["scale"] == celsius
 
 
 def test_pantelligent_counter_repeats_every_five_seconds():
@@ -64,6 +68,13 @@ def test_every_revogi_command_is_a_well_formed_frame():
     assert bytes(commands["request_state"]["value"]).hex() == "0f050400000005ffff"
     assert commands["power_off"]["value"][7] == 0xFF
     assert commands["power_on"]["value"][7] == 0xFE
+
+
+def test_revogi_factory_reset_is_advanced():
+    commands = characteristic(load("revogi-delite"), "0000fff3")["commands"]
+    assert commands["restore_defaults"]["advanced"] is True
+    assert "erased" in commands["restore_defaults"]["advanced_reason"]
+    assert not any(c.get("advanced") for n, c in commands.items() if n != "restore_defaults")
 
 
 def test_revogi_does_not_claim_the_shared_service():

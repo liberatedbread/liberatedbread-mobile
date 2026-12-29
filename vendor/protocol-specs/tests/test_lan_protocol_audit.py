@@ -275,6 +275,15 @@ def test_divoom_post_json_examples_and_token_scope():
     assert "separate app channel on port 9000" in setup
     assert "DeviceToken" in setup
     assert "required for all local HTTP commands" not in setup
+    assert "http://{device_ip}:9000/divoom_api" in setup
+    assert "hardware versions 90 and 92" in " ".join(endpoints["post_api"]["description"].split())
+    assert "hardware version 96" in endpoints["divoom_api"]["description"]
+
+    routes = spec["protocol_details"]["documented_lan_routes"]["routes"]
+    by_version = {v: (r["port"], r["path"]) for r in routes for v in r["hardware_versions"]}
+    assert by_version == {90: (80, "/post"), 92: (80, "/post"), 96: (9000, "/divoom_api")}
+    for route in routes:
+        assert endpoints[route["endpoint"]]["path"] == route["path"]
 
 
 def test_kasa_rejoin_and_hisense_product_specific_discovery():

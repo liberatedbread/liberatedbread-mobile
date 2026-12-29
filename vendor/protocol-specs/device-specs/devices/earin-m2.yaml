@@ -1,0 +1,231 @@
+# Earin M-2 Earbuds — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static review of the Android app com.earin.earin 1.0.19. See
+# research-notes/earin-m1.md for its hash and for what is known about the product.
+# The answers were read from the maker's own public test tool,
+# iAmPlus/factory-test-app-android at 74a5245, which has no license; no code from
+# it is used here.
+# Nothing here was tried on hardware, so every fact is `reported`.
+# The test vectors are invented (tests/test_app_review_specs.py).
+
+device:
+  name: "Earin M-2 Earbuds"
+  manufacturer: "Earin"
+  manufacturer_status: "shutdown"
+  model: "M-2"
+  type: "earbuds"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "earbuds"
+  notes: >
+    True-wireless earbuds from 2017. The company was dissolved. They still work as
+    ordinary Bluetooth headphones, but the battery level, name and bass boost need
+    the app. The control protocol is short lines of text over Bluetooth LE.
+
+    The older M-1 uses a different app and the A-3 came later. Nobody has shown
+    that either one answers these commands.
+
+  identification:
+    service_uuids: ["be7386e3-8627-cf85-d743-dab853c7da70"]
+    notes: "The app looks for the service, not for a name."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["be7386e3-8627-cf85-d743-dab853c7da70"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "No account and no app setup. The earbuds have to be paired as headphones; see pairing."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The app."
+        description: "Pair, connect, subscribe twice, then ask for the version."
+        ble:
+          service_uuid: "be7386e3-8627-cf85-d743-dab853c7da70"
+          write_characteristic: "19df2d7b-c4d0-47ff-a8f4-61173f363a42"
+          read_characteristic: "19df2d7b-c4d0-47ff-a8f4-61173f363a42"
+        steps:
+          - action: "Pair the earbuds in the Bluetooth settings."
+            actor: "user"
+          - action: "Connect over Bluetooth LE and subscribe to 19df2d7b-c4d0-47ff-a8f4-61173f363a42 and 619a19cb-64d4-4728-81f4-3684aa7bcc66."
+            actor: "client"
+          - action: "Write read_version."
+            actor: "client"
+            expect: "A line that starts with GET VERSION OK."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond", "Name and sound settings"]
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app makes the bond before it connects over Bluetooth LE."
+
+initialization:
+  - characteristic: "19df2d7b-c4d0-47ff-a8f4-61173f363a42"
+    subscribe: true
+  - characteristic: "619a19cb-64d4-4728-81f4-3684aa7bcc66"
+    subscribe: true
+
+services:
+  - uuid: "be7386e3-8627-cf85-d743-dab853c7da70"
+    name: "Control"
+    characteristics:
+      - uuid: "19df2d7b-c4d0-47ff-a8f4-61173f363a42"
+        name: "Requests and answers"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: >
+          Lines of ASCII text that end with a carriage return (0d) and no line
+          feed. The answer comes back as a notification on this same
+          characteristic: the command, then OK or FAIL, then the data in square
+          brackets. Send one request at a time.
+        commands:
+          read_version:
+            description: "Firmware version."
+            value: [0x47, 0x45, 0x54, 0x20, 0x56, 0x45, 0x52, 0x53, 0x49, 0x4F, 0x4E, 0x0D]
+            verification: "reported"
+          read_serial:
+            description: "Serial number."
+            value: [0x47, 0x45, 0x54, 0x20, 0x53, 0x45, 0x52, 0x49, 0x41, 0x4C, 0x0D]
+            verification: "reported"
+          read_name:
+            description: "Bluetooth name."
+            value: [0x47, 0x45, 0x54, 0x20, 0x4E, 0x41, 0x4D, 0x45, 0x0D]
+            verification: "reported"
+          read_sound_mode:
+            description: "Sound mode."
+            value: [0x47, 0x45, 0x54, 0x20, 0x53, 0x4F, 0x55, 0x4E, 0x44, 0x20, 0x4D, 0x4F, 0x44, 0x45, 0x0D]
+            verification: "reported"
+          read_audio_enhancement:
+            description: "Bass boost level, as decimal text."
+            value: [0x47, 0x45, 0x54, 0x20, 0x41, 0x55, 0x44, 0x49, 0x4F, 0x20, 0x45, 0x4E, 0x48, 0x41, 0x4E, 0x43, 0x45, 0x4D, 0x45, 0x4E, 0x54, 0x0D]
+            verification: "reported"
+          read_audio_enhancement_bounds:
+            description: "Lowest and highest bass boost level."
+            value: [0x47, 0x45, 0x54, 0x20, 0x41, 0x55, 0x44, 0x49, 0x4F, 0x20, 0x45, 0x4E, 0x48, 0x41, 0x4E, 0x43, 0x45, 0x4D, 0x45, 0x4E, 0x54, 0x20, 0x42, 0x4F, 0x55, 0x4E, 0x44, 0x53, 0x0D]
+            verification: "reported"
+          read_charging_voltage:
+            description: "Charging voltage."
+            value: [0x47, 0x45, 0x54, 0x20, 0x56, 0x43, 0x48, 0x47, 0x0D]
+            verification: "reported"
+          read_rssi:
+            description: "Signal strength."
+            value: [0x47, 0x45, 0x54, 0x20, 0x52, 0x53, 0x53, 0x49, 0x0D]
+            verification: "reported"
+          read_link_quality:
+            description: "Link quality."
+            value: [0x47, 0x45, 0x54, 0x20, 0x4C, 0x49, 0x4E, 0x4B, 0x51, 0x55, 0x41, 0x4C, 0x49, 0x54, 0x59, 0x0D]
+            verification: "reported"
+          request_battery:
+            description: "Ask for battery readings. They come as events. GET VBAT does not work on the M-2."
+            value: [0x44, 0x4F, 0x20, 0x56, 0x42, 0x41, 0x54, 0x20, 0x45, 0x56, 0x45, 0x4E, 0x54, 0x0D]
+            verification: "reported"
+      - uuid: "619a19cb-64d4-4728-81f4-3684aa7bcc66"
+        name: "Events"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Lines that start with EVENT and a space. Only events come here, never answers."
+      - uuid: "c40a47f8-b5fb-462f-b259-84b65b02aa57"
+        name: "Firmware update"
+        properties: ["write", "notify"]
+        notes: "Leave it alone; see features[type: firmware_update]."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["custom"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "unknown"
+      services: ["be7386e3-8627-cf85-d743-dab853c7da70"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        Frames are a command byte, a uint16 big-endian length, the data and a
+        CRC-16/XMODEM, big-endian. The app starts it with a text command. No firmware file is known, so the update
+        commands are left out.
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account."
+
+protocol_details:
+  text_format:
+    plain: "GET VERSION, then 0d"
+    with_data: "SET NAME, a space, [, a length byte, the data, ], then 0d"
+    length: "The size of the data before escaping. The length byte itself is not escaped."
+    escaping: "In the data, 0d becomes 7d 2d and 7d becomes 7d 9d."
+    answer: "The command, a space, OK or FAIL, then maybe data in square brackets and a comment after a comma. Brackets can be nested. Wait for the 0d after the closing bracket: a notification may hold only part of a line."
+    battery: "<1 if this is the bud you are connected to>,<millivolts>,<percent>"
+  other_commands:
+    notes: "The app has 86 commands. These look useful, but their data was not worked out or they change something."
+    settings: ["SET NAME", "SET SOUND MODE", "SET AUDIO ENHANCEMENT", "SET VOL TRIM", "SET AUTO POWER OFF TIME", "SET PASSTHROUGH MODES", "SET NOISE LEVEL"]
+    playback: ["DO PLAY", "DO PAUSE", "DO SKIP FORWARD", "DO SKIP BACKWARDS"]
+    avoid: "Do not send SET PSKEY, DO REMOVE PSKEY, SET FILESYSTEM DEFAULTS, DO ENTER DFU MODE, DO ENTER DUT MODE or DO UNPAIR ALL. They are factory and repair commands."
+  bluetooth_classic:
+    notes: "If the Bluetooth LE connection fails with Android error 133, the app sends the same text over the serial port profile (00001101-0000-1000-8000-00805f9b34fb)."
+  test_vectors:
+    origin: "Built here; not captured from earbuds."
+    read_version: "4745542056455253494f4e0d"
+    set_name_AB: "534554204e414d45205b0241425d0d"
+    escaped_data: {data: "0d417d", sent: "5b037d2d417d9d5d"}
+    battery_text: {text: "1,3900,80", this_bud: true, millivolts: 3900, percent: 80}
+    update_crc: {data: "313233343536373839", crc: "31c3"}
+
+evidence:
+  documentation_review: >
+    The requests are in both the app and the maker's test tool, and match. The
+    layout of the answers was read from the test tool only, because that part of
+    the app did not decompile.
+
+remaining_unknowns:
+  - "What the answers really look like. A log of read_version and request_battery would show it."
+  - "Whether the M-1 answers the same commands."
+  - "Whether each bud shows up as its own Bluetooth LE device."
+
+helpful_urls:
+  - title: "Factory test app for Earin and i.am+ earbuds"
+    url: "https://github.com/iAmPlus/factory-test-app-android"
+    kind: "implementation"
+    description: "The maker's test tool. It has no license, so read it but do not copy from it."
+  - title: "Earin M-2 manual"
+    url: "https://www.manualslib.com/manual/1856132/Earin-M-2.html"
+    kind: "manual"
+    description: "Pairing and everyday use."

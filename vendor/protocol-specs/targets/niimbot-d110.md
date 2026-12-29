@@ -54,7 +54,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/niimbot-d110.md
+- device-specs/devices/niimbot-d110.yaml
 
 ## References (URLs only)
 - https://github.com/MultiMote/niimblue (Web Bluetooth client — VERIFIED exists)

@@ -1,0 +1,1106 @@
+# Pentair ScreenLogic / ScreenLogic2 Protocol Adapter — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public, clean-room — derived facts only):
+#   - dieselrabbit/screenlogicpy (Python; backs Home Assistant's core
+#     `screenlogic` integration): discovery.py, requests/*.py, const/msg.py,
+#     device_const/*.py and its notes/ folder of annotated frame dumps.
+#   - parnic/node-screenlogic (Node.js): index.ts, messages/*.ts,
+#     utils/PasswordEncoder.ts.
+#   - Home Assistant core's screenlogic manifest (DHCP matcher, iot_class).
+# No vendor app was fetched or decompiled. All byte vectors below are built
+# from invented values (documentation-range address, placeholder MAC tail).
+#
+# Scope: the ScreenLogic protocol adapter "brick" that bridges an IntelliTouch,
+# EasyTouch or SunTouch outdoor panel's RS-485 bus to the LAN. IntelliCenter
+# panels speak a different, JSON-over-WebSocket API on the panel itself (see
+# research-notes/pentair-intellicenter.md); that is out of scope here.
+
+device:
+  name: "Pentair ScreenLogic / ScreenLogic2 Protocol Adapter"
+  manufacturer: "Pentair"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Every fact comes from two
+      independent open-source clients, dieselrabbit/screenlogicpy (which Home
+      Assistant's core integration ships) and parnic/node-screenlogic, read
+      on 2026-12-27; the two agree on the header, the message codes, the
+      connect string, the login layout and the request payloads used here.
+      tests/test_pentair_screenlogic_spec.py rebuilds every command frame
+      from the header rule and decodes the synthetic replies in
+      payload_formats with nothing but the standard library.
+  protocol: "lan"
+  transport: "tcp"
+  category: "hub"
+  aliases:
+    - "ScreenLogic2 Protocol Adapter"
+    - "ScreenLogic Interface Kit"
+    - "Pentair protocol adapter"
+  notes: >
+    The ScreenLogic protocol adapter is a small box wired to the COM port
+    (RS-485) of a Pentair IntelliTouch, EasyTouch or SunTouch pool and spa
+    controller and to the home network by Ethernet. Everything the vendor's
+    ScreenLogic apps do, they do through it: read water and air
+    temperature, turn circuits (pump, spa, lights, cleaner, features) on and
+    off, set heat setpoints and heat modes, and read and set the salt
+    chlorinator and IntelliChem chemistry controller. The vendor's remote
+    access goes through a Pentair dispatcher service, but the LAN path
+    described here needs no account and no internet.
+
+    DISCOVERY: broadcast the eight bytes 01 00 00 00 00 00 00 00 to UDP
+    255.255.255.255:1444. Every adapter on the segment answers with a
+    40-byte datagram carrying its IPv4 address, its TCP port (80 by
+    default), a gateway type and subtype, and a name of the form
+    "Pentair: XX-XX-XX" (the last three bytes of its MAC).
+
+    CONTROL: one TCP connection to that port. First send the ASCII
+    connect string "CONNECTSERVERHOST" followed by CR LF CR LF (no
+    header). Then every message, both ways, is an 8-byte little-endian
+    header (u16 message id, u16 message code, u32 payload length) followed
+    by the payload. A request with code N is answered by code N+1. The
+    session opens with a challenge (code 14; the reply carries the
+    adapter's MAC address as a string) and a login (code 27). On the LAN
+    the login's 16-byte password field is ignored: both clients send zeros
+    or a dummy, and the adapter accepts it. The remote-access password
+    only matters on the cloud dispatcher path.
+
+    PAYLOADS: integers are little-endian u32 / i32 almost everywhere;
+    strings are a u32 length (high bit set means UTF-16) followed by the
+    bytes padded to a multiple of four. The IntelliChem reply (code 12593)
+    is the exception: most of its fields are BIG-endian. Temperatures are
+    whole degrees in whichever unit the panel is set to; the controller
+    configuration reply says which.
+
+    PUSH: after an add-client request (code 12522) the adapter streams
+    unsolicited status (12500), chemistry (12505) and light-colour (12504)
+    messages on the same socket. Adapter-initiated messages carry message
+    ids from 32767 upward. screenlogicpy pings (code 16) every 300 s to keep
+    the subscription alive.
+
+    SAFETY: this drives pumps, heaters and chemical feeders. Circuit,
+    heater, chlorinator and chemistry writes are declared `advanced`, and
+    device.safety_advisory says why.
+
+    SECURITY: no credential protects the LAN path. Anything that can reach
+    the adapter's TCP port can switch the pump and heater. Keep it on a
+    trusted segment and never forward the port to the internet.
+
+  safety_advisory:
+    severity: "warning"
+    summary: >-
+      This switches pool pumps and heaters and sets chlorine and chemical
+      dosing remotely, with nobody at the equipment pad.
+    detail: >-
+      Turning a pump off while a heater or chlorinator depends on its flow,
+      or running a pump with closed valves or low water, can damage
+      equipment. The panel's own flow and freeze interlocks are what protect
+      it, and this spec does not change them or confirm that they work. A
+      spa heat setpoint can make water hot enough to scald or overheat a
+      bather. The panel's configured maximum is the only limit, and it is
+      read from the controller configuration. Chlorinator output, super
+      chlorinate and IntelliChem pH and ORP setpoints change how much
+      chemical goes into water people swim in, and an overdose is not
+      visible until someone tests the water. Check the pool in person
+      before and after a remote change, test the water after changing a
+      chemistry setting, and keep the circuits a pump needs under the
+      panel's control. This project is not affiliated with Pentair, and the
+      equipment's own manuals govern its use.
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/dieselrabbit/screenlogicpy"
+    license: "GPL-3.0"
+    notes: >
+      Pentair publishes no protocol documentation. Two independent open
+      implementations exist: screenlogicpy (GPL-3.0), which Home Assistant's
+      core `screenlogic` integration depends on (iot_class local_push), and
+      node-screenlogic (MIT), which also implements the remote dispatcher
+      login. screenlogicpy's notes/ folder holds annotated frame dumps from
+      its author's own system. Both are better tested against hardware than
+      this document.
+
+  identification:
+    default_port: 80
+    mac_prefixes:
+      - "00:C0:33"
+    lan_protocols:
+      - "pentair-screenlogic"
+    notes: >
+      00:C0:33 is the OUI Home Assistant's DHCP matcher pairs with a
+      hostname starting "pentair" for this integration. Port 80 names no
+      vendor on its own. The strong signal is an answer to the UDP 1444
+      probe, which only a ScreenLogic adapter sends.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 1444
+          broadcast_address: "255.255.255.255"
+          probe_hex: "0100000000000000"
+          passive_ok: false
+          response_format: "binary"
+          response_match:
+            - source: "binary:check"
+              match: "exact"
+              value: "2"
+              description: "First u32 of the reply. Both clients reject a reply where it is not 2."
+            - source: "binary:gateway_name"
+              match: "prefix"
+              value: "Pentair:"
+              description: "The adapter names itself \"Pentair: XX-XX-XX\" from byte 12. Another device on UDP 1444 that happens to start with 2 is not this one."
+          identity_mapping:
+            stable_keys:
+              - source: "binary:gateway_name"
+            display:
+              source: "binary:gateway_name"
+        notes: >
+          Reply layout (protocol_details.screenlogic_protocol.discovery):
+          u32 check (2), four address bytes in network order, u16 LE TCP
+          port, u8 gateway type, u8 gateway subtype, then the
+          null-padded gateway name from byte 12. node-screenlogic ignores
+          replies shorter than 40 bytes. Use the port from the reply
+          rather than assuming 80. The broadcast does not cross VLANs or
+          subnets; on a segmented network connect to a known address
+          instead.
+    identity:
+      stable_keys: ["mac"]
+      display: "gateway_name"
+      notes: >
+        The MAC address arrives as a string ("00-C0-33-XX-XX-XX") in the
+        reply to the challenge on the TCP session, which is the stable
+        key. The discovery name carries only its last three bytes.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The adapter is installed, not provisioned: it is wired to the
+      panel's COM port and to the router by Ethernet, and takes a DHCP
+      address. There is no access point, no Wi-Fi credential and no
+      account step on the LAN path. Installation wiring is the installer's
+      job and follows Pentair's installation guide; it is summarised here
+      only so a reader knows nothing further is needed.
+    methods:
+      - type: "wired"
+        verified: false
+        description: >
+          Connect the adapter to the controller's COM port and to the
+          router by Ethernet, power it, and find it with the UDP 1444
+          broadcast.
+        steps:
+          - action: "Wire the adapter to the controller's RS-485 COM port and connect its Ethernet port to the router, as Pentair's installation guide describes."
+            actor: "user"
+          - action: "Wait for the adapter to take a DHCP address."
+            actor: "device"
+            timeout_seconds: 120
+          - action: "Broadcast the discovery probe to UDP 1444 and read the reply's address and port."
+            actor: "client"
+            expect: "A 40-byte reply naming the adapter \"Pentair: XX-XX-XX\" and its TCP port."
+          - action: "Open the TCP session: connect string, challenge, login."
+            actor: "client"
+            expect: "The challenge reply carries the adapter's MAC; the login is answered with code 28."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Not established for the adapter. What a client depends on (circuits,
+        schedules, setpoints, the temperature unit) lives in the controller,
+        so an adapter reset is not expected to change the LAN protocol; it
+        may clear the remote-access password and any static address set
+        through the vendor app.
+      notes: >
+        Neither open-source client nor any source read for this spec
+        documents a reset of the adapter itself. Its configuration that
+        matters here (circuits, schedules, setpoints) lives in the
+        controller, not the adapter, and the LAN path needs nothing a reset
+        would clear.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        A wired DHCP client: plugging the adapter into a new router is the
+        whole procedure. Rediscover it with the UDP broadcast, because the
+        address may change.
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Remote-access password (used only on the vendor dispatcher path)"
+      issued_to_client: []
+      notes: >
+        Nothing is issued to a LAN client. The remote-access password is set
+        through the vendor app and gates only the dispatcher (internet)
+        connection; node-screenlogic encrypts the challenge string under it
+        for that path, and both clients send zeros or a dummy value locally.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: >
+        If the adapter stops answering, close other clients (the vendor app,
+        a second home-automation integration) and reconnect. screenlogicpy
+        serialises its requests and reconnects on timeout; heavy parallel
+        clients are reported to wedge the adapter until it is power-cycled.
+      notes: >
+        Several clients (the vendor app and a home-automation integration)
+        are routinely connected at once, so the adapter is not single-client,
+        but how many sessions it holds is not documented.
+    enter_pairing_mode:
+      required: false
+    notes: >
+      Nothing pairs. The session has a challenge and a login, but on the LAN
+      the login's password field is not checked: screenlogicpy sends a
+      16-character dummy, node-screenlogic sends sixteen zero bytes and
+      labels the field unused for local connections, and Home Assistant's
+      config flow asks only for an address and port. The network is the only
+      gate. A login the adapter refuses is answered with code 13.
+
+# The connect string and login run once per TCP session, before anything
+# else. Each step names a `commands` entry; the connect string has no
+# header and no reply.
+initialization:
+  - command: "connect_string"
+    description: "Send CONNECTSERVERHOST CR LF CR LF, unframed. screenlogicpy waits 250 ms before the next step."
+    delay_ms: 250
+    expect_response: false
+  - command: "challenge"
+    description: "Challenge request; the reply (code 15) carries the adapter's MAC address string."
+  - command: "login"
+    description: "Local login; the reply is code 28. Code 13 means rejected."
+
+protocol_handler: "pentair_screenlogic"
+
+protocol_details:
+  screenlogic_protocol:
+    verification: "reported"
+    discovery:
+      transport: "UDP broadcast to 255.255.255.255:1444 from an ephemeral port; replies come back to that port."
+      probe_hex: "01 00 00 00 00 00 00 00"
+      reply_layout:
+        - {offset: 0, length: 4, name: "check", type: "uint32", endianness: "little", notes: "2 on a valid reply. screenlogicpy calls it a checksum, node-screenlogic a type."}
+        - {offset: 4, length: 4, name: "address", type: "bytes", notes: "IPv4 address, first octet first."}
+        - {offset: 8, length: 2, name: "port", type: "uint16", endianness: "little"}
+        - {offset: 10, length: 1, name: "gateway_type", type: "uint8"}
+        - {offset: 11, length: 1, name: "gateway_subtype", type: "uint8"}
+        - {offset: 12, length: 28, name: "gateway_name", type: "string", notes: "ASCII, null-padded. \"Pentair: XX-XX-XX\"."}
+      synthetic_reply_hex: "02 00 00 00 c0 a8 01 32 50 00 02 02 50 65 6e 74 61 69 72 3a 20 44 44 2d 45 45 2d 46 46 00 00 00 00 00 00 00 00 00 00 00"
+      synthetic_reply_expected:
+        address: "192.168.1.50"
+        port: 80
+        gateway_type: 2
+        gateway_subtype: 2
+        gateway_name: "Pentair: DD-EE-FF"
+      notes: "The synthetic reply is invented: a documentation-range address, a placeholder MAC tail and made-up type bytes."
+    connect_string:
+      ascii: "CONNECTSERVERHOST\\r\\n\\r\\n"
+      hex: "43 4f 4e 4e 45 43 54 53 45 52 56 45 52 48 4f 53 54 0d 0a 0d 0a"
+      notes: "Sent once, immediately after the TCP connect, with no header. The adapter sends nothing back for it."
+    header:
+      length: 8
+      layout:
+        - {offset: 0, length: 2, name: "message_id", type: "uint16", endianness: "little", notes: "Client-chosen and echoed in the reply. node-screenlogic calls it the sender id and sends 0; screenlogicpy counts 0-32766. Adapter-initiated push messages use ids from 32767 upward."}
+        - {offset: 2, length: 2, name: "message_code", type: "uint16", endianness: "little", notes: "A reply's code is the request's code plus one."}
+        - {offset: 4, length: 4, name: "payload_length", type: "uint32", endianness: "little", notes: "Payload bytes after the header; the header is not counted."}
+      stream_splitting: >
+        TCP delivers messages split and coalesced. Buffer until at least 8
+        bytes, read payload_length at offset 4, wait for 8 + payload_length
+        bytes, take that message, repeat. Large controller configurations
+        span several reads.
+    strings:
+      encoding: >
+        u32 LE length, then the bytes, then zero padding to the next multiple
+        of four. If the length's high bit (0x80000000) is set, the string is
+        UTF-16 and the remaining 31 bits are the byte count. Byte arrays
+        (the login password) use the same length-and-pad rule.
+      example:
+        text: "00-C0-33-DD-EE-FF"
+        hex: "11 00 00 00 30 30 2d 43 30 2d 33 33 2d 44 44 2d 45 45 2d 46 46 00 00 00"
+    login:
+      layout: >
+        u32 schema (348), u32 connection type (0), client-version string,
+        password byte array (u32 length 16 + 16 bytes), u32 process id (2).
+        44 payload bytes with the 7-character client string "Android".
+      client_version: >
+        Free text. screenlogicpy sends "Android", node-screenlogic
+        "node-screenlogic"; screenlogicpy's annotated dumps show the vendor
+        mobile app sending "Android" and the desktop app "Local Config".
+      password_field: >
+        Ignored on the LAN. node-screenlogic sends 16 zero bytes;
+        screenlogicpy sends the ASCII digits "0000000000000000" and one
+        extra zero byte before the process id (a 45-byte payload), which
+        adapters accept. On the dispatcher path node-screenlogic puts the
+        challenge string encrypted under the remote password here (a
+        Rijndael block cipher keyed with the password zero-padded to 16
+        bytes); that path is out of scope.
+    message_codes:
+      0: "Unknown / unsolicited"
+      13: "Login rejected (reply)"
+      14: "Challenge request (reply 15 = MAC address string)"
+      16: "Ping (reply 17, empty)"
+      27: "Local login (reply 28)"
+      30: "Invalid request (reply)"
+      31: "Bad parameter (reply)"
+      8120: "Adapter firmware version (reply 8121 = string, e.g. \"POOL: 5.2 Build 738.0 Rel\")"
+      12500: "Pushed status changed (same payload as reply 12527)"
+      12504: "Pushed light colour update"
+      12505: "Pushed chemistry changed (same payload as reply 12593)"
+      12522: "Add client: subscribe to pushes (u32 0, u32 client id)"
+      12524: "Remove client (u32 0, u32 client id)"
+      12526: "Pool status (u32 0)"
+      12528: "Set heat setpoint (u32 0, u32 body, u32 temperature)"
+      12530: "Circuit on/off, the 'button press' (u32 0, u32 circuit id, u32 state)"
+      12532: "Controller configuration (u32 0, u32 0)"
+      12538: "Set heat mode (u32 0, u32 body, u32 mode)"
+      12556: "Colour-light command (u32 0, u32 command)"
+      12566: "Equipment configuration"
+      12572: "Salt chlorinator configuration (u32 0)"
+      12576: "Set salt chlorinator (u32 0, u32 pool %, u32 spa %, u32 super chlorinate, u32 super-chlorinate hours)"
+      12584: "Pump status (u32 0, u32 pump index 0-7)"
+      12590: "Set cool setpoint (u32 0, u32 body, u32 temperature)"
+      12592: "IntelliChem chemistry (u32 0)"
+      12594: "Set IntelliChem data (u32 0, then six u32 setpoints)"
+      18003: "Gateway lookup on the vendor dispatcher (cloud; not sent to the adapter)"
+    write_replies: >
+      Set commands (12528, 12530, 12538, 12576, 12594, 12522, 12524) are
+      acknowledged by the request code plus one with an empty payload. A
+      non-empty reply, code 30 or code 31 means the write was refused.
+      Confirm the change by reading status, or by the 12500 push.
+    request_timing: >
+      screenlogicpy waits 2 s for a reply, retries once after 1 s, and runs
+      one request at a time. It pings (code 16) every 300 s while
+      subscribed.
+    circuit_ids: >
+      Circuits are addressed by the id the panel reports in the status and
+      configuration replies, not by position. On the systems both clients
+      document they start at 500: screenlogicpy's dumps show the spa circuit
+      at 500 and the pool circuit at 505, and node-screenlogic adds 499 to a
+      one-based circuit number. Read the controller configuration and pick
+      circuits by their `function` (1 spa, 2 pool, 7 light, 16 IntelliBrite
+      …) and name rather than hard-coding ids.
+    # Setpoint limits depend on the panel's unit and its configuration, so
+    # the commands carry no fixed min/max; a client reads them from here.
+    setpoint_bounds:
+      rule: >
+        Before sending a heat setpoint, read the controller configuration
+        and refuse a value outside the target body's min/max. The bounds
+        are whole degrees in the same unit as the setpoint
+        (ControllerConfigReply.is_celsius), so no conversion is needed.
+      commands: ["set_heat_setpoint", "set_pool_heat_setpoint", "set_spa_heat_setpoint"]
+      unit_reference: "ControllerConfigReply.is_celsius"
+      by_body:
+        "0": {min: "ControllerConfigReply.pool_min_setpoint", max: "ControllerConfigReply.pool_max_setpoint"}
+        "1": {min: "ControllerConfigReply.spa_min_setpoint", max: "ControllerConfigReply.spa_max_setpoint"}
+    enums:
+      body: {0: "pool", 1: "spa"}
+      heat_mode: {0: "off", 1: "solar", 2: "solar_preferred", 3: "heater", 4: "dont_change"}
+      heat_state: {0: "off", 1: "solar", 2: "heater", 3: "both"}
+      controller_state: {0: "unknown", 1: "ready", 2: "sync", 3: "service"}
+      circuit_function: {0: "generic", 1: "spa", 2: "pool", 3: "second_spa", 4: "second_pool", 5: "master_cleaner", 6: "cleaner", 7: "light", 8: "dimmer", 9: "sam_light", 10: "sal_light", 11: "photongen", 12: "color_wheel", 13: "valve", 14: "spillway", 15: "floor_cleaner", 16: "intellibrite", 17: "magicstream", 18: "dimmer_25"}
+      circuit_interface: {0: "pool", 1: "spa", 2: "features", 3: "sync_swim", 4: "lights", 5: "dont_show", 6: "invalid"}
+      pump_type: {0: "none", 1: "intelliflo_vf", 2: "intelliflo_vs", 3: "intelliflo_vsf"}
+      color_light_command: {0: "all_off", 1: "all_on", 2: "color_set", 3: "color_sync", 4: "color_swim", 5: "party", 6: "romance", 7: "caribbean", 8: "american", 9: "sunset", 10: "royal", 11: "save", 12: "recall", 13: "blue", 14: "green", 15: "red", 16: "white", 17: "magenta", 18: "thumper", 19: "next_mode", 20: "reset", 21: "hold"}
+      equipment_flags: {0x1: "solar", 0x2: "solar_as_heat_pump", 0x4: "chlorinator", 0x8: "intellibrite", 0x10: "intelliflo_0", 0x20: "intelliflo_1", 0x40: "intelliflo_2", 0x80: "intelliflo_3", 0x100: "intelliflo_4", 0x200: "intelliflo_5", 0x400: "intelliflo_6", 0x800: "intelliflo_7", 0x1000: "no_special_lights", 0x2000: "has_cooling", 0x4000: "magicstream", 0x8000: "intellichem", 0x10000: "hybrid_heater"}
+      equipment_flags_notes: "Adapter firmware build 736 and earlier fill only the low 16 bits; screenlogicpy masks the rest off on those builds."
+    controller_config_layout: >
+      Reply 12533, variable length, read in order: u32 controller id; four
+      u8 (pool min setpoint, pool max, spa min, spa max); u8 is_celsius
+      (0 F, 1 C); u8 controller type; u8 hardware type; u8 controller data;
+      u32 equipment flags; string default circuit name; u32 circuit count,
+      then per circuit: i32 circuit id, string name, u8 name index, u8
+      function, u8 interface, u8 flags, u8 colour set, u8 colour position,
+      u8 colour stagger, u8 device id, u16 default runtime (minutes), two u8
+      unknown; u32 colour count, then per colour: string name and three u32
+      R, G, B; eight u8 pump data bytes; u32 interface-tab flags; u32
+      show-alarms.
+    controller_models: >
+      Controller type and hardware type map to a model in screenlogicpy's
+      table: type 0-6 IntelliTouch (i5+3S, i7+3, i9+3, i10+3D, i10X), 10-11
+      SunTouch / IntelliCom, 13 EasyTouch2 (hardware 0 "8", 1 "8P", 2 "4",
+      3 "4P", 5 "PL4", 6 "PSL4"), 14 EasyTouch1.
+    pool_status_layout: >
+      Reply 12527, variable length: u32 controller state; u8 freeze mode
+      (bit 0x08 set = freeze protection active); u8 remotes; u8 pool delay;
+      u8 spa delay; u8 cleaner delay; three u8 unknown; i32 air
+      temperature; u32 body count (screenlogicpy reads at most 2), then per
+      body 24 bytes: u32 body type, i32 current temperature, i32 heat state,
+      i32 heat setpoint, i32 cool setpoint, i32 heat mode; u32 circuit
+      count, then per circuit 12 bytes: u32 circuit id, u32 state (0 off, 1
+      on), u8 colour set, u8 colour position, u8 colour stagger, u8 delay;
+      then seven i32: pH x100, ORP mV, saturation index x100, salt /50 ppm,
+      pH tank level, ORP tank level, active alerts. The fixed offsets in
+      payload_formats.PoolStatusReply hold only for a two-body system;
+      everything after the circuit list moves with the circuit count.
+
+payload_formats:
+  DiscoveryReply:
+    description: "The 40-byte answer to the UDP 1444 probe; see protocol_details.screenlogic_protocol.discovery.reply_layout."
+    example: "02000000c0a801325000020250656e746169723a2044442d45452d46460000000000000000000000"
+  PoolStatusReply:
+    description: >
+      Reply 12527 (and push 12500) for a two-body (pool and spa) system,
+      offsets counted from the start of the payload (frame offset minus 8).
+      Check body_count before trusting the per-body offsets. The circuit
+      list starts at payload offset 72; the seven chemistry integers follow
+      it at 72 + 12 x circuit_count. The example is synthetic: controller
+      ready, air 78, pool 82 heat setpoint 84 heater mode, spa 80 heating
+      to 102, spa circuit 500 off, pool circuit 505 on, pH 7.48, ORP 710,
+      saturation -0.12, salt 3200 ppm, tank levels 4 and 5, no alert.
+    fields:
+      - {name: "controller_state", offset: 0, type: "uint32", endianness: "little", description: "protocol_details enums.controller_state"}
+      - {name: "freeze_mode", offset: 4, type: "uint8", description: "Bit 0x08 set: freeze protection is running the pump."}
+      - {name: "air_temperature", offset: 12, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "body_count", offset: 16, type: "uint32", endianness: "little"}
+      - {name: "body0_type", offset: 20, type: "uint32", endianness: "little", description: "0 pool, 1 spa."}
+      - {name: "body0_temperature", offset: 24, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}, description: "Last water temperature; stale while the body's pump is off."}
+      - {name: "body0_heat_state", offset: 28, type: "int32", endianness: "little", description: "enums.heat_state"}
+      - {name: "body0_heat_setpoint", offset: 32, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "body0_cool_setpoint", offset: 36, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "body0_heat_mode", offset: 40, type: "int32", endianness: "little", description: "enums.heat_mode"}
+      - {name: "body1_type", offset: 44, type: "uint32", endianness: "little"}
+      - {name: "body1_temperature", offset: 48, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "body1_heat_state", offset: 52, type: "int32", endianness: "little"}
+      - {name: "body1_heat_setpoint", offset: 56, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "body1_cool_setpoint", offset: 60, type: "int32", endianness: "little", unit_source: "device_setting", unit_reference: "ControllerConfigReply.is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "body1_heat_mode", offset: 64, type: "int32", endianness: "little"}
+      - {name: "circuit_count", offset: 68, type: "uint32", endianness: "little"}
+    parse_rules:
+      - "Strip the 8-byte header; offsets are payload offsets."
+      - "Read body_count at 16. If it is not 2, walk the body list (24 bytes each) instead of using the body1 offsets."
+      - "Each body's type field, not its position, says which is pool and which is spa."
+      - "Walk circuit_count entries of 12 bytes from offset 20 + 24 x body_count + 4; match circuits by id."
+      - "After the circuits: seven i32 LE values: pH (x0.01), ORP (mV), saturation index (x0.01, signed), salt (x50 ppm), pH tank level, ORP tank level, active alerts."
+    example: "0100000000000000000000004e0000000200000000000000520000000000000054000000620000000300000001000000500000000200000066000000620000000300000002000000f40100000000000000000000f90100000100000000000000ec020000c6020000f4ffffff40000000040000000500000000000000"
+  ScgConfigReply:
+    description: >
+      Reply 12573: salt chlorinator (IntelliChlor) configuration, 28 bytes,
+      all u32 LE. Synthetic example: present, active with salt OK, pool
+      output 50 %, spa 20 %, salt 3200 ppm, no super chlorination.
+    fields:
+      - {name: "present", offset: 0, type: "uint32", endianness: "little", description: "Non-zero when a chlorinator is configured."}
+      - {name: "status", offset: 4, type: "uint32", endianness: "little", description: "Bit 0x01 generating. 0x10 very low, 0x20 low, 0x40 OK, 0x80 high salt are screenlogicpy's assumptions, not confirmed."}
+      - {name: "pool_output", offset: 8, type: "uint32", endianness: "little", unit: "%", description: "0-100."}
+      - {name: "spa_output", offset: 12, type: "uint32", endianness: "little", unit: "%", description: "0-100."}
+      - {name: "salt", offset: 16, type: "uint32", endianness: "little", unit: "ppm", scale: 50}
+      - {name: "flags", offset: 20, type: "uint32", endianness: "little", description: "Bit 0x01 super chlorinate running."}
+      - {name: "super_chlorinate_hours", offset: 24, type: "uint32", endianness: "little", unit: "h", description: "0-72."}
+    example: "01000000410000003200000014000000400000000000000000000000"
+  PumpStatusReply:
+    description: >
+      Reply 12585 for one pump index, 124 bytes, all u32 LE: type, state,
+      watts, rpm, an unknown word, gpm, an unknown word, then eight presets
+      of (circuit device id, setpoint, is_rpm). Synthetic example: an
+      IntelliFlo VS running at 2750 rpm drawing 1150 W, no flow sensor
+      (gpm 255), first preset device 6 at 2750 rpm.
+    fields:
+      - {name: "pump_type", offset: 0, type: "uint32", endianness: "little", description: "enums.pump_type; 0 means no pump at this index."}
+      - {name: "pump_state", offset: 4, type: "uint32", endianness: "little", description: "0 off, 1 running. screenlogicpy discards a value with bit 31 set."}
+      - {name: "watts", offset: 8, type: "uint32", endianness: "little", unit: "W"}
+      - {name: "rpm", offset: 12, type: "uint32", endianness: "little", unit: "rpm"}
+      - {name: "gpm", offset: 20, type: "uint32", endianness: "little", unit: "gal/min", description: "Reads 255 on pumps that do not measure flow."}
+      - {name: "preset0_device_id", offset: 28, type: "uint32", endianness: "little"}
+      - {name: "preset0_setpoint", offset: 32, type: "uint32", endianness: "little", description: "rpm when preset0_is_rpm is 1, else gpm."}
+      - {name: "preset0_is_rpm", offset: 36, type: "uint32", endianness: "little"}
+    example: "02000000010000007e040000be0a000000000000ff0000000000000006000000be0a000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  ChemistryReply:
+    description: >
+      Reply 12593 (and push 12505): IntelliChem, 47 bytes. MIXED
+      ENDIANNESS: the leading u32 is little-endian, every multi-byte field
+      after it is BIG-endian. Synthetic example: pH 7.48 (setpoint 7.50),
+      ORP 710 mV (setpoint 700), last pH dose 120 s / 35 mL, tank levels 4
+      and 5, saturation -0.12, calcium 300, CYA 40, alkalinity 90, salt
+      1000 ppm, probe water 82, no alarms, both feeds monitoring,
+      IntelliChem firmware 1.008.
+    fields:
+      - {name: "length_word", offset: 0, type: "uint32", endianness: "little", description: "screenlogicpy reads it as a size of the message; not otherwise used."}
+      - {name: "ph", offset: 5, type: "uint16", endianness: "big", scale: 0.01}
+      - {name: "orp", offset: 7, type: "uint16", endianness: "big", unit: "mV"}
+      - {name: "ph_setpoint", offset: 9, type: "uint16", endianness: "big", scale: 0.01}
+      - {name: "orp_setpoint", offset: 11, type: "uint16", endianness: "big", unit: "mV"}
+      - {name: "ph_last_dose_time", offset: 13, type: "uint32", endianness: "big", unit: "s"}
+      - {name: "orp_last_dose_time", offset: 17, type: "uint32", endianness: "big", unit: "s"}
+      - {name: "ph_last_dose_volume", offset: 21, type: "uint16", endianness: "big", unit: "mL"}
+      - {name: "orp_last_dose_volume", offset: 23, type: "uint16", endianness: "big", unit: "mL"}
+      - {name: "ph_supply_level", offset: 25, type: "uint8"}
+      - {name: "orp_supply_level", offset: 26, type: "uint8"}
+      - {name: "saturation_index", offset: 27, type: "int8", scale: 0.01}
+      - {name: "calcium_hardness", offset: 28, type: "uint16", endianness: "big", unit: "ppm"}
+      - {name: "cyanuric_acid", offset: 30, type: "uint16", endianness: "big", unit: "ppm"}
+      - {name: "total_alkalinity", offset: 32, type: "uint16", endianness: "big", unit: "ppm"}
+      - {name: "salt_tds", offset: 34, type: "uint8", unit: "ppm", scale: 50}
+      - {name: "probe_is_celsius", offset: 35, type: "uint8"}
+      - {name: "probe_water_temperature", offset: 36, type: "uint8", unit_source: "device_setting", unit_reference: "ChemistryReply.probe_is_celsius", unit_values: {0: "F", 1: "C"}}
+      - {name: "alarms", offset: 37, type: "uint8", description: "0x01 flow, 0x02 pH high, 0x04 pH low, 0x08 ORP high, 0x10 ORP low, 0x20 pH supply, 0x40 ORP supply, 0x80 probe fault."}
+      - {name: "alerts", offset: 38, type: "uint8", description: "0x01 pH lockout, 0x02 pH limit, 0x04 ORP limit, 0x08 invalid setup, 0x10 chlorinator comms error."}
+      - {name: "dose_flags", offset: 39, type: "uint8", description: "pH dose state (bits 4-5) and ORP dose state (bits 6-7): 0 dosing, 1 mixing, 2 monitoring. Low bits are the dose types."}
+      - {name: "config_flags", offset: 40, type: "uint8", description: "0x02 flow delay, 0x04 IntelliChlor, 0x08 pH priority, 0x10 use chlorinator, 0x20 advanced display, 0x40 pH supply type."}
+      - {name: "firmware_minor", offset: 41, type: "uint8"}
+      - {name: "firmware_major", offset: 42, type: "uint8"}
+      - {name: "balance_flags", offset: 43, type: "uint8", description: "0x01 corrosive, 0x02 scaling."}
+    parse_rules:
+      - "Byte 4 and bytes 44-46 are unknown; skip them."
+      - "Which unit the probe temperature is in is screenlogicpy's reading of byte 35; it otherwise uses the controller's unit."
+    example: "2f0000000002ec02c602ee02bc0000007800000000002300000405f4012c0028005a1400520000a010080100000000"
+  ControllerConfigReply:
+    description: >
+      Reply 12533. Variable length; read it in order as
+      protocol_details.screenlogic_protocol.controller_config_layout says.
+      Only the fixed head is laid out here.
+    fields:
+      - {name: "controller_id", offset: 0, type: "uint32", endianness: "little"}
+      - {name: "pool_min_setpoint", offset: 4, type: "uint8"}
+      - {name: "pool_max_setpoint", offset: 5, type: "uint8"}
+      - {name: "spa_min_setpoint", offset: 6, type: "uint8"}
+      - {name: "spa_max_setpoint", offset: 7, type: "uint8"}
+      - {name: "is_celsius", offset: 8, type: "uint8", values: {0: "F", 1: "C"}}
+      - {name: "controller_type", offset: 9, type: "uint8"}
+      - {name: "hardware_type", offset: 10, type: "uint8"}
+      - {name: "controller_data", offset: 11, type: "uint8"}
+      - {name: "equipment_flags", offset: 12, type: "uint32", endianness: "little", description: "protocol_details enums.equipment_flags"}
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    status: "placeholder"
+    name: "Local API Placeholder"
+    description: >
+      Placeholder only. The adapter's control port defaults to 80, but what
+      it speaks there is the binary protocol in
+      protocol_details.screenlogic_protocol, not HTTP.
+
+# Every body below is the COMPLETE frame: 8-byte header (message id, code,
+# payload length, all little-endian) followed by the payload. Payloads are
+# fixed-size, so the length is literal. message_id defaults to 0, which is
+# what node-screenlogic sends on every request; a client that pipelines
+# requests may count it instead and match replies by id.
+commands:
+  connect_string:
+    description: "The unframed ASCII preamble sent once after the TCP connect: CONNECTSERVERHOST CR LF CR LF."
+    body: "43 4f 4e 4e 45 43 54 53 45 52 56 45 52 48 4f 53 54 0d 0a 0d 0a"
+    body_encoding: "hex"
+    response:
+      expected: false
+    verification: "reported"
+  challenge:
+    description: "Challenge (code 14). Reply code 15 carries the adapter's MAC as a length-prefixed string, e.g. \"00-C0-33-XX-XX-XX\"."
+    body: "{message_id} 0e 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    verification: "reported"
+  login:
+    description: >
+      Local login (code 27): schema 348, connection type 0, client string
+      "Android", a 16-byte password array of zeros, process id 2. Reply code
+      28; code 13 means rejected.
+    body: "{message_id} 1b 00 2c 00 00 00 5c 01 00 00 00 00 00 00 07 00 00 00 41 6e 64 72 6f 69 64 00 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    verification: "reported"
+  ping:
+    description: "Keep-alive (code 16). Reply code 17, empty."
+    body: "{message_id} 10 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    verification: "reported"
+  get_version:
+    description: "Adapter firmware version (code 8120). Reply 8121 is one string; screenlogicpy reads the second and fourth words as major and build."
+    body: "{message_id} b8 1f 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    verification: "reported"
+  get_controller_config:
+    description: "Controller configuration (code 12532, payload u32 0, u32 0). Reply 12533: setpoint limits, temperature unit, model, equipment flags, every circuit's id, name and function."
+    body: "{message_id} f4 30 08 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    returns:
+      - name: "ControllerConfigReply"
+        type: "payload_format"
+        description: "payload_formats.ControllerConfigReply"
+    notes: "screenlogicpy notes that a second word of 1 instead of 0 returns a different reply; 0 is what both clients send."
+    verification: "reported"
+  get_pool_status:
+    description: "Pool status (code 12526, payload u32 0). Reply 12527: controller state, air temperature, each body's temperature, setpoints and heat mode, every circuit's on/off state, and summary chemistry."
+    body: "{message_id} ee 30 04 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    returns:
+      - name: "PoolStatusReply"
+        type: "payload_format"
+        description: "payload_formats.PoolStatusReply"
+    verification: "reported"
+  get_scg_config:
+    description: "Salt chlorinator configuration (code 12572, payload u32 0). Reply 12573."
+    body: "{message_id} 1c 31 04 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    returns:
+      - name: "ScgConfigReply"
+        type: "payload_format"
+        description: "payload_formats.ScgConfigReply"
+    verification: "reported"
+  get_pump_status:
+    description: "One pump's status (code 12584, payload u32 0, u32 pump index). Reply 12585. Which indexes exist is in the equipment flags (intelliflo_0..7)."
+    body: "{message_id} 28 31 08 00 00 00 00 00 00 00 {pump_index}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      pump_index: {type: "uint32", endianness: "little", min: 0, max: 7, default: 0, description: "Pump slot, 0-7."}
+    returns:
+      - name: "PumpStatusReply"
+        type: "payload_format"
+        description: "payload_formats.PumpStatusReply"
+    verification: "reported"
+  get_chemistry:
+    description: "IntelliChem chemistry (code 12592, payload u32 0). Reply 12593. Only meaningful when the equipment flags include intellichem."
+    body: "{message_id} 30 31 04 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    returns:
+      - name: "ChemistryReply"
+        type: "payload_format"
+        description: "payload_formats.ChemistryReply"
+    verification: "reported"
+  add_client:
+    description: "Subscribe to pushes (code 12522, payload u32 0, u32 client id). Reply 12523, empty. Then 12500 / 12505 / 12504 arrive unsolicited; ping every 300 s and send remove_client before closing."
+    body: "{message_id} ea 30 08 00 00 00 00 00 00 00 {client_id}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      client_id: {type: "uint32", endianness: "little", default: 49151, description: "Any id the client keeps for the session; screenlogicpy's default is 49151."}
+    verification: "reported"
+  remove_client:
+    description: "Unsubscribe (code 12524, payload u32 0, u32 client id). Reply 12525, empty."
+    body: "{message_id} ec 30 08 00 00 00 00 00 00 00 {client_id}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      client_id: {type: "uint32", endianness: "little", default: 49151, description: "The id sent in add_client."}
+    verification: "reported"
+  set_circuit:
+    description: >
+      Turn a circuit on or off (code 12530, the "button press": u32 0, u32
+      circuit id, u32 state). Reply 12531, empty. A circuit is the pool
+      or spa pump-and-valve set, a light, a cleaner, a feature or an aux
+      relay, by the id the controller configuration reports.
+    body: "{message_id} f2 30 0c 00 00 00 00 00 00 00 {circuit_id} {state}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      circuit_id: {type: "uint32", endianness: "little", required: true, min: 500, max: 600, description: "Circuit id from the configuration or status reply (500 and up on documented systems)."}
+      state: {type: "uint32", endianness: "little", required: true, enum: [0, 1], description: "0 off, 1 on."}
+    advanced: true
+    advanced_reason: >
+      Switches real equipment: the pool or spa circuit runs the pump and
+      valves, and turning it off also stops anything that needs its flow
+      (heater, chlorinator, cleaner). Turning one on can start a pump with
+      closed valves or low water. The panel's freeze protection and
+      interlocks still apply. Turn the circuit back to its previous state,
+      or let the panel's schedule take over, to undo it.
+    verification: "reported"
+  set_pool_circuit:
+    description: "set_circuit on circuit 505, the pool circuit on the systems screenlogicpy documents. Confirm the id from the controller configuration (function 2) first."
+    body: "{message_id} f2 30 0c 00 00 00 00 00 00 00 f9 01 00 00 {state}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      state: {type: "uint32", endianness: "little", required: true, enum: [0, 1], description: "0 off, 1 on."}
+    advanced: true
+    advanced_reason: >
+      Starts or stops the pool pump circuit. Stopping it stops filtration
+      and the flow the heater and chlorinator need; starting it with closed
+      valves or low water can damage the pump. Id 505 is an assumption to
+      check against the controller configuration.
+    verification: "reported"
+  set_spa_circuit:
+    description: "set_circuit on circuit 500, the spa circuit on the systems screenlogicpy documents. Confirm the id from the controller configuration (function 1) first."
+    body: "{message_id} f2 30 0c 00 00 00 00 00 00 00 f4 01 00 00 {state}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      state: {type: "uint32", endianness: "little", required: true, enum: [0, 1], description: "0 off, 1 on."}
+    advanced: true
+    advanced_reason: >
+      Starts or stops the spa: on a shared-equipment system that moves the
+      valves and runs the pump (and, with a heat mode set, the heater) for
+      the spa. Id 500 is an assumption to check against the controller
+      configuration.
+    verification: "reported"
+  set_heat_setpoint:
+    description: "Set a body's heat setpoint (code 12528: u32 0, u32 body, u32 temperature). Reply 12529, empty."
+    body: "{message_id} f0 30 0c 00 00 00 00 00 00 00 {body} {temperature}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      body: {type: "uint32", endianness: "little", required: true, enum: [0, 1], description: "0 pool, 1 spa."}
+      temperature:
+        type: "uint32"
+        endianness: "little"
+        required: true
+        unit_source: "device_setting"
+        unit_reference: "ControllerConfigReply.is_celsius"
+        unit_values: {0: "F", 1: "C"}
+        description: "Whole degrees in the panel's unit. No fixed min/max: the bounds are the body's min/max setpoint from the controller configuration, in that same unit (protocol_details.screenlogic_protocol.setpoint_bounds). screenlogicpy refuses anything outside them."
+    advanced: true
+    advanced_reason: >
+      Changes how hot the heater makes the water. A high spa setpoint can
+      scald or overheat a bather, and a heat call runs a gas heater or heat
+      pump unattended. Stay within the panel's configured maximum and set
+      the previous value back to undo.
+    verification: "reported"
+  set_pool_heat_setpoint:
+    description: "set_heat_setpoint for body 0 (pool)."
+    body: "{message_id} f0 30 0c 00 00 00 00 00 00 00 00 00 00 00 {temperature}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      temperature:
+        type: "uint32"
+        endianness: "little"
+        required: true
+        unit_source: "device_setting"
+        unit_reference: "ControllerConfigReply.is_celsius"
+        unit_values: {0: "F", 1: "C"}
+        description: "Whole degrees in the panel's unit; bound by pool_min_setpoint / pool_max_setpoint from the controller configuration (protocol_details.screenlogic_protocol.setpoint_bounds)."
+    advanced: true
+    advanced_reason: "Changes the pool heater's target; the heater runs unattended to reach it. Set the previous value back to undo."
+    verification: "reported"
+  set_spa_heat_setpoint:
+    description: "set_heat_setpoint for body 1 (spa)."
+    body: "{message_id} f0 30 0c 00 00 00 00 00 00 00 01 00 00 00 {temperature}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      temperature:
+        type: "uint32"
+        endianness: "little"
+        required: true
+        unit_source: "device_setting"
+        unit_reference: "ControllerConfigReply.is_celsius"
+        unit_values: {0: "F", 1: "C"}
+        description: "Whole degrees in the panel's unit; bound by spa_min_setpoint / spa_max_setpoint from the controller configuration (protocol_details.screenlogic_protocol.setpoint_bounds)."
+    advanced: true
+    advanced_reason: "Changes the spa heater's target. Hot-tub water above about 40 C (104 F) can overheat a bather; the panel's configured maximum is the only limit. Set the previous value back to undo."
+    verification: "reported"
+  set_heat_mode:
+    description: "Set a body's heat mode (code 12538: u32 0, u32 body, u32 mode). Reply 12539, empty."
+    body: "{message_id} fa 30 0c 00 00 00 00 00 00 00 {body} {mode}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      body: {type: "uint32", endianness: "little", required: true, enum: [0, 1], description: "0 pool, 1 spa."}
+      mode: {type: "uint32", endianness: "little", required: true, enum: [0, 1, 2, 3, 4], description: "0 off, 1 solar, 2 solar preferred, 3 heater, 4 don't change."}
+    advanced: true
+    advanced_reason: >
+      Turns the heater or solar heating on or off for a body. Heater modes
+      run a gas heater or heat pump unattended whenever the body's circuit
+      is on. Set mode 0 (off) to stop heating.
+    verification: "reported"
+  set_pool_heat_mode:
+    description: "set_heat_mode for body 0 (pool)."
+    body: "{message_id} fa 30 0c 00 00 00 00 00 00 00 00 00 00 00 {mode}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      mode: {type: "uint32", endianness: "little", required: true, enum: [0, 1, 2, 3, 4], description: "0 off, 1 solar, 2 solar preferred, 3 heater, 4 don't change."}
+    advanced: true
+    advanced_reason: "Turns pool heating on or off; a heater mode runs the heater unattended. Mode 0 stops heating."
+    verification: "reported"
+  set_spa_heat_mode:
+    description: "set_heat_mode for body 1 (spa)."
+    body: "{message_id} fa 30 0c 00 00 00 00 00 00 00 01 00 00 00 {mode}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      mode: {type: "uint32", endianness: "little", required: true, enum: [0, 1, 2, 3, 4], description: "0 off, 1 solar, 2 solar preferred, 3 heater, 4 don't change."}
+    advanced: true
+    advanced_reason: "Turns spa heating on or off; a heater mode runs the heater unattended. Mode 0 stops heating."
+    verification: "reported"
+  pool_heat_off:
+    description: "Stop heating the pool: set_heat_mode for body 0 with mode 0 (off). A fixed frame, so it is always one tap."
+    body: "{message_id} fa 30 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    notes: "Reply 12539, empty. The pump and circuit are left as they are; read get_pool_status to confirm heat mode 0."
+    verification: "reported"
+  spa_heat_off:
+    description: "Stop heating the spa: set_heat_mode for body 1 with mode 0 (off). A fixed frame, so it is always one tap."
+    body: "{message_id} fa 30 0c 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+    notes: "Reply 12539, empty. The pump and circuit are left as they are; read get_pool_status to confirm heat mode 0."
+    verification: "reported"
+  set_scg_config:
+    description: >
+      Set the salt chlorinator (code 12576: u32 0, u32 pool output %, u32
+      spa output %, u32 super chlorinate 0/1, u32 super-chlorinate hours).
+      Reply 12577, empty. All four values are sent together, so read
+      get_scg_config first and send back the ones not being changed.
+    body: "{message_id} 20 31 14 00 00 00 00 00 00 00 {pool_output} {spa_output} {super_chlorinate} {super_chlorinate_hours}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      pool_output: {type: "uint32", endianness: "little", min: 0, max: 100, unit: "%", source: "state:get_scg_config.pool_output", description: "Chlorine generation for the pool."}
+      spa_output: {type: "uint32", endianness: "little", min: 0, max: 100, unit: "%", source: "state:get_scg_config.spa_output", description: "Chlorine generation for the spa."}
+      super_chlorinate: {type: "uint32", endianness: "little", enum: [0, 1], source: "state:get_scg_config.flags", description: "1 starts super chlorination (bit 0x01 of the read-back flags)."}
+      super_chlorinate_hours: {type: "uint32", endianness: "little", min: 0, max: 72, unit: "h", source: "state:get_scg_config.super_chlorinate_hours", description: "Super-chlorination run time."}
+    advanced: true
+    advanced_reason: >
+      Changes how much chlorine the cell makes. Too high bleaches and
+      irritates skin and eyes and corrodes equipment; super chlorinate runs
+      the cell at full output for hours. The effect only shows when the
+      water is tested. Send the previous percentages back, and super
+      chlorinate 0, to undo.
+    verification: "reported"
+  set_chem_data:
+    description: >
+      Set IntelliChem setpoints and water balance inputs (code 12594: u32 0,
+      u32 pH setpoint x100, u32 ORP setpoint mV, u32 calcium hardness ppm,
+      u32 total alkalinity ppm, u32 cyanuric acid ppm, u32 salt/TDS ppm).
+      Reply 12595, empty. All six are sent together; read get_chemistry
+      first. Note the little-endian u32 here against the big-endian fields
+      of the read.
+    body: "{message_id} 32 31 1c 00 00 00 00 00 00 00 {ph_setpoint} {orp_setpoint} {calcium_hardness} {total_alkalinity} {cyanuric_acid} {salt_tds}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      ph_setpoint: {type: "uint32", endianness: "little", min: 720, max: 760, scale: 0.01, source: "state:get_chemistry.ph_setpoint", description: "pH 7.2-7.6, sent x100."}
+      orp_setpoint: {type: "uint32", endianness: "little", min: 400, max: 800, unit: "mV", source: "state:get_chemistry.orp_setpoint"}
+      calcium_hardness: {type: "uint32", endianness: "little", min: 25, max: 800, unit: "ppm", source: "state:get_chemistry.calcium_hardness"}
+      total_alkalinity: {type: "uint32", endianness: "little", min: 25, max: 800, unit: "ppm", source: "state:get_chemistry.total_alkalinity"}
+      cyanuric_acid: {type: "uint32", endianness: "little", min: 0, max: 201, unit: "ppm", source: "state:get_chemistry.cyanuric_acid"}
+      salt_tds: {type: "uint32", endianness: "little", min: 500, max: 6500, unit: "ppm", source: "state:get_chemistry.salt_tds", description: "Sent in ppm, not the /50 units of the read."}
+    advanced: true
+    advanced_reason: >
+      The pH and ORP setpoints decide how much acid and chlorine the
+      IntelliChem feeds into the water; the balance inputs change its
+      saturation calculation. A wrong value overdoses chemicals into water
+      people swim in. Test the water before and after, and send the
+      previous values back to undo.
+    verification: "reported"
+  set_color_lights:
+    description: "Colour-light command for every IntelliBrite / colour circuit (code 12556: u32 0, u32 command). Reply 12557, empty."
+    body: "{message_id} 0c 31 08 00 00 00 00 00 00 00 {light_command}"
+    body_encoding: "hex"
+    parameters:
+      message_id: {type: "uint16", endianness: "little", default: 0, description: "Echoed in the reply."}
+      light_command: {type: "uint32", endianness: "little", required: true, min: 0, max: 21, description: "protocol_details enums.color_light_command (0 all off, 1 all on, 5 party ...)."}
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Air Temperature"
+    device_class: "temperature"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "air_temperature"
+    notes: "Payload offset 12, i32 LE, in the panel's unit (ControllerConfigReply.is_celsius)."
+  - platform: "sensor"
+    name: "Pool Water Temperature"
+    device_class: "temperature"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body0_temperature"
+    notes: "Body 0 on a two-body system; check body0_type is 0. Reads the last value seen while the pool circuit ran."
+  - platform: "sensor"
+    name: "Spa Water Temperature"
+    device_class: "temperature"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body1_temperature"
+    notes: "Body 1 on a two-body system; check body1_type is 1."
+  - platform: "sensor"
+    name: "Pool Heat Setpoint"
+    device_class: "temperature"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body0_heat_setpoint"
+  - platform: "sensor"
+    name: "Spa Heat Setpoint"
+    device_class: "temperature"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body1_heat_setpoint"
+  - platform: "sensor"
+    name: "Pool Heat Mode"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body0_heat_mode"
+      0: "Off"
+      1: "Solar"
+      2: "Solar Preferred"
+      3: "Heater"
+    notes: "Read-only here: set_pool_heat_mode is advanced, so no select is bound to it (see remaining_unknowns)."
+  - platform: "sensor"
+    name: "Spa Heat Mode"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body1_heat_mode"
+      0: "Off"
+      1: "Solar"
+      2: "Solar Preferred"
+      3: "Heater"
+  - platform: "sensor"
+    name: "Spa Heater State"
+    state_command: "get_pool_status"
+    state_mapping:
+      value: "body1_heat_state"
+      0: "Off"
+      1: "Solar"
+      2: "Heater"
+      3: "Both"
+    notes: "Whether a heat source is actually firing for the spa now, as distinct from the mode."
+  - platform: "sensor"
+    name: "Chlorinator Salt"
+    unit: "ppm"
+    state_command: "get_scg_config"
+    state_mapping:
+      value: "salt"
+    notes: "Raw x 50. Only when the equipment flags include the chlorinator."
+  - platform: "sensor"
+    name: "Chlorinator Pool Output"
+    unit: "%"
+    state_command: "get_scg_config"
+    state_mapping:
+      value: "pool_output"
+  - platform: "sensor"
+    name: "IntelliChem pH"
+    state_command: "get_chemistry"
+    state_mapping:
+      value: "ph"
+    precision: 2
+    notes: "Big-endian u16 x 0.01. Only with IntelliChem."
+  - platform: "sensor"
+    name: "IntelliChem ORP"
+    unit: "mV"
+    state_command: "get_chemistry"
+    state_mapping:
+      value: "orp"
+    notes: "Big-endian u16."
+  - platform: "sensor"
+    name: "Pump 0 Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "get_pump_status"
+    state_mapping:
+      value: "watts"
+    notes: "get_pump_status with pump_index 0; other pumps are the same shape at index 1-7."
+  - platform: "sensor"
+    name: "Pump 0 Speed"
+    unit: "rpm"
+    state_command: "get_pump_status"
+    state_mapping:
+      value: "rpm"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["unknown"]
+      enter:
+        how: "unknown"
+      verification: "reported"
+      notes: >
+        The adapter's firmware has historically been updated through the
+        vendor's apps, and a Trouble Free Pool thread mentions a local UDP
+        flashing path; neither open-source client implements an update and
+        no source read here documents the mechanism. No command for it is
+        declared.
+
+cloud:
+  required: false
+  vendor_service: "Pentair ScreenLogic dispatcher (remote access)"
+  egress:
+    - host: "screenlogicserver.pentair.com"
+      ports:
+        - {port: 500, protocol: "tcp"}
+      contacted_by: "app"
+      roles: ["connectivity_check", "account"]
+      when_blocked:
+        impact: "none"
+      verification: "reported"
+      basis: "node-screenlogic's remote login connects here to look up a system by its \"Pentair: XX-XX-XX\" name (message 18003) before connecting to the address it returns."
+      notes: "Only the remote path. Whether the adapter itself keeps an outbound connection for remote access is not established."
+  failure_mode: >
+    Without the dispatcher only away-from-home access through the vendor
+    apps stops. Everything in this spec runs on the LAN.
+
+local_access:
+  status: "native"
+  summary: >
+    Fully local as shipped: UDP 1444 discovery and the binary protocol on
+    the adapter's TCP port, with no account and no credential.
+  covers:
+    - "Discovery and identity (UDP 1444, MAC from the challenge)"
+    - "Pool status: air and water temperatures, setpoints, heat modes, circuit states"
+    - "Circuit on/off, heat setpoint and heat mode"
+    - "Salt chlorinator and IntelliChem reads and writes"
+    - "Pump status, colour-light commands, push updates"
+  not_covered:
+    - "Remote access from outside the home (vendor dispatcher)"
+    - "Adapter firmware updates"
+    - "IntelliCenter panels, which have their own WebSocket API"
+
+evidence:
+  documentation_review: >
+    Read on 2026-12-27: screenlogicpy's discovery.py, const/msg.py,
+    requests/ (login, protocol, request, status, config, button, heat, scg,
+    pump, chemistry, lights, client, ping, gateway), device_const/ and its
+    notes/ folder of annotated captures from its author's system;
+    node-screenlogic's index.ts, messages/OutgoingMessages.ts,
+    messages/SLMessage.ts and utils/PasswordEncoder.ts; Home Assistant
+    core's screenlogic manifest. Both clients agree on every frame built
+    here. Facts only one client states (the 300 s ping, the 49151 client
+    id, the extra login pad byte, the chemistry field map) are
+    screenlogicpy's.
+  open_questions: >
+    How many simultaneous TCP sessions the adapter accepts; whether the
+    gateway type and subtype bytes distinguish hardware generations; what
+    the login reply's payload holds; the factory-reset procedure for the
+    adapter; the unknown bytes in the status and chemistry replies.
+
+remaining_unknowns:
+  - "The adapter's own reset procedure and what it clears. No source documents one."
+  - "How many concurrent TCP clients the adapter tolerates before it stops answering; reports say heavy parallel use wedges it until power-cycled."
+  - "What the gateway type and subtype bytes of the discovery reply mean."
+  - "Whether circuit ids always start at 500 on every controller family, or only on the IntelliTouch/EasyTouch systems the clients document. Read them from the configuration."
+  - "The meaning of the unknown status bytes 9-11, the chemistry bytes 4 and 44-46, and the pump reply's two unknown words."
+  - "The salt-level bits of the chlorinator status word (0x10-0x80) are screenlogicpy's assumptions."
+  - "Whether the IntelliChem probe temperature follows byte 35 or the controller's unit."
+  - "Adapter firmware update mechanism; a local UDP path is mentioned on a forum but undocumented."
+  - "The command vocabulary has no envelope for an 8-byte length-prefixed header, so each body is a complete hex frame with the payload length written literally; `protocol_handler` names the framer."
+  - "No control entities are declared. Circuit, heat setpoint, heat mode, chlorinator and chemistry writes are all `advanced` because they run pumps, heaters and chemical feeders unattended, and a consumer offers no advanced command behind a one-tap control (the repo's rule that a temperature control is never advanced is the explicit case). A client that offers these controls builds them itself, behind the safety advisory and the advanced_reason of each command."
+  - "A circuit's on/off state sits in the status reply's circuit list at a variable offset, so even a read-only circuit sensor needs a handler that walks the list for the circuit id."
+
+helpful_urls:
+  - title: "dieselrabbit/screenlogicpy"
+    url: "https://github.com/dieselrabbit/screenlogicpy"
+    description: "Python client behind Home Assistant's screenlogic integration; the primary source for this spec, including annotated frame dumps in notes/."
+  - title: "parnic/node-screenlogic"
+    url: "https://github.com/parnic/node-screenlogic"
+    description: "Independent Node.js client; cross-check for framing, login and request payloads, and the only open implementation of the remote dispatcher login."
+  - title: "Home Assistant — Pentair ScreenLogic integration"
+    url: "https://www.home-assistant.io/integrations/screenlogic"
+    description: "User documentation for the integration built on screenlogicpy."
+  - title: "Trouble Free Pool — ScreenLogic protocol adapter issues (2020)"
+    url: "https://www.troublefreepool.com/threads/pentair-screenlogic-protocol-adapter-issues.213164/"
+    description: "Community thread on adapter lock-ups and firmware; background for the remaining unknowns."

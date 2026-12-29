@@ -1,0 +1,299 @@
+# Quanta Vici smart heated gloves — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Quanta Vici app for Android 0.855, static analysis.
+
+device:
+  name: "Quanta Vici Smart Heated Gear"
+  manufacturer: "Quanta Vici"
+  manufacturer_status: "active"
+  aliases: ["Quanta Vici smart heated gloves"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on Quanta Vici gear by this project."
+  protocol: "ble"
+  type: "heated-gloves"
+  category: "wearable"
+  notes: >
+    Heated gloves with a temperature sensor. They can hold a temperature or run
+    at a fixed level. Each glove is its own Bluetooth device.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Quanta Vici publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      In temperature mode the app's "off" is a 20 °C target, not zero, so a cold
+      glove may keep heating. Check the heater state after turning it off. What
+      happens when the Bluetooth link drops is unknown.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    notes: "The app looks for QV anywhere in the name, which is too short to rely on. After connecting, check for service ecab0420-dd54-40e5-936c-844f12305247. Whether that service is advertised is not known."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "QV"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app connects directly."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the glove on."
+            actor: "user"
+          - action: "Connect to a device with QV in its name and check for the service."
+            actor: "client"
+          - action: "Read the thermostat type, target, level and heater state."
+            actor: "client"
+            expect: "Type 1 means temperature mode and 2 means level mode."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No PIN or key was found."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The app has no pairing step."
+
+services:
+  - uuid: "ecab0420-dd54-40e5-936c-844f12305247"
+    name: "Heating"
+    characteristics:
+      - uuid: "ecab0421-dd54-40e5-936c-844f12305247"
+        name: "Target temperature"
+        properties: ["read", "write"]
+        notes: "Used in temperature mode."
+        format:
+          - {offset: 0, length: 1, name: "target_temperature", type: "uint8", unit: "C", device_class: "temperature"}
+        commands:
+          heat_off_temperature_mode:
+            description: "What the app sends for off in temperature mode: a 20 °C target. The heater may still run below that."
+            value: [0x14]
+            verification: "reported"
+          set_target_temperature:
+            description: "Set the temperature to hold."
+            template: ["{temperature}"]
+            parameters:
+              temperature: {type: "uint8", min: 20, max: 55, unit: "C", description: "Whole degrees Celsius. The app's slider covers 20-55."}
+            verification: "reported"
+      - uuid: "ecab0422-dd54-40e5-936c-844f12305247"
+        name: "Heat level"
+        properties: ["read", "write", "notify"]
+        notes: "Used in level mode."
+        format:
+          - {offset: 0, length: 1, name: "heat_level", type: "uint8", values: {0: "Off", 1: "Low", 2: "Medium", 3: "High"}}
+        commands:
+          heat_off_level_mode:
+            description: "Turn the heat off in level mode. Whether this also stops it in temperature mode is not known."
+            value: [0x00]
+            verification: "reported"
+          set_heat_level:
+            description: "Set the heat level in level mode."
+            template: ["{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 3, labels: ["Off", "Low", "Medium", "High"], description: "Heat level."}
+            verification: "reported"
+      - uuid: "ecab0423-dd54-40e5-936c-844f12305247"
+        name: "Battery voltage"
+        properties: ["read", "notify"]
+        notes: "The app shows 6.0 V as 0% and 7.4 V as 100%."
+        format:
+          - {offset: 0, length: 2, name: "battery_voltage", type: "uint16", endianness: "little", scale: 0.01, unit: "V", device_class: "voltage"}
+      - uuid: "ecab0424-dd54-40e5-936c-844f12305247"
+        name: "Charge state"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "charge_state"
+            type: "uint8"
+            values: {0: "None", 1: "Overheating", 2: "Precharging", 3: "Fast charging", 4: "Fast charging", 5: "Charged", 6: "Fully charged", 7: "Not charging", 8: "Battery not connected"}
+      - uuid: "ecab0425-dd54-40e5-936c-844f12305247"
+        name: "Heater state"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "heater_on", type: "uint8", values: {0: "Off", 1: "On"}}
+      - uuid: "ecab0426-dd54-40e5-936c-844f12305247"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        notes: "The app ignores anything outside -90 to 100 °C."
+        format:
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C", device_class: "temperature"}
+      - uuid: "ecab0428-dd54-40e5-936c-844f12305247"
+        name: "Temperature sensor health"
+        properties: ["read"]
+        notes: "The app changes to level mode after three bad readings."
+        format:
+          - {offset: 0, length: 1, name: "sensor_ok", type: "uint8", values: {0: "Fault", 1: "OK"}}
+      - uuid: "ecab042c-dd54-40e5-936c-844f12305247"
+        name: "Thermostat type"
+        properties: ["read", "write"]
+        notes: "The app writes this when its control page opens."
+        format:
+          - {offset: 0, length: 1, name: "thermostat_type", type: "uint8", values: {1: "Temperature", 2: "Level"}}
+        commands:
+          set_thermostat_type:
+            description: "Choose temperature or level mode. Turn the heat off in the current mode first."
+            template: ["{type}"]
+            parameters:
+              type: {type: "uint8", min: 1, max: 2, labels: ["Temperature", "Level"], description: "Control mode."}
+            verification: "reported"
+
+protocol_details:
+  other_characteristics:
+    "0427": "Temperature in °F: signed, low byte first, hundredths."
+    "0666_to_0668": "Stored low, medium and high temperatures, one byte each in °C. The app's defaults are 30, 37 and 40."
+    "0669": "Stored custom temperature. Default 45."
+    "0670_to_0675": "Heater pulse timings. Leave them alone."
+  timing: "The app leaves about 300 ms between reads and 500 ms between notification subscriptions."
+  text_console: "There is also a Nordic UART service that takes text commands. The current app does not control heat through it."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "bundled_in_app"
+        notes: "The app contains one application package in Nordic's zip format."
+      enter:
+        how: "unknown"
+        notes: "The app uses Nordic's buttonless restart. The exact characteristic was not recorded."
+      dfu_mode:
+        notes: "Not established."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+
+entities:
+  - platform: "number"
+    name: "Target Temperature"
+    icon: "mdi:thermometer"
+    unit: "C"
+    min: 20
+    max: 55
+    step: 1
+    state_characteristic: "ecab0421-dd54-40e5-936c-844f12305247"
+    command_characteristic: "ecab0421-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "target_temperature"
+    commands:
+      set_value: "set_target_temperature"
+  - platform: "button"
+    name: "Heat Off (Temperature Mode)"
+    icon: "mdi:power-off"
+    command_characteristic: "ecab0421-dd54-40e5-936c-844f12305247"
+    commands:
+      press: "heat_off_temperature_mode"
+  - platform: "select"
+    name: "Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "ecab0422-dd54-40e5-936c-844f12305247"
+    command_characteristic: "ecab0422-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "heat_level"
+    commands:
+      select_option: "set_heat_level"
+  - platform: "button"
+    name: "Heat Off (Level Mode)"
+    icon: "mdi:power-off"
+    command_characteristic: "ecab0422-dd54-40e5-936c-844f12305247"
+    commands:
+      press: "heat_off_level_mode"
+  - platform: "select"
+    name: "Thermostat Type"
+    state_characteristic: "ecab042c-dd54-40e5-936c-844f12305247"
+    command_characteristic: "ecab042c-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "thermostat_type"
+    commands:
+      select_option: "set_thermostat_type"
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "ecab0426-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "temperature"
+  - platform: "sensor"
+    name: "Heater"
+    state_characteristic: "ecab0425-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "heater_on"
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_characteristic: "ecab0423-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "battery_voltage"
+  - platform: "sensor"
+    name: "Charge State"
+    state_characteristic: "ecab0424-dd54-40e5-936c-844f12305247"
+    state_mapping:
+      value: "charge_state"
+
+remaining_unknowns:
+  - "Whether level 0 stops the heater in temperature mode."
+  - "What the gear does when the link drops, and whether it turns itself off."
+  - "What the service advertises, and full example names."
+
+helpful_urls:
+  - title: "Quanta Vici: smart heated gloves"
+    url: "https://quantavici.com/products/smart-heated-gloves"
+    description: "Product page. Says the app shows the sensed temperature and sets the one to hold."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Quanta Vici for Android, com.quantavici.apps.weardasun 0.855 (5)"
+      sha256: "d0cd694503f212466c09fe5dced3b7cbf41706eea365e17ea1495c99aebcc7bc"
+      description: "Hash of the APK. Characteristics, scales, ranges and the bundled update format."

@@ -38,13 +38,13 @@ own without any client.
 from __future__ import annotations
 
 import argparse
+import http.client
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Optional
 from xml.sax.saxutils import escape
-from urllib.error import URLError
 
 # ── UPnP SOAP constants ──────────────────────────────────────────────────────
 SOAP_ENVELOPE_NS = "http://schemas.xmlsoap.org/soap/envelope/"
@@ -370,7 +370,7 @@ def send_soap(
             control_path=control_path,
             timeout=timeout,
         )
-    except URLError as exc:
+    except (OSError, http.client.HTTPException) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 

@@ -223,6 +223,8 @@ services:
             description: "Factory reset."
             value: [0x0F, 0x05, 0x0B, 0x00, 0x00, 0x00, 0x0C, 0xFF, 0xFF]
             notes: "What it clears is not listed. Expect the name and schedules to go."
+            advanced: true
+            advanced_reason: "Factory reset. The bulb's name and schedules are erased for good, and nothing reads them back first. Note them down so you can set them again."
             verification: "reported"
       - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
         name: "Reply"

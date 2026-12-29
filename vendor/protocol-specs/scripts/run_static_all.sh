@@ -8,6 +8,7 @@ OUT_ROOT="${OUT_ROOT:-$ROOT_DIR/workspace/static}"
 PARALLEL_JOBS="${PARALLEL_JOBS:-4}"
 
 mkdir -p "$OUT_ROOT"
+export OUT_ROOT  # summarize_one runs in a child shell under GNU parallel
 
 need_tool() {
   local t="$1"
@@ -29,6 +30,11 @@ summarize_one() {
   # Best-effort package directory name
   local pkg="$stem"
   pkg="${pkg%%_*}"
+  # pull_apks_adb.sh saves <package>/base.apk and <package>/split_*.apk
+  case "$stem" in
+    base) pkg="$(basename "$(dirname "$apk")")" ;;
+    split_*) pkg="$(basename "$(dirname "$apk")")/$stem" ;;
+  esac
 
   local out_dir="$OUT_ROOT/$pkg"
   local jadx_dir="$out_dir/jadx"

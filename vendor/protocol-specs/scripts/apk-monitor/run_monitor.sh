@@ -44,8 +44,8 @@ LOG_FILE="$WORKSPACE_DIR/apk-monitor/runs/cron_${TS}.log"
 
 # Run the monitor
 echo "[$(date -Is)] Starting APK monitor run" | tee "$LOG_FILE"
-python3 "$SCRIPT_DIR/monitor.py" "$@" 2>&1 | tee -a "$LOG_FILE"
-EXIT_CODE=${PIPESTATUS[0]}
+EXIT_CODE=0
+python3 "$SCRIPT_DIR/monitor.py" "$@" 2>&1 | tee -a "$LOG_FILE" || EXIT_CODE=${PIPESTATUS[0]}
 
 echo "[$(date -Is)] Monitor exited with code $EXIT_CODE" | tee -a "$LOG_FILE"
 exit "$EXIT_CODE"

@@ -61,7 +61,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/m6-fitness-band.md
+- device-specs/devices/m6-fitness-band.yaml
 
 ## References (URLs only)
 - https://rbaron.net/blog/2021/07/06/Reverse-engineering-the-M6-smart-fitness-band.html

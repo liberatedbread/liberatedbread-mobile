@@ -226,11 +226,11 @@ maps all of it. The addresses the declared commands touch:
 
 | Address | Setting | Values | In this spec |
 |---|---|---|---|
-| 0x94 (148) | Safe mode | 1 = on | Advanced |
-| 0x95 (149) | Safe mode's highest gear | 1-4 | Advanced |
+| 0x94 (148) | Safe mode | 1 = on | Yes |
+| 0x95 (149) | Safe mode's highest gear | 1-4 | Yes |
 | 0x96 (150) | Gear change while moving | 1 = allowed | Advanced |
 | 0x97 (151) | Free mode (wheels spin backwards on reverse throttle) | 1 = on | Advanced |
-| 0x98 (152) | Cruise control | 1 = available | Advanced |
+| 0x98 (152) | Cruise control | 1 = available | Yes |
 | 0xc2 (194) | Standby timer | 1 = on | Yes |
 | 0xc3 (195) | Standby time | hours: 2, 24, 48, 168 | Yes |
 | 0xd0 (208) | Light animation | 0 throttle, 1 comet, 2 breath, 3 colour breath, 4 steady, 5 none | Yes |

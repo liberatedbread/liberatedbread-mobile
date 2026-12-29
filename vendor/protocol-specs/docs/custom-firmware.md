@@ -316,6 +316,24 @@ Nothing here is a transmitter, so there is no transmit column.
 
 ## Everything that isn't a radio
 
+!!! danger "Mains power, heat and vehicles"
+    - **Never open or serial-flash a mains device while it is plugged in.**
+      Plugs, switches, bulbs, relays and chargers carry mains voltage on the
+      board, often with no isolation from the flashing pins. Unplug it from
+      the wall first and power the chip only from your 3.3 V USB-serial
+      adapter. Close the case before you plug it back in.
+    - **3D-printer firmware must keep thermal-runaway protection on.** It is
+      what turns off a heater whose thermistor has fallen out or failed;
+      without it a printer can set itself on fire. Leave it enabled in any
+      build or configuration you make, and test it.
+    - **EVSE, oven, thermostat and heating firmware controls loads that can
+      start a fire** or leave a home without heat. Replacement firmware takes
+      over the limits the stock firmware enforced; check them before you
+      leave the device unattended.
+    - **Raising e-bike or scooter speed or power limits** can make the vehicle
+      illegal to ride on public roads and paths, and can overload the battery,
+      motor and controller beyond what they were built for.
+
 The same rules apply: match the exact model and board, and know the way back
 before you start. Where this repository has a page for the device, it is
 linked.

@@ -20,6 +20,14 @@ device:
     notes: >
       No controller has been connected here. Everything comes from reading the vendor's
       apps, and no real exchange has been recorded.
+  safety_advisory:
+    severity: "warning"
+    summary: "Its circuits can run the bike's brake light, turn signals and horn, and a write can turn them off."
+    detail: >
+      Switch circuits, change roles or change rules only with the bike parked. After any
+      change, check the brake light, turn signals and horn before riding. Send
+      all_circuits_release when a test ends or fails. Nothing here has been tried on a real
+      controller, and this description is not from HEX or DENALI. Their manual governs.
   notes: >
     A box that wires lights, horns and heated gear into a motorcycle and switches four
     12 V circuits from the bike's own controls. DENALI's CANsmart and HEX's ezCAN are the
@@ -193,6 +201,8 @@ bus:
       direction: "bidirectional"
       request: "53 24 0d"
       writes: true
+      advanced: true
+      advanced_reason: "Can turn a brake light, turn signal or horn circuit into something else, and nothing on the bike shows it. Only with the bike parked. Save the roles and rules first, and check the brake and turn lights before riding."
       verification: "reported"
       notes: "Add all 32 role bytes, then the checksum. Read them first, change the circuits you want and send the rest back unchanged. The rules must follow, see `circuit_roles.steps`."
     - name: "circuit_on"
@@ -200,6 +210,8 @@ bus:
       direction: "bidirectional"
       request: "53 0a af 01 00 64 01 02 00 90"
       writes: true
+      advanced: true
+      advanced_reason: "Takes the circuit away from the bike until it is released, so a brake light or turn signal on it stops following the brake or the switch. Only with the bike parked. Send circuit_release afterwards and check the lights."
       verification: "reported"
       notes: "Data is 1, circuit, power, 1, 2, 0. Power is probably a percentage. The app only turns horns and accessories fully on or off. The circuit stays under manual control until it is released."
     - name: "circuit_off"
@@ -207,6 +219,8 @@ bus:
       direction: "bidirectional"
       request: "53 0a af 01 00 00 01 02 00 f4"
       writes: true
+      advanced: true
+      advanced_reason: "Can turn a brake light or turn signal off, and it stays off until released. Only with the bike parked. Send circuit_release afterwards and check the lights."
       verification: "reported"
       notes: "The same command with power 0."
     - name: "circuit_release"
@@ -221,6 +235,8 @@ bus:
       direction: "bidirectional"
       request: "53 0a af 01 ff 00 01 02 00 0b"
       writes: true
+      advanced: true
+      advanced_reason: "Turns every circuit off, brake light and turn signals included, until released. Only with the bike parked. Send all_circuits_release afterwards and check the lights."
       verification: "reported"
       notes: "Circuit FF means all of them."
     - name: "all_circuits_release"
@@ -269,6 +285,8 @@ bus:
       direction: "bidirectional"
       request: "53 09 4e 05 01 00 00 00 10"
       writes: true
+      advanced: true
+      advanced_reason: "Rule numbers change with the bike and data version, so a wrong one can drive a circuit from the brake, horn or a turn signal. Only with the bike parked. Save every rule first and check the lights before riding."
       verification: "reported"
       notes: "Data is the rule, then the circuits as 32 bits, low byte first. Circuit 0 is 1, circuit 1 is 2, circuit 2 is 4 and circuit 3 is 8. Rule numbers depend on the bike, see `rule_numbers`."
     - name: "disable_rule"
@@ -276,6 +294,8 @@ bus:
       direction: "bidirectional"
       request: "53 09 4f 05 01 00 00 00 11"
       writes: true
+      advanced: true
+      advanced_reason: "Can stop the brake light or a turn signal working, with nothing to show it. Only with the bike parked. Save every rule first, and enable it again to undo."
       verification: "reported"
       notes: "Same data as enable_rule."
     - name: "set_light_brightness"

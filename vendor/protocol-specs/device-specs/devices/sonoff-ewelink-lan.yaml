@@ -479,7 +479,7 @@ entities:
     commands:
       turn_on: "stock_switch_on"
       turn_off: "stock_switch_off"
-    notes: "identify_only and advanced: stock custom envelope/decryption and attended gate required."
+    notes: "identify_only: stock custom envelope/decryption and attended gate required."
   - platform: "switch"
     name: "Stock Outlets (documentary)"
     device_class: "outlet"

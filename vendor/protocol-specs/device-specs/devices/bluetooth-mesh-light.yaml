@@ -299,6 +299,22 @@ protocol_details:
     - {id: "1307", name: "Light HSL Server", controls: "colour"}
     - {id: "130a", name: "Light HSL Hue Server", controls: "hue alone"}
     - {id: "130b", name: "Light HSL Saturation Server", controls: "saturation alone"}
+  sengled_plug_power:
+    applies_to: "Sengled plug B1C-NB7, product ID 101."
+    verification: "reported"
+    basis: "Read from Sengled's app. Never seen on the air."
+    get: {opcode: "fb7101", parameters: "55, state[1] (0 off, 1 on), count[1]"}
+    status:
+      opcode: "fc7101"
+      first_byte: 0x55
+      unit: "W"
+      scale: 0.1
+      endianness: "little"
+      layouts:
+        - {total_length: 15, power_offset: 2, power_length: 5}
+        - {total_length: "any other", power_offset: 1, power_length: 4}
+      example: {parameters: "557b000000", watts: 12.3}
+    notes: "Ignore a status that does not start with 55. When the second layout is longer than nine bytes, the app shows the power only if byte 9 is 1."
   light_messages:
     notes: >
       Offer only what the light's model list includes. Some lights list these
@@ -471,7 +487,7 @@ local_access:
     - "Groups, and scenes and schedules on lights that list those models"
   not_covered:
     - "Key changes and firmware updates"
-    - "Makers' own messages, such as effects"
+    - "Makers' own messages, such as effects, apart from the Sengled plug's power reading"
     - "The stronger setup scheme added in Mesh 1.1"
 
 evidence:

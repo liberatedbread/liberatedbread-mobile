@@ -1,0 +1,323 @@
+# Nuheara IQbuds, IQbuds Boost and IQbuds2 MAX — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static review of the Android app com.nuheara.iqbudsapp 3.3.5. See
+# research-notes/nuheara-iqbuds.md for its hash and for what is known about the product.
+# Nothing here was tried on hardware, so every fact is `reported`.
+# The test vectors are invented (tests/test_app_review_specs.py).
+
+device:
+  name: "Nuheara IQbuds, IQbuds Boost and IQbuds2 MAX"
+  manufacturer: "Nuheara"
+  manufacturer_status: "unsupported"
+  aliases: ["IQbuds", "IQbuds Boost", "IQbuds2 MAX"]
+  type: "hearing-earbuds"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "earbuds"
+  safety_advisory:
+    severity: "warning"
+    summary: "These earbuds amplify sound for the wearer's hearing. Only reading is described here."
+    detail: >
+      Wrong sound settings can be loud. The commands that change the volume, the
+      equalizer, the hearing profile or the test tones are named but not described
+      as something to send.
+  notes: >
+    Earbuds that let the outside world through and adjust it to the wearer's
+    hearing. Nuheara went into administration in 2024. Orecchio bought the brand in
+    December 2026 and has announced a new model; whether it will look after the
+    older ones is not clear.
+
+    The buds are controlled over Bluetooth Classic with Qualcomm's GAIA message
+    format, not over Bluetooth LE. The app itself needs no account to talk to them.
+
+  identification:
+    notes: "The Bluetooth name starts with IQbuds. The app tells the models apart mostly by name."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "IQbuds"
+          service_uuids: ["00001107-d102-11e1-9b23-00025b00a5a5"]
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Pair as headphones. No account."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "The app."
+        description: "Pair, open the control channel and ask for the protocol version."
+        steps:
+          - action: "Pair the buds in the Bluetooth settings."
+            actor: "user"
+          - action: "Look up the service 00001107-d102-11e1-9b23-00025b00a5a5 and open its RFCOMM channel. The app does not ask for encryption, and tries channel 1 if the lookup fails."
+            actor: "client"
+          - action: "Send read_protocol_version."
+            actor: "client"
+            expect: "A frame that starts with ff 01 and has command 8100."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "The Bluetooth bond"
+        - "Hearing profiles and settings"
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "They pair as ordinary headphones. The app opens its control channel without asking for encryption."
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM."
+
+bluetooth_classic:
+  profiles:
+    - profile: "vendor"
+      uuid: "00001107-d102-11e1-9b23-00025b00a5a5"
+      role: "control"
+      secure: false
+      verification: "reported"
+  serial:
+    profile_uuid: "00001107-d102-11e1-9b23-00025b00a5a5"
+    encoding: "binary"
+    correlation: "prefix"
+    max_in_flight: 1
+    framing:
+      tx_start_bytes: "ff"
+      rx_start_bytes: ["ff"]
+      length_prefix: true
+      length_offset: 3
+      length_size: 1
+      length_adjust: 8
+      checksum: "none"
+      resync: "scan_to_start_bytes"
+      notes: >
+        ff, 01, flags, length of the data, 04 3a, command (big-endian), data. The
+        length is at most 254. If bit 0 of the flags is set, one more byte
+        follows: the XOR of everything before it. The app does not set it.
+    verification: "reported"
+    notes: "An answer has the same command with 0x8000 added. Its first data byte is a status, and 0 is success."
+  verification: "reported"
+
+commands:
+  read_protocol_version:
+    description: "Protocol version. Ask this first."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x01, 0x00]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 1, name: "protocol_version", type: "uint8", role: "identity"}
+      notes: "The command in the answer is 8100."
+      verification: "reported"
+    verification: "reported"
+  read_battery:
+    description: "Battery level."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x02, 0x01]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 1, name: "battery_percent", type: "uint8", device_class: "battery"}
+      notes: "The command in the answer is 8201."
+      verification: "reported"
+    verification: "reported"
+  read_current_location:
+    description: "The sound profile in use."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x03, 0x03]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 1, name: "location", type: "uint8"}
+      notes: "The command in the answer is 8303."
+      verification: "reported"
+    verification: "reported"
+  read_world_sound:
+    description: "Volume of the outside world, speech focus and noise cancelling."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x03, 0x05]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 1, name: "world_volume", type: "uint8", notes: "Low 7 bits. The top bit means muted."}
+        - {offset: 10, length: 1, name: "speech_balance", type: "uint8", notes: "Low 7 bits. The top bit means muted."}
+        - {offset: 11, length: 1, name: "focus", type: "uint8"}
+      notes: "The command in the answer is 8305."
+      verification: "reported"
+    verification: "reported"
+  read_equalizer:
+    description: "The equalizer, 11 bands."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x03, 0x07]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 11, name: "bands", type: "bytes", notes: "Signed bytes for 125, 250, 500, 750 Hz and 1, 1.5, 2, 3, 4, 6, 8 kHz."}
+      notes: "The command in the answer is 8307."
+      verification: "reported"
+    verification: "reported"
+  read_left_serial:
+    description: "Serial number of the left bud."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x01, 0x05]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 1, name: "selector", type: "uint8", notes: "Skip it. Its meaning is not known."}
+      notes: "The command in the answer is 8105. The serial number follows from offset 10; payload_formats.SerialNumber says how to read it."
+      verification: "reported"
+    verification: "reported"
+  read_right_serial:
+    description: "Serial number of the right bud."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x04, 0x3A, 0x01, 0x06]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 1, name: "selector", type: "uint8", notes: "Skip it. Its meaning is not known."}
+      notes: "The command in the answer is 8106. The serial number follows from offset 10; payload_formats.SerialNumber says how to read it."
+      verification: "reported"
+    verification: "reported"
+
+payload_formats:
+  SerialNumber:
+    description: "The answer to read_left_serial and read_right_serial. Its length varies."
+    parse_rules:
+      - "Check that the status at offset 8 is 0."
+      - "Skip the byte at offset 9."
+      - "Read ASCII from offset 10 to the end of the data. That is the length byte at offset 3, minus 2."
+    example: "ff01000a043a810500015445535430303031"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["custom"]
+      transport: "rfcomm"
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "unknown"
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        GAIA commands 0901 (start), 0902 (data), 0903 (commit) and 0904 (cancel).
+        Which models accept them is not known; the first IQbuds were updated over
+        USB. Named only: an interrupted update may leave a bud unusable, so no
+        transfer bytes are given.
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. An account is optional."
+
+protocol_details:
+  gaia:
+    vendor_id: 0x043A
+    more_reads:
+      left_processor_version: 0x0101
+      right_processor_version: 0x0102
+      left_radio_link_version: 0x0103
+      right_radio_link_version: 0x0104
+      bluetooth_chip_version: 0x0107
+      location_count: 0x0301
+      location_name: 0x0302
+      left_profile: 0x0309
+      right_profile: 0x030B
+      favorites: 0x030D
+      statistics_count: 0x0501
+      statistic_value: 0x0502
+      tap_setting_count: 0x0601
+      tap_settings_enabled: 0x0607
+      average_microphone_level: 0x0706
+      audiogram: 0x070A
+    do_not_send:
+      settings: "0304, 0306, 0308, 030a, 030c, 030e, 030f, 0605, 0606, 0608, 0705, 0709 and 070b change sound, taps or hearing profiles."
+      test_tones: "0701, 0702 and 0703 play hearing-test tones."
+      firmware: "0901 to 0904 are the firmware update."
+    notifications:
+      0x1001: "The sound profile changed."
+      0x1002: "The link between the buds changed."
+      0x1003: "Second connection status."
+      0x1004: "Second connection volume."
+      0x1005: "Firmware update event."
+  protocol_versions:
+    newest_accepted_by_app: 9
+    added: {2: "statistics", 3: "tap settings", 7: "focus", 8: "turning taps off", 9: "the IQstream TV box"}
+  data_layouts:
+    protocol_version: "Version, then maybe a model byte: 0 IQbuds, 1 IQbuds Boost, 2 a later model, probably the IQbuds2 MAX."
+    world_sound: "World volume, speech balance, focus, then maybe noise cancelling, where 2 is on."
+    profile: "The 11 bands, then a volume byte: low 7 bits, top bit muted."
+    text: "Serial numbers and versions: one byte to skip, then ASCII."
+    statistic: "int32 big-endian. A leading byte is the statistic's number."
+    tap_setting: "Two bytes. First: bits 7-6 side (0 left, 1 right, 2 both), bits 5-0 action. Second: bits 7-4 gesture, bits 3-0 when."
+    tap_actions: "1 none, 2 world on or off, 3 world on and pause music, 4 play or pause, 5 answer, 6 reject, 7 hang up, 8 next track, 9 previous track, 10 and 11 assistant, 12 next sound profile, 13 volume up, 14 volume down, 15 pairing, 16 mute, 17 focus"
+    tap_gestures: "1 tap, 2 double tap, 3 hold, 4 long hold, 5 long hold on both"
+    tap_when: "0 any time, 1 idle, 2 incoming call, 3 outgoing call, 4 in a call, 5 music playing"
+  iqstream_tv:
+    service: "7cb85d00-15cc-48a2-ad50-3c59eb3a785d"
+    notes: "A separate box for TV sound, controlled over Bluetooth LE. Not covered here."
+  test_vectors:
+    origin: "Built here; not captured from earbuds."
+    battery_request: "ff010000043a0201"
+    battery_answer: {hex: "ff010002043a8201004b", percent: 75}
+    checksummed_request: "ff010100043a0305c7"
+    tap_setting: {hex: "8421", side: "both", action: 4, gesture: 2, when: 1}
+
+evidence:
+  documentation_review: >
+    Read from the app. The parts that read the socket and close it did not
+    decompile; the message format, commands and layouts did.
+
+remaining_unknowns:
+  - "Whether every model offers the same service. List the services of each one."
+  - "Which reads each protocol version answers."
+  - "Whether the IQbuds2 MAX can also be controlled over Bluetooth LE."
+
+helpful_urls:
+  - title: "Orecchio buys Nuheara"
+    url: "https://www.hearingtracker.com/news/eargo-and-lexie-hearing-aids-are-back-along-with-nuheara-under-new-owner-orecchio"
+    kind: "other"
+    description: "Who owns the brand since December 2026."

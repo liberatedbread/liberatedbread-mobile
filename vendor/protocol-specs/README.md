@@ -77,10 +77,10 @@ surface. They fall into two groups, both tracked for removal:
 - **Verification scaffolding** — `wemo_discover.py`, `wemo_control.py`,
   `wemo_setup.py`. The Wemo spec documents discovery, control and provisioning,
   but nothing here has been run against real hardware yet; these close that gap.
-  Deleted once the spec is confirmed ([#16](https://github.com/liberatedbread/liberatedbread-protocol-specs/issues/16)).
+  Deleted once the spec is confirmed ([#16](https://github.com/PigsCanFlyLabs/opengreeniot-protocol-docs/issues/16)).
 - **Research scaffolding** — the remaining `*_discover.py` helpers, for device
   families whose protocol we are still mapping. Each one holds knowledge that
-  belongs in its spec ([#17](https://github.com/liberatedbread/liberatedbread-protocol-specs/issues/17)).
+  belongs in its spec ([#17](https://github.com/PigsCanFlyLabs/opengreeniot-protocol-docs/issues/17)).
 
 `router_setup.py` is neither: it reads the specs, but it talks to your router, not
 to a device. It finds what is on your network and sets up OpenWrt or MikroTik to
@@ -124,7 +124,7 @@ Copyright 2026 Pigs Can Fly Labs LLC
 
 ## Reverse-Engineering Workspace (Clean-Room)
 
-This repository now includes an optional reverse-engineering coordination workspace focused on
+This repository includes an optional reverse-engineering coordination workspace focused on
 **derived protocol specifications** and local-first replacement app planning.
 
 ### Quick start
@@ -139,7 +139,7 @@ This repository now includes an optional reverse-engineering coordination worksp
 ./scripts/launch_agents_tmux.sh
 ```
 
-### New planning and guardrail docs
+### Planning and guardrail docs
 
 - `docs/EXEC_SUMMARY.md`
 - `docs/CLEANROOM_RULES.md`

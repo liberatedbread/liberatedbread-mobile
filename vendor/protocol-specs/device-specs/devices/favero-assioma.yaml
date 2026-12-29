@@ -1,0 +1,164 @@
+# Favero Assioma power meter pedals — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Favero Assioma user manual and FAQ: Bluetooth profile, connections,
+#     waking.
+#   - Bluetooth Cycling Power Service: the measurement format.
+#   - cagnulein/qdomyos-zwift at db4d8baf41c7aced921757751c2cdaf219132004:
+#     advertised name.
+
+device:
+  name: "Favero Assioma Power Meter Pedals"
+  manufacturer: "Favero Electronics"
+  manufacturer_status: "active"
+  aliases: ["Assioma UNO", "Assioma DUO", "Assioma DUO-Shi", "Assioma PRO MX", "Assioma PRO RS"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's manual and the Bluetooth standard. Not tried on an Assioma by this project."
+  protocol: "ble"
+  type: "power-meter-pedals"
+  category: "fitness"
+  notes: >
+    Pedals that measure power and cadence. They use the standard Bluetooth
+    Cycling Power service, and also send ANT+.
+
+    Calibration, crank length and firmware updates are left to the Favero
+    app.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://www.bluetooth.com/specifications/specs/"
+        title: "Bluetooth Cycling Power Service"
+        covers: "Power, balance and crank data."
+    notes: "The manual says the pedals use this profile. Settings go through the vendor's own, unpublished protocol."
+
+  identification:
+    local_name_prefix: "ASSIOMA"
+    notes: "The name is the only thing to match on. Every Bluetooth power meter has the Cycling Power service."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "ASSIOMA"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Use the Favero app once to activate them and set the crank length. Power is wrong if that length is wrong."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Favero's manual and FAQ."
+        description: "Wake the pedals and connect."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the cranks at least ten times to wake the pedals."
+            actor: "user"
+          - action: "Connect and subscribe to 2a63."
+            actor: "client"
+            expect: "Power that follows your pedalling."
+        troubleshooting:
+          - symptom: "The pedals do not show up."
+            causes:
+              - "Something else is connected. Older models take one Bluetooth connection; the PRO models take up to three."
+              - "They are in travel mode. Turning the cranks wakes one kind; the other needs the charger plugged in."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not covered here. See the Favero app."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The standard service needs no pairing."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Pair from the riding app and not the phone's Bluetooth settings."
+
+services:
+  - uuid: "00001818-0000-1000-8000-00805f9b34fb"
+    name: "Cycling Power"
+    characteristics:
+      - uuid: "00002a63-0000-1000-8000-00805f9b34fb"
+        name: "Cycling Power Measurement"
+        properties: ["notify"]
+        notes: "Low byte first. Only the first two fields are always there. The rest follow in the order given in payload_formats.CyclingPower."
+        format:
+          - {offset: 0, length: 2, name: "flags", type: "uint16", endianness: "little", role: "framing"}
+          - {offset: 2, length: 2, name: "power", type: "int16", endianness: "little", unit: "W"}
+
+payload_formats:
+  CyclingPower:
+    description: "The parts of 2a63 that pedals use, in order. Skip a field when its flag is clear."
+    fields:
+      - {index: 0, length: 2, name: "flags", role: "framing", description: "Bits below."}
+      - {index: 2, length: 2, name: "power", unit: "W", description: "Signed."}
+      - {index: 4, length: 1, name: "balance", unit: "%", scale: 0.5, description: "Bit 0. Bit 1 says this is the left pedal's share; if clear, the side is not stated."}
+      - {index: 5, length: 2, name: "accumulated_torque", unit: "N·m", scale: 0.03125, description: "Bit 2."}
+      - {index: 7, length: 6, name: "wheel", role: "framing", description: "Bit 4. Not expected from pedals."}
+      - {index: 13, length: 2, name: "crank_revolutions", description: "Bit 5. A running total."}
+      - {index: 15, length: 2, name: "crank_event_time", role: "timestamp", unit: "s", scale: 0.0009765625, description: "Bit 5. When the last turn finished."}
+    parse_rules:
+      - "The index numbers assume every field is there."
+      - "Cadence is the change in crank_revolutions x 60 / the change in crank_event_time. Both wrap at 65536. If neither changes, the cranks have stopped."
+
+protocol_details:
+  left_out: "The Cycling Power Control Point can change the crank length and the zero offset, and wrong values spoil every later reading. Use the Favero app."
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "00002a63-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "power"
+
+remaining_unknowns:
+  - "Which optional fields each model sends."
+  - "What the rest of the name looks like on each model."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Favero Assioma user manual and FAQ"
+      url: "https://cycling.favero.com/faq/"
+      description: "Cycling Power profile, connection limits and travel modes."
+    - type: "public_implementation"
+      artifact: "cagnulein/qdomyos-zwift at db4d8baf41c7aced921757751c2cdaf219132004"
+      url: "https://github.com/cagnulein/qdomyos-zwift"
+      description: "Finds these pedals by a name starting ASSIOMA."
+
+helpful_urls:
+  - title: "Favero Assioma FAQ"
+    url: "https://cycling.favero.com/faq/"
+    kind: "vendor_support"
+    description: "Connections, travel mode and calibration."
+  - title: "Assioma user manual (PDF)"
+    url: "https://www.albabici.com/favero/images/Assioma%20-%20User%20Manual.pdf"
+    kind: "manual"
+    description: "User manual for the first Assioma pedals."

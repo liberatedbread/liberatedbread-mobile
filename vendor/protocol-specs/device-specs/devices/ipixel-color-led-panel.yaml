@@ -56,9 +56,8 @@ device:
     different apps, different framing. This family is identified by the
     FA02 write characteristic under the 00FA service and LED_BLE
     advertising names. No encryption or pairing appears anywhere in the
-    command path — plain GATT writes (a "password" mechanism exists in
-    the protocol for some firmware — see the password_flag note — but
-    255 = no password is the norm).
+    command path — plain GATT writes. An owner can set a password on some
+    firmware (see the password_flag note), and a manual gives a reset for it.
 
     HARDWARE PLATFORM: JieLi BLE SoC; firmware images are JieLi OTA
     packages. Two formats observed in the 2026-08-19 harvest: the
@@ -76,7 +75,7 @@ device:
     CONFIDENCE: HIGH for the GATT layout and the core command table —
     app-derived AND cross-verified against multiple working FOSS clients.
     MEDIUM for the bulk-upload windowing details and the screen-select
-    opcode (two community sources disagree — see show_slot). LOW for the
+    opcodes (there are two — see show_slot). LOW for the
     Wi-Fi variant path, the password mechanism, and factory-reset
     semantics.
   identification:
@@ -127,11 +126,12 @@ device:
           locate FA02 (write) and FA03 or the vendor 128-bit notify
           characteristic, enable notifications via CCCD 0x2902, then send
           the time-sync/device-info command — the panel answers with its
-          geometry and firmware info on the notify characteristic.
+          geometry on the notify characteristic. The firmware version is a
+          separate query (get_firmware_version).
         ble:
           advertised_name: "LED_BLE"
           pairing_required: false
-          pin_source: "None — plain GATT writes. A per-device password mechanism exists (password_flag in the device-info response; 255 = no password) but its wire format is unverified."
+          pin_source: "None — plain GATT writes. A per-device password mechanism exists (password_flag in the device-info response) but its wire format is unverified."
         steps:
           - action: "Power on the LED panel."
             actor: "user"
@@ -152,13 +152,24 @@ device:
     factory_reset:
       confidence: "low"
       effect: >
-        The clear command (opcode 0x8003, frame 04 00 03 80) is documented
-        by the community clients as wiping all stored content from the
-        panel's memory, including device settings — i.e. a software
-        factory reset. Inferred from client behaviour, not observed by us
-        on hardware; no physical button procedure was found in listings
-        or the app.
+        Two ways are documented and neither was tried here. The HRP-32448
+        manual gives a power-switch reset for a panel that cannot be reached
+        after a password was set; what else it clears is not stated. The
+        clear command (opcode 0x8003, frame 04 00 03 80) is documented by the
+        community clients as wiping all stored content from the panel's
+        memory, including device settings.
       procedures:
+        - name: "Power-switch reset (forgotten password)"
+          verified: false
+          basis: "HRP-32448 user manual, FCC exhibit for 2BC4C-HRP-32448. Other models may differ."
+          steps:
+            - action: "Switch the panel on. As soon as it shows a white light, switch it off."
+              actor: "user"
+            - action: "Do that five times in a row. The manual says fewer than five may not work, and waiting too long or too little between them may not either."
+              actor: "user"
+            - action: "Switch the panel on and leave it on."
+              actor: "user"
+              expect: "The panel can be connected to without the old password."
         - name: "BLE clear command"
           steps:
             - action: "Write the clear frame (04 00 03 80) to the FA02 characteristic."
@@ -179,7 +190,7 @@ device:
         connecting from another client.
     credentials:
       wifi_passphrase_protection: "not_applicable"
-      notes: "No credentials of any kind on BLE models: the panel speaks unauthenticated GATT. A password flag exists in the device-info response (255 = none); the password wire format is unverified."
+      notes: "No credentials of any kind on BLE models: the panel speaks unauthenticated GATT. A password flag exists in the device-info response; the password wire format is unverified."
 
   pairing:
     required: false
@@ -190,9 +201,7 @@ device:
       Plain GATT writes with no encryption and no pairing anywhere in the
       command path, independently confirmed by the ESPHome component for this
       family. The protocol does carry an optional password mechanism on some
-      firmware, but its flag value of 255 means no password and that is what
-      the panels ship with; a client should read the flag rather than assume
-      either way.
+      firmware. A client should read the flag rather than assume either way.
     enter_pairing_mode:
       required: false
 services:
@@ -316,14 +325,24 @@ services:
               characteristic with its device-info record). Byte 4 of the
               response is the device-type byte; the panel size for each is
               in protocol_details.panel_sizes.
-              Byte 10 of the response is the password flag (255 = no
-              password).
+              Byte 10 of the response is the password flag. Its values are
+              not settled: pypixelcolor uses 255 when the byte is missing,
+              and a real 64x16 panel sent 0. The firmware version is not in
+              this reply; use get_firmware_version.
             template: [0x08, 0x00, 0x01, 0x80, "{hour}", "{minute}", "{second}", "{language}"]
             parameters:
               hour: {type: "uint8", min: 0, max: 23}
               minute: {type: "uint8", min: 0, max: 59}
               second: {type: "uint8", min: 0, max: 59}
               language: {type: "uint8", min: 0, max: 255, notes: "0 = default"}
+          get_firmware_version:
+            description: >
+              Ask for the firmware versions (opcode 0x8005). The 8-byte reply
+              carries the main chip's version at bytes 4-5 and the Bluetooth
+              or Wi-Fi chip's at bytes 6-7, major then minor. See
+              protocol_details.version_reply.
+            value: [0x04, 0x00, 0x05, 0x80]
+            verification: "reported"
           set_rhythm_mode:
             description: "Music-rhythm (mic) mode with 11 level bands (opcode 0x0201)"
             template: [0x10, 0x00, 0x01, 0x02, "{style}", "{l1}", "{l2}", "{l3}", "{l4}", "{l5}", "{l6}", "{l7}", "{l8}", "{l9}", "{l10}", "{l11}"]
@@ -348,13 +367,13 @@ services:
               style: {type: "uint8", min: 0, max: 1}
           show_slot:
             description: >
-              Display a stored content slot (1-9; empty slots are
-              skipped). OPCODE DISCREPANCY: pypixelcolor uses the 7-byte
-              frame below (opcode 0x8008), while the ha-ipixel-color
-              documentation records a 5-byte select-screen frame
-              05 00 07 80 <slot> (opcode 0x8007). Both are reported
-              working; likely firmware-revision dependent. Try 0x8008
-              first, fall back to 0x8007.
+              Display a stored content slot (empty slots are skipped). This
+              is the frame pypixelcolor sends (opcode 0x8008): it sets the
+              list of slots to play, here a list of one. The ha-ipixel-color
+              documentation has a 5-byte frame, 05 00 07 80 <slot> (opcode
+              0x8007), that switches straight to one screen. Both are
+              reported working. Whether every firmware takes both is unknown.
+              The 1-9 range is pypixelcolor's; other clients allow 1-100.
             template: [0x07, 0x00, 0x08, 0x80, 0x01, 0x00, "{slot}"]
             parameters:
               slot: {type: "uint8", min: 1, max: 9}
@@ -510,7 +529,7 @@ local_access:
     - "display power, brightness, orientation"
     - "clock faces and time sync, fun/DIY pixel mode, music-rhythm modes"
     - "PNG image and GIF animation upload (client-side resize to panel geometry), 9 content slots, slot select/delete"
-    - "text display (rendered client-side to an image and uploaded — there is no separate text wire format in the community clients)"
+    - "text display: either drawn by the client and uploaded as an image, or sent as text frames (opcode 0x0100) that carry a client-drawn bitmap per character"
   not_covered:
     - "cloud clip-art/material library (cloud-hosted)"
     - "firmware update checks and image hosting (cloud-hosted; a captured image can in principle be flashed without the cloud via the JieLi OTA service)"
@@ -589,6 +608,26 @@ protocol_details:
       145: "320x32"
       146: "384x32"
       147: "448x32"
+  device_info_reply:
+    verification: "reported"
+    basis: "Reply of a 64x16 panel, given by the contributor of pypixelcolor pull request 80. Not our capture."
+    example_hex: "0b 00 01 80 83 00 00 00 00 01 00"
+    fields:
+      device_type: { offset: 4, length: 1 }
+      password_flag: { offset: 10, length: 1, presence: "length-gated" }
+    expected: { device_type: 131, size: "64x16", password_flag: 0 }
+  version_reply:
+    verification: "reported"
+    basis: "Same panel and source as device_info_reply."
+    request_hex: "04 00 05 80"
+    example_hex: "08 00 05 80 0e 02 07 04"
+    fields:
+      mcu_major: { offset: 4, length: 1 }
+      mcu_minor: { offset: 5, length: 1 }
+      radio_major: { offset: 6, length: 1 }
+      radio_minor: { offset: 7, length: 1 }
+    expected: { mcu: "14.02", radio: "7.04" }
+    notes: "Written as major.minor with the minor number padded to two digits."
   windowed_upload:
     verification: "reported"
     window_bytes: 12288
@@ -606,13 +645,15 @@ protocol_details:
       length: 5
       first_byte: 0x05
       status_offset: 4
-      status: {0: "window received", 1: "window received", 3: "whole file received"}
+      status: {1: "window received", 3: "whole file received"}
+      disputed_status: {0: "pypixelcolor takes it as window received; the ESPHome component's notes call it a CRC failure"}
       timeout_ms: 8000
       rule: "Send the next window only after the acknowledgement of the last one. The timeout is the client's, not the panel's."
     test_vector:
       provenance: "Computed from the layout above; the file is four invented bytes, not an image a panel would show."
       file_hex: "89 50 4e 47"
       frame_hex: "13 00 02 00 00 04 00 00 00 a5 be eb 5b 00 00 89 50 4e 47"
+    file_kind_note: "pypixelcolor and the ESPHome component send 02 for a GIF; ipixel-ctrl sends 00."
     basis: "pypixelcolor's sender and acknowledgement handler; reported working on real panels, not run here."
 
 entities:
@@ -673,6 +714,10 @@ helpful_urls:
   - title: "yewolf RE write-up"
     url: "https://yewolf.fr/blog/reverse-engineering-a-cheap-led-matrix/"
     description: "Original reverse-engineering blog post for the family."
+  - title: "HRP-32448 LED matrix panel user manual (FCC exhibit, PDF)"
+    url: "https://fccid.co/api/files/s2/fccids/2BC4C-HRP-32448/files/625d86e2_13_32448_Users_Manual.pdf"
+    kind: "manual"
+    description: "Manual for one panel that uses the app (Shenzhen Shangu Innovation, FCC ID 2BC4C-HRP-32448). Page 19 has the power-switch reset."
   - title: "iPixel Color on Google Play"
     url: "https://play.google.com/store/apps/details?id=com.wifiled.ipixels"
     kind: "vendor_support"
@@ -712,9 +757,11 @@ evidence:
       description: "ESPHome component; independent confirmation that the protocol needs no encryption or pairing."
 remaining_unknowns:
   - "Notify characteristic: FA03 vs vendor 128-bit d44bc439-… is firmware-revision dependent; which panels have which is unknown"
-  - "show_slot opcode discrepancy (0x8008 7-byte vs 0x8007 5-byte) — likely firmware-revision dependent, untested by us"
+  - "Whether every firmware accepts both slot commands (0x8008 list, 0x8007 direct), and the highest slot number"
+  - "Upload acknowledgement status 0: next window or CRC failure"
+  - "Layout of the text frames (opcode 0x0100); see send_text in pypixelcolor"
   - "The device-type to size map is one client's (pypixelcolor); no panel of any type was measured here"
-  - "Password mechanism: wire format unknown (password_flag 255 = none is the norm)"
+  - "Password mechanism: wire format and flag values unknown"
   - "Wi-Fi variant control path (WifiSend interface in the app) is undocumented"
   - "clear (0x8003) exact effect — what survives a wipe — is inferred from client docs, not observed"
   - "Which OTA project code maps to which panel size; per-size cid/pid pairs come from the device-info response at connect time"

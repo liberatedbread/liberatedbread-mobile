@@ -96,7 +96,12 @@ class _IRobotAccountScreenState extends ConsumerState<IRobotAccountScreen> {
               const SizedBox(height: 16),
             ],
             if (saved == null)
-              IRobotSignInForm(busy: _busy, onSubmit: _signIn)
+              IRobotSignInForm(
+                // Without a key, an error appearing above it empties it.
+                key: const ValueKey('irobot-sign-in'),
+                busy: _busy,
+                onSubmit: _signIn,
+              )
             else
               ..._results(context, saved),
           ],

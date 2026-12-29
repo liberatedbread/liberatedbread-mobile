@@ -1,0 +1,250 @@
+# Macna heated motorcycle gear — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Macna Heated app for Android 2.8, static analysis.
+
+device:
+  name: "Macna Heated Motorcycle Gear"
+  manufacturer: "Macna"
+  manufacturer_status: "active"
+  aliases: ["Macna heated gloves", "Macna heated jacket", "Macna heated vest"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on Macna gear by this project."
+  protocol: "ble"
+  type: "heated-clothing"
+  category: "wearable"
+  notes: >
+    Heated jackets, vests, trousers, gloves, socks and grips, and a Bluetooth
+    battery. Four heat levels and a timer. Each item is its own Bluetooth device.
+
+    The app is made by the company behind Savior Heat. The UUIDs and framing are
+    the same but the command numbers are not: 06 turns Savior gear off and Macna
+    gear on.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Macna publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      What the garment does when the Bluetooth link drops is unknown. Do not send Savior Heat commands to Macna
+      gear: the Savior power-off frame is Macna's power-on.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    local_name_prefix: "MACNA"
+    notes: "The app accepts MACNA anywhere in the name. The service UUID is a generic one used by many devices, so do not match on it alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "MACNA"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app connects directly."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the gear on so that its Bluetooth light blinks."
+            actor: "user"
+          - action: "Connect, turn on notifications on 0000ae02, wait 300 ms and send get_status."
+            actor: "client"
+            expect: "A status frame with 02 at byte 4."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No PIN or key was found."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The app only asks for the Bluetooth light to be blinking. How to start it was not recorded."
+
+services:
+  - uuid: "0000ae00-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000ae01-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        notes: "Every frame ends with the XOR of all the bytes before it. The app waits 200 ms between items."
+        commands:
+          heat_off:
+            description: "Level 0: stop heating but stay on."
+            value: [0xAA, 0x55, 0x01, 0x02, 0x03, 0x00, 0xFF]
+            verification: "reported"
+          power_off:
+            description: "Turn the gear off."
+            value: [0xAA, 0x55, 0x01, 0x02, 0x05, 0x00, 0xF9]
+            verification: "reported"
+          power_on:
+            description: "Turn the gear on. The app then shows it at level 0."
+            value: [0xAA, 0x55, 0x01, 0x02, 0x06, 0x00, 0xFA]
+            verification: "reported"
+          get_status:
+            description: "Ask for the status."
+            value: [0xAA, 0x55, 0x01, 0x02, 0x02, 0x01, 0xFF]
+            verification: "reported"
+          set_heat_level:
+            description: "Set the heat level."
+            template: [0xAA, 0x55, 0x01, 0x02, 0x03, "{level}", "{checksum}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 4, labels: ["Off", "40%", "60%", "80%", "100%"], description: "Heat level. The percentages are Macna's."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          set_timer:
+            description: "Turn the heat off after this many seconds."
+            template: [0xAA, 0x55, 0x01, 0x03, 0x04, "{seconds}", "{checksum}"]
+            parameters:
+              seconds: {type: "uint16", endianness: "big", min: 0, max: 3600, unit: "s", description: "The app sends whole minutes."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+      - uuid: "0000ae02-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["notify"]
+        notes: "The battery accessory sends only the battery byte. Other frames are in payload_formats."
+        format_match:
+          offset: 4
+          value: 2
+          notes: "Status."
+        format:
+          - {offset: 5, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 6, length: 1, name: "heat_level", type: "uint8", values: {0: "Off", 1: "40%", 2: "60%", 3: "80%", 4: "100%"}}
+          - {offset: 7, length: 2, name: "time_left", type: "uint16", endianness: "big", unit: "s"}
+
+payload_formats:
+  AllHeat:
+    description: "Notification with 06 at byte 4: a request to switch every item, sent by one of them."
+    fields:
+      - {index: 5, length: 1, name: "on", description: "0 off. Anything else is on, at each item's last level."}
+  GroupLevel:
+    description: "Notification with 07 at byte 4: a request to set the other items' level."
+    fields:
+      - {index: 5, length: 1, name: "heat_level", description: "0-4."}
+
+protocol_details:
+  relayed_requests: "The app acts on AllHeat and GroupLevel by writing to the other items. A client that ignores them only loses that link between items."
+  low_battery: "The app warns at 20% and below."
+  vectors:
+    heat_off: "aa 55 01 02 03 00 ff"
+    power_off: "aa 55 01 02 05 00 f9"
+    power_on: "aa 55 01 02 06 00 fa"
+
+entities:
+  - platform: "button"
+    name: "Heat Off"
+    icon: "mdi:radiator-off"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "heat_off"
+  - platform: "select"
+    name: "Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heat_level"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      select_option: "set_heat_level"
+  - platform: "button"
+    name: "Power Off"
+    icon: "mdi:power-off"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "power_off"
+  - platform: "button"
+    name: "Power On"
+    icon: "mdi:power"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "power_on"
+  - platform: "number"
+    name: "Off Timer"
+    icon: "mdi:timer"
+    unit: "s"
+    min: 0
+    max: 3600
+    step: 60
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "time_left"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_timer"
+  - platform: "button"
+    name: "Refresh Status"
+    icon: "mdi:refresh"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "get_status"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+
+remaining_unknowns:
+  - "The longest timer the gear accepts, and whether 0 cancels it. The app's own display stops at 60 minutes."
+  - "Which item sends the two relayed requests."
+  - "Full example names."
+
+helpful_urls:
+  - title: "Macna Heated App"
+    url: "https://ridemacna.com/macna-app"
+    description: "The vendor's page. Describes the four heat levels, timers and groups."
+  - title: "Macna Heated on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.ky.smartmacna"
+    description: "The vendor's app."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Macna Heated for Android, com.ky.smartmacna 2.8 (25)"
+      sha256: "6e57425b3bf09349975d8044143527799267914e2bbd766613a2ea9a23c637f9"
+      description: "Hash of the APK. Name filter, frames and status."

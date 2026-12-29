@@ -58,7 +58,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/xiaomi-lywsd03mmc.md
+- device-specs/devices/xiaomi-lywsd03mmc.yaml
 
 ## References (URLs only)
 - https://github.com/pvvx/ATC_MiThermometer

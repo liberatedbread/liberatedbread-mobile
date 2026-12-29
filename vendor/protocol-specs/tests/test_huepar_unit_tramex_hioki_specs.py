@@ -65,6 +65,13 @@ def test_huepar_commands_match_the_app():
     assert fixed == app
 
 
+def test_huepar_warns_that_the_laser_fires_remotely():
+    advisory = load("huepar-s60-bt")["device"]["safety_advisory"]
+    assert advisory["severity"] == "caution"
+    assert "eyes" in advisory["summary"]
+    assert "Class 2" in advisory["detail"]
+
+
 def test_huepar_settings():
     commands = characteristic(load("huepar-s60-bt"), "0000fff2")["commands"]
     assert huepar_frame(commands["set_mode"], value=2) == huepar_frame(commands["start_continuous"])

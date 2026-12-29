@@ -138,13 +138,13 @@ device:
           Match the documented FlowConnect name or production vendor service,
           never bare NUS. Confirm the name/GATT table read-only after
           connecting before sync, configuration or group commands.
-      - type: "mdns"
-        mdns:
-          service_type: "_osc._udp.local."
-          port: 9000
-          identity_mapping:
-            stable_keys:
-              - source: "hostname"
+      # No mDNS method. The bridge advertises _osc._udp on port 9000 under the
+      # instance "flowtoysconnect", but _osc._udp:9000 is what any OSC app or
+      # controller on the LAN advertises, and the schema can match neither an
+      # instance name nor a TXT record the bridge does not publish. A bare
+      # service-type matcher would claim every one of them as a Flowtoys
+      # bridge, so the Wi-Fi/OSC path is reached by the address the owner
+      # gives (or 192.168.4.1 on the fallback AP), as device.notes says.
     identity:
       stable_keys: ["address"]
       display: "local_name"

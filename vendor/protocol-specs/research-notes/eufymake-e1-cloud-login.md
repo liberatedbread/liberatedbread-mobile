@@ -52,9 +52,15 @@ One placeholder sign-in was run per host, with a throwaway
 `nobody-<hex>@example.com` address and a password sealed exactly as below:
 
 - **The password seal is correct.** `POST /v2/passport/login` answered
-  `code: 26006` ("account incorrect") — the server **decrypted** the sealed
+  `code: 26006` ("Email address or password incorrect.") — the server **decrypted** the sealed
   password and rejected the account, rather than failing on the ciphertext.
   A crypto mistake would not reach an account-lookup error.
+- **Two headers are required** (added 2026-12-28). With `App_name: anker_make`
+  and `Model_type: PC` the login answers `26006`, on both hosts. With neither, or
+  only one, it answers `code: 10000`, "Failed to request.", and never checks the
+  account. `App-Name` / `Model-Type` with hyphens do not count. `Model_type:
+  PHONE` works too. `ab`, `App_version`, `Os_type` and `Os_version` made no
+  difference. The first version of this note missed the headers.
 - **The token-grab calls need only the auth token.** `query_fdm_list` and
   `get_dsk_keys`, called without a token, answered **HTTP 401** — not the
   **HTTP 463** that the separate transport-encryption layer (below) uses to
@@ -82,7 +88,8 @@ for a control endpoint.
 
 ## Account login
 
-**`POST /v2/passport/login`** on the regional host (JSON body):
+**`POST /v2/passport/login`** on the regional host, with the headers
+`App_name: anker_make` and `Model_type: PC` (JSON body):
 
 | Field | Value |
 |---|---|
@@ -117,28 +124,38 @@ independent projects):
 `server_secret_info.public_key`, and `fa_info.step` when a second factor is
 required.
 
-**Return codes:** `0` ok; `26006`/`26108` wrong email or password; `100032`
-captcha required (with `captcha_id` and a base64 PNG from
-`/passport/generate/captcha`); `100033` captcha wrong; `26050`/`26052` a second
-factor; `26105` inactive; `26084` banned; HTTP `401` unauthenticated.
+**Return codes:** `0` ok, unless `fa_info.step` is `26052`; `10000` a required
+header is missing; `26006`/`26108`/`26156` wrong email or password; `100032`
+captcha required; `100033` captcha wrong; `26052` second factor needed;
+`26050`/`26123` emailed code wrong; `26051` emailed code expired; `100023` too
+many attempts; `26015`/`26105` inactive; `26084` banned; HTTP `401`
+unauthenticated.
 
-**Second factor** (conditional, not passwordless): when `fa_info.step` is set,
-the server issues a temporary token and emails a code; the client resends the
-login with `verify_code`. A trusted device skips it. Lockout after 5 failures;
-a 24-hour lock after excessive attempts. A resend path exists under
-`/app/sendmsg/verify_code`.
+**Captcha** (checked live 2026-12-28 with an address that does not exist): the
+fifth wrong password in a row answered `100032` with `data.captcha_id` and
+`data.item`, a `data:image/png;base64,` URI. Sending a wrong `answer` with that
+id answered `100033` with a new id and image. No captcha was solved. A fresh
+image comes from `GET /v2/passport/generate/captcha`; an earlier version of this
+note gave the path without `/v2`, which is a 404.
+
+**Second factor** (from the vendor's web sign-in, not run with an account): the
+reply has code `0`, `fa_info.step` `26052` and a temporary `auth_token`. The
+client sends the login again with `verify_code` in the body and the headers
+`X-Auth-Token` (that token) and `Country` (the region code). A trusted device
+skips it. `/v1/app/sendmsg/verify_code` and `/v1/sms/send/verify_code` both
+exist; which one resends the code, and with what body, is not known.
 
 ## Device list and keys
 
-**`POST /v1/app/query_fdm_list`** (a `/v3/app/...` path also answers), header
-`X-Auth-Token`. Reply `data[]` carries, per printer: `station_sn`, `station_id`,
+**`POST /v1/app/query_fdm_list`**, header `X-Auth-Token`. (The `/v3/app/...` path
+answers HTTP 403 with no token or a made-up one, where `/v1` answers 401.) Reply `data[]` carries, per printer: `station_sn`, `station_id`,
 `station_name`, `station_model`, `sku_number`, **`secret_key`** (the MQTT key),
 `mqtt_status`, `p2p_status`, **`p2p_did`**, `push_did`, `p2p_license`,
 `push_license`, `p2p_conn` / `app_conn` (PPPP init strings), `wifi_mac`,
 `bt_mac`, `eth_mac`, `ip_addr`, `wifi_ssid`, `product_region`,
 `wipn_enc_dec_key`, `wipn_ndt_aes128key`, `main_sw_version`.
 
-**`POST /v1/app/equipment/get_dsk_keys`** (a `/v3/app/...` path also answers),
+**`POST /v1/app/equipment/get_dsk_keys`** 
 header `X-Auth-Token`, body `{station_sns: [...], invalid_dsks: {}}`. Reply
 `data.dsk_keys[]` is one element per `station_sn`:
 `{station_sn, dsk_key, expiration, about_to_be_replaced}`. `invalid_dsks` lets a
@@ -165,8 +182,15 @@ client report DSKs it found invalid, to force a reissue.
   (`PPPP_*`, `cs2p2p_*`, `ProbeDID`, relay port, `did:`). A LAN-search entry
   point broadcasts a connect-by-id probe (UDP, to `255.255.255.255`) that a
   printer on the same segment answers, bringing the session up in LAN mode
-  rather than over relay. The LAN-search **UDP port was not recovered**;
-  `32108` is the CS2/PPPP stack default and is used as a hypothesis, not a fact.
+  rather than over relay. The port is UDP **`32108`** and the exchange is
+  confirmed against a real E1 (from the owner's own discovery tool):
+  - Probe `F1 30 00 00`: magic `F1`, type `30`, big-endian length 0. Sent from
+    and to port 32108, to the global and each directed broadcast address.
+  - Reply `F1 41 00 14` plus 20 bytes: prefix (8, ASCII, NUL-padded), number
+    (uint32 big-endian), suffix (8, ASCII, NUL-padded). Written
+    `PREFIX-NNNNNN-SUFFIX`; the prefix seen was `USPRAKM`.
+  - The printer's LAN address is the reply's source address.
+
   The ThroughTek SDK credential and the encoded server list baked into the app
   are **not** recorded (a licensed-SDK secret and app internals). File /
   thumbnail / preview transfer has a separate LAN-direct TLS WebSocket path.
@@ -204,7 +228,7 @@ flow is common to them; model-specific print commands are out of scope here.
   seed, and its `expiration` / `about_to_be_replaced` semantics.
 - Whether a cached `secret_key` + `dsk_key` + `p2p_did` set survives the cloud
   being shut down, and what rotation/unbind does to each.
-- The ThroughTek LAN-search probe/reply byte formats and the confirmed UDP port.
+- Whether an E1 answers a LAN search sent from a port other than 32108.
 - The full command-type vocabulary and MQTT payload formats (out of scope:
   `identify_only`).
 ## 2026-12-21 — Studio password and API-signing follow-up

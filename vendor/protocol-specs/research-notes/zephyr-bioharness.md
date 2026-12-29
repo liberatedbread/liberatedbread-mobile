@@ -1,5 +1,7 @@
 # Zephyr BioHarness 3 / HxM — Research Notes
 
+Now a spec: [`zephyr-bioharness`](../device-specs/devices/zephyr-bioharness.yaml). Where this note differs, use the spec.
+
 ## Product & Company Status
 - **Products**: Zephyr BioHarness 3 chest-strap physiological monitor; HxM / HxM Smart heart-rate + activity strap. Same Bluetooth Classic serial protocol family.
 - **Transport**: Bluetooth Classic (BR/EDR) **SPP**, 115200 baud 8N1 — vendor-documented in the HxM Bluetooth API Guide ([zephyranywhere.com PDF, 2010](https://www.zephyranywhere.com/media/download/hxm1-api-p-bluetooth-hxm-api-guide-20100722-v01.pdf)).

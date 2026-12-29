@@ -5721,15 +5721,17 @@ pub struct TxtMatchGroupDto {
 /// dozen-odd regex specs would otherwise recompile on every scan tick. A
 /// pattern that fails to compile caches its failure too: a malformed spec
 /// must not be retried 137 times a second, and it must never match.
-fn regex_for(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
+fn regex_for(pattern: &str) -> Option<std::sync::Arc<fancy_regex::Regex>> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<regex::Regex>>>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<fancy_regex::Regex>>>>> =
+        OnceLock::new();
     /// Remote spec packs can feed a stream of never-repeating patterns, so
     /// the map is bounded the way the spec cache is — one arbitrary entry
     /// evicted per insert at the bound — tiny against hostility, generous
     /// for a catalogue's worth of matchers.
-    const CACHE_MAX_ENTRIES: usize = 64;
+    /// The catalogue alone has over 64.
+    const CACHE_MAX_ENTRIES: usize = 256;
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     // Poisoning is taken back, not swallowed: `.ok()?` here meant one panic
     // anywhere while the lock was held silently disabled EVERY regex matcher
@@ -5752,20 +5754,7 @@ fn regex_for(pattern: &str) -> Option<std::sync::Arc<regex::Regex>> {
     }
     cache
         .entry(pattern.to_string())
-        .or_insert_with(|| {
-            // Bounded compilation: a hostile pattern may otherwise allocate
-            // regex's 10 MB default before failing. A megabyte covers every
-            // matcher shape the catalogue writes (short anchored
-            // alternations) many times over; one that will not fit fails
-            // closed into the cached None — matches nothing, like any other
-            // uncompilable pattern.
-            regex::RegexBuilder::new(pattern)
-                .size_limit(1 << 20)
-                .dfa_size_limit(1 << 20)
-                .build()
-                .ok()
-                .map(Arc::new)
-        })
+        .or_insert_with(|| crate::spec::matcher_regex::compile(pattern).map(Arc::new))
         .clone()
 }
 
@@ -5790,7 +5779,7 @@ pub(crate) fn value_matches(kind: &str, needle: &str, haystack: &str) -> bool {
         "contains" => haystack
             .to_ascii_lowercase()
             .contains(&needle.to_ascii_lowercase()),
-        "regex" => regex_for(needle).is_some_and(|re| re.is_match(haystack)),
+        "regex" => regex_for(needle).is_some_and(|re| re.is_match(haystack).unwrap_or(false)),
         // A comparison this build does not implement matches nothing. The
         // spec asked for something specific; guessing a looser rule is how a
         // matcher that exists to EXCLUDE devices starts including them.
@@ -10863,11 +10852,14 @@ device:
             );
         }
         assert!(
-            regex_for("(?i)^govee").unwrap().is_match("GOVEE_H6001"),
+            regex_for("(?i)^govee")
+                .unwrap()
+                .is_match("GOVEE_H6001")
+                .unwrap(),
             "(?i) must actually fold case"
         );
         assert!(
-            regex_for(r"^S\d").unwrap().is_match("S3"),
+            regex_for(r"^S\d").unwrap().is_match("S3").unwrap(),
             r"\d must actually match a digit"
         );
     }

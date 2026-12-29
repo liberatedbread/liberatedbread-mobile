@@ -47,6 +47,13 @@ device:
       restated here.
 
   identification:
+    # The upstream firmware advertises its complete local name "prst" (the
+    # Zephyr CONFIG_BT_DEVICE_NAME default) beside the BTHome service data, and
+    # no 16-bit service UUID list. 0xFCD2 is shared by every BTHome device, so
+    # it is a tie-breaker in service_data here, never an identity on its own;
+    # a renamed unit falls through to the generic bthome-v2 spec.
+    local_names: ["prst"]
+    local_name_advisory: true  # a build-time default the builder can change
     service_data:
       - uuid: "0000fcd2-0000-1000-8000-00805f9b34fb"
         notes: "Default firmware. Shared by every BTHome sensor."
@@ -60,11 +67,14 @@ device:
     methods:
       - type: "ble_scan"
         ble:
-          service_uuids:
-            - "0000fcd2-0000-1000-8000-00805f9b34fb"
+          local_name:
+            match: "exact"
+            value: "prst"
         notes: >
-          Default firmware: match BTHome-v2 service data UUID 0xFCD2 (bthome-v2)
-          and key on MAC. Legacy firmware: the ESPHome b_parasite component keys
+          Default firmware: match the advertised name "prst", then decode the
+          BTHome-v2 service data under UUID 0xFCD2 (bthome-v2) and key on MAC.
+          0xFCD2 alone is not a match: every BTHome device sends it, and the
+          firmware puts it in service data, not in an advertised UUID list. Legacy firmware: the ESPHome b_parasite component keys
           on MAC and decodes the custom advertisement.
     identity:
       stable_keys: ["address"]

@@ -1,0 +1,211 @@
+# NutriBullet Balance (NB-205) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - nightlark/nutribullet: a browser client for the scale, the status and the blend profile.
+#   - NutriBullet Balance user guide: operation, one phone at a time.
+
+device:
+  name: "NutriBullet Balance"
+  manufacturer: "NutriBullet"
+  manufacturer_status: "unsupported"
+  aliases: ["NutriBullet Balance NB-205", "NB-205"]
+  testing:
+    status: untested
+    notes: "Read from one open-source client. Not tried on a Balance by this project."
+  protocol: "ble"
+  type: "blender-with-scale"
+  category: "appliance"
+  notes: >
+    A cup blender with a scale in its base. Without the vendor's app it still
+    blends, and this spec gives back the scale and the run status. The app
+    left Google Play in May 2025.
+
+    The scale sends raw counts, not grams. A client calibrates it once with
+    an empty scale and an object of known weight.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "One client, by one author."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a blender. A written blend profile can run the motor, and no Bluetooth stop command is known."
+    detail: >
+      It is not known whether writing a profile starts a locked-in cup at once
+      or only sets what happens when the cup is next locked in. Write one only
+      with no cup on the base, hands clear, and someone standing next to it.
+      To stop the motor, unlock the cup or pull the plug. Never write a
+      profile from an automation.
+    acknowledge_required: true
+
+  identification:
+    local_names: ["NutriBullet Balance"]
+    local_name_prefixes: ["UBN"]
+    notes: "The client looks for the exact name NutriBullet Balance or a name starting with UBN. After connecting, both vendor services must be present."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "NutriBullet Balance"
+        notes: "Some units use a name starting with UBN instead (see identification)."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed to read the scale and status."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and subscribe"
+        verified: false
+        basis: "The open-source client."
+        description: "Connect, subscribe to the scale, then read and subscribe to the two status values."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+          service_uuid: "18470001-b230-11e4-aea0-0002a5d5c51b"
+        steps:
+          - action: "Plug the blender in, take the cup off, and close the vendor's app on every phone."
+            actor: "user"
+          - action: "Connect and subscribe to the scale, blend status and motor status."
+            actor: "client"
+            expect: "A negative scale value with nothing on it, blend status 0."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the app on the other phone, then try again."
+      notes: "The user guide allows one phone at a time."
+    enter_pairing_mode:
+      required: false
+      notes: "The client connects without pairing."
+
+services:
+  - uuid: "1bc50001-0200-0aa5-e311-24cb004a98c5"
+    name: "Scale"
+    characteristics:
+      - uuid: "1bc50002-0200-0aa5-e311-24cb004a98c5"
+        name: "Weight"
+        properties: ["read", "notify"]
+        notes: "Raw counts. A negative value means nothing is on the scale. See protocol_details.calibration for grams."
+        format:
+          - {offset: 0, length: 4, name: "weight_raw", type: "int32", endianness: "little", notes: "Uncalibrated counts, not grams."}
+  - uuid: "18470001-b230-11e4-aea0-0002a5d5c51b"
+    name: "Blender"
+    characteristics:
+      - uuid: "18470002-b230-11e4-aea0-0002a5d5c51b"
+        name: "Blend status"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "blend_status", type: "uint8", values: {0: "No cup locked in", 2: "Finished, cup still on", 3: "Blending"}}
+      - uuid: "18470003-b230-11e4-aea0-0002a5d5c51b"
+        name: "Motor status"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "motor_status", type: "uint8", values: {0: "Off", 1: "On", 0x69: "Just plugged in"}}
+      - uuid: "18470008-b230-11e4-aea0-0002a5d5c51b"
+        name: "Blend profile"
+        properties: ["write"]
+        notes: >
+          A list of two-byte steps: duration in quarter seconds, then speed.
+          Speed 0 is a pause. The blends use speed a0. The client also has a
+          speed test with 10, 15 and 20 (hex), so lower numbers are probably
+          slower.
+        commands:
+          profile_standard:
+            description: "Standard blend: 45 seconds."
+            value: [0xb4, 0xa0]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Can run the blade motor, and there is no known command to stop it. Have the cup off when you send it, and unlock the cup or pull the plug to stop."
+          profile_super:
+            description: "Two 10 second runs and one of 25 seconds, with 3 second pauses."
+            value: [0x28, 0xa0, 0x0c, 0x00, 0x28, 0xa0, 0x0c, 0x00, 0x64, 0xa0]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Can run the blade motor, and there is no known command to stop it. Have the cup off when you send it, and unlock the cup or pull the plug to stop."
+          profile_crush:
+            description: "Two 5 second runs and one of 15 seconds, with 3 second pauses."
+            value: [0x14, 0xa0, 0x0c, 0x00, 0x14, 0xa0, 0x0c, 0x00, 0x3c, 0xa0]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Can run the blade motor, and there is no known command to stop it. Have the cup off when you send it, and unlock the cup or pull the plug to stop."
+          profile_pulse:
+            description: "Five 1 second runs with 3 second pauses."
+            value: [0x04, 0xa0, 0x0c, 0x00, 0x04, 0xa0, 0x0c, 0x00, 0x04, 0xa0, 0x0c, 0x00, 0x04, 0xa0, 0x0c, 0x00, 0x04, 0xa0]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Can run the blade motor, and there is no known command to stop it. Have the cup off when you send it, and unlock the cup or pull the plug to stop."
+
+entities:
+  - platform: "sensor"
+    name: "Scale (raw)"
+    state_characteristic: "1bc50002-0200-0aa5-e311-24cb004a98c5"
+    state_mapping:
+      value: "weight_raw"
+    notes: "Counts, not grams, until the client calibrates it."
+  - platform: "sensor"
+    name: "Blend Status"
+    state_characteristic: "18470002-b230-11e4-aea0-0002a5d5c51b"
+    state_mapping:
+      value: "blend_status"
+  - platform: "sensor"
+    name: "Motor Status"
+    state_characteristic: "18470003-b230-11e4-aea0-0002a5d5c51b"
+    state_mapping:
+      value: "motor_status"
+
+protocol_details:
+  verification: "reported"
+  calibration: >
+    Record the raw value with the scale empty and again with an object of
+    known weight. grams = (raw - empty) * known_grams / (object - empty). The
+    client uses its author's 192 g cup as the object.
+  profile_timing: "Seconds = first byte of the step / 4. The longest step is 63.75 seconds."
+  connect_behaviour: "The client writes the standard profile every time it connects. A client that only reads should not copy that."
+
+remaining_unknowns:
+  - "Whether writing a profile starts a locked-in cup, or only sets the next run."
+  - "Any command that stops a running blend."
+  - "The range of speeds, and how many steps a profile may have."
+  - "Blend status 1 and any other values."
+  - "What else the two services hold. The client uses only the four characteristics here."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "nightlark/nutribullet, commit 46406de2e32e6317d86f6b53ee158294274e4695"
+      url: "https://github.com/nightlark/nutribullet/tree/46406de2e32e6317d86f6b53ee158294274e4695"
+      description: "Names, services, status codes, scale calibration and profile bytes."
+
+helpful_urls:
+  - title: "NutriBullet Balance user guide"
+    url: "https://nbmedia.imgix.net/media/NBB-user-guide-.pdf?dl"
+    kind: "manual"
+    description: "The vendor's guide for the Balance (NB-205): use, scale and Bluetooth connection."

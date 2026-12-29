@@ -1,0 +1,249 @@
+# Digitsole Warm Series heated insoles — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Digitsole Warm Series V7 app for Android 0.8, static analysis: commands, readings
+#     and temperature range.
+
+device:
+  name: "Digitsole Warm Series Insoles"
+  manufacturer: "Digitsole (Zhortech)"
+  manufacturer_status: "active"
+  aliases: ["Digitsole Warm Series V7"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a pair of Digitsole insoles by this project."
+  protocol: "ble"
+  type: "heated-footwear"
+  category: "wearable"
+  notes: >
+    A pair of heated insoles. A client connects to the right insole, which passes commands
+    to the left one.
+
+    This is the V7 app. Earlier Digitsole Warm Series insoles used other apps and are not
+    covered.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. Feet can go numb from cold and stop feeling a burn. The insoles have a
+      timer: use it, so that they stop by themselves. What the heater does when the
+      connection is lost is not known, so send stop before disconnecting, and never re-apply
+      a level after reconnecting without asking. Keep Off within one tap. Try a new client
+      on an unworn garment first. This spec is not affiliated with Digitsole or Zhortech,
+      whose instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Digitsole publishes an app but no protocol."
+
+  identification:
+    local_names: ["ZTWarm"]
+    notes: "The app does not search by name: it reads the addresses from a code printed for the pair. The name comes from the maker's library, which uses it for this product. The maker's other insoles have the same service, so do not match on the service alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "ZTWarm"
+        notes: "Named in the app's library but not used by the app."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app only needs the code printed for the pair."
+    methods:
+      - type: "ble_direct"
+        name: "Connect to the right insole"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, subscribe and send commands."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Charge both insoles fully."
+            actor: "user"
+          - action: "Scan the code printed for the pair, or look for the name ZTWarm. The code holds the serial number, the left address and the right address."
+            actor: "client"
+          - action: "Connect to the right insole and subscribe to 99dd0014, 99dd0016 and 99dd0105."
+            actor: "client"
+          - action: "Write 33 to 99dd0014 to ask for the target temperatures."
+            actor: "client"
+            expect: "One message for each side on 99dd0105."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No password was found, so anyone nearby may be able to turn the heat on. The printed code holds a serial number and two addresses: do not log it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found. The app's pairing is scanning the printed code."
+
+  variants:
+    - {model: "Warm Series V7", notes: "The generation the app is named after."}
+
+services:
+  - uuid: "99ddcdab-a80c-4f94-be5d-c66b9fba40cf"
+    name: "Insoles"
+    characteristics:
+      - uuid: "99dd0014-a80c-4f94-be5d-c66b9fba40cf"
+        name: "Commands"
+        properties: ["write", "indicate"]
+        notes: "Each command is answered with three bytes: the side (60 is right, anything else left), the command, and the result. Results: 1 done, 2 busy, 3 bad value, 4 wrong state or the other insole is out of reach, 14 not supported, 16 in progress, 238 no answer from the other insole."
+        format:
+          - {offset: 0, length: 1, name: "side", type: "uint8", role: "framing", values: {0x60: "Right"}}
+          - {offset: 1, length: 1, name: "command", type: "uint8", role: "framing"}
+          - offset: 2
+            length: 1
+            name: "result"
+            type: "uint8"
+            values: {1: "Done", 2: "Busy", 3: "Bad value", 4: "Wrong state", 14: "Not supported", 15: "Unknown", 16: "In progress", 238: "No answer from the other insole"}
+        commands:
+          start_heating:
+            description: "Heat both insoles to the same temperature."
+            template: [0x31, "{celsius}", "{celsius}"]
+            parameters:
+              celsius: {type: "uint16", endianness: "little", min: 200, max: 450, default: 200, scale: 0.1, unit: "C", description: "Right side, then left. The app offers 20-45 °C in whole degrees."}
+            notes: "Heats insoles against the feet. Ask the wearer first, and set a timer."
+            verification: "reported"
+          stop:
+            description: "Stop heating."
+            value: [0x30]
+            verification: "reported"
+          get_target:
+            description: "Ask for the target temperatures."
+            value: [0x33]
+            verification: "reported"
+          set_timer:
+            description: "Stop heating after this long."
+            template: [0x32, "{seconds}", 0x01]
+            parameters:
+              seconds: {type: "uint16", endianness: "little", min: 10, max: 65535, default: 1800, unit: "s", description: "The app sends at least 10."}
+            verification: "reported"
+          cancel_timer:
+            description: "Cancel the timer. Heating goes on."
+            value: [0x32, 0x00, 0x00, 0x00]
+            verification: "reported"
+          get_timer:
+            description: "Ask how long the timer has left."
+            value: [0x34]
+            verification: "reported"
+      - uuid: "99dd0016-a80c-4f94-be5d-c66b9fba40cf"
+        name: "Battery"
+        properties: ["read", "notify"]
+        notes: "Bytes 1 and 3 are not known."
+        format:
+          - {offset: 0, length: 1, name: "right_battery", type: "uint8", unit: "%"}
+          - {offset: 2, length: 1, name: "left_battery", type: "uint8", unit: "%"}
+      - uuid: "99dd0105-a80c-4f94-be5d-c66b9fba40cf"
+        name: "Answers"
+        properties: ["read", "notify"]
+        notes: "The fields below are the right target. See payload_formats for the left target and the timer."
+        format_match:
+          offset: 1
+          value: 0x05
+          notes: "05 right target, 06 left target, 07 timer."
+        format:
+          - {offset: 0, length: 1, name: "message", type: "uint8", role: "framing", notes: "2."}
+          - {offset: 1, length: 1, name: "message_type", type: "uint8", role: "framing"}
+          - {offset: 2, length: 2, name: "right_target", type: "uint16", endianness: "little", scale: 0.1, unit: "C", notes: "0 on both sides means not heating."}
+      - uuid: "99dd0800-a80c-4f94-be5d-c66b9fba40cf"
+        name: "Other insole"
+        properties: ["read"]
+        notes: "The address of the left insole. Do not log it. 99dd0204 on older firmware."
+
+payload_formats:
+  Answer:
+    description: "Messages on 99dd0105. Numbers are low byte first."
+    fields:
+      - {index: 0, length: 1, name: "message", role: "framing", description: "02."}
+      - {index: 1, length: 1, name: "message_type", role: "framing", description: "05 right target, 06 left target, 07 time left on the timer."}
+      - {index: 2, name: "value", description: "Targets: two bytes, tenths of a degree Celsius. Timer: four bytes, seconds."}
+    example: "02 06 40 01"
+
+entities:
+  - platform: "climate"
+    name: "Heat"
+    icon: "mdi:heat-wave"
+    unit: "C"
+    min_temp: 20
+    max_temp: 45
+    temp_step: 1
+    state_characteristic: "99dd0105-a80c-4f94-be5d-c66b9fba40cf"
+    state_mapping:
+      value: "right_target"
+    command_characteristic: "99dd0014-a80c-4f94-be5d-c66b9fba40cf"
+    commands:
+      set_temperature: "start_heating"
+      turn_off: "stop"
+  - platform: "number"
+    name: "Stop After"
+    icon: "mdi:timer"
+    unit: "s"
+    min: 10
+    max: 65535
+    step: 1
+    command_characteristic: "99dd0014-a80c-4f94-be5d-c66b9fba40cf"
+    commands:
+      set_value: "set_timer"
+  - platform: "sensor"
+    name: "Right Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "99dd0016-a80c-4f94-be5d-c66b9fba40cf"
+    state_mapping:
+      value: "right_battery"
+  - platform: "sensor"
+    name: "Left Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "99dd0016-a80c-4f94-be5d-c66b9fba40cf"
+    state_mapping:
+      value: "left_battery"
+
+helpful_urls:
+  - title: "Digitsole Warm Series V7"
+    url: "https://apps.apple.com/us/app/digitsole-warm-series-v7/id1574140201"
+    kind: "vendor_support"
+    description: "The app for iPhone."
+
+remaining_unknowns:
+  - "The name a real pair advertises."
+  - "Whether heating goes on after the connection is lost."
+  - "Whether the timer keeps running without a connection."
+  - "Whether the two sides accept different temperatures. The app always sends the same."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Digitsole Warm Series for Android, com.digitsole.wseries 0.8 (5)"
+      sha256: "8c9b2e4e29e7a63b656402494eb61874180e62aa66fd1011dedf497aa8bd5f0a"
+      description: "Commands, readings, temperature range and the printed code."

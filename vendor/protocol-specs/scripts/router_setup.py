@@ -68,7 +68,8 @@ if __name__ == "__main__" and (sys.version_info < (3, 10) or not find_spec("yaml
 import yaml
 
 import _lan_inventory as lan
-from generate_blocklists import Rule, load_entries, load_specs, select
+from _specs import load_specs
+from generate_blocklists import Rule, load_entries, select
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT = REPO_ROOT / "router-setup"
@@ -165,8 +166,19 @@ def make_plan(setup: Setup, specs: dict[str, dict]) -> Plan:
             if profile in dev.block and not any(dev.spec in r.devices for r in rules):
                 what = "update servers" if profile == "updates" else "ad servers"
                 plan.notes.append(f"{dev.name}: no {what} are known, so none are blocked.")
+    for host in names:
+        # Pasted unquoted into RouterOS (name=HOST) and inside single quotes in
+        # the OpenWrt script. Specs are validated, but a name that is not a
+        # plain DNS name must never reach a root shell or the router's console.
+        if not DNS_NAME.match(host):
+            raise SystemExit(f"Refusing to block {host!r}: it is not a plain DNS name.")
     plan.names = [names[host] for host in sorted(names)]
     return plan
+
+
+# Dot-separated labels of letters, digits, '-' and '_' (no label starts or ends
+# with '-'), a top-level label that starts with a letter, 253 characters at most.
+DNS_NAME = re.compile(r"(?=.{1,253}\Z)(?:(?!-)[A-Za-z0-9_-]{1,63}(?<!-)\.)+[A-Za-z][A-Za-z0-9-]{0,62}(?<!-)\Z")
 
 
 def known_updates(specs: dict[str, dict]) -> dict[str, int]:

@@ -1,5 +1,10 @@
 # Lockitron Bolt — Research Notes
 
+> **Promoted.** This note has graduated to a published spec at
+> `device-specs/devices/lockitron-bolt.yaml`, with a device page at
+> `docs/devices/lockitron-bolt.md`. The spec is authoritative; this note is
+> kept as the record of how the target was scoped.
+
 ## What it is
 Lockitron Bolt (2015, Apigy Inc., Y Combinator alum) — $99 retrofit deadbolt,
 **BLE-only** (Nordic nRF51822 SoC), optional "Bridge" (Electric Imp Wi-Fi +
@@ -15,7 +20,17 @@ BlueGiga BLE112) for remote, optional Keypad. One of the earliest BLE smart lock
   that still works in 2026 is unverified. Original Lockitron app/API
   (api.lockitron.com) are gone.
 
-## Local BLE feasibility: plausible hardware, no public RE
+## Local BLE feasibility: one public client exists
+
+**Updated 2026-12-28.** The first version of this note said that nobody had
+published the protocol. One person had, in 2016: Jeremy Jay's
+[lockitron.go](https://gist.github.com/pbnjay/a2c6100f87d0e4c8fb0a629f67e2c856)
+locks and unlocks a Bolt from a Mac. It needs the user's access key, which came
+from the Lockitron account, so the crux below still stands for locks whose key is
+lost.
+
+What the note said before:
+
 - nRF51822-based, BLE GATT; the lock historically paired and operated over BLE
   with the phone app (Bridge only added remote access), so a local BLE control
   path physically exists.

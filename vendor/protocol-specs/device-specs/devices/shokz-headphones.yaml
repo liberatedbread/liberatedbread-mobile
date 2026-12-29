@@ -1,0 +1,331 @@
+# Shokz OpenRun Pro 2 and OpenSwim Pro — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Gadgetbridge at 9a8273f40c71ad64ee72a071e5e277a16fa64944 (AGPL-3.0):
+#     framing, commands and its encoder test. Facts only, no code used.
+
+device:
+  name: "Shokz OpenRun Pro 2 and OpenSwim Pro"
+  manufacturer: "Shokz"
+  manufacturer_status: "active"
+  aliases: ["OpenRun Pro 2", "OpenSwim Pro", "AfterShokz"]
+  companion_apps:
+    - {name: "Shokz", package: "cn.com.aftershokz.app", role: "primary", platform: "android"}
+  testing:
+    status: untested
+    notes: "Written from Gadgetbridge. Not tried on Shokz headphones by this project."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  type: "headphones"
+  category: "earbuds"
+  notes: >
+    Bone-conduction headphones. Sound goes over the usual Bluetooth audio
+    profiles. A second channel, RFCOMM, carries the battery level, equalizer,
+    language, playback and two-device settings. Only these two models are
+    covered; other Shokz headphones may differ.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Shokz publishes no protocol. Gadgetbridge has a working client."
+
+  identification:
+    local_names: ["OpenRun Pro 2 by Shokz", "OpenSwim Pro by Shokz"]
+    notes: "Classic Bluetooth names, matched exactly."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            values: ["OpenRun Pro 2 by Shokz", "OpenSwim Pro by Shokz"]
+          requires_discoverable_mode: true
+        notes: "Headphones already paired with this host are in its paired list and need no search. The control UUID may be missing from the list of services the host reports."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Ordinary headphone pairing. No account is needed."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair and open the control channel"
+        verified: false
+        basis: "Gadgetbridge source."
+        description: "Pair in the host's Bluetooth settings, then open RFCOMM by UUID."
+        steps:
+          - action: "Put the headphones in pairing mode as the manual shows."
+            actor: "user"
+          - action: "Pair with them in the Bluetooth settings."
+            actor: "user"
+          - action: "Open RFCOMM to 0000fef0-0000-1000-8000-00805f9b34fb and send request_firmware."
+            actor: "client"
+            expect: "A frame starting a5 5a with group 2 and code 0x8002."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was looked up."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair with the new host the same way."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No login on the control channel."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: "Close the Shokz app before connecting."
+    enter_pairing_mode:
+      required: true
+      notes: "See the manual for the button; it differs by model."
+
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "Gadgetbridge drives both models."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "The control channel is RFCOMM, which CoreBluetooth does not offer."
+
+  variants:
+    - {model: "OpenRun Pro 2", notes: "All the equalizer presets and the five-band one. No MP3 player or button settings."}
+    - {model: "OpenSwim Pro", notes: "Built-in MP3 player, button settings and the swimming preset."}
+
+bluetooth_classic:
+  dual_mode: "unknown"
+  ble_role: "unknown"
+  profiles:
+    - {profile: "a2dp", role: "audio"}
+    - profile: "vendor"
+      uuid: "0000fef0-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Open it by UUID. The channel number is not recorded."
+  serial:
+    profile_uuid: "0000fef0-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "in_order"
+    max_in_flight: 1
+    response_timeout_ms: 2000
+    framing:
+      tx_start_bytes: "a5 5a"
+      rx_start_bytes: ["a5 5a"]
+      length_prefix: true
+      length_offset: 2
+      length_size: 2
+      length_endianness: "little"
+      length_adjust: 8
+      checksum: "other"
+      resync: "scan_to_start_bytes"
+      notes: "CRC-16/MAXIM of everything from byte 12, stored low byte first at byte 10. See payload_formats.Frame."
+    notes: "Gadgetbridge sends one command at a time and tries it three times. It asks for the firmware version first."
+
+commands:
+  request_battery:
+    description: "Ask for the battery level. It is not sent by itself, so ask again now and then."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0xa7, 0x74, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      prefix: "a5 5a"
+      format:
+        - {offset: 28, length: 1, name: "group", role: "framing", type: "uint8", notes: "2 for this reply."}
+        - {offset: 40, length: 2, name: "code", role: "framing", type: "uint16", endianness: "little", notes: "0x8003 for this reply."}
+        - {offset: 53, length: 1, name: "battery", type: "uint8", scale: 10, value_offset: 10, unit: "%", notes: "Steps of 10: (raw + 1) x 10."}
+    verification: "reported"
+  request_firmware:
+    description: "Ask for the firmware version. The reply's data is a zero byte and then text ending in zero."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x5a, 0xb7, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  request_equalizer:
+    description: "Ask which equalizer preset is on."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x42, 0xaf, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  request_volume:
+    description: "Ask for the volume. The second data byte is 0-16."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x56, 0xbb, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  request_playback:
+    description: "Ask whether music is playing."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0xaf, 0x7c, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  play:
+    description: "Play."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x43, 0x8b, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0xb6, 0x40, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  previous_track:
+    description: "Previous track."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0xb2, 0x44, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  next_track:
+    description: "Next track."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0xa6, 0x50, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  equalizer_standard:
+    description: "Standard sound."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x34, 0x00, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, 0xc2, 0x18, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  equalizer_vocal:
+    description: "Vocal sound."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x34, 0x00, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, 0x5a, 0x7a, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x02, 0xfc, 0x00, 0x03, 0x02, 0x02, 0x00, 0x00]
+    verification: "reported"
+  equalizer_bass:
+    description: "Bass boost. OpenRun Pro 2."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x34, 0x00, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, 0x43, 0xc1, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  equalizer_treble:
+    description: "Treble boost. OpenRun Pro 2."
+    transport: "rfcomm"
+    value: [0xa5, 0x5a, 0x34, 0x00, 0x01, 0x00, 0x00, 0x00, 0x30, 0x00, 0x02, 0x27, 0x01, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+
+payload_formats:
+  Frame:
+    description: "Both directions. Every number is low byte first."
+    fields:
+      - {index: 0, length: 2, name: "start", role: "framing", description: "a5 5a."}
+      - {index: 2, length: 2, name: "length", role: "framing", description: "Whole frame minus 8."}
+      - {index: 4, length: 4, name: "unknown", role: "framing", description: "01 00 00 00 when sending."}
+      - {index: 8, length: 2, name: "payload_length", role: "framing", description: "Whole frame minus 12."}
+      - {index: 10, length: 2, name: "crc", role: "framing", description: "CRC-16/MAXIM of byte 12 to the end."}
+      - {index: 12, length: 4, name: "one", role: "framing", description: "1."}
+      - {index: 16, length: 4, name: "rest_length", role: "framing", description: "Whole frame minus 20."}
+      - {index: 20, length: 8, name: "group_tag", role: "framing", description: "2, then 4 (the size of the group)."}
+      - {index: 28, length: 4, name: "group", role: "framing", description: "1 set, 2 get, 3 event or acknowledgement."}
+      - {index: 32, length: 8, name: "code_tag", role: "framing", description: "3, then 4 (the size of the code)."}
+      - {index: 40, length: 4, name: "code", role: "framing", description: "A reply is the same code with 0x8000 added."}
+      - {index: 44, length: 4, name: "data_tag", role: "framing", description: "4."}
+      - {index: 48, length: 4, name: "data_length", role: "framing", description: "0 when there is no data."}
+      - {index: 52, length: 0, name: "data", description: "See protocol_details.messages."}
+    parse_rules:
+      - "On the OpenRun Pro 2 the CRC of the device list is wrong once more than two devices are remembered. Accept that reply anyway."
+    example: "a5 5a 2c 00 01 00 00 00 28 00 5a b7 01 00 00 00 20 00 00 00 02 00 00 00 04 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00 02 00 00 00 04 00 00 00 00 00 00 00"
+
+protocol_details:
+  verification: "reported"
+  messages:
+    notes: "Group and code. A setting takes four data bytes, the value and three zeros, unless noted."
+    battery: {get: "2/0x03"}
+    firmware: {get: "2/0x02"}
+    playback: {get: "2/0x05", event: "3/0x06", values: {0x00: "paused", 0xff: "playing"}}
+    volume: {get: "2/0x07", event: "3/0x05", set: "1/0x0a, data unknown"}
+    equalizer: {get: "2/0x08", set: "1/0x0e, eight data bytes", acknowledged_by: ["3/0x09", "1/0x800e"]}
+    language: {get: "2/0x06", set: "1/0x02", values: {0: "English", 1: "Chinese", 2: "Japanese", 3: "Korean"}}
+    source: {get: "2/0x1c", set: "1/0x25", event: "3/0x0c", values: {0: "Bluetooth", 1: "MP3"}, models: ["OpenSwim Pro"]}
+    mp3_mode: {get: "2/0x1d", set: "1/0x26", values: {0: "normal", 1: "shuffle", 2: "repeat"}, models: ["OpenSwim Pro"]}
+    buttons:
+      get: "2/0x1b"
+      set: "1/0x24"
+      models: ["OpenSwim Pro"]
+      values:
+        1: "Long press for the assistant, both volume buttons for the source"
+        2: "The other way round"
+        3: "Both change the source"
+        4: "Both call the assistant"
+    two_devices:
+      status: "2/0x10. On when the data is 00 01 01 00."
+      "off": "1/0x10"
+      "on": "1/0x11, with the phone's own Bluetooth address reversed"
+      list: "2/0x04"
+      connect: "1/0x0b"
+      disconnect: "1/0x0c"
+      start_pairing: "1/0x1d"
+      stop_pairing: "1/0x23"
+  equalizer_presets:
+    data: "Preset number, then seven zeros, except as noted."
+    1: "standard"
+    2: "vocal: 02 fc 00 03 02 02 00 00"
+    3: "bass (OpenRun Pro 2)"
+    4: "treble (OpenRun Pro 2)"
+    5: "custom (OpenRun Pro 2): 05, five signed bytes from -5 to 5, 00 00"
+    7: "swimming (OpenSwim Pro, playing MP3)"
+    8: "classic (OpenRun Pro 2)"
+    10: "volume boost (OpenRun Pro 2)"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "request_battery"
+    state_field: "request_battery.battery"
+  - platform: "button"
+    name: "Play"
+    key: "play"
+    commands: {press: "play"}
+  - platform: "button"
+    name: "Pause"
+    key: "pause"
+    commands: {press: "pause"}
+  - platform: "button"
+    name: "Previous Track"
+    key: "previous"
+    commands: {press: "previous_track"}
+  - platform: "button"
+    name: "Next Track"
+    key: "next"
+    commands: {press: "next_track"}
+  - platform: "button"
+    name: "Standard Sound"
+    icon: "mdi:equalizer"
+    commands: {press: "equalizer_standard"}
+  - platform: "button"
+    name: "Vocal Sound"
+    icon: "mdi:account-voice"
+    commands: {press: "equalizer_vocal"}
+
+remaining_unknowns:
+  - "How to set the volume over this channel. The usual Bluetooth volume control works."
+  - "Whether play, pause and track codes work: Gadgetbridge lists them but does not use them."
+  - "The RFCOMM channel number, and the meaning of bytes 4-7."
+
+helpful_urls:
+  - title: "Gadgetbridge"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+    kind: "implementation"
+    description: "Android client that supports both models."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "Gadgetbridge at 9a8273f40c71ad64ee72a071e5e277a16fa64944"
+      url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+      description: "Framing, command list, model differences and the encoder test vector."

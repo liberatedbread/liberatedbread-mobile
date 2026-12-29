@@ -52,8 +52,10 @@ device:
 
     LEGACY COMMAND FRAME (FF21): [u8 frame_length][u8 command_id]
     [u16_be serial][u16_be command_type][u32_be command_length]. Fixed queries
-    are only the first four bytes. Vendor serial counters are byte-wide and wrap
-    at 255 although the wire fields are wider; other clients use the full fields.
+    are only the first four bytes. The app keeps the serial in a signed byte and
+    sign-extends it into the wider field, so 128 goes out as ff80 in a command
+    and ffffff80 in a data header, and the count wraps after 256. Other clients
+    use the full fields. Match replies on the bytes you sent.
 
     LEGACY DATA FRAME (FF22): 15-byte header [u32_be header_length=15]
     [u16_be command_type=0x8004][u32_be serial][u32_be content_length]
@@ -80,9 +82,11 @@ device:
     type-4 status zero with matching serial and command type. PauseSending
     (type 254) is not by itself an MTU diagnosis.
 
-    TEXT: rendering client-side into animation/type-96 frames is the capture-
-    proven route. Character-string records let the device lay out text but need
-    font/glyph records first. The tested firmware reported a 160-character UI
+    TEXT: two routes. Drawing the text in the client and sending type-96 frames
+    is proven on screen. The panel can also lay text out itself: send the glyphs
+    first, then the string (protocol_details.text_upload). The official-app
+    capture confirms those records and their acknowledgements, but nobody
+    recorded how the text looked. The tested firmware reported a 160-character
     limit; older community clients used smaller conservative limits.
 
     FIRMWARE AND NEWER APPS: static analysis now identifies the FF10 OTA
@@ -315,8 +319,9 @@ services:
     characteristics:
       - uuid: "0000ff11-0000-1000-8000-00805f9b34fb"
         name: "OTA Instruction"
-        properties: ["write", "notify"]
+        properties: ["write_without_response", "notify"]
         verification: "reported"
+        notes: "The properties are from live GATT discovery on the tested unit; the commands are not."
         commands:
           ota_query_ready:
             description: "Begin OTA by presenting whole-image CRC-16 and length; expect readiness before streaming."
@@ -344,10 +349,11 @@ services:
             advanced_reason: "Finalizes a firmware update; only use after every image block and acknowledgement completed."
       - uuid: "0000ff12-0000-1000-8000-00805f9b34fb"
         name: "OTA Data"
-        properties: ["write", "notify"]
+        properties: ["write_without_response"]
         verification: "reported"
         notes: >
-          Command 82 (0x52) carries image bytes in application blocks; wait for
+          Live GATT discovery shows no notify here, although the app tries to
+          enable it; acknowledgements come on FF11. Command 82 (0x52) carries image bytes in application blocks; wait for
           an acknowledgement at each device-supplied window. Static analysis
           reports five application-MTU units per block and 20 ms pacing, but no
           capture validates those values or image compatibility.
@@ -379,8 +385,9 @@ features:
         source: "vendor_cloud"
         format: "Raw .bin image; whole-image CRC-16 (poly 0x1021, init 0, MSB-first) and u24 length are presented before transfer."
         notes: >
-          Firmware metadata is recovered from the vendor API and images exist,
-          but signature enforcement and exact hardware compatibility are not
+          The vendor API still returns firmware metadata, but no image could be
+          downloaded: all 19 file links tried answered with a "no such key"
+          error. Signature enforcement and hardware compatibility are not
           established. CRC is an integrity check, not proof of authorization.
       enter:
         how: "command"
@@ -508,11 +515,12 @@ protocol_details:
     dynamic_colour_frame_record: 96
     values:
       16: { pixel_format: "1bpp monochrome", depth_byte: 1 }
-      128: { pixel_format: "RGB332", depth_byte: 8 }
-      238: { pixel_format: "RGB565", depth_byte: 16 }
+      128: { pixel_format: "RGB323", depth_byte: 8, bit_layout: "RRRGGBBB", scaling: "red x 7/255, green x 3/255, blue x 7/255", examples_hex: { red: "e0", green: "18", blue: "07", white: "ff" } }
+      238: { pixel_format: "RGB565", depth_byte: 16, verification: "hypothesis", note: "The app's encoder for this mode writes past its two bytes per pixel, so the byte order is not known." }
       255: { pixel_format: "RGB888", depth_byte: 24, verification: "confirmed" }
       49: { record_type: 6, pixel_format: "RGB888 lattice frame", depth_byte: 24 }
-    note: "Only RGB888/type-96 on a 96x16 panel is capture-confirmed; the other modes are static app findings."
+    note: "Only RGB888/type-96 on a 96x16 panel is capture-confirmed; the other modes are static app findings. Type 128 has two green bits, not the RGB332 layout its depth suggests."
+    monochrome_bitmap_bytes: "ceil(width * height / 8)"
   animation_upload:
     verification: "confirmed"
     container:
@@ -564,6 +572,53 @@ protocol_details:
       full_payload_sha256: "b5ea06e26a8327c98d799fd9c5df1d7587ec828b006010e9010fd61e0f53d5d6"
       receive_window_bytes: 7280
       note: "Three solid primary-color frames invented for this vector; no captured user image is included"
+  text_upload:
+    verification: "confirmed"
+    scope: "Record layout and acknowledgements, from the official-app capture on the 96x16 panel. How the text looked was not recorded, and characters outside the basic plane were not tried."
+    order: ["Glyph payload: one type-5 record, then one type-13 record per glyph", "String payload: one type-4 record, then a type-2 and a type-3 record per character, then type-7 Time and type-8 SpecialEffects"]
+    notes: "Each payload has its own data header, start and finish, and the glyphs go first. The records follow one another; the lengths in type 4 and type 5 cover only their own record."
+    word_stock_record:
+      type: 5
+      record_bytes: 9
+      fields:
+        glyph_count: { offset: 6, length: 2, endianness: "big" }
+    glyph_record:
+      type: 13
+      record_bytes_formula: "15 + bitmap_bytes"
+      fields:
+        font: { offset: 6, length: 1, note: "1 in the capture" }
+        width: { offset: 7, length: 2, endianness: "big", unit: "pixels" }
+        height: { offset: 9, length: 2, endianness: "big", unit: "pixels" }
+        code_unit: { offset: 11, length: 2, endianness: "big", note: "UTF-16 code unit" }
+        bitmap_bytes: { offset: 13, length: 1 }
+        bitmap: { offset: 14, note: "One bit per pixel, rows from the top, most significant bit on the left" }
+    character_string_record:
+      type: 4
+      record_bytes: 10
+      fields:
+        character_count: { offset: 6, length: 2, endianness: "big" }
+        typeface: { offset: 8, length: 1, note: "1 in the capture" }
+    colour_record: { type: 2, record_bytes: 10, fields: "red, green, blue" }
+    character_record: { type: 3, record_bytes: 9, fields: "one UTF-16 code unit, big-endian" }
+    synthetic_vector:
+      note: "A hollow 16x16 square drawn for this spec, shown twice in green for 200 ms with no effect. Not captured data."
+      code_unit: 0x25A1
+      text_length: 2
+      rgb: [0, 255, 0]
+      delay_ms: 200
+      effect: 0
+      glyph_serial: 1
+      string_serial: 2
+      glyph_record_hex: "00 00 00 2f 00 0d 01 00 10 00 10 25 a1 20 ff ff 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 80 01 ff ff b3"
+      glyph_header_hex: "00 00 00 0f 80 04 00 00 00 01 00 00 00 38 cc"
+      word_stock_record_hex: "00 00 00 09 00 05 00 01 0f"
+      string_payload_hex: "00 00 00 0f 80 04 00 00 00 02 00 00 00 42 d7 00 00 00 0a 00 04 00 02 01 11 00 00 00 0a 00 02 00 ff 00 f5 00 00 00 09 00 03 25 a1 d2 00 00 00 0a 00 02 00 ff 00 f5 00 00 00 09 00 03 25 a1 d2 00 00 00 0a 00 07 00 00 c8 d9 00 00 00 08 00 08 00 10"
+  app_differences:
+    verification: "reported"
+    serial_examples_hex: { 127: { command: "007f", data: "0000007f" }, 128: { command: "ff80", data: "ffffff80" }, 255: { command: "ffff", data: "ffffffff" } }
+    v1_7_7: { requested_mtu: 185, chunk: "MTU - 3", continue_timeout_s: 30 }
+    v1_9_4: { requested_mtu: 202, chunk: "182, or 20 when the MTU is below 182", continue_timeout_s: 10 }
+    screen_switch: "v1.9.4 only: data object 0x80FE with a u16 value, 1 off and 2 on, answered by 0x80FF. The tested unit did not answer it."
   ota_protocol:
     verification: "reported"
     frame_layout: "[u8 length][u8 command_id_lo][u8 command_id_hi][content]"
@@ -576,7 +631,7 @@ protocol_details:
       request: "Device JSON with protocolVersion forced to zero"
       response_path: "hardwarePackage"
       verification: "confirmed"
-      note: "The metadata endpoint was exercised without authentication in research; image host configuration and exact model selection still need care."
+      note: "The metadata endpoint was exercised without authentication in research; the image links it returned were dead."
   pixely_glow_extensions:
     verification: "reported"
     boundary: "Static findings from PIXELY GLOW 1.0.4/1.9.9; not observed on the captured legacy panel and not a license to probe every SPOTLED unit."
@@ -585,7 +640,7 @@ protocol_details:
       selection: "Manufacturer protocol value >= 0x0300"
       frame_layout: "[u32_be total_length][u16_be request_id][u8 small_protocol][u16_be serial][payload][u8 checksum]"
       checksum: "Same conditional byte-sum/two's-complement rule as legacy data records."
-      response_layout: "Request/response ID at bytes 4-5, serial at 7-8, status at 9, payload from 12 where applicable."
+      response_layout: "Request/response ID at bytes 4-5, serial at 7-8, status at 9, payload from 12 where applicable. Device-info reply 258 differs: hardware type at 9, hardware version at 11, firmware version at 15, dimensions at 42 and 44, so byte 9 is not a status there."
       request_ids:
         device_info: [257, 258]
         global_config: [259]
@@ -659,8 +714,8 @@ protocol_details:
 
 remaining_unknowns:
   - "Earlier custom-client three/eight-frame RGB uploads failed although the official three-frame path succeeds. Identify the byte-level difference before blaming a panel resource limit; the advertised 20-frame field is still not a proven guarantee."
-  - "Other geometries, monochrome/RGB332/RGB565 modes, arbitrary animations, device-rendered text, brightness/screen-mode writes, factory reset and OTA remain unverified by a live client."
-  - "FF10 OTA framing is source-derived only; image signature policy, recovery and model compatibility are unknown. AE30 remains unexplained."
+  - "Other geometries, monochrome/RGB323/RGB565 modes, arbitrary animations, how device-laid-out text looks, brightness/screen-mode writes, factory reset and OTA remain unverified by a live client."
+  - "No firmware image has been obtained. FF10 OTA framing is source-derived only; image signature policy, recovery and model compatibility are unknown. AE30 remains unexplained."
   - "PIXELY GLOW protocol v2/v3, aggregate device info, material shapes/borders and protocol-3 uploads need advertisement-gated hardware captures; none are claimed for this legacy unit."
 
 helpful_urls:

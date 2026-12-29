@@ -25,14 +25,15 @@ lan:
     port: 80
     auth: admin-password-set-at-local-setup
     ui_path: Sensors tab (device add/control/status), Rules tab
-    programmatic_api: undocumented  # web UI is form/AJAX-driven; endpoints
-                                    # recoverable from UI JS or browser proxy
+    # Reported by nathanielc/marzipan (alpha, partial coverage), not tested here
+    programmatic_api: "websocket, port 7681, path /<user>/<password>, JSON messages"
 
 protocol:
   note: >
-    No documented programmatic local API. Web UI + touchscreen are the
-    supported local interfaces. Android app (delisted) had an undocumented
-    LAN protocol — future RE target if a mirror APK is obtained.
+    Web UI + touchscreen are the supported local interfaces. A websocket API
+    is reported by a community client (see references). Android app (delisted)
+    had an undocumented LAN protocol — future RE target if a mirror APK is
+    obtained.
   commands:
     device_control: via local web UI (confirmed working offline)
     sensor_pairing: via web UI / touchscreen inclusion wizard
@@ -42,11 +43,13 @@ status:
                           # google-play + apk-pure both error (2026-08-07)
   apk_decompiled: false
   uuids_recovered: false
-  protocol_recovered: false  # web UI confirmed; programmatic API = hypothesis
+  protocol_recovered: false  # web UI confirmed; websocket API reported by marzipan
   hci_snoop_needed: false
   cloud_dead: true        # securifi.com spam-hijacked 2026-08-07; app delisted
-  rating: confirmed-webui / hypothesis-api
+  rating: confirmed-webui / reported-api
   references:
     - smallnetbuilder.com/smarthome/smarthome-reviews/securifi-almondplus-home-automation-features-reviewed/
     - smallnetbuilder.com/wireless/wireless-reviews/securifi-almondplus-reviewed/
+    - github.com/nathanielc/marzipan (websocket client, MIT, 2018)
+    - github.com/fildunsky/openwrt-almond3s (OpenWrt screen support for Almond 3 / 3S, GPL-2.0)
     - securifi.com (fetched 2026-08-07 — casino/pharma spam in page body)

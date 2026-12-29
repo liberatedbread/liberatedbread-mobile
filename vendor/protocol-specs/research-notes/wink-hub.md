@@ -22,6 +22,8 @@ Home Assistant's `wink` component exposed this as `local_control: true`.
 - An already-cached token can be reused without an immediate cloud round trip,
   but whether it continues working with WAN blocked, and for how long, is
   untested.
+- One project below reports that the hub's own server treats token data as expired after
+  **seven days**, and answers `401` from then on.
 - Verdict: cloud-gated LAN transport, not a durable local-only replacement.
 
 ## Local path B — archival rooted Hub 1 integration (reported, untested here)
@@ -39,6 +41,17 @@ Home Assistant's `wink` component exposed this as `local_control: true`.
   devices through local MQTT. It is not a root method. This limited integration
   does not replace Wink's cloud catalog, pairing, enrollment, radio
   administration or firmware-update services.
+- Two more projects need a **rooted Hub 1** (found 2026-12-27, reported, not tested here):
+  - [TRIUMPHANTWILLE/homeassistant-wink-local](https://github.com/TRIUMPHANTWILLE/homeassistant-wink-local)
+    (MIT, last change 2026-10-03): Home Assistant integration that uses the hub's own HTTPS API on
+    port 8888, plus SSH for pairing and removing devices. Its author verified Zigbee pairing and
+    control with one bulb. Z-Wave, Lutron and Kidde are marked experimental.
+  - [mikekap/wink-mqtt-rs](https://github.com/mikekap/wink-mqtt-rs) (Rust, no licence file, last
+    change 2021-05-31): MQTT bridge that runs on the hub, with Home Assistant discovery.
+- The **Wink Relay** wall panel is a different device. When rooted, its Zigbee radio can join a Home
+  Assistant network as a router with
+  [Clawd-DenCo/wink-relay-zha-router](https://github.com/Clawd-DenCo/wink-relay-zha-router) (MIT, last
+  change 2026-08-09).
 - **Hub 2**: no durable root or local-server route is established by this
   evidence. Do not generalize the Hub 1 reports to Hub 2.
 

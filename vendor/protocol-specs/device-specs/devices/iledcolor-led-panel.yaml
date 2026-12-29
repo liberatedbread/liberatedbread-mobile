@@ -71,8 +71,9 @@ device:
     (matched on the program CRC32, i.e. the panel retains uploaded programs
     across connections), 0x04 data error (e.g. length over maximum). During a
     chunked upload the panel answers each chunk with an 11-byte Continue
-    (handle 0x00) response whose status sits at byte 8 (0x01 = send next
-    chunk); EndStream (0x01) carries the final result.
+    (handle 0x00) response whose status sits at byte 8; it has its own status
+    values, in protocol_details.live_upload.status_values. EndStream (0x01) carries
+    the final result, and only 0x01 is success there.
 
     Advertisement layout decoded from the app's advertisement model and its
     BLE parse helper:
@@ -286,10 +287,6 @@ services:
             description: "Disable the display with LedEnable=0 followed by eight zero padding bytes; source-derived, not exercised on hardware."
             value: [0x54, 0x0A, 0x00, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x69]
             verification: "reported"
-          end_stream:
-            description: "Finish a program upload. The live response was 54 01 00 03 01 00 59; payload status 1 means success."
-            value: [0x54, 0x01, 0x00, 0x03, 0x01, 0x00, 0x59]
-            verification: "confirmed"
       - uuid: "0000a952-0000-1000-8000-00805f9b34fb"
         name: "Data"
         notes: >
@@ -300,7 +297,14 @@ services:
           MTU 517. Each 11-byte Continue response carries status/success at
           response byte 8. CRC32C (Castagnoli) covers the program payload and
           is announced in the StartStream/program-item command on A951.
+          EndStream goes here too, after the last chunk: the vendor plugin
+          queues it with the chunks, and iledcolor-rs also writes it to A952.
         properties: ["write_without_response"]
+        commands:
+          end_stream:
+            description: "Finish a program upload, after the last chunk. The live response was 54 01 00 03 01 00 59; payload status 1 means success and anything else failure. The frame and reply are from a live upload, whose notes do not say which characteristic carried it; A952 is from the vendor plugin."
+            value: [0x54, 0x01, 0x00, 0x03, 0x01, 0x00, 0x59]
+            verification: "confirmed"
       - uuid: "0000a953-0000-1000-8000-00805f9b34fb"
         name: "Notify"
         notes: >
@@ -308,7 +312,8 @@ services:
           StartStream response payload status 1 means success; Continue status
           is at response byte 8; EndStream status is at response byte 4.
           General status values: 0x00 failed, 0x01 success, 0x02 insufficient
-          storage, 0x03 already present, 0x04 data error. TestPass replies
+          storage, 0x03 already present, 0x04 data error. Continue uses other
+          values, and only 0x01 is success for EndStream. TestPass replies
           0x01 correct / 0x02 incorrect / 0x03 no password set.
         properties: ["notify"]
   - uuid: "0000ae00-0000-1000-8000-00805f9b34fb"
@@ -401,6 +406,12 @@ protocol_details:
       The tested manufacturer value decoded to width 32 and height 64 using
       big-endian fields. Its feature bits advertised GIF and password support;
       TestPass subsequently reported that no password was configured.
+    item_layouts:
+      static: "20-byte metadata of ten u16 BE values, then the RGB pixels. No duration tail."
+      native: "22-byte item header, then the frames, then one duration per frame."
+      text: "The app draws text itself and sends the pixels as item type 0 in the same programme wrapper, with no duration tail."
+      colour_notes: "The app blends alpha and applies gamma correction before it writes the RGB bytes. The panel takes plain RGB."
+      verification: "reported"
     static_program_example:
       metadata_u16_be: [0, 0, 32, 64, 0, 1, 1, 1, 50, 100]
       image_data_bytes: 6164
@@ -419,7 +430,27 @@ protocol_details:
       chunks: 4
       chunk_payload_bytes: 492
       caveat: "The GIF-container upload was acknowledged but restored the old program, so it is transport evidence only and not proof of active animation."
+    native_animation_live_result:
+      verification: "confirmed"
+      frames: 3
+      item_bytes: 18480
+      item_data_crc32c: "b8a8bd77"
+      stream_body_bytes: 18504
+      start_request_hex: "5406000db8a8bd7700004848000000038b"
+      chunks: 38
+      result: "Completed EndStream with success status 1 and the new labeled sequence remained active; a static RGB fallback visibly replaced the old text."
+      notes: >
+        The upload this project ran on 2026-11-08. Its stream was not kept, and
+        its item is 20 bytes longer than the layout below gives for the same
+        three frames. Where those bytes sat is unknown, so use the worked
+        example for encoding and these figures only as a record of the run.
     native_animation_example:
+      verification: "reported"
+      notes: >
+        Three solid frames (red, green, blue) made up for this spec and encoded
+        the way the vendor plugin does it. This exact stream has not been sent
+        to a panel.
+      frame_rgb: [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
       item_type: 2
       frames: 3
       pixel_format: "RGB row-major, 3 bytes per pixel"
@@ -447,30 +478,31 @@ protocol_details:
         - "reserved: 00 00 00"
       item_bytes: 18460
       item_layout: "22-byte item header || three 6144-byte RGB buffers || six-byte duration tail"
-      item_data_crc32c: "b8a8bd77"
+      item_data_crc32c: "35e25af4"
       programme_header_hex: "01000000"
       partition_address_table_hex: "00000000000000000000000000000000"
       stream_body_bytes: 18484
       stream_body_layout: "four-byte item CRC || four-byte programme header || 16-byte partition address table || 18460-byte item"
+      stream_body_sha256: "7f34a7c2bc563a955c4e2b394f802ce851f0eb02ab9f2bf77110d982fd0fe9e4"
       start_packet_bytes: 17
       end_packet_bytes: 7
       logical_transfer_bytes: 18508
       logical_transfer_layout: "17-byte StartStream packet || 18484-byte stream body || seven-byte EndStream packet"
       stream_length_endian: "big"
       start_request:
-        payload_hex: "b8a8bd770000484c000000"
-        packet_hex: "5406000db8a8bd770000484c000000038f"
-        payload_layout: "item CRC32C (four bytes) || logical transfer length (u32 BE) || three reserved zero bytes"
+        payload_hex: "35e25af400004834000000"
+        packet_hex: "5406000d35e25af4000048340000000348"
+        payload_layout: "item CRC32C (four bytes) || stream body length (u32 BE) || three reserved zero bytes"
         length_u16_be: 13
-        checksum_u16_be: 0x038f
-        notes: "The announced length is the logical transfer bytes above, not only the item or the stream body. Payload is 11 bytes; the complete StartStream packet is 17 bytes including the u16 packet length and checksum."
-      length_note: "Lengths are computed from the vendor serializer. Earlier aggregate notes did not account for the full 24-byte wrapper and are not used as test vectors."
+        checksum_u16_be: 0x0348
+        notes: "The announced length is the stream body only (stream_body_bytes). It leaves out the StartStream and EndStream packets and the per-chunk framing."
       chunks: 38
       chunk_payload_bytes: 492
+      last_chunk_payload_bytes: 280
       chunk_packet_overhead_bytes: 12
+      first_chunk_header_hex: "540001f40000000001ec"
       transport_bytes_with_chunk_headers: 18964
       transport_layout: "17-byte StartStream packet || 38 A952 chunks (492-byte maximum payload and 12-byte per-chunk overhead) || seven-byte EndStream packet"
-      result: "Completed EndStream with success status 1 and the new labeled sequence remained active; a static RGB fallback visibly replaced the old text."
     responses:
       connect: "54 0d 00 04 00 00 00 65"
       test_pass_no_password: "54 0f 00 03 03 00 69"
@@ -482,10 +514,21 @@ protocol_details:
       Continue responses are 11 bytes with status/success at response byte 8;
       EndStream status is at response byte 4. The examples are evidence for
       the tested 32x64 panel, not universal geometry or resource-size limits.
+      A Continue reply declares length 5, which counts the u32 sequence and the
+      status byte but not the checksum. That breaks the payload + 2 rule every
+      other packet follows, and all 55 Continue replies kept from the live
+      uploads do it, so a strict length check must allow for it.
+    status_values:
+      verification: "reported"
+      continue: { 0: "failed", 1: "send next chunk", 2: "device error", 3: "data error" }
+      start_stream: { 0: "failed", 1: "success", 2: "not enough storage", 3: "already present", 4: "data error" }
+      end_stream: { 1: "success", other: "failed" }
+      notes: "Only status 1 was seen live. The rest are from the vendor plugin."
 
 remaining_unknowns:
   - "Maximum resource size, official-app MTU behavior, and the complete StartStream metadata field semantics beyond the documented vendor builders."
   - "Brightness, LedEnable, playlist management, password setting/changing and behavior on a password-enabled unit were not exercised."
+  - "The live three-frame upload carried 20 more item bytes than the documented layout gives. The stream was not kept, so their meaning is unknown."
   - "Factory reset, power-cycle persistence, other panel geometries and old-protocol bulk framing remain unverified."
   - "OTA was enumerated but not used; image format, signature checks, update-mode identity and interrupted-update recovery remain unknown."
 

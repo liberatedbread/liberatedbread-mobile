@@ -12,7 +12,7 @@ portable units, and wall-mounted/PTAC units. All are controlled through the Frig
 (Electrolux platform) and communicate via the Electrolux cloud. This makes them vulnerable
 to bricking if Electrolux discontinues the cloud service.
 
-This is the first HVAC/climate device category in the OpenGreenIoT project. APK
+This is the first HVAC/climate device category in this project. APK
 static analysis has now been completed for the active Frigidaire Android app
 package. The control protocol still needs authenticated traffic captures for
 exact payload schemas, but local discovery is no longer open: no post-pairing

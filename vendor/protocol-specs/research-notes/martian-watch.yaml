@@ -1,6 +1,8 @@
 # Martian Watches — Device Spec (research note)
 # Company defunct (domain resold -> spam, verified 2026-08-07; app delisted).
 # RFCOMM frame format + full opcode table recovered from last APK (jadx).
+# PARTLY PROMOTED: the Notifier has device-specs/devices/martian-notifier.yaml
+# (authoritative for that model); this note stays for the voice models.
 
 device:
   id: martian-watch

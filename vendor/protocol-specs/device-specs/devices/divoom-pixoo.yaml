@@ -22,7 +22,8 @@ device:
     \ an MQTT server plus a paho client to tcp://127.0.0.1:1883, and the device\
     \ connects to it (per the app's MQTT request layer; firmware contains\
     \ app-MQTT client strings).\
-    \ Topics not fully analyzed.\n  3. Remote (cloud\
+    \ Topics are DivoomApp, DivoomAppBin, DivoomDevice and DivoomAppLwt. Which\
+    \ of 1 and 2 the app uses depends on the model.\n  3. Remote (cloud\
     \ relay) → POST to Divoom cloud, device polls\n\nError semantics: local :9000\
     \ responses return HTTP 200 even on rejection, with a non-zero error_code\
     \ field in the JSON body (ztomer/divoom_lib divoomd/src/lan.rs).\n\nCloud hosts:\
@@ -32,7 +33,9 @@ device:
     \ (HardwareList) then Device/GetUpdateFileV3 (Hardware) returns FileId/Version/SHA-1;\
     \ files are served from f.divoom-gz.com.\n\nThe device also exposes Divoom's\
     \ official documented third-party local API at POST http://<ip>:80/post (no\
-    \ LocalToken; docs at docin.divoom-gz.com) — see http_endpoints.\n\nDEVICE TYPES: Pixoo64 (64x64),\
+    \ LocalToken; docs at docin.divoom-gz.com) — see http_endpoints. Since\
+    \ September 2026 those docs send hardware version 96 to\
+    \ http://<ip>:9000/divoom_api instead, with the same commands.\n\nDEVICE TYPES: Pixoo64 (64x64),\
     \ Pixoo16 (16x16), Pixoo Max, Pixoo VJ, LCD 5-panel WiFi, and photo frame variants.\
     \ Pixel matrix dimensions and supported encoding formats vary by model.\nEVIDENCE\
     \ MAP (all from static analysis of the vendor app):\n  command table — all API\
@@ -42,7 +45,7 @@ device:
     \ (IP, token, type)\n  constants — device name prefixes, supported models\n  device\
     \ function enum — device types, feature flags\n  send model — send priority,\
     \ HTTP/MQTT/Remote flow\n\n\nDiscovery:\
-    \ No local LAN discovery protocol (no UDP broadcast or mDNS); the only advertisement is the setup-time BLE name, see device.discovery. Device registers\
+    \ No local LAN discovery protocol (no UDP broadcast or mDNS); the only advertisement is the BLE name, see device.discovery. Device registers\
     \ with Divoom cloud; app queries Device/GetListV2 to get device IP and metadata.\
     \ Divoom's own third-party docs also offer a cloud LAN-discovery endpoint,\
     \ POST https://app.divoom-gz.com/Device/ReturnSameLANDevice, which returns\
@@ -64,9 +67,9 @@ device:
       Di-Da for the 64x64); the LCD-panel model advertises a name containing
       "PixooLCDWIFI", which is a substring rather than a prefix and so lives
       only in the discovery matcher. Port 80 carries Divoom's documented
-      local API that the commands below use; port 9000 is the app's
-      token-gated channel, and either open port is a LAN-side fact a
-      consumer can probe for.
+      local API that the commands below use. Port 9000 is the app's channel,
+      and the documented API on hardware version 96. Either open port is a
+      LAN-side fact a consumer can probe for.
   discovery:
     methods:
     - type: ble_scan
@@ -79,11 +82,11 @@ device:
           - Pixoo64
           - Di-Da
       notes: >
-        Setup-time advertisement only. The Pixoo advertises these names over
-        Bluetooth while it is being provisioned onto Wi-Fi -- the vendor
-        app's Bluetooth scanner filters on exactly this prefix list, and
-        Divoom's own setup guide says the Pixoo-64 II uses Bluetooth for
-        initial setup. Once the display is on Wi-Fi there is no local
+        The Pixoo advertises these names over Bluetooth while it is being
+        provisioned onto Wi-Fi -- the vendor app's Bluetooth scanner filters
+        on exactly this prefix list. Divoom's guides say the Pixoo-64 II also
+        takes artwork over Bluetooth at close range without Wi-Fi, so it may
+        advertise after setup too; those packets are not known. Once the display is on Wi-Fi there is no local
         discovery of any kind -- no UDP broadcast, no mDNS -- and the vendor
         app learns the LAN address from Divoom's cloud device-list API before
         talking to port 9000 directly. A consumer without the cloud has to
@@ -97,13 +100,13 @@ device:
       notes: >
         The five-panel LCD model, matched by substring because the app does
         (its constant is a startsWith on the model token inside a longer
-        name). Same setup-time-only caveat as above.
+        name). Same caveats as above.
     identity:
       stable_keys:
       - address
       display: local_name
       notes: >
-        The Bluetooth address is only seen during setup. After provisioning
+        The Bluetooth address is mainly seen during setup. After provisioning
         the display is addressed by the LAN IP and DeviceId the cloud
         device-list returns; neither is visible to a scanner.
     static_ip_required: false
@@ -138,8 +141,9 @@ device:
           Yes for ongoing control through the documented port-80 `/post` API:
           once provisioned and given the device address, power and brightness
           commands need no cloud round-trip and no LocalToken. The app's
-          port-9000 `/divoom_api` channel is different and does need the
-          cloud-obtained LocalToken; cache it if using that channel. Initial
+          port-9000 `/divoom_api` channel is different: the app fetches a
+          LocalToken from the cloud for it. Whether displays insist on that
+          token is not established. Initial
           WiFi provisioning remains Bluetooth-assisted through the vendor app,
           and cloud device discovery still requires the vendor service.
       steps:
@@ -151,7 +155,12 @@ device:
         request:
           protocol: http
           url: http://{device_ip}:80/post
-      - action: Only when using the separate port-9000 app channel, authenticate with UserLogin and call Device/GetListV2 for the LocalToken.
+      - action: On hardware version 96, Divoom documents http://<device_ip>:9000/divoom_api for the same commands, also without a token.
+        actor: client
+        request:
+          protocol: http
+          url: http://{device_ip}:9000/divoom_api
+      - action: Only when a display refuses port 9000 without the app's LocalToken, authenticate with UserLogin and call Device/GetListV2 for the LocalToken.
         actor: client
         request:
           protocol: http
@@ -191,8 +200,8 @@ device:
       notes: >
         No credential is documented for the port-80 `/post` commands in this
         spec. Cloud UserId/Token discovers devices and obtains LocalToken for
-        the separate port-9000 `/divoom_api` commands; LocalToken may rotate
-        and must be current on that channel. A 2026-05 documentation update
+        the separate port-9000 `/divoom_api` commands; LocalToken may rotate.
+        Whether displays check it is not established. A 2026-05 documentation update
         introduces DeviceToken on the public API, so whether newer firmware
         gates `/post` remains a variant question, not a reason to require the
         app's LocalToken on every firmware.
@@ -220,9 +229,10 @@ device:
       Homey users report the same. The vendor app's channel on port 9000
       (/divoom_api) instead carries a LocalToken that only Divoom's cloud
       hands out (Device/GetListV2 after UserLogin, setup method
-      cloud_account) and that the cloud rotates; a client that wants that
-      channel must fetch the token while the cloud lives and cache it, and
-      there is no known local way to obtain it. Watch for a DeviceToken
+      cloud_account) and that the cloud rotates; there is no known local way
+      to obtain it. Divoom's docs now use the same port 9000 path for
+      hardware version 96, with no token in the examples, so displays may
+      not all check it. Watch for a DeviceToken
       field that a 2026-05 documentation update added to the /post API
       (http_endpoints) — newer firmware may start gating port 80 too. The
       cloud is also the app's only way to find the display's address; a
@@ -262,6 +272,12 @@ device:
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
+  documented_lan_routes:
+    basis: "Divoom's documentation, pages dated 2026-09-16. No token in its examples."
+    routes:
+      - { hardware_versions: [90, 92], port: 80, path: "/post", endpoint: "post_api" }
+      - { hardware_versions: [96], port: 9000, path: "/divoom_api", endpoint: "divoom_api" }
+    unknown_version: "Try port 80 first, then port 9000."
   pixel_encodings:
   - type_byte: 1
     name: Pic11
@@ -655,7 +671,7 @@ entities:
 http_endpoints:
 - path: /divoom_api
   method: POST
-  description: App-specific local endpoint on port 9000, whose LocalToken is distinct from the documented /post API.
+  description: Port 9000. The vendor app's own channel, on which it sends a LocalToken. Divoom's documentation (pages dated 2026-09-16) also gives this path, with the same commands as /post and no token, for hardware version 96. See protocol_details.documented_lan_routes.
   name: divoom_api
   request_body:
     content_type: application/json
@@ -663,13 +679,17 @@ http_endpoints:
   method: POST
   description: 'Official documented local API (Divoom third-party docs,
     docin.divoom-gz.com): plain JSON commands, no LocalToken required.
-    Covers Channel/OnOffScreen, brightness, tools, Draw/SendHttpGif
+    The docs give it for hardware versions 90 and 92. Covers Channel/OnOffScreen, brightness, tools, Draw/SendHttpGif
     animation upload, Draw/CommandList (fw >= 90102) and Device/PlayTFGif
     (fw >= 90096). A 2026-05 documentation update adds a DeviceToken
     field, so newer firmware may start gating this endpoint.'
   name: post_api
   request_body:
     content_type: application/json
+remaining_unknowns:
+- "How the documentation's hardware versions 90, 92 and 96 map to the box a buyer gets. The app's device types use the same numbers, with 92 for the second Pixoo64 and 96 and up for the 5 GHz one, but Divoom does not say so."
+- "Whether any firmware rejects port-9000 commands that carry no LocalToken, and what the DeviceToken field is for."
+- "The Bluetooth packets the Pixoo-64 II uses for artwork."
 helpful_urls:
 - title: "Divoom Pixoo 64 quick start manual"
   url: "https://www.manualslib.com/manual/2462222/Divoom-Pixoo-64.html"

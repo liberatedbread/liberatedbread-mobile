@@ -72,7 +72,7 @@ server for a first cut.
 
 - **Security+ 1.0** openers have no stop/position — expose those only for
   Sec+ 2.0.
-- Door commands move a heavy motorised door — treat as advanced and surface
+- Door commands move a heavy motorised door — confirm before sending and surface
   obstruction/state.
 
 ## References

@@ -31,11 +31,13 @@ own without any client.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import socket
 import sys
 import time
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -198,19 +200,14 @@ def parse_ssdp_response(raw: str) -> tuple[Optional[str], Optional[str], Optiona
 
 
 def parse_ip_port(url: str) -> tuple[str, int]:
-    """Extract IP and port from a URL like http://192.168.1.42:49153/setup.xml."""
-    # Strip scheme
-    host_port = url
-    for prefix in ("http://", "https://"):
-        if host_port.startswith(prefix):
-            host_port = host_port[len(prefix) :]
-            break
+    """Extract IP and port from a URL like http://192.168.1.42:49153/setup.xml.
 
-    host, _, path = host_port.partition("/")
-    if ":" in host:
-        ip, port_str = host.rsplit(":", 1)
-        return ip, int(port_str)
-    return host, 80
+    Raises ValueError if the URL has no usable host or port.
+    """
+    parts = urllib.parse.urlsplit(url)
+    if not parts.hostname:
+        raise ValueError(f"no host in {url!r}")
+    return parts.hostname, parts.port or 80
 
 
 def fetch_setup_xml(url: str, timeout: int = HTTP_TIMEOUT) -> Optional[bytes]:
@@ -223,8 +220,9 @@ def fetch_setup_xml(url: str, timeout: int = HTTP_TIMEOUT) -> Optional[bytes]:
         req = urllib.request.Request(url, method="GET")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
-    except OSError:
+    except (OSError, http.client.HTTPException, ValueError):
         # URLError is an OSError subclass; this also covers socket timeouts.
+        # The rest is a device whose URL or reply is not proper HTTP.
         return None
 
 
@@ -472,7 +470,10 @@ def discover(
 
     devices: list[WemoDevice] = []
     for loc, (raw_resp, usn, _search_st) in seen_locations.items():
-        ip, port = parse_ip_port(loc)
+        try:
+            ip, port = parse_ip_port(loc)
+        except ValueError:
+            continue  # `ssdp:all` reaches every device, some with a broken URL
         device = WemoDevice(
             location_url=loc,
             ip=ip,

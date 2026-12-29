@@ -23,7 +23,7 @@
 - **VERIFIED**: UPnP deviceTypes for plugs: `urn:Belkin:device:controllee:1` (Mini), `urn:Belkin:device:socket:1` (V2); SSDP search-target: `urn:Belkin:service:basicevent:1`
 - Port instability: HTTP port drifts across 49152-49159 (probe 49153 first, re-probe after reconnect)
 - WiFi provisioning: factory-reset device broadcasts an open AP whose SSID starts with `Wemo.` (match case-insensitively; observed `WeMo.Switch.A1B`, `Wemo.Mini.4A2`). A client joins it and provisions home WiFi via SOAP (GetApList / ConnectHomeNetwork) — no app required. Fully specified in `device.setup`.
-- Structured spec: `device-specs/devices/wemo-smart-plug.yaml`
+- Structured spec: `device-specs/devices/wemo-devices.yaml`
 
 ## Device discovery signals
 - Wi-Fi (SSDP / UPnP — this is the discovery path; there is NO mDNS):
@@ -111,12 +111,8 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- `device-specs/devices/wemo-smart-plug.yaml` (Phase 1 — plug family)
-- `docs/devices/wemo-smart-plug.md` (user-facing docs)
-
-Future specs:
-- `device-specs/devices/wemo-insight.yaml` (Phase 2 — energy monitoring)
-- `device-specs/devices/wemo-lighting.yaml` (Phase 3 — light switch + dimmer)
+- `device-specs/devices/wemo-devices.yaml` (every model, including Insight, switches and dimmers)
+- `docs/devices/wemo-devices.md` and `docs/devices/wemo-setup.md` (user-facing docs)
 
 ## Device Type Family (from APK mock data)
 

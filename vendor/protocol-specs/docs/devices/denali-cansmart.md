@@ -21,6 +21,13 @@ commands a client should refuse.
 
 Everything here comes from the vendor's macOS apps. No real exchange has been recorded.
 
+!!! warning "Brake light, turn signals and horn"
+    A circuit can be the bike's brake light, a turn signal or the horn. Switching a
+    circuit by hand, writing the roles and turning rules on or off can all leave one of
+    those off, with nothing on the bike to show it. The spec marks those commands
+    advanced. Do it only with the bike parked, send "all circuits back to normal" when you
+    finish, and check the brake light, turn signals and horn before riding.
+
 Machine-readable spec: `device-specs/devices/denali-cansmart.yaml`.
 
 ## Connecting

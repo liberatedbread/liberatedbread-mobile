@@ -1,0 +1,279 @@
+# Cerevo XON SNOW-1 Snowboard Bindings — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static review of the Android app com.cerevo.snow1 1.0.2. See
+# research-notes/xon-snow-1.md for its hash and for what is known about the product.
+# Nothing here was tried on hardware, so every fact is `reported`.
+# The test vectors are invented (tests/test_app_review_specs.py).
+
+device:
+  name: "Cerevo XON SNOW-1 Snowboard Bindings"
+  manufacturer: "Cerevo"
+  manufacturer_status: "abandoned"
+  model: "SNOW-1"
+  aliases: ["XON SNOW-1"]
+  type: "sports-sensor"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  notes: >
+    Snowboard bindings from 2015 that measure weight on four points of each foot,
+    board flex and motion, and have lights. Cerevo still exists but dropped the
+    product, and the app was withdrawn. The left and right bindings are two
+    separate Bluetooth LE devices.
+
+    The readings are raw numbers. The app turns them into weights with a
+    calibration for each rider, and that is not described here.
+
+  identification:
+    local_name_prefixes: ["SNOW-1_L", "SNOW-1_R"]
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "SNOW-1_"
+        verification: "reported"
+        notes: "SNOW-1_L is the left binding and SNOW-1_R the right one."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Connect to each binding. No account."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The app."
+        description: "Connect to each binding, set its clock, then subscribe."
+        ble:
+          service_uuid: "58952982-3c22-4a8c-b826-5f50eb52f1fb"
+          write_characteristic: "58952982-3c22-4a8c-b826-5f50eb52f201"
+          read_characteristic: "58952982-3c22-4a8c-b826-5f50eb52f1fc"
+        steps:
+          - action: "Turn both bindings on."
+            actor: "user"
+          - action: "Connect to SNOW-1_L and SNOW-1_R."
+            actor: "client"
+          - action: "Write set_time to each one, so that their timestamps match."
+            actor: "client"
+          - action: "Subscribe to the load and flex characteristics, and to motion on the left binding."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Rider weight setting", "Light and power settings"]
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app never asks for a bond itself."
+
+services:
+  - uuid: "58952982-3c22-4a8c-b826-5f50eb52f1fb"
+    name: "Sensors"
+    characteristics:
+      - uuid: "58952982-3c22-4a8c-b826-5f50eb52f1fc"
+        name: "Load"
+        properties: ["notify"]
+        role: "stream"
+        notes: "17 bytes. The weight on four points of one foot."
+        format:
+          - {offset: 0, length: 3, name: "right_front_packed", type: "bytes", notes: "20-bit value. See protocol_details.packed_values."}
+          - {offset: 3, length: 3, name: "left_front_packed", type: "bytes", notes: "20-bit value. See protocol_details.packed_values."}
+          - {offset: 6, length: 3, name: "right_back_packed", type: "bytes", notes: "20-bit value. See protocol_details.packed_values."}
+          - {offset: 9, length: 3, name: "left_back_packed", type: "bytes", notes: "20-bit value. See protocol_details.packed_values."}
+          - {offset: 12, length: 4, name: "timestamp_s", type: "uint32", endianness: "big", role: "timestamp", notes: "Seconds since 1970."}
+          - {offset: 16, length: 1, name: "timestamp_fraction", type: "uint8", notes: "Divide by 255 for the part of a second."}
+      - uuid: "58952982-3c22-4a8c-b826-5f50eb52f1fe"
+        name: "Flex"
+        properties: ["notify"]
+        role: "stream"
+        notes: "11 bytes. On the left binding the app calls the first value left middle and the second one far left. On the right binding it uses only the second one, as far right."
+        format:
+          - {offset: 0, length: 3, name: "flex_1_packed", type: "bytes", notes: "20-bit value. See protocol_details.packed_values."}
+          - {offset: 3, length: 3, name: "flex_2_packed", type: "bytes", notes: "20-bit value."}
+          - {offset: 6, length: 4, name: "timestamp_s", type: "uint32", endianness: "big", role: "timestamp", notes: "Seconds since 1970."}
+          - {offset: 10, length: 1, name: "timestamp_fraction", type: "uint8", notes: "Divide by 255 for the part of a second."}
+      - uuid: "58952982-3c22-4a8c-b826-5f50eb52f1ff"
+        name: "Accelerometer"
+        properties: ["notify"]
+        role: "stream"
+        notes: "11 bytes. The app uses motion from the left binding only."
+        format:
+          - {offset: 0, length: 2, name: "x_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 2, length: 2, name: "y_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 4, length: 2, name: "z_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 6, length: 4, name: "timestamp_s", type: "uint32", endianness: "big", role: "timestamp", notes: "Seconds since 1970."}
+          - {offset: 10, length: 1, name: "timestamp_fraction", type: "uint8", notes: "Divide by 255 for the part of a second."}
+      - uuid: "58952982-3c22-4a8c-b826-5f50eb52f202"
+        name: "Gyroscope"
+        properties: ["notify"]
+        role: "stream"
+        notes: "11 bytes. The app divides by 131 on its way to degrees per second, but also doubles the value, so the scale is not certain."
+        format:
+          - {offset: 0, length: 2, name: "x_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 2, length: 2, name: "y_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 4, length: 2, name: "z_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 6, length: 4, name: "timestamp_s", type: "uint32", endianness: "big", role: "timestamp", notes: "Seconds since 1970."}
+          - {offset: 10, length: 1, name: "timestamp_fraction", type: "uint8", notes: "Divide by 255 for the part of a second."}
+      - uuid: "58952982-3c22-4a8c-b826-5f50eb52f203"
+        name: "Magnetometer"
+        properties: ["notify"]
+        role: "stream"
+        notes: "11 bytes. The scale is unknown."
+        format:
+          - {offset: 0, length: 2, name: "x_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 2, length: 2, name: "y_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 4, length: 2, name: "z_packed", type: "bytes", notes: "12-bit value. See protocol_details.packed_values."}
+          - {offset: 6, length: 4, name: "timestamp_s", type: "uint32", endianness: "big", role: "timestamp", notes: "Seconds since 1970."}
+          - {offset: 10, length: 1, name: "timestamp_fraction", type: "uint8", notes: "Divide by 255 for the part of a second."}
+      - uuid: "58952982-3c22-4a8c-b826-5f50eb52f201"
+        name: "Clock"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_time:
+            description: "Set the clock that stamps every reading."
+            template: ["{seconds}", "{fraction}"]
+            parameters:
+              seconds:
+                type: "uint32"
+                endianness: "big"
+                unit: "s"
+                description: "Seconds since 1970, UTC."
+              fraction:
+                type: "uint8"
+                description: "The part of a second, times 255, rounded down."
+            verification: "reported"
+  - uuid: "e7cb5f6a-e8be-47b1-b75b-12c716d567a1"
+    name: "Settings"
+    characteristics:
+      - uuid: "e7cb5f6a-e8be-47b1-b75b-12c716d567a2"
+        name: "Flashing lights"
+        properties: ["write"]
+        role: "command"
+        commands:
+          flash_on:
+            description: "Flashing lights on."
+            value: [0x01]
+            verification: "reported"
+          flash_off:
+            description: "Flashing lights off."
+            value: [0x00]
+            verification: "reported"
+      - uuid: "e7cb5f6a-e8be-47b1-b75b-12c716d567a3"
+        name: "Rider weight"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_rider_weight:
+            description: "The rider's weight, from the profile page. The app offers 50 to 100, probably kilograms."
+            template: ["{weight}"]
+            parameters:
+              weight:
+                type: "uint8"
+                min: 50
+                max: 100
+            verification: "reported"
+      - uuid: "e7cb5f6a-e8be-47b1-b75b-12c716d567a4"
+        name: "Automatic power off"
+        properties: ["write"]
+        role: "command"
+        commands:
+          auto_off_on:
+            description: "Turn off after 15 minutes without use."
+            value: [0x0F]
+            verification: "reported"
+          auto_off_off:
+            description: "Stay on."
+            value: [0x00]
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_raw", type: "uint8", notes: "Not a plain percentage. See protocol_details.battery."}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: "Software Revision"
+        properties: ["read"]
+
+entities:
+  - platform: "button"
+    name: "Flashing lights on"
+    command_characteristic: "e7cb5f6a-e8be-47b1-b75b-12c716d567a2"
+    commands:
+      press: "flash_on"
+  - platform: "button"
+    name: "Flashing lights off"
+    command_characteristic: "e7cb5f6a-e8be-47b1-b75b-12c716d567a2"
+    commands:
+      press: "flash_off"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account."
+
+protocol_details:
+  packed_values:
+    load_and_flex: "Three bytes, big-endian. Shift right by 4 to get 20 bits. The app keeps values up to 524288 and subtracts 1048577 from larger ones."
+    motion: "Two bytes, big-endian. Shift right by 4 to get 12 bits. The app keeps values up to 2048 and subtracts 4097 from larger ones."
+    notes: "Ordinary two's complement would subtract 1048576 and 4096, so the app is off by one below zero. Either will do for a new client."
+  battery:
+    "1-100": "Percent."
+    "128-228": "Percent plus 128. The app shows a different state, probably charging."
+    "255": "100 percent, in a third state, probably charged."
+  test_vectors:
+    origin: "Built here; not captured from bindings."
+    load: {hex: "000100000200000300fffff06553f10080", right_front: 16, left_front: 32, right_back: 48, left_back: -2, seconds: 1700000000}
+    motion: {hex: "0010fff000006553f10080", x: 1, y: -2, z: 0}
+    set_time: {seconds: 1700000000, fraction: 127, hex: "6553f1007f"}
+
+evidence:
+  documentation_review: >
+    Read from the app. The roles of the three settings were traced from the pages
+    that change them.
+
+remaining_unknowns:
+  - "What the raw numbers mean in kilograms, g and degrees per second."
+  - "Whether the right binding sends motion too."
+  - "What the two higher battery ranges mean."
+  - "Whether the bindings need a Bluetooth bond."
+
+helpful_urls:
+  - title: "SNOW-1 product page"
+    url: "https://xon.cerevo.com/en/snow-1/"
+    kind: "vendor_support"
+    description: "What the bindings measure."

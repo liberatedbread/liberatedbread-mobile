@@ -56,7 +56,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/govee-h5075-thermo.md
+- device-specs/devices/govee-h5075-thermo.yaml
 
 ## References (URLs only)
 - https://github.com/wcbonner/GoveeBTTempLogger

@@ -258,6 +258,7 @@ def browse(timeout: float, address: str = "") -> MdnsOutcome:
     # type where an instance name belongs, which raises inside the zeroconf
     # browser thread — so this returned [] on every LAN, including ones with
     # plenty of services, and main() printed that as a confident negative.
+    guessed = ""
     try:
         from zeroconf import ZeroconfServiceTypes
 
@@ -267,7 +268,8 @@ def browse(timeout: float, address: str = "") -> MdnsOutcome:
         # package is missing. Recon should degrade, not abort — the caller may
         # only care about the port scan — but it must not call this a negative.
         return MdnsOutcome(status="unavailable", detail=f"zeroconf: {exc}")
-    except Exception:
+    except Exception as exc:
+        guessed = f"service type query failed ({type(exc).__name__}); browsed two guessed types"
         # The meta-query itself failed: fall back to the types an oven could
         # plausibly answer on rather than claiming none.
         types = ["_http._tcp.local.", "_googlecast._tcp.local."]
@@ -283,6 +285,9 @@ def browse(timeout: float, address: str = "") -> MdnsOutcome:
         return MdnsOutcome(status="failed", detail=f"{type(exc).__name__}: {exc}")
     everything = [asdict(r) for r in records]
     kept = [r for r in everything if looks_like_oven(r, address)]
+    if guessed and not kept:
+        # Two guessed types are too little to call this a negative.
+        return MdnsOutcome(status="failed", detail=guessed)
     return MdnsOutcome(records=kept, withheld=len(everything) - len(kept))
 
 

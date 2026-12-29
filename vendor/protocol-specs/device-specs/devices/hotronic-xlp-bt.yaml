@@ -1,0 +1,241 @@
+# Hotronic XLP BT battery packs — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Hotronic Heat App for Android 2.10.0, static analysis: names, services, heat
+#     settings and status.
+#   - Hotronic Footwarmer Instructions 2023-2024: pairing, setting 4 and burn warnings.
+
+device:
+  name: "Hotronic XLP BT Battery Packs"
+  manufacturer: "Hotronic (Wintersteiger)"
+  manufacturer_status: "active"
+  aliases: ["Hotronic XLP 1P BT", "Hotronic XLP 2P BT", "Hotronic XLP 2C", "Hotronic Heat Socks", "Hotronic Foot Warmer"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app and manual. Not tried on a Hotronic pack by this project."
+  protocol: "ble"
+  type: "heated-footwear"
+  category: "wearable"
+  notes: >
+    Battery packs for heated socks and boot foot warmers. Each foot has its own pack and its
+    own connection. Older XLP packs without BT in the name have no Bluetooth.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded level at all
+      times. Do not use it on anyone who cannot feel or react to heat, or who may fall
+      asleep in it. Feet can go numb from cold and stop feeling a burn. Hotronic says not to
+      use setting 4 for more than three minutes at a time. What the heater does when the
+      connection is lost is not known, so turn each pack off before disconnecting, and never
+      re-apply a level after reconnecting without asking. Keep Off within one tap. Try a new
+      client on an unworn garment first. This spec is not affiliated with Hotronic or
+      Wintersteiger, whose instructions govern.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Hotronic publishes an app but no protocol."
+
+  identification:
+    local_names: ["XLP1PHSBT", "XLP2PHSBT", "XLP1CFWBT", "XLP2CFWBT"]
+    notes: "HS is heat socks, FW is foot warmer."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["XLP1PHSBT", "XLP2PHSBT", "XLP1CFWBT", "XLP2CFWBT"]
+        notes: "Trim spaces from the name before comparing."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Each pack is paired with the phone once, from its own pairing mode."
+    methods:
+      - type: "ble_direct"
+        name: "Pair each pack"
+        verified: false
+        basis: "Hotronic Footwarmer Instructions 2023-2024 and static analysis of the vendor's app."
+        description: "Pair one pack at a time, then connect."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Take the pack off the charger and switch it on."
+            actor: "user"
+          - action: "Press and hold the power button, about 10 seconds in all. The pack goes up to setting 2, seems to switch off, and then its lights run from 1 to 4. Let go."
+            actor: "user"
+          - action: "Pair with the pack through the phone or computer, then connect."
+            actor: "client"
+            expect: "A green light for five seconds."
+          - action: "Subscribe to the state, wait for that to finish, then subscribe to the battery."
+            actor: "client"
+          - action: "Do the same with the other pack."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again; the pairing is kept."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth pairing key"]
+      issued_to_client: []
+      notes: "The app relies on Bluetooth pairing and sends no key of its own."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "With the pack on and off the charger, hold the power button until the lights run from 1 to 4, about 10 seconds."
+    notes: "The app always pairs before connecting. Whether a pack works without it is not known."
+
+  variants:
+    - {model: "XLP1PHSBT", notes: "Heat socks, 1P pack."}
+    - {model: "XLP2PHSBT", notes: "Heat socks, 2P pack."}
+    - {model: "XLP1CFWBT", notes: "Foot warmer, 1C pack."}
+    - {model: "XLP2CFWBT", notes: "Foot warmer, 2C pack."}
+
+services:
+  - uuid: "f1147edd-9d12-47db-8f87-56b0ef1db923"
+    name: "Heat"
+    characteristics:
+      - uuid: "28f98d73-3410-4b79-913e-15214cabb465"
+        name: "Heat setting"
+        properties: ["write"]
+        notes: "One byte: 0 off, 1 standby, 2-7 settings 1, 1.5, 2, 2.5, 3 and 4, 8 setting 4 without the time limit, 9 storage. The app's buttons only use 1 to 7. Read the result from the state."
+        commands:
+          set_heat:
+            description: "Set the heat."
+            template: ["{setting}"]
+            parameters:
+              setting: {type: "uint8", min: 0, max: 7, labels: ["Off", "Standby", "1", "1.5", "2", "2.5", "3", "4"], default: 1, description: "Heat setting."}
+            notes: "Heats footwear against the skin. Ask the wearer first, and do not leave it on 4: the manual says three minutes at most, and that the pack itself drops back to 3. Setting 8 is left out because it does not drop back."
+            verification: "reported"
+          "off":
+            description: "Switch the pack off."
+            value: [0x00]
+            verification: "reported"
+          standby:
+            description: "Stop heating and stay on."
+            value: [0x01]
+            verification: "reported"
+          prepare_for_storage:
+            description: "Run the battery down to 25 percent and switch off, for summer storage."
+            value: [0x09]
+            advanced: true
+            advanced_reason: "It does this by heating. Only with the footwear empty, away from anything that can burn, and the battery above 40 percent."
+            verification: "reported"
+      - uuid: "7a3b4021-921c-439f-a2f9-f18977c6009f"
+        name: "Flash lights"
+        properties: ["write"]
+        commands:
+          flash_lights:
+            description: "Flash the pack's lights, to tell which one it is."
+            value: [0xB1]
+            locate: "flash"
+            verification: "reported"
+  - uuid: "07a7c4a4-9ac8-4ea8-8740-73a169e69631"
+    name: "Pack status"
+    characteristics:
+      - uuid: "91bc6a1f-b4cc-4dc8-8713-540a79690beb"
+        name: "Battery"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 4, name: "battery", type: "float32", unit: "%"}
+      - uuid: "df12aae2-6f39-4358-92dd-f19ddbfd14cb"
+        name: "State"
+        properties: ["read", "notify"]
+        notes: "The app lists it between two members of this service, so it is placed here. Look it up by UUID if it is not."
+        format:
+          - offset: 0
+            length: 1
+            name: "state"
+            type: "uint8"
+            values: {0: "Starting", 1: "Standby", 2: "Setting 1", 3: "Setting 1.5", 4: "Setting 2", 5: "Setting 2.5", 6: "Setting 3", 7: "Setting 4", 8: "Setting 4 continuous", 9: "Storage", 10: "Switching off", 11: "Pairing", 12: "Pairing result", 13: "Charging", 14: "Fault"}
+      - uuid: "92684354-f1f0-464d-8ddf-be27e16d4ebe"
+        name: "Charging"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "charging"
+            type: "uint8"
+            values: {0: "No charger", 1: "Starting", 2: "Charging", 3: "Full", 4: "Failed"}
+
+entities:
+  - platform: "select"
+    name: "Heat Setting"
+    icon: "mdi:heat-wave"
+    command_characteristic: "28f98d73-3410-4b79-913e-15214cabb465"
+    commands:
+      select_option: "set_heat"
+  - platform: "button"
+    name: "Off"
+    icon: "mdi:power"
+    command_characteristic: "28f98d73-3410-4b79-913e-15214cabb465"
+    commands:
+      press: "off"
+  - platform: "button"
+    name: "Flash Lights"
+    icon: "mdi:led-on"
+    command_characteristic: "7a3b4021-921c-439f-a2f9-f18977c6009f"
+    commands:
+      press: "flash_lights"
+  - platform: "sensor"
+    name: "State"
+    state_characteristic: "df12aae2-6f39-4358-92dd-f19ddbfd14cb"
+    state_mapping:
+      value: "state"
+  - platform: "sensor"
+    name: "Charging"
+    state_characteristic: "92684354-f1f0-464d-8ddf-be27e16d4ebe"
+    state_mapping:
+      value: "charging"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "91bc6a1f-b4cc-4dc8-8713-540a79690beb"
+    state_mapping:
+      value: "battery"
+
+helpful_urls:
+  - title: "Hotronic Footwarmer Instructions"
+    url: "https://www.bootdoc-hotronic.com/download/001692/02-Footwarmer-Instructions.pdf"
+    kind: "manual"
+    description: "2023-2024 manual for the Foot Warmer range, with the XLP P and C packs and how to pair them."
+  - title: "Hotronic Heat App"
+    url: "https://apps.apple.com/us/app/hotronic-heat-app/id1531887749"
+    kind: "vendor_support"
+    description: "The app for iPhone."
+
+remaining_unknowns:
+  - "Whether heating goes on after the connection is lost."
+  - "Whether the three-minute limit on setting 4 also applies when the app chose it."
+  - "The pack's other readings, such as voltage, current and temperature, which the app only shows on a service page."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "HOTRONIC Heat App for Android, com.wintersteiger.heating 2.10.0.144276 (45)"
+      sha256: "68df771b2e581b608ac78c3edcf370537196ba6dcc91c2cbde9ab7904b8bf258"
+      description: "Hash of the XAPK. Names, services, heat settings, state and storage mode."

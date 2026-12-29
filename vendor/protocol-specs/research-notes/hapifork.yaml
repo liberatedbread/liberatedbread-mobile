@@ -19,16 +19,29 @@ transport:
 
 ble:
   advertising:
-    name_patterns: []  # TBD — needs unit
+    name_patterns: ["hapifork"]  # reported: name contains this, in any case
     service_uuids: []  # TBD
-  services: []
+  services:  # reported, see status.prior_art
+    - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+      name: nordic_uart_service
+      characteristics:
+        - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+          name: uart_write
+        - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+          name: uart_notify
 
 protocol:
   note: >
-    No public RE, no fetchable APK. Fallback: GATT enumeration with a BLE
-    scanner; USB sync protocol may be an easier target than BLE.
+    Reported from the source of a companion app, not tested on a fork.
+    To the fork: 0x55, command, length, data, checksum. Back: 0xAA, command, length,
+    data, checksum. Length = data bytes + 1. Checksum = low byte of the sum of every
+    byte before it. Multi-byte values are little-endian. Full command table in hapifork.md.
   commands:
-    stats_read: TBD
+    log_read: "0x01"
+    device_info_read: "0x02"
+    alert_interval_and_strength_read: "0x09"
+    alert_interval_and_strength_set: "0x0a"
+    log_erase: "0x1d"
 
 status:
   apk_acquired: false
@@ -37,6 +50,8 @@ status:
   protocol_recovered: false
   hci_snoop_needed: false
   cloud_dead: true
+  prior_art:  # no licence: facts only
+    - https://github.com/AnxaRHQ/lightWEIGHT-with-HAPIfork-Android
   references:
     - engadget.com/2013-04-17-hapifork-kickstarter-campaign-hands-on.html
     - hapifork.soft112.com/hapifork-alternatives.html (app removed from Play)

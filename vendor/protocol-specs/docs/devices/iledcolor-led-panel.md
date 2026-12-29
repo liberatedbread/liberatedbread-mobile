@@ -85,12 +85,24 @@ bytes: on is `54 0a 00 0b 01 00 00 00 00 00 00 00 00 00 6a`; off is
 big-endian sum16. This control was not exercised on hardware, and neither A951
 nor A952 gains a write-with-response property.
 
-StartStream's 11-byte payload is `[item CRC32C:4][logical transfer length:u32 BE][00 00 00]`, framed with handle 0x06, the normal u16 packet length and checksum. The complete worked request is `54 06 00 0d b8 a8 bd 77 00 00 48 4c 00 00 00 03 8f` (17 bytes): CRC32C `b8a8bd77`, transfer length `0x484c` = 18,508, then three reserved zero bytes and checksum `0x038f`.
+StartStream's 11-byte payload is `[item CRC32C:4][stream body length:u32 BE][00 00 00]`,
+framed with handle 0x06, the normal u16 packet length and checksum. The length counts only
+the stream body sent in chunks on A952. It leaves out the StartStream and EndStream packets
+and the chunk framing.
+
+Worked request, for three solid 32×64 frames (red, green, blue):
+`54 06 00 0d 35 e2 5a f4 00 00 48 34 00 00 00 03 48`. That is CRC32C `35e25af4`, length
+`0x4834` = 18,484, three zero bytes and checksum `0x0348`.
 
 Bulk chunks on A952 are complete `0x54` packets with a sequence, chunk length, data and
 checksum. The validated static and animated uploads used 492-byte data chunks at MTU
-517. Continue responses are 11 bytes with status at response byte 8. StartStream status
-is not a chunk count; EndStream status is at response byte 4.
+517. StartStream status is not a chunk count; EndStream status is at response byte 4.
+EndStream is written to A952 after the last chunk, like the chunks themselves, in both the
+vendor plugin and the Rust client.
+
+Each chunk gets an 11-byte Continue reply with its status at byte 8: 1 = send the next
+chunk, 0 = failed, 2 = device error, 3 = data error. Its length field reads **5**, not the
+usual payload + 2, so do not reject it for that.
 
 ### Geometry and upload evidence
 
@@ -108,13 +120,16 @@ company ID. Width and height are big-endian u16 fields at value bytes 5-6 and
 - A corrected vendor-native three-frame animation used item type 2, a 22-byte item
   header (geometry, type, frame count, effect, speed, dwell, border and brightness),
   three 6144-byte raw row-major RGB frame buffers, then three two-byte big-endian
-  frame-rate values (`00 01` = one frame per second). That is 22 + 18,432 + 6 =
-  18,460 item bytes. A four-byte item CRC, four-byte programme header and 16-byte
-  partition address table wrap it into an 18,484-byte stream body. StartStream is 17
-  bytes and EndStream is 7, giving 18,508 logical transfer bytes before per-chunk
-  overhead. It completed 38 chunks and stayed active; a static RGB fallback also
-  visibly replaced the old text. This is the path clients should implement for
-  animation.
+  frame-rate values (`00 01` = one frame per second). It completed 38 chunks and
+  stayed active; a static RGB fallback also visibly replaced the old text. This is the
+  path clients should implement for animation.
+- That layout gives 22 + 18,432 + 6 = 18,460 item bytes. A four-byte item CRC,
+  four-byte programme header and 16-byte partition address table make the 18,484-byte
+  stream body: 37 chunks of 492 bytes and one of 280.
+- The live upload's item was 18,480 bytes (CRC32C `b8a8bd77`, announced length 18,504),
+  20 more than the layout gives. Its stream was not kept, so those bytes are
+  unexplained. The spec's worked example follows the vendor plugin and has not itself
+  been sent to a panel.
 - These are protocol and visual confirmations for one panel, not universal geometry or
   maximum resource-size claims.
 

@@ -102,8 +102,12 @@ device:
       client as the sole basis for a medication dose. Clearing slots and changing the clock
       deserve particular care: the box cannot read its schedule back, slot
       numbers follow sorted reminder order rather than a fixed dose, and a
-      wrong clock can make a reminder fire at the wrong time. Keep an
-      independent reminder until the owner has verified the schedule.
+      wrong clock can make a reminder fire at the wrong time. The volume is
+      one setting for the whole box: setting it to off (set_ring_volume 0 on
+      an A170, set_horn_volume 0 on an A1310) silences every reminder at
+      once, leaving at most the light, so confirm with the owner before turning
+      it off. Keep an independent reminder until the owner has verified the
+      schedule.
     acknowledge_required: true
 
   identification:

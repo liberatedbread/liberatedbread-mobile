@@ -1,0 +1,139 @@
+# RADEX RD1212-BT Geiger counter — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Minish144/radex-rd1212-python, commit
+#     35f0d4e9a2e5e9f54751a33158abd88d916b3ab5: service, requests, reading.
+#   - RADEX RD1212-BT quick start guide: Bluetooth menu.
+
+device:
+  name: "RADEX RD1212-BT Geiger Counter"
+  manufacturer: "Quarta-Rad"
+  manufacturer_status: "active"
+  aliases: ["RD1212-BT"]
+  testing:
+    status: untested
+    notes: "Written from one small open-source program. Not tried on an RD1212-BT by this project."
+  protocol: "ble"
+  type: "radiation-meter"
+  category: "sensor"
+  notes: >
+    A pocket Geiger counter. Ask for a reading and it sends the dose rate.
+
+    Only low readings are understood. The program we worked from uses one
+    byte, which stops at 2.55 µSv/h, while the instrument itself shows far
+    more. How higher readings are sent is not known.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Minish144/radex-rd1212-python"
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not rely on this for safety. The value here cannot show more than 2.55 µSv/h, and a high dose rate may read low."
+    detail: "Use the instrument's own screen and alarm. Treat 0 as no reading, not as no radiation."
+
+  identification:
+    notes: "The program connects by address, so the advertised name is not known. After connecting, look for service 0bd51666-e7cb-469b-8e4d-2742f1ba77cc."
+
+  discovery:
+    none: >
+      The program is given the address, so what the instrument advertises is
+      not known. Let the owner pick it from a scan, then check for service
+      0bd51666-e7cb-469b-8e4d-2742f1ba77cc.
+    identity:
+      stable_keys: ["address"]
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Bluetooth has to be switched on in the menu."
+    methods:
+      - type: "ble_direct"
+        name: "Switch Bluetooth on and connect"
+        verified: false
+        basis: "The quick start guide and the open-source program."
+        description: "Turn Bluetooth on, connect, ask for a reading."
+        ble:
+          pairing_required: false
+          service_uuid: "0bd51666-e7cb-469b-8e4d-2742f1ba77cc"
+        steps:
+          - action: "Open the menu and select Bluetooth."
+            actor: "user"
+            expect: "A Bluetooth sign on the screen."
+          - action: "Connect, turn on indications and send get_dose_rate."
+            actor: "client"
+            expect: "A reply whose last byte is the dose rate in hundredths."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The program does not pair."
+
+services:
+  - uuid: "0bd51666-e7cb-469b-8e4d-2742f1ba77cc"
+    name: "Geiger counter"
+    characteristics:
+      - uuid: "e7add780-b042-4876-aae1-112855353cc1"
+        name: "Requests and replies"
+        properties: ["write", "indicate"]
+        notes: "Turn on indications (write 02 00 to the descriptor), then write a request. The answer is an indication. See DoseRate."
+        commands:
+          get_dose_rate:
+            description: "Ask for the dose rate. Not more often than every 30 seconds."
+            value: [0x12, 0x12, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+          get_serial_number:
+            description: "Ask for the serial number. Do not log the answer."
+            value: [0x12, 0x12, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+
+payload_formats:
+  DoseRate:
+    description: "The answer to get_dose_rate. Only the last byte is understood."
+    fields:
+      - {name: "dose_rate", unit: "µSv/h", scale: 0.01, description: "The LAST byte of the answer. 0 means there is no reading yet. It cannot go above 2.55."}
+    parse_rules:
+      - "Take the last byte, whatever the length."
+      - "Show 255 as 2.55 or more."
+
+remaining_unknowns:
+  - "How a dose rate above 2.55 µSv/h is sent."
+  - "Which byte holds the reading. The program uses the last one, but its own description says the one before it."
+  - "The rest of the answer, and how long it is."
+  - "The name and the advertisement."
+  - "How to read the stored measurements."
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      artifact: "Minish144/radex-rd1212-python at 35f0d4e9a2e5e9f54751a33158abd88d916b3ab5"
+      url: "https://github.com/Minish144/radex-rd1212-python"
+
+helpful_urls:
+  - title: "radex-rd1212-python"
+    url: "https://github.com/Minish144/radex-rd1212-python"
+    kind: "implementation"
+  - title: "RADEX RD1212-BT manual"
+    url: "https://www.radonshop.com/mediafiles/Anleitungen/Strahlung/Quarta-Rad_RADEX-RD1212-BT/Quarta-Rad_Radex-RD1212-BT_ManualEN.pdf"
+    kind: "manual"
+    description: "The RD1212-BT."

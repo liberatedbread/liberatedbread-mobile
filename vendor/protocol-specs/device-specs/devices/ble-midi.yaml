@@ -1,0 +1,105 @@
+# BLE-MIDI (MIDI over Bluetooth Low Energy) — Reference Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - lathoub/Arduino-BLE-MIDI at 9cd0db0ab94b1865be10827af0938e4ee0c7fd14
+#     (MIT), whose comments restate the MIDI Association's packet rules.
+#   - The makers' pages and manuals for the products named below.
+#
+# This is a REFERENCE spec: an open standard that many instruments share. It is
+# not a device.
+
+device:
+  name: "BLE-MIDI (MIDI over Bluetooth Low Energy)"
+  manufacturer: "MIDI Association (open standard)"
+  manufacturer_status: "active"
+  coverage: "MIDI 1.0 messages over service 03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+  protocol: "ble"
+  category: "reference"
+  type: "reference-ble-midi"
+  notes: >
+    The standard way for keyboards, controllers and MIDI adapters to send
+    notes over Bluetooth. Any client that follows it can play or listen to
+    all of them.
+
+    Products that use it and have no spec of their own here: CME WIDI Master,
+    WIDI Jack, WIDI Uhost and WIDI Bud Pro; KORG nanoKEY Studio, nanoKONTROL
+    Studio and microKEY Air; Roland GO:PIANO88 (GO-88PX). The adapters' group
+    settings, the makers' editors and firmware updates are private to each
+    maker and not covered.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://midi.org/midi-over-bluetooth-low-energy-ble-midi"
+        title: "MIDI over Bluetooth Low Energy"
+        covers: "The standard. The full document needs a free account."
+
+  identification:
+    service_uuids:
+      - "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    notes: "Says that it speaks BLE-MIDI, not what it is. A spec for the product itself is a better match."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+        notes: "Peripherals advertise it. Show the name to the user."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+services:
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "MIDI"
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI messages"
+        properties: ["read", "write_without_response", "notify"]
+        notes: "Both directions. Some products want pairing before they allow a subscription."
+
+payload_formats:
+  Packet:
+    description: "One or more MIDI messages with times. No longer than the connection's packet size less 3."
+    fields:
+      - {index: 0, length: 1, name: "header", role: "framing", description: "Bit 7 is 1, bit 6 is 0, bits 0-5 are the high bits of the time."}
+      - {index: 1, length: 1, name: "time", role: "timestamp", description: "Bit 7 is 1, bits 0-6 are the low bits of the time."}
+      - {index: 2, length: 1, name: "status", description: "MIDI status byte, 0x80 or more."}
+      - {index: 3, length: 0, name: "data", description: "MIDI data bytes, below 0x80."}
+    parse_rules:
+      - "Time is 13 bits in ms on the sender's clock, and starts again after 8191."
+      - "More messages can follow, each with its own time byte. If the low bits go down, add 128 ms."
+      - "A message with the same status as the one before may leave the status out. It may also leave out the time byte."
+      - "A long system-exclusive message can run over several packets. The later ones have the header and then data. A time byte comes before the closing f7."
+    example: "80 80 90 3c 40"
+
+protocol_details:
+  examples:
+    note_on: "80 80 90 3c 40: at 0 ms, channel 1, note 60 (middle C), velocity 64."
+    two_notes: "bf ff 90 3c 40 80 40 40: at 8191 ms note 60, then with a new time byte and no status note 64 at 0 ms."
+  origin: "Made up from the rules, not captured."
+  products:
+    - {name: "CME WIDI Master, Jack, Uhost, Bud Pro", app: "com.cme.widimaster.android", notes: "Adapters. They can be the central as well as the peripheral, and pair with each other by themselves."}
+    - {name: "KORG nanoKEY Studio, nanoKONTROL Studio, microKEY Air", notes: "Work with the system's own BLE-MIDI. Windows needs KORG's driver."}
+    - {name: "Roland GO:PIANO88 (GO-88PX)", app: "jp.co.roland.RolandPianoApp", notes: "Advertises as GO-88PX MIDI. Roland says to connect from the app and not from the phone's Bluetooth settings."}
+
+helpful_urls:
+  - title: "MIDI over Bluetooth Low Energy"
+    url: "https://midi.org/midi-over-bluetooth-low-energy-ble-midi"
+    kind: "standard"
+  - title: "Arduino-BLE-MIDI"
+    url: "https://github.com/lathoub/Arduino-BLE-MIDI"
+    kind: "implementation"
+    description: "Open library whose comments explain the packet."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "lathoub/Arduino-BLE-MIDI at 9cd0db0ab94b1865be10827af0938e4ee0c7fd14"
+      url: "https://github.com/lathoub/Arduino-BLE-MIDI"
+      description: "Packet rules, service, characteristic and advertising."
