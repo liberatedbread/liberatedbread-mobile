@@ -90,6 +90,9 @@ class E1Printer extends UvPrinterController {
       'eufyMake E1 / AnkerMake M5 / M5C (cloud-auth, LAN/P2P control)|'
       'Anker (eufyMake / AnkerMake)';
 
+  /// The message that has whether its light is on, and that switches it.
+  static const _light = 1133;
+
   @override
   bool get canPrint => false;
 
@@ -199,6 +202,7 @@ class E1Printer extends UvPrinterController {
       },
       // Only offered while the test pattern prints.
       UvStop() => {'commandType': 1064, 'mode': 4, 'value': 1},
+      UvLight(:final on) => {'commandType': _light, 'light': on ? 1 : 0},
       UvPrint() ||
       UvCalibrate() ||
       UvMove() ||
@@ -478,6 +482,10 @@ class E1Printer extends UvPrinterController {
       ],
       bedId: const {1: 'standard', 2: 'mini'}[_int(_said[1118]?['plateType'])],
       route: _route,
+      lightOn: switch (_int(_said[_light]?['light'])) {
+        null => null,
+        final light => light != 0,
+      },
     );
   }
 

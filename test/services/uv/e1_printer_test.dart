@@ -413,6 +413,22 @@ void main() {
     });
   });
 
+  test('its light is switched whatever else it is doing', () {
+    onBench((bench) {
+      expect(bench.status.lightOn, isNull, reason: 'it has not said');
+      bench
+        ..say({'commandType': 1133, 'light': 0})
+        ..say(_state(5, 24));
+      expect(bench.status.lightOn, isFalse);
+      expect(bench.status.busy, isTrue);
+
+      expect(bench.run(const UvLight(on: true)), isNull);
+      expect(bench.links.single.sent.last, {'commandType': 1133, 'light': 1});
+      bench.say({'commandType': 1133, 'light': 1});
+      expect(bench.status.lightOn, isTrue);
+    });
+  });
+
   test('asked how it is, it says so one level down', () {
     onBench((bench) {
       bench.say({

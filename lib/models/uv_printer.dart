@@ -187,6 +187,10 @@ class UvPrinterStatus {
   /// How it is reached, for a printer with more than one way to it.
   final UvRoute? route;
 
+  /// Whether the light inside it is on. Null for a printer that has none to
+  /// switch, or has not said.
+  final bool? lightOn;
+
   /// The numbers it now holds for each [UvCalibration], by task id.
   final Map<String, List<double>> calibrated;
 
@@ -205,6 +209,7 @@ class UvPrinterStatus {
     this.due = const {},
     this.calibrated = const {},
     this.route,
+    this.lightOn,
   }) : canResume = canResume && phase == UvPhase.paused;
 
   /// Whether it is in the middle of something.
