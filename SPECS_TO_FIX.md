@@ -26,6 +26,12 @@ verified items and most of the later asks were delivered upstream, through
   `_hap._tcp`, without a pure Matter node losing its name, and the app-side
   filter can go.
 
+## Found 2026-12-28, refreshing the E1
+
+- `docs/devices/eufymake-e1.md`, "Finding it on the LAN": the last paragraph
+  still says a search sent from another port was not checked. The first step
+  now says any port works.
+
 ## Found 2026-12-28, building LED panel uploads
 
 The app already follows the public clients on each of these.

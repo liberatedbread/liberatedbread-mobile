@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import '../../core/error_text.dart';
+import '../../core/log.dart';
 import '../../models/uv_printer.dart';
 import 'e1_link.dart';
 import 'uv_printer_controller.dart';
@@ -225,14 +226,23 @@ class E1Printer extends UvPrinterController {
     required String orElse,
   }) async {
     final answered = Completer<void>();
+    final heard = <int>{};
     final listening = _heard.stream.listen((said) {
+      heard.add(said['commandType'] as int);
       if (!answered.isCompleted && answers(said)) answered.complete();
     });
     try {
       await (await _linked()).send(message);
       await answered.future.timeout(
         patience,
-        onTimeout: () => throw UvPrinterException(orElse),
+        onTimeout: () {
+          Log.hub.warning(
+            'e1: no answer to ${message['commandType']} in '
+            '${formatElapsed(patience)}; it said '
+            '${heard.isEmpty ? 'nothing' : heard.join(', ')}',
+          );
+          throw UvPrinterException(orElse);
+        },
       );
     } finally {
       unawaited(listening.cancel());

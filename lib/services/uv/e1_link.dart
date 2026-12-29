@@ -22,6 +22,22 @@ import 'uv_printer_controller.dart' show UvPrinterException;
 /// One message to or from the printer: a `commandType`, and what goes with it.
 typedef E1Message = Map<String, Object?>;
 
+/// [message] for the log. Numbers are given, being states and temperatures.
+/// Of anything else there is only its size: it could be the name of a file, an
+/// address or a key. So could a number too long to be a reading.
+String describeE1Message(E1Message message) => [
+  for (final MapEntry(:key, :value) in message.entries)
+    '$key=${switch (value) {
+      null || bool() => value,
+      num() when '$value'.length <= 9 => value,
+      num() => '<long number>',
+      String() => '<${value.length} characters>',
+      List() => '<${value.length} in a list>',
+      Map() => '{${value.keys.join(',')}}',
+      _ => '<${value.runtimeType}>',
+    }}',
+].join(' ');
+
 /// Asks the printer to say everything about how it is.
 const e1StatusQuery = 1027;
 
@@ -64,7 +80,10 @@ Future<bool> isE1Nearby(
   try {
     final printer = await store.credentials(stationSn);
     final id = printer?.p2pDid;
-    if (id == null) return false;
+    if (id == null) {
+      Log.net.debug('e1: no P2P id is saved, so it cannot be looked for');
+      return false;
+    }
     final last = printer?.address;
     final at = await find(
       id,
@@ -117,6 +136,8 @@ class E1CloudLink implements E1Link {
         'reached through its cloud. Sign in to eufyMake again to get it.',
       );
     }
+    Log.hub.debug('e1: opening ${account.broker}:$_port');
+    final watch = Stopwatch()..start();
     final session = MqttSession(codec: codec, connect: connect, label: 'e1');
     final link = E1CloudLink._(session, printer.stationSn, key);
     session.messages.listen(
@@ -147,6 +168,16 @@ class E1CloudLink implements E1Link {
       }
     } on Object catch (e) {
       await session.dispose();
+      final said = redactAll('$e', [
+        account.email,
+        account.userId,
+        printer.stationSn,
+        key,
+      ]);
+      Log.hub.warning(
+        'e1: no line to ${account.broker}:$_port, after '
+        '${formatElapsed(watch.elapsed)}: $said',
+      );
       if (e is MqttConnectionException && e.certificateChanged) {
         throw const UvPrinterException(
           "eufyMake's server shows another certificate than before. It may "
@@ -156,6 +187,7 @@ class E1CloudLink implements E1Link {
       }
       rethrow;
     }
+    Log.hub.debug('e1: listening, after ${formatElapsed(watch.elapsed)}');
     return link;
   }
 
@@ -172,19 +204,35 @@ class E1CloudLink implements E1Link {
   /// The messages in a frame: one, or several in a list. None in a frame that
   /// is not for this printer's key, or not to be read.
   List<E1Message> _open(MqttMessage message) {
+    // Less the serial number or user id in it.
+    final from = message.topic.split('/').skip(4).join('/');
+    final size = message.bytes.length;
     try {
       final said = jsonDecode(
         openEufyFrame(secretKey: _key, frame: message.bytes),
       );
-      return [
-        for (final each in said is List ? said : [said])
+      final all = said is List ? said : [said];
+      final messages = [
+        for (final each in all)
           if (each is E1Message && each['commandType'] is int) each,
       ];
+      if (Log.hub.isEnabled(LogLevel.debug)) {
+        for (final each in messages) {
+          Log.hub.debug('e1: $from: ${describeE1Message(each)}');
+        }
+        if (messages.length < all.length) {
+          Log.hub.debug(
+            'e1: $from: ${all.length - messages.length} of ${all.length} '
+            'without a commandType',
+          );
+        }
+      }
+      return messages;
     } on FormatException {
       // Which would quote what it could not read.
-      Log.hub.debug('e1: a message that is not JSON');
+      Log.hub.debug('e1: $from: $size bytes that are not JSON');
     } on Object catch (e) {
-      Log.hub.debug('e1: a message that does not open: $e');
+      Log.hub.debug('e1: $from: $size bytes that do not open: $e');
     }
     return const [];
   }
@@ -193,11 +241,14 @@ class E1CloudLink implements E1Link {
   bool get isOpen => _session.isConnected;
 
   @override
-  Future<void> send(E1Message message) => _session.publishBytes(
-    '/device/maker/$_stationSn/'
-    '${message['commandType'] == e1StatusQuery ? 'query' : 'command'}',
-    sealEufyFrame(secretKey: _key, json: jsonEncode(message)),
-  );
+  Future<void> send(E1Message message) {
+    final to = message['commandType'] == e1StatusQuery ? 'query' : 'command';
+    Log.hub.debug('e1: sending $to: ${describeE1Message(message)}');
+    return _session.publishBytes(
+      '/device/maker/$_stationSn/$to',
+      sealEufyFrame(secretKey: _key, json: jsonEncode(message)),
+    );
+  }
 
   @override
   Future<void> close() => _session.dispose();

@@ -12,6 +12,13 @@ import 'datagram_bind.dart';
 
 export '../src/rust/api/pppp_api.dart' show PpppData;
 
+/// Enough of a P2P id to follow it in a log: `USPRAKM-…`. The rest is one
+/// person's printer.
+String p2pIdForLog(String id) {
+  final dash = id.indexOf('-');
+  return dash < 0 ? '<not a P2P id>' : '${id.substring(0, dash)}-…';
+}
+
 /// A device did not open a PPPP session.
 class PpppException implements UserFacingException {
   @override
@@ -54,12 +61,26 @@ class PpppLink {
   /// Where it answered from.
   (InternetAddress, int)? _device;
 
+  /// What it is called in the log.
+  final String _name;
+  final _since = Stopwatch()..start();
+  int _sent = 0;
+  int _refused = 0;
+
+  /// Who else answered the search.
+  final _others = <String>{};
+
+  void _log(String what) => Log.net.debug(
+    'pppp $_name: $what, after ${formatElapsed(_since.elapsed)}',
+  );
+
   PpppLink._(
     this._socket,
     this._session,
     this._search,
     this._searchPort,
     this._onlyFind,
+    this._name,
   ) {
     _socket
       ..broadcastEnabled = true
@@ -85,24 +106,25 @@ class PpppLink {
   }) async {
     // First, since it fails when that is no device id.
     final session = PpppSession(deviceId: deviceId);
-    return PpppLink._(
-      await _bind(bind, port == null ? ppppPort() : 0),
-      session,
-      [
-        if (broadcast != null)
-          InternetAddress(broadcast)
-        else
-          ...searchAddresses(lanBroadcastAddresses()),
-        ?InternetAddress.tryParse(lastAddress ?? ''),
-      ],
-      port ?? ppppPort(),
-      onlyFind,
+    final to = port ?? ppppPort();
+    final search = [
+      if (broadcast != null)
+        InternetAddress(broadcast)
+      else
+        ...searchAddresses(lanBroadcastAddresses()),
+      ?InternetAddress.tryParse(lastAddress ?? ''),
+    ];
+    final socket = await _bind(bind, port == null ? to : 0);
+    final name = p2pIdForLog(deviceId);
+    Log.net.debug(
+      'pppp $name: searching from :${socket.port}, at '
+      '${search.map((a) => '${a.address}:$to').join(', ')}',
     );
+    return PpppLink._(socket, session, search, to, onlyFind, name);
   }
 
-  /// A socket on [port], which is where the clients known to find an E1 search
-  /// from, or else on any that is free: whether an E1 answers those has not
-  /// been checked.
+  /// A socket on [port], which is where the maker's own software searches from,
+  /// or else on any that is free. An E1 answers either.
   ///
   /// Not shared, so that nothing else on this machine gets the answers meant
   /// for this, nor this theirs.
@@ -148,6 +170,7 @@ class PpppLink {
       await link._found.future.timeout(within);
       return link.address;
     } on TimeoutException {
+      link._log('not found; ${link._tally}');
       return null;
     } finally {
       link.close();
@@ -175,7 +198,12 @@ class PpppLink {
       return link;
     } on TimeoutException {
       final address = link._device?.$1;
-      link.close();
+      link
+        .._log(
+          '${address == null ? 'not found' : 'found, but no session'}; '
+          '${link._tally}',
+        )
+        ..close();
       throw PpppException(
         address == null
             ? 'It did not answer on this network.'
@@ -201,7 +229,8 @@ class PpppLink {
     };
     for (final datagram in datagrams) {
       for (final (address, port) in to) {
-        _socket.send(datagram, address, port);
+        _sent++;
+        if (_socket.send(datagram, address, port) == 0) _refused++;
       }
     }
   }
@@ -218,16 +247,48 @@ class PpppLink {
       }
       final received = _session.receive(datagram: datagram.data);
       final state = _session.state();
-      if (state == PpppState.searching) continue;
+      if (state == PpppState.searching) {
+        _heardOther(datagram);
+        continue;
+      }
       _device = (datagram.address, datagram.port);
-      if (!_found.isCompleted) _found.complete();
+      if (!_found.isCompleted) {
+        _log('found at ${datagram.address.address}:${datagram.port}');
+        _found.complete();
+      }
       if (_onlyFind) return;
       _send(received.reply);
       received.data.forEach(_data.add);
-      if (state == PpppState.open && !_opened.isCompleted) _opened.complete();
-      if (state == PpppState.closed) return close();
+      if (state == PpppState.open && !_opened.isCompleted) {
+        _log('session open');
+        _opened.complete();
+      }
+      if (state == PpppState.closed) {
+        _log('it closed the session');
+        return close();
+      }
     }
   }
+
+  /// Something that is not the device looked for. Said once for each sender:
+  /// a printer that is there under another id shows up here.
+  void _heardOther(Datagram datagram) {
+    final bytes = datagram.data;
+    // The search itself, which comes back from a broadcast.
+    if (bytes.length >= 2 && bytes[0] == 0xF1 && bytes[1] == 0x30) return;
+    if (!_others.add(datagram.address.address)) return;
+    final type = [
+      for (final b in bytes.take(2)) b.toRadixString(16).padLeft(2, '0'),
+    ].join(' ');
+    _log(
+      'heard from ${datagram.address.address}:${datagram.port}, which is not '
+      'it (${bytes.length} bytes, $type)',
+    );
+  }
+
+  String get _tally =>
+      '$_sent datagrams sent, $_refused refused by this device, '
+      '${_others.length} others answered';
 
   void close() {
     if (_data.isClosed) return;

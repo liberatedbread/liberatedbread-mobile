@@ -9,6 +9,8 @@ import 'package:liberated_bread_mobile/core/log.dart';
 import 'package:liberated_bread_mobile/services/eufy_cloud_service.dart';
 import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
+import '../helpers/captured_log.dart';
+
 const _account = 'someone@example.com';
 const _accountPassword = 'hunter2-the-account-one';
 const _sealed = 'U0VBTEVE'; // base64('SEALED') — any opaque blob will do here.
@@ -310,17 +312,8 @@ void main() {
 
     group('the log', () {
       late List<LogRecord> logged;
-      setUp(() {
-        final (sink, level) = (Log.sink, Log.minLevel);
-        logged = [];
-        Log.sink = logged.add;
-        Log.minLevel = LogLevel.debug;
-        addTearDown(() {
-          Log.sink = sink;
-          Log.minLevel = level;
-        });
-      });
-      String text() => logged.map((r) => r.format()).join('\n');
+      setUp(() => logged = captureLog());
+      String text() => logged.text;
 
       test('describes a failed sign-in, without who it was', () async {
         final service = EufyCloudService(
@@ -478,14 +471,7 @@ void main() {
       });
 
       test('is in no log, nor is its token', () async {
-        final lines = <String>[];
-        final (sink, level) = (Log.sink, Log.minLevel);
-        addTearDown(() {
-          Log.sink = sink;
-          Log.minLevel = level;
-        });
-        Log.sink = (line) => lines.add(line.toString());
-        Log.minLevel = LogLevel.debug;
+        final logged = captureLog();
         await expectLater(
           signIn(
             _eufy(
@@ -496,9 +482,9 @@ void main() {
           ),
           throwsA(isA<EufyCodeNeeded>()),
         );
-        expect(lines.join(), contains('26050'));
-        expect(lines.join(), isNot(contains('123456')));
-        expect(lines.join(), isNot(contains('temporary')));
+        expect(logged.text, contains('26050'));
+        expect(logged.text, isNot(contains('123456')));
+        expect(logged.text, isNot(contains('temporary')));
       });
     });
 
