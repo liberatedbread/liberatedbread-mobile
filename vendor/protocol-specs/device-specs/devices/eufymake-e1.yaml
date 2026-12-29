@@ -38,6 +38,10 @@ device:
       capture hooks record pre-encryption buffers, not replayable network
       datagrams. No fresh password grant, firmware update, reset, independent
       P2P session or cloud-blocked local session was performed.
+      On 2026-12-28 an independent script ran the LAN search against an
+      owner's E1 on the same segment and got the documented reply; see
+      protocol_details.lan_discovery and lan_surface. That covers discovery
+      only: no session was opened and no command sent.
   protocol: "wifi"
   category: "printer"
   pictogram: "3d-printer"
@@ -91,6 +95,18 @@ device:
 
   identification:
     default_port: 443
+    mac_prefixes:
+      - prefix: "7C:E9:13"
+        confidence: "low"
+        notes: >
+          Seen on the Wi-Fi address of one E1 on 2026-12-28. One unit only.
+          IEEE assigns the whole 24-bit block to Fantasia Trading LLC,
+          Anker's US trading company, and has not subdivided it (no MA-M or
+          MA-S entry under it), so it is the maker's own block and not a
+          radio module vendor's. The same holder has four more blocks,
+          including the one seen on a Soundcore earbud, so the prefix means
+          "something Anker made", not "an E1"; other E1s may sit in any of
+          them. Kept low because that catalogue is very large.
 
   # Enumeration is cloud (query_fdm_list after login); the per-device key (DSK)
   # and the P2P identity come from the same login. The printer is then reachable
@@ -131,7 +147,6 @@ device:
       - type: "udp_broadcast"
         udp_broadcast:
           port: 32108
-          listen_port: 32108
           broadcast_address: "255.255.255.255"
           # Type 0x30 (LAN search), length 0. Four bytes, no payload.
           probe_hex: "f1300000"
@@ -153,11 +168,13 @@ device:
           It needs no account. The printer answers with a 24-byte message of
           type 0x41 whose payload is its P2P id; its LAN address is the source
           address of the reply. protocol_details.lan_discovery has the layout
-          and a worked example. The confirmed client sends from and listens on
-          UDP 32108, repeats the probe every second for five seconds, and also
-          sends to each interface's directed broadcast address. Whether an E1
-          answers a probe sent from another port was not checked. Works on the
-          same subnet only. The id cannot tell an E1 from the maker's plastic
+          and a worked example. The reply goes to the source port of the
+          probe, so the client may send from any port; an E1 answered probes
+          from 32108 and from ephemeral ports alike (2026-12-28). It sends one
+          reply per probe, from a port of its own that is not 32108, and
+          answers the limited broadcast, the directed broadcast and a probe
+          sent straight to its address. Repeat the probe every second for a
+          few seconds. Works on the same subnet only. The id cannot tell an E1 from the maker's plastic
           printers, whose ids start the same way. The reply has no name and no key, so match its id
           to `p2p_did` in the cloud list to name and key the printer.
     identity:
@@ -747,7 +764,11 @@ protocol_details:
       `expiration` semantics and P2P IV handling remain open questions.
   lan_discovery:
     verification: "confirmed"
-    confirmed_on: "One eufyMake E1, by its owner's tool. No packet capture was kept. Public AnkerMake M5 clients use the same port and message types."
+    confirmed_on: "One eufyMake E1, by its owner's tool, and again on 2026-12-28 by an independent script on the same LAN segment as an owner's E1. No packet capture was kept. Public AnkerMake M5 clients use the same port and message types."
+    client_source_port: "Any. The reply is sent to the probe's source port; 32108 and ephemeral ports both worked."
+    reply_source_port: "Not 32108. The unit answered from one high port of its own for the whole session; whether that port is fixed across restarts or units is unknown, so do not filter on it."
+    targets_answered: ["255.255.255.255", "the subnet's directed broadcast address", "the printer's own address (unicast)"]
+    replies_per_probe: 1
     port: 32108
     header: "Magic 0xF1 (1 byte), message type (1 byte), payload length (uint16 big-endian)."
     probe: "f1300000"
@@ -770,8 +791,18 @@ protocol_details:
     notes: >
       USPRAKM was seen on one unit. The match in discovery takes the first two
       letters as a region and allows any pair there; that is a guess, so if a
-      printer is missed, look at its prefix first. A probe sent straight to a known printer address also
-      works on the M5 according to a public client.
+      printer is missed, look at its prefix first. The 2026-12-28 unit also
+      answered USPRAKM. A probe sent straight to a known printer address
+      works on the E1 (2026-12-28) and, according to a public client, on the
+      M5.
+  lan_surface:
+    verification: "confirmed"
+    confirmed_on: "One idle E1 on its owner's LAN, 2026-12-28: a TCP connect scan of ports 1-65535, a DNS query and a six-second mDNS browse. Firmware version not read."
+    tcp_listeners: [53]
+    dns: "TCP and UDP 53 are a dnsmasq 2.85 resolver that answers recursive queries from any LAN client. Its purpose in station mode is not established; it may serve the printer's AP mode."
+    mdns: "No mDNS service from the printer was seen."
+    no_idle_file_listener: "No TLS or WebSocket listener exists while the printer is idle. The reported LAN-direct WebSocket file path is therefore either opened on demand, initiated by the printer, or not a listener on the printer at all."
+    not_checked: "UDP listeners other than 32108 and 53, and the surface during a print or an open P2P session."
   p2p_transport:
     max_send_bytes: 1240
     max_send_notes: "The vendor's library refuses to send a larger packet. Split longer frames across several."
@@ -790,7 +821,8 @@ protocol_details:
       0x3A98 file control. The numeric commandType JSON vocabulary is shared
       with, but is not transported as, the separate cloud-MQTT socket. A
       LAN-direct TLS WebSocket path is also reported for file/thumbnail/preview
-      transfer; the December P2P captures use AA BB for their bulk transfers.
+      transfer; the December P2P captures use AA BB for their bulk transfers,
+      and an idle E1 has no TCP listener for it (see lan_surface).
       See p2p_capture for the capture-backed layouts and unresolved encryption.
   cloud_mqtt:
     verification: "reported"
@@ -1504,6 +1536,8 @@ evidence:
     - "query_fdm_list / get_dsk_keys need only the X-Auth-Token; the /v3/pc /openapi key_exchange layer is not part of the token grab (live 401, not 463)."
     - "Sign-in needs the App_name and Model_type headers. An earlier revision pointed at them without listing them; without them every sign-in fails with code 10000 (live, 2026-12-28)."
     - "The LAN search port (32108), probe and reply layout are confirmed against a real E1."
+    - "An E1 answers a LAN search sent from any source port, and a probe sent straight to its address (2026-12-28)."
+    - "An idle E1 listens on TCP 53 only (dnsmasq 2.85); nothing else, and no mDNS (2026-12-28)."
   december_followup: >
     Four evidence classes are kept separate. (1) Static inspection of the
     eufyMake Android app and Anker Make Studio native libraries supplied the
@@ -1524,7 +1558,8 @@ evidence:
     installed. No independent client was driven, and the capture host remained
     logged in, so cloud-free bootstrap was not re-established.
   open_questions:
-    - "Whether an E1 answers a LAN search sent from a port other than 32108, and which P2P id prefixes other regions and models use."
+    - "Which P2P id prefixes other regions and models use, and whether the port an E1 replies from is fixed."
+    - "Why a station-mode E1 runs an open DNS resolver, and where the reported LAN-direct WebSocket file path terminates, given that an idle E1 has no listener for it."
     - "DSK exact length/encoding, whether it is the raw P2P key or a KDF seed, its expiration/about_to_be_replaced semantics and P2P IV derivation."
     - "A fresh password grant and fresh key-exchange capture with test-account keys, to validate password encoding and HMACs without relying on source alone."
     - "Whether native AnkerNet/PPCS response validation differs from the inspected desktop JavaScript paths, and whether the missing application-level checks have a practical security impact beyond TLS."
@@ -1549,7 +1584,7 @@ remaining_unknowns:
     The device-side Wi-Fi/factory-reset procedures and their effect on the DSK
     and P2P id.
   - >
-    The LAN search is confirmed on one E1, and the sign-in request is confirmed
+    The LAN search is confirmed on E1 hardware by two independent tools, and the sign-in request is confirmed
     live up to the account check. The later cloud calls and the DSK facts are
     `reported` from static app inspection. The local control-plane facts are observed live on one owner's
     own unit (derived facts only) but not independently reproduced against a

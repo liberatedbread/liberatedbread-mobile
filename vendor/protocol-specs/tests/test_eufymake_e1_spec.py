@@ -276,7 +276,9 @@ def _udp_search():
 def test_lan_search_probe_and_reply_example():
     lan = DETAILS["lan_discovery"]
     search = _udp_search()
-    assert search["port"] == search["listen_port"] == lan["port"] == 32108
+    assert search["port"] == lan["port"] == 32108
+    # The reply goes to the probe's source port, so no fixed listen port.
+    assert "listen_port" not in search
     assert search["probe_hex"] == lan["probe"] == struct.pack(">BBH", 0xF1, 0x30, 0).hex()
 
     reply = bytes.fromhex(lan["synthetic_example"]["reply_hex"])
