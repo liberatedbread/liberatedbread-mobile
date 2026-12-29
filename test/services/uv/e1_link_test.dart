@@ -17,6 +17,7 @@ import 'package:liberated_bread_mobile/src/rust/api/eufy_api.dart';
 
 import '../../fakes/fake_spec_codec.dart';
 import '../../fakes/in_memory_settings_store.dart';
+import '../../helpers/captured_log.dart';
 import '../../helpers/host_rust_lib.dart';
 
 const _key = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
@@ -65,6 +66,7 @@ void main() {
   test('it signs in, listens where the printer speaks, and is heard', () async {
     if (!native) return markTestSkipped('no host Rust library');
     final broker = _Broker();
+    final logged = captureLog();
     final heard = <E1Message>[];
     final asked = <(String, int)>[];
     final link = await E1CloudLink.open(
@@ -130,10 +132,64 @@ void main() {
     await pumpEventQueue();
     expect(heard.map((m) => m['commandType']), [1000, 1001, 1118, 1100]);
 
+    // The log has the conversation, and nobody's name, key or serial number.
+    for (final line in [
+      'e1: opening broker.example:8789',
+      'e1: sending query: commandType=1027 value=0',
+      'e1: sending command: commandType=1188 value=1',
+      'e1: notice: commandType=1000 state=0 step=0',
+      'e1: notice: 3 of 3 without a commandType',
+      'bytes that do not open',
+      'bytes that are not JSON',
+    ]) {
+      expect(logged.text, contains(line));
+    }
+    for (final secret in [_account.email, _key, 'ST-001']) {
+      expect(logged.text, isNot(contains(secret)));
+    }
+
     expect(link.isOpen, isTrue);
     await link.close();
     expect(link.isOpen, isFalse);
   });
+
+  test('a message is logged by its readings alone', () {
+    expect(
+      describeE1Message({
+        'commandType': 1001,
+        'temp': 21.5,
+        'on': true,
+        'none': null,
+        'id': 1234567890123,
+        'file': 'my-secret.png',
+        'ink': [1, 2],
+        'job': {'name': 'mine'},
+      }),
+      'commandType=1001 temp=21.5 on=true none=null id=<long number> '
+      'file=<13 characters> ink=<2 in a list> job={name}',
+    );
+  });
+
+  test(
+    'a broker that cannot be reached is logged, without who asked',
+    () async {
+      final logged = captureLog();
+      await expectLater(
+        E1CloudLink.open(
+          (_) {},
+          codec: codec,
+          connect: (_, _, _) async => throw const MqttConnectionException(
+            'no route for someone@example.com',
+          ),
+          account: _account,
+          printer: _printer,
+        ),
+        throwsA(isA<MqttConnectionException>()),
+      );
+      expect(logged.text, contains('no line to broker.example:8789'));
+      expect(logged.text, contains('no route for <redacted>'));
+    },
+  );
 
   test('a changed certificate says how to accept it', () async {
     await expectLater(

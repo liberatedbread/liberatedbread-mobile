@@ -8,8 +8,10 @@ import 'package:crypto/crypto.dart' show md5;
 import 'package:http/http.dart' as http;
 
 import '../core/error_text.dart';
+import '../core/ha_url.dart' show isPrivateIpv4;
 import '../core/log.dart';
 import '../src/rust/api/eufy_api.dart';
+import 'pppp_link.dart' show p2pIdForLog;
 
 /// Signs in to a eufyMake / AnkerMake (Anker "passport") account and reads back
 /// each printer's local keys, then gets out of the way.
@@ -177,6 +179,7 @@ class EufyCloudService {
     // code back with. A device eufyMake trusts skips this.
     final fa = data['fa_info'];
     if (fa is Map && fa['step'] != null && fa['step'] != 0) {
+      Log.hub.info('eufyMake wants the emailed code (step ${fa['step']})');
       throw EufyCodeNeeded(_codeSent, token: token);
     }
 
@@ -258,8 +261,21 @@ class EufyCloudService {
           address: machine['ip_addr']?.toString(),
         ),
     ];
-    // Count only. The keys are exactly what must never reach a log line.
+    // The keys are exactly what must never reach a log line: only which came.
     Log.hub.info('eufyMake account returned ${devices.length} printer(s)');
+    for (final device in devices) {
+      final address = device.address;
+      final p2pId = device.p2pDid;
+      Log.hub.debug(
+        'eufyMake printer: ${logFields({'model': device.model, 'uv': device.isUvPrinter, 'mqttKey': redact(device.secretKey), 'p2pKey': redact(device.dskKey), 'p2pId': p2pId == null ? null : p2pIdForLog(p2pId), 'address': address == null || isPrivateIpv4(address) ? address : '<not a local one>', 'fields': _fieldNames(machines[device.stationSn])})}',
+      );
+    }
+    if (machines.length < list.length) {
+      Log.hub.debug(
+        'eufyMake listed ${list.length - machines.length} more, with no serial '
+        'number or no key',
+      );
+    }
     return devices;
   }
 

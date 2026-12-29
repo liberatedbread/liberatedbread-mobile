@@ -232,6 +232,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does it**: from the same port, and on every network the device is on. A scan
   can now list one by its ID, without signing in. Not yet tried from the app
   with a real printer.
+- **The diagnostics log says how far a eufyMake printer got**: which printers
+  and keys the account gave, where the app looked on your network and who
+  answered, and what it and the printer said. It leaves out your email, keys,
+  serial numbers and file names.
 - **myGMRS repeaters are back.** The site no longer sends frequencies, so the
   app works them out from the channel name. It also reads every page of a long
   list, and says when some could not be read.
