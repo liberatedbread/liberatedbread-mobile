@@ -190,10 +190,19 @@ client report DSKs it found invalid, to force a reissue.
     (uint32 big-endian), suffix (8, ASCII, NUL-padded). Written
     `PREFIX-NNNNNN-SUFFIX`; the prefix seen was `USPRAKM`.
   - The printer's LAN address is the reply's source address.
+  - Re-run on 2026-12-28 with an independent script on an E1's segment: the
+    reply goes to the probe's source port, so any source port works (32108 and
+    ephemeral ports both did). The printer answers the limited broadcast, the
+    directed broadcast and a unicast probe, once per probe, from a port of its
+    own that is not 32108.
+  - The same session's TCP connect scan of the idle printer found one open
+    port, 53: a dnsmasq 2.85 resolver that answers recursive queries from the
+    LAN. No TLS or WebSocket listener, and no mDNS announcement.
 
   The ThroughTek SDK credential and the encoded server list baked into the app
   are **not** recorded (a licensed-SDK secret and app internals). File /
-  thumbnail / preview transfer has a separate LAN-direct TLS WebSocket path.
+  thumbnail / preview transfer has a separate LAN-direct TLS WebSocket path
+  (reported from the apps; nothing listens for it on an idle E1).
 
 ## The transport-encryption key exchange (separate from the token grab)
 
@@ -228,7 +237,8 @@ flow is common to them; model-specific print commands are out of scope here.
   seed, and its `expiration` / `about_to_be_replaced` semantics.
 - Whether a cached `secret_key` + `dsk_key` + `p2p_did` set survives the cloud
   being shut down, and what rotation/unbind does to each.
-- Whether an E1 answers a LAN search sent from a port other than 32108.
+- Whether the port an E1 sends its LAN search reply from is fixed, and where
+  the reported LAN-direct WebSocket file path terminates.
 - The full command-type vocabulary and MQTT payload formats (out of scope:
   `identify_only`).
 ## 2026-12-21 — Studio password and API-signing follow-up

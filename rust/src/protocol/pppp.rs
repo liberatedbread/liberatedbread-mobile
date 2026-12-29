@@ -17,8 +17,9 @@
 //! (<https://palant.info/2025/11/05/an-overview-of-the-pppp-protocol-for-iot-cameras/>).
 //! The order of the opening, the big-endian fields and the four bytes in front
 //! of a stream's data are how clients for such cameras generally do it.
-//! An E1 answers the search with [`Packet::Punch`], opens a session, and
-//! carries its commands and status over it as laid out here: tried on one, by
+//! An E1 answers the search, whatever port it came from, with
+//! [`Packet::Punch`], opens a session, and carries its commands and status
+//! over it as laid out here: tried on one, by
 //! `test/live/eufy_e1_lan_live_test.dart`. It ends every session about
 //! fifteen seconds in, with [`Packet::Close`].
 //!

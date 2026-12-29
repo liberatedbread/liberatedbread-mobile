@@ -247,7 +247,9 @@ class E1Printer extends UvPrinterController {
     required String orElse,
   }) async {
     final answered = Completer<void>();
+    final heard = <int>{};
     final listening = _heard.stream.listen((said) {
+      heard.add(said['commandType'] as int);
       if (!answered.isCompleted && answers(said)) answered.complete();
     });
     try {
@@ -256,9 +258,10 @@ class E1Printer extends UvPrinterController {
       await answered.future.timeout(
         patience,
         onTimeout: () {
-          Log.hub.info(
-            'e1: ${message['commandType']} went unanswered for '
-            '${patience.inSeconds}s (${link.route.name})',
+          Log.hub.warning(
+            'e1: no answer to ${message['commandType']} in '
+            '${formatElapsed(patience)} (${link.route.name}); it said '
+            '${heard.isEmpty ? 'nothing' : heard.join(', ')}',
           );
           throw UvPrinterException(orElse);
         },
