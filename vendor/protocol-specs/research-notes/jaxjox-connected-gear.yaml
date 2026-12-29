@@ -21,10 +21,18 @@ transport:
 
 ble:
   advertising:
-    name_patterns: []  # TBD per device
+    name_patterns: ["DB200", "KB200", "KB42", "PB220", "FR100", "JJ Scale"]  # prefixes, reported by ZombieJox
     service_uuids: []  # TBD
 
   services:
+    - uuid: "aae28f00-71b5-42a1-8c3c-f9cf6ac969d0"
+      name: dumbbell_control_service
+      description: DumbbellConnect control, weight changes included (reported by ZombieJox)
+      characteristics:
+        - uuid: "aae28f02-71b5-42a1-8c3c-f9cf6ac969d0"
+          name: dumbbell_write
+        - uuid: "aae28f01-71b5-42a1-8c3c-f9cf6ac969d0"
+          name: dumbbell_notify
     - uuid: "0000fd00-0000-1000-8000-00805f9b34fb"
       name: legacy_kettlebell_service
       source: the app's legacy kettlebell manager
@@ -60,8 +68,6 @@ ble:
     - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
       name: battery_service
   dfu: Nordic DFU library present (no.nordicsemi.android.dfu)
-  unrelated_uuids:
-    note: "AAE28F00/01/02-71B5-42A1-8C3C-F9CF6AC969D0 = Fitbit tracker GATT (direct Fitbit pairing feature, not JAXJOX hardware)"
 
 protocol:
   note: >
@@ -85,5 +91,7 @@ status:
   apk_acquired: true
   apk_decompiled: true
   uuids_recovered: partial  # legacy kettlebell + scale + foamroller pinned; new-gen kettlebell/dumbbell TBD
-  protocol_recovered: false
+  protocol_recovered: false  # not by us; ZombieJox documents the dumbbell protocol
   hci_snoop_needed: true
+  prior_art:  # reported, not tested here
+    - https://github.com/rbp/zombiejox  # GPL-3.0; DumbbellConnect app verified by its author

@@ -551,7 +551,7 @@ entities:
     unit: "A"
     commands:
       set_value: "set_dynamic_charger_current"
-    notes: "Advanced temporary limit, State field 11. Clamp max dynamically to installation/cable/charger bounds before every send; 40 A is not a rating."
+    notes: "Temporary limit, State field 11. Clamp max dynamically to installation/cable/charger bounds before every send; 40 A is not a rating."
   - platform: "number"
     name: "LED Brightness"
     min: 0

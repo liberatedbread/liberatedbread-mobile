@@ -1,0 +1,206 @@
+# CTEK CS ONE battery charger (Gen 2) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - zeg064/CTEK-CS-One---ESP-BLE-Gateway (MIT), commit
+#     f31aca533e309116648feba09bf40a9ece74d04d: characteristics, scales and
+#     pairing.
+
+device:
+  name: "CTEK CS ONE Battery Charger (Gen 2)"
+  manufacturer: "CTEK"
+  manufacturer_status: "active"
+  aliases: ["CTEK CS ONE Gen 2"]
+  testing:
+    status: untested
+    notes: "Written from an open-source gateway that runs with a real charger. Not tried on a CS ONE by this project."
+  protocol: "ble"
+  type: "battery-charger"
+  category: "energy"
+  notes: >
+    A 12 V car battery charger. Bluetooth shows the battery voltage, the
+    current, the charge level and the time left. Everything here is read-only;
+    no command to start, stop or set up a charge is known.
+
+    The gateway's author has not tried the first CS ONE, so this covers Gen 2
+    only.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/zeg064/CTEK-CS-One---ESP-BLE-Gateway"
+    license: "MIT"
+
+  identification:
+    notes: "The gateway connects by address, so the charger's advertised name is not known. After connecting, service f00a0001-d91a-4679-9261-542c9bc01626 identifies it."
+
+  discovery:
+    none: >
+      The gateway is given the charger's address, so what the charger
+      advertises is not known. Let the owner pick it from a scan, then check
+      for service f00a0001-d91a-4679-9261-542c9bc01626.
+    identity:
+      stable_keys: ["address"]
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair once with the PIN."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the PIN"
+        verified: false
+        basis: "The open-source gateway's instructions and code."
+        description: "Connect, pair with the charger's PIN, read the values."
+        ble:
+          pairing_required: true
+          pin_source: "Shown when the charger is first paired with the CTEK app."
+          service_uuid: "f00a0001-d91a-4679-9261-542c9bc01626"
+        steps:
+          - action: "Close the CTEK app on every phone. The charger takes one connection at a time."
+            actor: "user"
+          - action: "Connect and ask for encrypted pairing."
+            actor: "client"
+          - action: "Enter the charger's PIN."
+            actor: "user"
+          - action: "Read the values every few seconds."
+            actor: "client"
+            expect: "The battery voltage the charger shows."
+        troubleshooting:
+          - symptom: "Pairing fails"
+            remedy: "Unplug the charger from the wall, plug it in again and retry."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    pin:
+      source: "vendor_app"
+      length: 6
+      notes: "Each charger has its own. It appears during the first pairing with the CTEK app."
+    exclusivity:
+      single_connection: true
+      recovery: "Close the app that is connected."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The gateway needs no button press."
+
+services:
+  - uuid: "f00a0001-d91a-4679-9261-542c9bc01626"
+    name: "Charger"
+    notes: "Numbers are HIGH byte first. Read each value; the gateway uses no notifications."
+    characteristics:
+      - uuid: "f00a0002-d91a-4679-9261-542c9bc01626"
+        name: "Battery voltage"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "battery_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+      - uuid: "f00a0003-d91a-4679-9261-542c9bc01626"
+        name: "Output voltage"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "output_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+      - uuid: "f00a0004-d91a-4679-9261-542c9bc01626"
+        name: "Output current"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "output_current", type: "uint16", endianness: "big", scale: 0.001, unit: "A", device_class: "current"}
+      - uuid: "f00a0007-d91a-4679-9261-542c9bc01626"
+        name: "Charger temperature"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "charger_temperature", type: "int16", endianness: "big", scale: 0.01, unit: "C", device_class: "temperature"}
+      - uuid: "f00a0008-d91a-4679-9261-542c9bc01626"
+        name: "Voltage setpoint"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "voltage_setpoint", type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - uuid: "f00a0009-d91a-4679-9261-542c9bc01626"
+        name: "Current setpoint"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "current_setpoint", type: "uint16", endianness: "big", scale: 0.001, unit: "A"}
+      - uuid: "f00a0014-d91a-4679-9261-542c9bc01626"
+        name: "Battery type"
+        properties: ["read"]
+        notes: "A code for the type the charger detected. The meanings are not known."
+        format:
+          - {offset: 0, length: 2, name: "battery_type_code", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "f00a0015-d91a-4679-9261-542c9bc01626"
+        name: "Battery capacity"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "battery_capacity", type: "uint16", endianness: "big", unit: "Ah"}
+      - uuid: "f00a0023-d91a-4679-9261-542c9bc01626"
+        name: "Total charging time"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "total_charging_time", type: "uint32", endianness: "big", unit: "s"}
+      - uuid: "f00a0027-d91a-4679-9261-542c9bc01626"
+        name: "Charge level"
+        properties: ["read"]
+        notes: "The second byte is the level. The first is not explained."
+        format:
+          - {offset: 1, length: 1, name: "charge_level", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "f00a0028-d91a-4679-9261-542c9bc01626"
+        name: "Time left"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "time_left", type: "uint16", endianness: "big", unit: "h"}
+      - uuid: "f00a0029-d91a-4679-9261-542c9bc01626"
+        name: "Charge status"
+        properties: ["read"]
+        notes: "A code. The meanings are not known."
+        format:
+          - {offset: 0, length: 2, name: "charge_status_code", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "f00a0031-d91a-4679-9261-542c9bc01626"
+        name: "Programs"
+        properties: ["read"]
+        notes: "Text naming the programs, such as APTO, RECOND and SUPPLY."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information (standard)"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        notes: "Text."
+
+entities:
+  - {platform: "sensor", name: "Battery Voltage", device_class: "voltage", unit: "V", state_characteristic: "f00a0002-d91a-4679-9261-542c9bc01626", state_mapping: {value: "battery_voltage"}}
+  - {platform: "sensor", name: "Output Current", device_class: "current", unit: "A", state_characteristic: "f00a0004-d91a-4679-9261-542c9bc01626", state_mapping: {value: "output_current"}}
+  - {platform: "sensor", name: "Charge Level", device_class: "battery", unit: "%", state_characteristic: "f00a0027-d91a-4679-9261-542c9bc01626", state_mapping: {value: "charge_level"}}
+  - {platform: "sensor", name: "Charger Temperature", device_class: "temperature", unit: "C", state_characteristic: "f00a0007-d91a-4679-9261-542c9bc01626", state_mapping: {value: "charger_temperature"}}
+  - {platform: "sensor", name: "Time Left", unit: "h", state_characteristic: "f00a0028-d91a-4679-9261-542c9bc01626", state_mapping: {value: "time_left"}}
+
+remaining_unknowns:
+  - "The advertised name, and what else the charger advertises."
+  - "What the battery type and charge status codes mean."
+  - "How the app picks a program. No write is known."
+  - "Whether the first CS ONE uses the same service."
+  - "A charger state value at f00a0037, which the gateway does not always find."
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      artifact: "zeg064/CTEK-CS-One---ESP-BLE-Gateway at f31aca533e309116648feba09bf40a9ece74d04d"
+      url: "https://github.com/zeg064/CTEK-CS-One---ESP-BLE-Gateway"
+
+helpful_urls:
+  - title: "CTEK CS ONE ESPHome gateway"
+    url: "https://github.com/zeg064/CTEK-CS-One---ESP-BLE-Gateway"
+    kind: "implementation"

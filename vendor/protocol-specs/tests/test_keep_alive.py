@@ -6,13 +6,10 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
+from catalogue import catalogue
+
 ROOT = Path(__file__).resolve().parents[1] / "device-specs"
-LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-SPECS = {
-    path.stem: spec
-    for path in sorted((ROOT / "devices").glob("*.yaml"))
-    if "keep_alive" in (spec := yaml.load(path.read_text(encoding="utf-8"), Loader=LOADER))
-}
+SPECS = {stem: spec for stem, spec in catalogue().items() if "keep_alive" in spec}
 ENTRIES = [
     pytest.param(spec, entry, id=f"{name}-{i}")
     for name, spec in SPECS.items()

@@ -123,7 +123,7 @@ you. An identifier containing `/` is the new form. A wrong identifier answers
   origin matches or is allow-listed.
 - **A generic client cannot know what a control does.** `switch/Pump`,
   `cover/Gate` and `light/Desk` render identically. Treat `cover`, `lock`,
-  `valve`, `alarm_control_panel` and `climate` actions as advanced: confirm
+  `valve`, `alarm_control_panel` and `climate` actions with care: confirm
   first, show reported state, and keep them out of bulk actions.
 - Cover position is `0.0`–`1.0`, **not** a percentage. Sending `50` for "half
   open" drives the cover fully open.

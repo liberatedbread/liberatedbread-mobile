@@ -1,0 +1,177 @@
+# Logitech POP Home Switch — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - andy911850/ha-logi-pop: telling presses apart from the broadcast alone.
+#   - amussey/logi-pop-ha-bridge: name, company number, what a connection adds.
+#   - jeedom/plugin-blea: the three click codes.
+#   - Logitech POP Home Switch setup guide.
+
+device:
+  name: "Logitech POP Home Switch"
+  manufacturer: "Logitech"
+  manufacturer_status: "abandoned"
+  aliases: ["Logi POP Switch", "Logitech POP", "Logi Switch"]
+  testing:
+    status: untested
+    notes: "Read from three open-source clients. Not tried on a POP switch by this project."
+  protocol: "ble"
+  type: "wireless-button"
+  category: "switch"
+  notes: >
+    A battery button that used to need Logitech's hub and cloud. The button
+    itself is Bluetooth and broadcasts when pressed, so any receiver in range
+    can use it without the hub.
+
+    The broadcast says that it was pressed. A single, double or long press
+    can only be told apart by connecting, which is slower and needs pairing.
+
+    This is the smart home button, not the POP Keys keyboard or POP Mouse.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Three independent clients agree on the name and click codes."
+
+  identification:
+    manufacturer_data:
+      company_id: 257
+      company_id_hex: "0x0101"
+      description: "The button's broadcast. Other Logitech products may use it too, so match the name as well."
+    notes: "The name contains Logi Switch and a version, such as Logi Switch V1.06. It is in the scan response, so the scanner must scan actively to see it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Logi Switch"
+          manufacturer_data:
+            company_id: 257
+            description: "Present in every broadcast."
+        notes: "The button is silent until pressed. Compare the name without regard to case."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The hub and the vendor's cloud are not needed."
+    methods:
+      - type: "ble_direct"
+        name: "Listen for presses"
+        verified: false
+        basis: "Two open-source Home Assistant integrations."
+        description: "Scan all the time and count a press from the broadcast. No connection."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+        steps:
+          - action: "Unplug the POP hub if you still have one."
+            actor: "user"
+          - action: "Press the button near the receiver."
+            actor: "user"
+          - action: "Scan for the name and company number, and remember the address."
+            actor: "client"
+            expect: "A burst of broadcasts lasting two to five seconds."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Clears the link to the old hub."
+      procedures:
+        - name: "Hold the button"
+          verified: false
+          basis: "Owner instructions in the README of an open-source integration."
+          steps:
+            - action: "Press and hold the button for about 10 seconds."
+              actor: "user"
+              expect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A button still tied to a hub is reported to work, with more of its broadcast changing between presses."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The bond with a hub or client, if one was made"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: false
+      notes: "A press is enough to make it connectable for a few seconds."
+    notes: "Broadcasts need no pairing. The click codes over a connection are reported to need a bond."
+
+# The device is read from its broadcasts. This standard service only stands in
+# for the vendor services, which are not mapped.
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "The readings are broadcast; the click codes need a connection, see protocol_details.click_type."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+
+payload_formats:
+  PressBroadcast:
+    description: "Manufacturer data after the company number. At least 11 bytes when the battery is included."
+    fields:
+      - {index: 0, length: 5, name: "constant", type: "bytes", role: "framing", description: "Same for each press on a button that is not tied to a hub. Meaning not known."}
+      - {index: 5, length: 1, name: "press_counter", type: "uint8", role: "framing", description: "Changes with every press."}
+      - {index: 6, length: 3, name: "other", type: "bytes", role: "framing", description: "Meaning not known."}
+      - {index: 9, length: 2, name: "battery_voltage", type: "bytes", unit: "mV", description: "Battery millivolts. The source does not give the byte order."}
+    parse_rules:
+      - "Leave bytes 9 and 10 out, then compare with the last broadcast from the same address."
+      - "Different bytes, or more than 2 seconds of silence, is a new press. The same bytes sooner are one press repeating."
+      - "Ignore a burst that comes a whole number of 7204.5 second periods after the last activity: that is a sign of life, not a press."
+
+entities:
+  - platform: "sensor"
+    name: "Last Press"
+    device_class: "timestamp"
+    notes: "The time the client saw a new press, from the rules in PressBroadcast."
+
+protocol_details:
+  verification: "reported"
+  click_type:
+    characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    use: "Connect during a burst, pair, and subscribe. One notification follows per click."
+    codes: {"02": "single press", "03": "long press", "04": "double press"}
+    note: "The parent service is not recorded, so this is not listed under services. The number is generic: use it only on a device already matched by name."
+    tradeoff: "One author found that connecting to one button made the receiver miss 80 to 90 percent of presses on others."
+
+remaining_unknowns:
+  - "The byte order of the battery voltage."
+  - "Bytes 0-4 and 6-8 of the broadcast."
+  - "The service that holds the click codes."
+  - "Whether a reset is ever needed, and what the light shows during one."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "andy911850/ha-logi-pop, commit 42476c77b11e563387d24a6fa393d46112b2e97c"
+      url: "https://github.com/andy911850/ha-logi-pop/tree/42476c77b11e563387d24a6fa393d46112b2e97c"
+      description: "Press counter, battery position, repeats and the two-hourly sign of life."
+    - type: "public_implementation"
+      artifact: "amussey/logi-pop-ha-bridge, commit 6939644492bdb219ea8082fdee4f14570e05caf7"
+      url: "https://github.com/amussey/logi-pop-ha-bridge/tree/6939644492bdb219ea8082fdee4f14570e05caf7"
+      description: "Name, company number, and connection compared with broadcast."
+    - type: "public_implementation"
+      artifact: "jeedom/plugin-blea, commit da47878cfc68dec16b64bc47c864f390f0702b23"
+      url: "https://github.com/jeedom/plugin-blea/tree/da47878cfc68dec16b64bc47c864f390f0702b23"
+      description: "Click codes."
+
+helpful_urls:
+  - title: "Logitech POP Home Switch setup guide"
+    url: "https://www.logitech.com/assets/64671/19/pop-home-switch.pdf"
+    kind: "manual"
+    description: "The vendor's guide for the POP Home Switch and its hub. The hub steps no longer work without the cloud."

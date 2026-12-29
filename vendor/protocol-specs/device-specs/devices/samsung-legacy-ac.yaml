@@ -1,0 +1,1154 @@
+# Samsung legacy Wi-Fi room air conditioners (pre-SmartThings) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only, no code transcribed):
+#   - porech/pysamsung-dplug (MIT, commit 557b5aa, 2026-12-08) — protocol
+#     library and its docs/ write-up of the port-2878 protocol.
+#   - porech/samsung_ac_dplug (MIT, commit c5cf84a, 2026-12-24) — the Home
+#     Assistant integration on top of it, its DHCP matchers, provisioning
+#     helper and docs/legacy-connectivity.md.
+#   - atxbyea/samsungrac (fork of SebuZet/samsungrac, commit c066fde) — the
+#     climate_ip integration with configurations for both port 2878 and
+#     port 8888, and issue #145 (opened 2026-12-08) about the shutdown.
+#   - CloCkWeRX/node-samsung-airconditioner (commit b136adc, 2014) — the
+#     earliest open client: discovery, GetToken, DRC-1.00 greeting.
+#   - cicciovo/homebridge-samsung-airconditioner (commit e97fce3) and the
+#     openHAB community thread "NewGen Samsung AC Protocol" — the port-8888
+#     REST API and its token-listener flow.
+# The client certificate every one of these clients ships is described by its
+# role only and is NOT reproduced here. Every example below uses invented
+# values: the unit is the RFC 7042 documentation MAC 00:00:5E:00:53:01 (DUID
+# 00005E005301), the token is an invented UUID-shaped string, and the LAN
+# host is the placeholder 192.168.1.50.
+
+device:
+  name: "Samsung legacy Wi-Fi room air conditioners (Smart Air Conditioner / Smart Home era)"
+  manufacturer: "Samsung Electronics"
+  manufacturer_status: "shutdown"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The port-2878 TLS line
+      protocol (greeting, InvalidateAccount, GetToken on power-on, AuthToken,
+      DeviceState, DeviceControl, the AC_* attributes and their values, the
+      OPTIONCODE bitmask and the SMARTAIRCON provisioning request) is from
+      porech/pysamsung-dplug and porech/samsung_ac_dplug, whose author reports
+      verifying each shape against three units, and is corroborated by
+      atxbyea/samsungrac and the 2014 Node client. The port-8888 REST API is
+      from atxbyea/samsungrac, the homebridge plugin and the openHAB thread.
+      Every wire fact is therefore `reported`; the SSDP discovery probe is a
+      `hypothesis` (one 2014 client, contradicted in practice by the 2026
+      library).
+  protocol: "wifi"
+  category: "climate"
+  transport: "tls"
+  integration: "identify_only"
+  aliases:
+    - "Samsung Smart Air Conditioner"
+    - "Samsung Smart Wi-Fi AC"
+    - "Samsung DPLUG AC"
+    - "Samsung AC14K"
+    - "Samsung AR09HSFS"
+    - "Samsung AR12HSFS"
+    - "Samsung AR09FSSS"
+    - "Samsung RAC 2878"
+  companion_apps:
+    - name: "Smart Air Conditioner"
+      package: "com.samsung.rac"
+      role: "historical"
+      platform: "android"
+      notes: >
+        The vendor app for the port-2878 generation. It spoke the same TLS
+        line protocol on the LAN and relayed through Samsung's Smart Appliance
+        service off the LAN. That service ended on 2026-12-01.
+    - name: "Samsung Smart Home"
+      role: "historical"
+      notes: >
+        The app generation the port-8888 units shipped with, before Samsung
+        folded them into SmartThings. Package not established by the sources
+        read for this spec.
+  notes: >
+    Samsung sold Wi-Fi room air conditioners (wall splits, mostly) long before
+    SmartThings. Three local protocols exist across them, and a client has to
+    tell them apart before it sends anything. Each is a variant below with its
+    own identification.
+
+    GENERATION A, "DPLUG" / AC14K on TCP 2878 (about 2013-2015). Wi-Fi modules
+    of the SWL-B family (SWL-B70F is the one the sources name) in the
+    AR**HSFS* and AR**FSSS* ranges; the REST resource and DeviceState name
+    these RAC_2013. TLS 1.0 with a client certificate, then one line of XML
+    per message, each ended by CR LF. The unit greets with DPLUG-1.x (1.6 is
+    the version seen), asks for authentication with an InvalidateAccount
+    update, and takes a token that it hands out only when someone switches
+    the unit on within about 30 s of a GetToken request.
+
+    GENERATION A0, "DRC-1.00" (about 2011-2012). The same port, TLS and XML
+    vocabulary, but the greeting line is DRC-1.00. The 2014 Node client was
+    written against it, and pysamsung-dplug added the greeting in 1.1.0
+    (2026-12-08) after an owner reported one. Treat it as generation A with
+    an older banner; nothing else is known to differ.
+
+    GENERATION B, REST on HTTPS 8888 (about 2016-2018, the "Samsung Smart
+    Home" and early SmartThings era, e.g. AR12MSPXBWKNEU). JSON over HTTPS
+    with the same client certificate and a bearer token, which the unit
+    POSTs back to an HTTPS listener the client runs on port 8889. Its
+    request shapes are under protocol_details.samsung_rest_8888 and
+    http_endpoints, because the schema's commands block cannot address a
+    second port.
+
+    SHUTDOWN. Samsung's notice at samsungsmartappliance.com says all Samsung
+    Smart Appliance services ended on 1 December 2026 and that account and
+    device data are deleted. That service was the generation-A units' cloud.
+    Local control is unaffected, but from 2026-12-07 owners report some units
+    leaving and rejoining Wi-Fi every 30 s or so, apparently because a
+    periodic connectivity check against the retired service fails (see
+    cloud.egress for the hosts and the two workarounds). Whether generation-B
+    units are affected is not reported.
+
+    WHY IDENTIFY-ONLY. Every generation needs TLS 1.0 with a weak RSA/SHA-1
+    cipher and a client certificate that only community repositories
+    distribute. That is a handshake this project's consumers do not open, so
+    the spec documents the protocol completely but does not claim a control
+    surface a consumer can run.
+
+  security_advisory:
+    severity: "reported"
+    summary: "Needs TLS 1.0 and SHA-1 ciphers, and every unit trusts one client certificate whose private key is public."
+    detail: >
+      Generations A and B accept only TLS 1.0 with a CBC/SHA-1 suite
+      (AES256-SHA is the one clients settle on), so a modern TLS stack must be
+      downgraded to OpenSSL security level 0 to talk to them. The client
+      certificate they require (subject CN AC14K_M, chained to a Samsung
+      RemoteAccessCA(CE) / CECA / ROOTCA hierarchy, validity 1960-2060) is
+      the same for every unit and every app install, and its private key is
+      published in every open-source client. It proves nothing about the
+      client. The unit's own certificate is self-signed and no client
+      verifies it. What actually protects the unit is the token, which is
+      only issued after a physical power-on at the unit; on generation A,
+      though, the Wi-Fi provisioning request in AP mode needs no token at
+      all. Keep these units on an isolated network segment and block their
+      Internet access.
+    advisory_url: "https://github.com/porech/pysamsung-dplug/blob/main/docs/transport.md"
+  identification:
+    default_port: 2878
+    mac_prefixes:
+      - prefix: "F8:04:2E"
+        confidence: "low"
+        notes: "Samsung Electro-Mechanics block; one of four OUIs samsung_ac_dplug's DHCP matcher lists for the Wi-Fi modules. Shared by many Samsung products."
+      - prefix: "F4:7B:5E"
+        confidence: "low"
+        notes: "Samsung Electronics block, from the same DHCP matcher. Shared by phones, TVs and appliances."
+      - prefix: "84:25:DB"
+        confidence: "low"
+        notes: "Samsung Electronics block, from the same DHCP matcher."
+      - prefix: "5C:F6:DC"
+        confidence: "low"
+        notes: "Samsung Electronics block, from the same DHCP matcher."
+    ssid_prefix: "SMARTAIRCON"
+    lan_protocols: ["samsung-dplug-2878"]
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "none"
+      notes: >
+        Applies to both TLS ports. The unit's certificate is self-signed and
+        every client skips verification (samsungrac's 2878 path loads the
+        bundled chain as a trust store, which works only if the unit's
+        certificate chains to the same Samsung root; nobody has said it
+        does). The real requirement is the other way round: the unit demands
+        a client certificate. See protocol_details.samsung_tls.
+    notes: >
+      The OUIs are Samsung's general blocks and say only "a Samsung radio".
+      The positive test for generation A/A0 is a TLS 1.0 connection to TCP
+      2878 (with the client certificate) that yields a first line containing
+      DPLUG or equal to DRC-1.00; samsung_ac_dplug runs exactly that probe
+      after a DHCP OUI match. For generation B it is TCP 8888 answering TLS,
+      where a request without the client certificate gets an nginx 400 "No
+      required SSL certificate was sent", and GET /devices (with the
+      certificate) returns a Devices array whose type is Air_Conditioner.
+      The unit's DUID, which every generation-A request carries, is its Wi-Fi
+      MAC in upper-case hex without separators. The `https` scheme above is
+      generation B's; generation A is a raw TLS socket (device.transport).
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 1900
+          broadcast_address: "255.255.255.255"
+          # The fixed NOTIFY below as bytes (probe_template is for probes that
+          # carry the sender's address, which this one does not):
+          # "NOTIFY * HTTP/1.1", HOST: 239.255.255.250:1900, CACHE-CONTROL:
+          # max-age=20, SERVER: AIR CONDITIONER, SPEC_VER: MSpec-1.00,
+          # SERVICE_NAME: ControlServer-MLib, MESSAGE_TYPE: CONTROLLER_START,
+          # each line ending CRLF, then a blank line.
+          probe_hex: "4e4f54494659202a20485454502f312e310d0a484f53543a203233392e3235352e3235352e3235303a313930300d0a43414348452d434f4e54524f4c3a206d61782d6167653d32300d0a5345525645523a2041495220434f4e444954494f4e45520d0a535045435f5645523a204d537065632d312e30300d0a534552564943455f4e414d453a20436f6e74726f6c5365727665722d4d4c69620d0a4d4553534147455f545950453a20434f4e54524f4c4c45525f53544152540d0a0d0a"
+          response_format: "http"
+          passive_ok: false
+          identity_mapping:
+            stable_keys:
+              - source: "header:MAC_ADDR"
+          response_match:
+            - source: "header:MAC_ADDR"
+              match: "regex"
+              value: "^[0-9A-Fa-f]{2}([:-]?[0-9A-Fa-f]{2}){5}$"
+              description: >-
+                The 2014 client takes a reply's MAC_ADDR header as the unit's
+                DUID, so a reply without one is not a unit: anything else on
+                UDP 1900 (SSDP from every other device on the LAN) is dropped.
+                The reply bytes were never recorded, so whether the MAC has
+                separators is unknown and both forms are accepted.
+        notes: >
+          Generation A/A0 only, and weak. The 2014 Node client announces
+          itself as a controller with an SSDP-shaped NOTIFY sent to the
+          subnet broadcast address on UDP 1900 every 30 s, carrying three
+          vendor headers (SPEC_VER, SERVICE_NAME, MESSAGE_TYPE
+          CONTROLLER_START), and treats any SSDP-style reply as a unit,
+          reading its MAC_ADDR header as the DUID and the sender as its IP.
+          The exact header order and the trailing blank line above are this
+          spec's reading of that client's SSDP library, not a capture
+          (verification: hypothesis). pysamsung-dplug reports the units it
+          tested did not announce reliably and probes TCP 2878 instead, so a
+          client should treat a reply as a bonus and fall back to the DHCP
+          OUI match plus the 2878 greeting probe described under
+          identification.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+      notes: >
+        The Wi-Fi module MAC (as the DUID on generation A) is the stable key.
+        DHCP hands out the address; every client advises a reservation. One
+        outdoor unit with several indoor heads exposes one module, DUID and
+        token per indoor head.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: medium
+    notes: >
+      A unit that was set up with the vendor app before the shutdown is
+      already on Wi-Fi and needs only a token. A new or reset generation-A
+      unit is put on Wi-Fi either by WPS from the remote or by one
+      provisioning request over its SMARTAIRCON access point; then a token is
+      taken by switching the unit on within the GetToken window. Generation B
+      setup is covered only for the token (its Wi-Fi onboarding went through
+      the Smart Home / SmartThings app and is not documented by the sources).
+    methods:
+      - type: "wps"
+        name: "WPS from the remote, then a token by power-on"
+        role: "primary"
+        verified: false
+        description: >
+          Generation A. Start WPS push-button from the unit's remote, press
+          the router's WPS button, then take a token over TLS 2878 while
+          switching the unit on.
+        stages:
+          - type: "wps"
+            name: "Join Wi-Fi by WPS"
+            verified: false
+            description: >
+              The remote's hidden WPS gesture. On the AR**HSFS remotes the
+              sources describe, which have no dedicated Wi-Fi button, holding
+              Settings for about 4 s starts WPS PBC.
+            steps:
+              - action: "Make sure the unit is not in AP mode (no SMARTAIRCON network visible)."
+                actor: "user"
+              - action: "Point the remote at the unit and hold Settings for about 4 s."
+                actor: "user"
+                expect: "The unit's display blinks briefly; that is the only feedback."
+              - action: "Within about 2 minutes, press the WPS button on the router."
+                actor: "user"
+                timeout_seconds: 120
+              - action: "Join the home network by WPS."
+                actor: "device"
+                expect: "The unit's Wi-Fi LED goes solid; DeviceState later shows AC_ADD_APMODE_END = WPS."
+                timeout_seconds: 120
+          - type: "button_pairing"
+            name: "Take a token by switching the unit on"
+            verified: false
+            description: >
+              The proof of physical access. Request a token, then switch the
+              unit on (from off) with its remote within about 30 s; the unit
+              then sends the token on the same connection.
+            issues_credentials:
+              token:
+                command: "get_token"
+                reply_path: "Update.Token"
+                notes: >
+                  The Token attribute of the Update element of type GetToken,
+                  status Completed. A UUID-shaped string. Store it keyed by
+                  DUID; it survives reboots and is reused on every connection.
+                  A Wi-Fi module reset invalidates it.
+            steps:
+              - action: "Switch the unit OFF with its remote if it is on."
+                actor: "user"
+              - action: "Open TLS to the unit on 2878 (protocol_details.samsung_tls), read the greeting and wait for InvalidateAccount, then send commands.get_token."
+                actor: "client"
+                request:
+                  action: "get_token"
+                expect: "A Response of type GetToken with Status Ready."
+                timeout_seconds: 10
+              - action: "Within about 30 s, switch the unit ON with its remote."
+                actor: "user"
+                timeout_seconds: 30
+              - action: "Read lines until one carries Token=."
+                actor: "client"
+                expect: "An Update of type GetToken, Status Completed, with the Token attribute. A Response with Status Fail and ErrorCode 301 means the window was missed: start again."
+                timeout_seconds: 40
+              - action: "Close, reconnect, and send commands.auth_token with the stored token."
+                actor: "client"
+                expect: "A Response of type AuthToken with Status Okay and a StartFrom clock."
+        troubleshooting:
+          - symptom: "No token arrives after Ready."
+            causes:
+              - "The unit was already on. It must go from off to on inside the window."
+              - "The unit is in AP mode. GetToken is ignored on the SMARTAIRCON network; it works only once the unit is on the home LAN."
+              - "Another client holds the unit's only connection. Stop Home Assistant or the other client first."
+          - symptom: "The unit keeps disappearing from the network during setup."
+            causes:
+              - "The post-shutdown connectivity-check loop (cloud.egress). Block the unit's Internet access or answer the check locally, then retry."
+      - type: "softap_http"
+        name: "SMARTAIRCON access point and one provisioning request"
+        role: "alternative"
+        verified: false
+        description: >
+          Generation A, for a router without WPS. Put the unit in AP mode,
+          join its SMARTAIRCON network, open TLS 2878 to the unit and, after
+          InvalidateAccount, send commands.provision_wifi with the home SSID
+          and passphrase. No token is involved. The transport is the same TLS
+          line protocol as normal control, not HTTP (the schema has no softap
+          type for a raw TLS socket). Then take a token as in the primary
+          method.
+        softap:
+          ssid_prefix: "SMARTAIRCON"
+          ssid_examples: ["SMARTAIRCON"]
+          open_network: false
+          passphrase_source: "Fixed default 1111122222, the same on every unit."
+          gateway_ip: "192.168.1.254"
+          port: 2878
+          credential_encryption:
+            algorithm: "TLS 1.0 session"
+            notes: >
+              The SSID and passphrase are XML attributes in clear text inside
+              the TLS 1.0 session. Anyone on the SMARTAIRCON network can open
+              the same session (the client certificate is public) and the
+              request needs no token.
+        steps:
+          - action: "With the unit's remote, hold Timer for about 4 s to toggle the Wi-Fi AP function."
+            actor: "user"
+            expect: "A Wi-Fi network named SMARTAIRCON appears."
+          - action: "Join SMARTAIRCON with the passphrase 1111122222."
+            actor: "user"
+            expect: "The client gets an address on the unit's network; the unit is its gateway."
+          - action: "Open TLS to the gateway on 2878, read the greeting (DPLUG-1.x) and the InvalidateAccount update."
+            actor: "client"
+            request:
+              action: "connect"
+            timeout_seconds: 10
+          - action: "Send commands.provision_wifi with the home SSID, auth mode, encryption type and passphrase."
+            actor: "client"
+            request:
+              action: "provision_wifi"
+              arguments:
+                - name: "ssid"
+                  role: "ssid"
+                  type: "string"
+                  required: true
+                  description: "Home 2.4 GHz SSID, XML-attribute-escaped."
+                - name: "password"
+                  role: "passphrase"
+                  type: "string"
+                  required: true
+                  description: "Home Wi-Fi passphrase, XML-attribute-escaped. Omitted for OPEN."
+            expect: "A Response of type APConnectionConfig with Status Okay."
+            timeout_seconds: 15
+          - action: "Leave the AP and join the named network."
+            actor: "device"
+            timeout_seconds: 120
+          - action: "Rejoin the home network, find the unit (DHCP), and take a token as in the primary method."
+            actor: "client"
+        troubleshooting:
+          - symptom: "The unit answers the greeting on SMARTAIRCON but ignores GetToken or DeviceState."
+            causes:
+              - "Expected. In AP mode the unit answers only the provisioning request."
+          - symptom: "Okay is returned but the unit never appears on the home network."
+            causes:
+              - "Wrong passphrase, a 5 GHz-only SSID, or the wrong AuthMode/EncryptType pair. WPA2 goes with AES and WPA with TKIP."
+      - type: "button_pairing"
+        name: "Generation B: token over the 8888 REST API"
+        role: "variant"
+        verified: false
+        description: >
+          Generation B units already on Wi-Fi. Run an HTTPS listener on port
+          8889 that serves the shared client certificate as its own, POST to
+          the unit's /devicetoken/request on 8888, then switch the unit on with
+          its remote; the unit POSTs the token to the listener. See
+          protocol_details.samsung_rest_8888.token_flow.
+        steps:
+          - action: "Switch the unit OFF with its remote."
+            actor: "user"
+          - action: "Start an HTTPS listener on TCP 8889 on the client, presenting the AC14K_M certificate and key, accepting POST /devicetoken/response."
+            actor: "client"
+          - action: "POST https://<unit>:8888/devicetoken/request with the client certificate, Content-Type application/json and a DeviceToken header (any value)."
+            actor: "client"
+            request:
+              protocol: "http"
+              action: "POST /devicetoken/request"
+          - action: "Within about 30 s, switch the unit ON with its remote."
+            actor: "user"
+            timeout_seconds: 30
+          - action: "Read the JSON body POSTed to the listener and keep its DeviceToken value."
+            actor: "client"
+            expect: "A POST to /devicetoken/response whose JSON carries DeviceToken."
+            timeout_seconds: 60
+        troubleshooting:
+          - symptom: "Nothing reaches the 8889 listener."
+            causes:
+              - "The order matters: listener up, unit off, request sent, then unit on (openHAB thread, 2018)."
+              - "A firewall on the client blocks inbound TCP 8889."
+      - type: "cloud_account"
+        name: "Smart Air Conditioner app"
+        role: "historical"
+        verified: false
+        description: >
+          The vendor app did the same AP provisioning and token step, and
+          added remote access through Samsung's Smart Appliance service. That
+          service ended on 2026-12-01 and its account data was deleted.
+        cloud:
+          provider: "Samsung Smart Appliance service"
+          local_alternative: >
+            Yes. The primary and alternative methods above send the same
+            requests from any LAN client; no account is involved anywhere in
+            the local protocol.
+        steps:
+          - action: "Sign in to the Smart Air Conditioner app and add the unit."
+            actor: "user"
+            expect: "Fails since 2026-12-01: the Smart Appliance service is gone."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: >
+        No source documents a full reset of the Wi-Fi module. The one gesture
+        on record toggles the module's AP mode, which is how a module is
+        re-provisioned; whether it also clears the stored Wi-Fi credentials or
+        invalidates issued tokens is not stated (samsung_ac_dplug's notes say
+        a "module reset" invalidates the token without saying how one is
+        done).
+      procedures:
+        - name: "Hold Timer on the remote to toggle AP mode"
+          verified: false
+          basis: >
+            pysamsung-dplug docs/provisioning.md and samsung_ac_dplug's
+            provision.py, for the AR**HSFS remotes without dedicated Wi-Fi
+            buttons. Other remotes may differ.
+          hold_seconds: 4
+          power_state: "any"
+          indicator: "The SMARTAIRCON network appears."
+          steps:
+            - action: "Point the remote at the unit and hold Timer for about 4 s."
+              actor: "user"
+              expect: "The unit hosts SMARTAIRCON; repeating the gesture toggles it off."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: >
+        To move a generation-A unit to a new router, run WPS again from the
+        remote, or put it in AP mode (Timer, 4 s) and send provision_wifi.
+        Whether WPS works while the unit is joined to another network is not
+        stated. The token is tied to the unit, not the network, so it should
+        survive; nobody has confirmed that.
+    credentials:
+      wifi_passphrase_protection: "tls"
+      stored_on_device:
+        - "Wi-Fi SSID, auth mode, encryption type and passphrase"
+        - "Issued tokens"
+        - "Nickname, region code, on-device schedules (protocol_details.samsung_dplug.other_requests)"
+      issued_to_client:
+        - "Token (generation A: from GetToken; generation B: from the 8889 callback)"
+      notes: >
+        The setup AP's passphrase is a fixed, published default, and the
+        provisioning request inside it needs no token, so anyone in radio
+        range while the unit is in AP mode can point it at their own network.
+
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: >
+        The unit reliably serves one TLS connection at a time. A second
+        client's connection fails or starves the first, so stop the other
+        client (often Home Assistant) before taking a token or testing. Each
+        token is independent; issuing a new one is not reported to revoke an
+        old one.
+    enter_pairing_mode:
+      required: true
+      window_seconds: 30
+      procedures:
+        - name: "Switch the unit on after the token request"
+          verified: false
+          basis: >
+            pysamsung-dplug docs/connection-and-auth.md (verified by its
+            author on three units), the 2014 Node client's get_token flow, and
+            the openHAB samsungac binding's documented prompt; for generation
+            B, the homebridge plugin README and the openHAB NewGen thread.
+          power_state: "off"
+          steps:
+            - action: "With the unit off, have the client send its token request (GetToken on 2878, or POST /devicetoken/request on 8888)."
+              actor: "client"
+            - action: "Switch the unit on with its remote within about 30 s."
+              actor: "user"
+              timeout_seconds: 30
+      notes: >
+        The power-on is the whole proof of access. There is no PIN and no
+        button on the unit for it.
+    unpair:
+      supported: false
+      notes: "No request to revoke a token is documented. A Wi-Fi module reset is reported to invalidate it."
+    notes: >
+      The TLS layer authenticates nothing: the client certificate is the
+      same public one for everybody and the server certificate is not
+      checked. The gate is the token. On generation A it rides an AuthToken
+      request after every connect (commands.auth_token); on generation B it
+      is a bearer token on every REST call. The vendor cloud never took part
+      in issuing either, which is why the units outlive it.
+
+  variants:
+    - model: "DPLUG 2878 (AC14K, 2013-2015)"
+      identification:
+        model_prefix: "DPLUG-1"
+    - model: "DRC 2878 (2011-2012)"
+      identification:
+        model_prefix: "DRC-1.00"
+    - model: "REST 8888 (2016-2018)"
+      identification:
+        model_prefix: "TP6X_RAC"
+
+initialization:
+  - description: >
+      Generation A/A0, every connection. Open TCP 2878 with the TLS settings
+      in protocol_details.samsung_tls. Read the first CR-LF line: DPLUG-1.x
+      (generation A) or DRC-1.00 (A0); anything else is not this protocol.
+      Read until the InvalidateAccount update, then send commands.auth_token
+      and wait for its Okay. Then send commands.read_state; the snapshot the
+      unit pushes right after authentication predates any command you send.
+    notes: >
+      A Fail response mentioning Auth means the token was rejected and will
+      stay rejected: stop and take a new token rather than reconnecting in a
+      loop. InvalidateAccount can arrive again later on a long-lived
+      connection; answer it with AuthToken again.
+
+cloud:
+  required: false
+  vendor_service: "Samsung Smart Appliance service (samsungsmartappliance.com). Ended 2026-12-01."
+  egress:
+    - host: "s1.samsungsmartappliance.com"
+      contacted_by: "device"
+      roles: ["connectivity_check"]
+      when_blocked:
+        impact: "none"
+        workaround: >
+          Reported to help rather than hurt: one AR09FSSSCWKN that began
+          dropping off Wi-Fi every ~30 s on 2026-12-07 stopped doing so once
+          a router rule rejected its Internet traffic. Alternatively, resolve
+          the name to a LAN web server that answers GET
+          /OpenAPI/service/cerm/device/test on port 80 with 200 OK, content
+          type binary/octet-stream and the 13-byte body "Test Success" plus
+          LF.
+      verification: "reported"
+      basis: "atxbyea/samsungrac issue #145 (capture showing empty 200 OK replies before each reconnect) and porech/samsung_ac_dplug issue #33 and docs/legacy-connectivity.md."
+    - host: "device-auth.samsungsmartappliance.com"
+      contacted_by: "device"
+      roles: ["connectivity_check"]
+      when_blocked:
+        impact: "none"
+        workaround: >
+          The same check on three RAC_2013 units (firmware 01538A140403),
+          answered locally as above by the samsung_ac_dplug author. The host
+          name varies by model and firmware; read it from DNS logs. The
+          module may try HTTPS first and fall back to plain HTTP.
+      verification: "reported"
+      basis: "porech/samsung_ac_dplug docs/legacy-connectivity.md (2026-12-08)."
+  failure_mode: >
+    Since 2026-12-01 the app cannot reach units from outside the home, and
+    its account data is gone. Local control over TLS 2878 is unaffected, but
+    some units cycle their Wi-Fi when the connectivity check fails, which
+    makes them unreachable on the LAN too until the check is blocked or
+    answered locally.
+  notes: >
+    Generation B units were seen sending traffic to Amazon-hosted endpoints
+    after state changes (openHAB thread, 2017); which Samsung service that
+    was, and whether it still answers, is not known.
+
+protocol_details:
+  samsung_tls:
+    applies_to: "Generations A, A0 (TCP 2878) and B (TCP 8888)"
+    protocol_version: "TLS 1.0 (the units do not negotiate 1.2). Clients pin minimum and maximum to TLSv1."
+    cipher_suites: "Offered: weak RSA/CBC/SHA-1 suites. Clients use the OpenSSL string HIGH:!DH:!aNULL:@SECLEVEL=0 (generation A) or ALL:@SECLEVEL=0 (generation B), which settles on AES256-SHA."
+    openssl_security_level: 0
+    client_certificate:
+      required: true
+      description: >
+        The unit asks for a client certificate during the handshake and
+        aborts with a handshake-failure alert (on 8888, nginx answers 400
+        "No required SSL certificate was sent") without one. Every client
+        uses the same certificate: an RSA key plus the chain AC14K_M ->
+        RemoteAccessCA(CE) -> CECA -> ROOTCA, all issued by "Samsung
+        Electronics", country KR, valid 1960-01-01 to 2060-01-01. It was
+        extracted from the vendor app and is published in each open client
+        listed under helpful_urls (ac14k_m.pem). This spec does not
+        reproduce it.
+    server_certificate: "Self-signed Samsung certificate. Clients set CERT_NONE / --insecure; no SNI requirement is reported."
+  samsung_dplug:
+    applies_to: "Generations A and A0, TCP 2878"
+    framing: >
+      After the TLS handshake, every message in both directions is one line
+      of UTF-8 XML ended by CR LF (0x0d 0x0a). Clients send no XML prologue;
+      units sometimes prefix their lines with <?xml version="1.0"
+      encoding="utf-8" ?>, so a parser strips it if present. The unit
+      interleaves unsolicited Update lines with replies, so match a reply by
+      its Type attribute (substring match is what the clients do), not by
+      position.
+    greeting: "First line after the handshake: DPLUG-1.x (1.6 observed) on generation A, DRC-1.00 on A0."
+    duid: "The Wi-Fi module MAC, upper-case hex, no separators (00:00:5E:00:53:01 -> 00005E005301). Required on DeviceState, DeviceControl and the schedule and software-info requests; ErrorCode 103 when missing. Not carried by GetToken, AuthToken, DeviceList, DeleteSchedule or APConnectionConfig."
+    session:
+      - "-> greeting line"
+      - "-> <Update Type=\"InvalidateAccount\"/>"
+      - "<- AuthToken (commands.auth_token)"
+      - "-> <Response Type=\"AuthToken\" Status=\"Okay\" StartFrom=\"YYYY-MM-DD/HH:MM:SS\"/> (StartFrom is the unit's clock, UTC)"
+      - "<- DeviceState / DeviceControl / ... ; -> Response lines and unsolicited <Update Type=\"Status\"> pushes"
+    replies:
+      status_values: ["Okay", "Fail", "Ready", "Completed"]
+      error_codes:
+        "103": "DUID missing or wrong on a request that needs it"
+        "301": "GetToken: authentication failed (the power-on window was missed)"
+      push: "<Update Type=\"Status\"><Status><Attr ID=\"...\" Value=\"...\"/>...</Status></Update> on any change (remote, schedule, other client). Push Attr elements may omit Type."
+    attributes:
+      AC_FUN_POWER: {access: "RW", values: ["On", "Off"]}
+      AC_FUN_OPMODE: {access: "RW", values: ["Auto", "Cool", "Dry", "Wind", "Heat"], notes: "Wind is fan-only. Reads NotSupported on some units while power is Off. Setting it does not switch the unit on: send AC_FUN_POWER On first, as every client does."}
+      AC_FUN_TEMPSET: {access: "RW", type: "integer", unit: "C", range_by_unit: {C: [16, 30], F: [60, 86]}, notes: "Whole degrees as a decimal string, in C, or in F on units whose OPTIONCODE has the FAHRENHEIT bit (payload_formats.DeviceStateResponse.fields)."}
+      AC_FUN_TEMPNOW: {access: "R", type: "integer", unit: "C", notes: "Indoor (room) temperature, whole degrees, same unit rule as TEMPSET."}
+      AC_FUN_WINDLEVEL: {access: "RW", values: ["Auto", "Low", "Mid", "High", "Turbo"], notes: "Turbo only on some units."}
+      AC_FUN_DIRECTION: {access: "RW", values: ["Fixed", "SwingUD", "SwingLR", "Rotation", "Indirect", "Direct", "Center", "Wide", "Left", "Right", "Long", "Off"], notes: "Fixed = no swing, SwingUD = vertical, SwingLR = horizontal (only with the LR_LOUVER option bit), Rotation = both. The rest are fixed vane positions some units report."}
+      AC_FUN_COMODE: {access: "RW", values: ["Off", "Quiet", "Sleep", "Smart", "SoftCool", "TurboMode", "DlightCool", "WindMode1", "WindMode2", "WindMode3"], notes: "Convenience preset. Smart is the app's Smart Saver / single-user mode, SoftCool its Comfort, TurboMode its Fast Turbo, WindMode1-3 its three Color of Wind styles."}
+      AC_FUN_SLEEP: {access: "RW", type: "integer", unit: "min", notes: "Sleep timer; 0 = off."}
+      AC_FUN_ERROR: {access: "R", notes: "NULL or 00000000 when no error, otherwise a unit error code."}
+      AC_ADD_AUTOCLEAN: {access: "RW", values: ["On", "Off"]}
+      AC_ADD_SPI: {access: "RW", values: ["On", "Off"], notes: "Purifier (SPi / Virus Doctor). Reported even by units without one; trust the SPI option bit."}
+      AC_OUTDOOR_TEMP: {access: "R", type: "integer", notes: "Outdoor temperature. Reported in Fahrenheit on some units regardless of the unit setting, and as Celsius + 55 on others (raw 52 = -3 C); samsung_ac_dplug makes the decoding a per-unit option."}
+      AC_ADD2_OPTIONCODE: {access: "R", type: "integer", notes: "Capability bitmask, see option_code."}
+      AC_ADD2_USEDTIME: {access: "R", type: "integer", scale: 0.1, unit: "h", notes: "Cumulative operating time; negative when the counter is off."}
+      AC_ADD2_USEDPOWER: {access: "R", type: "integer", scale: 0.1, unit: "kWh", notes: "Cumulative energy on metering units; 0 on others."}
+      AC_ADD2_FILTER_USE_TIME: {access: "R", type: "integer", scale: 0.1, unit: "h", notes: "Since the last filter clean; 10000 = not tracked."}
+      AC_ADD2_FILTERTIME: {access: "RW", type: "integer", unit: "h", values: ["180", "300", "500", "700"], notes: "Filter-clean interval."}
+      AC_SG_WIFI: {access: "R", values: ["Connected"]}
+      AC_SG_INTERNET: {access: "R", values: ["Connected"], notes: "The module's own view of its cloud link."}
+      AC_ADD_APMODE_END: {access: "R", notes: "How the module last left AP mode, e.g. WPS."}
+    attribute_notes: >
+      This is the subset the sources document; a DeviceState dump carries
+      many more, and their presence does not mean the hardware has the
+      feature. Gate features on AC_ADD2_OPTIONCODE.
+    option_code:
+      rule: "A feature is present when (OPTIONCODE & mask) == mask."
+      bits:
+        "1": "EGYPT (market variant)"
+        "2": "SPI (purifier)"
+        "4": "FAHRENHEIT (TEMPSET and TEMPNOW in F)"
+        "8": "TURBO_HEATMODE (TurboMode and SoftCool presets)"
+        "16": "ECORUN_HEATMODE"
+        "32": "LOW_SOUND (Quiet preset)"
+        "64": "COOL_ONLY (inverted: Heat is available only when this bit is CLEAR)"
+        "128": "COLOR_OF_WIND (WindMode1-3)"
+        "256": "COLD_AREA"
+        "512": "ENERGY_SIMULATOR"
+        "1024": "LR_LOUVER (SwingLR and Rotation)"
+        "2048": "HUMID_SENSOR"
+        "4096": "ECORUN_COOLMODE"
+        "8192": "DLIGHT_COOL"
+        "16384": "POWER_CONSUMPTION_TYPE (power-usage logging)"
+        "32768": "INV_TYPE (inverter)"
+      worked_example: "32936 = 32768 + 128 + 32 + 8: inverter, Color of Wind, Quiet, Turbo/SoftCool; heat available (COOL_ONLY clear); no horizontal swing, SPi, logging, humidity sensor or Fahrenheit."
+    other_requests: >
+      Documented by pysamsung-dplug but not modelled as commands here:
+      GetSchedule / SetSchedule / DeleteSchedule (the unit's own on/off
+      scheduler, stored in UTC), GetPowerUsage and the power-logging
+      requests, ChangeNickname, Get/Set region code and GetSWInfo. See its
+      docs/scheduling.md and docs/commands.md.
+  samsung_rest_8888:
+    applies_to: "Generation B, HTTPS on TCP 8888"
+    base_url: "https://<unit>:8888"
+    headers:
+      Content-Type: "application/json"
+      Authorization: "Bearer <token>"
+    tls: "As protocol_details.samsung_tls: TLS 1.0, SECLEVEL 0, the AC14K_M client certificate, server certificate not verified."
+    token_flow:
+      - "Client starts an HTTPS server on TCP 8889 using the AC14K_M certificate and key as its server identity."
+      - "Unit is switched off."
+      - "Client sends POST /devicetoken/request to the unit on 8888, with the client certificate, Content-Type application/json and a DeviceToken header (any value; one script also sends X-API-Version v1.0.0)."
+      - "Owner switches the unit on within about 30 s."
+      - "Unit sends POST /devicetoken/response to the client's port 8889 with a JSON body {\"DeviceToken\": \"<token>\"}."
+    requests:
+      read_devices:
+        method: "GET"
+        path: "/devices"
+        returns: "{\"Devices\": [ {id, name, type: Air_Conditioner, description (e.g. TP6X_RAC_16K), connected, Operation: {power}, Mode: {modes: [...], options: [...], supportedModes: [...]}, Temperatures: [{id, current, desired, minimum, maximum, unit: Celsius}], Wind: {direction, speedLevel, maxSpeedLevel}, resources: [...]} ]}"
+      set_power:
+        method: "PUT"
+        path: "/devices/0"
+        body: "{\"Operation\": {\"power\": \"On\"}}"
+        values: {power: ["On", "Off"]}
+      set_mode:
+        method: "PUT"
+        path: "/devices/0/mode"
+        body: "{\"modes\": [\"Cool\"]}"
+        values: {modes: ["Auto", "Cool", "Dry", "Wind", "Heat"]}
+        notes: "Does not switch the unit on; send set_power On first when Operation.power is Off. Heat appears only on heat-pump units (Mode.supportedModes)."
+      set_temperature:
+        method: "PUT"
+        path: "/devices/0/temperatures/0"
+        body: "{\"desired\": 24}"
+        notes: "Integer degrees in Temperatures[0].unit; minimum/maximum come back in the same object (16-30 C on the unit samsungrac's fixture shows)."
+      set_fan:
+        method: "PUT"
+        path: "/devices/0/wind"
+        body: "{\"speedLevel\": 2}"
+        values: {speedLevel: {"0": "auto", "1": "low", "2": "medium", "3": "high", "4": "turbo"}}
+      set_swing:
+        method: "PUT"
+        path: "/devices/0/wind"
+        body: "{\"direction\": \"Up_And_Low\"}"
+        values: {direction: ["Fix", "Up_And_Low", "Left_And_Right", "All"]}
+      set_option:
+        method: "PUT"
+        path: "/devices/0/mode"
+        body: "{\"options\": [\"Comode_Quiet\"]}"
+        values:
+          options: ["Comode_Off", "Comode_Sleep", "Comode_Speed", "Comode_2Step", "Comode_Comfort", "Comode_Quiet", "Comode_Smart", "Comode_Nano", "Spi_On", "Spi_Off", "Autoclean_On", "Autoclean_Off", "Volume_Mute", "Volume_100", "Sleep_<hours>"]
+        notes: >
+          Mode.options in the GET reply is a positional list of NAME_VALUE
+          strings (index 0 comode, 1 sleep, 2 autoclean, 3 spi, ... 14
+          volume in samsungrac's fixture, plus read-only items such as
+          OutdoorTemp_<n> and FilterTime_<n>). Read by prefix, not by
+          index; positions are not guaranteed. Comode_Nano is Wind-Free,
+          Comode_Speed Fast Turbo, Comode_Smart single-user.
+    state_paths:
+      power: "Devices[0].Operation.power"
+      mode: "Devices[0].Mode.modes[0]"
+      target_temperature: "Devices[0].Temperatures[0].desired"
+      current_temperature: "Devices[0].Temperatures[0].current"
+      temperature_unit: "Devices[0].Temperatures[0].unit"
+      fan: "Devices[0].Wind.speedLevel"
+      swing: "Devices[0].Wind.direction"
+    notes: >
+      Device id 0 is the indoor unit on a room air conditioner. The same API
+      on a MIM-H03 controller fronts several units, listed by GET /devices;
+      samsungrac's default device id there is 032000000.
+
+payload_formats:
+  DeviceStateResponse:
+    description: >
+      Generation A reply to commands.read_state: one line. Every attribute is
+      an Attr element with ID, Type (RW, R or W) and Value, inside one Device
+      element whose DUID is the unit's. The example's values are invented.
+    parse_rules:
+      - "Strip an optional XML prologue, then parse the line as XML."
+      - "Require root Response with Type DeviceState and Status Okay."
+      - "Read every DeviceState/Device/Attr: ID -> Value (strings)."
+      - "Numbers are decimal strings; temperatures are whole degrees in C unless OPTIONCODE has the FAHRENHEIT bit."
+    fields:
+      - {name: "AC_ADD2_OPTIONCODE", description: "Feature bitmask (protocol_details.samsung_dplug.option_code). OPTIONCODE & 4 is the FAHRENHEIT bit the temperatures follow."}
+      - {name: "AC_FUN_TEMPSET", unit: "C", unit_source: "device_setting", unit_reference: "DeviceStateResponse.AC_ADD2_OPTIONCODE", unit_values: {0: "C", 4: "F"}, description: "Setpoint; unit_values is keyed by OPTIONCODE & 4."}
+      - {name: "AC_FUN_TEMPNOW", unit: "C", unit_source: "device_setting", unit_reference: "DeviceStateResponse.AC_ADD2_OPTIONCODE", unit_values: {0: "C", 4: "F"}, description: "Room temperature; unit_values is keyed by OPTIONCODE & 4."}
+    example: '<Response Type="DeviceState" Status="Okay"><DeviceState><Device DUID="00005E005301" GroupID="AC" ModelID="AC"><Attr ID="AC_FUN_ENABLE" Type="RW" Value="Enable"/><Attr ID="AC_FUN_POWER" Type="RW" Value="On"/><Attr ID="AC_FUN_OPMODE" Type="RW" Value="Cool"/><Attr ID="AC_FUN_TEMPSET" Type="RW" Value="24"/><Attr ID="AC_FUN_TEMPNOW" Type="R" Value="27"/><Attr ID="AC_FUN_WINDLEVEL" Type="RW" Value="Auto"/><Attr ID="AC_FUN_DIRECTION" Type="RW" Value="Fixed"/><Attr ID="AC_FUN_COMODE" Type="RW" Value="Off"/><Attr ID="AC_ADD2_OPTIONCODE" Type="R" Value="32936"/></Device></DeviceState></Response>'
+  StatusUpdate:
+    description: "Generation A unsolicited push on any state change. Attr elements carry ID and Value and may omit Type."
+    parse_rules:
+      - "Root Update with Type Status; merge every Status/Attr ID -> Value into the cached state."
+      - "Ignore Update lines of Type InvalidateAccount (an authentication prompt, not state) and of Type GetToken (the token reply)."
+    example: '<Update Type="Status"><Status><Attr ID="AC_FUN_TEMPNOW" Value="26"/></Status></Update>'
+  TokenUpdate:
+    description: "Generation A reply that carries the token, after a GetToken Ready and a power-on."
+    parse_rules:
+      - "Root Update with Type GetToken and Status Completed; the Token attribute is the credential."
+      - "Response with Status Fail, Type Authenticate and ErrorCode 301 means the window was missed."
+    example: '<Update Type="GetToken" Status="Completed" Token="11111111-2222-4333-8444-555555555555"/>'
+  AuthTokenResponse:
+    description: "Generation A reply to commands.auth_token. StartFrom is the unit's clock in UTC."
+    parse_rules:
+      - "Root Response with Type AuthToken. Status Okay means authenticated."
+      - "StartFrom is YYYY-MM-DD/HH:MM:SS, UTC."
+      - "Status Fail on an AuthToken response means the token is no longer valid."
+    example: '<Response Type="AuthToken" Status="Okay" StartFrom="2026-12-27/09:30:00"/>'
+
+commands:
+  get_token:
+    description: >
+      Generation A. Ask for a new token. The unit answers Status Ready and
+      then, after someone switches it on within about 30 s, sends
+      payload_formats.TokenUpdate on the same connection. Send after the
+      InvalidateAccount update and without authenticating. Ignored in AP
+      mode.
+    body: '<Request Type="GetToken" />'
+    returns:
+      - {name: "token", type: "string", description: "TokenUpdate's Token attribute."}
+    example_body: '<Request Type="GetToken" />'
+    example_notes: "Fixed request. Terminate with CR LF, as every request."
+    verification: "reported"
+  auth_token:
+    description: >
+      Generation A. Authenticate this connection with a stored token. Sent
+      once per connection, after the InvalidateAccount update (see
+      initialization). Answered by payload_formats.AuthTokenResponse.
+    body: '<Request Type="AuthToken"><User Token="{token}"/></Request>'
+    parameters:
+      token: {type: "string", required: true, source: "credential:token", description: "The token from get_token, XML-attribute-escaped."}
+    example_body: '<Request Type="AuthToken"><User Token="11111111-2222-4333-8444-555555555555"/></Request>'
+    example_notes: "Invented token."
+    verification: "reported"
+  device_list:
+    description: >
+      Generation A. List the indoor units behind this module, to learn the
+      DUID when only the IP is known. Read the DUID attribute of each Device
+      element in the reply. Needs authentication.
+    body: '<Request Type="DeviceList"></Request>'
+    returns:
+      - {name: "duid", type: "string", description: "Device/@DUID of each listed unit."}
+    example_body: '<Request Type="DeviceList"></Request>'
+    verification: "reported"
+  read_state:
+    description: >
+      Generation A. Full attribute snapshot (payload_formats.DeviceStateResponse).
+      Needs authentication. Also the keep-alive: samsung_ac_dplug's stream
+      sends it periodically when no pushes arrive.
+    body: '<Request Type="DeviceState" DUID="{duid}"></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+    returns:
+      - {name: "AC_FUN_POWER", type: "string", description: "On | Off."}
+      - {name: "AC_FUN_OPMODE", type: "string", description: "Auto | Cool | Dry | Wind | Heat."}
+      - {name: "AC_FUN_TEMPSET", type: "integer", description: "Setpoint, whole degrees, in C or F by the FAHRENHEIT option bit (payload_formats.DeviceStateResponse.fields)."}
+      - {name: "AC_FUN_TEMPNOW", type: "integer", description: "Room temperature, whole degrees, same unit rule as AC_FUN_TEMPSET."}
+      - {name: "AC_FUN_WINDLEVEL", type: "string", description: "Auto | Low | Mid | High | Turbo."}
+      - {name: "AC_FUN_DIRECTION", type: "string", description: "Fixed | SwingUD | SwingLR | Rotation | vane positions."}
+      - {name: "AC_FUN_COMODE", type: "string", description: "Preset, see protocol_details.samsung_dplug.attributes."}
+      - {name: "AC_ADD2_OPTIONCODE", type: "integer", description: "Capability bitmask."}
+    example_body: '<Request Type="DeviceState" DUID="00005E005301"></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01."
+    verification: "reported"
+  turn_on:
+    description: "Generation A. Power on (AC_FUN_POWER On). Answered by a DeviceControl Okay; confirm by push or read_state."
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_POWER" Value="On" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_POWER" Value="On" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01. CommandID is any client-chosen label; the unit echoes it."
+    verification: "reported"
+  turn_off:
+    description: "Generation A. Power off (AC_FUN_POWER Off)."
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_POWER" Value="Off" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_POWER" Value="Off" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01."
+    verification: "reported"
+  set_hvac_mode:
+    description: >
+      Generation A. Set AC_FUN_OPMODE. Does not switch the unit on: if
+      AC_FUN_POWER is Off, send turn_on first (samsungrac does this
+      automatically, half a second ahead). Offer Heat only when the
+      COOL_ONLY option bit is clear.
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_OPMODE" Value="{mode}" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+      mode:
+        type: "string"
+        required: true
+        enum: ["Auto", "Cool", "Dry", "Wind", "Heat"]
+        description: "Wind is fan only."
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_OPMODE" Value="Cool" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01, mode Cool."
+    verification: "reported"
+  set_temperature:
+    description: "Generation A. Set AC_FUN_TEMPSET in whole degrees (C, or F on FAHRENHEIT units)."
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_TEMPSET" Value="{temperature}" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+      temperature:
+        type: "integer"
+        required: true
+        unit: "C"
+        unit_source: "device_setting"
+        unit_reference: "DeviceStateResponse.AC_ADD2_OPTIONCODE"
+        unit_values: {0: "C", 4: "F"}
+        description: >
+          Whole degrees, sent as a decimal string. The unit follows the
+          FAHRENHEIT option bit: unit_values is keyed by OPTIONCODE & 4.
+          No fixed min/max, because the range depends on that unit: 16-30
+          in C, 60-86 in F
+          (protocol_details.samsung_dplug.attributes.AC_FUN_TEMPSET.range_by_unit).
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_TEMPSET" Value="24" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01, 24 C."
+    verification: "reported"
+  set_fan_mode:
+    description: "Generation A. Set AC_FUN_WINDLEVEL."
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_WINDLEVEL" Value="{fan}" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+      fan:
+        type: "string"
+        required: true
+        enum: ["Auto", "Low", "Mid", "High", "Turbo"]
+        description: "Turbo only where the unit has it."
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_WINDLEVEL" Value="Mid" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01, fan Mid."
+    verification: "reported"
+  set_swing:
+    description: "Generation A. Set AC_FUN_DIRECTION. SwingLR and Rotation only with the LR_LOUVER option bit."
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_DIRECTION" Value="{direction}" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+      direction:
+        type: "string"
+        required: true
+        enum: ["Fixed", "SwingUD", "SwingLR", "Rotation"]
+        description: "Fixed = off, SwingUD = vertical, SwingLR = horizontal, Rotation = both."
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_DIRECTION" Value="SwingUD" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01, vertical swing."
+    verification: "reported"
+  set_preset:
+    description: "Generation A. Set AC_FUN_COMODE. Gate each value on its option bit (Quiet: LOW_SOUND; TurboMode and SoftCool: TURBO_HEATMODE; WindMode1-3: COLOR_OF_WIND; DlightCool: DLIGHT_COOL)."
+    body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="{duid}"><Attr ID="AC_FUN_COMODE" Value="{preset}" /></Control></Request>'
+    parameters:
+      duid: {type: "string", required: true, source: "state:device_list.duid", description: "Wi-Fi MAC, upper-case hex, no separators."}
+      preset:
+        type: "string"
+        required: true
+        enum: ["Off", "Quiet", "Sleep", "Smart", "SoftCool", "TurboMode", "DlightCool", "WindMode1", "WindMode2", "WindMode3"]
+        description: "Off clears the preset."
+    example_body: '<Request Type="DeviceControl"><Control CommandID="cmd" DUID="00005E005301"><Attr ID="AC_FUN_COMODE" Value="Quiet" /></Control></Request>'
+    example_notes: "Unit 00:00:5E:00:53:01, Quiet."
+    verification: "reported"
+  provision_wifi:
+    description: >
+      Generation A, AP mode only (connected to SMARTAIRCON, unit at its
+      gateway address). Send right after InvalidateAccount, with no
+      authentication. Answered by a Response of type APConnectionConfig with
+      Status Okay, after which the unit leaves the AP and joins the named
+      network. AuthMode/EncryptType pairs: OPEN with neither EncryptType nor
+      Key1; WEP with Key1 only; WPA with TKIP; WPA2 with AES. This template
+      is the WPA2 form.
+    advanced: true
+    advanced_reason: "Moves the unit to another Wi-Fi network. A wrong SSID or passphrase strands it off-line until it is put back in AP mode with the remote."
+    body: '<Request Type="APConnectionConfig"><ConnectionConfig SSID="{ssid}" AuthMode="WPA2" EncryptType="AES" Key1="{password}"/></Request>'
+    parameters:
+      ssid: {type: "string", required: true, description: "Home 2.4 GHz SSID, XML-attribute-escaped."}
+      password: {type: "string", required: true, description: "Home Wi-Fi passphrase, XML-attribute-escaped."}
+    example_body: '<Request Type="APConnectionConfig"><ConnectionConfig SSID="ExampleNet" AuthMode="WPA2" EncryptType="AES" Key1="correct horse"/></Request>'
+    example_notes: "Placeholder SSID and passphrase."
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/devices"
+    name: "Devices"
+    description: >
+      Generation B, port 8888 (not default_port), HTTPS with the client
+      certificate and Authorization: Bearer <token>. Returns the Devices
+      array; see protocol_details.samsung_rest_8888.
+  - method: "PUT"
+    path: "/devices/{id}"
+    name: "Operation"
+    description: "Generation B, port 8888. Body {\"Operation\": {\"power\": \"On\"|\"Off\"}}. id is 0 on a room unit."
+  - method: "PUT"
+    path: "/devices/{id}/mode"
+    name: "Mode"
+    description: "Generation B, port 8888. Body {\"modes\": [<mode>]} or {\"options\": [<option>]}."
+  - method: "PUT"
+    path: "/devices/{id}/temperatures/0"
+    name: "Temperature"
+    description: "Generation B, port 8888. Body {\"desired\": <integer>}."
+  - method: "PUT"
+    path: "/devices/{id}/wind"
+    name: "Wind"
+    description: "Generation B, port 8888. Body {\"speedLevel\": 0-4}, {\"maxSpeedLevel\": 0-4} or {\"direction\": Fix|Up_And_Low|Left_And_Right|All}."
+  - method: "POST"
+    path: "/devicetoken/request"
+    name: "Token request"
+    description: "Generation B, port 8888. Starts the token flow; the token arrives by POST to the client's own port 8889 after the unit is switched on."
+
+entities:
+  - platform: "climate"
+    name: "Air Conditioner"
+    unit: "C"
+    min_temp: 16
+    max_temp: 30
+    temp_step: 1
+    features: ["target_temperature", "hvac_mode", "fan_mode"]
+    variants: ["DPLUG 2878 (AC14K, 2013-2015)", "DRC 2878 (2011-2012)"]
+    state_command: "read_state"
+    state_mapping:
+      power: "AC_FUN_POWER"
+      hvac_mode: "AC_FUN_OPMODE"
+      fan_mode: "AC_FUN_WINDLEVEL"
+      current_temperature: "AC_FUN_TEMPNOW"
+      target_temperature: "AC_FUN_TEMPSET"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_hvac_mode: "set_hvac_mode"
+      set_temperature: "set_temperature"
+      set_fan_mode: "set_fan_mode"
+    notes: >
+      Off is AC_FUN_POWER Off, not a mode; the HVAC mode shown when power is
+      On is AC_FUN_OPMODE (Auto = heat_cool, Wind = fan_only). Swing is
+      set_swing and presets set_preset; no climate role binds them. State
+      also arrives as StatusUpdate pushes on the open connection. unit,
+      min_temp and max_temp are the Celsius default; on a unit with the
+      FAHRENHEIT option bit the bound fields are in F
+      (payload_formats.DeviceStateResponse.fields) and the range is 60-86.
+  - platform: "sensor"
+    name: "Room Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 1
+    variants: ["DPLUG 2878 (AC14K, 2013-2015)", "DRC 2878 (2011-2012)"]
+    state_command: "read_state"
+    state_mapping:
+      value: "AC_FUN_TEMPNOW"
+    notes: "Whole degrees. unit is the Celsius default; the bound field follows the FAHRENHEIT option bit (payload_formats.DeviceStateResponse.fields)."
+
+evidence:
+  documentation_review: >
+    Read on 2026-12-27: porech/pysamsung-dplug at 557b5aa (README, CHANGELOG,
+    docs/ transport, connection-and-auth, state-and-control, capabilities,
+    provisioning and reverse-engineering pages, the client module and the
+    DRC greeting test); porech/samsung_ac_dplug at c5cf84a (README,
+    CHANGELOG, docs/legacy-connectivity.md, manifest DHCP matchers, value
+    maps and the provisioning helper); atxbyea/samsungrac at c066fde (README,
+    the 2878 connection module and its configuration, the 8888 configuration
+    and request module with its sample reply); CloCkWeRX/node-samsung-airconditioner
+    at b136adc (discovery and client); cicciovo/homebridge-samsung-airconditioner
+    at e97fce3 (README, token listener, request shapes); the openHAB "NewGen
+    Samsung AC Protocol" thread (2017-2019); atxbyea/samsungrac issue #145;
+    and Samsung's notice at samsungsmartappliance.com/index-en.html. The
+    bundled client certificate was inspected only for its subject, issuer
+    and validity dates; it is not reproduced. All facts are derived; no code
+    is transcribed. pysamsung-dplug's own write-up says it was recovered by
+    decompiling the vendor app; this spec uses only the protocol facts it
+    publishes, not the app's internals.
+  artifacts:
+    - type: community_repo
+      artifact: "porech/pysamsung-dplug, commit 557b5aa (MIT)"
+      url: "https://github.com/porech/pysamsung-dplug"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        TLS settings and the client-certificate requirement, framing, DUID,
+        greeting (DPLUG-1.x and, from 1.1.0, DRC-1.00), InvalidateAccount,
+        GetToken on power-on, AuthToken with StartFrom, DeviceList,
+        DeviceState, DeviceControl, pushes, error code 103, the attribute
+        table, the OPTIONCODE bitmask and its worked example, SMARTAIRCON AP
+        mode and APConnectionConfig, WPS from the remote. Its author reports
+        live verification of every shape on three units. Says the units did
+        not announce reliably over SSDP/mDNS.
+    - type: community_repo
+      artifact: "porech/samsung_ac_dplug, commit c5cf84a (MIT)"
+      url: "https://github.com/porech/samsung_ac_dplug"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        DHCP OUI matchers, value maps for mode, fan, swing (including vane
+        positions) and presets, 16-30 C limits, the outdoor-temperature
+        encodings, the single-connection rule, and the post-shutdown
+        connectivity-check workaround with its host names and response.
+    - type: community_repo
+      artifact: "atxbyea/samsungrac, commit c066fde (fork of SebuZet/samsungrac)"
+      url: "https://github.com/atxbyea/samsungrac"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        Independent 2878 client (TLSv1, HIGH:!DH:!aNULL:@SECLEVEL=0, the
+        same request shapes and attribute values, power-on before mode) and
+        the 8888 REST paths, bodies, value lists and a sample /devices reply.
+    - type: community_repo
+      artifact: "CloCkWeRX/node-samsung-airconditioner, commit b136adc (2014)"
+      url: "https://github.com/CloCkWeRX/node-samsung-airconditioner"
+      obtained_via: "GitHub, 2026-12-27"
+      description: >
+        The earliest client: DRC-1.00 greeting, GetToken Ready and the
+        ErrorCode 301 failure, the SSDP-style controller announcement on UDP
+        1900 and the MAC_ADDR header in replies.
+    - type: community_repo
+      artifact: "cicciovo/homebridge-samsung-airconditioner, commit e97fce3"
+      url: "https://github.com/cicciovo/homebridge-samsung-airconditioner"
+      obtained_via: "GitHub, 2026-12-27"
+      description: "Generation B token flow (POST /devicetoken/request, HTTPS listener on 8889) and the REST request shapes."
+    - type: community_thread
+      artifact: "openHAB community: NewGen Samsung AC Protocol (2017-2019)"
+      url: "https://community.openhab.org/t/newgen-samsung-ac-protocol/33805"
+      description: "Generation B: token callback body, header use, the nginx 400 without a client certificate, the call order that makes the callback arrive."
+    - type: community_thread
+      artifact: "atxbyea/samsungrac issue #145, opened 2026-12-08"
+      url: "https://github.com/atxbyea/samsungrac/issues/145"
+      description: "Quotes Samsung's notice (service ended 2026-12-01) and reports an AR09FSSSCWKN cycling Wi-Fi from 2026-12-07, fixed by blocking its Internet access."
+    - type: vendor_documentation
+      artifact: "Samsung Smart Appliance end-of-service notice"
+      url: "https://www.samsungsmartappliance.com/index-en.html"
+      obtained_via: "Fetched 2026-12-27"
+      description: "States that all Samsung Smart Appliance services ended on 1 December 2026 and that personal and device information is deleted."
+  open_questions: >
+    Whether the DRC-1.00 units differ in anything beyond the greeting; the
+    exact bytes of the SSDP-style discovery reply, and whether any unit still
+    answers it; how to fully reset the Wi-Fi module and whether that clears
+    tokens; whether WPS works while joined; whether generation-B units were
+    tied to the Smart Appliance service and are affected by its end; the
+    generation-B Wi-Fi onboarding; whether the AC_FUN_DIRECTION vane
+    positions are settable everywhere; and a firmware update path.
+
+remaining_unknowns:
+  - "Discovery: the 2014 client's SSDP-style NOTIFY on UDP 1900 is the only documented probe, and the 2026 library found units did not answer reliably. The exact reply bytes are not recorded."
+  - "DRC-1.00 units: only the greeting is known to differ from DPLUG-1.x."
+  - "Factory reset of the Wi-Fi module: not documented. Holding Timer 4 s toggles AP mode; whether it clears credentials or tokens is unknown."
+  - "Generation B: Wi-Fi onboarding, discovery, and whether the 2026-12-01 shutdown affects it."
+  - "Which connectivity-check host a given model/firmware uses (s1.* and device-auth.* are both reported)."
+  - "Firmware update: no path documented for either generation."
+  - "Outdoor temperature encoding (F, or C + 55) per model."
+
+helpful_urls:
+  - title: "porech/pysamsung-dplug — protocol library and write-up for the port-2878 units"
+    url: "https://github.com/porech/pysamsung-dplug"
+    kind: "protocol_writeup"
+    description: "MIT. The structured protocol documentation under docs/ is the most complete public description of generation A."
+  - title: "porech/samsung_ac_dplug — Home Assistant integration (DPLUG / 2878)"
+    url: "https://github.com/porech/samsung_ac_dplug"
+    kind: "implementation"
+    description: "MIT. Guided WPS/token setup, DHCP discovery, live push; ships the client certificate."
+  - title: "Keep legacy Samsung air conditioners connected to Wi-Fi (samsung_ac_dplug)"
+    url: "https://github.com/porech/samsung_ac_dplug/blob/main/docs/legacy-connectivity.md"
+    kind: "protocol_writeup"
+    description: "The post-shutdown Wi-Fi drop-out and both workarounds: block Internet access, or answer the connectivity check locally."
+  - title: "atxbyea/samsungrac — climate_ip integration (2878 and 8888)"
+    url: "https://github.com/atxbyea/samsungrac"
+    kind: "implementation"
+    description: "Configurations for both generations and the MIM-H03 controller."
+  - title: "atxbyea/samsungrac issue #145 — Samsung Smart Appliance service ended 1 Dec 2026"
+    url: "https://github.com/atxbyea/samsungrac/issues/145"
+    kind: "forum"
+    description: "Owner report of the shutdown and of units dropping off Wi-Fi afterwards."
+  - title: "Samsung Smart Appliance end-of-service notice"
+    url: "https://www.samsungsmartappliance.com/index-en.html"
+    kind: "vendor_support"
+    description: "Samsung's own notice: all Smart Appliance services ended on 1 December 2026."
+  - title: "CloCkWeRX/node-samsung-airconditioner"
+    url: "https://github.com/CloCkWeRX/node-samsung-airconditioner"
+    kind: "implementation"
+    description: "The 2014 Node client for the DRC-1.00 units, with the only documented discovery probe."
+  - title: "openHAB community: NewGen Samsung AC Protocol"
+    url: "https://community.openhab.org/t/newgen-samsung-ac-protocol/33805"
+    kind: "forum"
+    description: "Where the port-8888 REST API and its token callback were worked out (2017-2019)."
+  - title: "cicciovo/homebridge-samsung-airconditioner"
+    url: "https://github.com/cicciovo/homebridge-samsung-airconditioner"
+    kind: "implementation"
+    description: "Port-8888 Homebridge plugin; its README gives the token-listener steps."

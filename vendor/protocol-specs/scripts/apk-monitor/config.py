@@ -6,6 +6,7 @@ repeated parameter passing across modules.
 """
 
 import os
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,8 +29,8 @@ _KNOWN_KEYS = {
     "LOCAL_MODEL", "LOCAL_MODEL_BASE_URL", "LOCAL_MODEL_API_KEY",
     "PROTOCOL_DOCS_ROOT", "TRANSCRIPTS_REPO", "WORKSPACE_DIR",
     "APKEEP_SOURCE", "APKEEP_EMAIL", "APKEEP_AAS_TOKEN",
-    "APK_SEARCH_CATEGORIES", "MAX_NEW_APKS_PER_RUN",
-    "PROTOCOL_DOCS_REMOTE", "RE_BRANCH_PREFIX", "MIN_VOTES_TO_MERGE",
+    "MAX_NEW_APKS_PER_RUN",
+    "MIN_VOTES_TO_MERGE",
 }
 
 
@@ -111,7 +112,8 @@ def load_config(config_path: Path | None = None) -> dict:
             if "=" in line:
                 key, _, val = line.partition("=")
                 key = key.strip()
-                val = val.strip().strip('"').strip("'")
+                # As the shell reads it: run_monitor.sh sources the same file.
+                val = "".join(shlex.split(val, comments=True)[:1])
                 if val:
                     cfg[key] = val
 

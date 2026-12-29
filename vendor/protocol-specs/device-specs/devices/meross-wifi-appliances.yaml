@@ -429,7 +429,7 @@ entities:
     commands:
       turn_on: "togglex_on"
       turn_off: "togglex_off"
-    notes: "identify_only and advanced: requires a dedicated signed/encrypted handler and attended write confirmation."
+    notes: "identify_only: requires a dedicated signed/encrypted handler and attended write confirmation."
   - platform: "cover"
     name: "Garage Door Channel 0 (documentary)"
     variants: ["MSG100"]
@@ -439,7 +439,7 @@ entities:
     commands:
       open_cover: "garage_open"
       close_cover: "garage_close"
-    notes: "identify_only and advanced: never offer unattended close. Actual contact state does not replace physical safety systems."
+    notes: "identify_only: never offer unattended close. Actual contact state does not replace physical safety systems."
 
 local_access:
   status: "native"

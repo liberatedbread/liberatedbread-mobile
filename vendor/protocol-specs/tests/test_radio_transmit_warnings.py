@@ -231,3 +231,14 @@ def test_mentions_only_entries_are_still_needed() -> None:
     for rel in MENTIONS_ONLY:
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert UNLOCK_RE.search(text), f"{rel} no longer needs its exemption"
+
+
+def test_the_non_radio_section_opens_with_its_own_danger_box() -> None:
+    """Mains, heat and vehicle firmware get a warning of their own, before any table."""
+    text = (REPO_ROOT / "docs" / "custom-firmware.md").read_text(encoding="utf-8")
+    section = text.split("## Everything that isn't a radio\n", 1)[1].split("\n## ", 1)[0]
+    before_tables = section.split("\n| ", 1)[0]
+    assert '!!! danger "Mains power, heat and vehicles"' in before_tables
+    box = " ".join(before_tables.split())
+    for phrase in ("plugged in", "3.3 V", "thermal-runaway", "EVSE", "public roads"):
+        assert phrase in box, phrase

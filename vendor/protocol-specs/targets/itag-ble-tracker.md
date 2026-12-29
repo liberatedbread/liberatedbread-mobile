@@ -58,7 +58,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/itag-ble-tracker.md
+- device-specs/devices/itag-ble-tracker.yaml
 
 ## References (URLs only)
 - https://github.com/Freeyourgadget/Gadgetbridge/wiki/iTag

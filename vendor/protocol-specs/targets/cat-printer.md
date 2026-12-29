@@ -55,7 +55,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/cat-printer.md
+- device-specs/devices/cat-printer.yaml
 
 ## References (URLs only)
 - https://github.com/NaitLee/Cat-Printer

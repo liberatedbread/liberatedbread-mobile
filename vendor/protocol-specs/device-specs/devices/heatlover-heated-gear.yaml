@@ -1,0 +1,358 @@
+# Heatlover heated clothing — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Heatlover app for Android 1.1.4, static analysis.
+
+device:
+  name: "Heatlover Heated Clothing"
+  manufacturer: "Heatlover (9286-7373 Quebec Inc.)"
+  manufacturer_status: "active"
+  aliases: ["Heatlover heated vest", "JD-V38"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on Heatlover clothing by this project."
+  protocol: "ble"
+  type: "heated-clothing"
+  category: "wearable"
+  notes: >
+    Heated clothing, such as a puffer vest, with up to three heaters and a temperature sensor
+    for each. The controller advertises as JD-V38.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Heatlover publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      What the garment does when the Bluetooth link drops is unknown.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    local_name_prefix: "JD-V38"
+    notes: "The app accepts JD-V38 anywhere in the name and hides JD-V38_BLE when it shows it. The service UUID is a generic one used by many devices, so do not match on it alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "JD-V38"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app connects, then confirms pairing with the garment."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the garment on."
+            actor: "user"
+          - action: "Connect, turn on notifications on 0000ae02 and send get_status."
+            actor: "client"
+            expect: "A frame starting with 6a and with 12 at byte 3."
+          - action: "If the garment does not answer, send start_pairing, wait for a 40 frame with 2 at byte 4, then send confirm_pairing."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No PIN or key was found."
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The app sends a start frame, waits for the garment to report 2, then sends a confirm frame. Whether the garment ignores a client that skips this is not known."
+
+services:
+  - uuid: "0000ae30-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "0000ae01-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write_without_response"]
+        notes: "Frames are 6a, checksum, 00, command, data, 97. See protocol_details for the checksum. It comes before the bytes it covers, so the commands here are complete frames."
+        commands:
+          heat_off:
+            description: "Turn the garment off."
+            value: [0x6A, 0xFE, 0x00, 0x02, 0x97]
+            verification: "reported"
+          heat_on:
+            description: "Turn the garment on. Which temperature it starts at is not known, so read the status afterwards."
+            value: [0x6A, 0xFF, 0x00, 0x01, 0x97]
+            verification: "reported"
+          get_status:
+            description: "Ask for the running status."
+            value: [0x6A, 0xEE, 0x00, 0x12, 0x97]
+            verification: "reported"
+          get_info:
+            description: "Ask for versions and shutdown times."
+            value: [0x6A, 0xEF, 0x00, 0x11, 0x97]
+            verification: "reported"
+          get_settings:
+            description: "Ask for motion detection and light settings."
+            value: [0x6A, 0xED, 0x00, 0x13, 0x97]
+            verification: "reported"
+          motion_detection_off:
+            description: "Turn motion detection off."
+            value: [0x6A, 0xDD, 0x00, 0x23, 0x00, 0x97]
+            verification: "reported"
+          motion_detection_on:
+            description: "Turn motion detection on."
+            value: [0x6A, 0xDC, 0x00, 0x23, 0x01, 0x97]
+            verification: "reported"
+          start_pairing:
+            description: "Start the app's pairing exchange."
+            value: [0x6A, 0xBF, 0x00, 0x40, 0x01, 0x97]
+            verification: "reported"
+          confirm_pairing:
+            description: "Finish it, once the garment has reported 2."
+            value: [0x6A, 0xC0, 0x00, 0x40, 0x00, 0x97]
+            verification: "reported"
+          set_temperature_38:
+            description: "Hold 38 °C on all three heaters."
+            value: [0x6A, 0x6B, 0x00, 0x20, 0x03, 0x26, 0x26, 0x26, 0x97]
+            verification: "reported"
+          set_temperature_40:
+            description: "Hold 40 °C on all three heaters."
+            value: [0x6A, 0x65, 0x00, 0x20, 0x03, 0x28, 0x28, 0x28, 0x97]
+            verification: "reported"
+          set_temperature_42:
+            description: "Hold 42 °C on all three heaters."
+            value: [0x6A, 0x5F, 0x00, 0x20, 0x03, 0x2A, 0x2A, 0x2A, 0x97]
+            verification: "reported"
+          set_temperature_44:
+            description: "Hold 44 °C on all three heaters."
+            value: [0x6A, 0x59, 0x00, 0x20, 0x03, 0x2C, 0x2C, 0x2C, 0x97]
+            verification: "reported"
+          set_temperature_46:
+            description: "Hold 46 °C on all three heaters."
+            value: [0x6A, 0x52, 0x00, 0x20, 0x04, 0x2E, 0x2E, 0x2E, 0x97]
+            verification: "reported"
+          set_temperature_48:
+            description: "Hold 48 °C on all three heaters."
+            value: [0x6A, 0x4C, 0x00, 0x20, 0x04, 0x30, 0x30, 0x30, 0x97]
+            verification: "reported"
+          set_temperature_50:
+            description: "Hold 50 °C on all three heaters."
+            value: [0x6A, 0x46, 0x00, 0x20, 0x04, 0x32, 0x32, 0x32, 0x97]
+            verification: "reported"
+          set_temperature_52:
+            description: "Hold 52 °C on all three heaters."
+            value: [0x6A, 0x3F, 0x00, 0x20, 0x05, 0x34, 0x34, 0x34, 0x97]
+            verification: "reported"
+          set_temperature_55:
+            description: "Hold 55 °C on all three heaters."
+            value: [0x6A, 0x36, 0x00, 0x20, 0x05, 0x37, 0x37, 0x37, 0x97]
+            verification: "reported"
+
+      - uuid: "0000ae02-0000-1000-8000-00805f9b34fb"
+        name: "Notifications"
+        properties: ["notify"]
+        notes: "This layout is the running status, 12 at byte 3. Other replies are in payload_formats."
+        format_match:
+          offset: 3
+          value: 0x12
+          notes: "Running status."
+        format:
+          - {offset: 4, length: 1, name: "mode", type: "uint8", notes: "Above 1 means heating. 3, 4 and 5 are the app's low, medium and high bands."}
+          - {offset: 5, length: 1, name: "voltage_raw", type: "uint8", notes: "Scale unknown."}
+          - {offset: 6, length: 1, name: "heater_1_state", type: "uint8"}
+          - {offset: 7, length: 1, name: "heater_1_target", type: "uint8", unit: "C", device_class: "temperature"}
+          - {offset: 8, length: 1, name: "heater_1_temperature", type: "uint8", unit: "C", device_class: "temperature"}
+          - {offset: 9, length: 1, name: "heater_2_state", type: "uint8"}
+          - {offset: 10, length: 1, name: "heater_2_target", type: "uint8", unit: "C", device_class: "temperature"}
+          - {offset: 11, length: 1, name: "heater_2_temperature", type: "uint8", unit: "C", device_class: "temperature"}
+          - {offset: 12, length: 1, name: "heater_3_state", type: "uint8"}
+          - {offset: 13, length: 1, name: "heater_3_target", type: "uint8", unit: "C", device_class: "temperature"}
+          - {offset: 14, length: 1, name: "heater_3_temperature", type: "uint8", unit: "C", device_class: "temperature"}
+          - {offset: 15, length: 2, name: "walking_time", type: "uint16", endianness: "big", notes: "Unit unknown."}
+          - {offset: 17, length: 2, name: "running_time", type: "uint16", endianness: "big", notes: "Unit unknown."}
+          - {offset: 19, length: 1, name: "motion", type: "uint8"}
+
+payload_formats:
+  Info:
+    description: "Notification with 11 at byte 3. Two-byte numbers are high byte first."
+    fields:
+      - {index: 4, length: 2, name: "type", role: "identity", description: "Type and subtype."}
+      - {index: 6, length: 1, name: "client_version", role: "identity", description: "Not decoded further."}
+      - {index: 7, length: 1, name: "heater_count", role: "identity", description: "Number of heating panels."}
+      - {index: 8, length: 3, name: "firmware_version", role: "identity", description: "Three version numbers."}
+      - {index: 11, length: 2, name: "auto_shutdown", description: "Automatic shutdown setting. Unit unknown."}
+      - {index: 13, length: 2, name: "running_time", description: "Unit unknown."}
+      - {index: 15, length: 2, name: "time_to_shutdown", description: "Unit unknown."}
+  Settings:
+    description: "Notification with 13 at byte 3."
+    fields:
+      - {index: 4, length: 1, name: "motion_detection", description: "0 off, 1 on."}
+      - {index: 5, length: 1, name: "light_sleep", description: "Not decoded further."}
+      - {index: 6, length: 1, name: "light_effect", description: "Not decoded further."}
+      - {index: 7, length: 1, name: "light_brightness", description: "Not decoded further."}
+      - {index: 8, length: 1, name: "countdown", description: "Not decoded further."}
+  Pairing:
+    description: "Notification with 40 at byte 3."
+    fields:
+      - {index: 4, length: 1, name: "state", role: "framing", description: "2 means the garment is waiting for confirm_pairing."}
+
+protocol_details:
+  checksum: "Byte 1. Add bytes 2 up to but not including the final 97, and take the two's complement of the low byte."
+  set_temperature: "Command 20, then a mode byte, then the temperature three times, once per heater. The mode is 3 for 38-44 °C, 4 for 45-50 and 5 for 51-55. The app does not go outside 38-55."
+  vectors:
+    "off": "6a fe 00 02 97"
+    "on": "6a ff 00 01 97"
+    status: "6a ee 00 12 97"
+    set_40_c: "6a 65 00 20 03 28 28 28 97"
+
+entities:
+  - platform: "button"
+    name: "Heat Off"
+    icon: "mdi:power-off"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "heat_off"
+  - platform: "button"
+    name: "Heat On"
+    icon: "mdi:power"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "heat_on"
+  - platform: "button"
+    name: "Set 38 °C"
+    icon: "mdi:thermometer"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "set_temperature_38"
+  - platform: "button"
+    name: "Set 42 °C"
+    icon: "mdi:thermometer"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "set_temperature_42"
+  - platform: "button"
+    name: "Set 46 °C"
+    icon: "mdi:thermometer"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "set_temperature_46"
+  - platform: "button"
+    name: "Set 50 °C"
+    icon: "mdi:thermometer"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "set_temperature_50"
+  - platform: "button"
+    name: "Set 55 °C"
+    icon: "mdi:thermometer"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "set_temperature_55"
+  - platform: "button"
+    name: "Refresh Status"
+    icon: "mdi:refresh"
+    command_characteristic: "0000ae01-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "get_status"
+  - platform: "sensor"
+    name: "Mode"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mode"
+  - platform: "sensor"
+    name: "Heater 1 Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heater_1_temperature"
+  - platform: "sensor"
+    name: "Heater 1 Target"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heater_1_target"
+  - platform: "sensor"
+    name: "Heater 2 Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heater_2_temperature"
+  - platform: "sensor"
+    name: "Heater 2 Target"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heater_2_target"
+  - platform: "sensor"
+    name: "Heater 3 Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heater_3_temperature"
+  - platform: "sensor"
+    name: "Heater 3 Target"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ae02-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "heater_3_target"
+
+remaining_unknowns:
+  - "Whether the garment needs the pairing exchange before it takes commands."
+  - "The units of the voltage and time fields."
+  - "Whether the garment turns itself off when the link drops. It does report an automatic shutdown setting."
+
+helpful_urls:
+  - title: "Heatlover: heated puffer vest with Bluetooth"
+    url: "https://heatlover.com/products/unisex-heated-puffer-vest-with-bluetooth"
+    description: "Product page."
+  - title: "Heatlover on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.heatlover.app"
+    description: "The vendor's app."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Heatlover for Android, com.heatlover.app 1.1.4 (24)"
+      sha256: "4672cd564e221f9dac0fefb1d9a70838b719262076246c822309c9564a886f94"
+      description: "Hash of the XAPK. Frames, checksum, limits and replies."

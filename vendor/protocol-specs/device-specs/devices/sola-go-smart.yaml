@@ -1,0 +1,209 @@
+# SOLA GO! smart digital level — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - SOLA Measures for Android 2.9.2 (487), static analysis: names,
+#     service, text messages.
+#   - SOLA GO! smart quick start guide: buttons.
+
+device:
+  name: "SOLA GO! smart Digital Level"
+  manufacturer: "SOLA"
+  manufacturer_status: "active"
+  aliases: ["SOLA GO! smart", "SOLA RED DIGITAL"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a SOLA by this project."
+  protocol: "ble"
+  type: "digital-level"
+  category: "tool"
+  notes: >
+    A small digital spirit level. It streams its angle as text, and takes
+    text commands to change the unit, hold a reading, measure from a chosen
+    angle or turn the beeper on and off. The app treats the longer RED
+    DIGITAL level the same way.
+
+    SOLA's laser meters and tape measures use the same app but other
+    services. They are not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "SOLA publishes an app but no protocol."
+
+  identification:
+    local_name_prefix: "SOLA_"
+    notes: >
+      The app takes any name containing SOLA_ as a level, except names
+      containing SOLA_ME, METRON, SOLA_Cito, SOLA_120 BTC or SOLA_METEC_,
+      which are laser meters. After connecting, the service confirms it.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^(?!.*(SOLA_ME|METRON|SOLA_Cito|SOLA_120 BTC)).*SOLA_"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Switch it on and connect."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The quick start guide and static analysis of the vendor's app."
+        description: "Switch on, connect, listen."
+        ble:
+          pairing_required: false
+          service_uuid: "0783b03e-8535-b5a0-7140-a304d2495cb7"
+        steps:
+          - action: "Hold the power button for 1 second."
+            actor: "user"
+          - action: "Connect and turn on notifications."
+            actor: "client"
+            expect: "Text starting with *25; that follows the angle on the display."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found."
+
+services:
+  - uuid: "0783b03e-8535-b5a0-7140-a304d2495cb7"
+    name: "Level"
+    characteristics:
+      - uuid: "0783b03e-8535-b5a0-7140-a304d2495cb8"
+        name: "Readings"
+        properties: ["notify"]
+        notes: "Text. A message starts with *25; and can span several notifications: keep joining until the next *25; or until it ends in C;----;----. See Reading."
+      - uuid: "0783b03e-8535-b5a0-7140-a304d2495cba"
+        name: "Commands"
+        properties: ["write_without_response"]
+        notes: "ASCII. The line endings differ between commands; send them as shown."
+        commands:
+          unit_degrees:
+            description: "Show degrees."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x75, 0x3B, 0x31, 0x3B, 0x0A]
+            verification: "reported"
+          unit_mm_per_m:
+            description: "Show mm/m."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x75, 0x3B, 0x32, 0x3B, 0x0A]
+            verification: "reported"
+          unit_percent:
+            description: "Show percent."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x75, 0x3B, 0x33, 0x3B, 0x0A]
+            verification: "reported"
+          unit_in_per_ft:
+            description: "Show inches per foot, decimal."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x75, 0x3B, 0x34, 0x3B, 0x0A]
+            verification: "reported"
+          unit_in_per_ft_fraction:
+            description: "Show inches per foot, as a fraction."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x75, 0x3B, 0x35, 0x3B, 0x0A]
+            verification: "reported"
+          hold_on:
+            description: "Freeze the reading."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x68, 0x3B, 0x31, 0x3B, 0x0A]
+            verification: "reported"
+          hold_off:
+            description: "Let the reading move again."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x68, 0x3B, 0x30, 0x3B, 0x0A]
+            verification: "reported"
+          relative_mode:
+            description: "Measure from the angle it is at now."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x72, 0x3B, 0x31, 0x3B, 0x2D, 0x2D, 0x2D, 0x2D, 0x3B, 0x2D, 0x2D, 0x2D, 0x2D, 0x3B, 0x0A]
+            verification: "reported"
+          absolute_mode:
+            description: "Measure from level."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x72, 0x3B, 0x30, 0x3B, 0x2D, 0x2D, 0x2D, 0x2D, 0x3B, 0x2D, 0x2D, 0x2D, 0x2D, 0x3B, 0x0A]
+            verification: "reported"
+          beeper_on:
+            description: "Turn the beeper on."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x76, 0x3B, 0x31, 0x3B, 0x0A]
+            verification: "reported"
+          beeper_off:
+            description: "Turn the beeper off."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x76, 0x3B, 0x30, 0x3B, 0x0A]
+            verification: "reported"
+          auto_power_off_on:
+            description: "Let the level switch itself off when idle. The app sends this each time it connects."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x70, 0x3B, 0x31, 0x3B, 0x0D, 0x0A]
+            verification: "reported"
+          auto_power_off_off:
+            description: "Keep the level on."
+            value: [0x2A, 0x73, 0x65, 0x74, 0x3B, 0x70, 0x3B, 0x32, 0x3B, 0x0D, 0x0A]
+            verification: "reported"
+
+payload_formats:
+  Reading:
+    description: "Text split at semicolons."
+    delimiter: ";"
+    fields:
+      - {index: 0, name: "start", role: "framing", description: "*25"}
+      - {index: 1, name: "status", description: "One character for each setting; see protocol_details.status."}
+      - {index: 2, name: "angle", unit: "°", description: "From level. Always degrees, whatever the display shows."}
+      - {index: 3, name: "relative_angle", unit: "°", description: "From the chosen angle. Use this one in relative mode."}
+    parse_rules:
+      - "A later field ending in C looks like the temperature of the level."
+
+protocol_details:
+  status:
+    character_0: "1 absolute, 2 relative"
+    character_1: "Hold: 1 on, 0 off"
+    character_2: "Unit on the display: 1 degrees, 2 mm/m, 3 percent, 4 in/ft, 5 in/ft as a fraction"
+    character_4: "Arrows on the display. 1 right, 4 or 5 left, 3 right and upside down, 2 left and upside down."
+    character_7: "Beeper: 1 on, 0 off"
+    character_8: "Auto power off: 1 on, 2 off"
+  convert:
+    mm_per_m: "1000 x tan(angle)"
+    percent: "100 x tan(angle)"
+
+entities:
+  - {platform: "button", name: "Hold", icon: "mdi:pause", command_characteristic: "0783b03e-8535-b5a0-7140-a304d2495cba", commands: {press: "hold_on"}}
+  - {platform: "button", name: "Release Hold", icon: "mdi:play", command_characteristic: "0783b03e-8535-b5a0-7140-a304d2495cba", commands: {press: "hold_off"}}
+
+remaining_unknowns:
+  - "The exact name each model sends."
+  - "The fields between the relative angle and the end of a message."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "SOLA Measures for Android, com.solameasures 2.9.2 (487)"
+      sha256: "639c162a75146d43f5164fd88a5530e658707703d2c9eee1fd1c0c549bf02e31"
+      description: "Hash of the XAPK."
+
+helpful_urls:
+  - title: "SOLA GO! smart"
+    url: "https://www.sola.at/en/products/go-smart-p268240"
+    kind: "vendor_support"
+    description: "Product page for the GO! smart."
+  - title: "SOLA GO! smart quick start guide"
+    url: "https://www.sola.at/products/man_prd_ww_quickstart_go_smart.pdf"
+    kind: "manual"
+    description: "The GO! smart."

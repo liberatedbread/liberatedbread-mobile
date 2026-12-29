@@ -37,6 +37,16 @@ device:
   protocol: "wifi"
   category: "switch"
   transport: "soap"  # SOAP actions over HTTP, discovered by SSDP
+  safety_advisory:
+    severity: "warning"
+    summary: "Two variants are heating appliances: the Holmes Smart Heater and the Crock-Pot Smart Slow Cooker."
+    detail: >
+      A command over the LAN can switch the Holmes heater or start the Crock-Pot
+      cooking with nobody in the room. Before turning either on remotely, know that
+      the heater is clear of curtains, bedding and furniture and the cooker has food
+      and liquid in it and is standing on a heat-safe surface. Read the state back,
+      because a command is acknowledged, not confirmed. This spec is not from Belkin, Holmes or Crock-Pot, and their manuals
+      govern the appliances.
   notes: >
     The Wi-Fi/UPnP variants listed in this file are discovered via SSDP
     (Simple Service Discovery Protocol). NO static IP configuration is needed.
@@ -852,7 +862,6 @@ device:
         device_type: "urn:Belkin:device:controllee:1"
         udn_prefixes: ["uuid:Socket"]
         friendly_name_pattern: "WeMo"
-        apk_widgets: ["wemo_socket", "bundlemanager"]
       characteristics:
         - "Original plug-in Home Control Outlet, not an in-wall Light Switch."
         - "The retained real-hardware Switch capture confirms controllee:1, uuid:Socket and basicevent GetBinaryState/SetBinaryState."
@@ -882,7 +891,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:socket:1"]
         udn_prefixes: ["uuid:Socket"]
         friendly_name_pattern: "WeMo"
-        apk_widgets: ["wemo_mini", "bundlemanager"]
       characteristics:
         - "Basic on/off smart plug."
         - "Some firmware and APK mocks identify the Mini as socket:1."
@@ -918,7 +926,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:controllee:1"]
         udn_prefixes: ["uuid:Socket"]
         friendly_name_pattern: "Wemo Smart Plug"
-        apk_widgets: ["wemo_smart_plug", "wemo_socket"]
       characteristics:
         - "Basic on/off smart plug."
         - >
@@ -949,7 +956,6 @@ device:
         device_type: "urn:Belkin:device:insight:1"
         udn_prefixes: ["uuid:Insight"]
         friendly_name_pattern: "Insight"
-        apk_widgets: ["wemo_insight", "wemo_group"]
       characteristics:
         - "Smart plug with power and energy monitoring."
         - "InsightParams state 8 means on but load is in standby."
@@ -972,7 +978,6 @@ device:
         device_type: "urn:Belkin:device:lightswitch:1"
         udn_prefixes: ["uuid:Lightswitch-1_0", "uuid:Lightswitch-2_0", "uuid:Lightswitch-3_0", "uuid:Lightswitch"]
         friendly_name_pattern: "Light Switch"
-        apk_widgets: ["wemo_lightswitch", "wemo_lightswitch_2gen", "wemo_lightswitch3way"]
       characteristics:
         - "Wall switch; Gen2 and 3-way variants may support long-press notifications."
       services:
@@ -987,7 +992,6 @@ device:
         device_type: "urn:Belkin:device:dimmer:1"
         udn_prefixes: ["uuid:Dimmer-1_0", "uuid:Dimmer"]
         friendly_name_pattern: "Dimmer"
-        apk_widgets: ["wemo_dimmer", "wemo_dimmer_calibration"]
       characteristics:
         - "Dimmer uses basicevent SetBinaryState with brightness=1-100."
         - "APK mock data reuses socket:1, but public libraries use dimmer:1 for real hardware."
@@ -1003,7 +1007,6 @@ device:
         device_type: "urn:Belkin:device:dimmer:1"
         udn_prefixes: ["uuid:Dimmer-2_0"]
         friendly_name_pattern: "Dimmer"
-        apk_widgets: ["wemo_dimmer_v2"]
       characteristics:
         - "Same deviceType as Dimmer v1; distinguish by UDN prefix and model metadata."
         - "Supports brightness through basicevent SetBinaryState brightness=1-100."
@@ -1019,7 +1022,6 @@ device:
         device_type: "urn:Belkin:device:Maker:1"
         udn_prefixes: ["uuid:Maker"]
         friendly_name_pattern: "Maker"
-        apk_widgets: ["wemo_maker"]
       characteristics:
         - "Relay plus sensor input."
         - "Attribute list exposes Switch, Sensor, SwitchMode, and SensorPresent as 0/1 values."
@@ -1042,7 +1044,6 @@ device:
         device_type: "urn:Belkin:device:outdoor:1"
         udn_prefixes: ["uuid:OutdoorPlug"]
         friendly_name_pattern: "Outdoor"
-        apk_widgets: ["wemo_outdoorplug"]
       characteristics:
         - "Outdoor smart plug; pywemo models it as a switch."
       services:
@@ -1058,7 +1059,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:sensor:1"]
         udn_prefixes: ["uuid:Sensor"]
         friendly_name_pattern: "Motion"
-        apk_widgets: ["wemo_sensor"]
       characteristics:
         - "Binary motion sensor. Some docs call this sensor:1; APK mock uses motion:1."
       services:
@@ -1079,7 +1079,6 @@ device:
         device_type: "urn:Belkin:device:bridge:1"
         udn_prefixes: ["uuid:Bridge"]
         friendly_name_pattern: "Bridge"
-        apk_widgets: ["wemo_lighting", "wemo_bridge", "wemo_bridge_popup"]
       characteristics:
         - "Zigbee bridge for Wemo Link bulbs and groups."
       services:
@@ -1100,7 +1099,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:CoffeeMaker:1"]
         udn_prefixes: ["uuid:CoffeeMaker"]
         friendly_name_pattern: "Coffee"
-        apk_widgets: ["wemo_coffeemaker"]
       characteristics:
         - "Attribute-based appliance. SetAttributes Mode=4 requests brewing; remote off is not supported by pywemo."
         - "Mode values are declared in payload_formats.CoffeeMakerMode; Mode=4 is also the brewing state."
@@ -1130,7 +1128,6 @@ device:
           "uuid:crockpot-1_0-..." guess elsewhere. Match case-insensitively
           and you cannot be wrong either way.
         friendly_name_pattern: "Crock"
-        apk_widgets: ["wemo_crockpot"]
       characteristics:
         - "Cooking modes are off=0, warm=50, low=51, high=52 (payload_formats.CrockpotMode)."
         - >
@@ -1181,7 +1178,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:airpurifier:1", "urn:Belkin:device:AirPurifier:1"]
         udn_prefixes: ["uuid:AirPurifier", "uuid:purifier"]
         friendly_name_pattern: "Air Purifier"
-        apk_widgets: ["wemo_airpurifier"]
       characteristics:
         - "APK mock uses purifier:1. Some public catalogs call the class airpurifier:1."
         - "Uses deviceevent attributes for appliance state."
@@ -1202,7 +1198,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:Heater:1", "urn:Belkin:device:HeaterA:1", "urn:Belkin:device:HeaterB:1"]
         udn_prefixes: ["uuid:HeaterA", "uuid:HeaterB", "uuid:Heater", "uuid:heater"]
         friendly_name_pattern: "Heater"
-        apk_widgets: ["wemo_heatera"]
       characteristics:
         - "Uses Jarden/deviceevent appliance attributes."
       services:
@@ -1222,7 +1217,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:humidifier:1", "urn:Belkin:device:humidity:1"]
         udn_prefixes: ["uuid:Humidifier"]
         friendly_name_pattern: "Humidifier"
-        apk_widgets: ["wemo_humidifier", "wemo_humidifierb"]
       characteristics:
         - "pywemo supports humidifier attributes for fan mode, desired humidity, current humidity, water level, and filter life."
         - "The retained hardware capture and native app constants use Humidifier:1; widget mocks also carry lowercase variants."
@@ -1244,7 +1238,6 @@ device:
         alternate_device_types: ["urn:Belkin:device:HumidifierB:1", "urn:Belkin:device:humidity:1"]
         udn_prefixes: ["uuid:Humidifier"]
         friendly_name_pattern: "Humidifier"
-        apk_widgets: ["wemo_humidifierb"]
       characteristics:
         - "APK-specific humidifier variant; expect same deviceevent attribute pattern as humidifier:1."
       services:
@@ -1340,26 +1333,7 @@ protocol_details:
       apk:
         location: "The app's bundled WebView widget tree (one directory per device type); the decoded APK itself is not committed."
         first_level_widget_dirs_observed: 45
-        relevant_device_widgets:
-          - "wemo_mini"
-          - "wemo_socket"
-          - "wemo_smart_plug"
-          - "wemo_insight"
-          - "wemo_outdoorplug"
-          - "wemo_lightswitch"
-          - "wemo_lightswitch_2gen"
-          - "wemo_lightswitch3way"
-          - "wemo_dimmer"
-          - "wemo_dimmer_v2"
-          - "wemo_lighting"
-          - "wemo_maker"
-          - "wemo_sensor"
-          - "wemo_coffeemaker"
-          - "wemo_crockpot"
-          - "wemo_heatera"
-          - "wemo_airpurifier"
-          - "wemo_humidifier"
-          - "wemo_humidifierb"
+        notes: "One directory per device family. Their names are the app's own resource identifiers, so they are not copied here."
 
 helpful_urls:
   - title: "Belkin Wemo support shutdown and model list"
@@ -2175,6 +2149,8 @@ commands:
     returns:
       - name: "Reset"
         description: "'success', or 'reset_remote' on at least one device — both mean it worked."
+    advanced: true
+    advanced_reason: "Every value erases something for good: 1 the name, icon and rules, 5 the Wi-Fi settings, 2 everything including Wi-Fi. The device drops off the network and has to be set up again over its own setup network. Note the name and rules first."
     verification: "reported"
 
 http_endpoints:

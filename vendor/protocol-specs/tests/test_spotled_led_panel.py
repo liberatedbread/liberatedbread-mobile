@@ -271,3 +271,80 @@ def test_three_frame_animation_payload_matches_synthetic_vector():
     assert offset == len(payload)
     assert vector["receive_window_bytes"] == 40 * 182 == 7280
     assert len(payload[: vector["receive_window_bytes"]]) == 7280
+
+
+def data_payload(serial: int, content: bytes) -> bytes:
+    covered = (
+        (15).to_bytes(4, "big")
+        + (0x8004).to_bytes(2, "big")
+        + serial.to_bytes(4, "big")
+        + len(content).to_bytes(4, "big")
+    )
+    return covered + bytes([checksum(covered)]) + content
+
+
+def test_text_upload_matches_synthetic_vector():
+    text = DETAILS["text_upload"]
+    vector = text["synthetic_vector"]
+    code_unit = vector["code_unit"].to_bytes(2, "big")
+    # A hollow square: full first and last rows, only the edge bits between.
+    bitmap = b"\xff\xff" + b"\x80\x01" * 14 + b"\xff\xff"
+    glyph = animation_record(
+        13, b"\x01\x00\x10\x00\x10" + code_unit + bytes([len(bitmap)]) + bitmap
+    )
+    assert glyph.hex(" ") == vector["glyph_record_hex"]
+    assert len(glyph) == 15 + len(bitmap) == 47
+
+    fields = text["glyph_record"]["fields"]
+    assert value_at(glyph, fields["width"]) == value_at(glyph, fields["height"]) == 16
+    assert value_at(glyph, fields["code_unit"]) == vector["code_unit"]
+    assert value_at(glyph, fields["bitmap_bytes"]) == len(bitmap)
+    assert glyph[fields["bitmap"]["offset"] : -1] == bitmap
+
+    stock = animation_record(5, b"\x00\x01")
+    assert stock.hex(" ") == vector["word_stock_record_hex"]
+    assert len(stock) == text["word_stock_record"]["record_bytes"]
+    payload = data_payload(vector["glyph_serial"], stock + glyph)
+    assert payload[:15].hex(" ") == vector["glyph_header_hex"]
+
+    character = animation_record(2, bytes(vector["rgb"])) + animation_record(3, code_unit)
+    content = (
+        animation_record(4, vector["text_length"].to_bytes(2, "big") + b"\x01")
+        + character * vector["text_length"]
+        + animation_record(7, b"\x00" + vector["delay_ms"].to_bytes(2, "big"))
+        + animation_record(8, bytes([vector["effect"]]))
+    )
+    payload = data_payload(vector["string_serial"], content)
+    assert payload.hex(" ") == vector["string_payload_hex"]
+
+
+def test_colour_type_128_packs_two_green_bits():
+    mode = DETAILS["colour_types"]["values"][128]
+    assert mode["pixel_format"] == "RGB323"
+
+    def pack(red: int, green: int, blue: int) -> str:
+        value = (red * 7 // 255) << 5 | (green * 3 // 255) << 3 | blue * 7 // 255
+        return f"{value:02x}"
+
+    assert {
+        "red": pack(255, 0, 0),
+        "green": pack(0, 255, 0),
+        "blue": pack(0, 0, 255),
+        "white": pack(255, 255, 255),
+    } == mode["examples_hex"]
+
+
+def test_app_serials_are_sign_extended_from_one_byte():
+    for serial, wire in DETAILS["app_differences"]["serial_examples_hex"].items():
+        signed = serial - 256 if serial > 127 else serial
+        assert signed.to_bytes(2, "big", signed=True).hex() == wire["command"]
+        assert signed.to_bytes(4, "big", signed=True).hex() == wire["data"]
+
+
+def test_ota_data_characteristic_has_no_notify():
+    ota = next(s for s in SPEC["services"] if s["uuid"].startswith("0000ff10"))
+    properties = {c["uuid"][:8]: c["properties"] for c in ota["characteristics"]}
+    assert properties == {
+        "0000ff11": ["write_without_response", "notify"],
+        "0000ff12": ["write_without_response"],
+    }

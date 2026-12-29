@@ -1,0 +1,193 @@
+# Levi's Commuter Trucker Jacket with Jacquard by Google (2017) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: alanross/google-jacquard (MIT) at 6fccd1d, 2018-03-18: a web page that
+# reads the sleeve and drives the light over Web Bluetooth.
+# Nothing here was run by this project, so every fact is `reported`.
+# The test packets are ours, with invented readings (tests/test_dead_product_specs.py).
+
+device:
+  name: "Levi's Trucker Jacket with Jacquard by Google (2017)"
+  manufacturer: "Levi's and Google"
+  manufacturer_status: "abandoned"
+  aliases: ["Jacquard by Google", "Levi's Commuter Trucker Jacket"]
+  type: "touch-textile"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  notes: >
+    A denim jacket with 15 conductive threads woven into the left cuff. A small
+    electronic tag snaps into the cuff, reads the threads and has a light. Google
+    ended the Jacquard app in April 2023.
+
+    The tag streams what the threads feel over plain Bluetooth LE, so a program can
+    recognise its own gestures. It also shows light patterns on request.
+
+    This covers the first jacket. The 2019 jackets, bags and shoes use a newer tag
+    with another protocol.
+
+  identification:
+    local_name_prefixes: ["Jacquard"]
+    service_uuids:
+      - "d45c2000-4270-a125-a25d-ee458c085001"
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Jacquard"
+        verification: "reported"
+        notes: "After connecting, check for service d45c2000-4270-a125-a25d-ee458c085001."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The web page connects without a pairing step. Whether a tag that was used with Google's app accepts that is not recorded."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect and subscribe."
+        ble:
+          advertised_name: "Jacquard"
+          advertised_name_match: "exact"
+          service_uuid: "d45c2000-4270-a125-a25d-ee458c085001"
+          write_characteristic: "d45c2080-4270-a125-a25d-ee458c085001"
+          read_characteristic: "d45c2010-4270-a125-a25d-ee458c085001"
+          pairing_required: false
+        steps:
+          - action: "Charge the tag over USB and snap it into the cuff."
+            actor: "user"
+          - action: "Connect and subscribe to d45c2010-4270-a125-a25d-ee458c085001."
+            actor: "client"
+            expect: "18-byte packets while a hand is near the cuff."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The web page never asks for pairing, but a browser may do it silently."
+
+initialization:
+  - characteristic: "d45c2010-4270-a125-a25d-ee458c085001"
+    subscribe: true
+
+protocol_handler: "jacquard_threads"
+
+services:
+  - uuid: "d45c2000-4270-a125-a25d-ee458c085001"
+    name: "Jacquard"
+    characteristics:
+      - uuid: "d45c2010-4270-a125-a25d-ee458c085001"
+        name: "Threads"
+        properties: ["notify"]
+        role: "stream"
+        notes: >
+          18 bytes: a counter and 16 bytes of data. See protocol_details.threads for
+          the unpacking. A gap in the counter means a lost packet: wait for the next
+          one with counter 0.
+        format:
+          - {offset: 0, length: 2, name: "counter", type: "uint16", endianness: "little", role: "framing", notes: "0 starts over with a full frame, then it goes up by 2."}
+          - {offset: 2, length: 16, name: "data", type: "bytes", notes: "One full frame, or two packed ones."}
+      - uuid: "d45c2080-4270-a125-a25d-ee458c085001"
+        name: "Light"
+        properties: ["write"]
+        role: "command"
+        commands:
+          light_pattern:
+            description: "Show a light pattern on the tag."
+            template: ["{pattern}", "{duration}", "{brightness}"]
+            parameters:
+              pattern:
+                type: "uint8"
+                min: 0
+                max: 33
+                default: 16
+                description: "Which pattern. What each number looks like is not recorded."
+              duration:
+                type: "uint8"
+                default: 8
+                description: "How long. The unit is not recorded."
+              brightness:
+                type: "uint8"
+                default: 255
+            verification: "reported"
+      - uuid: "d45c2030-4270-a125-a25d-ee458c085001"
+        name: "Gestures"
+        properties: ["notify"]
+        notes: "Named in the source but never used, so its properties and its data are assumptions. It probably reports the gestures that the tag recognises by itself."
+
+entities:
+  - platform: "button"
+    name: "Flash Light"
+    command_characteristic: "d45c2080-4270-a125-a25d-ee458c085001"
+    commands:
+      press: "light_pattern"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only."
+
+protocol_details:
+  threads:
+    frame: "16 bytes: how near a hand is, then the 15 threads"
+    full: "When the counter is 0, the 16 data bytes are one frame."
+    packed: >
+      When the counter is 2 more than the last one, the data is two frames of 8
+      bytes, and each half byte (high half first) is a step to add to that position
+      of the previous frame, modulo 256.
+    steps: [0, 1, 2, 4, 8, 16, 32, 64, 128, 192, 224, 240, 248, 252, 254, 255]
+    notes: "Steps from 192 up are negative numbers: 255 is -1 and 192 is -64."
+    scale: "Raw. The web page treats 128 and above as a full touch and lets a value that does not change fade out."
+  test_vectors:
+    origin: "Built here from invented readings; not captured from a jacket."
+    first_packet: "000010000000400000000000000000000000"
+    second_packet: "02005000740000000000000091000000000f"
+    frames:
+      - "10000000400000000000000000000000"
+      - "20000000800800000000000000000000"
+      - "200000004009000000000000000000ff"
+
+evidence:
+  code_review: "The unpacking, the light command and the three characteristics come from the web page's source."
+
+remaining_unknowns:
+  - "What the gesture characteristic sends. Subscribe to it and brush the cuff."
+  - "What each light pattern looks like, and the unit of the duration."
+  - "Whether a tag that belonged to an account has to be reset first, and how."
+  - "How the 2019 tag works."
+
+helpful_urls:
+  - title: "google-jacquard"
+    url: "https://github.com/alanross/google-jacquard"
+    kind: "implementation"
+    description: "Web Bluetooth page that shows the threads and sets the light."

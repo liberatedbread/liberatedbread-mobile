@@ -102,7 +102,7 @@ See `crontab.example` for more options.
 - Extracts custom (non-SIG) UUIDs for the RE agents
 
 ### 3. RE Agent Launcher (`re_agents.py`)
-- Launches three parallel reverse-engineering agents:
+- Runs three reverse-engineering agents, one after another:
   - **Claude** (Anthropic API) — best at structured analysis
   - **OpenAI** (GPT-4o) — good at broad pattern recognition
   - **Local QWEN** (via ollama/vllm) — runs locally, future fine-tuning target
@@ -113,14 +113,15 @@ See `crontab.example` for more options.
 ### 4. Cross-Check & Vote (`merge_voter.py`)
 - Each agent reviews the other agents' specs
 - Scores on completeness, accuracy, usefulness, clean-room compliance
-- Winner = highest average score across reviewers
-- Auto-merges if: score ≥ 5.0 AND votes ≥ 2
+- Winner = highest average score across reviewers; any clean-room failure disqualifies
+- Auto-merges if: score ≥ 5.0 AND votes for the winner ≥ 2
 
 ### 5. Auto-Merge
+- Refused if the spec fails `validate_specs.py` or the target already has a spec or page
 - Winning spec copied to `device-specs/devices/<target>.yaml`
 - Protocol doc copied to `docs/devices/<target>.md`
-- New target appended to `targets/targets.csv`
-- Committed on a `re-merged/<target>/<date>` branch
+- Both committed on a `re-merged/<target>/<date>` branch; your checkout stays where it was
+- The new row in `targets/targets.csv` is left uncommitted
 
 ## Directory Layout
 
@@ -146,8 +147,8 @@ scripts/apk-monitor/
 | Scan results | `workspace/apk-monitor/scans/<pkg>/` |
 | Seen packages state | `workspace/apk-monitor/seen_packages.json` |
 | Run logs | `workspace/apk-monitor/runs/` |
-| Candidate specs | `device-specs/candidates/<target>_<agent>.yaml` |
-| Candidate docs | `docs/devices/candidates/<target>_<agent>.md` |
+| Candidate specs | `workspace/apk-monitor/candidates/specs/<target>_<agent>.yaml` |
+| Candidate docs | `workspace/apk-monitor/candidates/docs/<target>_<agent>.md` |
 | Merged specs | `device-specs/devices/<target>.yaml` |
 | Merged docs | `docs/devices/<target>.md` |
 | Vote decisions | `workspace/apk-monitor/decisions/<target>.json` |

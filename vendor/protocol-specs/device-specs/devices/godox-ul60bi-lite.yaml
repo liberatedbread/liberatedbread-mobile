@@ -1,0 +1,194 @@
+# Godox UL60Bi Lite — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - github.com/mattharrison/godox-ul60bi-bt at
+#     b6f7f046656b4e3c437c0629769a5cba0f4ad994: vendor message, checksum and
+#     setup, with values its author captured from the vendor app.
+#   - The mesh layers are in bluetooth-mesh-light.yaml.
+
+device:
+  name: "Godox UL60Bi Lite"
+  manufacturer: "Godox"
+  manufacturer_status: "active"
+  model: "UL60Bi Lite"
+  companion_apps:
+    - {name: "Godox Light", package: "com.godox.ble.mesh", role: "primary", platform: "android"}
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: "Written from a public client for this light. Not tried on a Godox by this project."
+  protocol: "ble"
+  type: "video-light"
+  category: "light"
+  safety_advisory:
+    severity: "caution"
+    summary: "The off command turns off the light, not its power. The lamp gets hot, so do not leave it on unattended."
+  notes: >
+    A bi-colour video light, 2800-6500 K, controlled over Bluetooth Mesh. It
+    has to be added to a mesh first, and then takes Godox's own message rather
+    than the standard light messages. Setup, keys and encryption are the
+    standard ones described in bluetooth-mesh-light.yaml.
+
+    Identify-only, because a client needs that whole mesh layer to drive it.
+    Other Godox lights, and Godox's 2.4 GHz flash triggers, are not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The mesh is a public standard. Godox does not publish its own message."
+
+  identification:
+    local_names: ["GD_LED"]
+    notes: "GD_LED is the advertised name. It may be shared with other Godox lights. The mesh services below are used by every mesh device."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "GD_LED"
+        notes: "Service 00001827-0000-1000-8000-00805f9b34fb means it is waiting to be set up, 00001828-0000-1000-8000-00805f9b34fb that it already belongs to a mesh."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Whoever sets the light up makes the keys. No account is needed."
+    methods:
+      - type: "ble_provisioning"
+        name: "Add to a mesh"
+        verified: false
+        basis: "The public client."
+        description: "Standard mesh setup with no setup code, then add an application key and bind it to the vendor model."
+        ble:
+          protocol: "Bluetooth Mesh provisioning over GATT"
+          service_uuid: "00001827-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "00002adb-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "00002adc-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+        steps:
+          - action: "Reset the light if it was used before, and close the Godox app."
+            actor: "user"
+            expect: "It advertises service 1827."
+          - action: "Run the standard setup in bluetooth-mesh-light.yaml, with no setup code."
+            actor: "client"
+            expect: "It advertises service 1828."
+          - action: "Add an application key and bind it to vendor model 0x0000 of company 0x0211."
+            actor: "client"
+            expect: "Each status reply is 0."
+          - action: "Save the keys and the message counter."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "The light leaves its mesh and can be set up again."
+      procedures:
+        - name: "Hold the power button"
+          verified: false
+          basis: "The public client's instructions."
+          steps:
+            - action: "Hold the power button until the light flashes."
+              actor: "user"
+              expect: "It advertises service 1827 again."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: "To move it to another mesh or app, reset it."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Network, application and device keys"]
+      issued_to_client: ["Network, application and device keys", "Node address"]
+      notes: "Save them. If they are lost, reset the light."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "A new or reset light is ready by itself."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: "Close the Godox app before connecting."
+
+services:
+  - uuid: "00001827-0000-1000-8000-00805f9b34fb"
+    name: "Mesh Provisioning Service"
+    notes: "Until the light is set up."
+    characteristics:
+      - {uuid: "00002adb-0000-1000-8000-00805f9b34fb", name: "Mesh Provisioning Data In", properties: ["write_without_response"]}
+      - {uuid: "00002adc-0000-1000-8000-00805f9b34fb", name: "Mesh Provisioning Data Out", properties: ["notify"]}
+  - uuid: "00001828-0000-1000-8000-00805f9b34fb"
+    name: "Mesh Proxy Service"
+    notes: "Once the light is on a mesh."
+    characteristics:
+      - {uuid: "00002add-0000-1000-8000-00805f9b34fb", name: "Mesh Proxy Data In", properties: ["write_without_response"], notes: "Encrypted mesh packets only."}
+      - {uuid: "00002ade-0000-1000-8000-00805f9b34fb", name: "Mesh Proxy Data Out", properties: ["notify"]}
+
+payload_formats:
+  VendorMessage:
+    description: "Mesh access message: the opcode f0 11 02, then these eight bytes. Encrypted with the application key."
+    fields:
+      - {index: 0, length: 1, name: "family", role: "framing", description: "f0 light, fe power, fd query."}
+      - {index: 1, length: 1, name: "brightness", unit: "%", description: "Whole percent, 0-100."}
+      - {index: 2, length: 1, name: "colour_temperature", unit: "K", scale: 100, description: "28-65."}
+      - {index: 3, length: 1, name: "tint", description: "50, neutral."}
+      - {index: 4, length: 2, name: "zero", role: "framing", description: "00 00."}
+      - {index: 6, length: 1, name: "brightness_tenths", unit: "%", scale: 0.1, description: "Added to brightness, 0-9."}
+      - {index: 7, length: 1, name: "checksum", role: "framing", description: "CRC-8/MAXIM of bytes 0-6 (polynomial 0x31 reflected, start 0)."}
+    parse_rules:
+      - "Bytes 1-5 are as listed for family f0. For power and queries, see protocol_details.messages."
+    example: "f0 32 37 32 00 00 00 5d"
+
+protocol_details:
+  verification: "reported"
+  vendor_model: {company_id: 0x0211, model_id: 0x0000}
+  opcode:
+    on_air: "f0 11 02"
+    notes: "Vendor opcode 0x30 (0xf0 with the top two bits as the marker) and company 0x0211, low byte first."
+  messages:
+    "on": "fe 00 ff ff ff ff ff 7f"
+    "off": "fe 01 ff ff ff ff ff 48"
+    battery_query: "fd 01 ff ff ff ff e5 ec"
+  samples:
+    notes: "Captured from the vendor app by the client's author."
+    values:
+      - {bytes: "f0 32 37 32 00 00 00 5d", brightness: 50, kelvin: 5500}
+      - {bytes: "f0 32 2b 32 00 00 00 00", brightness: 50, kelvin: 4300}
+      - {bytes: "f0 32 20 32 00 00 00 70", brightness: 50, kelvin: 3200}
+      - {bytes: "f0 32 41 32 00 00 00 ac", brightness: 50, kelvin: 6500}
+      - {bytes: "f0 01 41 32 00 00 00 18", brightness: 1, kelvin: 6500}
+  battery_reply:
+    layout: "a6, state, hour, minute, then a byte with the percentage in bits 0-6 and an option in bit 7."
+    example: "a6 01 02 03 d2 ff ff ff is 82 %."
+  connecting:
+    - "Send the beacon the light sends first back to it."
+    - "Set the proxy filter to an accept list with your own address and ffff."
+    - "Never reuse a message number; the light ignores old ones."
+
+remaining_unknowns:
+  - "Whether other Godox lights use the same message or the name GD_LED."
+  - "The tint range and what bytes 4 and 5 do."
+  - "The hour, minute and option fields of the battery reply."
+
+helpful_urls:
+  - title: "godox-ul60bi-bt"
+    url: "https://github.com/mattharrison/godox-ul60bi-bt"
+    kind: "implementation"
+    description: "Python client for this light, including mesh setup."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "mattharrison/godox-ul60bi-bt at b6f7f046656b4e3c437c0629769a5cba0f4ad994"
+      url: "https://github.com/mattharrison/godox-ul60bi-bt"
+      description: "Vendor message, checksum table, setup and values captured from the vendor app. Its text gives the opcode as 0x00F011; the bytes it sends are f0 11 02."

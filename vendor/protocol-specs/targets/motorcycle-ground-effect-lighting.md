@@ -266,7 +266,10 @@ generic controllers warrant their own spec if not already covered.
 
 ## Spec output (clean-room)
 Write derived specs in:
-- docs/specs/motorcycle-ground-effect-lighting.md (protocol documentation)
+- device-specs/devices/proglow-motorcycle-led.yaml
+- device-specs/devices/seeblue-motorcycle-led.yaml
+- device-specs/devices/xkglow-chrome.yaml
+- device-specs/devices/elk-bledom-led-strip.yaml
 - Include message formats, UUIDs, command tables, value ranges, and examples.
 
 ## RE plan — recommended approach

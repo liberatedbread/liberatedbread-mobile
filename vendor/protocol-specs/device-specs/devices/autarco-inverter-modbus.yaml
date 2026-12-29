@@ -1,0 +1,299 @@
+# Autarco solar inverters (Solis made), Modbus TCP — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: jorik90/autarco-pv-local-control (MIT) at 093a26a, 2026-11-18: a register
+# map and a reader, tried on an S2.LD6000-MIII. Its text says that an AI agent did
+# the work on the owner's inverter and compared the registers with public Solis
+# documents, so check values against the inverter's display.
+# Nothing here was run by this project, so every fact is `reported`.
+# The example frames are ours, with invented readings (tests/test_dead_product_specs.py).
+
+device:
+  name: "Autarco Solar Inverter (Modbus TCP)"
+  manufacturer: "Autarco"
+  manufacturer_status: "shutdown"
+  aliases: ["Autarco S2.LD6000-MIII", "Solis 3P(3-20)K-4G"]
+  type: "solar-inverter"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "tcp"
+  category: "energy"
+  pictogram: "power-station"
+  notes: >
+    Inverters from a Dutch maker that went bankrupt. Invrida took over its
+    monitoring site and charges 30 euros a year for it.
+
+    The inverters are made by Solis (Ginlong), and their network stick speaks
+    ordinary Modbus TCP on the home network. That needs no account and no plan.
+
+    Tried on one three-phase S2.LD6000-MIII. Other Autarco S1 and S2 inverters
+    whose stick has port 502 open are expected to work, with fewer phases on small
+    ones.
+
+    All register addresses here are the ones on the wire, counted from 0. Solis
+    tables often print them one higher.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Writing registers can stop solar production."
+    detail: "Reading is harmless. The power limit and the off switch stay in force until they are set back."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Modbus has no password, and the stick's web page has a well-known default one."
+    detail: >
+      Change the web password from admin / 123456789. Block the stick's internet
+      access: local reading goes on without it. Do not update the stick, because
+      newer Solis firmware often closes port 502.
+
+  identification:
+    default_port: 502
+    notes: 'The stick''s web page on port 80 asks for a sign-in with the realm "solis".'
+
+  discovery:
+    none: >
+      No announcement is recorded. Look for the stick in the router's device list,
+      then open TCP port 502 and send read_block_1.
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+      notes: "Registers 3060 to 3063, see protocol_details.serial_number."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "For an inverter whose stick is already on the network. How a new stick joins Wi-Fi is not covered."
+    methods:
+      - type: "wired"
+        verified: false
+        description: "Give the stick a fixed address and read it."
+        steps:
+          - action: "Reserve an address for the stick in the router."
+            actor: "user"
+          - action: "Connect to port 502 with unit 1 and send read_block_1."
+            actor: "client"
+            expect: "20 registers. At night the inverter is off and does not answer."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      requires_factory_reset: false
+      notes: "The stick's own web page has network settings."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Password of the stick's web page"
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Modbus TCP has no sign-in."
+
+protocol_handler: "modbus_tcp"
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    name: "The stick's web page"
+    description: "On port 80, with HTTP Basic sign-in. For network settings and for blocking its uploads. Its power readings are wrong on the tried stick."
+
+payload_formats:
+  Block1Reply:
+    description: "Reply to read_block_1: 20 registers from 2999. Offsets count registers. 32-bit values have the high word first."
+    fields:
+      - {name: "product_model", offset: 0, type: "uint16", description: "0x0503 on an S2.LD6000-MIII."}
+      - {name: "ac_power", offset: 5, type: "uint32", unit: "W", description: "Power to the grid now."}
+      - {name: "dc_power", offset: 7, type: "uint32", unit: "W", description: "Power from the panels now."}
+      - {name: "energy_total", offset: 9, type: "uint32", unit: "kWh"}
+      - {name: "energy_this_month", offset: 11, type: "uint32", unit: "kWh"}
+      - {name: "energy_last_month", offset: 13, type: "uint32", unit: "kWh"}
+      - {name: "energy_today", offset: 15, type: "uint16", unit: "kWh", scale: 0.1}
+      - {name: "energy_yesterday", offset: 16, type: "uint16", unit: "kWh", scale: 0.1}
+      - {name: "energy_this_year", offset: 17, type: "uint32", unit: "kWh"}
+    example: "00010000002B0104280503003B00840001000100000C3000000C8F0000A391000002000000025C00BB00DD000013740000"
+  Block2Reply:
+    description: "Reply to read_block_2: 20 registers from 3019. The first one is the low word of last year's energy."
+    fields:
+      - {name: "pv1_voltage", offset: 2, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "pv1_current", offset: 3, type: "uint16", unit: "A", scale: 0.1}
+      - {name: "pv2_voltage", offset: 4, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "pv2_current", offset: 5, type: "uint16", unit: "A", scale: 0.1}
+      - {name: "fault_code", offset: 10, type: "uint16", description: "0 means no fault."}
+      - {name: "dc_bus_voltage", offset: 12, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "ac_voltage_l1", offset: 14, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "ac_voltage_l2", offset: 15, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "ac_voltage_l3", offset: 16, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "ac_current_l1", offset: 17, type: "uint16", unit: "A", scale: 0.1}
+      - {name: "ac_current_l2", offset: 18, type: "uint16", unit: "A", scale: 0.1}
+      - {name: "ac_current_l3", offset: 19, type: "uint16", unit: "A", scale: 0.1}
+    example: "00020000002B01042817D9000017EB0018177B001F000000000000000000000C3018600C30092509300922002E002C002D"
+  Block3Reply:
+    description: "Reply to read_block_3: 20 registers from 3039."
+    fields:
+      - {name: "temperature", offset: 2, type: "int16", unit: "C", scale: 0.1}
+      - {name: "grid_frequency", offset: 3, type: "uint16", unit: "Hz", scale: 0.01}
+      - {name: "status", offset: 4, type: "uint16", description: "0 waiting, 1 checking the grid, 2 starting, 3 generating."}
+      - {name: "power_limit", offset: 10, type: "uint16", unit: "%", scale: 0.01, description: "Limit in force now."}
+      - {name: "reactive_power", offset: 16, type: "int32", unit: "VAr"}
+      - {name: "apparent_power", offset: 18, type: "int32", unit: "VA"}
+
+commands:
+  read_block_1:
+    description: "Model, power and energy: 20 input registers from 2999."
+    body: "{transaction_id}0000{length}{unit_id}040BB70014"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6 for a read."}
+      unit_id: {type: "uint8", default: 1}
+    returns:
+      - {name: "Block1Reply", type: "payload_format"}
+    example_body: "00010000000601040BB70014"
+    verification: "reported"
+  read_block_2:
+    description: "Panels, faults and grid: 20 input registers from 3019."
+    body: "{transaction_id}0000{length}{unit_id}040BCB0014"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6 for a read."}
+      unit_id: {type: "uint8", default: 1}
+    returns:
+      - {name: "Block2Reply", type: "payload_format"}
+    example_body: "00020000000601040BCB0014"
+    verification: "reported"
+  read_block_3:
+    description: "Temperature, grid frequency and state: 20 input registers from 3039."
+    body: "{transaction_id}0000{length}{unit_id}040BDF0014"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6 for a read."}
+      unit_id: {type: "uint8", default: 1}
+    returns:
+      - {name: "Block3Reply", type: "payload_format"}
+    example_body: "00030000000601040BDF0014"
+    verification: "reported"
+  read_block_4:
+    description: "Power factor, serial number and clock: 20 input registers from 3059."
+    body: "{transaction_id}0000{length}{unit_id}040BF30014"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6 for a read."}
+      unit_id: {type: "uint8", default: 1}
+    example_body: "00040000000601040BF30014"
+    verification: "reported"
+  turn_off:
+    description: "Stop the inverter: holding register 3006 = 0xDE."
+    advanced: true
+    advanced_reason: "Stops solar production until turn_on is sent."
+    body: "{transaction_id}0000{length}{unit_id}060BBE00DE"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6."}
+      unit_id: {type: "uint8", default: 1}
+    example_body: "00070000000601060BBE00DE"
+    verification: "reported"
+  turn_on:
+    description: "Start the inverter: holding register 3006 = 0xBE."
+    body: "{transaction_id}0000{length}{unit_id}060BBE00BE"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6."}
+      unit_id: {type: "uint8", default: 1}
+    example_body: "00080000000601060BBE00BE"
+    verification: "reported"
+  enable_power_limit:
+    description: "Let the power limit take effect: holding register 3069 = 0xAA. 0x55 turns it off again."
+    advanced: true
+    advanced_reason: "Together with set_power_limit it cuts solar production."
+    body: "{transaction_id}0000{length}{unit_id}060BFD00AA"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6."}
+      unit_id: {type: "uint8", default: 1}
+    example_body: "00050000000601060BFD00AA"
+    verification: "reported"
+  set_power_limit:
+    description: "Limit the output: holding register 3051, in hundredths of a percent of rated power."
+    advanced: true
+    advanced_reason: "Cuts solar production until 10000 (100 %) is written back."
+    body: "{transaction_id}0000{length}{unit_id}060BEB{limit}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6."}
+      unit_id: {type: "uint8", default: 1}
+      limit: {type: "uint16", min: 0, max: 11000, description: "5000 is 50 %."}
+    example_body: "00060000000601060BEB1388"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_block_1"
+    notes: "ac_power."
+  - platform: "sensor"
+    name: "Energy Today"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_block_1"
+    notes: "energy_today, tenths."
+  - platform: "sensor"
+    name: "Total Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_block_1"
+    notes: "energy_total."
+  - platform: "sensor"
+    name: "Inverter Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_block_3"
+    notes: "temperature, tenths, signed."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Modbus TCP on the home network. No account and no plan."
+
+protocol_details:
+  modbus_tcp:
+    framing: "Transaction id, 0000, length of the rest, unit id, then the Modbus request. All numbers are big-endian and there is no checksum."
+    reading: "Function 04 (input registers), 20 at a time with a pause of 0.15 s, as the open reader does."
+    writing: "Function 06 for one holding register, 10 (hex) for several. The reply to function 06 repeats the request."
+    addresses: "Reads and writes use separate tables. Holding register 3006 is the switch, input register 3006 is part of the panel power."
+  last_year: "Last year's energy is split: high word in the last register of block 1, low word in the first register of block 2."
+  serial_number: "Registers 3060 to 3063. Write each as 4 hexadecimal digits, reverse the digits of each one, and join them."
+  clock: "Input registers 3072 to 3077: year since 2000, month, day, hour, minute, second. Holding registers 2999 to 3004 set it in the same order."
+  power_factor: "Input register 3059, signed, thousandths"
+  stick_web_page: "The page on port 80 shows 0 W on the tried stick (web version 2.4.0). That is a fault of the page, not of the inverter."
+
+evidence:
+  documentation_review: "Addresses, scales and the four read blocks come from the project's table and its reader, which agree."
+
+remaining_unknowns:
+  - "Command bodies are hexadecimal templates for whole Modbus TCP frames, because the command vocabulary has no Modbus frame. Placeholders are big-endian: transaction_id and length 2 bytes, unit_id 1 byte, limit 2 bytes."
+  - "Which other Autarco and Solis models use the same table. Hybrid models with a battery use another one."
+  - "Whether the limit and the off switch survive a night without sun."
+  - "How a new network stick joins Wi-Fi without the Autarco app."
+
+helpful_urls:
+  - title: "autarco-pv-local-control"
+    url: "https://github.com/jorik90/autarco-pv-local-control"
+    kind: "implementation"
+    description: "Reader, Home Assistant set-up and the register table, in Dutch and English."
+  - title: "home-assistant-autarco-local"
+    url: "https://github.com/mdcvansanten/home-assistant-autarco-local"
+    kind: "implementation"
+    description: "Another Home Assistant integration for the same port."

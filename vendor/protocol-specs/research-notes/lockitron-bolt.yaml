@@ -1,5 +1,7 @@
 # Lockitron Bolt
 # No APK acquired (removed from Play; not on APK Pure) — research only
+# PROMOTED: graduated to device-specs/devices/lockitron-bolt.yaml (authoritative);
+# this note is kept as the dated trail. Its "no public RE" is out of date.
 
 device:
   id: lockitron-bolt

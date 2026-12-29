@@ -81,9 +81,11 @@ Newer DisplayInfo responses may append a length-gated light-state byte. The
 tested geometry was 96×16, colour type 255, advertised frame count 20,
 brightness 100 and receive capacity 7280 bytes; none is a universal constant.
 
-Colour types recovered statically are 16 = 1-bit mono, 128 = RGB332,
+Colour types recovered statically are 16 = 1-bit mono, 128 = RGB323,
 238 = RGB565 and 255 = RGB888. Type 49 selects the older RGB888 lattice record
-6. Only RGB888/type-96 is capture-confirmed.
+6. Only RGB888/type-96 is capture-confirmed. RGB323 is one byte per pixel,
+`RRRGGBBB`: two green bits, not the more common RGB332. Pure red is `e0`, green
+`18`, blue `07`. The byte order for RGB565 is not known.
 
 ## BLE services
 
@@ -93,13 +95,15 @@ Colour types recovered statically are 16 = 1-bit mono, 128 = RGB332,
 | `0000ff21-0000-1000-8000-00805f9b34fb` | Commands/responses | Write without response, notify; confirmed |
 | `0000ff22-0000-1000-8000-00805f9b34fb` | Bulk display data | Write without response; confirmed |
 | `0000ff10-0000-1000-8000-00805f9b34fb` | OTA service | Reported, not exercised |
-| `0000ff11-0000-1000-8000-00805f9b34fb` | OTA instructions | Write/notify; reported |
-| `0000ff12-0000-1000-8000-00805f9b34fb` | OTA data | Write/notify; reported |
+| `0000ff11-0000-1000-8000-00805f9b34fb` | OTA instructions | Write without response, notify; not exercised |
+| `0000ff12-0000-1000-8000-00805f9b34fb` | OTA data | Write without response, no notify; not exercised |
 
 Legacy FF21 frames are `[u8 length][u8 command_id][u16_be serial]
 [u16_be command_type][u32_be command_length]`. Fixed queries use only the first
 four bytes. The command channel has no checksum; do not add another framing
-layer. Vendor serial counters wrap at 255 despite wider wire fields.
+layer. The app counts serials in a signed byte, so after 127 a trace shows `ff80`
+in commands and `ffffff80` in data headers. Compare the bytes you sent with the
+bytes you get back.
 
 ## Data records and checksum
 
@@ -140,6 +144,23 @@ SHA-256 `b5ea06e26a8327c98d799fd9c5df1d7587ec828b006010e9010fd61e0f53d5d6`.
 `tests/test_spotled_led_panel.py` builds and parses that complete payload,
 including every checksum and the 7280-byte receive-window split.
 
+### Text laid out by the panel
+
+The panel can hold glyphs and lay out a string itself. The official-app capture
+confirms the records and their acknowledgements; nobody recorded how the text
+looked on screen. Send two payloads, glyphs first:
+
+1. **Glyphs**: type 5 with a u16 BE glyph count, then one type-13 record per
+   glyph: font u8 (1), u16 BE width, u16 BE height, UTF-16 code unit, u8 bitmap
+   size, bitmap. Bitmaps are one bit per pixel, top row first, most significant
+   bit on the left. A 16×16 glyph is 32 bytes in a 47-byte record.
+2. **String**: type 4 with a u16 BE character count and u8 typeface (1), then for
+   each character a type-2 colour and a type-3 code unit, then Time and
+   SpecialEffects as above.
+
+The spec's `text_upload.synthetic_vector` has a full worked example. For anything
+beyond plain text, draw it in the client and send type-96 frames.
+
 ## Upload flow control
 
 1. Send SendingDataStart and require type 2 with status zero and matching
@@ -171,7 +192,7 @@ This resolves the older invisible-static-upload and three-frame capability
 questions. Earlier custom-client three/eight-frame attempts failed, so their
 serialization difference still needs investigation; the advertised 20-frame
 field is not a proven arbitrary transfer limit. Other geometries,
-monochrome/RGB332/RGB565, settings writes and factory reset remain open.
+monochrome/RGB323/RGB565, settings writes and factory reset remain open.
 
 ## OTA and PIXELY GLOW boundaries
 
@@ -183,8 +204,9 @@ Static app analysis identifies FF10/FF11/FF12 and this OTA sequence:
 3. Command 82 streams image blocks on FF12 with per-window ACKs.
 4. Command 83 asks whether the update completed.
 
-OTA command IDs are little-endian 16-bit values. Metadata comes from the vendor
-API, but no OTA session, image-signature policy, exact-model compatibility or
+OTA command IDs are little-endian 16-bit values. The vendor API still answers with
+metadata, but all 19 image links tried were dead, so no firmware image is available.
+No OTA session, image-signature policy, exact-model compatibility or
 interrupted recovery was captured. **Do not replay an image from this documentary
 sequence alone.**
 

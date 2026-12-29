@@ -1,0 +1,190 @@
+# Air Mentor Pro (8096-AP) air quality monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - philippeportesppo/AirMentorPro2_SmartThings: the broadcast layout, with one example of each frame.
+
+device:
+  name: "Air Mentor Pro"
+  manufacturer: "CoAsia"
+  manufacturer_status: "unsupported"
+  aliases: ["Air Mentor 8096-AP", "8096-AP"]
+  testing:
+    status: untested
+    notes: "Read from one open-source client. Not tried on an Air Mentor by this project."
+  protocol: "ble"
+  type: "air-quality-monitor"
+  category: "sensor"
+  notes: >
+    An indoor air monitor for CO2, fine dust, volatile compounds, temperature
+    and humidity. It broadcasts all of them, so a client only has to scan.
+    The readings come in two alternating broadcasts. The Air Mentor 2 and 2S
+    are different products.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "One client, by one author."
+
+  identification:
+    manufacturer_data:
+      company_id: 8482
+      company_id_hex: "0x2122"
+      additional_company_ids: [8481]
+      description: "Not real company numbers. The monitor puts its frame type, 22 21 or 21 21, where the company number belongs. Match the length as well."
+    notes: "The advertised name is not recorded; the client asks for the Bluetooth address."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 8482
+            description: "Climate frame, 10 bytes with the company number. The dust and CO2 frame has 8481."
+        notes: "Passive scan. Accept an address once both frames have been seen from it."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Scan and read."
+    methods:
+      - type: "ble_direct"
+        name: "Listen for broadcasts"
+        verified: false
+        basis: "The open-source client."
+        description: "Scan and decode the manufacturer data. No connection."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+        steps:
+          - action: "Switch the monitor on."
+            actor: "user"
+          - action: "Scan until both broadcasts have arrived."
+            actor: "client"
+            expect: "One frame starting 22 21 and one starting 21 21, from the same address."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Nothing is stored. Scan again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The readings are broadcast."
+
+# The device is read from its broadcasts. This standard service only stands in
+# for the vendor services, which are not mapped.
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "Broadcast only."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+
+payload_formats:
+  ClimateBroadcast:
+    description: "Manufacturer data including the two company bytes, 22 21. Numbers are unsigned, high byte first."
+    fields:
+      - {index: 0, length: 2, name: "frame_type", type: "uint16", endianness: "big", role: "framing", description: "22 21."}
+      - {index: 2, length: 2, name: "tvoc", type: "uint16", endianness: "big", description: "Volatile compounds. The client gives no unit."}
+      - {index: 4, length: 2, name: "sensor_temperature", type: "uint16", endianness: "big", scale: 0.01, value_offset: -40, unit: "C", description: "Inside the case, before correction."}
+      - {index: 6, length: 1, name: "temperature_correction", type: "uint8", scale: 0.1, unit: "C", description: "Subtract from sensor_temperature to get the room temperature."}
+      - {index: 7, length: 1, name: "sensor_humidity", type: "uint8", unit: "%", description: "Inside the case, before correction."}
+      - {index: 8, length: 2, name: "air_quality_index", type: "uint16", endianness: "big", description: "The monitor's own index. Its range is not known."}
+    parse_rules:
+      - "Some systems hand over the company number separately, as 8482. The data then starts at index 2."
+      - "Room temperature = sensor_temperature - temperature_correction."
+      - "Room humidity = sensor_humidity * e(sensor_temperature) / e(room temperature), where e(t) = exp(17.62 * t / (t + 243.12))."
+    example: "22 21 00 b9 19 63 33 2d 01 45"
+  ParticleBroadcast:
+    description: "Manufacturer data including the two company bytes, 21 21. Numbers are unsigned, high byte first."
+    fields:
+      - {index: 0, length: 2, name: "frame_type", type: "uint16", endianness: "big", role: "framing", description: "21 21."}
+      - {index: 2, length: 2, name: "co2", type: "uint16", endianness: "big", unit: "ppm", device_class: "carbon_dioxide", description: "Carbon dioxide."}
+      - {index: 4, length: 2, name: "pm2_5", type: "uint16", endianness: "big", unit: "µg/m³", device_class: "pm25", description: "Fine dust."}
+      - {index: 6, length: 2, name: "pm10", type: "uint16", endianness: "big", unit: "µg/m³", device_class: "pm10", description: "Coarse dust."}
+    parse_rules:
+      - "Some systems hand over the company number separately, as 8481. The data then starts at index 2."
+      - "Two more bytes follow. The client marks them as carbon monoxide and ozone but does not use them."
+    example: "21 21 27 10 00 03 00 03 00 00"
+
+entities:
+  - platform: "sensor"
+    name: "Carbon Dioxide"
+    device_class: "carbon_dioxide"
+    unit: "ppm"
+    notes: "ParticleBroadcast co2."
+  - platform: "sensor"
+    name: "PM2.5"
+    device_class: "pm25"
+    unit: "µg/m³"
+    notes: "ParticleBroadcast pm2_5."
+  - platform: "sensor"
+    name: "PM10"
+    device_class: "pm10"
+    unit: "µg/m³"
+    notes: "ParticleBroadcast pm10."
+  - platform: "sensor"
+    name: "Volatile Compounds"
+    notes: "ClimateBroadcast tvoc. Unit not known."
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    notes: "Room temperature worked out from ClimateBroadcast."
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    notes: "Room humidity worked out from ClimateBroadcast."
+  - platform: "sensor"
+    name: "Air Quality Index"
+    notes: "ClimateBroadcast air_quality_index."
+
+protocol_details:
+  verification: "reported"
+  frame_type_note: >
+    The client tests only the two middle hex digits of the frame type (22 for
+    climate, 12 for dust and CO2). The full first bytes come from its
+    examples, so another unit may differ in the outer digits.
+  example_co2: "The example reads 10000 ppm, which may be the sensor's ceiling and not a room reading."
+
+remaining_unknowns:
+  - "The unit of the volatile compounds value and the range of the air quality index."
+  - "The last two bytes of the dust and CO2 broadcast, and where the battery level is."
+  - "The advertised name."
+  - "The vendor services the monitor offers after connecting, and whether they hold history or settings."
+  - "Whether the first Air Mentor models use the same broadcast."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "philippeportesppo/AirMentorPro2_SmartThings, commit 93b976c332e9ee2ebb59e47b6584a1558c037b3e"
+      url: "https://github.com/philippeportesppo/AirMentorPro2_SmartThings/tree/93b976c332e9ee2ebb59e47b6584a1558c037b3e"
+      description: "Broadcast layout, scales, humidity correction, examples and units."
+
+helpful_urls:
+  - title: "Air Mentor Pro 8096-AP user manual (FCC filing)"
+    url: "https://fccid.io/2AEGI-8096-AP/User-Manual/User-Manual-3110739"
+    kind: "manual"
+    description: "The manual filed with the FCC for model 8096-AP."

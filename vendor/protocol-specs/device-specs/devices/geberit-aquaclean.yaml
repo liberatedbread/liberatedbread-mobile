@@ -1,0 +1,319 @@
+# Geberit AquaClean shower toilets — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - torp93/homey-geberit-aquaclean: messages, frames and state numbers, measured on a Mera Comfort.
+#   - jens62/geberit-aquaclean: the same protocol on other models, model numbers.
+
+device:
+  name: "Geberit AquaClean Shower Toilet"
+  manufacturer: "Geberit"
+  manufacturer_status: "active"
+  aliases: ["Geberit AquaClean Mera Comfort", "Geberit AquaClean Mera Classic", "Geberit AquaClean Sela", "Geberit AquaClean Tuma Comfort", "Geberit AquaClean Cama"]
+  testing:
+    status: untested
+    notes: "Read from two open-source clients. Not tried on an AquaClean by this project."
+  protocol: "ble"
+  type: "shower-toilet"
+  category: "personal_care"
+  notes: >
+    A toilet with a warm water shower and, on some models, a dryer, lid motor
+    and odour extraction. Bluetooth starts and stops them and reports what is
+    running.
+
+    The messages were measured on a Mera Comfort. The other models here use
+    the same service, but which functions and state numbers they have differs.
+    The AquaClean Alba uses a different, encrypted protocol and is not
+    covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Two independent clients agree on the frames and commands."
+
+  safety_advisory:
+    severity: "warning"
+    summary: "This sprays warm water, blows hot air and moves a motorised lid. Start nothing unless you are the person sitting there."
+    detail: >
+      Shower, dryer, lid and odour commands toggle, so sending one twice undoes
+      it. Read the state first. Do not put them in automations. Stop halts the
+      shower and dryer. While a client is connected the toilet's own remote
+      control does not work, so disconnect when done.
+    acknowledge_required: true
+
+  identification:
+    local_name_prefix: "Geberit"
+    service_uuids: ["00003ea0-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+    notes: >
+      A Mera Comfort is named Geberit AC PRO. The advertised service 3ea0
+      separates these models from the Alba, which advertises fd48. The
+      manufacturer data holds the start of the article number, which gives
+      the model: see protocol_details.article_numbers.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Geberit"
+          service_uuids: ["00003ea0-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        notes: "The advertised service is not the one used after connecting."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account and no key on these models."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Two open-source clients."
+        description: "Connect, subscribe to four characteristics, then send messages."
+        ble:
+          pairing_required: false
+          pin_source: "None."
+          service_uuid: "3334429d-90f3-4c41-a02d-5cb3a03e0000"
+        steps:
+          - action: "Close the Geberit Home app. Expect the remote control to stop working for now."
+            actor: "user"
+          - action: "Connect and subscribe to the four reply characteristics."
+            actor: "client"
+          - action: "Ask for the state, acknowledging every reply."
+            actor: "client"
+            expect: "Eight numbers, the first being whether someone is seated."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the Geberit app or whatever else is connected, then try again."
+      notes: "One client at a time, the remote control included."
+    enter_pairing_mode:
+      required: false
+      notes: "The clients connect without pairing."
+
+  variants:
+    - {model: "Mera Comfort", notes: "The model the messages were measured on."}
+    - {model: "Mera Classic", notes: "Same service. No lid motor or orientation light."}
+    - {model: "Sela", notes: "Same service."}
+    - {model: "Tuma", notes: "Same service."}
+    - {model: "Cama", notes: "Same service."}
+
+initialization:
+  - characteristic: "3334429d-90f3-4c41-a02d-5cb3a53e0000"
+    subscribe: true
+  - characteristic: "3334429d-90f3-4c41-a02d-5cb3a63e0000"
+    subscribe: true
+  - characteristic: "3334429d-90f3-4c41-a02d-5cb3a73e0000"
+    subscribe: true
+  - characteristic: "3334429d-90f3-4c41-a02d-5cb3a83e0000"
+    subscribe: true
+  - description: "Optional: ask the toilet to report changes by itself, with the messages in protocol_details.change_reports."
+
+services:
+  - uuid: "3334429d-90f3-4c41-a02d-5cb3a03e0000"
+    name: "AquaClean messages"
+    characteristics:
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+        name: "Request, first frame"
+        properties: ["write", "write_without_response"]
+        notes: >
+          Every frame is 20 bytes, filled with zeros. These commands fit in
+          one. The client must also acknowledge the reply; see
+          protocol_details.acknowledge.
+        commands:
+          stop:
+            description: "Stop the shower and the dryer."
+            value: [0x11, 0x04, 0xff, 0x00, 0x05, 0xe7, 0xe7, 0x01, 0x01, 0x09, 0x01, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+          toggle_rear_shower:
+            description: "Start the rear shower, or stop it if it is running."
+            value: [0x11, 0x04, 0xff, 0x00, 0x05, 0xd7, 0x84, 0x01, 0x01, 0x09, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: "Only for the person seated. The state follows about two seconds later."
+            verification: "reported"
+          toggle_lady_shower:
+            description: "Start the lady shower, or stop it if it is running."
+            value: [0x11, 0x04, 0xff, 0x00, 0x05, 0xc7, 0xa5, 0x01, 0x01, 0x09, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: "Only for the person seated."
+            verification: "reported"
+          toggle_dryer:
+            description: "Start the dryer, or stop it if it is running."
+            value: [0x11, 0x04, 0xff, 0x00, 0x05, 0xf7, 0xc6, 0x01, 0x01, 0x09, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: "Only for the person seated. Not on every model."
+            verification: "reported"
+          toggle_lid:
+            description: "Open the lid, or close it."
+            value: [0x11, 0x04, 0xff, 0x00, 0x05, 0x76, 0xce, 0x01, 0x01, 0x09, 0x01, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: "Lid motor models only. The lid's position cannot be read."
+            verification: "reported"
+          toggle_odour_extraction:
+            description: "Switch odour extraction on or off."
+            value: [0x11, 0x04, 0xff, 0x00, 0x05, 0x16, 0x08, 0x01, 0x01, 0x09, 0x01, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a23e0000"
+        name: "Request, frame 2"
+        properties: ["write", "write_without_response"]
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a33e0000"
+        name: "Request, frame 3"
+        properties: ["write", "write_without_response"]
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a43e0000"
+        name: "Request, frame 4"
+        properties: ["write", "write_without_response"]
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a53e0000"
+        name: "Reply channel 1"
+        properties: ["notify"]
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a63e0000"
+        name: "Reply channel 2"
+        properties: ["notify"]
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a73e0000"
+        name: "Reply channel 3"
+        properties: ["notify"]
+      - uuid: "3334429d-90f3-4c41-a02d-5cb3a83e0000"
+        name: "Reply channel 4"
+        properties: ["notify"]
+
+payload_formats:
+  StateReply:
+    description: "The joined reply to the state request, without frame bytes. State values are 32 bits, low byte first."
+    fields:
+      - {index: 0, length: 1, name: "message_type", role: "framing", description: "05."}
+      - {index: 1, length: 1, name: "header_byte", role: "framing", description: "ff."}
+      - {index: 2, length: 2, name: "body_length", role: "framing", description: "High byte first."}
+      - {index: 4, length: 2, name: "checksum", role: "framing", description: "Of the body, high byte first."}
+      - {index: 6, length: 1, name: "status", role: "framing", description: "0 is good. 80 means the toilet refused."}
+      - {index: 7, length: 3, name: "address", role: "framing", description: "Node, context and procedure, as asked."}
+      - {index: 10, length: 1, name: "data_length", role: "framing", description: "Bytes that follow."}
+      - {index: 11, length: 1, name: "count", role: "framing", description: "Number of entries."}
+      - {index: 12, length: 1, name: "state_number", role: "framing", description: "First entry: which state, from protocol_details.states."}
+      - {index: 13, length: 4, name: "state_value", type: "uint32", endianness: "little", description: "First entry: its value. More entries follow, 5 bytes each."}
+    parse_rules:
+      - "Look entries up by state number, not by position."
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    command_characteristic: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Rear Shower"
+    command_characteristic: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+    commands: {press: "toggle_rear_shower"}
+  - platform: "button"
+    name: "Lady Shower"
+    command_characteristic: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+    commands: {press: "toggle_lady_shower"}
+  - platform: "button"
+    name: "Dryer"
+    command_characteristic: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+    commands: {press: "toggle_dryer"}
+  - platform: "button"
+    name: "Lid"
+    command_characteristic: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+    commands: {press: "toggle_lid"}
+  - platform: "button"
+    name: "Odour Extraction"
+    command_characteristic: "3334429d-90f3-4c41-a02d-5cb3a13e0000"
+    commands: {press: "toggle_odour_extraction"}
+
+protocol_details:
+  verification: "reported"
+  message: >
+    04 ff, the body length (2 bytes, high byte first), the checksum of the
+    body (2 bytes, high byte first), the body. The body is 01, a context, a
+    procedure, the number of argument bytes, the arguments. A reply starts 05
+    and its body starts with a status.
+  checksum: >
+    16 bits, starting at 1234. For each byte: swap the two halves of the sum;
+    xor the byte in; xor in the low byte shifted right by 4; xor in the sum
+    shifted left by 12; xor in the low byte shifted left by 5. Keep 16 bits
+    after each step.
+  frames: >
+    19 bytes of the message follow one frame byte. The first frame has
+    11 + 2 x (frames - 1); frame i after it has 10 + 2 x i. The first goes to
+    the first request characteristic and frame i to the one after. Wait for
+    the toilet's acknowledgement between frames.
+  frame_types: >
+    The top three bits of a received frame's first byte: 0 single, 1 first of
+    several, 2 continuation, 3 acknowledgement, 4 information (ignore).
+    Types 1 and 2 have a second byte with place and count, so 18 bytes of
+    message.
+  acknowledge: >
+    After a reply, write 70 00 08 00, eight bytes with one bit for each frame
+    received (lowest bit first), and zeros to 20 bytes, to the first request
+    characteristic. For long replies do so every four frames as well.
+  state_request:
+    note: "Procedure 0d, context 1: a count, that many state numbers, zeros to 13 bytes. Never ask for more than eight at once: that stops filter readings until the toilet is unplugged."
+    frames:
+      - "13 04 ff 00 11 a1 49 01 01 0d 0d 08 00 01 02 03 04 05 06 07"
+      - "12 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+  states:
+    0: "someone is seated"
+    1: "rear shower running (on 3 in another owner's toilet)"
+    2: "lady shower running"
+    3: "dryer running"
+    4: "descaling: 0 idle, 1 preparing, 2 waiting, 3 running"
+    5: "descaling minutes left"
+    6: "last error"
+    7: "service state, normally 0"
+  change_reports: >
+    Procedures 11 and then 13, context 1, each four times with the arguments
+    04 01 03 04 05, 04 06 07 08 09, 04 0a 0b 0c 0e, and last 01 0f 00 00 00
+    (11) or 02 0f 0d 00 00 (13).
+  change_report_example: "11 04 ff 00 09 86 40 01 01 11 05 04 01 03 04 05 00 00 00 00"
+  filter: "Procedure 59 with arguments 08 00 01 02 03 07 08 09 0a 00 00 00 00 returns the filter record; entry 7 is the days left."
+  article_numbers:
+    "146.21": "Mera Comfort"
+    "146.20": "Mera Classic"
+    "146.19, 146.24": "Mera Floorstanding"
+    "146.22, 243.64, 243.71": "Sela"
+    "146.07, 146.09, 243.36, 243.46, 243.47": "Tuma Classic"
+    "146.27, 146.29, 146.98, 243.29, 243.48, 243.49, 243.67": "Tuma Comfort"
+    "146.34": "Cama"
+  not_offered: "The same procedure starts descaling and cleaning, calibrates the lid and resets the filter counter. Those are left out."
+
+remaining_unknowns:
+  - "Which commands and state numbers each model has. Only the Mera Comfort was measured."
+  - "Whether a command is accepted when nobody is seated."
+  - "What the service state means."
+  - "The lid's position. The clients' authors looked and found it is not sent."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "torp93/homey-geberit-aquaclean, commit 4911d2e3c9a519abbcf6da41332a00a2161f668f"
+      url: "https://github.com/torp93/homey-geberit-aquaclean/tree/4911d2e3c9a519abbcf6da41332a00a2161f668f"
+      description: "Messages, checksum, test vectors, state numbers measured on a Mera Comfort."
+    - type: "public_implementation"
+      artifact: "jens62/geberit-aquaclean, commit d1f87ca63768b6a217002c0464d59ba79852b438"
+      url: "https://github.com/jens62/geberit-aquaclean/tree/d1f87ca63768b6a217002c0464d59ba79852b438"
+      description: "The same protocol, model numbers, the Alba as a separate protocol."
+
+helpful_urls:
+  - title: "Geberit AquaClean Mera Comfort user manual"
+    url: "https://cdn.data.geberit.com/documents/966.732.00.0_06.pdf"
+    kind: "manual"
+    description: "The vendor's manual for the AquaClean Mera Comfort."

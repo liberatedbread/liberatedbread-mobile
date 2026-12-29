@@ -17,8 +17,8 @@ the raw YAML for that device.
 
 Only the device specs under ``device-specs/devices/`` are listed — those are the
 files the app renders as devices. Each is validated against schema.json (reusing
-``validate_specs``); an invalid spec is reported and left out, because a manifest
-that points the app at a spec it cannot parse is worse than one that omits it.
+``validate_specs``); if any is invalid no manifest is written, because one that
+points the app at a spec it cannot parse is worse than an old one.
 
 The version string is STABLE: byte-identical output on re-run, so a committed
 pack.json shows no diff unless the spec set actually changed. It never calls
@@ -27,7 +27,7 @@ By default it is the number of specs in the pack; override with ``--version`` or
 the ``PACK_VERSION`` environment variable for a release tag.
 
 CI owns the published pack (mirroring device-specs/index.json): the
-`publish-pack` job in `.github/workflows/ci.yml` runs this on every push to main,
+`publish-index` job in `.github/workflows/ci.yml` runs this on every push to main,
 uploads pack.json as a build artifact, and commits it so the app can fetch it
 from raw.githubusercontent.com. Contributors do not carry pack.json in a branch.
 Running it locally is fine — just don't commit the result.
@@ -44,19 +44,12 @@ import json
 import os
 import sys
 
-from jsonschema import Draft202012Validator
-
 # When run as ``python scripts/generate_pack.py`` the script's own directory is
-# on sys.path[0], so the sibling module imports cleanly.
-from validate_specs import (  # noqa: E402
-    DEVICE_SPECS_DIR,
-    REPO_ROOT,
-    load_schema,
-    validate_spec,
-)
+# on sys.path[0], so the sibling modules import cleanly.
+from _specs import DEVICES_DIR, REPO_ROOT, load_schema
+from validate_specs import load_valid_specs, make_validator
 
 PACK_PATH = REPO_ROOT / "pack.json"
-DEVICES_DIR = DEVICE_SPECS_DIR / "devices"
 PACK_NAME = "Liberated Bread Device Specs"
 
 
@@ -68,28 +61,9 @@ def collect_spec_paths() -> tuple[list[str], int]:
     paths sorted for deterministic output. Invalid specs are reported on stderr
     and left out — the caller decides whether a partial set is usable.
     """
-    schema = load_schema()
-    Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema)
-
-    paths: list[str] = []
-    invalid = 0
-    candidates = sorted(
-        set(DEVICES_DIR.glob("*.yaml")) | set(DEVICES_DIR.glob("*.yml"))
-    )
-    for path in candidates:
-        rel = path.relative_to(REPO_ROOT)
-        errors = validate_spec(path, validator)
-        if errors:
-            invalid += 1
-            print(f"SKIP (invalid) {rel}", file=sys.stderr)
-            for err in errors:
-                print(f"    {err}", file=sys.stderr)
-            continue
-        paths.append(rel.as_posix())
-
-    paths.sort()
-    return paths, invalid
+    candidates = set(DEVICES_DIR.glob("*.yaml")) | set(DEVICES_DIR.glob("*.yml"))
+    specs, invalid = load_valid_specs(sorted(candidates), make_validator(load_schema()))
+    return sorted(path.relative_to(REPO_ROOT).as_posix() for path, _ in specs), invalid
 
 
 def resolve_version(specs: list[str], override: str | None) -> str:

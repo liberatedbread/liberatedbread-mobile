@@ -1,0 +1,199 @@
+# Tank Utility / Generac Wi-Fi propane tank monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: bmwtecandy/tank-utility-local-public (MIT) at c0d7e76, 2026-11-15: its
+# receiver, its Wi-Fi tool, its tests and its guide. Its author runs it with TLMW2
+# monitors. Nothing here was run by this project, so every fact is `reported`.
+# The ids and readings in the examples are invented.
+
+device:
+  name: "Tank Utility / Generac Wi-Fi propane tank monitor (TLMW2)"
+  manufacturer: "Tank Utility (Generac)"
+  manufacturer_status: "active"
+  aliases:
+    - "Generac Wi-Fi propane monitor 7005"
+    - "TLMW2-GEN"
+  type: "tank-level-monitor"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+  protocol: "wifi"
+  transport: "http"
+  category: "sensor"
+  notes: >
+    A battery-powered box that reads the dial of a propane tank and sends the level
+    over Wi-Fi. Generac ended the service on 31 July 2025.
+
+    The monitor never answers on the home network. It wakes up, sends plain HTTP to
+    one name and goes back to sleep. A small server of your own can take those
+    messages once your DNS server gives that name its address. The monitor keeps its
+    original firmware and nothing is opened.
+
+    It measures about every six hours and sends the results about once a day.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Don't let it be the only thing that tells you the tank is low or leaking."
+    detail: >
+      Readings arrive once a day at best and can stop without a word. Keep reading
+      the dial, and keep a gas detector where the appliances are.
+
+  identification:
+    default_port: 80
+    notes: "80 is the port on the server that the monitor calls. The monitor itself opens no port, except in set-up mode."
+
+  discovery:
+    none: >
+      It cannot be found: it only calls out. Look for it in the router's device list
+      around the time it reports, or for DNS queries for in.tankutility.com.
+    identity:
+      stable_keys: ["device_id"]
+      display: "device_id"
+      notes: "24 hexadecimal digits, in every message. It is not the MAC address."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The monitor has to know your Wi-Fi, and a DNS server that sends in.tankutility.com to your own server."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "Join the monitor's set-up network and post the settings to it."
+        softap:
+          gateway_ip: "192.168.14.1"
+          port: 80
+          credential_encryption:
+            algorithm: "none"
+        steps:
+          - action: "On your DNS server, answer in.tankutility.com with the address of your own server. Do it for the monitor only, if you can."
+            actor: "user"
+          - action: "Block the monitor from the internet, but not from your DNS server or your own server."
+            actor: "user"
+            notes: "Then it can never take a firmware update or fall back to the old service."
+          - action: "Put the monitor into set-up mode as its instructions say, and join its Wi-Fi network."
+            actor: "user"
+            notes: "How to start set-up mode differs by model, and the source does not describe it."
+          - action: "Read http://192.168.14.1/longid and note the 24 digits."
+            actor: "client"
+            notes: "Do not read /config or /readingkey: they can show the Wi-Fi password and a key."
+          - action: 'POST to http://192.168.14.1/config: {"bssid":"","ssid":"<name>","pass":"<password>","ip":"","mask":"","gw":"","dns1":"<your DNS server>","dns2":"<your DNS server>","phymode":""}'
+            actor: "client"
+            expect: "The answer is ok."
+            notes: "The request with its headers must fit in 1000 bytes. The network has to be 2.4 GHz WPA2, with a password of 8 to 32 bytes."
+          - action: "Wait for a message on your own server. It can take a day."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The source describes none, and none is needed to change networks."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Repeat the set-up with the new network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Name and password of the home network"
+        - "Its id and a reading key"
+      issued_to_client: []
+      notes: "The password crosses the set-up network as readable text."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      The monitor does not check who answers. Your server can only go by the sender's
+      address and the id in the message, and neither is proof.
+
+cloud:
+  required: false
+  vendor_service: "Tank Utility, closed on 31 July 2025"
+  failure_mode: "Without a server that answers, the readings go nowhere."
+  egress:
+    - host: "in.tankutility.com"
+      contacted_by: "device"
+      roles: ["device_cloud"]
+      ports: [{port: 80, protocol: "tcp"}]
+      when_blocked:
+        impact: "breaks"
+        effect: "No readings leave the monitor, and its clock is not set."
+        workaround: "Answer the name with the address of your own server on port 80."
+      verification: "reported"
+      basis: "The open receiver accepts requests for this host name only, and its author recorded them from TLMW2 monitors."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Original firmware, with your own server in place of the closed one after a DNS override."
+  covers: ["tank level", "temperature", "battery voltage", "signal strength", "clock"]
+  not_covered: ["a reading on demand", "changing how often it measures"]
+
+protocol_details:
+  replacement_server:
+    direction: "monitor -> your server"
+    executable_as_device_endpoint: false
+    host_header: "in.tankutility.com"
+    scheme: "http"
+    port: 80
+    tls: false
+    server_authentication: false
+    dns_override_required: true
+    reply_rules:
+      - "Status 200, Content-Type application/json, an exact Content-Length and Connection: close."
+      - "Send a correct Date header. The monitor sets its clock from it."
+      - "Answer 200 only after the readings are saved. Without it, the monitor sends them again."
+    exchange:
+      - order: 1
+        method: "POST"
+        path: "/api/debug"
+        purpose: "Asks for the time."
+        request_example: '{"deviceId":"00000000000000000000a1b2","message":"getting server time","deviceType":"w","time":1794000000}'
+        reply: '{"error":"","statusCode":200}'
+      - order: 2
+        method: "POST"
+        path: "/api/sendreading/{device_id}"
+        purpose: "A list of up to 100 measurements, taken since the last report."
+        request_example: '[{"time":1794000000,"tank":52.8,"temperature":70.0,"voltage":6.0,"rssi":-61}]'
+        reply: '{"statusCode":200,"updateAvailable":false,"error":"","ftt":-1,"r_int":-1,"t_int":-1,"cov":-1,"thresh1":-1,"thresh2":-1,"tcov":-1,"e_int":-1,"f_int":-1,"f_cnt":-1,"bandwidth":0,"fotaAvailable":false}'
+        reply_notes: "-1 leaves a setting as it is. Keep updateAvailable and fotaAvailable false: they offer new firmware."
+    reading_fields:
+      - {name: "time", type: "integer", description: "When it was measured, Unix seconds. The same time again is a repeat, not a new reading."}
+      - {name: "tank", type: "number", unit: "%", description: "Level, 0 to 100."}
+      - {name: "tank_act", type: "number", description: "Not described."}
+      - {name: "temperature", type: "number", unit: "F", description: "At the monitor, degrees Fahrenheit."}
+      - {name: "voltage", type: "number", unit: "V", description: "Battery."}
+      - {name: "sensor_voltage", type: "number", unit: "V", description: "Output of the gauge sensor."}
+      - {name: "rssi", type: "number", unit: "dBm", description: "Wi-Fi signal."}
+      - {name: "sw_rev", type: "string", description: "Firmware version."}
+      - {name: "readingkey", type: "string", description: "Belongs to this monitor. Drop it: never store or log it."}
+
+evidence:
+  code_review: "Paths, fields, replies and limits come from the open receiver and its tests, which its author made from recordings of TLMW2 monitors."
+
+remaining_unknowns:
+  - "How each model enters set-up mode, and the name of its set-up network."
+  - "Whether models other than the TLMW2 send the same messages."
+  - "What the settings in the reply do (ftt, r_int, t_int, cov, thresh1, thresh2, tcov, e_int, f_int, f_cnt). r_int looks like the time between readings."
+  - "Whether tank is already corrected for the dial, or tank_act is."
+
+helpful_urls:
+  - title: "Tank Utility Local"
+    url: "https://github.com/bmwtecandy/tank-utility-local-public"
+    kind: "implementation"
+    description: "The receiver, the Wi-Fi tool and a step-by-step guide."
+  - title: "ESP32 Propane Sensor using parts from a Tank Utility unit"
+    url: "https://github.com/bdwilson/esp-propane-sensor"
+    kind: "implementation"
+    description: "For a monitor whose electronics are dead: keep the gauge sensor and add an ESP32."
+  - title: "Generac 7005 propane tank monitor"
+    url: "https://community.home-assistant.io/t/1039437"
+    kind: "forum"
+    description: "Owners on what to do after the shutdown."

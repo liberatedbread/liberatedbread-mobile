@@ -57,7 +57,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/govee-h5080-plug.md
+- device-specs/devices/govee-h5080-plug.yaml
 
 ## References (URLs only)
 - https://github.com/virtuald/govee-ble-plugs

@@ -17,6 +17,9 @@
   (three `BTConnectThread`/`BTConnectedThread` pairs — likely control / data / aux channels.) No `BluetoothGatt` anywhere in the app. BLE on the HUD exists for ANT+-bridge/sensors, but the phone link is SPP.
 - **The stronger liberation path is the device itself**: Snow2 runs rootable Android 4.1.2 with ADB; owners already sideload XCSoar/XCTrack for paragliding ([paraglidingforum.com 2016-11-20](https://www.paraglidingforum.com/viewtopic.php?p=p506464)) and there's an active XDA thread ([xdaforums Recon Jet/Snow basic info](https://xdaforums.com/t/recon-jet-basic-info.3086703/page-4)).
 - Prior community RE: [github.com/stevenhgs/rib-to-gpx-file-converter](https://github.com/stevenhgs/rib-to-gpx-file-converter) — decodes the proprietary `.rib` activity files the cloud used to convert (Snow2 and Zeal Transcend tested).
+- Two more found 2026-12-27 (reported, not tested here):
+  - [Majkey25/airwave-revival](https://github.com/Majkey25/airwave-revival) (MIT, last change 2026-12-27): replacement HUD and Android apps for the Oakley Airwave 1.5 and Snow2, with offline maps, trip transfer to a phone and GPX export. No root or reflash. Tested only on Recon 3.0 build 6766 (Android 4.1.1).
+  - [recom3/Recom3Ghost](https://github.com/recom3/Recom3Ghost) (MIT, last change 2026-11-23; its reused Recon UI code is Artistic License 2.0): an on-HUD app that races you against an earlier run. A worked example of building for the HUD with plain Android API 16 and installing over ADB.
 
 ## What needs cloud (dead)
 - Firmware updates (ReconOS updates came via engage.reconinstruments.com), `.rib`→GPX conversion service (community tool replaces it), friend live-tracking, trip sync to Engage web.

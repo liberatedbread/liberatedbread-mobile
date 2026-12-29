@@ -55,7 +55,7 @@
 
 ## Spec output (clean-room)
 Write a derived spec in:
-- docs/specs/elk-bledom-led-strip.md
+- device-specs/devices/elk-bledom-led-strip.yaml
 - include message formats, UUIDs, examples, and tests.
 
 ## References (URLs only)

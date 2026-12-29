@@ -777,7 +777,7 @@ entities:
     notes: "Keyed 0x02 diagnostic; local BLE remains independent."
   - platform: "binary_sensor"
     name: "AC Output Enabled"
-    notes: "Read-only decoded keyed 0x0d main row. Advanced attended SET is documented only in protocol_details and is not a generic switch binding."
+    notes: "Read-only decoded keyed 0x0d main row. The attended SET is documented only in protocol_details and is not a generic switch binding."
 
 evidence:
   public_implementation: >

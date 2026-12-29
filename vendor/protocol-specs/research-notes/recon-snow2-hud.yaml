@@ -40,6 +40,8 @@ protocol:
     decoded by community tool rib-to-gpx-file-converter.
   community_re:
     - https://github.com/stevenhgs/rib-to-gpx-file-converter
+    - https://github.com/Majkey25/airwave-revival  # MIT; HUD and Android apps, no root
+    - https://github.com/recom3/Recom3Ghost  # MIT; on-HUD app, API 16
     - https://xdaforums.com/t/recon-jet-basic-info.3086703/page-4
     - https://www.paraglidingforum.com/viewtopic.php?p=p506464
 

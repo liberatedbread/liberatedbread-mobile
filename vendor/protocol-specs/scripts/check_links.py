@@ -29,16 +29,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
-import yaml
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEVICE_SPECS_DIR = REPO_ROOT / "device-specs"
+from _specs import discover_specs, load_yaml
 
 # Sites answer a bare urllib request with a 403 far more often than they answer
 # a browser. Presenting as one is not a trick here: we are checking whether a
@@ -58,11 +55,11 @@ WAYBACK_API = "https://archive.org/wayback/available?url="
 def collect_links(kind: str | None, only_spec: str | None) -> list[tuple[str, str, str, str]]:
     """Return (spec_id, kind, title, url) for every helpful_urls entry."""
     found = []
-    for path in sorted(DEVICE_SPECS_DIR.rglob("*.yaml")):
+    for path in discover_specs():
         spec_id = path.stem
         if only_spec and spec_id != only_spec:
             continue
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        doc = load_yaml(path) or {}
         for entry in doc.get("helpful_urls") or []:
             entry_kind = entry.get("kind", "")
             if kind and entry_kind != kind:
@@ -74,12 +71,14 @@ def collect_links(kind: str | None, only_spec: str | None) -> list[tuple[str, st
 # RFC 2606 reserves these for documentation. device-specs/examples/ uses one
 # deliberately, and it is supposed to 404 — flagging it would leave the checker
 # permanently red and therefore ignored.
+NO_SUCH_HOST = {socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}
 PLACEHOLDER_HOSTS = ("example.com", "example.org", "example.net")
 
 
 def probe(url: str) -> tuple[str, str]:
     """Return (verdict, detail). Verdict is ok / blocked / gone."""
-    if any(host in url for host in PLACEHOLDER_HOSTS):
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if any(host == name or host.endswith("." + name) for name in PLACEHOLDER_HOSTS):
         return "ok", "placeholder"
     request = urllib.request.Request(url, headers={"User-Agent": UA})
     timeout = ARCHIVE_TIMEOUT if "web.archive.org" in url else TIMEOUT
@@ -93,7 +92,13 @@ def probe(url: str) -> tuple[str, str]:
         if exc.code in (404, 410):
             return "gone", str(exc.code)
         return "blocked", str(exc.code)
-    except Exception as exc:  # timeouts, DNS, TLS
+    except urllib.error.URLError as exc:
+        # The name does not exist. EAI_AGAIN and the rest are our own resolver
+        # having trouble, which says nothing about the link.
+        if isinstance(exc.reason, socket.gaierror) and exc.reason.errno in NO_SUCH_HOST:
+            return "gone", "no such host"
+        return "blocked", type(exc.reason).__name__
+    except Exception as exc:  # timeouts, TLS
         return "blocked", type(exc).__name__
 
 

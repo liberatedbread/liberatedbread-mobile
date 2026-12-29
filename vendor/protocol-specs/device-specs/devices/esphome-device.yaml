@@ -200,7 +200,7 @@ device:
     SAFETY. Because a node can be anything, a generic client cannot know what a
     control does: `switch/Pump`, `cover/Gate` and `light/Desk` render
     identically. Treat cover, lock, valve, alarm_control_panel and
-    climate actions as advanced — confirm before sending, show the reported
+    climate actions as needing confirmation — confirm before sending, show the reported
     state, and never fire one as part of a bulk action.
   identification:
     # Deliberately NO mdns_txt_match: this spec is the platform, and its job is
@@ -707,7 +707,7 @@ commands:
         description: "One of the strings from the entity's option list (GET the entity with detail=all to obtain it). An unknown option is rejected."
     verification: "reported"
   cover_open:
-    description: "Open a cover. ADVANCED: a cover can be a garage door, a gate or a shutter — moving one has physical consequences a generic client cannot see."
+    description: "Open a cover. Confirm before sending: a cover can be a garage door, a gate or a shutter — moving one has physical consequences a generic client cannot see."
     transport: "http"
     method: "POST"
     path: "/cover/{entity}/open"
@@ -718,7 +718,7 @@ commands:
         description: "Entity identifier, percent-encoded."
     verification: "reported"
   cover_close:
-    description: "Close a cover. ADVANCED, and the more dangerous direction: a closing cover is the one that can trap something."
+    description: "Close a cover. Confirm before sending; this is the more dangerous direction: a closing cover is the one that can trap something."
     transport: "http"
     method: "POST"
     path: "/cover/{entity}/close"
@@ -740,7 +740,7 @@ commands:
         description: "Entity identifier, percent-encoded."
     verification: "reported"
   cover_set_position:
-    description: "Drive a cover to a position. ADVANCED, as cover_open."
+    description: "Drive a cover to a position. Confirm before sending, as for cover_open."
     transport: "http"
     method: "POST"
     path: "/cover/{entity}/set"

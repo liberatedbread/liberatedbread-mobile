@@ -1,0 +1,356 @@
+# ThermaCELL ProFLEX heated insoles and Heat Pack — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - ThermaCELL app for Android 1.1.1, static analysis: services, PIN, heat levels,
+#   -   broadcast.
+#   - ThermaCELL ProFLEX Heavy Duty user manual: first use, LEDs, safety text.
+
+device:
+  name: "ThermaCELL ProFLEX Heated Insoles and Heat Pack"
+  manufacturer: "Schawbel Technologies (ThermaCELL)"
+  manufacturer_status: "unsupported"
+  aliases: ["ThermaCELL ProFLEX", "ThermaCELL ProFLEX Heavy Duty", "ThermaCELL Heat Pack"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on ThermaCELL insoles by this project."
+  protocol: "ble"
+  type: "heated-insoles"
+  category: "wearable"
+  notes: >
+    Rechargeable heated insoles and a pocket warmer. Each insole is its own
+    Bluetooth device, so a pair needs two connections. Both products work the
+    same way but use different UUIDs.
+
+    The Android app is no longer on Google Play.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The vendor published an app and user manuals but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This controls heated clothing worn against the body. Too high a level,
+      or heat left on unattended, can burn skin.
+    detail: >-
+      Choose the level with the wearer, start low, and show the commanded
+      level at all times. Do not use it on anyone who cannot feel or react to
+      heat. Stay inside the limits given here, which are the vendor app's own.
+      The insoles stay on when the app closes or the phone is off. The manual
+      says only taking the batteries out turns them off completely.
+      Turn the heat off before disconnecting, read the state again after
+      reconnecting, and never re-apply a level without asking. Try a new
+      client on an unworn garment first. This spec is not affiliated with the
+      vendor, whose instructions govern.
+
+  identification:
+    service_uuids:
+      - "779b70ab-9ec4-458f-a7b6-c93f0d5fb3a2"
+      - "ed0833ee-eef2-4e02-b8c4-2506583973d7"
+    notes: "The first is ProFLEX and the second is the Heat Pack. Both are vendor UUIDs, and the app scans for them. The manufacturer data carries status instead of a fixed company ID, so do not match on it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "779b70ab-9ec4-458f-a7b6-c93f0d5fb3a2"
+            - "ed0833ee-eef2-4e02-b8c4-2506583973d7"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app connects directly. A PIN is needed only if the owner set one."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Scan, connect, turn on notifications and read the state before changing the heat."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Insert the charged batteries. The insole starts with the heat off."
+            actor: "user"
+            expect: "The LED flashes red and green."
+          - action: "Scan for the service, connect, and accept the phone's pairing request."
+            actor: "client"
+          - action: "Write 0000, or the owner's PIN, to the PIN characteristic, then read the heat level."
+            actor: "client"
+            expect: "0, 5, 8 or 12. GATT error 0x80 means the PIN is wrong."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the PIN and the name."
+      procedures:
+        - name: "From an app"
+          verified: false
+          basis: "The vendor's app offers this after three wrong PINs. Whether it works without the right PIN was not tested."
+          steps:
+            - action: "Write 01 to the factory reset characteristic."
+              actor: "client"
+              expect: "The unit drops the connection."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["pin"]
+      issued_to_client: []
+      notes: "The unit stores the PIN. The app also has an owner recovery code for a forgotten PIN; it is not recorded here."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    pin:
+      source: "user_chosen"
+      length: 4
+      notes: "0000 until the owner sets one. It is written to a characteristic, not typed into the phone's pairing window."
+    enter_pairing_mode:
+      required: false
+      notes: "The manual has the user accept a Bluetooth pairing request. No button is needed."
+
+  variants:
+    - {model: "ProFLEX", notes: "Insoles. The device name is a number: odd is a left insole, and the matching right one is the next number up."}
+    - {model: "Heat Pack", notes: "Pocket warmer. The heat level cannot be changed while charging."}
+
+services:
+  - uuid: "779b70ab-9ec4-458f-a7b6-c93f0d5fb3a2"
+    name: "ProFLEX"
+    notes: "Insoles only."
+    characteristics:
+      - uuid: "00000020-9ec4-458f-a7b6-c93f0d5fb3a2"
+        name: "PIN"
+        properties: ["write"]
+        notes: "Four ASCII digits. Write them before reading or setting the heat level. A refused operation returns GATT error 0x80, which means the PIN is wrong."
+        commands:
+          send_default_pin:
+            description: "Send 0000, the PIN of a unit that has none set."
+            value: [0x30, 0x30, 0x30, 0x30]
+            verification: "reported"
+          send_pin:
+            description: "Send the owner's four digits, as ASCII."
+            template: ["{pin}"]
+            parameters:
+              pin: {type: "bytes", min_length: 4, max_length: 4, description: "Four ASCII digits, 0x30-0x39."}
+            advanced: true
+            advanced_reason: "On a unit still set to 0000, writing other digits sets them as its new PIN."
+            verification: "reported"
+      - uuid: "00000030-9ec4-458f-a7b6-c93f0d5fb3a2"
+        name: "Heat level"
+        properties: ["read", "write"]
+        notes: "Needs the PIN first."
+        format:
+          - offset: 0
+            length: 1
+            name: "heat_level"
+            type: "uint8"
+            values: {0: "Off", 5: "Low", 8: "Medium", 12: "High"}
+        commands:
+          heat_off:
+            description: "Turn the heat off."
+            value: [0x00]
+            verification: "reported"
+          set_heat_level:
+            description: "Set the heat level. Only these four values are used."
+            template: ["{level}"]
+            parameters:
+              level: {type: "uint8", allowed: [0, 5, 8, 12], labels: ["Off", "Low", "Medium", "High"], description: "Heat level."}
+            verification: "reported"
+      - uuid: "00000050-9ec4-458f-a7b6-c93f0d5fb3a2"
+        name: "Friendly name"
+        properties: ["read", "write"]
+        notes: "UTF-8 text followed by a zero byte. It is also broadcast."
+      - uuid: "00000060-9ec4-458f-a7b6-c93f0d5fb3a2"
+        name: "Factory reset"
+        properties: ["write"]
+        commands:
+          factory_reset:
+            description: "Clear the PIN and name. The unit drops the connection."
+            value: [0x01]
+            advanced: true
+            advanced_reason: "Erases the owner's PIN and name."
+            verification: "reported"
+      - uuid: "000000b0-9ec4-458f-a7b6-c93f0d5fb3a2"
+        name: "Charge monitor"
+        properties: ["read"]
+        notes: "The app reads bit 1 of the first byte as charging. The other bits, and the accelerometer data also said to be here, are not mapped."
+        format:
+          - {offset: 0, length: 1, name: "charging", type: "uint8", mask: 0x02, values: {0: "Not charging", 1: "Charging"}}
+  - uuid: "ed0833ee-eef2-4e02-b8c4-2506583973d7"
+    name: "Heat Pack"
+    notes: "Heat Pack only."
+    characteristics:
+      - uuid: "00000020-eef2-4e02-b8c4-2506583973d7"
+        name: "PIN"
+        properties: ["write"]
+        notes: "Four ASCII digits. Write them before reading or setting the heat level. A refused operation returns GATT error 0x80, which means the PIN is wrong."
+        commands:
+          send_default_pin_pack:
+            description: "Send 0000, the PIN of a unit that has none set."
+            value: [0x30, 0x30, 0x30, 0x30]
+            verification: "reported"
+          send_pin_pack:
+            description: "Send the owner's four digits, as ASCII."
+            template: ["{pin}"]
+            parameters:
+              pin: {type: "bytes", min_length: 4, max_length: 4, description: "Four ASCII digits, 0x30-0x39."}
+            advanced: true
+            advanced_reason: "On a unit still set to 0000, writing other digits sets them as its new PIN."
+            verification: "reported"
+      - uuid: "00000030-eef2-4e02-b8c4-2506583973d7"
+        name: "Heat level"
+        properties: ["read", "write"]
+        notes: "Needs the PIN first."
+        format:
+          - offset: 0
+            length: 1
+            name: "heat_level"
+            type: "uint8"
+            values: {0: "Off", 5: "Low", 8: "Medium", 12: "High"}
+        commands:
+          heat_off_pack:
+            description: "Turn the heat off."
+            value: [0x00]
+            verification: "reported"
+          set_heat_level_pack:
+            description: "Set the heat level. Only these four values are used."
+            template: ["{level}"]
+            parameters:
+              level: {type: "uint8", allowed: [0, 5, 8, 12], labels: ["Off", "Low", "Medium", "High"], description: "Heat level."}
+            verification: "reported"
+      - uuid: "00000050-eef2-4e02-b8c4-2506583973d7"
+        name: "Friendly name"
+        properties: ["read", "write"]
+        notes: "UTF-8 text followed by a zero byte. It is also broadcast."
+      - uuid: "00000060-eef2-4e02-b8c4-2506583973d7"
+        name: "Factory reset"
+        properties: ["write"]
+        commands:
+          factory_reset_pack:
+            description: "Clear the PIN and name. The unit drops the connection."
+            value: [0x01]
+            advanced: true
+            advanced_reason: "Erases the owner's PIN and name."
+            verification: "reported"
+      - uuid: "000000b0-eef2-4e02-b8c4-2506583973d7"
+        name: "Charge monitor"
+        properties: ["read"]
+        notes: "The app reads bit 1 of the first byte as charging. The heat level cannot be changed while charging."
+        format:
+          - {offset: 0, length: 1, name: "charging", type: "uint8", mask: 0x02, values: {0: "Not charging", 1: "Charging"}}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery Service"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+
+payload_formats:
+  Broadcast:
+    description: "Manufacturer data, counting the two company ID bytes."
+    fields:
+      - {index: 0, length: 1, name: "pin_state", description: "0x31, ASCII 1, when a PIN is set."}
+      - {index: 1, length: 1, name: "heat_level", description: "0, 5, 8 or 12, as in the heat level characteristic."}
+      - {index: 2, name: "friendly_name", role: "identity", description: "The rest is the name the owner gave it. Do not log it."}
+    parse_rules:
+      - "Many Bluetooth stacks report the first two bytes as a company ID, low byte first."
+    example: "31 05 4c 65 66 74"
+
+protocol_details:
+  pin_errors: "The app sends the PIN again and retries whenever an operation returns 0x80."
+  led: "Green flashes one, two or three times for low, medium or high. Red flashes when the app selects the insole."
+  update_service: "The app lists service 9e5d1e47-5c13-43a0-8635-82ad38a1386f for firmware updates but this version does not use it."
+
+entities:
+  - platform: "select"
+    name: "Insole Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "00000030-9ec4-458f-a7b6-c93f0d5fb3a2"
+    command_characteristic: "00000030-9ec4-458f-a7b6-c93f0d5fb3a2"
+    state_mapping:
+      value: "heat_level"
+    commands:
+      select_option: "set_heat_level"
+  - platform: "button"
+    name: "Insole Heat Off"
+    icon: "mdi:power-off"
+    command_characteristic: "00000030-9ec4-458f-a7b6-c93f0d5fb3a2"
+    commands:
+      press: "heat_off"
+  - platform: "button"
+    name: "Insole Send Default PIN"
+    icon: "mdi:lock-open"
+    command_characteristic: "00000020-9ec4-458f-a7b6-c93f0d5fb3a2"
+    commands:
+      press: "send_default_pin"
+  - platform: "sensor"
+    name: "Insole Charging"
+    state_characteristic: "000000b0-9ec4-458f-a7b6-c93f0d5fb3a2"
+    state_mapping:
+      value: "charging"
+  - platform: "select"
+    name: "Heat Pack Heat Level"
+    icon: "mdi:heat-wave"
+    state_characteristic: "00000030-eef2-4e02-b8c4-2506583973d7"
+    command_characteristic: "00000030-eef2-4e02-b8c4-2506583973d7"
+    state_mapping:
+      value: "heat_level"
+    commands:
+      select_option: "set_heat_level_pack"
+  - platform: "button"
+    name: "Heat Pack Heat Off"
+    icon: "mdi:power-off"
+    command_characteristic: "00000030-eef2-4e02-b8c4-2506583973d7"
+    commands:
+      press: "heat_off_pack"
+  - platform: "button"
+    name: "Heat Pack Send Default PIN"
+    icon: "mdi:lock-open"
+    command_characteristic: "00000020-eef2-4e02-b8c4-2506583973d7"
+    commands:
+      press: "send_default_pin_pack"
+  - platform: "sensor"
+    name: "Heat Pack Charging"
+    state_characteristic: "000000b0-eef2-4e02-b8c4-2506583973d7"
+    state_mapping:
+      value: "charging"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+
+remaining_unknowns:
+  - "The layout of the raw temperature, ADC and battery monitor characteristics (70, 80 and a0). The app does not read them."
+  - "Whether every ProFLEX version advertises the same data."
+  - "How a firmware update works."
+
+helpful_urls:
+  - title: "ThermaCELL heated products (archived)"
+    url: "https://web.archive.org/web/20180306093101/https://heat.thermacell.com/"
+    kind: "vendor_support"
+    description: "The vendor's old support site for the insoles and Heat Pack."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "ThermaCELL for Android, com.schawbel.thermacell 1.1.1 (59)"
+      sha256: "0f9019898a0e2472e65a803390d0bf43d3113f753f3a09453b155e8e3b8ed8d5"
+      description: "Hash of the APK. Services, PIN, heat levels, charging and broadcast."

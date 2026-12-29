@@ -137,7 +137,7 @@ acknowledgement after exactly the announced number of bytes.
 | `print_ready` | `0x0301` | Announce exact JPEG byte length and two observed `01` constants |
 | `send_jpeg` | raw bytes after `0x0301` | Send the announced JPEG with no per-chunk framing or ACK |
 | receive ACK | `0x0302` | Printer acknowledges image receipt, **not** mechanical completion |
-| `reboot` | `0xFFFF` | Advanced restart request; response and timing are undocumented |
+| `reboot` | `0xFFFF` | Restart request (use only when idle); response and timing are undocumented |
 
 Examples, with all 34 bytes shown in the spec's vector block:
 

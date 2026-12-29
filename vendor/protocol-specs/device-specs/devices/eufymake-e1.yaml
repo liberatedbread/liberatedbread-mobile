@@ -95,7 +95,8 @@ device:
   # Enumeration is cloud (query_fdm_list after login); the per-device key (DSK)
   # and the P2P identity come from the same login. The printer is then reachable
   # locally: the ThroughTek P2P SDK broadcasts a LAN search and connects over the
-  # local segment when it can, falling back to relay/P2P off-LAN. A reply names
+  # local segment when it can, falling back to relay/P2P off-LAN. The search
+  # itself needs no account, so a client can find a printer first. A reply names
   # the device only by its P2P id, so the cloud list is still needed to name and
   # key it — "discover locally, authenticate via cloud".
   discovery:
@@ -115,37 +116,53 @@ device:
               protocol_details.account_login.
           device_list_endpoint:
             method: "POST"
-            url: "/v3/app/query_fdm_list"
+            url: "/v1/app/query_fdm_list"
             response_mapping:
               stable_keys:
-                - source: "json://data[].device_sn"
+                - source: "json://data[].station_sn"
                 - source: "json://data[].p2p_did"
               display:
-                source: "json://data[].device_name"
+                source: "json://data[].station_name"
         notes: >-
-          The only way to learn a printer's identity, its per-device key (DSK,
-          via get_dsk_keys) and its P2P id. Field names (device_sn / p2p_did /
-          device_name) are reconstructed role names, not copied keys — the exact
-          JSON spelling was not recovered. See cloud.auth and
+          The only way to learn a printer's name, its MQTT key and its
+          per-device P2P key (DSK, via get_dsk_keys). The field names are the
+          ones public clients read from the reply. See cloud.auth and
           protocol_details.device_key_dsk.
       - type: "udp_broadcast"
         udp_broadcast:
           port: 32108
+          listen_port: 32108
+          broadcast_address: "255.255.255.255"
+          # Type 0x30 (LAN search), length 0. Four bytes, no payload.
+          probe_hex: "f1300000"
+          passive_ok: false
           response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:p2p_did"
+                key: "p2p_did"
+            display:
+              source: "binary:p2p_did"
+          # Any PPPP camera answers this probe, so check whose id it is.
+          response_match:
+            - source: "binary:p2p_did"
+              match: "regex"
+              value: "^[A-Z]{2}PRAKM-"
         notes: >-
-          ThroughTek PPPP (cs2p2p) LAN search: the P2P SDK broadcasts a
-          connect-by-id probe and a printer on the same subnet answers, which is
-          what brings a session up in LAN mode rather than over relay. The app
-          exposes a bEnableLanSearch / UDP_Port LAN-search entry point and a
-          SearchDeviceApi; the symbols are the older CS2 "PPPP" family (PPPP_*,
-          cs2p2p_*, RlyPort, APILicense, InitString, did:). Port 32108 is the
-          CS2/PPPP LAN default for this stack — a hypothesis, NOT a value
-          recovered from these artifacts; the probe/reply byte formats were not
-          reproduced. A reply identifies a printer only by its P2P id, so the
-          cloud list is still needed to name and key it.
+          ThroughTek PPPP (cs2p2p) LAN search, confirmed against one real E1.
+          It needs no account. The printer answers with a 24-byte message of
+          type 0x41 whose payload is its P2P id; its LAN address is the source
+          address of the reply. protocol_details.lan_discovery has the layout
+          and a worked example. The confirmed client sends from and listens on
+          UDP 32108, repeats the probe every second for five seconds, and also
+          sends to each interface's directed broadcast address. Whether an E1
+          answers a probe sent from another port was not checked. Works on the
+          same subnet only. The id cannot tell an E1 from the maker's plastic
+          printers, whose ids start the same way. The reply has no name and no key, so match its id
+          to `p2p_did` in the cloud list to name and key the printer.
     identity:
-      stable_keys: ["device_sn", "p2p_did"]
-      display: "device_name"
+      stable_keys: ["station_sn", "p2p_did"]
+      display: "station_name"
     static_ip_required: false
 
   setup:
@@ -204,7 +221,7 @@ device:
             reply_path: "data.dsk_keys[].dsk_key"
             notes: >
               Per-printer ThroughTek P2P LOGIN key, from
-              `/v3/app/equipment/get_dsk_keys` (a `/v1/` path is also live). It
+              `/v1/app/equipment/get_dsk_keys`. It
               authenticates the P2P session — the SDK's device-login-with-DSK
               exchange — and is NOT the MQTT payload key. Each reply element also
               carries `expiration` and `about_to_be_replaced`. Exact
@@ -247,11 +264,12 @@ device:
               kind: "verification_code"
               secret: true
               required: false
-              description: "Emailed second-factor code, supplied only when a first login attempt reports second_factor_required."
+              description: "Emailed second-factor code, supplied only after login reports second_factor_required. Ask for a new one after second_factor_invalid."
             - name: "captcha_answer"
               kind: "text"
               required: false
-              description: "Answer to the image captcha, supplied only when login reports captcha_required."
+              image: "capture:captcha_image"
+              description: "The text in the captcha image, supplied only after login reports captcha_required. Every refusal brings a new image, so ask again each time."
           handshakes:
             password_seal:
               type: "ecdh_seal"
@@ -272,7 +290,7 @@ device:
                 reproduced here — so it is a protocol fact, not a per-user secret.
                 Confirmed by sealing a password this way and posting it to the
                 live login endpoint: the server decrypted it and answered
-                `code: 26006` (account not found), not a crypto error.
+                `code: 26006` (email or password incorrect), not a crypto error.
           requests:
             - id: "login"
               name: "Account sign-in"
@@ -286,6 +304,20 @@ device:
                     - host: "https://make-app.ankermake.com"
                       regions: ["US", "CA", "MX", "BR", "AR", "CU", "BS", "AU", "NZ"]
               encoding: "json"
+              headers:
+                # Both are required. Without either one the server answers
+                # code 10000 and never looks at the account.
+                - name: "App_name"
+                  source: "literal:anker_make"
+                - name: "Model_type"
+                  source: "literal:PC"
+                # Only on the retry after second_factor_required.
+                - name: "X-Auth-Token"
+                  source: "capture:auth_token"
+                  optional: true
+                - name: "Country"
+                  source: "input:region"
+                  optional: true
               body:
                 - field: "email"
                   source: "input:email"
@@ -302,11 +334,11 @@ device:
                 - field: "captcha_id"
                   source: "capture:captcha_id"
                   optional: true
-                  description: "Only on a retry after captcha_required (echoed back from the first reply)."
+                  description: "Only on a retry after captcha_required or captcha_invalid: the id from the latest reply."
                 - field: "answer"
                   source: "input:captcha_answer"
                   optional: true
-                  description: "Only on a retry after captcha_required."
+                  description: "Only on a retry after captcha_required or captcha_invalid."
                 - field: "verify_code"
                   source: "input:verification_code"
                   optional: true
@@ -314,7 +346,7 @@ device:
               captures:
                 - name: "auth_token"
                   reply_path: "data.auth_token"
-                  notes: "Bearer for the X-Auth-Token header on later calls; ~30-day life (data.token_expires_at)."
+                  notes: "Bearer for the X-Auth-Token header on later calls; ~30-day life (data.token_expires_at). On a second_factor_required reply it is only a temporary token for the retry: do not store it or list printers with it."
                 - name: "user_id"
                   reply_path: "data.user_id"
                   notes: "MQTT username is 'eufy_' + user_id; the MQTT password is the account email."
@@ -323,38 +355,78 @@ device:
                   notes: "The account's assigned API host for the follow-on calls; falls back to the region host if absent."
                 - name: "captcha_id"
                   reply_path: "data.captcha_id"
-                  notes: "Present on a captcha_required reply; echoed back on the retry."
+                  notes: "In a captcha_required or captcha_invalid reply; echoed back on the retry. Good for one attempt."
+                - name: "captcha_image"
+                  reply_path: "data.item"
+                  notes: "In the same replies: the picture as a data URI, data:image/png;base64,... Show it to the person."
               success:
                 reply_path: "code"
                 equals: 0
               outcomes:
+                # code is 0 here too, so check this before `success`.
+                - reply_path: "data.fa_info.step"
+                  equals: 26052
+                  meaning: "second_factor_required"
+                  clears: ["captcha_id", "captcha_image", "captcha_answer"]
+                  remedy: "Not signed in yet. Ask for the emailed code, then repeat the login with verify_code and with the X-Auth-Token and Country headers. The token is the temporary data.auth_token from this reply."
+                  notes: "From the vendor's web sign-in. Not run with a real account."
                 - reply_path: "code"
-                  in: [26006, 26108]
+                  equals: 10000
+                  meaning: "other"
+                  remedy: "Send the App_name and Model_type headers. The email and password were not checked, so do not report them as wrong."
+                  notes: "Message 'Failed to request.', with HTTP status 200."
+                - reply_path: "code"
+                  in: [26006, 26108, 26156]
                   meaning: "bad_credentials"
+                  clears: ["captcha_id", "captcha_image", "captcha_answer"]
+                  notes: "26006 with the message 'Password length error' means the password is over 20 characters. Show the server's message."
                 - reply_path: "code"
                   equals: 100032
                   meaning: "captcha_required"
-                  remedy: "GET /passport/generate/captcha, show the image, resubmit with captcha_id and the captcha_answer input."
+                  remedy: "Show captcha_image from this reply, then repeat the login with captcha_id and the captcha_answer input. No separate request is needed."
+                  notes: "Comes after repeated failures, whatever the password. In the live test the fifth wrong password in a row brought it."
                 - reply_path: "code"
                   equals: 100033
                   meaning: "captcha_invalid"
+                  clears: ["captcha_answer"]
+                  remedy: "The reply carries a new captcha_id and image. Drop the old answer and ask again."
                 - reply_path: "code"
-                  in: [26050, 26052]
+                  equals: 26052
                   meaning: "second_factor_required"
-                  remedy: "A temporary token is issued and a code emailed; resubmit the login with the verification_code input. A trusted device skips this."
+                  clears: ["captcha_id", "captcha_image", "captcha_answer"]
+                  remedy: "As for data.fa_info.step 26052. A trusted device skips this."
                 - reply_path: "code"
-                  equals: 26105
+                  in: [26050, 26051, 26123]
+                  meaning: "second_factor_invalid"
+                  clears: ["captcha_id", "captcha_image", "captcha_answer", "verification_code"]
+                  remedy: "26050 and 26123: the code is wrong. 26051: it has expired. Ask again."
+                  notes: "Seen in the vendor's phone sign-in, which shares these codes. Not seen from this request."
+                - reply_path: "code"
+                  equals: 100023
+                  meaning: "rate_limited"
+                - reply_path: "code"
+                  in: [26015, 26105]
                   meaning: "account_inactive"
+                - reply_path: "code"
+                  equals: 26084
+                  meaning: "account_locked"
                 - http_status: 401
                   meaning: "reauthenticate"
               verification: "reported"
               notes: >
-                The password-sealing half is confirmed live (the server decrypts
-                the sealed password and returns code 26006 for a throwaway
-                address); a successful code-0 sign-in with a real account was not
-                run here. The regional web surface exposes the same call at
-                `{host}/passport/login`. Fixed non-templated headers
-                (Model_type, App_name: anker_make) are in protocol_details.
+                Checked live on 2026-12-28 against the US and EU hosts with
+                addresses that do not exist. With `App_name` and `Model_type`
+                the answer is code 26006. With neither, with only one, or with
+                the names spelled `App-Name` / `Model-Type`, it is code 10000.
+                `Model_type: PHONE` is accepted too. A body of only email,
+                password and client_secret_info.public_key gets the same 26006,
+                so `ab` is not needed to reach the account check. A public M5
+                client also sends an empty `App_version`, `Os_type: windows`
+                and `Os_version: 10sp1`; the server did not need them here. A
+                successful sign-in (code 0) with a real account was not run.
+                The captcha replies were checked live the same day on the US
+                host, up to a refused answer (100033); no captcha was solved. A
+                captcha_id sent before the server asks for one is ignored.
             - id: "list_printers"
               name: "List the account's printers"
               method: "POST"
@@ -378,6 +450,10 @@ device:
                   meaning: "reauthenticate"
               verification: "reported"
               notes: >
+                Send no body, or an empty JSON object. A public client sends
+                no `App_name` or `Model_type` here; when it knows the user id
+                it adds `Gtoken`, the lowercase hex MD5 of user_id. Whether the
+                server needs `Gtoken` was not checked.
                 Each `data[]` element carries station_sn, station_id,
                 station_name, station_model, sku_number, secret_key, p2p_did,
                 p2p_conn/app_conn (PPPP init strings), wifi_mac and ip_addr. Live
@@ -424,9 +500,9 @@ device:
               dsk_key comes from the separate get_dsk_keys reply
               (data.dsk_keys[]) and is matched back by station_sn.
         steps:
-          - action: "Sign in: POST the account email and the ECDH-sealed password (with the ephemeral client public key) to /v2/passport/login on the regional host. Supply an emailed verification code, or a captcha answer, only if the first attempt asks for one."
+          - action: "Sign in: POST the account email and the ECDH-sealed password (with the ephemeral client public key) to /v2/passport/login on the regional host, with the headers App_name: anker_make and Model_type: PC. Supply an emailed verification code, or a captcha answer, only if the first attempt asks for one."
             actor: "user"
-            expect: "code 0 with data.auth_token, data.user_id and data.domain. 26006/26108 = wrong email or password; 100032 = captcha; 26050/26052 = emailed second factor; five failures cool down and excess locks for 24 hours."
+            expect: "code 0 with data.auth_token, data.user_id and data.domain. 10000 = a required header is missing; 26006/26108 = wrong email or password; 100032 = captcha, with the image in data.item; 100033 = wrong captcha answer, with a new image. If data.fa_info.step is 26052 the sign-in is not finished, even with code 0: enter the emailed code. Repeated failures lock the account for a while."
           - action: "POST /v1/app/query_fdm_list with the X-Auth-Token header to list the account's printers; read each printer's secret_key (MQTT key) and p2p_did."
             actor: "client"
           - action: "POST /v1/app/equipment/get_dsk_keys with {station_sns, invalid_dsks: {}} and the X-Auth-Token header; store each returned dsk_key (the P2P login key) against its station_sn."
@@ -582,10 +658,33 @@ protocol_details:
       encrypted and base64-encoded into the body as `password`, with the
       ephemeral public key as `client_secret_info.public_key`. CONFIRMED live:
       the server decrypts a password sealed this way (it returns code 26006,
-      account-not-found, not a crypto error). The fixed key is published verbatim
+      email or password incorrect, not a crypto error). The fixed key is published verbatim
       in three independent public projects.
+    required_headers:
+      App_name: "anker_make"
+      Model_type: "PC"
+      notes: "Both are required, spelled with an underscore. Without them the reply is code 10000, 'Failed to request.', whatever the email and password. Confirmed live on the US and EU hosts."
     reply: "data carries auth_token (~30 days, token_expires_at), user_id, domain (the API host for later calls), and fa_info.step when a second factor is required."
-    codes: "0 ok; 26006/26108 wrong email or password; 100032 captcha required (+captcha_id, base64 PNG via /passport/generate/captcha); 100033 captcha wrong; 26050/26052 second factor; 26105 inactive; HTTP 401 unauthenticated."
+    codes: "0 ok, unless data.fa_info.step is 26052; 10000 a required header is missing; 26006/26108/26156 wrong email or password; 100032 captcha required; 100033 captcha wrong; 26052 second factor needed; 26050/26123 code wrong; 26051 code expired; 100023 too many attempts; 26015/26105 inactive; 26084 locked; HTTP 401 unauthenticated."
+    captcha:
+      verification: "confirmed"
+      confirmed_on: "The live US host, 2026-12-28, with an address that does not exist. The new-image request was checked on the EU host too."
+      reply: "HTTP 200 with code 100032 or 100033, msg 'Failed to request.', data.captcha_id (a UUID) and data.item (the image as a data URI, a PNG of about 85 x 43 pixels)."
+      new_image: "GET /v2/passport/generate/captcha on the login host answers code 0 with the same two fields. Use it for a 'new image' button. The path without /v2 is a 404 on this host."
+      synthetic_reply_json: '{"code":100032,"msg":"Failed to request.","data":{"captcha_id":"00000000-0000-4000-8000-000000000000","item":"data:image/png;base64,iVBORw0KGgo="}}'
+    second_factor:
+      verification: "reported"
+      basis: "The vendor's web sign-in, read statically."
+      sequence:
+        - "Login answers code 0 with data.fa_info.step 26052 and a temporary data.auth_token."
+        - "Ask for the emailed code."
+        - "Repeat the login with verify_code, X-Auth-Token (the temporary token) and Country (the region code). Seal the password again."
+        - "The next reply without step 26052 has the real token."
+      send_code_again: >
+        POST /v1/app/sendmsg/verify_code and POST /v1/sms/send/verify_code both
+        exist (401 without a token). Their bodies are not known. Starting the
+        login again is the fallback.
+      synthetic_reply_json: '{"code":0,"msg":"Succeed.","data":{"auth_token":"temporary","user_id":"42","fa_info":{"step":26052,"info":""}}}'
     mqtt_identity: "MQTT username 'eufy_'+user_id; MQTT password the account email (confirmed on the M5)."
   password_login:
     verification: "reported"
@@ -636,7 +735,7 @@ protocol_details:
       get_expected_hmac_sha256: "d0d92a8beb4dffc8b0ad9e5c1011e5433368ec364849eea061cefcd7c7ec543c"
       provenance: "Invented key, timestamp, nonce and ciphertext-shaped Base64 text. POST and GET vectors differ only by the documented GET body omission."
   device_key_dsk:
-    fetch_endpoint: "/v3/app/equipment/get_dsk_keys (also /v1/app/equipment/get_dsk_keys)"
+    fetch_endpoint: "/v1/app/equipment/get_dsk_keys"
     scope: "Per device; the client sends {station_sns, invalid_dsks} and stores the returned list of keys."
     use: >
       The DSK is the ThroughTek P2P LOGIN key, not the MQTT key: it authenticates
@@ -646,7 +745,36 @@ protocol_details:
       AES-256-CBC with the fixed IV declared in cloud_mqtt. Exact DSK
       length/encoding, whether it is the raw key or a KDF seed, its
       `expiration` semantics and P2P IV handling remain open questions.
+  lan_discovery:
+    verification: "confirmed"
+    confirmed_on: "One eufyMake E1, by its owner's tool. No packet capture was kept. Public AnkerMake M5 clients use the same port and message types."
+    port: 32108
+    header: "Magic 0xF1 (1 byte), message type (1 byte), payload length (uint16 big-endian)."
+    probe: "f1300000"
+    reply_type: 0x41
+    reply_length: 24
+    reply_payload:
+      - {offset: 4, length: 8, field: "prefix", encoding: "ASCII, padded with NUL"}
+      - {offset: 12, length: 4, field: "number", encoding: "uint32 big-endian"}
+      - {offset: 16, length: 8, field: "suffix", encoding: "ASCII, padded with NUL"}
+    # What `binary:p2p_did` in discovery resolves to. {number:06d} is decimal,
+    # zero-padded to at least six digits.
+    composed_fields:
+      p2p_did: "{prefix}-{number:06d}-{suffix}"
+    known_prefixes: ["USPRAKM"]
+    ignore: "Any other message type, such as 0xE0 (keepalive), and the client's own probe echoed back."
+    synthetic_example:
+      reply_hex: "f141001455535052414b4d000001e2404142434445000000"
+      p2p_did: "USPRAKM-123456-ABCDE"
+      provenance: "Real prefix and layout; the number and suffix are invented."
+    notes: >
+      USPRAKM was seen on one unit. The match in discovery takes the first two
+      letters as a region and allows any pair there; that is a guess, so if a
+      printer is missed, look at its prefix first. A probe sent straight to a known printer address also
+      works on the M5 according to a public client.
   p2p_transport:
+    max_send_bytes: 1240
+    max_send_notes: "The vendor's library refuses to send a larger packet. Split longer frames across several."
     stack: "ThroughTek PPPP / CS2 (cs2p2p) — the older 'PPPP' family, not TUTK-AV."
     symbols: "PPPP_*, cs2p2p_*, LanSearch, ProbeDID, RlyPort (relay port), APILicense, InitString, did:."
     reachability: >
@@ -758,6 +886,12 @@ protocol_details:
   # is the local control surface the static findings above left open. Full write-up
   # (and clean-room scope): research-notes/eufymake-e1-p2p-control.md.
   local_control_observed:
+    # The printer pushes this table as commandType 1144. It was the same in all
+    # four captured sessions.
+    command_timeouts:
+      notes: "Probably seconds, judged by how long the jobs take. The message names no unit."
+      by_command: {1101: 25, 1102: 900, 1104: 185, 1105: 600, 1116: 1500, 1122: 1920, 1131: 60, 1132: 180, 1136: 1920, 1139: 1920, 1172: 1500, 1188: 480, 1201: 1800, 1207: 2820}
+      by_1064_mode: {ai_print_test: 720, bidir_cali_input: 1200, print_cail: 960, print_cail_white: 960, print_test: 600, rotator_cail: 1200, rotator_input: 600, zero_cail: 120, zero_cail_v2_input: 600, zero_cail_v2_print: 960}
     basis: >
       Four owner-authorized Studio sessions, read from pre-encryption logging
       hooks on one owner's own printer. These are plaintext/intermediate
@@ -1125,7 +1259,7 @@ http_endpoints:
     status: "unverified"
     description: "Session establishment step following either password-login variant; account tokens are separate from negotiated request-HMAC keys."
   - method: "POST"
-    path: "/v3/app/query_fdm_list"
+    path: "/v1/app/query_fdm_list"
     name: "List account printers"
     status: "unverified"
     description: >
@@ -1133,7 +1267,7 @@ http_endpoints:
       family) and carries each one's P2P id. Siblings: query_maker_part,
       query_makerpart_list, get_accessories_list.
   - method: "POST"
-    path: "/v3/app/equipment/get_dsk_keys"
+    path: "/v1/app/equipment/get_dsk_keys"
     name: "Fetch per-device key (DSK)"
     status: "unverified"
     description: >
@@ -1281,12 +1415,12 @@ cloud:
       verification: "reported"
       basis: "Public E1 Monitor region-to-broker mapping."
   endpoints:
-    - path: "/v3/app/equipment/get_dsk_keys"
+    - path: "/v1/app/equipment/get_dsk_keys"
       method: "POST"
       name: "Fetch per-device key (DSK)"
       returns: "Per-device DSK(s) for the logged-in account."
       verification: "reported"
-    - path: "/v3/app/query_fdm_list"
+    - path: "/v1/app/query_fdm_list"
       method: "POST"
       name: "List account printers"
       returns: "The account's bound printers and their P2P ids."
@@ -1304,14 +1438,13 @@ local_access:
     command path. Marked identify_only at the device level because the full
     control command set is not yet reproduced.
   covers:
-    - "LAN discovery/reachability shape (cloud enumeration + P2P LanSearch)."
+    - "LAN discovery: the search port, the probe and the reply, with no account needed."
     - "The account-login + ECDH + DSK/P2P-id provisioning flow, so a client can obtain and store the credentials."
     - "The transport shape (MQTT AES/CBC over a ThroughTek P2P tunnel; LAN-direct WebSocket for file transfer)."
     - "The desktop password/API ECDH and request-HMAC constructions, with their GET and response-validation boundaries."
     - "Cloud-MQTT broker authentication, concrete topics, AES-256-CBC MA/MB framing, status query and telemetry field scaling."
   not_covered:
     - "A route to the DSK / P2P id that does not involve an account login."
-    - "The ThroughTek probe/reply byte formats and the confirmed LAN-search port."
     - "Whether a cached DSK + P2P id keep working after the vendor cloud is shut down."
     - "A pre-separated-raster (PRN) path, if one exists over P2P; observed jobs upload an RGBA image the printer rasterises itself."
     - "Fragmented cloud-MQTT C1-C3 reassembly, which the reviewed read-only monitor does not implement."
@@ -1369,6 +1502,8 @@ evidence:
     - "Account sign-in is email + password (password ECDH-sealed to a fixed app key), NOT a key-exchange step; confirmed live to the point of password decryption."
     - "The MQTT payload key is the per-device secret_key (AES-CBC, fixed IV 3DPrintAnkerMake), not the DSK; the DSK is the P2P login key."
     - "query_fdm_list / get_dsk_keys need only the X-Auth-Token; the /v3/pc /openapi key_exchange layer is not part of the token grab (live 401, not 463)."
+    - "Sign-in needs the App_name and Model_type headers. An earlier revision pointed at them without listing them; without them every sign-in fails with code 10000 (live, 2026-12-28)."
+    - "The LAN search port (32108), probe and reply layout are confirmed against a real E1."
   december_followup: >
     Four evidence classes are kept separate. (1) Static inspection of the
     eufyMake Android app and Anker Make Studio native libraries supplied the
@@ -1389,7 +1524,7 @@ evidence:
     installed. No independent client was driven, and the capture host remained
     logged in, so cloud-free bootstrap was not re-established.
   open_questions:
-    - "The confirmed ThroughTek LAN-search UDP port (32108 is the CS2/PPPP stack default, assumed here) and the probe/reply byte formats."
+    - "Whether an E1 answers a LAN search sent from a port other than 32108, and which P2P id prefixes other regions and models use."
     - "DSK exact length/encoding, whether it is the raw P2P key or a KDF seed, its expiration/about_to_be_replaced semantics and P2P IV derivation."
     - "A fresh password grant and fresh key-exchange capture with test-account keys, to validate password encoding and HMACs without relying on source alone."
     - "Whether native AnkerNet/PPCS response validation differs from the inspected desktop JavaScript paths, and whether the missing application-level checks have a practical security impact beyond TLS."
@@ -1414,7 +1549,8 @@ remaining_unknowns:
     The device-side Wi-Fi/factory-reset procedures and their effect on the DSK
     and P2P id.
   - >
-    The discovery/cloud-login/DSK facts are `reported` from static app
-    inspection. The local control-plane facts are observed live on one owner's
+    The LAN search is confirmed on one E1, and the sign-in request is confirmed
+    live up to the account check. The later cloud calls and the DSK facts are
+    `reported` from static app inspection. The local control-plane facts are observed live on one owner's
     own unit (derived facts only) but not independently reproduced against a
     second unit or a clean-room client.

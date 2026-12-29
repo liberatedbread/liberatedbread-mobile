@@ -2,6 +2,10 @@
 
 App-enabled "smart bone" dog toy (wheeled, treat-dispensing). Company dead; control is local BLE.
 
+> **Update 2026-12-28.** There is a spec now: `device-specs/devices/pulsepet-gobone.yaml`. It wins
+> where this note differs. The command format is known. The app never asks for a Bluetooth
+> bond, and it signs in anonymously.
+
 ## What it is
 - GoBone: motorized bone-shaped dog toy by PulsePet Inc. (Dallas, TX). Kickstarter 2016, shipped 2017; on Oprah's Favorite Things 2017 ([Dallas Innovates](https://dallasinnovates.com/dallas-based-gobone-finds-a-spotoprahs-christmas-list/), 2017-11-22).
 - Manual joystick-style driving from the app plus auto-play modes with configurable schedules ("AutoPlaySettings"); treat compartments in the wheels.
@@ -15,7 +19,7 @@ App-enabled "smart bone" dog toy (wheeled, treat-dispensing). Company dead; cont
 ## Local BLE feasibility — STRONG
 - The toy has no Wi-Fi; all control is phone ↔ toy over BLE.
 - App classes are unobfuscated (`com.pulsepet.gobone`, its controller package and BLE-manager class) with explicitly named UUID constants mapping to the standard Nordic UART profile.
-- App uses BLE bonding (dedicated `bonding/Bonding` controllers) — a replacement client likely needs to pair/bond.
+- The app's "bonding" pages are about getting the dog used to the toy, not about Bluetooth. Whether the toy needs a bond is not known.
 - Cloud bits present (Firebase, Google Fit scopes) appear to back optional activity tracking; core driving looks offline — confirm on-device. No forced login observed in static pass, but not ruled out.
 - No prior community RE found (searched 2026-08-03).
 

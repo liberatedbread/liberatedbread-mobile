@@ -1,6 +1,9 @@
 # June Oven support — execution plan
 
-Status: **plan, not yet executed**. Written 2026-08-07. Spans two repos:
+> **Historical record.** The June cloud was due to shut down on 2026-09-22, which
+> has passed. Current facts are in `device-specs/devices/june-oven.yaml`.
+
+Status when written, 2026-08-07: **plan, not yet executed**. Spans two repos:
 `liberatedbread-protocol-specs` (this one) and `liberatedbread-mobile`.
 
 The June cloud dies **2026-09-22** — 46 days from this document. That date shapes

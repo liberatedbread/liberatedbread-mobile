@@ -13,34 +13,31 @@ Usage:
 """
 from __future__ import annotations
 
-import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
 from jsonschema import Draft202012Validator
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DEVICE_SPECS_DIR = REPO_ROOT / "device-specs"
-SCHEMA_PATH = DEVICE_SPECS_DIR / "schema.json"
+from _specs import (
+    DEVICE_SPECS_DIR,
+    REPO_ROOT,
+    SCHEMA_PATH,
+    discover_specs,
+    load_schema,
+    load_yaml,
+)
 
 
-def load_schema() -> dict:
-    """Load and return the parsed device-spec JSON Schema."""
-    with SCHEMA_PATH.open(encoding="utf-8") as fh:
-        return json.load(fh)
+def make_validator(schema: dict) -> Draft202012Validator:
+    """A validator for *schema*, which is itself checked first.
 
-
-def discover_specs() -> list[Path]:
-    """Return every spec YAML under device-specs/, sorted by path.
-
-    Covers the top level plus every subdirectory (``examples/``, ``devices/``,
-    …). ``schema.json`` is not a YAML file so it is naturally excluded.
+    That surfaces schema authoring mistakes early rather than as opaque
+    failures. It takes a while, so make one validator and reuse it.
     """
-    specs = sorted(
-        set(DEVICE_SPECS_DIR.rglob("*.yaml")) | set(DEVICE_SPECS_DIR.rglob("*.yml"))
-    )
-    return specs
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
 
 
 # The values each fixed-width integer parameter type can put on the wire.
@@ -83,17 +80,8 @@ def allowed_out_of_range(node: object, path: str = "$") -> list[str]:
     return errors
 
 
-def validate_spec(path: Path, validator: Draft202012Validator) -> list[str]:
-    """Validate one spec file. Return a list of human-readable error strings.
-
-    An empty list means the spec is valid.
-    """
-    try:
-        with path.open(encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh)
-    except yaml.YAMLError as exc:
-        return [f"YAML parse error: {exc}"]
-
+def document_errors(doc: object, validator: Draft202012Validator) -> list[str]:
+    """Everything wrong with a parsed spec, as readable strings. Empty if valid."""
     if doc is None:
         return ["empty document"]
 
@@ -101,15 +89,43 @@ def validate_spec(path: Path, validator: Draft202012Validator) -> list[str]:
     return [f"{err.json_path}: {err.message}" for err in errors] + allowed_out_of_range(doc)
 
 
+def load_and_check(path: Path, validator: Draft202012Validator) -> tuple[object, list[str]]:
+    """Parse and validate one spec file. Return it with its errors."""
+    try:
+        doc = load_yaml(path)
+    except yaml.YAMLError as exc:
+        return None, [f"YAML parse error: {exc}"]
+    return doc, document_errors(doc, validator)
+
+
+def load_valid_specs(
+    paths: Iterable[Path], validator: Draft202012Validator
+) -> tuple[list[tuple[Path, dict]], int]:
+    """Return ``([(path, spec), ...], invalid_count)`` for the generators.
+
+    Invalid specs are reported on stderr and left out. The caller decides
+    whether a partial set is usable.
+    """
+    valid = []
+    invalid = 0
+    for path in paths:
+        doc, errors = load_and_check(path, validator)
+        if errors:
+            invalid += 1
+            print(f"SKIP (invalid) {path.relative_to(REPO_ROOT)}", file=sys.stderr)
+            for err in errors:
+                print(f"    {err}", file=sys.stderr)
+            continue
+        valid.append((path, doc))
+    return valid, invalid
+
+
 def main() -> int:
     if not SCHEMA_PATH.exists():
         print(f"ERROR: schema not found at {SCHEMA_PATH}", file=sys.stderr)
         return 2
 
-    schema = load_schema()
-    # Surface schema authoring mistakes early rather than as opaque failures.
-    Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema)
+    validator = make_validator(load_schema())
 
     specs = discover_specs()
     if not specs:
@@ -119,7 +135,7 @@ def main() -> int:
     failures = 0
     for path in specs:
         rel = path.relative_to(REPO_ROOT)
-        errors = validate_spec(path, validator)
+        _, errors = load_and_check(path, validator)
         if errors:
             failures += 1
             print(f"FAIL  {rel}")

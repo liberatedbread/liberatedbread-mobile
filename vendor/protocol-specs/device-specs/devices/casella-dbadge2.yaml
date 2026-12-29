@@ -1,0 +1,235 @@
+# Casella dBadge2 noise dosimeter — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Casella Airwave for Android 131280.09.10 (910), static analysis:
+#     broadcast, services, messages.
+#   - dBadge2 field guide FG65: Bluetooth menu.
+
+device:
+  name: "Casella dBadge2 Noise Dosimeter"
+  manufacturer: "Casella"
+  manufacturer_status: "active"
+  aliases: ["dBadge2", "dBadge2 Plus", "dBadge2 Pro"]
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on a dBadge2 by this project."
+  protocol: "ble"
+  type: "noise-dosimeter"
+  category: "sensor"
+  notes: >
+    A noise meter worn on the shoulder at work. It broadcasts its main levels
+    and dose, so a client can read it without connecting. A connection adds
+    every other level, octave bands, and starting and stopping a run.
+
+    The same app also reads the Casella Apex2 air pump, which is not covered.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Casella publishes an app but no protocol."
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Stopping or pausing a run cuts short a person's noise exposure record."
+    detail: "Start and stop only with the agreement of whoever is running the survey. The levels here are not a replacement for the instrument's own record."
+
+  identification:
+    manufacturer_data:
+      company_id: 717
+      company_id_hex: "0x02CD"
+      description: "cd 02 on air. The second byte is the product: 2 is the dBadge2. The Apex2 pump sends cd 03."
+    notes: "The app matches on these two bytes."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 717
+        notes: "The readings are in this data; see payload_formats."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Listening needs no setup."
+    methods:
+      - type: "ble_direct"
+        name: "Listen, or connect"
+        verified: false
+        basis: "Static analysis of the vendor's app and the field guide."
+        description: "Read the broadcast. Connect only for more levels or control."
+        ble:
+          pairing_required: false
+          service_uuid: "ccaa55ee-7777-aa14-8000-2742f1ba77cc"
+        steps:
+          - action: "Switch the dosimeter on. If it does not show up, select Bluetooth in its configuration menu."
+            actor: "user"
+          - action: "Decode manufacturer data that starts cd 02."
+            actor: "client"
+            expect: "Levels that match the display."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Readings are broadcast in the clear, and no password was found on the control messages."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing step was found. An employer can disable Bluetooth on the dosimeter altogether."
+
+services:
+  - uuid: "ccaa55ee-7777-aa14-8000-2742f1ba77cc"
+    name: "Dosimeter"
+    notes: "Messages are ASCII, <number(values)>. After connecting: turn on notifications on both characteristics, with 100 ms after each, send hello, wait for a message starting <16, then get_run_state and live_on."
+    characteristics:
+      - uuid: "ccaa55ee-7777-aa14-aae1-112855353cc1"
+        name: "Commands and replies"
+        properties: ["write", "notify"]
+        notes: "A message can span several notifications. Join them until >."
+        commands:
+          hello:
+            description: "Say who is connecting. Send this first."
+            template: [0x3C, 0x31, 0x36, 0x28, "{client_id}", 0x29, 0x3E]
+            parameters:
+              client_id: {type: "string", min_length: 1, max_length: 17, description: "Text that identifies this client. The app sends one shaped like a Bluetooth address."}
+            verification: "reported"
+          get_run_state:
+            description: "Ask if a run is going. The answer is <19(n)>. The app asks again after 2 seconds of silence."
+            value: [0x3C, 0x31, 0x39, 0x28, 0x29, 0x3E]
+            verification: "reported"
+          live_on:
+            description: "Start the live readings on the other characteristic."
+            value: [0x3C, 0x31, 0x35, 0x28, 0x31, 0x29, 0x3E]
+            verification: "reported"
+          live_off:
+            description: "Stop the live readings."
+            value: [0x3C, 0x31, 0x35, 0x28, 0x30, 0x29, 0x3E]
+            verification: "reported"
+          stop_run:
+            description: "End the run."
+            value: [0x3C, 0x31, 0x39, 0x28, 0x30, 0x2C, 0x30, 0x29, 0x3E]
+            verification: "reported"
+          start_run:
+            description: "Start a run, or carry on after a pause."
+            value: [0x3C, 0x31, 0x39, 0x28, 0x31, 0x29, 0x3E]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Starts a new exposure record. The app asks for a 3-second hold."
+          pause_run:
+            description: "Pause the run."
+            value: [0x3C, 0x31, 0x39, 0x28, 0x32, 0x29, 0x3E]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Noise is not counted while paused, so the dose will read low."
+      - uuid: "ccaa55ee-7777-aa14-aae1-112855353cc2"
+        name: "Live readings"
+        properties: ["notify"]
+        notes: "<I(id,value)> is a reading; see protocol_details.reading_ids. <A(n)> is an alarm. Join notifications until >."
+
+payload_formats:
+  BroadcastCommon:
+    description: "Manufacturer data including the two company bytes. These fields are always there. Two-byte and four-byte numbers are low byte first."
+    fields:
+      - {index: 0, length: 2, name: "company", role: "framing", description: "cd 02."}
+      - {index: 2, length: 4, name: "serial_number", role: "identity", description: "Two digits per byte; drop the first digit. Do not log it."}
+      - {index: 6, length: 1, name: "run_hours", unit: "h"}
+      - {index: 7, length: 1, name: "run_minutes", unit: "min"}
+      - {index: 8, length: 1, name: "run_seconds", unit: "s"}
+      - {index: 9, length: 1, name: "state", description: "Bits 0-1: 0 stopped, 1 running, 2 paused."}
+      - {index: 10, length: 1, name: "layout", role: "framing", description: "The top two bits: 01 is BroadcastLaeq, 10 is BroadcastLavg. Bit 5 set means a 5 dB exchange rate, clear means 3 dB."}
+      - {index: 25, length: 1, name: "battery", unit: "%", description: "Looks like a percentage: the app divides it by 20 to pick an icon."}
+    parse_rules:
+      - "Some systems hand over the company ID separately. The data then starts at index 2."
+  BroadcastLaeq:
+    description: "Levels when byte 10 & 0xC0 is 0x40. ffff means no reading."
+    fields:
+      - {index: 11, length: 2, name: "laeq", unit: "dB", scale: 0.1}
+      - {index: 13, length: 2, name: "lcpk", unit: "dB", scale: 0.1}
+      - {index: 15, length: 2, name: "lzpk", unit: "dB", scale: 0.1}
+      - {index: 17, length: 2, name: "lex_8h", unit: "dB", scale: 0.1}
+      - {index: 19, length: 2, name: "laf", unit: "dB", scale: 0.1}
+  BroadcastLavg:
+    description: "Levels when byte 10 & 0xC0 is 0x80. All f means no reading."
+    fields:
+      - {index: 11, length: 4, name: "dose", unit: "%", scale: 0.1}
+      - {index: 15, length: 2, name: "lavg", unit: "dB", scale: 0.1}
+      - {index: 17, length: 2, name: "lasmx", unit: "dB", scale: 0.1}
+      - {index: 19, length: 2, name: "lzpk", unit: "dB", scale: 0.1}
+      - {index: 21, length: 2, name: "las", unit: "dB", scale: 0.1}
+      - {index: 23, length: 1, name: "threshold", unit: "dB", description: "A setting."}
+      - {index: 24, length: 1, name: "criterion", unit: "dB", description: "A setting."}
+
+protocol_details:
+  run_states: {0: "stopped", 1: "running", 2: "paused"}
+  reading_ids:
+    1: "Run state"
+    2: "Battery, hours left"
+    3: "Memory free, %"
+    4: "Start time"
+    5: "Run time"
+    11: "LAS, dB"
+    12: "LAF, dB"
+    13: "LAeq, dB"
+    14: "LCeq, dB"
+    15: "LAIeq, dB"
+    16: "LApk, dB"
+    17: "LCpk, dB"
+    18: "LZpk, dB"
+    19: "LAFmx, dB"
+    20: "LASmx, dB"
+    21: "LCeq minus LAeq, dB"
+    22: "Movement, %"
+    40: "LAVG, dB"
+    41: "8-hour TWA, dB"
+    42: "Projected TWA, dB"
+    43: "Dose, %"
+    44: "Projected dose, %"
+    47: "LEP,d, dB"
+    49: "LEX,8h, dB"
+  octave_bands: "111 to 119 and 131 to 139 are octave bands from 31.5 Hz to 8 kHz, in dB."
+
+entities:
+  - {platform: "button", name: "Stop Run", icon: "mdi:stop", command_characteristic: "ccaa55ee-7777-aa14-aae1-112855353cc1", commands: {press: "stop_run"}}
+
+remaining_unknowns:
+  - "What the dosimeter does with the client's identity."
+  - "What the alarm numbers mean."
+  - "Bits 4 and 5 of the state byte."
+  - "How to download stored runs."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Casella Airwave for Android, com.casellasolutions.airwave 131280.09.10 (910)"
+      sha256: "ebbe8cbd899c7dbf0453822e70ff562fca87ccbfebd0256788892bf15591989b"
+      description: "Hash of the XAPK."
+
+helpful_urls:
+  - title: "dBadge2 field guide"
+    url: "https://www.casellasolutions.com/product_support/noisemonitoring/dbadge2/dBadge2-Field-Guide-FG65-03-ENGLISH.pdf"
+    kind: "manual"
+    description: "The dBadge2, dBadge2 Plus and dBadge2 Pro."
+  - title: "Casella Airwave"
+    url: "https://play.google.com/store/apps/details?id=com.casellasolutions.airwave"
+    kind: "vendor_support"
+    description: "Casella's app for the dBadge2 and Apex2."

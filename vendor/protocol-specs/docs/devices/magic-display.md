@@ -16,7 +16,7 @@ Bluetooth-controlled LED displays for shoes, bags, hats, and crafts. Uses a Quin
 | Display | Monochrome LED matrix (5x36, 12x48, 14x56, or 16x64) |
 | Chipset | Quintic (NXP QN-series) |
 | Radio | BLE |
-| FCC ID | Unknown |
+| FCC ID | `2A5NB-HSH-001` for one product that uses the app, a 5×28 bracelet by Shenzhen Haocaiyang; others unknown |
 | Max connections | 6 simultaneous devices (app-side limit in the app's configuration) |
 
 ## Protocol Summary
@@ -84,13 +84,13 @@ All commands are 16-byte fixed-length packets (plaintext, before AES encryption)
 | SMVEW n | `[6, 'S','M','V','E','W', n]` | DIY sync draw: 1 = enter, 0 = exit, 2 = save-and-exit |
 | STOPR | `[5, 'S','T','O','P','R']` | Stop music/rhythm mode |
 
-The sibling Shining Glasses multi-frame `MANY <count> <profile>` … `MANCPOK` transaction does **not** exist in this app (no such command or dispatch code in the decompiled APK); animation upload here is a plain DATS/data/DATCP transfer. All command bytes above are verified directly against com.tirohk.magicdisplay 1.5.6 by static analysis of its protocol-agreement class.
+The sibling Shining Glasses multi-frame `MANY <count> <profile>` … `MANCPOK` transaction does **not** exist in this app (no such command or dispatch code in the decompiled APK). The app picks a built-in animation with `ANIM n`; uploading your own is not established. All command bytes above are verified directly against com.tirohk.magicdisplay 1.5.6 by static analysis of its protocol-agreement class.
 
 ### Data Transfer Protocol
 
 1. **DATS** on WRITE1: `[8, 'D','A','T','S', len_hi, len_lo, 0, link_flag]`
 2. Device responds **DATSOK** on notify
-3. Send data chunks on WRITE2: `[payload_len, ...data]` — 16-byte blocks carrying up to 15 payload bytes each, **each block AES-128-ECB encrypted** with the same static key; 60 ms pacing for images, 50 ms for animations. No per-chunk acknowledgement; flow control is timing-only.
+3. Send data chunks on WRITE2: `[payload_len, ...data]` — 16-byte blocks carrying up to 15 payload bytes each, **each block AES-128-ECB encrypted** with the same static key, one every 60 ms. The app does not wait for a per-chunk acknowledgement; flow control is timing-only.
 4. **DATCP** on WRITE1: `[5, 'D','A','T','C','P']`
 5. Device responds **DATCPOK** on notify
 
@@ -101,18 +101,24 @@ Reported via STYPE response after connection:
 | Type | Grid (WxH) | Bitmap bytes | Notes |
 |------|------------|-------------|-------|
 | STYPE5X36 | 5 x 36 | 36 | 1 byte/col, 5 bits used |
-| STYPE5X36N | 5 x 72 | 72 | Two linked 5x36 |
+| STYPE5X36N | 5 x 72 | 72 | Two linked 5x36; packed the 12x48 way |
 | STYPE12X48 | 12 x 48 | 72 | Column-pair encoding |
 | STYPE12X48N | 12 x 96 | 144 | Two linked 12x48 |
-| STYPE16X64 | 16 x 64 | 128 | 2 bytes/col (rows 0-7, 8-15) |
+| STYPE14X56 | 14 x 56 | — | The app knows this size but cannot send it an image |
+| STYPE16X64 | 16 x 64 | 128 | 2 bytes/col (rows 0-7, 8-15); 256 bytes when drawing on a linked pair |
 
 ### Bitmap Encoding
 
-Monochrome, 1-bit-per-pixel (any RGB channel >= 128 = ON):
+Monochrome, 1 bit per pixel. A pixel is on when any RGB channel is 128 or more on
+the 5x36 packer, and **above** 128 on the other two:
 
 - **5x36**: 1 byte per column, bits 4-0 = rows 0-4
-- **12x48**: Column pairs produce 3 bytes per pair (packed 12-bit rows)
+- **12x48**: 3 bytes per pair of columns: first column rows 0-7; rows 8-11 of the
+  first column (high half) and the second (low half); second column rows 0-7
 - **16x64**: 2 bytes per column, byte 0 = rows 0-7 (bits 7-0), byte 1 = rows 8-15
+
+`STYPE5X36N` uses the 12x48 packer, not the 5x36 one. The spec has a small worked
+example for each packer and for the encryption.
 
 ### Connection Sequence
 

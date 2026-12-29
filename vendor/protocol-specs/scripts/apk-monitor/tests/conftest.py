@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from config import ModelConfig, ResolvedPaths
+from re_agents import DOC_CANDIDATES, SPEC_CANDIDATES
 
 
 @pytest.fixture
@@ -36,11 +37,12 @@ def tmp_root(tmp_path):
     (prompts / "AGENT_META_PROMPT.md").write_text("You are a test RE agent.")
 
     # Create device-specs dirs
-    (tmp_path / "device-specs" / "candidates").mkdir(parents=True)
+    (tmp_path / SPEC_CANDIDATES).mkdir(parents=True)
     (tmp_path / "device-specs" / "devices").mkdir(parents=True)
 
     # Create docs dirs
-    (tmp_path / "docs" / "devices" / "candidates").mkdir(parents=True)
+    (tmp_path / "docs" / "devices").mkdir(parents=True)
+    (tmp_path / DOC_CANDIDATES).mkdir(parents=True)
 
     return tmp_path
 

@@ -1,0 +1,346 @@
+# NETGEAR Nighthawk and Orbi routers, local SOAP API: Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "NETGEAR Nighthawk and Orbi routers (local SOAP API)"
+  manufacturer: "NETGEAR"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No router was used. The calls come from the pynetgear library, including
+      its recorded requests and replies, and from static analysis of the
+      Nighthawk app 2.54.2. Models and firmware differ in what they support.
+  protocol: "wifi"
+  category: "network"
+  type: "router"
+  pictogram: "router"
+  transport: "soap"
+  integration: "identify_only"
+  admin_url: "http://{address}/"
+  aliases:
+    - "Nighthawk"
+    - "Orbi"
+  companion_apps:
+    - name: "NETGEAR Nighthawk"
+      package: "com.netgear.netgearup"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "NETGEAR does not publish this API. pynetgear and Home Assistant use it."
+  notes: >
+    NETGEAR home routers answer SOAP requests on the local network. With the
+    router's admin password a client can read the model, the attached devices and
+    the traffic meter, block a device, switch guest Wi-Fi and restart the router.
+    For the Orbi RBR20 on firmware 2.7.6.6, netgear-orbi-rbr20 has the session
+    details of that exact version.
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "Remember the certificate on first use. Do not fall back to plain HTTP if HTTPS fails, because the password would be sent in clear."
+    notes: >
+      Read http://<router>/currentsetting.htm, which needs no login. Lines such as
+      Model=R7000 identify a NETGEAR router. A web page in reply means it is not one.
+      routerlogin.net reaches the router from its own network.
+
+  discovery:
+    none: >
+      The router is normally the default gateway. Try that address and check
+      currentsetting.htm.
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Starts from a router that already works. First installation is not covered."
+    methods:
+      - type: "none"
+        verified: false
+        description: "Find the router and log in with its admin password."
+        steps:
+          - action: "GET http://<gateway>/currentsetting.htm and read Model, LoginMethod and SOAP_HTTPs_Port."
+            actor: "client"
+          - action: "Enter the password used for the router's own web page. The user name is admin."
+            actor: "user"
+          - action: "Log in with the call that LoginMethod asks for, then call get_info."
+            actor: "client"
+            expect: "ResponseCode 000 and the model name."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases the router's settings, including the admin password and Wi-Fi names."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "NETGEAR's R7000 and RAX80 user manuals. Other models may differ."
+          steps:
+            - action: "With the router on, hold the Reset button on the back with a straightened paper clip for 10 seconds."
+              actor: "user"
+              expect: "The Power light blinks white, and the router restarts with its original settings."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The router is the network. If the login stops working, log in again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Admin password", "Wi-Fi passwords"]
+      issued_to_client: ["A session cookie, on routers with LoginMethod 2"]
+      notes: "GetAttachDevice and currentsetting.htm reveal who is at home and the firmware version. Keep them out of logs."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The admin password is the only authorisation. There is no button to press."
+
+soap_common:
+  path: "/soap/server_sa/"
+  method: "POST"
+  headers:
+    Content-Type: "text/xml;charset=utf-8"
+    SOAPAction: "{service}#{action}"
+  envelope: |
+    <?xml version="1.0" encoding="utf-8" standalone="no"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+    <SOAP-ENV:Header>
+    <SessionID>A7D88AE69687E58D9A00</SessionID>
+    </SOAP-ENV:Header>
+    <SOAP-ENV:Body>
+    <M1:{action} xmlns:M1="{service}">
+    {arguments}</M1:{action}>
+    </SOAP-ENV:Body>
+    </SOAP-ENV:Envelope>
+  notes: >
+    SessionID is the same fixed text for every client, not a secret. Escape XML
+    characters in every argument.
+
+commands:
+  login_v2:
+    description: "Log in when LoginMethod is 2 or higher but below 3. Keep the cookie from Set-Cookie and send it with every later call."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "SOAPLogin"
+    arguments: {Username: "{username}", Password: "{password}"}
+    parameters: &login
+      username: {type: "string", source: "credential:username", description: "Normally admin."}
+      password: {type: "string", source: "credential:password", description: "Router admin password. Never log it."}
+    verification: "reported"
+  login_v1:
+    description: "Log in when LoginMethod is missing or below 2. The router then remembers the client's address; there is no cookie."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:ParentalControl:1"
+    action: "Authenticate"
+    arguments: {NewUsername: "{username}", NewPassword: "{password}"}
+    parameters: *login
+    notes: "The recorded request puts Authenticate in the body without a namespace prefix."
+    verification: "reported"
+  get_info:
+    description: "Model, firmware and serial number."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceInfo:1"
+    action: "GetInfo"
+    arguments: {}
+    returns:
+      - {name: "ModelName", description: "Model, such as R7000."}
+      - {name: "Firmwareversion", description: "Firmware version."}
+      - {name: "SerialNumber", description: "Serial number. Personal, so do not log it."}
+      - {name: "DeviceName", description: "Name on the network."}
+    verification: "reported"
+  get_attached_devices:
+    description: "Everything connected to the router, in one text value. See payload_formats.NewAttachDevice."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceInfo:1"
+    action: "GetAttachDevice"
+    arguments: {}
+    returns:
+      - {name: "NewAttachDevice", type: "string"}
+    verification: "reported"
+  get_attached_devices_2:
+    description: "The same list as XML, with more detail. Slower, and not on every model."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceInfo:1"
+    action: "GetAttachDevice2"
+    arguments: {}
+    returns:
+      - {name: "NewAttachDevice", description: "Device elements with IP, Name, MAC, ConnectionType, SSID, Linkspeed, SignalStrength, AllowOrBlock, DeviceType and DeviceModel."}
+    verification: "reported"
+  get_traffic_meter:
+    description: "Data used today, yesterday, this week, this month and last month. The traffic meter must be on."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "GetTrafficMeterStatistics"
+    arguments: {}
+    returns:
+      - {name: "NewTodayUpload", type: "number", unit: "MB", description: "Also NewTodayDownload, and the same for Yesterday."}
+      - {name: "NewWeekUpload", type: "string", unit: "MB", description: "total/average, such as 6.19/0.88. Also Download, and the same for Month and LastMonth."}
+      - {name: "NewTodayConnectionTime", type: "string", description: "Hours and minutes, HH:MM."}
+    verification: "reported"
+  get_block_status:
+    description: "Whether access control is on."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "GetBlockDeviceEnableStatus"
+    arguments: {}
+    verification: "reported"
+  configuration_started:
+    description: "Send before any change."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "ConfigurationStarted"
+    arguments: {NewSessionID: "A7D88AE69687E58D9A00"}
+    verification: "reported"
+  configuration_finished:
+    description: "Send after a change so the router applies it. Not sent after a restart."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "ConfigurationFinished"
+    arguments: {NewStatus: "ChangesApplied"}
+    verification: "reported"
+  set_device_access:
+    description: "Allow or block one device. Access control must be on for a block to work."
+    advanced: true
+    advanced_reason: "Blocking the wrong device, including the one you are using, cuts it off."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "SetBlockDeviceByMAC"
+    arguments: {NewAllowOrBlock: "{access}", NewMACAddress: "{mac}"}
+    parameters:
+      access: {type: "string", enum: ["Allow", "Block"]}
+      mac: {type: "string", description: "MAC address as the router lists it."}
+    verification: "reported"
+  get_guest_wifi:
+    description: "Whether the 2.4 GHz guest network is on."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:WLANConfiguration:1"
+    action: "GetGuestAccessEnabled"
+    arguments: {}
+    returns:
+      - {name: "NewGuestAccessEnabled", description: "1 on, 0 off."}
+    verification: "reported"
+  set_guest_wifi:
+    description: "Switch the 2.4 GHz guest network. Some models use SetGuestAccessEnabled2 instead."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:WLANConfiguration:1"
+    action: "SetGuestAccessEnabled"
+    arguments: {NewGuestAccessEnabled: "{enabled}"}
+    parameters:
+      enabled: {type: "string", enum: ["0", "1"], description: "1 on, 0 off."}
+    verification: "reported"
+  reboot:
+    description: "Restart the router. Everyone loses the network for a few minutes."
+    advanced: true
+    advanced_reason: "Takes the whole network down while it restarts."
+    transport: "soap"
+    service: "urn:NETGEAR-ROUTER:service:DeviceConfig:1"
+    action: "Reboot"
+    arguments: {}
+    verification: "reported"
+
+payload_formats:
+  currentsetting:
+    description: "Reply to GET /currentsetting.htm: one Key=Value per line."
+    delimiter: "="
+    fields:
+      - {name: "Model", description: "Router model."}
+      - {name: "Firmware", description: "Firmware version."}
+      - {name: "LoginMethod", description: "Below 2 or missing: login_v1. 2.x: login_v2. 3: needs a token this spec does not cover."}
+      - {name: "SOAP_HTTPs_Port", description: "When present and not 0, use HTTPS on this port."}
+    example: |
+      Firmware=V1.0.11.100
+      Model=R7000
+      LoginMethod=2.0
+      SOAP_HTTPs_Port=443
+  NewAttachDevice:
+    description: "The attached devices: a count, then one entry per device after each @. Values in an entry are separated by ;."
+    delimiter: ";"
+    fields:
+      - {index: 0, name: "number", role: "framing", description: "Position in the list, from 1."}
+      - {index: 1, name: "ip", role: "identity", description: "IP address."}
+      - {index: 2, name: "name", description: "Device name."}
+      - {index: 3, name: "mac", role: "identity", description: "MAC address."}
+      - {index: 4, name: "connection", description: "wired or wireless. Missing on some models."}
+      - {index: 5, name: "link_rate", description: "Mbit/s. Empty for wired devices."}
+      - {index: 6, name: "signal", description: "Percent."}
+      - {index: 7, name: "access", description: "Allow or Block. Missing on some models."}
+    parse_rules:
+      - "The count can be wrong. Use the entries that are there."
+      - "0 or an empty value means no devices."
+      - "Names can arrive as &lt;unknown&gt; and need a second round of unescaping."
+    example: "2@1;192.168.1.50;phone;aa:bb:cc:dd:ee:01;wireless;72;88@2;192.168.1.51;desktop;aa:bb:cc:dd:ee:02;wired;;100"
+  ResponseCode:
+    description: "Result of a call, inside the SOAP body. HTTP status is 200 even when the call failed."
+    values:
+      "000": "Done. 0 is the same."
+      "001": "Busy or not finished"
+      "401": "Log in again"
+      "402": "Missing or bad argument"
+      "404": "Not supported by this model"
+      "423": "Locked after too many logins. Stop trying"
+      "501": "Failed or unknown call"
+      "503": "Busy"
+    parse_rules:
+      - "Match elements by their name without the namespace. One recorded router misspells it as urn:NETGEAT-ROUTER."
+
+protocol_details:
+  verification: "reported"
+  ports:
+    preferred: "SOAP_HTTPs_Port from currentsetting.htm, over HTTPS."
+    otherwise: "Try 5000, then 80, over HTTP. pynetgear also knows 5555 and 443 over HTTPS."
+  change_sequence: ["configuration_started", "the change", "configuration_finished"]
+  other_guest_calls: ["Get5GGuestAccessEnabled", "Set5GGuestAccessEnabled", "GetGuestAccessEnabled2", "SetGuestAccessEnabled2"]
+
+cloud:
+  required: false
+  vendor_service: "NETGEAR account, used by the app for remote access"
+  failure_mode: "Local calls keep working on routers with LoginMethod below 3."
+
+local_access:
+  status: "native"
+  summary: "The router answers on the local network with its admin password."
+  covers: ["Model and firmware", "Attached devices", "Traffic meter", "Blocking a device", "Guest Wi-Fi", "Restart"]
+  not_covered: ["Routers with LoginMethod 3", "First installation", "Firmware updates"]
+
+evidence:
+  artifacts:
+    - type: "open_source"
+      artifact: "MatMaul/pynetgear@d9b34149b110cd91fbccc5fff7a285a1221af5dd"
+      url: "https://github.com/MatMaul/pynetgear"
+      description: "Requests, recorded replies and parsing."
+    - type: "static_analysis"
+      artifact: "com.netgear.netgearup 2.54.2.5699"
+      sha256: "2710e54d144f7c463bba20d8a4624d11b342d958b18337c21e164b3883452215"
+      description: "currentsetting.htm fields, login choice, ports and response codes."
+
+helpful_urls:
+  - title: "pynetgear"
+    url: "https://github.com/MatMaul/pynetgear"
+    kind: "implementation"
+    description: "Python library for this API, with a list of models it was tried on."
+  - title: "Home Assistant NETGEAR integration"
+    url: "https://www.home-assistant.io/integrations/netgear/"
+    kind: "implementation"
+    description: "Uses pynetgear. Lists supported models."
+
+  - title: "Nighthawk R7000 user manual (PDF)"
+    url: "https://www.downloads.netgear.com/files/GDC/R7000/R7000_UM.pdf"
+    kind: "manual"
+    description: "Nighthawk R7000 (AC1900): admin login and Reset button."
+  - title: "Orbi WiFi System user manual (PDF)"
+    url: "https://www.downloads.netgear.com/files/GDC/RBK50/Orbi_UM_EN.pdf"
+    kind: "manual"
+    description: "Orbi RBR50, RBR40 and RBR20 routers and their satellites."
+
+remaining_unknowns:
+  - "How to log in locally to routers that report LoginMethod 3."
+  - "Whether any router checks the fixed SessionID."
+  - "Which models support each call."

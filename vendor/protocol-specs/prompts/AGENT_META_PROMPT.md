@@ -55,7 +55,7 @@ See [docs/CLEANROOM_RULES.md](../docs/CLEANROOM_RULES.md) for the full rules.
    - Wi-Fi: tcpdump/mitmproxy capture while controlling device
 5) Write spec:
    - Update targets/<target_id>.md
-   - Create docs/specs/<target_id>.md with message formats, UUID tables, examples, and test cases
+   - Create device-specs/devices/<target_id>.yaml and docs/devices/<target_id>.md with message formats, UUID tables, examples, and test cases
    - Make a minimal "replacement app MVP" section with acceptance criteria
 
 ## Auto-detection emphasis

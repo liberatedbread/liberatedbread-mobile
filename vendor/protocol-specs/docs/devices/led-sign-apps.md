@@ -16,8 +16,9 @@ finished product. **The app is the real identity of the device.** Two backpacks 
 brands with the same app share a protocol; the same brand across two production runs may not.
 
 The Lunchbox / LEDs 2 RAVE 4 Dream Skin is the textbook case: three generations, three different
-apps ([LED CHORD → SPOTLED → iLEDColor](leds2rave4-lunchbox-led.md)), with the third swap
-happening *mid-production-run* on an otherwise identical-looking product.
+apps (LED CHORD → SPOTLED → iLEDColor), with the third swap happening
+*mid-production-run* on an otherwise identical-looking product. If you own one, see
+[Which Dream Skin do I have?](leds2rave4-lunchbox-led.md#which-dream-skin-do-i-have)
 
 So: identify the app first, then the protocol. When triaging an unknown sign, check the app
 listed on the product page (or the app already installed on the owner's phone) before scanning.
@@ -28,24 +29,23 @@ listed on the product page (or the app already installed on the owner's phone) b
 
 | App | Android package | Device family | Transport | Protocol doc |
 |-----|-----------------|---------------|-----------|--------------|
-| SPOTLED | `com.led.spotled` | Matrix panels for packs, hats, badges, banner signs; Lunchbox Dream Skin 2.0/3.0 | BLE | [SPOTLED LED Panels](spotled-led-panel.md) |
-| LED CHORD | `com.spled.pzse` | SP107E/SP110E SPI pixel controllers; Lunchbox Dream Skin v1 | BLE | [LEDs2Rave4 / Lunchbox](leds2rave4-lunchbox-led.md) |
+| SPOTLED | `com.led.spotled` | Matrix panels for packs, hats, badges, banner signs; Lunchbox Dream Skin 2.0 and early 3.0 | BLE | [SPOTLED LED Panels](spotled-led-panel.md) |
+| iLEDColor | `com.led.iledcolor` | Matrix panels; **current** Lunchbox Dream Skin / DreamPanel 3.0 | BLE | [iLEDColor LED Panels](iledcolor-led-panel.md) |
+| LED CHORD | `com.spled.pzse` | SP107E SPI pixel controllers; Lunchbox Dream Skin v1. The SP110E uses LED Hue | BLE | [LEDs2Rave4 / Lunchbox](leds2rave4-lunchbox-led.md) |
 | LOY SPACE | `com.yskd.loywf` | Full-color LED backpack screens (popled.cn platform) | BLE + Wi-Fi | [AUTOBABA LED Backpack](autobaba-led-backpack.md) |
 | NYAN GEAR | `com.nyan.gear` | BLE-only white-label reskin of the LOY SPACE platform | BLE | [Nyan BT Image Controller](nyan-bt-image-controller.md) |
+| LED space | `com.yj.led` | YSP-001 Wi-Fi backpack screens, LED vests, LED clothing | Wi-Fi (AP) + BLE | [LED space](led-space.md) |
+| LOYPRO | `com.yskj.loypro` | Helmet displays and B3 tail lights | BLE | [LOY / LOYPRO](loypro-led-display.md) |
+| iPixel Color | `com.wifiled.ipixels` | Flexible panels and scrolling signs, 32×16 to 448×32 | BLE | [iPixel Color](ipixel-color-led-panel.md) |
+| Shining Display | — | 12×48 helmet displays | BLE | [TIRO LED Helmet Display](led-helmet-display.md) |
+| XYAO LED | `com.smadom.xyaoled` | 64×16 panels; the handshake is not solved | BLE | [XYAO LED Matrix](xyao-led-matrix.md) |
 | CoolLED1248 | `com.jtkj.led1248` | Car/bike/badge/banner signs sold unbranded | BLE | [CoolLEDX / CoolLED1248](coolledx-led-sign.md) |
-| iDotMatrix | `com.tech.idotmatrix` | Pixel display panels, 10×10 to 32×32 | BLE | [iDotMatrix](idotmatrix.md) |
+| iDotMatrix | `com.tech.idotmatrix` | Pixel display panels, 10×10 to 64×64 | BLE | [iDotMatrix](idotmatrix.md) |
 | Magic Display | `com.tirohk.magicdisplay` | LED shoes, bags, hats (Quintic QPP, AES-128) | BLE | [Magic Display](magic-display.md) |
 | Bluetooth LED Name Badge | `com.yannis.ledcard` | 11×44 mono badges (FOSSASIA "Badge Magic" hardware) | BLE | [Bluetooth LED Name Badge](bluetooth-led-name-badge.md) |
 | Shining Mask | `cn.com.heaton.shiningmask` | LED face masks | BLE | [Shining Mask](shining-mask.md) |
 | Shining Glasses | `com.icwork.shiningglass` | LED glasses | BLE | [Shining Glasses](shining-glasses.md) |
-
-### Tracked, protocol not yet mapped
-
-| App | Android package | Device family | Transport | Target starter |
-|-----|-----------------|---------------|-----------|----------------|
-| iLEDColor | `com.led.iledcolor` | Matrix panels; **current** Lunchbox DreamPanel v3 boards | BLE | [`targets/iledcolor-led-panel.md`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/targets/iledcolor-led-panel.md) |
-| LED space | `com.yj.led` | YSP-001 Wi-Fi backpack screens, LED vests, LED clothing | Wi-Fi (AP) | [`targets/led-space.md`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/targets/led-space.md) |
-| Divoom | `com.divoom.Divoom` | Pixoo-16/32/64, Timebox, Ditoo pixel displays | Wi-Fi HTTP + BLE | [`targets/divoom-pixoo.md`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/targets/divoom-pixoo.md) |
+| Divoom | `com.divoom.Divoom` | Wi-Fi Pixoo displays | Wi-Fi HTTP | [`divoom-pixoo.yaml`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/divoom-pixoo.yaml) (spec only) |
 
 ## Platform clusters
 
@@ -54,28 +54,32 @@ the reverse-engineering work.
 
 ### popled.cn / LOY SPACE cluster
 
-LOY SPACE (`com.yskd.loywf`), NYAN GEAR (`com.nyan.gear`) and very likely LED space
+LOY SPACE (`com.yskd.loywf`), NYAN GEAR (`com.nyan.gear`) and [LED space](led-space.md)
 (`com.yj.led`) are all built on the popled.cn backend. Signals: BLE name prefix `YS` or `TL`,
 Wi-Fi SSID containing `YS` with default password `12345678`, UDP discovery on port 9090 to
-the subnet broadcast `192.168.4.255`, and an `aa 55` framed TLV packet carrying JSON commands. The LED space product
-literature names the panel `YSP-001`, which is the same naming family. Confirming the LED space
-link would fold an entire second app into an already-documented protocol.
+the subnet broadcast `192.168.4.255`, and an `aa 55` framed TLV packet carrying JSON commands.
 
-### SPOTLED / iLEDColor cluster
+### SPOTLED and iLEDColor
 
-Both are matrix-panel design apps in the same product niche, and both have shipped on Lunchbox
-DreamPanel hardware. [SPOTLED is fully mapped](spotled-led-panel.md) and spans products from
-dozens of unrelated resellers — hats, badges, chest panels, banner signs — so the `0xFF20` service
-is worth probing on any unknown wearable matrix panel. Whether iLEDColor shares that wire protocol
-is unknown and worth a direct test: a DreamPanel v3 that pairs with iLEDColor should be probed for
-`0xFF20` before assuming a new protocol.
+Both apps have shipped with Lunchbox DreamPanel hardware, but they are **separate protocols**.
+[SPOTLED](spotled-led-panel.md) uses service `0xFF20` and spans products from dozens of unrelated
+resellers — hats, badges, chest panels, banner signs — so that service is worth probing on any
+unknown wearable matrix panel. [iLEDColor](iledcolor-led-panel.md) uses `0xA950`; a tested panel had
+no `0xFF20` at all.
+
+### TIRO / Heaton FA02 panels
+
+[iPixel Color](ipixel-color-led-panel.md) and the
+[TIRO helmet display](led-helmet-display.md) write to characteristic `0xFA02` and share an OEM.
+[iDotMatrix](idotmatrix.md) uses the same characteristic and a similar frame, but other commands.
+Do not send one family's commands to another.
 
 ### Quintic QPP cluster
 
-Magic Display, Shining Mask and Shining Glasses all sit on Quintic (NXP QN-series) silicon using
-the Quintic Private Profile: service `0xFEE9`, OTA on `0xFEE8`, AES-128 payload encryption via a
-bundled `libAES.so`. Same UUIDs, different command sets. A new LED wearable advertising `0xFEE9`
-with an `libAES.so` in its APK belongs here.
+Magic Display, Shining Mask and Shining Glasses share the same command characteristics and AES-128
+encryption from a bundled `libAES.so`, with different keys and command sets. Magic Display uses the
+Quintic service `0xFEE9`, with updates on `0xFEE8`. Not every unit has a Quintic chip: some Shining
+Glasses have a Panchip one. Unrelated products advertise `0xFEE9` too, so it is a hint and not proof.
 
 ### CoolLED generations
 
@@ -105,11 +109,11 @@ adapt without user configuration — but the generation determines the command t
 
 - **Design happens on the phone.** The panel receives bitmaps or frame sequences, not vector or
   text primitives. A replacement app is a renderer plus a chunked uploader.
-- **Flow control is device-driven.** Every mapped protocol in this category has a
-  continue/ack response that gates the next chunk. Ignoring it produces truncated uploads that
-  look like corruption.
-- **MTU is a common failure mode.** SPOTLED explicitly reports a pause-sending error for chunks
-  that are too large *or too small*.
+- **Flow control is usually device-driven.** Most of these protocols have a continue/ack response
+  that gates the next chunk. Ignoring it produces truncated uploads that look like corruption.
+  Magic Display is an exception: its app spaces the chunks by time and waits only at the start and end.
+- **MTU is a common failure mode.** Never write more than the MTU allows, and do not assume an app
+  uses all of it: SPOTLED sends 182-byte writes even when 512 is agreed.
 - **No pairing, no auth.** Most of these connect without bonding and accept commands from anyone
   in range. Treat as a privacy consideration for the wearer, not as a protocol obstacle.
 - **Accounts are bolted on.** Cloud login typically gates only the content library, not device

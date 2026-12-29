@@ -38,13 +38,14 @@ Service `66f90001-b79e-455a-a26b-37e484d3203b`. Numbers are little-endian.
 
 | Characteristic | Use | Value |
 |---|---|---|
-| `66f90002` | Temperature (notify) | Unsigned 16-bit, divided by 32, °C |
+| `66f90002` | Temperature (notify) | Signed 16-bit, divided by 32, °C |
 | `66f90003` | Battery (read) | 16-bit millivolts |
 | `66f90005` | Counter (write) | One byte: 1, 2, 3… every 5 seconds |
 
 - `90 01` is 12.5 °C and `20 03` is 25 °C.
-- 32767 means the sensor is disconnected and 32768 probably means it is shorted. Check
-  for both before converting.
+- 32767 means the sensor is disconnected and −32768 probably means it is shorted. Check
+  for both before converting. The vendor's app reads the value as unsigned, so its
+  shorted check never fires; read it as signed.
 - What the pan does if the counter stops is not known, so keep sending it.
 
 See `device-specs/devices/pantelligent.yaml` for the full spec.

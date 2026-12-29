@@ -1,10 +1,10 @@
 """Regression tests for advertised-name/service identity collisions."""
 
 import re
-from functools import lru_cache
 from pathlib import Path
 
-import yaml
+from _specs import load_yaml
+from catalogue import catalogue as specs
 
 ROOT = Path(__file__).resolve().parents[1]
 FFF0 = "0000fff0-0000-1000-8000-00805f9b34fb"
@@ -12,24 +12,12 @@ FF00 = "0000ff00-0000-1000-8000-00805f9b34fb"
 AF30 = "0000af30-0000-1000-8000-00805f9b34fb"
 
 
-def load(path):
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=1)
-def specs():
-    return {
-        path.stem: load(path)
-        for path in (ROOT / "device-specs" / "devices").glob("*.yaml")
-    }
-
-
 def test_fff0_is_not_an_identity_signal():
     offenders = []
     paths = list((ROOT / "device-specs" / "devices").glob("*.yaml"))
     paths += list((ROOT / "device-specs" / "examples").glob("*.yaml"))
     for path in paths:
-        device = load(path)["device"]
+        device = load_yaml(path)["device"]
         if FFF0 in (device.get("identification", {}).get("service_uuids") or []):
             offenders.append(f"{path.stem}: identification")
         for method in device.get("discovery", {}).get("methods") or []:
@@ -334,7 +322,7 @@ def test_nus_is_never_an_identity_signal():
     paths = list((ROOT / "device-specs" / "devices").glob("*.yaml"))
     paths += list((ROOT / "device-specs" / "examples").glob("*.yaml"))
     for path in paths:
-        device = load(path)["device"]
+        device = load_yaml(path)["device"]
         identities = [device.get("identification") or {}]
         identities += [
             variant.get("identification") or {}
@@ -580,7 +568,10 @@ def short(uuid16):
 
 
 # Classic service classes, serial modules and SDK examples: no product's own.
-GENERIC = {short(u) for u in ("00ff", "1000", "ffd5", "ffe0", "ffe5")}
+# fcd2 is BTHome's: every BTHome sensor, whatever its brand, sends it.
+GENERIC = {short(u) for u in ("00ff", "1000", "ffd5", "ffe0", "ffe5", "fcd2")}
+# The spec that IS the shared protocol may still claim its own UUID.
+GENERIC_OWNERS = {"bthome-v2": {short("fcd2")}}
 
 
 def test_generic_services_never_identify_alone():
@@ -593,12 +584,23 @@ def test_generic_services_never_identify_alone():
             for m in device.get("discovery", {}).get("methods") or []
             if m.get("type") == "ble_scan"
         ]
+        generic = GENERIC - GENERIC_OWNERS.get(stem, set())
         if any(
-            GENERIC & set(b.get("service_uuids") or []) and not b.get("require_name_and_service")
+            generic & set(b.get("service_uuids") or []) and not b.get("require_name_and_service")
             for b in blocks
         ):
             offenders.append(stem)
     assert not offenders, "Go by name, or set require_name_and_service: " + ", ".join(offenders)
+
+
+def test_a_bthome_advertisement_is_not_a_b_parasite_or_an_atc_thermometer():
+    bthome = [short("fcd2")]
+    claimed = matching("SBHT-003C", bthome)
+    assert "b-parasite-ble" not in claimed
+    assert "xiaomi-lywsd03mmc" not in claimed
+    assert "bthome-v2" in claimed
+    assert "b-parasite-ble" in matching("prst", bthome)
+    assert "xiaomi-lywsd03mmc" in matching("ATC_A1B2C3", bthome)
 
 
 def matching(name, services=(), company=None):
@@ -689,3 +691,10 @@ def test_the_h5108_example_decodes_as_stated():
     magnitude = (raw & 0x7FFFFF) // 1000 / 10
     assert (-magnitude if raw & 0x800000 else magnitude) == -18.0
     assert data[5] & 0x7F == 100
+
+
+def test_banlanx_is_known_by_its_model_name_not_by_sp6():
+    for name in ("SP601E", "SP621E", "SP630E", "SP63AE", "SP64AE"):
+        assert "banlanx-sp6xxe" in matching(name), name
+    for name in ("SP6", "SP6 Pro", "SP650", "SP6000-Speaker"):
+        assert "banlanx-sp6xxe" not in matching(name), name

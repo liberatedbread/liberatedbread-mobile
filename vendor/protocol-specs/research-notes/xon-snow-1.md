@@ -1,5 +1,9 @@
 # Cerevo XON SNOW-1 Smart Snowboard Bindings — Research Notes
 
+> **Update 2026-12-28.** There is a spec now: `device-specs/devices/cerevo-xon-snow-1.yaml`. It wins
+> where this note differs. All five sensor channels are decoded, and a second service holds the
+> light, rider weight and power-off settings.
+
 ## What it is
 - **XON SNOW-1**: snowboard bindings with 4 load sensors per foot (weight balance/center of gravity), 2 board-flex sensors, and 9-axis IMU; streams 13 data points in real time over **Bluetooth 4.0 LE** to a phone app; LED strips on each binding give on-snow feedback. CES 2015 debut, on sale 2015-12-21 at $579.
   - [Cerevo product page](https://xon.cerevo.com/en/snow-1/), [launch press release 2015-12-21](https://cerevo.com/en/news/2015-12-21_227/index.html), [PCWorld CES 2015](https://www.pcworld.com/article/431121/bluetooth-in-your-snowboard-bindings-meet-the-xon-snow-1.html)
@@ -17,12 +21,12 @@
 | UUID | Role |
 |------|------|
 | `58952982-3C22-4A8C-B826-5F50EB52F1FB` | Primary XON service |
-| `...EB52F1FC` | Sensor data channel (notify) |
-| `...EB52F1FE` | Sensor data channel (notify) |
-| `...EB52F1FF` | Data channel (notify) |
-| `...EB52F202` | Data channel (notify) |
-| `...EB52F203` | Data channel (notify) |
-| `...EB52F201` | **Time sync** — app writes `System.currentTimeMillis()/1000` on connect |
+| `...EB52F1FC` | Load, four points (notify) |
+| `...EB52F1FE` | Board flex (notify) |
+| `...EB52F1FF` | Accelerometer (notify) |
+| `...EB52F202` | Gyroscope (notify) |
+| `...EB52F203` | Magnetometer (notify) |
+| `...EB52F201` | **Time sync** — app writes the time in seconds, big-endian, and a byte for the fraction |
 | `0000180f` / `00002a19` | Standard Battery Service / Battery Level |
 | `0000180a` / `00002a28` | Device Information / SW revision |
 

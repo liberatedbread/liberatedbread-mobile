@@ -1,0 +1,200 @@
+# Tohnichi CEM3-G-BT torque wrench — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Tohnichi CEM3-G-BT operating instructions, chapter 6: Bluetooth names,
+#     UUIDs, the reading format and the commands.
+
+device:
+  name: "Tohnichi CEM3-G-BT Digital Torque Wrench"
+  manufacturer: "Tohnichi"
+  manufacturer_status: "active"
+  aliases: ["CEM3-G-BT"]
+  testing:
+    status: untested
+    notes: "Written from the maker's manual. Not tried on a wrench by this project."
+  protocol: "ble"
+  type: "torque-wrench"
+  category: "tool"
+  notes: >
+    A torque wrench that sends each tightening result: torque, angle, pass or
+    fail, date and time. The manual prints the whole format.
+
+    The wrench has two Bluetooth modes, chosen on the wrench: bLE for
+    Bluetooth Low Energy and bC for a Bluetooth Classic serial port. Both
+    carry the same text. This spec covers bLE.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://www.tohnichi.com/wp-content/uploads/manual-CEM3-G-BT.pdf"
+        title: "CEM3-G-BT operating instructions"
+        covers: "UUIDs, reading format and commands, in chapter 6."
+
+  safety_advisory:
+    severity: "caution"
+    summary: "The limits decide whether a bolt is passed. A wrong limit passes a bad joint."
+    detail: "After changing a limit, check it on the wrench before using it."
+
+  identification:
+    local_name_prefix: "CEM3-G-BT_"
+    notes: "The name is CEM3-G-BT_, the serial number and _BLE. The same wrench in Classic mode ends in _BC."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^CEM3-G-BT_.*_BLE$"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Only the output setting on the wrench."
+    methods:
+      - type: "ble_direct"
+        name: "Set to bLE and connect"
+        verified: false
+        basis: "The maker's manual."
+        description: "Choose bLE as the data output, connect and wait for readings."
+        ble:
+          pairing_required: false
+          pin_source: "1234, printed in the manual, if the phone asks."
+          service_uuid: "55df0001-a9b0-11e3-a5e2-000190f08f1e"
+        steps:
+          - action: "Set the wrench's data output to bLE."
+            actor: "user"
+            expect: "The Bluetooth light flashes."
+          - action: "Connect, and turn on notifications on whichever of the two characteristics offers them."
+            actor: "client"
+            expect: "The STATUS light stays on."
+          - action: "Tighten a bolt."
+            actor: "user"
+            expect: "One line of text starting with RE."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The PIN is the same on every wrench, so it protects nothing."
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    pin:
+      source: "fixed_default"
+      value: "1234"
+      notes: "Printed in the manual. Asked for by some phones and computers."
+    enter_pairing_mode:
+      required: true
+      advertised_name: "CEM3-G-BT_"
+      advertised_name_match: "prefix"
+      notes: "The data output must be set to bLE."
+
+services:
+  - uuid: "55df0001-a9b0-11e3-a5e2-000190f08f1e"
+    name: "Wrench"
+    notes: "The manual calls 55df0002 Transmit and 55df0003 Receive without saying whose side it means. The roles below take the wrench's side. Go by the properties you find: readings come from the one with notifications."
+    characteristics:
+      - uuid: "55df0002-a9b0-11e3-a5e2-000190f08f1e"
+        name: "Readings and replies"
+        properties: ["notify"]
+        notes: "Text ending in CR LF. Join notifications until it arrives. See Reading and protocol_details.replies."
+      - uuid: "55df0003-a9b0-11e3-a5e2-000190f08f1e"
+        name: "Commands"
+        properties: ["write"]
+        notes: "ASCII ending in CR LF. Send with no load on the wrench, and wait more than 200 ms between commands."
+        commands:
+          set_unit:
+            description: "Choose the torque unit. The wrench refuses one its model does not have."
+            template: [0x41, 0x54, 0x30, 0x30, 0x38, 0x2C, 0x30, "{unit}", 0x0D, 0x0A]
+            parameters:
+              unit: {type: "uint8", allowed: [0x32, 0x33, 0x36, 0x38, 0x39], labels: ["kgf·cm", "kgf·m", "N·m", "lbf·in", "lbf·ft"], description: "The last digit, as ASCII."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes what every later number on the wrench means."
+          set_torque_limits:
+            description: "Set the upper and lower limits, in the wrench's unit. AT037, then upper, comma, lower."
+            template: [0x41, 0x54, 0x30, 0x33, 0x37, 0x2C, "{upper}", 0x2C, "{lower}", 0x0D, 0x0A]
+            parameters:
+              upper: {type: "string", min_length: 5, max_length: 5, description: "Five characters including the decimal point, placed as the model shows it: 50.00, 090.0 or 0600."}
+              lower: {type: "string", min_length: 5, max_length: 5, description: "The same. Not above the upper limit. 0 is allowed."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes which joints the wrench passes."
+          set_id:
+            description: "Set the seven-character ID sent with each reading. AT023, then the ID."
+            template: [0x41, 0x54, 0x30, 0x32, 0x33, 0x2C, "{id}", 0x0D, 0x0A]
+            parameters:
+              id: {type: "string", min_length: 7, max_length: 7, description: "Capital letters and digits. It starts out as the serial number."}
+            verification: "reported"
+
+payload_formats:
+  Reading:
+    description: "One tightening result: 59 characters of ASCII with CR LF. The index is the place in the line, from 0. The wrench calls this DF-3 and always uses it over bLE."
+    fields:
+      - {index: 0, length: 2, name: "header", role: "framing", description: "RE."}
+      - {index: 3, length: 3, name: "counter", role: "framing", description: "Memory number."}
+      - {index: 7, length: 6, name: "torque", description: "Sign, digits and decimal point."}
+      - {index: 14, length: 5, name: "torque_unit", role: "framing", description: "Padded with spaces, such as nm."}
+      - {index: 20, length: 4, name: "angle", unit: "°", description: "Sign and three digits."}
+      - {index: 25, length: 3, name: "angle_unit", role: "framing", description: "deg."}
+      - {index: 29, length: 2, name: "judgement", description: "See protocol_details.judgement."}
+      - {index: 32, length: 7, name: "id", role: "identity", description: "The serial number unless changed. Do not log it."}
+      - {index: 40, length: 8, name: "date", role: "timestamp", description: "yy/mm/dd."}
+      - {index: 49, length: 8, name: "time", role: "timestamp", description: "hh:mm:ss."}
+    parse_rules:
+      - "Check that it starts with RE, and ends with CR LF at 57."
+      - "A comma sits between fields, so splitting on commas gives the same ten values."
+    example: "RE,001,+100.0,nm   ,+090,deg,OO,123456A,18/12/31,12:59:59"
+
+protocol_details:
+  replies:
+    accepted: "RE003,OK"
+    refused: "RE004,ERROR"
+    not_a_command: "E10, when AT is missing"
+  judgement:
+    first_letter: "Torque: O in range, L low, H high"
+    second_letter: "Angle: O in range, L low, H high, D the bolt was already tight, - not checked"
+    "--": "No limits set, or not enough torque"
+    DN: "Turned the wrong way"
+  examples:
+    limits_50_40: "AT037,50.00,40.00\r\n"
+    limits_90_80: "AT037,090.0,080.0\r\n"
+    limits_600_500: "AT037,0600.,0500.\r\n"
+  other_commands: "AT045 sets the trigger torque and AT046 the angle limits, both on BTA settings only. See the manual."
+  classic_mode: "In bC mode the wrench is a Bluetooth serial port with the same commands. It can also send a shorter line there, DF-1: RE,999,100.0,18/12/31,12:59:59."
+
+remaining_unknowns:
+  - "Which of the two characteristics carries readings. The manual's names can be read either way."
+  - "Whether pairing is needed in bLE mode."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "CEM3-G-BT operating instructions"
+      url: "https://www.tohnichi.com/wp-content/uploads/manual-CEM3-G-BT.pdf"
+      description: "Chapter 6."
+
+helpful_urls:
+  - title: "CEM3-G-BT operating instructions"
+    url: "https://www.tohnichi.com/wp-content/uploads/manual-CEM3-G-BT.pdf"
+    kind: "manual"
+    description: "The CEM3-G-BT. Bluetooth is in chapter 6."

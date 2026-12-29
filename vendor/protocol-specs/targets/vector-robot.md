@@ -289,7 +289,7 @@ Post-handshake messages:
 - [ ] mDNS capture (requires robot on network)
 
 ## Spec output (clean-room)
-- Protocol spec: `docs/specs/vector-robot.md` — gRPC service definition, protobuf message formats, auth flow, BLE RTS protocol
+- Protocol spec: `device-specs/devices/vector-robot.yaml` — gRPC service definition, protobuf message formats, auth flow, BLE RTS protocol
 - Derived spec YAML: `device-specs/devices/vector-robot.yaml` — machine-readable protocol description
 - Proto compilation: regenerate Python stubs from SDK `.proto` files for reference
 
