@@ -102,13 +102,27 @@ Future<bool> isE1Nearby(
 typedef PpppOpen =
     Future<PpppChannels> Function(String deviceId, {String? lastAddress});
 
-/// The messages in what an E1 sent: one, or several in a list.
-List<E1Message> _messagesIn(String json) {
+/// The messages in what an E1 sent by way of [from]: one, or several in a
+/// list. What each is goes in the log, less anything of its owner's.
+List<E1Message> _messagesIn(String json, {required String from}) {
   final said = jsonDecode(json);
-  return [
-    for (final each in said is List ? said : [said])
+  final all = said is List ? said : [said];
+  final messages = [
+    for (final each in all)
       if (each is E1Message && each['commandType'] is int) each,
   ];
+  if (Log.hub.isEnabled(LogLevel.debug)) {
+    for (final each in messages) {
+      Log.hub.debug('e1: $from: ${describeE1Message(each)}');
+    }
+    if (messages.length < all.length) {
+      Log.hub.debug(
+        'e1: $from: ${all.length - messages.length} of ${all.length} '
+        'without a commandType',
+      );
+    }
+  }
+  return messages;
 }
 
 /// The local way if there is one, and the maker's cloud if not.
@@ -260,13 +274,7 @@ class E1LocalLink implements E1Link {
         Log.hub.debug('e1: local frame $sign was taken');
       } else if (unit.json case final json?) {
         try {
-          final messages = _messagesIn(json);
-          if (Log.hub.isEnabled(LogLevel.debug)) {
-            for (final each in messages) {
-              Log.hub.debug('e1: local: ${describeE1Message(each)}');
-            }
-          }
-          messages.forEach(_hear);
+          _messagesIn(json, from: 'local').forEach(_hear);
         } on FormatException {
           // Which would quote what it could not read.
           Log.hub.debug('e1: a local message that is not JSON');
@@ -430,15 +438,10 @@ class E1CloudLink implements E1Link {
     final from = message.topic.split('/').skip(4).join('/');
     final size = message.bytes.length;
     try {
-      final messages = _messagesIn(
+      return _messagesIn(
         openEufyFrame(secretKey: _key, frame: message.bytes),
+        from: from,
       );
-      if (Log.hub.isEnabled(LogLevel.debug)) {
-        for (final each in messages) {
-          Log.hub.debug('e1: $from: ${describeE1Message(each)}');
-        }
-      }
-      return messages;
     } on FormatException {
       // Which would quote what it could not read.
       Log.hub.debug('e1: $from: $size bytes that are not JSON');
